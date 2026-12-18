@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Changed by the Rattled project: --process-memory works on macOS too, `antt interface` replaces only
-// its own output, and `antt fmt` takes no file from its owner, its group or its other names.
+// its own output, `antt fmt` takes no file from its owner, its group or its other names, and help on what
+// is no command is an error.
 
 //! `antt` — check a file of definitions, in the surface language (`.antt`, `antt-elab`) or the
 //! textual core format (`.core.antt`, `antt-text`; the extension alone decides), optionally
@@ -193,6 +194,17 @@ fn usage_text(registry: NativeRegistry) -> String {
 /// A usage error: the text on stderr, exit 2.
 fn usage(registry: NativeRegistry) -> ExitCode {
     say(format_args!("{}", usage_text(registry)));
+    ExitCode::from(2)
+}
+
+/// Names `word`, which is no command, and the commands that there are.
+fn no_such_command(word: &str) -> ExitCode {
+    let commands: Vec<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
+    say(format_args!("antt: `{word}` is not a command"));
+    say(format_args!(
+        "usage: antt COMMAND …, with COMMAND one of {} (`antt help` has every command and flag)",
+        commands.join(", ")
+    ));
     ExitCode::from(2)
 }
 
@@ -5984,20 +5996,16 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         return code;
     }
     // a command's own help: `--help` or `-h` anywhere after the command, and `antt help CMD`, `antt --help CMD`, `antt -h CMD`
-    let of = match &args[..] {
-        [help, cmd, ..] if matches!(help.as_str(), "help" | "--help" | "-h") => Some(cmd),
-        [cmd, rest @ ..] if rest.iter().any(|a| a == "--help" || a == "-h") => Some(cmd),
-        _ => None,
-    };
-    if let Some(help) = of.and_then(|cmd| help_for(cmd, registry)) {
+    let asks = |a: &String| a == "--help" || a == "-h";
+    if args.first().is_some_and(|a| a == "help") || args.iter().any(asks) {
+        let help = match args.iter().find(|&a| !asks(a) && a != "help") {
+            None => usage_text(registry),
+            Some(cmd) => match help_for(cmd, registry) {
+                Some(help) => help,
+                None => return no_such_command(cmd),
+            },
+        };
         out.line(format_args!("{help}"));
-        return out.ends(ExitCode::SUCCESS);
-    }
-    if matches!(
-        args.first().map(String::as_str),
-        Some("help" | "--help" | "-h")
-    ) {
-        out.line(format_args!("{}", usage_text(registry)));
         return out.ends(ExitCode::SUCCESS);
     }
     if args == ["--version"] {
@@ -6035,13 +6043,7 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         return usage_error();
     };
     if !CHECKING.contains(&cmd.as_str()) {
-        let commands: Vec<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
-        say(format_args!("antt: `{cmd}` is not a command"));
-        say(format_args!(
-            "usage: antt COMMAND …, with COMMAND one of {} (`antt help` has every command and flag)",
-            commands.join(", ")
-        ));
-        return ExitCode::from(2);
+        return no_such_command(&cmd);
     }
     let Flags {
         natives,

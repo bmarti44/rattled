@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: help is asked for in more ways.
 
 //! Where a flag may stand and which command takes it, through the built binary. The flags' own
 //! effects are tested elsewhere; this pins the reading of the command line.
@@ -245,25 +246,31 @@ fn a_wrong_number_of_arguments_gets_a_reason() {
         assert_eq!(err.lines().collect::<Vec<_>>(), [says, usage], "{args:?}");
     }
     // (what the second line names is there)
-    let help = antt(&["help"]);
-    assert!(String::from_utf8_lossy(&help.stdout).starts_with("usage: antt check"));
+    for args in [&["help"][..], &["--help"], &["-h"], &["help", "--help"]] {
+        let help = antt(args);
+        assert_eq!(help.status.code(), Some(0), "{args:?}");
+        assert!(String::from_utf8_lossy(&help.stdout).starts_with("usage: antt check"));
+    }
 }
 
-/// A word that is no command is a usage error. It is named, with the commands that there are, in two lines.
+/// A word that is no command is a usage error, also where help on it is asked for. It is named, with the commands that there are, in two lines.
 #[test]
 fn a_word_that_is_no_command_is_named() {
-    for args in [&["frobnicate", "."][..], &["frobnicate"][..]] {
+    for args in [
+        &["frobnicate", "."][..],
+        &["frobnicate"],
+        &["frobnicate", "--help"],
+        &["help", "frobnicate"],
+        &["--help", "frobnicate"],
+        &["-h", "frobnicate"],
+    ] {
         let o = antt(args);
         let err = String::from_utf8_lossy(&o.stderr);
         assert!(is_usage_error(&o), "{args:?}: {err}");
-        assert!(
-            !err.contains(&format!("antt {}", args[0])),
-            "{args:?}: {err}"
-        );
         assert_eq!(
             err.lines().collect::<Vec<_>>(),
             [
-                &*format!("antt: `{}` is not a command", args[0]),
+                "antt: `frobnicate` is not a command",
                 "usage: antt COMMAND …, with COMMAND one of check, print, nf, type, fmt, lsp, info, tokens, report, interface (`antt help` has every command and flag)"
             ],
             "{args:?}"
