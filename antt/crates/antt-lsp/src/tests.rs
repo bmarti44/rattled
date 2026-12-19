@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of what a message's header may be.
 
 //! A scripted editor session against a stub front end: framing, the request loop, position
 //! and token encoding, and the protocol shapes the editor relies on.
@@ -349,6 +350,22 @@ fn framing_round_trips_and_skips_other_headers() {
     assert_eq!(got, vec![m]);
     assert!(read_message(&mut &b""[..]).unwrap().is_none());
     assert!(read_message(&mut &b"Content-Length: nope\r\n\r\n"[..]).is_err());
+}
+
+#[test]
+fn a_header_line_has_a_greatest_length_and_a_message_one_length() {
+    let padded = |line: usize| {
+        let pad = "a".repeat(line - "X-Pad: \r\n".len());
+        format!("X-Pad: {pad}\r\nContent-Length: 2\r\n\r\n{{}}")
+    };
+    let read = |text: &str| read_message(&mut text.as_bytes()).map_err(|e| e.to_string());
+    assert_eq!(read(&padded(8192)), Ok(Some(b"{}".to_vec())));
+    // (one that never ends is not read to its end)
+    for long in [padded(8193), "a".repeat(9000)] {
+        assert_eq!(read(&long), Err("header line exceeds 8192 bytes".into()));
+    }
+    let twice = "Content-Length: 2\r\ncontent-length: 99\r\n\r\n{}";
+    assert_eq!(read(twice), Err("two Content-Length headers".into()));
 }
 
 #[test]
