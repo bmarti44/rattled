@@ -641,7 +641,7 @@ I69,[Bug] Index-out-of-bounds panic omits the index and length (R6),issue #69; f
 I78,AnTT LSP resolves equivalent local file URIs to different paths (D15),issue #78; fix offered in #79,no,no,3,open,
 I82,stop argument lookup at any operator (V2),PR #82,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I84,[resolve] Raw string literals are rejected in attribute and ABI string positions (F13),issue #84; fix offered in #329,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
-I85,[cli] Repeated --env values make the input checksum depend on argument order and multiplicity (B11),issue #85; fix offered in #114,no,no,3,open,
+I85,[cli] Repeated --env values make the input checksum depend on argument order and multiplicity (B11),issue #85; fix offered in #114,no,no,3,fixed,rattle/tests/prover/files/inputs.sh
 I86,[resolve] #[inline(always::junk)] is accepted and duplicate #[inline] silently takes the last (F17),issue #86; fix offered in #96,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 I87,"[resolve] Constant cycle detection misses a cycle through a type, a generic argument, as in `f::<{ A }>()`, a pattern, or a block with items, so its error is where the constant is used (F16)",issue #87; fix offered in #329,no,no,3,open,
 I88,"[interpreter] Lazy static blocks never enter Memory::by_address, so allocations can overlap live statics (F20)",issue #88; fix offered in #235 #1524,yes,yes,3,fixed,rattle/compiler/interpreter/tests/src/computed.rt

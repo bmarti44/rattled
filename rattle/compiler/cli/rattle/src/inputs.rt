@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: of a repeated `--env` only the last value counts.
 
 //! What a crate's contracts or theorem were made from, so that a later step can tell when they are out of date.
 //!
@@ -274,7 +275,10 @@ fn options_of(arguments: &Arguments<'_>, krate: &str) -> u64 {
     );
     features.sort();
     features.dedup();
+    // The last value of a name is the one that counts. Sorting keeps equal names in their order.
+    variables.reverse();
     variables.sort_by(|a, b| a.0.cmp(&b.0));
+    variables.dedup_by(|later, kept| later.0 == kept.0);
 
     let mut words = format!("{}", arguments.has_debug_assertions(krate));
     for name in &features {

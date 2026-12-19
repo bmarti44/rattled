@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a repeated `--env` is tried too.
 
 # Run by hand, a step refuses a proof that was made with other options, and a verdict refuses one that
 # read an old interface.
@@ -106,6 +107,9 @@ done
 prove_lib --feature lib/a --feature lib/b --env lib/A=1 --env lib/B=2
 prove_app --env lib/B=2 --env lib/A=1 --feature lib/b --feature lib/a
 refused 'another value' 'made with another' prove_app --feature lib/a --feature lib/b --env lib/A=1 --env lib/B=3
+# Of a repeated `--env` the last value counts.
+prove_app --feature lib/a --feature lib/b --env lib/A=9 --env lib/B=2 --env lib/A=1 --env lib/B=2
+refused 'an earlier value' 'made with another' prove_app --feature lib/a --feature lib/b --env lib/B=2 --env lib/A=1 --env lib/A=9
 
 # A build that keeps the library current is trusted for both.
 prove_lib --feature lib/fast --untracked
