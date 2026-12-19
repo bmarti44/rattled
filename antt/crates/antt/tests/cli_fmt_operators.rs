@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of what a file keeps when it is written.
 
 //! `antt fmt` breaks a long line at its loosest operator, and reads the fixities off the modules that the file's `use` lines name.
 
@@ -795,5 +796,44 @@ fn a_file_is_replaced_in_one_step() {
     let mode = file.metadata().expect("there").permissions().mode();
     assert!(link.is_symlink() && mode & 0o777 == 0o640);
     assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file keeps its group. One that has another name is left alone, since that name would keep the old text. A name may be as long as names can be.
+#[test]
+#[cfg(unix)]
+fn a_file_keeps_its_group_and_its_other_names() {
+    use std::os::unix::fs::MetadataExt;
+    let long = format!("{}.antt", "L".repeat(250));
+    let dir = project("kept", &[("A.antt", "x  =  y\n"), (&long, "x  =  y\n")]);
+    let fmt = |file: &Path| {
+        let ran = (Command::new(common::antt_program()).arg("fmt").arg(file)).output();
+        let ran = ran.expect("antt runs");
+        (
+            ran.status.code(),
+            String::from_utf8_lossy(&ran.stderr).into_owned(),
+        )
+    };
+    let read = |file: &Path| std::fs::read_to_string(file).expect("readable");
+    let (file, twin) = (dir.join("A.antt"), dir.join("B.antt"));
+    std::fs::hard_link(&file, &twin).expect("a link");
+    let (code, said) = fmt(&file);
+    assert!(
+        code == Some(2) && said.contains("another hard link"),
+        "{said}"
+    );
+    assert_eq!([read(&file), read(&twin)], ["x  =  y\n"; 2]);
+
+    // (the last of the groups that the user is in: often another than a new file gets)
+    let groups = Command::new("id").arg("-G").output().expect("id runs");
+    let groups = String::from_utf8(groups.stdout).expect("text");
+    let group = groups.split_whitespace().last().expect("a group");
+    let group = group.parse().expect("a number");
+    let long = dir.join(long);
+    std::os::unix::fs::chown(&long, None, Some(group)).expect("a group of the user's");
+    assert_eq!(fmt(&long), (Some(0), String::new()));
+    assert_eq!(read(&long), "x = y\n");
+    assert_eq!(long.metadata().expect("there").gid(), group);
+    assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 3);
     let _ = std::fs::remove_dir_all(&dir);
 }

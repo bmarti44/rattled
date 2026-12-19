@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: --process-memory works on macOS too, and `antt interface` replaces
-// only its own output.
+// Changed by the Rattled project: --process-memory works on macOS too, `antt interface` replaces only
+// its own output, and `antt fmt` takes no file from its owner, its group or its other names.
 
 //! `antt` — check a file of definitions, in the surface language (`.antt`, `antt-elab`) or the
 //! textual core format (`.core.antt`, `antt-text`; the extension alone decides), optionally
@@ -614,21 +614,34 @@ fn fmt(
 }
 
 /// Puts `text` in the place of the file at `path` in one step, since another run may be reading that file for its fixities. A symlink's target is replaced, and the file's
-/// mode is kept. A file that may not be written is left alone.
+/// mode, owner and group are kept. A file that may not be written is left alone, and so is one that has another name, or an owner that a new file can't be given.
 fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let path = std::fs::canonicalize(path)?;
     let old = std::fs::OpenOptions::new().append(true).open(&path)?;
-    let mut beside = path.clone().into_os_string();
+    let was = old.metadata()?;
+    if std::os::unix::fs::MetadataExt::nlink(&was) > 1 {
+        let why = "it has another hard link, which would keep the old text (`--stdout` prints the new one)";
+        return Err(std::io::Error::other(why));
+    }
     let now = std::time::UNIX_EPOCH
         .elapsed()
         .map_or(0, |it| it.as_nanos());
-    beside.push(format!(".{}.{now:x}.fmt", std::process::id()));
+    // (a name that adds to the file's own could be too long)
+    let beside = path.with_file_name(format!(".antt-fmt.{}.{now:x}", std::process::id()));
     let mut new = std::fs::File::create_new(&beside)?;
-    let written = (old.metadata())
-        .and_then(|old| new.set_permissions(old.permissions()))
+    let written = (same_owner(&new, &was))
+        .and_then(|()| new.set_permissions(was.permissions()))
         .and_then(|()| std::io::Write::write_all(&mut new, text.as_bytes()))
         .and_then(|()| std::fs::rename(&beside, &path));
     written.inspect_err(|_| _ = std::fs::remove_file(&beside))
+}
+
+/// Gives `new` the owner and the group of the file that `was`.
+fn same_owner(new: &std::fs::File, was: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    std::os::unix::fs::fchown(new, Some(was.uid()), Some(was.gid())).map_err(|e| {
+        std::io::Error::new(e.kind(), format!("it would lose its owner or group: {e}"))
+    })
 }
 
 /// `antt check FILE.antt` on a surface file: elaborate it declaration by declaration through
