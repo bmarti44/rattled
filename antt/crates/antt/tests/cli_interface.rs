@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no interface stands for a text that can't be looked at, and its
-// folders go when a test ends.
+// Changed by the Rattled project: no interface stands for a text that can't be looked at, none is
+// written over what is no interface, and its folders go when a test ends.
 
 //! `antt interface`, and the commands that check a file over what it wrote.
 
@@ -644,6 +644,36 @@ fn no_file_is_written_through_a_link() {
     }
     room.step("q", "q", &[], UNIT);
     assert_eq!(std::fs::read(room.0.join("kept")).expect("there"), b"mine");
+}
+
+/// Nothing is replaced but an older interface and its record, and a refused call leaves nothing behind.
+#[test]
+fn no_interface_is_written_over_what_is_none() {
+    let room = Room::new("over-another-file");
+    room.library("q", "q", &[], UNIT);
+    let refused = |file: &str| {
+        room.is(&["interface", "q", file], 2, "so no interface is written");
+    };
+    for (file, other) in [("a", "a.record"), ("b.record", "b")] {
+        for text in ["mine", r#"{"a": 1}"#, ""] {
+            room.write(file, text);
+            refused(file.trim_end_matches(".record"));
+            let left = std::fs::read(room.0.join(file)).expect("there");
+            assert_eq!(left, text.as_bytes());
+            assert!(!room.0.join(other).exists(), "{other} was written");
+        }
+    }
+    for (file, record) in [
+        ("", ".record"),
+        ("q", "q.record"),
+        ("q/", "q/.record"),
+        (".", "..record"),
+    ] {
+        refused(file);
+        assert!(!room.0.join(record).exists(), "{record} was written");
+    }
+    room.step("q", "q", &[], UNIT);
+    room.step("q", "q", &[], EMPTY);
 }
 
 #[test]

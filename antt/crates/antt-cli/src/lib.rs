@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: --process-memory works on macOS too.
+// Changed by the Rattled project: --process-memory works on macOS too, and `antt interface` replaces
+// only its own output.
 
 //! `antt` — check a file of definitions, in the surface language (`.antt`, `antt-elab`) or the
 //! textual core format (`.core.antt`, `antt-text`; the extension alone decides), optionally
@@ -1891,6 +1892,22 @@ fn say_the_interfaces(table: &antt_elab::elab::Table) {
     }
 }
 
+/// Whether `antt interface` may write at `at`: nothing is there, or a link, which is replaced and not written through, or a file that begins as its own output does.
+fn may_be_replaced(at: &str, begins: &str) -> std::io::Result<bool> {
+    use std::io::Read;
+    let there = match std::fs::symlink_metadata(at) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        it => it?,
+    };
+    if !there.is_file() {
+        return Ok(there.is_symlink());
+    }
+    let mut first = Vec::new();
+    let file = std::fs::File::open(at)?;
+    file.take(begins.len() as u64).read_to_end(&mut first)?;
+    Ok(first == begins.as_bytes())
+}
+
 /// `antt interface DIR FILE`: checks the modules at DIR, and writes what they show into FILE ([`antt_elab::interface`]).
 fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
     // (a file system may ignore case)
@@ -1920,6 +1937,24 @@ fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
             return ExitCode::from(CALLED_INCORRECTLY);
         }
     };
+    if to.is_empty() {
+        say(format_args!(
+            "antt: FILE is empty, so no interface is written"
+        ));
+        return ExitCode::from(CALLED_INCORRECTLY);
+    }
+    let record_at = format!("{to}.record");
+    for (at, begins) in [(to, "antt-interface "), (&*record_at, r#"{"checked":"#)] {
+        let why = match may_be_replaced(at, begins) {
+            Ok(true) => continue,
+            Ok(false) => "`antt interface` did not write what is there".to_string(),
+            Err(e) => e.to_string(),
+        };
+        say(format_args!(
+            "antt: {at}: {why}, so no interface is written"
+        ));
+        return ExitCode::from(CALLED_INCORRECTLY);
+    }
     let carry = Some(antt_elab::session::Own {
         shows: [root.clone()].into(),
         interface: true,
@@ -1966,7 +2001,7 @@ fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
             .and_then(|()| std::fs::rename(&new, at))
             .inspect_err(|_| _ = std::fs::remove_file(&new))
     };
-    match put(&format!("{to}.record"), &record).and_then(|()| put(to, &bytes)) {
+    match put(&record_at, &record).and_then(|()| put(to, &bytes)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             say(format_args!("antt: {to}: {e}"));
