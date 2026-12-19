@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: names with control characters are refused without printing one.
 
 use super::*;
 
@@ -324,6 +325,10 @@ fn what_is_refused() {
         (r#"{"name": "a", "name": "b"}"#.into(), "stands twice"),
         (r#"{"name": "a.b"}"#.into(), "no name for a library"),
         (r#"{"name": "Prim"}"#.into(), "no name for a library"),
+        // (a control character is told, and not sent to the terminal)
+        (r#"{"name": "\u001b[2J"}"#.into(), "`\\u{1b}[2J`"),
+        (r#"{"name": "\u001b[2J.a"}"#.into(), "`\\u{1b}[2J.a`"),
+        (mounts(r#"{"\u001b[2J": "../base"}"#), "`\\u{1b}[2J`"),
         (r#"{"name": 1}"#.into(), "expected one library"),
         ("{}".into(), "expected one library"),
         (
@@ -338,5 +343,6 @@ fn what_is_refused() {
         let files: Vec<_> = others.into_iter().chain([("a", &*text)]).collect();
         let said = Laid::new("refused", &files).read("a").unwrap_err();
         assert!(said.contains(words), "{text}: {said}");
+        assert!(!said.contains('\u{1b}'), "{text}: {said:?}");
     }
 }

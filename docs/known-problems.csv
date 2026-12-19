@@ -703,7 +703,7 @@ I207,"antt: `grind` proposes no text at a goal that asks for one, though the lit
 I218,Lean translator refuses some terms that Lean's kernel accepts (K27),issue #218,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I219,rattle/proof-terms: 25.86× faster wide pattern replay and 26.81% lower peak RSS (P4),PR #219,no,no,5,open,
 I220,126× faster spill-slot benchmark and 15.7× faster large-switch compilation (P3),PR #220,no,no,5,open,
-I223,"antt check prints a project file's control characters raw when ""name"" or a ""mounts"" key holds them (D14)",issue #223; fix offered in #241,no,no,3,open,
+I223,"antt check prints a project file's control characters raw when ""name"" or a ""mounts"" key holds them (D14)",issue #223; fix offered in #241,no,no,3,fixed,antt/crates/antt-elab/src/project/file/tests.rs (what_is_refused)
 I224,"Design question: one runtime operation to start a program, with `fork` and `execve` still refused (L6)",issue #224,no,no,5,open,
 I226,scan authored markers 50.9× faster on 52 layout proofs (P4),PR #226,no,no,5,open,
 I245,[parser] `break as u8` is refused: a `break` or `return` with no value can't be followed by `as` (F12),issue #245; fix offered in #331,no,no,3,open,

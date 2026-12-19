@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: where the system can't look, a module's file may stand.
+// Changed by the Rattled project: where the system can't look, a module's file may stand, and a name's
+// control characters are written out.
 
 //! The project file (docs/packaging.md §2.2, §3.3): what an out-of-Bazel `antt` — the command
 //! line, the language server — reads to learn which LIBRARIES exist and where their sources
@@ -145,7 +146,8 @@ pub fn check_module_segment(segment: &str) -> Result<(), String> {
     }
     if segment.contains('.') {
         return Err(format!(
-            "`{segment}` is not one segment of a module's name: a dot separates two segments"
+            "`{}` is not one segment of a module's name: a dot separates two segments",
+            quoted(segment)
         ));
     }
     check_segment(segment, segment)
@@ -153,23 +155,27 @@ pub fn check_module_segment(segment: &str) -> Result<(), String> {
 
 /// [`check_module_name`]'s test of `seg`, one segment of `name`, which holds no dot. The error quotes `name`.
 fn check_segment(name: &str, seg: &str) -> Result<(), String> {
+    let shown = || quoted(name);
     if seg.is_empty() {
-        return Err(format!("`{name}` has an empty segment"));
+        return Err(format!("`{}` has an empty segment", shown()));
     }
     if seg == "deriving" {
         return Err(format!(
-            "`{name}`: `deriving` cannot be a module name segment: it is a reserved word"
+            "`{}`: `deriving` cannot be a module name segment: it is a reserved word",
+            shown()
         ));
     }
     if seg.contains(antt_text::atoms::HOLE) {
         return Err(format!(
-            "`{name}`: `◌` cannot stand in a module name (it marks an operator's argument place)"
+            "`{}`: `◌` cannot stand in a module name (it marks an operator's argument place)",
+            shown()
         ));
     }
     // (the loader takes the longest beginning of a `use` path that is a module, and would take `a.b.*` for this one)
     if seg == "*" {
         return Err(format!(
-            "`{name}`: `*` cannot be a module name segment (`from a.b use *` brings every name of the module `a.b`)"
+            "`{}`: `*` cannot be a module name segment (`from a.b use *` brings every name of the module `a.b`)",
+            shown()
         ));
     }
     // a segment is a run of the lexer's name characters, so that an `import` can write it, minus
@@ -180,7 +186,8 @@ fn check_segment(name: &str, seg: &str) -> Result<(), String> {
         .find(|&c| matches!(c, '/' | '\\' | ':') || !crate::token::is_name_char(c))
     {
         return Err(format!(
-            "`{name}` is not a module name: the character U+{:04X} cannot stand in a segment (a segment is written like any name, with no white space and none of `( ) {{ }} ; , @ \" « »`, and may not contain `/`, `\\` or `:`): modules are named by dotted path below the library's `src/`, `Data.Vec` for `src/Data/Vec.antt`",
+            "`{}` is not a module name: the character U+{:04X} cannot stand in a segment (a segment is written like any name, with no white space and none of `( ) {{ }} ; , @ \" « »`, and may not contain `/`, `\\` or `:`): modules are named by dotted path below the library's `src/`, `Data.Vec` for `src/Data/Vec.antt`",
+            shown(),
             c as u32
         ));
     }
@@ -188,7 +195,7 @@ fn check_segment(name: &str, seg: &str) -> Result<(), String> {
     if (seg == "_" || seg.starts_with('?'))
         && let Err(why) = crate::names::Name::atom(seg)
     {
-        return Err(format!("`{name}` is not a module name: {why}"));
+        return Err(format!("`{}` is not a module name: {why}", shown()));
     }
     Ok(())
 }
@@ -198,6 +205,11 @@ fn hidden(c: char) -> bool {
     c == '\n' || antt_text::lexer::is_forbidden(c)
 }
 
+/// `c` as Rust writes it by its number.
+fn by_number(c: char) -> String {
+    format!("\\u{{{:x}}}", u32::from(c))
+}
+
 /// `text` with each such character, quote and backslash written out.
 fn written_out(text: &str) -> String {
     // (not `{text:?}`: that escapes by Rust's notion of what prints, which lets through a blank
@@ -205,8 +217,22 @@ fn written_out(text: &str) -> String {
     (text.chars())
         .map(|c| match c {
             '"' | '\\' => format!("\\{c}"),
-            c if hidden(c) => format!("\\u{{{:x}}}", u32::from(c)),
+            c if hidden(c) => by_number(c),
             c => c.to_string(),
+        })
+        .collect()
+}
+
+/// `name` as an error quotes it between backticks: as it stands, but with what a reader cannot take
+/// in by eye written out. A tab does no harm and stays.
+fn quoted(name: &str) -> String {
+    (name.chars())
+        .map(|c| {
+            if c != '\t' && hidden(c) {
+                by_number(c)
+            } else {
+                c.to_string()
+            }
         })
         .collect()
 }
@@ -678,7 +704,8 @@ impl Project {
             };
             Some(format!(
                 "library `{name}` cannot be mounted at `{}` for library `{}`: {why}",
-                it.at, by.name
+                quoted(&it.at),
+                by.name
             ))
         })
     }
