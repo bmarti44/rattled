@@ -5998,7 +5998,10 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
     // a command's own help: `--help` or `-h` anywhere after the command, and `antt help CMD`, `antt --help CMD`, `antt -h CMD`
     let asks = |a: &String| a == "--help" || a == "-h";
     if args.first().is_some_and(|a| a == "help") || args.iter().any(asks) {
-        let help = match args.iter().find(|&a| !asks(a) && a != "help") {
+        let help = match args
+            .iter()
+            .find(|&a| !asks(a) && a != "help" && a != "--version")
+        {
             None => usage_text(registry),
             Some(cmd) => match help_for(cmd, registry) {
                 Some(help) => help,

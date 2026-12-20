@@ -246,7 +246,14 @@ fn a_wrong_number_of_arguments_gets_a_reason() {
         assert_eq!(err.lines().collect::<Vec<_>>(), [says, usage], "{args:?}");
     }
     // (what the second line names is there)
-    for args in [&["help"][..], &["--help"], &["-h"], &["help", "--help"]] {
+    for args in [
+        &["help"][..],
+        &["--help"],
+        &["-h"],
+        &["help", "--help"],
+        &["--version", "--help"],
+        &["-h", "--version"],
+    ] {
         let help = antt(args);
         assert_eq!(help.status.code(), Some(0), "{args:?}");
         assert!(String::from_utf8_lossy(&help.stdout).starts_with("usage: antt check"));
