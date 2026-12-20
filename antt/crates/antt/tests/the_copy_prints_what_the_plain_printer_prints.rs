@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of a level whose name is a number.
 
 //! A term is shown in two steps: `antt_text::copy::Copier` copies it out of the arena, and
 //! `antt_text::show::layout` spells the copy. Here both print the type and the body of
@@ -343,6 +344,28 @@ fn the_forms_that_no_text_can_state_print_alike() {
     for form in BY_HAND {
         assert!(forms.contains(form), "{form}: {forms:?}");
     }
+}
+
+/// The first difference, if any, in the types and bodies of the definitions of `text`.
+fn differs_in(text: &str) -> Option<String> {
+    let mut s = core_session(antt_terms::StackBudget::UNLIMITED);
+    s.load(text).expect("definitions");
+    let defs = s.items().iter().filter_map(|item| match item {
+        Item::Def(d) => s.globals().def(*d),
+        _ => None,
+    });
+    defs.flat_map(|def| {
+        let terms = [Some(def.ty), def.body.term()].into_iter().flatten();
+        terms.map(|t| (&def.level_names, t))
+    })
+    .find_map(|(levels, t)| differs(&s, levels, t, &mut Default::default()))
+}
+
+/// Bare, `Type 1` would be another type.
+#[test]
+fn a_level_whose_name_is_a_number_is_quoted() {
+    let text = "f {\"1\"} : (A : Type \"1\") → A → A\nf = λ A a. a\n";
+    assert_eq!(differs_in(text), None);
 }
 
 /// A bare use of an item whose name is the empty string writes nothing where names are written as they
