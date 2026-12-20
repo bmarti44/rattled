@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a level whose name is a number is quoted.
+// Changed by the Rattled project: a level whose name is a number is quoted, and core text always writes `Path`.
 
 //! Copies a kernel term out of the arena into a [`Term`]: it looks up the names of the items that the term
 //! mentions, chooses a name for every binder, and recognizes the shapes that have a spelling of their own
@@ -8576,13 +8576,6 @@ impl Walk<'_, '_> {
                     }
                     Some((a0, a1)) => {
                         let x = occurs(ts, a, 0).then(|| self.fresh(names, binders[0]));
-                        // (The word `Path` is the prelude's. Where something else is spelled so, the item is written whole, and applied.)
-                        let whole = (x.is_none() && self.is_hidden_from_the_prelude(names, "Path"))
-                            .then(|| {
-                                let path =
-                                    self.reference(names, self.floor, 1, "Prim.Path".into(), None);
-                                self.add(Node::Def(Item::Known(path), [].into()))
-                            });
                         self.typed.push(names.len());
                         names.push(x.clone().unwrap_or_else(|| "_".into()));
                         let from = self.nodes.len();
@@ -8601,13 +8594,11 @@ impl Walk<'_, '_> {
                         let a1 = self.go(names, a1);
                         names.pop();
                         self.typed.pop();
-                        match whole {
-                            Some(path) => {
-                                let f = self.add(Node::App(path, a));
-                                Node::App(self.add(Node::App(f, a0)), a1)
-                            }
-                            None => Node::Path(x, a, a0, a1),
+                        // (The word `Path` is the prelude's in surface text, and may be hidden there.)
+                        if x.is_none() && self.is_hidden_from_the_prelude(names, "Path") {
+                            self.goes_behind_prim(names);
                         }
+                        Node::Path(x, a, a0, a1)
                     }
                     None => {
                         self.typed.extend(names.len()..names.len() + binders.len());

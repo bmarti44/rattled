@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a test of a level whose name is a number.
+// Changed by the Rattled project: tests of a level whose name is a number, and of a variable
+// named `Path`.
 
 //! A term is shown in two steps: `antt_text::copy::Copier` copies it out of the arena, and
 //! `antt_text::show::layout` spells the copy. Here both print the type and the body of
@@ -365,6 +366,13 @@ fn differs_in(text: &str) -> Option<String> {
 #[test]
 fn a_level_whose_name_is_a_number_is_quoted() {
     let text = "f {\"1\"} : (A : Type \"1\") → A → A\nf = λ A a. a\n";
+    assert_eq!(differs_in(text), None);
+}
+
+/// No variable hides core text's word `Path`.
+#[test]
+fn a_path_type_under_a_variable_named_path_is_written_with_the_word() {
+    let text = "data N : Type 0 where\n  z : N\n\nf : N → N\nf = λ \"Path\". (the (Path N z z) (⟨_⟩ z)) @ 0\n";
     assert_eq!(differs_in(text), None);
 }
 
