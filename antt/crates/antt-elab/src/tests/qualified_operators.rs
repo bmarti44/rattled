@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it tests operators of a block named `package` too.
 
 //! An operator with its module before its first part, `a X.* b` (spec §2.4).
 
@@ -127,6 +128,36 @@ k l = elim l [ X.[] ↦ zero | x X.∷ xs ↦ x X.+ x ]
     for d in &c.decls {
         assert_eq!(d.status, Status::Admitted, "{}: {:?}", d.name, d.errors);
     }
+}
+
+/// The keyword `package` and a block of that name lead to two operators, also side by side in one sequence.
+#[test]
+fn a_block_named_package_is_not_the_keyword() {
+    let text = "\
+mod «package» where
+  pub mod lib where
+    pub mod X where
+      infixl 6 ◌+◌
+      abbrev pub ◌+◌ : ℕ → ℕ → ℕ
+      a + b = zero
+
+a : Path ℕ (suc zero «package».lib.X.+ suc zero package.lib.X.+ suc zero) (suc zero)
+a = λ i. suc zero
+
+b : Path ℕ (suc zero package.lib.X.+ suc zero «package».lib.X.+ suc zero) zero
+b = λ i. zero
+
+c : ℕ
+c = «package».lib.X.+ zero
+";
+    let c = run_as(&FILES, "lib.Use", &format!("{HEADER}{text}"));
+    assert!(c.stopped.is_none(), "{:?}", c.stopped);
+    let (last, others) = c.decls.split_last().expect("they are there");
+    for d in others {
+        assert_eq!(d.status, Status::Admitted, "{}: {:?}", d.name, d.errors);
+    }
+    let said = last.errors[0].message.to_string();
+    assert!(said.contains("before `«package».lib.X.+`"), "{said}");
 }
 
 #[test]

@@ -1,5 +1,5 @@
 # AnTT's primer, the fine print of §4: the language
-<!-- Changed by the Rattled project: grind tells texts apart. -->
+<!-- Changed by the Rattled project: grind tells texts apart, and some operators that were misread are not. -->
 
 The short form is `primer.md`, beside this page, under the same section numbers.
 Read that first.
@@ -682,7 +682,6 @@ A `mod` line without `pub` stops it, as it stops a `use` path, and the refusal s
 A `mod` child of the module that you write in heads a path too: under `mod kid`, `kid.x`, with no `use` line.
 Where something hides a library's name, a child, an `as` name or a name of the prelude too, begin the path with `package`: `package.std.Nat.zero-add`.
 Behind `package.` the next name is read among the libraries and `Prim` alone, whatever the file binds, on a `use` line too; `package.c` is the root of your own library `c`.
-Name no block `«package»`: beside its operators, an operator behind the keyword is read as the block's.
 `package` is a reserved word: a thing of that name is written `«package»`.
 A native extension's module is named by its path too, `Prim.Native.Nat.ℕ`, where the extension is enabled.
 The only glob is of a module below your own, at any depth: `from Basic use *` in `c/Set.antt` brings every `pub` name of its child `c.Set.Basic`.

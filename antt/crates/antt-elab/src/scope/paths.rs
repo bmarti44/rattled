@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`.
 
 //! What a dotted name refers to, and the refusal of one that refers to nothing.
 
@@ -491,7 +492,7 @@ impl<'a, 't> Scoper<'a, 't> {
             }
             let begins = self.path_read(name, span)?;
             if let Begins::Modules(table, rest) = &begins
-                && self.begins_an_operator((name, self.text(t), span), (table, rest))?
+                && self.begins_an_operator((name, span), (table, rest))?
             {
                 return Ok(Named::Part);
             }
