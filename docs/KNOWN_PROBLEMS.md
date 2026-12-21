@@ -11,7 +11,7 @@ What is wrong with Rattle and Rattled, as far as we know, and the phase of [the 
 | `FE1`–`FE69` | Upstream's [known bugs in the front end](../rattle/docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) |
 | `CT1`–`CT78` | Upstream's [contracts that mislead](../rattle/docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead) |
 | `HO1`–`HO18` | Upstream's [known holes](../rattle/docs/THREAT_MODEL_DETAILS.md#known-holes) |
-| `AnTT-…` | The 257 rows still marked open in the proof checker's [own record](../antt/docs/soundness-record.md), under its ids. (F) accepts something false, (S) is stale or means something else than it says, (N) breaks a rule and nothing false follows, (Q) answers a question wrongly |
+| `AnTT-…` | The 256 rows still marked open in the proof checker's [own record](../antt/docs/soundness-record.md), under its ids. (F) accepts something false, (S) is stale or means something else than it says, (N) breaks a rule and nothing false follows, (Q) answers a question wrongly |
 | `I` and a number | Upstream's issue or pull request with that number |
 | `RT` and a number | Differences from Rust that our [random tests](../tools/ci/random_tests.py) found |
 | Other letters | An inventory made for this project from the source, the documents, two outside audits, the press and public discussions |
@@ -31,7 +31,7 @@ A new problem gets a row before anyone works on it.
 | Builds without proofs aren't memory safe | No check on an index or an overflow, 13 listed memory bugs, and `as u16` may [not cut a number off](https://github.com/anthropics/rattle/issues/281) | `F8`, `F9`, `R11`, `I281` | 3 |
 | The front end silently changes programs | 56 more listed bugs. The same file can print [1 with Rust and 2 with Rattle](https://github.com/anthropics/rattle/issues/335), even when proved | `FE1`–`FE69`, `F22`, `I335` | 3 |
 | Contracts can say less than they seem to | 78 listed traps | `CT1`–`CT78` | 3 |
-| The proof checker can accept something false | 7 open cases, and 244 lesser ones, such as 63 where a text means something other than it says. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
+| The proof checker can accept something false | 7 open cases, and 243 lesser ones, such as 62 where a text means something other than it says. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
 | Unsafe defaults | `HashMap` has a fixed public seed, so an attacker can make keys collide. `#[forbid(unsafe_code)]` is ignored | `L15`, `F23` | 3 |
 | Foreign code can break a safe program | An enum from C isn't checked, a large stack frame can jump over the guard, and an exported `close` silently replaces the system's | `C6`, `C7`, `S15` | 3 |

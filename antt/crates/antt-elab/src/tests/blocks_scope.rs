@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two cases of fixity lines in a `mutual` block.
 
 //! Named blocks in the scope check: names, tables, lines, types beside a block, and applying (docs/elaborator/s3-scope-and-resolution.md).
 
@@ -1156,6 +1157,35 @@ mutual
     e : Id S (c ∷ c ∷ c) c → F → E
   data F : Type 0 where
     ◌∷◌ : F → E → F
+### fixity-in-a-mutual-block-of-what-a-line-brings no names `◌⊕◌`, which is not declared in this block
+== M
+mod M (n : L.O.N) where
+abbrev pub ◌⊕◌ : L.O.N → L.O.N → L.O.N
+◌⊕◌ a b = n
+== A
+mod _ (n : L.O.N) where
+  from L.M n use ◌⊕◌
+  mutual
+    infixl 6 ◌⊕◌
+    f : L.O.N → L.O.N
+    f a = a
+### fixities-of-its-own-in-a-mutual-block ok
+== M
+mod M (n : L.O.N) where
+abbrev pub ◌⊕◌ : L.O.N → L.O.N → L.O.N
+◌⊕◌ a b = n
+== A
+mod _ (n : L.O.N) where
+  infixl 6 ◌⊕◌
+  from L.M n use ◌⊕◌
+  mutual
+    infixl 5 ◌⊗◌
+    ◌⊗◌ : L.O.N → L.O.N → L.O.N
+    a ⊗ b = a ⊘ b ⊕ n ⊕ n
+      where
+        infixl 4 ◌⊘◌
+        ◌⊘◌ : L.O.N → L.O.N → L.O.N
+        c ⊘ d = d
 ### section-above-a-line-that-shares ok
 == K
 pub data E : Type 0 where

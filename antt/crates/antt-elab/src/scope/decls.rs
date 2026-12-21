@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `mutual` block states no fixity of what a `use` line brought.
 
 //! Fixities, `module _` blocks, functions, rulesets, data types, records and `mutual` blocks.
 
@@ -98,6 +99,17 @@ impl<'a, 't> Scoper<'a, 't> {
                     crate::matter::scope::Finding::FixityTwiceInABlock {
                         name: s.named_at(n),
                         first_at: s.span(*first),
+                    }
+                });
+            }
+            // (what a `use` line above the `mutual` block brought has its fixity already, so this line would change nothing)
+            if self.in_mutual
+                && self.brought_late(&name)
+                && self.pending.named(&name).next().is_none()
+            {
+                return self.finds_cold(self.span(n), |s| {
+                    crate::matter::scope::Finding::FixityOfWhatIsNotDeclaredHere {
+                        name: s.named_at(n),
                     }
                 });
             }
