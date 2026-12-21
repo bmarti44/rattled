@@ -802,7 +802,7 @@ I1575,remove the folders that the cli_interface tests leave (D18),PR #1575,no,no
 I1584,"shape_report: Triangle::area returns zero for valid sides (2^52, 2^52, 1) (P7)",issue #1584; fix offered in #1648,no,no,3,open,
 I1592,carry-nat: a mistyped --check after the root must not become a write (D11),issue #1592; fix offered in #1602,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
 I1595,"Docs vs observed behaviour: derived partial_cmp, local Box-move guard, lock()/join() in the Rust dialect (D16/F4/F9)",issue #1595; fix offered in #1605,no,yes,3,open,
-I1611,Fix/dns cname rdata boundary - reject malformed CNAME records with trailing RDATA bytes (L10),PR #1611,no,no,3,open,
+I1611,Fix/dns cname rdata boundary - reject malformed CNAME records with trailing RDATA bytes (L10),PR #1611,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
 I1616,antt-elab: no interface stands for a text that can't be looked at (E291) (K6),PR #1616,no,yes,3,fixed,antt/crates/antt/tests/cli_interface.rs (no_interface_stands_for_a_text_that_cannot_be_looked_at)
 I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,fixed,antt/crates/antt-tree/src/bytes.rs (a_bool_is_zero_or_one)
 I1624,ignore trailing comments on options lines in resolv.conf (L10),PR #1624,no,no,3,open,

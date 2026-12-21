@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: more malformed replies.
 
 //! What a made-up name server says.
 
@@ -42,6 +43,10 @@ pub fn replies(question: &[u8], is_stream: bool) -> Vec<Vec<u8>> {
         b"alias" => {
             let alias = record(&ASKED, ALIAS, b"\x01X\x00");
             let records = [alias, record(b"\x01y\x00", kind, address), record(b"\x01x\x00", kind, address)];
+            vec![message(question, [0x81, 0x80], &records)]
+        }
+        b"padded" => {
+            let records = [record(&ASKED, ALIAS, b"\x01x\x00\x00"), record(b"\x01x\x00", kind, address)];
             vec![message(question, [0x81, 0x80], &records)]
         }
         b"mixed" => {

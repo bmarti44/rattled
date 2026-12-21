@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an alias fills its record.
 
 //! Writing a question and reading its answer. No bytes can make the reading panic or go on forever.
 
@@ -136,6 +137,9 @@ fn addresses(message: &[u8], start: usize, kind: u16) -> Option<Vec<IpAddr>> {
         let record = Record::at(message, position)?;
         if record.class == INTERNET && are_same_names(message, position, wanted)? {
             if record.kind == ALIAS {
+                if after_name(message, record.start)? != record.end {
+                    return None;
+                }
                 wanted = record.start;
             } else if record.kind == kind && let Some(address) = address(kind, record.data) {
                 found.push(address);

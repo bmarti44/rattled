@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a test of zones.
+// Changed by the Rattled project: a test of zones, and more malformed replies.
 
 //! Each reply, each of its starts, and each with one byte changed.
 
@@ -45,7 +45,7 @@ fn main() {
     }
 
     let mut accepted = 0;
-    for host in ["both", "four", "alias", "mixed", "long", "forged", "loop", "cut", "failing"] {
+    for host in ["both", "four", "alias", "mixed", "long", "forged", "loop", "cut", "failing", "padded"] {
         for kind in [IPV4, IPV6] {
             let question = Name::new(host.as_bytes(), b"").unwrap().question(7, kind);
             for reply in replies(&question, false) {
