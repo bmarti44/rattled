@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: Bazel sets memory aside for large_code.
+# Changed by the Rattled project: Bazel sets memory aside for large_code, and bootstrap.sh has a test.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:logic.bzl", "logic_test")
@@ -250,6 +250,13 @@ logic_test(
         ("_optimized", True),
     ]
 ]
+
+sh_test(
+    name = "bootstrap_test",
+    size = "small",
+    srcs = ["bootstrap.sh"],
+    data = ["//:bootstrap.sh"],
+)
 
 sh_test(
     name = "checked_test",

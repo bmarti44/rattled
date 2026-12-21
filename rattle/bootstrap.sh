@@ -13,10 +13,15 @@
 #
 # Given a compiler, as in `./bootstrap.sh build/rattle`, it has that build stage 1, which is much faster.
 # That compiler is then trusted, and no stage has a theorem.
+# Changed by the Rattled project: a wrong argument is refused before the old build is removed.
 
 set -euo pipefail
 
 given=${1:+$(realpath "$1")}
+if [ $# -gt 1 ] || { [ $# = 1 ] && [[ ! -f $given || ! -x $given ]]; }; then
+  echo "usage: $0 [COMPILER], where COMPILER is an executable file" >&2
+  exit 2
+fi
 cd "$(dirname "$0")"
 source bootstrap/steps.sh
 

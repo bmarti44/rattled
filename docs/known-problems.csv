@@ -789,7 +789,7 @@ I1456,"antt-values: a char literal with a multi-char payload is silently truncat
 I1457,antt-tactics cc: a pair compared at the SMALL step budget is never retried at the larger last-try budget (K16),issue #1457; fix offered in #1622,no,no,3,open,
 I1458,"antt: omega caches a lemma-instance failure caused only by an expired costly-match clock, so later steps never retry it (K16)",issue #1458; fix offered in #1607,no,no,3,fixed,antt/crates/antt/tests/omega.rs (a_lemma_that_a_clock_left_out_is_read_again)
 I1462,refuse a number past u128::MAX in two readers (K18),PR #1462,yes,yes,3,fixed,"antt/crates/antt-bytes/src/wire.rs (a_number_past_u128_max_is_refused, also in antt-values' globals/load.rs, and a_damaged_file_is_not_passed_over in antt-core)"
-I1511,Validate bootstrap arguments before touching build outputs (B13),PR #1511,no,no,3,open,
+I1511,Validate bootstrap arguments before touching build outputs (B13),PR #1511,no,no,3,fixed,rattle/tests/config/bootstrap.sh
 I1517,"antt check and antt report quote text from the file a module's symbolic link leads to, including whole private keys (D14)",issue #1517; fix offered in #1540,no,no,3,open,
 I1519,name missing --contracts instead of split-function hint on PartPasses failure (D6),PR #1519,no,no,3,open,
 I1531,"Lean translator: a project's own `VAdd`, or a root over `Sort u`, can make AnTT accept a theorem that is false in Lean (K27)",issue #1531,yes,yes,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
