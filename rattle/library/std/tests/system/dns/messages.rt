@@ -24,7 +24,7 @@ fn describe(answer: Option<Answer>) -> String {
 }
 
 fn main() {
-    let text = b"; no server\nsearch a.example b.example. # c\noptions ndots:2 timeout:99 attempts:0 x";
+    let text = b"; no server\nsearch a.example b.example. # c\noptions ndots:2 timeout:99 attempts:0 x # ndots:3";
     let resolver = Resolver::parse(text);
     print!("{:?} {} ", resolver.servers, resolver.search.len());
     println!("{} {:?} {}", resolver.dots, resolver.timeout, resolver.attempts);
