@@ -38,4 +38,6 @@ failing: server failure
 failing: server failure
 padded: failed
 padded: failed
+reserved: failed
+reserved: failed
 true

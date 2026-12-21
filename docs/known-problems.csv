@@ -566,7 +566,7 @@ L6,"No supported subprocess creation API, including the equivalent of `Command`,
 L7,Environment mutation and some OS facilities are unavailable. User and home-directory lookup has limited platform integration.,inventory; Standard library,no,no,-,limit,A missing convenience that gives a clear error
 L8,"Public syscall coverage omits `mmap`, `mprotect`, `sigaltstack`, `io_uring` and related OS integration.","inventory; Reference, missing features, RattleWire",no,no,-,limit,Not offered. Memory-mapped files and `io_uring` give a clear error
 L9,"TCP, UDP and DNS exist, but high-level socket operations require unconfined code and offer considerably weaker behavioral claims than many applications need.","inventory; Network exports, std, socket examples, rattle-http",no,no,5,open,
-L10,"DNS lookup bypasses ordinary NSS integration. Reported defects also concern IPv6 zones in `/etc/hosts` and in an address to look up, configuration comments and malformed DNS responses.",inventory; std DNS behavior; reports #138 #330 #1610 #1611 #1624 #1626,yes,yes,3,open,
+L10,"DNS lookup bypasses ordinary NSS integration. Reported defects also concern IPv6 zones in `/etc/hosts` and in an address to look up.",inventory; std DNS behavior; reports #138 #330 #1610 #1611 #1624 #1626,yes,yes,3,open,
 L11,TCP listen backlog is fixed at 128 through the ordinary interface.,inventory; reports #1439,no,no,5,open,
 L12,No bundled supported HTTP/TLS client or TLS server integration in the public standard-library surface.,"inventory; Network exports, rattle-http limits; reports #1601",no,no,-,limit,Left to community projects
 L13,"Clock and sleep APIs exist, including fallible alternatives. Their convenient forms can panic and their execution depends on vDSO and OS assumptions.","inventory; std, backend assumptions",no,no,5,open,
@@ -806,7 +806,7 @@ I1611,Fix/dns cname rdata boundary - reject malformed CNAME records with trailin
 I1616,antt-elab: no interface stands for a text that can't be looked at (E291) (K6),PR #1616,no,yes,3,fixed,antt/crates/antt/tests/cli_interface.rs (no_interface_stands_for_a_text_that_cannot_be_looked_at)
 I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,fixed,antt/crates/antt-tree/src/bytes.rs (a_bool_is_zero_or_one)
 I1624,ignore trailing comments on options lines in resolv.conf (L10),PR #1624,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
-I1626,reject reserved DNS label prefixes in after_name (L10),PR #1626,no,no,3,open,
+I1626,reject reserved DNS label prefixes in after_name (L10),PR #1626,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
 I1627,"antt-tactics: power monotonicity, affine E-matching on listed lemmas, and native Nat.compare reading in omega (K17)",PR #1627,no,no,3,open,
 I1628,20.8% lower peak RSS in an x86 emission fixture: tighten assembler scratch allocation (P3),PR #1628,no,no,5,open,
 I1629,63% lower median write time for four-record native plain Splicer output (P4),PR #1629,no,no,5,open,
