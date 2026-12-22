@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: check_status_test is new.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
@@ -30,5 +31,15 @@ sh_test(
     ],
     tags = [
         "cpu:8",
+    ],
+)
+
+sh_test(
+    name = "check_status_test",
+    size = "small",
+    srcs = ["check_status_test.sh"],
+    data = [
+        "check.sh",
+        "compare.awk",
     ],
 )
