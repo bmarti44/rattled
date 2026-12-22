@@ -159,20 +159,33 @@ RULES = [python, shell, workflows, links, problems, notices, owner, short, priva
 
 
 def crates(tree, path):
-    """The AnTT crates that the change touches."""
-    touched = [file for file in tree.changed if not path or file == path or file.startswith(path.rstrip("/") + "/")]
-    found = {re.match(r"antt/((?:crates|kernels)/[^/]+)/", file) for file in touched}
-    folders = sorted(match[1] for match in found if match and (tree.root / "antt" / match[1] / "Cargo.toml").exists())
-    return [re.search(r'^name = "(.+)"', tree.read(f"antt/{folder}/Cargo.toml"), re.MULTILINE)[1] for folder in folders]
+    """The AnTT crates that the change touches, each with the tests to run, as cargo's options."""
+    found = {}
+    for file in tree.changed:
+        within = not path or file == path or file.startswith(path.rstrip("/") + "/")
+        match = re.match(r"antt/((?:crates|kernels)/[^/]+)/(?:tests/([^/.]+))?", file)
+        if within and match and (tree.root / "antt" / match[1] / "Cargo.toml").exists():
+            folder, program = tree.root / "antt" / match[1], match[2]
+            name = re.search(r'^name = "(.+)"', (folder / "Cargo.toml").read_text(encoding="utf-8"), re.MULTILINE)[1]
+            tests = found.setdefault(name, set())
+            if program and ((folder / f"tests/{program}.rs").exists() or (folder / f"tests/{program}/main.rs").exists()):
+                tests.add(f"--test={program}")
+            else:
+                # The crate antt has some 200 test programs, which take 25 GB to build.
+                tests.add("--bins" if name == "antt" else "--all-targets")
+    return {name: ["--all-targets"] if "--all-targets" in tests else sorted(tests) for name, tests in found.items()}
 
 
-def test_crates(tree, names):
-    packages = [part for name in names for part in ("--package", name)]
-    return (
-        tree.run(["cargo", "fmt", "--check", *packages], "antt")
-        or tree.run(["cargo", "clippy", "--quiet", "--all-targets", *packages, "--", "-D", "warnings"], "antt")
-        or tree.run(["cargo", "test", "--quiet", *packages], "antt")
-    )
+def test_crates(tree, tests):
+    for name, options in tests.items():
+        found = (
+            tree.run(["cargo", "fmt", "--check", "--package", name], "antt")
+            or tree.run(["cargo", "clippy", "--quiet", "--package", name, *options, "--", "-D", "warnings"], "antt")
+            or tree.run(["cargo", "test", "--quiet", "--package", name, *options], "antt")
+        )
+        if found:
+            return found
+    return []
 
 
 def not_run(tree):
@@ -186,10 +199,10 @@ def main(path=None, root=pinned.ROOT, tests=True):
         print(f"FAIL check: {', '.join(pinned.missing())} isn't installed\n  Try: ./dev setup")
         return 1
     tree = Tree(root)
-    names = crates(tree, path) if tests else []
+    touched = crates(tree, path) if tests else {}
     with ThreadPoolExecutor() as pool:
         failures = {rule.__name__: found for rule, found in zip(RULES, pool.map(lambda rule: rule(tree), RULES)) if found}
-    if names and not failures and (found := test_crates(tree, names)):
+    if not failures and (found := test_crates(tree, touched)):
         failures["crates"] = found
     if failures:
         log = tree.root / ".agent/check.log"
@@ -199,6 +212,7 @@ def main(path=None, root=pinned.ROOT, tests=True):
         print("\n".join("\n".join(next(iter(failures.values()))).splitlines()[:30]))
         print(f"  Again: ./dev check{f' {path}' if path else ''}\n  All of it: {log}")
         return 1
+    names = [name if options == ["--all-targets"] else f"{name} ({' '.join(options)})" for name, options in touched.items()]
     checked = "the rules" + (f" and the tests of {', '.join(names)}" if names else "")
     commit = tree.git("rev-parse", "--short", "HEAD").strip()
     print(f"PASS {checked}, at {commit}{' with uncommitted changes' if tree.git('status', '--porcelain') else ''}")
