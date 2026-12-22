@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""The one command for work in this repository.
+
+./dev setup           get this machine ready: pinned tools in your own cache folder, no sudo
+./dev check [PATH]    is the change right so far? PATH limits which crates are tested
+./dev merge BRANCH    move main to the branch's last commit, if it keeps every rule
+"""
+
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools/dev"))
+
+
+def main():
+    command, arguments = (sys.argv[1] if len(sys.argv) > 1 else "help"), sys.argv[2:]
+    if command == "setup" and not arguments:
+        import pinned
+
+        return pinned.setup()
+    if command == "check" and len(arguments) <= 1:
+        import check
+
+        return check.main(arguments[0] if arguments else None)
+    if command == "merge" and len(arguments) == 1:
+        import merge
+
+        return merge.main(arguments[0])
+    print(__doc__.strip())
+    return 0 if command in ("help", "-h", "--help") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,39 @@
+# Runs ./dev check on each branch, and on pull requests from outside.
+
+name: Check
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the change and the history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Get the tools that are kept
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rattled/tools
+          key: tools-${{ hashFiles('tools/dev/pinned.py', 'antt/rust-toolchain.toml') }}
+
+      - run: ./dev setup
+      - run: ./dev check
+
+      - name: Test the checks, if they change
+        run: |
+          git diff --quiet origin/main...HEAD -- dev tools .github || python3 -m unittest discover --start-directory tools/dev

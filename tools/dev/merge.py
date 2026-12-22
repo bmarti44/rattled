@@ -1,0 +1,78 @@
+"""Moves main to a branch's last commit, if that commit keeps the rules that a change can't check itself.
+
+What was tested is what goes in, commit for commit. GitHub makes no commit of its own, since those
+carry the account's private address.
+
+Someone other than its author reads the change against INTENT.md, and comments on the commit:
+
+    Intent: yes, goal 2
+    Judge: yes, Astra, REASON      only if it changes what judges changes
+
+The last such line counts, so a later no stops it.
+"""
+
+import json
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pinned
+
+REPOSITORY = "bmarti44/rattled"
+# What decides whether a change passes. A change to it needs a judge's word.
+JUDGES = re.compile(r"dev$|tools/(?!agents/lessons\.json$)|\.github/")
+
+
+def run(*command):
+    return subprocess.run(command, cwd=pinned.ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def refusals(contains_main, files, comments, checks):
+    """Why the commit can't go in, if anything. `checks` has GitHub's conclusion for each check by name."""
+    said = dict(re.findall(r"^(Intent|Judge): (.*)$", "\n".join(comments), re.MULTILINE))
+    if not contains_main:
+        yield "it doesn't contain the newest main. Rebase it"
+    if "INTENT.md" in files:
+        yield "it changes INTENT.md, which only the owner does"
+    if not re.match(r"yes, goal \d", said.get("Intent", "")):
+        yield "the last word on its intent isn't 'Intent: yes, goal N', in a comment on the commit"
+    if any(map(JUDGES.match, files)) and not re.match(r"yes, \w", said.get("Judge", "")):
+        yield "it changes what judges changes, and the last judge's word on it isn't 'Judge: yes, WHO, REASON'"
+    if "check" not in checks:
+        yield "GitHub hasn't checked it. Push the branch"
+    for name, conclusion in checks.items():
+        if conclusion not in ("success", "skipped"):
+            yield f"on GitHub, {name} says {conclusion or 'nothing yet'}"
+
+
+def main(branch):
+    run("git", "fetch", "--quiet", "origin", "main", branch)
+    commit = run("git", "rev-parse", f"origin/{branch}").strip()
+    contains_main = not subprocess.run(["git", "merge-base", "--is-ancestor", "origin/main", commit], cwd=pinned.ROOT).returncode
+    names = ["git", "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames"]
+    files = run(*names, f"origin/main...{commit}").splitlines()
+    about = f"repos/{REPOSITORY}/commits/{commit}"
+    # Only the owner's account and its agents can speak for a change.
+    comments = [
+        c["body"] for c in json.loads(run("gh", "api", f"{about}/comments?per_page=100")) if c["author_association"] == "OWNER"
+    ]
+    checks = {c["name"]: c["conclusion"] for c in json.loads(run("gh", "api", f"{about}/check-runs?per_page=100"))["check_runs"]}
+    if found := list(refusals(contains_main, files, comments, checks)):
+        print(f"FAIL merge of {branch}, at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
+        return 1
+    # main's copy of the rules. Its tests ran on GitHub, where a stranger's code can do no harm.
+    with tempfile.TemporaryDirectory() as scratch:
+        judge, judged = Path(scratch) / "main", Path(scratch) / "change"
+        try:
+            run("git", "worktree", "add", "--detach", str(judge), "origin/main")
+            run("git", "worktree", "add", "--detach", str(judged), commit)
+            if subprocess.run(["python3", "-B", str(judge / "tools/dev/check.py"), str(judged), "--rules"]).returncode:
+                return 1
+        finally:
+            for folder in (judge, judged):
+                subprocess.run(["git", "worktree", "remove", "--force", str(folder)], cwd=pinned.ROOT, capture_output=True)
+    run("git", "push", "--quiet", "origin", f"{commit}:refs/heads/main")
+    run("git", "push", "--quiet", "origin", "--delete", branch)
+    print(f"PASS merge of {branch}, at {commit[:9]}")
+    return 0

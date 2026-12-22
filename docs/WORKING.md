@@ -6,7 +6,7 @@
 
 - **Everything goes through it before work starts:** issues, pull requests, tasks, agents' own ideas and review findings. If the owner asks for something that doesn't fit, say so and let them decide.
 - **Whoever judges a change is not whoever wrote it.** The reviewer reads the real change against the `INTENT.md` on `main` and records one line, such as `Intent: yes, goal 2` or `Intent: no, question 3, the stack checker already does this`.
-- **Outside issues and pull requests** get that line in a short, polite reply. A clear no is closed. An unclear one is labelled `for-owner` and waits, without blocking anything.
+- **Outside issues and pull requests** get that line in a short, polite reply. A clear no is closed. A pull request that fits is rebased onto a branch of ours, with its author's name kept, and goes in from there. If it touches `.github/` or `tools/`, someone judges it before the push, because a branch of ours runs its workflows with our rights. An unclear one is labelled `for-owner` and waits, without blocking anything.
 
 ## A repository made for agents
 
@@ -20,6 +20,7 @@
 | `./dev check [PATH]` | Is my change right so far? Formatting, repository rules, and the affected crates and tests, run with the edited compiler. |
 | `./dev test [TARGET]` | Is it right everywhere it can matter? What this machine can't run goes to GitHub, for one exact commit. It refuses if there are uncommitted changes. |
 | `./dev diff [TARGET]` | What did my compiler change really do? It lists the functions whose intermediate code changed. |
+| `./dev merge BRANCH` | May this change go in? If it keeps every rule, `main` moves to it. |
 
 A pass prints one line that says what was checked, such as `PASS parser tests, arm64-macos, compiler 8bc419a, 14 s, development check`. A failure prints the first real error, what to try, the exact command to run again and where the full log is, in 40 lines at most.
 
@@ -34,17 +35,17 @@ A pass prints one line that says what was checked, such as `PASS parser tests, a
 Where only agents work, the main risk is one that gets a pass by weakening the goal. Upstream's guide forbids that, but nothing enforces it.
 
 - **Tools find the change.** `./dev check` lists every contract, definition, axiom, proof exclusion and expected result that differs from `main`. It uses [`rattle-audit`](https://github.com/dhruvildarji/rattle-audit) (Apache-2.0, pinned), which can also ask Rattle whether an edited contract still covers the old one, and every line that `antt-core --show NAME --hashes` prints.
-- **Astra judges it.** The tools can't always tell whether an edited contract got weaker. So such a change is a pull request of its own, and Astra reviews it before it is merged. The phase's Astra session starts with the first of these.
-- **A change can't rewrite its own judge.** Before a merge, the main session runs `main`'s copy of the checks on the exact commit that it merges, which has to contain the newest `main`. Edited checks and workflows are judged like edited contracts. Once `INTENT.md` is in, a pull request that touches it is refused.
+- **Astra judges it.** The tools can't always tell whether an edited contract got weaker. So such a change is a branch of its own, and Astra reviews it before it goes in. The phase's Astra session starts with the first of these.
+- **A change can't rewrite its own judge.** `./dev merge BRANCH` moves `main` to one exact commit. That has to contain the newest `main`, pass on GitHub, and pass `main`'s copy of the rules. A comment on the commit has to give the line on its intent and, if it edits the checks or a workflow, a judge's word. A change that touches `INTENT.md` is refused.
 - **Contracts are tested too.** `rattle-mutate`, from the same project, plants small bugs in a function. Where the proof still passes, an agent finds out whether the contract is too weak.
 
 ### Fast
 
 - **Bazel stays.** Its rules already limit an edit to its own crate and the final program. Another build system wouldn't help, because the time goes into rebuilding the compiler and proving again with it.
-- **The last compiler from `main` does the proving** on a pull request. Upstream's rules already work with such a prebuilt compiler, so Bazel reuses every proof that the change doesn't touch.
+- **The last compiler from `main` does the proving** on a branch. Upstream's rules already work with such a prebuilt compiler, so Bazel reuses every proof that the change doesn't touch.
 - **The edited compiler runs the tests,** in a second Bazel run with upstream's `--//bazel:rattle` setting. It also proves again the crates whose intermediate code it changed. If the change touches the logic or the proof steps, it does all the proving, because a compiler refuses any other text of the logic than its own. Each night the new compiler proves as much as fits, and before a release everything, with nothing reused.
 - **An edited compiler is ready in minutes on a Mac.** [The port](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) that Phase 2 builds on says that it rebuilds the whole compiler twice in about 2 minutes on a 10-core Mac. With its proof library it took 24 minutes on GitHub's small Macs, so Phase 2 measures it. Upstream's rebuild takes about 45.
-- **Caches are shared** between worktrees on one machine. On GitHub, pull requests read a cache that only `main` writes, as in [an existing workflow](https://github.com/hvckfy/Rattle-Fang/blob/master/.github/workflows/proof-cache.yml). For the standard library's proofs alone, that saves [about 10 minutes](https://github.com/CS21B043/setup-rattle) a run.
+- **Caches are shared** between worktrees on one machine. On GitHub, branches read a cache that only `main` writes, as in [an existing workflow](https://github.com/hvckfy/Rattle-Fang/blob/master/.github/workflows/proof-cache.yml). For the standard library's proofs alone, that saves [about 10 minutes](https://github.com/CS21B043/setup-rattle) a run.
 
 ### Clean
 

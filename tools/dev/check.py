@@ -1,0 +1,243 @@
+"""Whether a change is right so far: the repository's rules, and the tests of the AnTT crates that it touches."""
+
+import csv
+import re
+import subprocess
+import sys
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pinned
+
+UPSTREAM = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+# Kinds of file that can't hold a comment. NOTICE speaks for them.
+NO_COMMENTS = {".json", ".lock", ".svg", ".png", ".txt", ".csv"}
+
+
+class Tree:
+    """The files to check, which needn't be the ones that this script lies among."""
+
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.base = self.git("merge-base", "HEAD", "origin/main").strip()
+        self.files = self.lines("ls-files", "--cached", "--others", "--exclude-standard")
+        self.files = [file for file in self.files if (self.root / file).is_file()]
+        upstream = set(self.lines("ls-tree", "-r", "--name-only", UPSTREAM))
+        self.ours = [file for file in self.files if file not in upstream]
+        self.changed = [
+            *self.lines("diff", "--name-only", "--no-renames", self.base),
+            *self.lines("ls-files", "--others", "--exclude-standard"),
+        ]
+
+    def git(self, *arguments):
+        command = ["git", "-c", "core.quotePath=false", *arguments]
+        return subprocess.run(command, cwd=self.root, check=True, capture_output=True, text=True).stdout
+
+    def lines(self, *arguments):
+        return self.git(*arguments).splitlines()
+
+    def read(self, file):
+        return (self.root / file).read_text(encoding="utf-8", errors="replace")
+
+    def run(self, command, folder="."):
+        """The command's output if it fails, and nothing if it passes."""
+        env = pinned.environment()
+        done = subprocess.run(command, cwd=self.root / folder, env=env, capture_output=True, text=True, errors="replace")
+        return [(done.stdout + done.stderr).strip() or f"exit status {done.returncode}"] if done.returncode else []
+
+
+# ---- The rules. Each gives a list of what is wrong.
+
+
+def python(tree):
+    files = [file for file in tree.ours if file.endswith(".py") or file == "dev"]
+    ruff = [pinned.path("ruff"), "--config", tree.root / "tools/dev/ruff.toml"]
+    return tree.run([ruff[0], "check", "--quiet", *ruff[1:], *files]) + tree.run(
+        [ruff[0], "format", "--diff", "--quiet", *ruff[1:], *files]
+    )
+
+
+def shell(tree):
+    files = [file for file in tree.ours if file.startswith("tools/") and tree.read(file).startswith("#!/usr/bin/env bash")]
+    return tree.run([pinned.path("shellcheck"), *files]) if files else []
+
+
+def workflows(tree):
+    files = [file for file in tree.ours if re.fullmatch(r"\.github/workflows/.*\.yml", file)]
+    return tree.run([pinned.path("actionlint"), "-shellcheck", pinned.path("shellcheck"), *files])
+
+
+def anchors(text):
+    """The names that GitHub gives a page's headings."""
+    text = re.sub(r"^```.*?^```", "", text, flags=re.MULTILINE | re.DOTALL)
+    names = Counter(re.findall(r"<a (?:id|name)=\"([^\"]+)\"", text))
+    for heading in re.findall(r"^#+ +(.*?)\s*$", text, re.MULTILINE):
+        plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).lower()
+        name = re.sub(r"[^\w\- ]", "", plain).replace(" ", "-")
+        names[f"{name}-{names[name]}" if names[name] else name] += 1
+    return names
+
+
+def links(tree):
+    """Links between pages, upstream's too, since moving a file breaks those."""
+    wrong, known = [], {}
+    for page in tree.files:
+        if not page.endswith(".md") or "/third_party/" in page or "/fixtures/" in page:
+            continue
+        text = re.sub(r"```.*?```|`[^`\n]*`", "", tree.read(page), flags=re.DOTALL)
+        for link in re.findall(r"\]\(([^()\s]+)\)", text):
+            if re.match(r"[a-z]+:", link):
+                continue
+            file, _, anchor = link.partition("#")
+            target = ((tree.root / page).parent / file).resolve() if file else (tree.root / page).resolve()
+            if not target.exists():
+                wrong.append(f"{page}: {link} leads nowhere")
+            elif anchor and target.suffix == ".md":
+                if target not in known:
+                    known[target] = anchors(target.read_text(encoding="utf-8"))
+                if anchor not in known[target]:
+                    wrong.append(f"{page}: {link} names no heading")
+    return wrong
+
+
+def problems(tree):
+    """Every known problem has a phase, and what is closed says by what."""
+    file, wrong = "docs/known-problems.csv", []
+    rows = list(csv.DictReader(tree.read(file).splitlines()))
+    ids = {row["id"] for row in rows}
+    if len(ids) != len(rows):
+        wrong.append(f"{file}: two rows have one id")
+    for row in rows:
+        id, status, closed_by = row["id"], row["status"], row["closed_by"]
+        if status not in ("open", "fixed", "refused", "limit", "split"):
+            wrong.append(f"{file}: {id} has the status {status!r}")
+        elif status == "open" and not re.fullmatch(r"[1-9]|10|11", row["phase"]):
+            wrong.append(f"{file}: {id} is open and has no phase")
+        elif status in ("limit", "split") and not closed_by:
+            wrong.append(f"{file}: {id} is a {status} and closed_by is empty")
+        elif status in ("fixed", "refused") and not (closed_by and (tree.root / closed_by.split()[0]).exists()):
+            wrong.append(f"{file}: {id} is {status}, so closed_by has to start with the path of what shows it")
+        if (row["silent"], row["blocks_1.0"]) == ("yes", "no"):
+            wrong.append(f"{file}: {id} is silent, so it blocks 1.0")
+    if tree.lines("ls-tree", "--name-only", tree.base, file):
+        before = {row["id"] for row in csv.DictReader(tree.lines("show", f"{tree.base}:{file}"))}
+        wrong += [f"{file}: {id} is gone. A closed problem keeps its row" for id in sorted(before - ids)]
+    return wrong
+
+
+def notices(tree):
+    """The license wants a notice in each file of upstream's that we change."""
+    return [
+        f"{file}: we changed it, so it needs a line such as 'Changed by the Rattled project'"
+        for file in tree.lines("diff", "--name-only", "--diff-filter=M", UPSTREAM)
+        if Path(file).suffix not in NO_COMMENTS and not re.search(r"[Cc]hanged .*\bRattled\b", tree.read(file))
+    ]
+
+
+def owner(tree):
+    if "INTENT.md" in tree.changed and tree.lines("ls-tree", "--name-only", tree.base, "INTENT.md"):
+        return ["INTENT.md: only the owner changes this file"]
+    return []
+
+
+def short(tree):
+    count = len(tree.read("AGENTS.md").splitlines())
+    return [f"AGENTS.md: {count} lines. Keep it to 60, since every agent reads all of it"] if count > 60 else []
+
+
+def private(tree):
+    """Nothing that names a person's machine or address goes public."""
+    home = re.compile(r"(?:/Users|/home)/(?!runner\b)\w+")
+    wrong = [f"{file}: names a home folder" for file in tree.ours if Path(file).suffix != ".csv" and home.search(tree.read(file))]
+    # An author from outside signs with an address of their own, but what goes in is committed by us.
+    for line in tree.lines("log", "--first-parent", "--format=%h %ce", f"{tree.base}..HEAD"):
+        commit, address = line.split()
+        if not re.search(r"\bnoreply(\.|@)github\.com$", address):
+            wrong.append(f"commit {commit}: use the GitHub no-reply address")
+    return wrong
+
+
+RULES = [python, shell, workflows, links, problems, notices, owner, short, private]
+
+
+# ---- The tests
+
+
+def crates(tree, path):
+    """The AnTT crates that the change touches, each with the tests to run, as cargo's options."""
+    found = {}
+    for file in tree.changed:
+        within = not path or file == path or file.startswith(path + "/")
+        match = re.match(r"antt/((?:crates|kernels)/[^/]+)/(?:tests/([^/.]+))?", file)
+        if within and match and (tree.root / "antt" / match[1] / "Cargo.toml").exists():
+            folder, program = tree.root / "antt" / match[1], match[2]
+            name = re.search(r'^name = "(.+)"', (folder / "Cargo.toml").read_text(encoding="utf-8"), re.MULTILINE)[1]
+            tests = found.setdefault(name, set())
+            if program and ((folder / f"tests/{program}.rs").exists() or (folder / f"tests/{program}/main.rs").exists()):
+                tests.add(f"--test={program}")
+            else:
+                # The crate antt has some 200 test programs, which take 25 GB to build.
+                tests.add("--bins" if name == "antt" else "--all-targets")
+    # --all-targets has each test program, and doesn't go with naming one.
+    return {name: ["--all-targets"] if "--all-targets" in tests else sorted(tests) for name, tests in found.items()}
+
+
+def test_crates(tree, tests):
+    if tests and (found := tree.run(["cargo", "check", "--quiet", "--workspace"], "antt")):
+        return found  # a crate that uses a touched one may not compile any more
+    for name, options in tests.items():
+        found = (
+            tree.run(["cargo", "fmt", "--check", "--package", name], "antt")
+            or tree.run(["cargo", "clippy", "--quiet", "--package", name, *options, "--", "-D", "warnings"], "antt")
+            or tree.run(["cargo", "test", "--quiet", "--package", name, *options], "antt")
+            # Cargo leaves these out of --all-targets. The crate antt has no library, so none.
+            or (name != "antt" and tree.run(["cargo", "test", "--quiet", "--package", name, "--doc"], "antt"))
+        )
+        if found:
+            return found
+    return []
+
+
+def not_run(tree):
+    """What the change touches and nothing here tests yet."""
+    untested = re.compile(r"(rattle/[^/]+|x86-model/[^/]+|antt/(?!crates/|kernels/)[^/]+)")
+    return sorted({match[1] for match in map(untested.match, tree.changed) if match})
+
+
+def main(path=None, root=pinned.ROOT, tests=True):
+    if pinned.missing():
+        print(f"FAIL check: {', '.join(pinned.missing())} isn't installed\n  Try: ./dev setup")
+        return 1
+    tree = Tree(root)
+    if path:
+        target = Path(path).resolve()
+        if not target.exists() or tree.root not in [target, *target.parents]:
+            print(f"FAIL check: {path} isn't a file or folder of this repository")
+            return 1
+        path = str(target.relative_to(tree.root)) if target != tree.root else None
+    touched = crates(tree, path) if tests else {}
+    with ThreadPoolExecutor() as pool:
+        failures = {rule.__name__: found for rule, found in zip(RULES, pool.map(lambda rule: rule(tree), RULES)) if found}
+    if not failures and (found := test_crates(tree, touched)):
+        failures["crates"] = found
+    if failures:
+        # Not in the tree that is checked, where a stranger's link could lead the log to any file.
+        log = pinned.state() / f"check-{tree.root.name}.log"
+        log.write_text("\n\n".join(f"== {name}\n" + "\n".join(found) for name, found in failures.items()), encoding="utf-8")
+        print(f"FAIL {', '.join(failures)}")
+        print("\n".join("\n".join(next(iter(failures.values()))).splitlines()[:30]))
+        print(f"  Again: ./dev check{f' {path}' if path else ''}\n  All of it: {log}")
+        return 1
+    names = [name if options == ["--all-targets"] else f"{name} ({' '.join(options)})" for name, options in touched.items()]
+    checked = "the rules" + (f" and the tests of {', '.join(names)}" if names else "")
+    commit = tree.git("rev-parse", "--short", "HEAD").strip()
+    print(f"PASS {checked}, at {commit}{' with uncommitted changes' if tree.git('status', '--porcelain') else ''}")
+    if tests and (parts := not_run(tree)):
+        print(f"  Not tested, since Phase 2 brings those tests: {', '.join(parts)}")
+    return 0
+
+
+if __name__ == "__main__":
+    # The rules only read the files, so they are safe on a stranger's change. Tests would run its code.
+    sys.exit(main(root=sys.argv[1], tests="--rules" not in sys.argv))

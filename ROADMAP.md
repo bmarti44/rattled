@@ -8,11 +8,11 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 
 - [x] 1. The repository, with upstream's commit first and ours on top
 - [x] 2. `INTENT.md`, `ROADMAP.md`, `AGENTS.md` and the skills
-- [ ] 3. `docs/KNOWN_PROBLEMS.md` with one row for each problem. The table is there, the rows aren't
-- [ ] 4. The build workflow
+- [x] 3. `docs/KNOWN_PROBLEMS.md` with one row for each problem
+- [ ] 4. The build workflow. It is there, and its first run is going on
 - [ ] 5. Measurements of the bootstrap, the largest proofs and the recheck
 - [ ] 6. `antt/mathlib` removed
-- [ ] 7. `./dev`, the rules that protect `main`, the launch agent and the learning loop
+- [ ] 7. `./dev`, the rules that protect `main`, the launch agent and the learning loop. `./dev` is there
 
 **Next step:** build upstream's commit from source on a GitHub machine.
 
@@ -60,7 +60,7 @@ A target is one processor plus one system. Everything else in the compiler is sh
 
 ## Phases
 
-A phase is a series of small pull requests into `main`, and each one has to pass the checks. When the exit test passes, Astra reviews everything since the phase began. What it finds is fixed the same way, and then the phase closes. If the phase has a release, a draft is built from `main`, tested and reviewed, and those same files are published.
+A phase is a series of small changes, and `main` moves to each one only once it has passed the checks. When the exit test passes, Astra reviews everything since the phase began. What it finds is fixed the same way, and then the phase closes. If the phase has a release, a draft is built from `main`, tested and reviewed, and those same files are published.
 
 ### Phase 1: A public repository that runs itself
 
@@ -77,7 +77,7 @@ A phase is a series of small pull requests into `main`, and each one has to pass
 ### Phase 2: Fast answers that agents can trust
 
 1. Import [#171](https://github.com/anthropics/rattle/pull/171), since today a failing test script counts as a pass.
-2. Split upstream's suites across free machines by listing every Bazel target, including those marked `manual`, which `//...` skips. A pull request runs what it can affect. Each night runs as much as fits from empty caches, and each release needs all of it.
+2. Split upstream's suites across free machines by listing every Bazel target, including those marked `manual`, which `//...` skips. A change runs what it can affect. Each night runs as much as fits from empty caches, and each release needs all of it.
 3. Get a native compiler for Macs by reproducing [`xymoxy/rattle`'s source bootstrap](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) from pinned commits, and compile our front end with it. Import #83 and #317, which make the proof checker's cache and memory limit work on macOS. All of this is only a development aid for now, but it lets `./dev check` test an edited compiler within minutes.
 4. Add `./dev test`, `./dev diff`, `rattle-audit`, `rattle-mutate`, the compiler's map and the shared caches.
 5. Run upstream's random program generator (`rattle/tests/random`) every night in both of its modes. Compare with Rust wherever both languages define the result, and keep the seeds that fail. Count the comparisons that finish, and set the nightly minimum from the first week. The generator writes no contracts or threads, so those depend on the tests from Phase 3.
