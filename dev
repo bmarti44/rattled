@@ -4,6 +4,8 @@
 ./dev setup           get this machine ready: pinned tools in your own cache folder, no sudo
 ./dev check [PATH]    is the change right so far? PATH limits which crates are tested
 ./dev merge BRANCH    move main to the branch's last commit, if it keeps every rule
+./dev learn           what goes wrong for agents again and again, and whether its fixes work
+./dev unattended X    X is on, off or status: a launch agent that keeps the work going on a Mac
 """
 
 import sys
@@ -14,6 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "tools/dev"))
 
 
 def main():
+    import unattended
+
+    unattended.record_session()
     command, arguments = (sys.argv[1] if len(sys.argv) > 1 else "help"), sys.argv[2:]
     if command == "setup" and not arguments:
         import pinned
@@ -22,11 +27,17 @@ def main():
     if command == "check" and len(arguments) <= 1:
         import check
 
-        return check.main(arguments[0] if arguments else None)
+        return check.main(*arguments)
     if command == "merge" and len(arguments) == 1:
         import merge
 
-        return merge.main(arguments[0])
+        return merge.main(*arguments)
+    if command == "learn" and not arguments:
+        import learn
+
+        return learn.main()
+    if command == "unattended" and arguments in (["on"], ["off"], ["status"], ["run"]):
+        return unattended.main(*arguments)
     print(__doc__.strip())
     return 0 if command in ("help", "-h", "--help") else 2
 

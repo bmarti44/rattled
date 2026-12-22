@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""A failure is noticed, a fix is measured, and a failure that comes back reopens its lesson."""
+
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import learn
+
+FAILURE = "Error: no such option --fast"
+FIXED = {"since": "2027-01-10T00:00:00Z", "fix": {"kind": "message"}}
+
+
+class Learn(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.home = Path(scratch.name)
+        self.root = self.home / "clone"
+        (self.root / ".agent").mkdir(parents=True)
+        (self.root / ".agent/learn-here").touch()
+        self.lessons = self.home / "lessons.json"
+        self.lessons.write_text("[]")
+        self.number = 0
+
+    def claude(self, output, day=1, command="./dev check", folder=None):
+        self.number += 1
+        log = self.home / f".claude/projects/p/{self.number}.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        use = {"type": "tool_use", "id": "a", "input": {"command": command}}
+        result = {"type": "tool_result", "tool_use_id": "a", "content": [{"type": "text", "text": output}]}
+        entries = [{"message": {"content": [use]}}, {"message": {"content": [result]}}]
+        for entry in entries:
+            entry.update(cwd=str(folder or self.root), timestamp=f"2027-01-{day:02}T00:00:00Z")
+        copy = {"message": {"content": [use, result]}}
+        log.write_text("\n".join(map(json.dumps, [copy, *entries])) + '\n{"cut off')
+
+    def codex(self, output):
+        log = self.home / ".codex/sessions/2027/01/01/rollout.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        entries = [
+            {"type": "session_meta", "payload": {"cwd": str(self.root / ".agent/review")}},
+            {"type": "response_item", "payload": {"type": "function_call", "call_id": "b", "arguments": "./dev check"}},
+            {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "b", "output": output}},
+        ]
+        for entry in entries:
+            entry["timestamp"] = "2027-01-01T00:00:00.123Z"
+        log.write_text("\n".join(map(json.dumps, entries)))
+
+    def run_it(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(learn, "LESSONS", self.lessons),
+            mock.patch.object(learn.pinned, "state", return_value=self.root / ".agent"),
+            mock.patch.object(learn.subprocess, "run", return_value=mock.Mock(returncode=1)),
+            contextlib.redirect_stdout(out),
+        ):
+            learn.main(self.home)
+        return out.getvalue()
+
+    def lesson(self, **more):
+        self.lessons.write_text(json.dumps([{"id": "fast", "failure": "no such option", "could": r"\./dev", **more}]))
+        out = self.run_it()
+        return json.loads(self.lessons.read_text())[0], out
+
+    def fine(self, times, **more):
+        for _ in range(times):
+            self.claude("fine", day=20, **more)
+
+    def test_twice_is_a_pattern(self):
+        self.claude(FAILURE)
+        self.assertNotIn("new", self.run_it())
+        self.codex(FAILURE)
+        self.assertIn("2 of 2 tasks: Error: no such option --fast", self.run_it())
+
+    def test_what_differs_from_case_to_case(self):
+        self.claude("FAIL links in /a/b.md at line 12")
+        self.claude("FAIL links in /c.md at line 7")
+        self.assertIn("2 of 2 tasks: FAIL links in PATH at line N", self.run_it())
+
+    def test_other_work_is_left_alone(self):
+        for _ in range(3):
+            self.claude(FAILURE, folder=self.home / "clone-old")
+        self.assertIn("0 tasks read", self.run_it())
+
+    def test_off_unless_switched_on(self):
+        (self.root / ".agent/learn-here").unlink()
+        self.claude(FAILURE)
+        self.assertIn("Learning is off", self.run_it())
+
+    def test_a_fix_that_works(self):
+        self.claude(FAILURE)
+        self.fine(learn.ENOUGH - 1)
+        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "measuring")
+        self.fine(1)
+        measured = self.lesson(**FIXED)[0]["measured"]
+        self.assertEqual((measured["status"], measured["before"], measured["after"]), ("solved", [1, 1], [0, learn.ENOUGH]))
+
+    def test_a_rare_failure_takes_more_tasks(self):
+        self.claude(FAILURE)
+        for _ in range(3):
+            self.claude("fine")
+        self.fine(learn.ENOUGH)
+        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "measuring")
+        self.fine(4 * learn.EXPECTED - learn.ENOUGH)
+        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "solved")
+
+    def test_a_fix_that_doesnt(self):
+        self.fine(9)
+        self.claude(FAILURE, day=20)
+        lesson, out = self.lesson(**FIXED)
+        self.assertEqual((lesson["measured"]["status"], lesson["measured"]["after"]), ("back", [1, 10]))
+        self.assertIn("back       fast: 1 of 10 tasks", out)
+
+    def test_a_failure_whose_log_is_gone(self):
+        self.claude(FAILURE, day=20)
+        lesson, _ = self.lesson(**FIXED)
+        (self.home / ".claude/projects/p/1.jsonl").unlink()
+        self.fine(9)
+        lesson, _ = self.lesson(**lesson)
+        self.assertEqual(lesson["measured"]["status"], "back")
+        lesson, _ = self.lesson(**{**lesson, "since": "2027-01-15T00:00:00Z"})
+        self.assertEqual(lesson["measured"]["status"], "solved")
+
+    def test_times_of_another_zone(self):
+        self.claude(FAILURE, day=10)  # at midnight in UTC, an hour before the fix
+        lesson, _ = self.lesson(since="2027-01-09T19:00:00-06:00")
+        self.assertEqual((lesson["measured"]["before"], lesson["measured"]["after"]), ([1, 1], [0, 0]))
+
+    def test_only_tasks_that_could_have_failed_count(self):
+        self.claude(FAILURE, day=20, command="ls")
+        self.claude(FAILURE, day=20, command="cat ./dev tools/dev/lessons.json")
+        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["after"], [0, 0])
+
+
+if __name__ == "__main__":
+    unittest.main()

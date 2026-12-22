@@ -21,11 +21,14 @@ import pinned
 
 REPOSITORY = "bmarti44/rattled"
 # What decides whether a change passes. A change to it needs a judge's word.
-JUDGES = re.compile(r"dev$|tools/(?!agents/lessons\.json$)|\.github/")
+JUDGES = re.compile(r"dev$|tools/(?!dev/lessons\.json$)|\.github/")
 
 
 def run(*command):
-    return subprocess.run(command, cwd=pinned.ROOT, check=True, capture_output=True, text=True).stdout
+    done = subprocess.run(command, cwd=pinned.ROOT, capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(f"FAIL {' '.join(command)}\n{done.stderr.strip()}")
+    return done.stdout
 
 
 def refusals(contains_main, files, comments, checks):
@@ -50,8 +53,7 @@ def main(branch):
     run("git", "fetch", "--quiet", "origin", "main", branch)
     commit = run("git", "rev-parse", f"origin/{branch}").strip()
     contains_main = not subprocess.run(["git", "merge-base", "--is-ancestor", "origin/main", commit], cwd=pinned.ROOT).returncode
-    names = ["git", "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames"]
-    files = run(*names, f"origin/main...{commit}").splitlines()
+    files = run("git", "diff", "-z", "--name-only", "--no-renames", f"origin/main...{commit}").split("\0")
     about = f"repos/{REPOSITORY}/commits/{commit}"
     # Only the owner's account and its agents can speak for a change.
     comments = [

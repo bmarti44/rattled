@@ -3,6 +3,7 @@
 
 import unittest
 
+import merge
 from merge import refusals
 
 INTENT = "Intent: yes, goal 2\nIt keeps the rules from being skipped."
@@ -28,13 +29,17 @@ class Refusals(unittest.TestCase):
         self.assertIn("Intent", refused(comments=["Intent: no, question 3"]))
         self.assertIn("Intent", refused(comments=["I would say Intent: yes, goal 2"]))
 
+    def test_a_command_that_fails_says_why(self):
+        with self.assertRaisesRegex(SystemExit, "nonsense"):
+            merge.run("git", "nonsense")
+
     def test_the_last_word_counts(self):
         self.assertIn("Intent", refused(comments=[INTENT, "Intent: no, question 4"]))
         self.assertEqual(refused(comments=["Intent: no, question 4", INTENT]), "")
         self.assertIn("Judge", refused(files=["dev"], comments=[INTENT, JUDGE, "Judge: no, Astra, it drops a rule"]))
 
     def test_lessons_need_no_judge(self):
-        self.assertEqual(refused(files=["tools/agents/lessons.json"]), "")
+        self.assertEqual(refused(files=["tools/dev/lessons.json"]), "")
 
     def test_checks_need_a_judge(self):
         for file in ("dev", "tools/dev/check.py", "tools/ci/measure.py", ".github/workflows/é.yml"):

@@ -34,6 +34,6 @@ jobs:
       - run: ./dev setup
       - run: ./dev check
 
-      - name: Test the checks, if they change
+      - name: Test the tools, if they change
         run: |
-          git diff --quiet origin/main...HEAD -- dev tools .github || python3 -m unittest discover --start-directory tools/dev
+          git diff --quiet origin/main...HEAD -- dev tools .github || tools/dev/run_tests.py

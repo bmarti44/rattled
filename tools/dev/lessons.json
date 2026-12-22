@@ -1,0 +1,23 @@
+[
+  {
+    "id": "checks-at-work",
+    "failure": "^(FAIL [a-z, ]+$|AssertionError)",
+    "could": ".",
+    "fix": {
+      "kind": "none",
+      "what": "Our own checks and tests said so, and the agent corrected its change. That is what they are for."
+    },
+    "measured": {
+      "since": null,
+      "before": [
+        2,
+        2
+      ],
+      "after": [
+        0,
+        0
+      ],
+      "status": "solved"
+    }
+  }
+]

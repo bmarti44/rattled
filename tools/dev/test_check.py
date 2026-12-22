@@ -102,6 +102,21 @@ class PlantedFaults(unittest.TestCase):
         self.problem("CT1", "yes,yes,3,open,", "yes,no,3,open,")
         self.assertEqual(self.check(), "FAIL problems")
 
+    def test_changed_file_that_moved(self):
+        git(self.copy, "mv", "antt/lib/src/Algebra.antt", "antt/lib/src/Moved.antt")
+        self.assertNotIn("notices", self.check())
+        self.append("antt/lib/src/Moved.antt", "-- one more line\n")
+        self.assertIn("notices", self.check())
+
+    def test_changed_file_with_a_symbol_in_its_name(self):
+        name = next(name for name in git(self.copy, "ls-files", "-z", "antt/third_party").split("\0") if not name.isascii())
+        self.append(name, "\n")
+        self.assertEqual(self.check(), "FAIL notices")
+
+    def test_odd_file_name(self):
+        (self.copy / '.github/workflows/a"b.yml').write_text("nonsense: true\n", encoding="utf-8")
+        self.assertEqual(self.check(), "FAIL workflows")
+
     def test_long_guide(self):
         self.append("AGENTS.md", "line\n" * 60)
         self.assertEqual(self.check(), "FAIL short")

@@ -21,13 +21,13 @@ class Tree:
     def __init__(self, root):
         self.root = Path(root).resolve()
         self.base = self.git("merge-base", "HEAD", "origin/main").strip()
-        self.files = self.lines("ls-files", "--cached", "--others", "--exclude-standard")
+        self.files = self.names("ls-files", "--cached", "--others", "--exclude-standard")
         self.files = [file for file in self.files if (self.root / file).is_file()]
-        upstream = set(self.lines("ls-tree", "-r", "--name-only", UPSTREAM))
+        upstream = set(self.names("ls-tree", "-r", "--name-only", UPSTREAM))
         self.ours = [file for file in self.files if file not in upstream]
         self.changed = [
-            *self.lines("diff", "--name-only", "--no-renames", self.base),
-            *self.lines("ls-files", "--others", "--exclude-standard"),
+            *self.names("diff", "--name-only", "--no-renames", self.base),
+            *self.names("ls-files", "--others", "--exclude-standard"),
         ]
 
     def git(self, *arguments):
@@ -36,6 +36,10 @@ class Tree:
 
     def lines(self, *arguments):
         return self.git(*arguments).splitlines()
+
+    def names(self, command, *arguments):
+        """File names that git lists. Without -z it puts odd ones in quotes, and no rule would know them."""
+        return self.git(command, "-z", *arguments).split("\0")[:-1]
 
     def read(self, file):
         return (self.root / file).read_text(encoding="utf-8", errors="replace")
@@ -127,10 +131,11 @@ def problems(tree):
 
 
 def notices(tree):
-    """The license wants a notice in each file of upstream's that we change."""
+    """The license wants a notice in each file of upstream's that we change, also if it moved."""
+    changes = [line.split("\t") for line in tree.lines("diff", "--name-status", "--find-renames", "--diff-filter=MR", UPSTREAM)]
     return [
         f"{file}: we changed it, so it needs a line such as 'Changed by the Rattled project'"
-        for file in tree.lines("diff", "--name-only", "--diff-filter=M", UPSTREAM)
+        for file in [change[-1] for change in changes if change[0] != "R100"]
         if Path(file).suffix not in NO_COMMENTS and not re.search(r"[Cc]hanged .*\bRattled\b", tree.read(file))
     ]
 
@@ -218,7 +223,7 @@ def main(path=None, root=pinned.ROOT, tests=True):
         path = str(target.relative_to(tree.root)) if target != tree.root else None
     touched = crates(tree, path) if tests else {}
     with ThreadPoolExecutor() as pool:
-        failures = {rule.__name__: found for rule, found in zip(RULES, pool.map(lambda rule: rule(tree), RULES)) if found}
+        failures = {name: found for name, found in pool.map(lambda rule: (rule.__name__, rule(tree)), RULES) if found}
     if not failures and (found := test_crates(tree, touched)):
         failures["crates"] = found
     if failures:

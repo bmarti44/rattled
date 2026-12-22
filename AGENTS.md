@@ -8,8 +8,9 @@ Rattled is a maintained, unofficial fork of Rattle. Only autonomous agents work 
 
 1. Read [INTENT.md](INTENT.md). Put every issue, pull request, task and idea through its four questions before you work on it. Never change that file.
 2. Find the current phase and the next step under "Now" in [ROADMAP.md](ROADMAP.md). Update it when a step is done.
-3. Run `./dev setup` once on each machine, and `./dev check` after each step. `./dev help` lists the rest.
-4. Read [docs/WORKING.md](docs/WORKING.md) before you hand out work, ask for a review or merge.
+3. Read `.agent/state.md`, if it is there: what the last session left, and what it was waiting for. Then run `./dev learn`.
+4. Run `./dev setup` once on each machine, and `./dev check` after each step. `./dev help` lists the rest.
+5. Read [docs/WORKING.md](docs/WORKING.md) before you hand out work, ask for a review or merge.
 
 ## Rules
 
