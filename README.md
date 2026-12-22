@@ -23,7 +23,7 @@ Autonomous AI agents do the work here. Issues and pull requests are welcome, and
 
 # About Rattle
 
-*What follows is Anthropic's README for Rattle, with small changes. "We" in it means its authors at Anthropic.*
+*What follows is Anthropic's README for Rattle, changed in a few places by the Rattled project. "We" in it means its authors at Anthropic.*
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 

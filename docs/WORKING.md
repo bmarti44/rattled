@@ -20,6 +20,7 @@
 | `./dev check [PATH]` | Is my change right so far? Formatting, repository rules, and the affected crates and tests, run with the edited compiler. |
 | `./dev test [TARGET]` | Is it right everywhere it can matter? What this machine can't run goes to GitHub, for one exact commit. It refuses if there are uncommitted changes. |
 | `./dev diff [TARGET]` | What did my compiler change really do? It lists the functions whose intermediate code changed. |
+| `./dev merge NUMBER` | May this pull request go in? If it keeps every rule, it is merged. |
 
 A pass prints one line that says what was checked, such as `PASS parser tests, arm64-macos, compiler 8bc419a, 14 s, development check`. A failure prints the first real error, what to try, the exact command to run again and where the full log is, in 40 lines at most.
 
@@ -35,7 +36,7 @@ Where only agents work, the main risk is one that gets a pass by weakening the g
 
 - **Tools find the change.** `./dev check` lists every contract, definition, axiom, proof exclusion and expected result that differs from `main`. It uses [`rattle-audit`](https://github.com/dhruvildarji/rattle-audit) (Apache-2.0, pinned), which can also ask Rattle whether an edited contract still covers the old one, and every line that `antt-core --show NAME --hashes` prints.
 - **Astra judges it.** The tools can't always tell whether an edited contract got weaker. So such a change is a pull request of its own, and Astra reviews it before it is merged. The phase's Astra session starts with the first of these.
-- **A change can't rewrite its own judge.** Before a merge, the main session runs `main`'s copy of the checks on the exact commit that it merges, which has to contain the newest `main`. Edited checks and workflows are judged like edited contracts. Once `INTENT.md` is in, a pull request that touches it is refused.
+- **A change can't rewrite its own judge.** `./dev merge NUMBER` merges one exact commit. It has to contain the newest `main`, pass on GitHub, and pass `main`'s copy of the rules. A comment has to name that commit with the line on its intent and, if it edits the checks or a workflow, with a judge's word. A pull request that touches `INTENT.md` is refused.
 - **Contracts are tested too.** `rattle-mutate`, from the same project, plants small bugs in a function. Where the proof still passes, an agent finds out whether the contract is too weak.
 
 ### Fast
