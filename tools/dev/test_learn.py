@@ -124,7 +124,17 @@ class Learn(unittest.TestCase):
         lesson, _ = self.lesson(**lesson)
         self.assertEqual(lesson["measured"]["status"], "back")
         lesson, _ = self.lesson(**{**lesson, "since": "2027-01-15T00:00:00Z"})
-        self.assertEqual(lesson["measured"]["status"], "solved")
+        self.assertEqual((lesson["measured"]["status"], lesson["measured"]["before"]), ("solved", [1, 1]))
+
+    def test_a_failure_whose_log_is_gone_before_the_fix(self):
+        self.claude(FAILURE)
+        self.fine(9)
+        lesson, _ = self.lesson()
+        self.assertEqual(lesson["measured"]["before"], [1, 10])
+        for log in (self.home / ".claude/projects/p").iterdir():
+            log.unlink()
+        self.fine(learn.ENOUGH)
+        self.assertEqual(self.lesson(**{**lesson, **FIXED})[0]["measured"]["status"], "measuring")
 
     def test_times_of_another_zone(self):
         self.claude(FAILURE, day=10)  # at midnight in UTC, an hour before the fix

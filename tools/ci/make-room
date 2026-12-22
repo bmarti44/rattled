@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Frees disk on GitHub's machine, which nobody uses after this job, and gives it so many GiB of swap.
+
+set -euo pipefail
+
+grep -m1 'model name' /proc/cpuinfo
+nproc
+sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+sudo swapoff -a
+sudo fallocate -l "$1G" /mnt/more-swap
+sudo chmod 600 /mnt/more-swap
+sudo mkswap /mnt/more-swap > /dev/null
+sudo swapon /mnt/more-swap
+free -g
+df -h / /mnt

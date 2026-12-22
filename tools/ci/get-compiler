@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Puts the published compiler for a checkout's sources where its Bazel rules look for it.
+#
+#     GH_TOKEN=... tools/ci/get-compiler CHECKOUT
+
+set -euo pipefail
+
+name=rattle-$(cd "$1" && "$OLDPWD/tools/ci/compiler-inputs")
+mkdir -p "$1/rattle/build"
+cd "$1/rattle/build"
+gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$name.*" --clobber ||
+  { echo "::error::There is no compiler $name yet. Run the workflow Compiler on this commit first."; exit 1; }
+zstd -d --rm "$name.zst" -o rattle
+chmod +x rattle
+echo "$(cut -d ' ' -f 1 "$name.sha256")  rattle" | sha256sum --check

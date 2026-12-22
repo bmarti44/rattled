@@ -59,16 +59,7 @@ jobs:
           commit=$(git rev-parse HEAD)
           printf 'hash=%s\ncommit=%s\n' "$hash" "$commit" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Make room
-        run: |
-          grep -m1 'model name' /proc/cpuinfo; nproc; free -g
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo swapoff -a
-          sudo fallocate -l 16G /mnt/more-swap
-          sudo chmod 600 /mnt/more-swap
-          sudo mkswap /mnt/more-swap > /dev/null
-          sudo swapon /mnt/more-swap
-          free -g; df -h / /mnt
+      - run: tools/ci/make-room 16
 
       - name: Get the Rust that AnTT names
         working-directory: src/antt

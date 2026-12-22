@@ -111,15 +111,17 @@ def measure(lesson, done):
     """How many tasks had the failure, of those that could have, before the fix and after it."""
     failure, could = re.compile(lesson["failure"], re.MULTILINE), re.compile(lesson["could"])
     since = moment(lesson["since"]) if "since" in lesson else None
-    old = lesson.get("measured", {})
     result = {"since": lesson.get("since")}
+    # Old logs get deleted, so what was counted once stays counted. All of it was before a fix that is new since then.
+    counted = lesson.get("measured", {"since": result["since"], "before": [0, 0], "after": [0, 0]})
+    if counted["since"] != result["since"]:
+        counted = {"before": [before + after for before, after in zip(counted["before"], counted["after"])], "after": [0, 0]}
     for when in ("before", "after"):
         steps = [
             [s for s in task if could.search(s[0]) and (when == "after") == bool(since and s[2] >= since)] for task in done.values()
         ]
         counts = [sum(any(failure.search(output) for _, output, _ in task) for task in steps), sum(map(bool, steps))]
-        # Old logs get deleted. What was counted once for this fix stays counted.
-        result[when] = list(map(max, counts, old[when])) if old.get("since") == result["since"] and when in old else counts
+        result[when] = list(map(max, counts, counted[when]))
     result["status"] = status(lesson, result)
     return result
 

@@ -424,7 +424,7 @@ AnTT-E302,"(S) operators behind a path go by their spelling, in which the keywor
 AnTT-E303,"(S) a header line that applies a module and brings the name of one of the file's own parameters is passed over in silence, so the name means the parameter",antt/docs/soundness-record.md:732,yes,yes,3,open,
 AnTT-E304,"(N) the refusal of an operator's part that is also a name in scope forgets operators behind a module, so such a text passes in silence",antt/docs/soundness-record.md:733,no,no,3,open,
 AnTT-E306,(N) a private name of a block that a member of the like-named type covers gets no warning,antt/docs/soundness-record.md:735,no,no,3,open,
-M1,Upstream is an unmaintained research release and accepts no contributions.,"inventory; Root README, AnTT README; reports #33 #122 #1574",no,yes,1,open,
+M1,Upstream is an unmaintained research release and accepts no contributions.,"inventory; Root README, AnTT README; reports #33 #122 #1574",no,yes,1,fixed,"ROADMAP.md (this project maintains it, and SECURITY.md says how to report a problem)"
 M2,"No published security policy, private reporting procedure or commitment to security updates.","inventory; GitHub security overview, root README",no,yes,1,fixed,SECURITY.md
 M3,"No official installable compiler release. Building from source requires a substantial Linux toolchain, checkout and network access.","inventory; Releases, build instructions, Bazel tool target; reports #116",no,yes,4,open,
 M4,"No compiler version command identifying the running compiler, source revision and supported target.","inventory; CLI entry point, argument parser",no,no,4,open,
@@ -526,7 +526,7 @@ B16,"The published randomized front-end comparisons omit floats, threads, linear
 S1,"Upstream explicitly excludes deployment and checking of hostile code. Source, dependency files, build scripts and the build host are trusted.","inventory; Root warning, adversary model",no,yes,-,limit,Building source from someone you don't trust needs a sandbox
 S2,`serde_json` 1.0.151 falls within three published advisory ranges. Current configurations appear to exclude the first two affected features. No affected use of the third was established.,"inventory; Cargo.lock, Bazel features. 0649, 0650, 0659; reports #149 #153",no,no,3,open,
 S3,"Locked `serde`, `serde_core` and `serde_derive` 1.0.229 are yanked.","inventory; Cargo.lock, serde, serde_core, serde_derive",no,no,3,open,
-S4,No maintained dependency-advisory monitoring or release policy for affected versions across the trusted toolchain.,"inventory; Security overview, toolchain dependencies; reports #149",no,yes,1,open,
+S4,No maintained dependency-advisory monitoring or release policy for affected versions across the trusted toolchain.,"inventory; Security overview, toolchain dependencies; reports #149",no,yes,1,fixed,.github/workflows/advisories.yml (and GitHub's alerts; SECURITY.md says which versions get fixes)
 S5,"Native binaries have separate R, RX and RW load segments, a non-executable stack and static PIE. RELRO is absent, and foreign-linked images may be non-PIE.","inventory; Native ELF writer, linker contract, runtime pages, hardening limitation, FFI",no,no,4,open,
 S6,"Native executables carry symbol names and section tables. Stripping a joined foreign image after linking breaks it, and joined binaries can share build IDs.","inventory; ELF writer, FFI build instructions, TypeScript port's observation",no,no,4,open,
 S7,"Target ISA requirements are unchecked at startup. The compiler requires AVX2, the normal proof model requires x86-64-v3, and optional AVX-512 targets require additional features.","inventory; CPU assumptions, CLI target choices, llm.rattle; reports #257",no,yes,4,open,
@@ -672,7 +672,7 @@ I143,antt interface DIR FILE replaces any existing FILE that is not *.antt / ant
 I144,[parser] A hint before an `async` closure fails to parse (F11),issue #144; fix offered in #320 #331,no,no,3,open,
 I145,[expand] `#[diagnostic::foo = true]` and `#[doc = true]` are refused: a boolean is not taken as an attribute value (F13),issue #145; fix offered in #244,no,no,3,open,
 I146,[parser] `impl <T as Trait>::Assoc {}` with no generics reads the `<` as generic parameters (F11),issue #146; fix offered in #205 #236,no,no,3,open,
-I149,antt/Cargo.lock pins serde_json 1.0.151 — three open RUSTSEC advisories (cargo audit fails) (S2/S4),issue #149; fix offered in #153,no,yes,1,open,
+I149,antt/Cargo.lock pins serde_json 1.0.151 — three open RUSTSEC advisories (cargo audit fails) (S2/S4),issue #149; fix offered in #153,no,yes,3,open,
 I150,"rattle CLI: overwrite protection is a string compare and skips derived names ({output}.axioms, {output}.partial) (D11)",issue #150; fix offered in #330,no,yes,3,open,
 I151,"x86-examples: guest-controlled data reaches the host shell — kill ""$(cat work/out/pid)"" and unquoted mv of guest-created names (S16)",issue #151; fix offered in #211,no,yes,3,open,
 I152,x86-run/confine.c: TIOCSTI is not in barred[] and the stand-in never calls setsid() — keystroke injection from a confined guest (kernel-config dependent) (S16),issue #152; fix offered in #274,no,yes,3,open,
@@ -713,7 +713,7 @@ I253,"[parser] Unicode identifiers are rejected with ""no token starts with this
 I254,[lexer] Unescaped tab/newline accepted in char and byte-char literals (invalid Rust) (F13),issue #254; fix offered in #261,no,no,3,open,
 I257,Feature request: native x86-64-v2 output for pre-AVX2 Linux CPUs (S7/S8),issue #257,no,yes,4,open,
 I259,"rattle/driver: emit both interfaces at 161% of stock speed on a 4,097-file crate (P2)",PR #259,no,no,5,open,
-I262,[dialect(Rust)] Calling a proved library function with a `requires` clause fails without boilerplate `proofs/Lib.antt` (V22),issue #262; fix offered in #330 and docs in #313,no,no,5,open,
+I262,[dialect(Rust)] Calling a proved library function with a `requires` clause fails without boilerplate `proofs/Lib.antt` (V22),issue #262; docs offered in #313,no,no,5,open,
 I264,Feature request: an optional Linux child process API with polling and cancellation (L6),issue #264; fix offered in #263,no,no,5,open,
 I265,"[lexer] Valid Rust raw identifiers (r#foo, r#ensures) and raw lifetimes ('r#type, 'r#a) are rejected (F13)",issue #265; fix offered in #309 #331 #342,no,no,3,open,
 I268,antt-meter: what_is_touched_is_seen observes no RSS growth in release builds (B15),issue #268; fix offered in #269,no,no,3,open,

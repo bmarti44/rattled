@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# prove CHECKOUT TARGET...: checks the proofs of Bazel targets, one after another.
+#
+# It refuses any whose build could pass with nothing proved. These prove: a logic, a program with a verdict, and a
+# library unless it leaves that to a test.
+
+set -euo pipefail
+
+cd "$1/rattle"
+shift
+[ "${1:-}" ] || { echo "::error::Name a target."; exit 1; }
+unproved=$(bazelisk query --noshow_progress "let all = set($*) in \$all
+  - kind('^(checked_logic|_conditional_binary) rule$', \$all)
+  - attr(proved, 1, kind('^_binary rule$', \$all))
+  - attr(proved, 1, attr(proves_on_build, 1, kind('^_library rule$', \$all)))")
+if [ "$unproved" ]; then
+  echo "::error::Building this doesn't check a proof: ${unproved//$'\n'/ }"
+  echo "If it has proofs, bazelisk test checks them with its theorem test. //compiler:proved has all of the compiler's."
+  exit 1
+fi
+for target; do
+  echo "== $target"
+  bazelisk build --noshow_progress --profile="${RUNNER_TEMP:-/tmp}/$(tr -c 'a-z\n' - <<< "$target").profile.gz" "$target"
+done
