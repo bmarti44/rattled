@@ -1,0 +1,46 @@
+# Intent
+
+Rattled takes Rattle, which Anthropic released as an unmaintained research preview, and makes it
+ready for production: public, maintained, memory safe by default, and proved down to the machine
+code it produces.
+
+## What we are trying to do
+
+1. **Ready for production, with evidence.** It never silently does the wrong thing. It says exactly
+   what is proved and what is assumed, and anyone can check it. It installs and builds on an
+   ordinary computer.
+2. **Memory safe by default.** Safe code can't corrupt memory, in any build. What isn't proved is
+   checked while the program runs, and what can't be checked isn't built. Only an explicit choice
+   turns that off.
+3. **Proved, not only tested.** Machine code is proved on every supported target, including ARM64
+   and Apple Silicon.
+4. **Parts that swap.** A new processor or operating system plugs in without a change to shared
+   code. Other parts follow the same pattern once there are two real versions of them.
+5. **Clean, polished and simple.** Well architected, with one clear place for each thing. The
+   smallest design that does the job, with no over-engineering and no extra ceremony.
+6. **Reuse before building.** We use what already exists, with credit, and learn from languages
+   such as Ada.
+7. **Made for agents.** Only autonomous agents work here, and they should love it. An agent has
+   every tool and all the context it needs to understand what the code really does, so it decides
+   from facts. It works in small steps and quickly learns whether each one was right, so progress
+   is fast, accurate and easy.
+8. **Runs and improves by itself.** Nobody has to be present. When something goes wrong, agents
+   find the cause, fix it, and measure whether the fix worked.
+
+Breaking changes are welcome when they make it safer, clearer or simpler. Each one says why, and
+how to adapt. We may send existing projects the fix as a pull request.
+
+## Is this work for us?
+
+Ask this of every issue, pull request, task and change before starting on it, whoever it is from:
+
+1. Which goal above does it serve? Name it.
+2. What real problem does it solve?
+3. Is it the simplest way, and does nothing that exists already do it?
+4. Does every guarantee stay at least as strong? Breaking a program is fine. Weakening a promise
+   is not.
+
+If all four have a good answer, do it. If one doesn't, say no and name the question. If this file
+can't settle it, leave it open for the owner and go on with other work.
+
+Only the owner changes this file.

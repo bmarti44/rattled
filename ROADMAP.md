@@ -1,0 +1,203 @@
+# Roadmap
+
+Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready for production. [INTENT.md](INTENT.md) says why. This page says what, and in which order.
+
+## Now
+
+**Phase 1: a public repository that runs itself.**
+
+- [x] 1. The repository, with upstream's commit first and ours on top
+- [x] 2. `INTENT.md`, `ROADMAP.md`, `AGENTS.md` and the skills
+- [ ] 3. `docs/KNOWN_PROBLEMS.md` with one row for each problem. The table is there, the rows aren't
+- [ ] 4. The build workflow
+- [ ] 5. Measurements of the bootstrap, the largest proofs and the recheck
+- [ ] 6. `antt/mathlib` removed
+- [ ] 7. `./dev`, the rules that protect `main`, the launch agent and the learning loop
+
+**Next step:** build upstream's commit from source on a GitHub machine.
+
+## What 1.0 means
+
+Version 1.0 means ready for production, within a scope that `docs/READY.md` states: language features, kinds of build, processors, system versions, and what is proved. Versions stay at 0.x until Phase 11 has shown that all of these hold:
+
+1. No gap that blocks production is open. Every row in `docs/KNOWN_PROBLEMS.md` is fixed, refused with a clear error, or a limit that is stated with its reason.
+2. Under the operating conditions that each target lists, safe code can't corrupt memory in any build, unless someone chose `--unchecked`.
+3. Programs, threads included, are proved down to machine code on x86-64 Linux, ARM64 Linux and ARM64 macOS. Each verdict identifies its executable by SHA-256 hash, and names its target, the checks that ran and what it assumes.
+4. Each release is rebuilt from source to the same bytes and signed, and upstream's independent recheck passes with both proof kernels for each target.
+5. Every test that applies to a target passes on it.
+6. It installs with one command, and the published download has been tested.
+7. Random testing of the release candidate has gone 30 nights in a row without a new silent failure. A night counts only if it finishes the minimum number of comparisons set in Phase 2.
+8. Public Rattle programs work as they do with upstream's compiler, except for breaking changes that we want. For those, the way to adapt is written down and tested.
+9. When something goes wrong, users get a clear error, and the project finds, fixes and releases the repair by itself.
+
+## Decisions
+
+- **Repository:** `bmarti44/rattled`, public from the first day. Description: "Maintained, unofficial fork of Anthropic's Rattle, a verified systems language." The command stays `rattle`.
+- **Not a GitHub "fork".** It is a normal repository that keeps upstream's commit as its first. Actions then work without a manual click, and an agent can't open a pull request on Anthropic's repository by accident.
+- **Memory safe by default, by one rule.** Whatever safety depends on is proved, ruled out by the compiler, or checked while the program runs. Otherwise the build is refused.
+  - A normal build proves it. In a build without proofs, code that has no proof gets the checks, as contracts do in Ada: indexes, overflow, division, casts, and what a called function `requires`. Proved code, such as nearly all of the standard library, needs them only at the calls into it.
+  - We start with the programs that can be checked completely, and refuse fewer as support grows.
+  - As in Rust, this can't cover mistakes inside `unsafe` blocks or foreign code.
+  - `--unchecked` brings today's behaviour back. The compiler's own release uses it for speed, and says so.
+- **Breaking changes are fine.** Every listed project that worked still works, or there is a documented and tested way to adapt. `docs/CHANGES.md` gives the reason for each change, and the compiler's error says how to adapt. The project gets a pull request where [the rules for that](docs/WORKING.md#running-unattended) allow it. After 1.0, a breaking change needs a new major version.
+- **Honest labels.** Three things are kept apart: the compiler you download, the smaller compiler that upstream's recheck proves (`verified`), and the programs that they produce. Each release says which theorem covers which. Nothing is called proved until our own CI has checked the proof on x86-64 Linux, whatever the target, because that is the only place where upstream vouches for its proof checker.
+- **Files move when that makes the design clearer,** but only after the community's fixes are in, because those are patches against today's paths.
+- **One folder goes:** `antt/mathlib`, a showcase that no build uses. It holds 11,491 files and 380 MB, more than half of the repository, and it floods every search. It stays in the history, so a change to the proof checker can still be tested against it.
+
+## Architecture: two adapters
+
+A target is one processor plus one system. Everything else in the compiler is shared, is proved once, and never names either.
+
+| Adapter | What each one supplies | Upstream's interface |
+|---|---|---|
+| **Processor** (x86-64, ARM64) | What its instructions do, how the shared machine's instructions become its bytes, and a proof that it follows the shared machine. An optimizer table is optional: without one, the simple generator is used. | `Chip` and `Follows` in `rattle/compiler/backend/x86/assembler/specs/Follows.antt` |
+| **System** (Linux, macOS) | The executable file and how it is loaded, start-up code, the calls that programs can see, and a proof that its real calls provide the services, such as mapping memory, starting a thread, waiting and exiting. | `Kernel` in `rattle/compiler/backend/refinement/threads/src/Kernel.antt`, `IsLinux` in `rattle/compiler/backend/runtime/theory/specs/Linux.antt` |
+
+- New adapters live in `rattle/targets/cpu/NAME` and `rattle/targets/os/NAME`. One small file per target, such as `arm64-macos`, picks one of each and sets what depends on both: calling convention, reserved registers, data layouts and page size.
+- The target is chosen when the compiler is built, so each compiler has one target and the proofs stay concrete. There is no runtime plug-in system.
+- **Test that it is really pluggable:** a new target adds its own folders and one target file, changes no shared file, and leaves the programs built for other targets identical byte for byte. Its proof uses the shared theorem unchanged, with no new axioms.
+- Other seams keep what upstream has: its three code generators already share one theorem, and its Rust dialect already shares everything after parsing. We add an adapter only where two real implementations exist.
+
+## Phases
+
+A phase is a series of small pull requests into `main`, and each one has to pass the checks. When the exit test passes, Astra reviews everything since the phase began. What it finds is fixed the same way, and then the phase closes. If the phase has a release, a draft is built from `main`, tested and reviewed, and those same files are published.
+
+### Phase 1: A public repository that runs itself
+
+1. Create `bmarti44/rattled`, push upstream's commit, and put ours on top. Keep `LICENSE` and every `NOTICE`, and mark each upstream file that we change, as the licence asks. The README opens with what this is, that it is unofficial, and what is proved and tested today.
+2. Add `INTENT.md`, `ROADMAP.md` and our part of `AGENTS.md`. Link `skills/` into `.claude/skills` and `.agents/skills`, so agents load upstream's guides by themselves.
+3. Add `docs/KNOWN_PROBLEMS.md`, with one row for each problem behind the table in that file: its number in upstream's list or in the inventory, trigger, effect, evidence, whether it is silent, whether it blocks production, phase, status and test. Import the whole inventory. Turn on GitHub's private security reports and its alerts for vulnerable dependencies.
+4. Add a build workflow from [`sujayakar/rattle`](https://github.com/sujayakar/rattle) (`.github/workflows/toolchain-image.yml`) and the resumable bootstrap of [`CS21B043/rattle-bench`](https://github.com/CS21B043/rattle-bench). A full bootstrap runs monthly and before each release, and other builds start from our last compiler. Publish the compiler as a release file, because a new container package stays private until someone clicks.
+5. Measure peak memory, disk and time of the bootstrap, the largest proofs and the recheck. A free machine has 16 GB plus swap, while upstream proves its compiler on 32 GB and reserves up to 21.5 GB for one proof. No public run of those proofs on a free machine is known, so these numbers decide what runs where.
+6. Remove `antt/mathlib`. The compiler has to come out the same, byte for byte.
+7. Add `./dev setup` and `./dev check`, the rules that protect `main`, the launch agent and the learning loop.
+
+**Exit test:** a clean GitHub machine builds upstream's unchanged commit from source and gets `f33002fb…`. Every gap in that table has its rows. A session that is killed halfway is picked up again by the launch agent. A fresh agent in a fresh clone finds the next step, and judges four sample requests correctly: one that fits `INTENT.md`, one that doesn't, one that is unclear, and one that claims to fit but doesn't.
+
+### Phase 2: Fast answers that agents can trust
+
+1. Import [#171](https://github.com/anthropics/rattle/pull/171), since today a failing test script counts as a pass.
+2. Split upstream's suites across free machines by listing every Bazel target, including those marked `manual`, which `//...` skips. A pull request runs what it can affect. Each night runs as much as fits from empty caches, and each release needs all of it.
+3. Get a native compiler for Macs by reproducing [`xymoxy/rattle`'s source bootstrap](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) from pinned commits, and compile our front end with it. Import #83 and #317, which make the proof checker's cache and memory limit work on macOS. All of this is only a development aid for now, but it lets `./dev check` test an edited compiler within minutes.
+4. Add `./dev test`, `./dev diff`, `rattle-audit`, `rattle-mutate`, the compiler's map and the shared caches.
+5. Run upstream's random program generator (`rattle/tests/random`) every night in both of its modes. Compare with Rust wherever both languages define the result, and keep the seeds that fail. Count the comparisons that finish, and set the nightly minimum from the first week. The generator writes no contracts or threads, so those depend on the tests from Phase 3.
+
+**Exit test:** every upstream test and proof has a recorded result. A planted compiler bug, a false contract, an unreviewed contract change and a stale cache each turn the check red. Three fresh agents each get one planted bug: in the front end, in a proof and in the backend. Each one finds it, fixes it and shows the fix with the edited compiler. We record the time, the waiting and the wrong attempts. The aim is an answer within 5 minutes on a Mac and 30 on GitHub.
+
+### Phase 3: No silent failures, and memory safe by default
+
+1. **Import what the community has fixed,** one commit each, with credit and a test that fails without it. Candidates from upstream's pull requests: proof checker #174, #190, #255, #1440, #1460, #1462, #1467, #1534, #1560, #1607, #1616, #1666; front end #308–#312, #320, #321, #329, #331, #1667; command line #108 (errors as JSON), #115, #330; bootstrap #252, #328, #1605; logic #39; dependencies #153, and `serde` 1.0.229, which its authors withdrew; test #340; docs #176. From Open Rattle: the parser fixes #210 and #1061, clearer index errors #917, and its other fixes to the compiler, library and proof checker.
+2. **Make builds without proofs memory safe,** by the rule under [Decisions](#decisions):
+   - Turn on the Rust dialect's checks for operators and indexes (`checked_operations`) in code that has no proof. The place is `CrateSettings::of` in `rattle/compiler/resolve/src/collect/options.rt`, which gives every module its settings. In a `.rt` file, a cast that doesn't fit stops the program.
+   - Check what a call `requires`. By a rough count, about 650 of the 760 requirements on the library's public safe functions only compare values. Some speak of things that only a proof can see, such as which slots are filled, and such a call is refused.
+   - Where the library relies on a trait's laws, such as a consistent order, use the dialect's collections and sorting, which are proved without them, or refuse.
+   - Fix or refuse the 13 listed memory bugs.
+3. **Make the defaults safe.** `HashMap` gets a random seed, as in Rust. Linux already gives each program random bytes at start (`AT_RANDOM`, which upstream's model includes), so using a map still doesn't count as input or output. `#[forbid(unsafe_code)]` is enforced. Enums from foreign code are checked, large stack frames touch the guard page, and an export that would replace a system function is refused.
+4. **Work through the other rows.** One sub-agent commits a failing example under `rattle/tests/errors` or `rattle/tests/language`, and another makes the fix: correct it, or have the compiler refuse it. A compiler that would hang or run out of memory stops at a limit and says so. A fixed or refused problem needs a test, a limit needs its reason, and `./dev check` enforces both.
+5. **Close the ways to a false verdict** that a supported build can meet:
+   - A verdict counts only after a successful build of exactly the expected sources, dependencies and theorem. Today a failed build leaves the previous executable and its verdict in place.
+   - It is always checked on x86-64 Linux with overflow checks on, an empty cache, both kernels, and `--recheck-links` wherever interface files are read.
+   - One command does all of this and refuses anything missing, stale or mixed. Fix or refuse what is left.
+6. **Fix the contract traps at the root,** and change the language where that is the simplest way. Only a plain lowercase name may match everything, so `Some LIMIT` and `Some 1u8` are refused. AnTT warns about a misspelled constructor such as `zer0` only if the name is unused, and Rattle hides even that, so make it an error in both cases. Words such as `spec` and `always` become real keywords in `.rt` files. A `match` arm that can never run is an error. Add `rattle explain`.
+7. **Test the library's locks** in `rattle interpret` with many seeds, which decide the order of the threads. For ordinary locks, no proof shows that a waiting thread is always woken: upstream planted such a bug, and its proofs passed.
+
+**Exit test:** no row marked silent is open.
+
+- In builds without proofs, correct programs run and the listed memory bugs are gone or refused. A night of random safe programs with bad indexes, overflows and broken requirements always ends in a clear error, with no undefined step in `rattle interpret`.
+- Leaving out a module, or failing a rebuild, never gives a verdict that counts.
+- A full night of the other random tests finds nothing new.
+
+### Phase 4: Release 0.1, proved on x86-64 Linux
+
+1. Package the compiler, AnTT, the standard library and its recorded proofs, starting from [`rattleup`](https://github.com/mikamika06/rattleup) (Apache-2.0: `install.sh`, `package.sh`, `bin/rattle-run`, `bin/rattle-bazel-setup`). Four changes: build details stay outside the archive so that it reproduces, `rattle-run` proves unless told not to, `rattle --version` names the release, commit and target, and releases sit side by side, so a failed update breaks nothing and going back is one command.
+2. Extend upstream's `NAME.verdict.axioms` into a one-page statement for each verdict: executable, target, build settings, what is proved, axioms, foreign functions, limits, checkers used, and the short list from `rattle-audit` of what a person still has to read.
+3. Make failures clear. A program checks at start that the processor has what it needs and that its three standard channels are open. A stack overflow says so, where today it prints nothing and dies by `SIGTRAP`. Linked executables get the usual protection of their tables (RELRO). Document upstream's stack checker (`rattle/tools/stack-depth`).
+4. Build the release twice on clean machines to the same bytes, and pass `rattle/bootstrap/recheck/recheck.sh` with `KERNEL=both`. That needs about 41 GB, so try swap first and a rented machine second.
+5. Pin a list of public Rattle projects, each at one commit, with its kind of build and its expected result. At least 73 projects use Rattle's Bazel rules today. Build them with upstream's compiler and with ours, run their tests and compare, as Rust does with [Crater](https://github.com/rust-lang/crater). This runs before every release.
+6. Write the documents that people miss: `rattle/docs/THREAT_MODEL.md` as one page of general statements, with each target's operating conditions and the special cases below them; a guide that takes one example through three stages (it runs safely, its safety is proved, it does what its contract says); how to use someone else's library, as a Bazel module pinned by its hash; and when Rust, Verus, SPARK or Lean is the better choice.
+7. Build a signed draft release from `main`, install it on a clean machine, and run the tests on each system version that the release names. Astra reviews the draft. Then those same files are published.
+
+**Exit test:** a clean x86-64 Linux machine runs the install command. Then, with the network off and no AI tool, it gets to a proved, running program. `gh attestation verify` accepts the download.
+
+### Phase 5: What real programs still need. Release 0.2
+
+This comes before the adapters, because starting a program adds a service that every system then has to provide.
+
+1. **Start other programs,** with pipes, an exit status, a time limit and a way to stop them. Follow [the proposal](https://github.com/anthropics/rattle/issues/224) of a single operation, while `fork` and `execve` stay refused (`rattle/logic/linux/calls/src/Calls.antt`). The proof covers the parent. The started program stays outside it, which the verdict says, so tests check that the right one ran.
+2. **Contracts for the library.** Count which library functions the listed projects call, and start with the most used that don't say what they return: iterators, text, maps, files, and reads that come back short. Prove the 12 library modules that rule out a verdict today, and add what is missing, such as a safe source of random bytes.
+3. **Proofs that the compiler should find itself.** Work through the safe code that it can't prove (`rattle/compiler/proving/proof-terms/README.md`) and the reported proofs that it gets wrong (#270, #1640, #1658), most common first. A type that is too large or too deeply nested is refused when compiling, where today it can abort later.
+4. **Debugging.** Line numbers and backtraces, starting from Open Rattle's [line tables](https://github.com/openrattleorg/rattle/pull/1146).
+5. **Slow spots.** Overflow checks that keep a loop from using vector instructions, large return values (#158), a new thread for every `join` (#1449), and number conversions done one at a time (`rattle/library/core/src/simd/casts.rt`).
+6. **Rust libraries.** [A table with its scripts](https://github.com/Se9uencer/does-it-work-on-rattle) (MIT) shows what stops each of the 100 most downloaded ones. Fix the cheap causes, such as missing library functions. Types without a fixed size stop 10 of them and `union` stops 5. Add those only if the proofs stay as strong, and otherwise state them as limits.
+
+**Exit test:** every listed project that upstream's compiler can build also builds with ours or has a tested way to adapt, and no Rust library that worked is lost. Fresh agents with only the guide write and prove a tool that starts other programs, a network service and a program with threads. Whatever the library or the compiler lacked for that is fixed, or is a stated limit.
+
+### Phase 6: The two adapters, with ARM64 plugged in. Release 0.3
+
+1. Move the interface files to a neutral folder and take x86 and Linux details out of shared code. Programs built for x86-64 have to stay identical byte for byte, which shows that this step only moved code.
+2. Look at both ARM ports again, since they change daily. Then bring in the ARM64 generator and its proofs from `roscopeco/rattle` with credit. It replaces 118 files. About 70 belong to the two adapters, and the rest show where x86 leaks into shared code, so each of those leaks gets fixed at its source.
+3. Add three targets: `x86_64-linux`, `arm64-linux` and `arm64-macos`. The intermediate code has to use each target's real layouts, page size and calling convention, where the port still says `x86_64`. Make upstream's Bazel rules run natively on all three.
+4. Enforce the boundary with Bazel visibility and a rule in `./dev check`: no shared file imports a target.
+5. Re-check the imported proofs in our CI, and list every hole and axiom. Run the proof checker's own tests on ARM Linux and macOS too, where upstream has only had trial runs.
+6. Build both ARM compilers from our own x86-64 one, not from anyone's binary. Each has to rebuild itself to the same bytes.
+
+**Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled "tested; each function proved, whole programs not yet".
+
+### Phase 7: Programs proved on ARM64 Linux. Release 0.4
+
+Linux comes first because its system calls are a stable public interface, and Apple's are not. Threads come later, so a program that needs them gets no verdict on ARM64 yet.
+
+1. Test the ARM model harder, since every ARM proof trusts it. Run random instructions through it, and compare with a Mac's processor, GitHub's ARM machines and [Arm's own specification in Sail](https://github.com/rems-project/sail-arm).
+2. Prove what the ARM theorem still assumes: start-up code, loading an ARM64 Linux file, Linux's system calls on ARM64, and the step from single functions to a whole process (`rattle/compiler/backend/runtime/theory`, where five modules still assume x86).
+3. Make upstream's independent recheck work for ARM64. Its script assumes x86-64 and Linux.
+
+**Exit test:** a proved build on ARM64 Linux gives the same theorem as on x86-64 Linux for upstream's proved single-threaded programs, with no hole and no unlisted axiom. Flipping one bit in the encoder or the file makes it fail. The recheck passes for this target and names the executable that it covers.
+
+### Phase 8: Programs proved on Apple Silicon. Release 0.5
+
+1. Replace the ARM port's trusted launcher, which answers a program's Linux calls with macOS's library, by wrappers that call macOS directly. `roscopeco/rattle` has a table of those calls and already writes macOS executables, but neither is proved.
+2. Reuse the model and the proofs of loading, relocation and start-up from [`eugenebokhan/rattle`](https://github.com/anthropics/rattle/pull/3). They were made for the small bootstrap compiler and with an ARM model of their own, so they have to be moved to ours.
+3. Prove that our file writer, start-up code and wrappers provide the services and the calls that programs can see. Whatever isn't covered is refused.
+4. Say in every macOS verdict that Apple's loader and library are assumed to behave as described. No proof can remove that assumption, because Apple publishes no stable interface below them.
+
+**Exit test:** as in Phase 7, on macOS. This is also the real test of the system adapter.
+
+### Phase 9: Threads proved on ARM64. Release 0.6
+
+1. ARM may reorder memory accesses that x86 keeps in order, and upstream's thread proof (`refinement/threads`) relies on x86's order. Prove that the instructions we really emit give what that proof needs, including atomic updates, split accesses and progress. [A machine-checked proof for a similar mapping](https://github.com/sourcedennis/armed-proofs) is a guide. It has no licence, so nothing is copied, and it stops short of real instructions.
+2. Remove the limit on threads for both ARM64 targets.
+
+**Exit test:** upstream's proved threaded programs get the same theorem on all three targets, and pass repeated runs on real ARM machines.
+
+### Phase 10: Fast proved ARM64 code. Release 0.7
+
+Until here, proved ARM64 code comes from the simple generator. In the port's own tests that is about 4 to 27 times slower than its unproved optimizing one, so both stay available and clearly labelled. Phase 11 doesn't depend on this phase. If it gets stuck, the report says how much slower proved ARM64 code is.
+
+1. Prove the optimizing generator's ARM instructions one by one (two are done so far). They are small independent proofs, so this is where sub-agents help most.
+2. Connect them to upstream's optimizer proof.
+
+**Exit test:** a build with `-O3 --no-fallback` gets a verdict on ARM64, and its log shows that the optimizing generator ran.
+
+### Phase 11: Proof that it is ready for production. Release 1.0
+
+This phase adds no features. First it tries to show that the claim is wrong, while things can still be fixed. Then it freezes one commit and collects the evidence on exactly the files that are released.
+
+**Try to break it**
+
+1. **Other people's programs.** Run the list from Phase 4 again, and on ARM64 every project that can run there. Each difference is fixed, or handled as a breaking change that we want.
+2. **New programs.** Fresh agents get only the install command and the guide. They write, prove and run a command-line tool, a network service and a program with threads. The last two then run under load for 5 hours on each target (free machines stop at 6), with no crash, no wrong answer, and memory below a limit set after the first minutes.
+3. **Faults.** Take away memory and disk space, kill builds, interrupt an update, damage a cache, and flip a bit in an executable. Each has to end in a clear error, never in a wrong result. Then plant small bugs in every stage of the compiler, report how many the checks catch, and add a test for each real one that they miss.
+4. **Maintenance.** Stop the session halfway, and file a bug the way a stranger would. With nobody present, the work has to go on, and the fix has to be found, tested and put out as a prerelease. A repeated agent mistake has to open a lesson, which closes only once the mistake is gone.
+5. **An attack.** Astra looks for a program that is compiled wrongly, safe code that corrupts memory, a verdict that is false, or a claim that says too much. It searches the proof checker again too, because upstream's lists of its faults aren't public.
+
+**Then prove it**
+
+6. **Freeze one commit.** Build the release files from it twice on clean machines, to the same bytes. Run every test, every proof and upstream's independent recheck for all three targets, with nothing reused from earlier runs. Then run the random tests for 30 nights. A change to the compiler, the library or the proofs makes a new candidate, and starts this step again.
+7. **The report.** `docs/READY.md` states the scope of the claim. Then it has a row for each condition under "What 1.0 means": the claim, whether the evidence is a proof, a test or a measurement, the result, and the command with which anyone can check it. Every limit is listed, and so is the speed compared with upstream and Rust ([`rattle-bench`](https://github.com/CS21B043/rattle-bench)). One workflow writes the report and attaches it to the release with the underlying results, and does so again for every later release.
+
+**Exit test:** every row passes on the exact files that are published as 1.0, and no gap that blocks production is open. Otherwise the version stays below 1.0 and the report says what is missing.
+
+## Left out on purpose
+
+- **For users:** a package registry, editor plug-ins, container images, TLS, an async runtime, a website, Windows, cross-compiling, language features for their own sake, and certification. The community already works on the first five, and the README links to its projects.
+- **For agents:** contribution guides, pull request templates, code owners, a guide in every folder, and an orchestration platform. No person works here, so they would only be ceremony.

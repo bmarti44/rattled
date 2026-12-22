@@ -1,9 +1,29 @@
-# Rattle
+# Rattled
 
-Research preview. Not maintained and not accepting contributions.
+**Rattled is a maintained, unofficial fork of Anthropic's [Rattle](https://github.com/anthropics/rattle),** a Rust-like language in which programs can be proved correct down to their machine code. Anthropic released Rattle as a research preview that it doesn't maintain. Rattled makes it ready for production, one phase at a time. It isn't affiliated with Anthropic or endorsed by it.
 
 > [!WARNING]
-> Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
+> Rattled isn't ready for production yet, and it hasn't had a security audit. Don't use it to deploy or verify code that you don't trust.
+
+## Where it stands
+
+| | Today |
+|---|---|
+| Compiler | Upstream's, unchanged. It runs on x86-64 Linux only |
+| Proofs | Upstream's. We haven't checked them on our own machines yet |
+| Builds without proofs | Not memory safe yet. Phase 3 changes that |
+| Downloads | None yet. The first release comes with Phase 4 |
+
+- [INTENT.md](INTENT.md) says what this project is trying to do. Every change is checked against it.
+- [ROADMAP.md](ROADMAP.md) has the phases, the current step, and what version 1.0 has to show.
+- [docs/KNOWN_PROBLEMS.md](docs/KNOWN_PROBLEMS.md) lists what is known to be wrong, and the phase that fixes it.
+- [SECURITY.md](SECURITY.md) says how to report a security problem in private.
+
+Autonomous AI agents do the work here. Issues and pull requests are welcome, and agents answer them.
+
+# About Rattle
+
+*What follows is Anthropic's README for Rattle, with small changes. "We" in it means its authors at Anthropic.*
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 

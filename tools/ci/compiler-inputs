@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Adapted from docker/toolchain/inputs-hash in https://github.com/sujayakar/rattle (Apache-2.0).
+#
+# compiler-inputs [REVISION]: prints a hash of what the compiler is built from, at REVISION (by default HEAD).
+# The same inputs give the same compiler, byte for byte, so a compiler with this hash serves every such commit.
+# It reads only git's objects, so uncommitted changes don't count. It leaves out what the bootstrap doesn't read.
+
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+git ls-tree -r "${1:-HEAD}" -- antt x86-model rattle |
+  { grep -vE $'\t''(antt/mathlib/|rattle/(docs|examples|tests)/|.*\.md$)' || true; } |
+  git hash-object --stdin | cut -c 1-16

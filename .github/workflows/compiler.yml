@@ -1,0 +1,170 @@
+# Builds the compiler and publishes it as a file of the prerelease "toolchain".
+#
+# "source" starts from AnTT's source and trusts no earlier compiler. "last compiler" starts from the
+# newest published one. Both end with two builds that have to be equal, byte for byte.
+#
+# Adapted from .github/workflows/toolchain-image.yml in https://github.com/sujayakar/rattle (Apache-2.0).
+
+name: Compiler
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The commit to build
+        default: main
+      start:
+        description: What to start from
+        type: choice
+        options: [source, last compiler]
+        default: source
+      expect:
+        description: The SHA-256 that the compiler has to have, if it is known
+        default: ""
+  schedule:
+    - cron: "23 9 1 * *" # each month from source, so that the compiler doesn't only descend from earlier ones
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compiler-${{ inputs.ref || 'main' }}-${{ inputs.start || 'source' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      inputs: ${{ steps.inputs.outputs.hash }}
+      commit: ${{ steps.inputs.outputs.commit }}
+    steps:
+      - name: Get the tools of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+
+      - name: Get the commit to build
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || 'main' }}
+          path: src
+
+      - name: Name its inputs
+        id: inputs
+        run: |
+          cd src
+          hash=$(../tools/ci/compiler-inputs)
+          commit=$(git rev-parse HEAD)
+          printf 'hash=%s\ncommit=%s\n' "$hash" "$commit" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Make room
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; nproc; free -g
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo fallocate -l 16G /mnt/more-swap
+          sudo chmod 600 /mnt/more-swap
+          sudo mkswap /mnt/more-swap > /dev/null
+          sudo swapon /mnt/more-swap
+          free -g; df -h / /mnt
+
+      - name: Get the Rust that AnTT names
+        working-directory: src/antt
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+          rustc --version
+
+      - name: Get the last compiler
+        if: inputs.start == 'last compiler'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '[.assets[] | select(.name | endswith(".zst"))] | sort_by(.createdAt) | last | .name')
+          gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$newest"
+          zstd -d "$newest" -o last-compiler
+          chmod +x last-compiler
+          echo "Starting from $newest: $(sha256sum last-compiler)"
+          echo "LAST_COMPILER=$PWD/last-compiler" >> "$GITHUB_ENV"
+
+      - name: Bootstrap
+        run: tools/ci/measure.py bootstrap src/rattle/bootstrap.sh ${LAST_COMPILER:+"$LAST_COMPILER"}
+
+      - name: Check the compiler
+        env:
+          EXPECT: ${{ inputs.expect }}
+          INPUTS: ${{ steps.inputs.outputs.hash }}
+          COMMIT: ${{ steps.inputs.outputs.commit }}
+        run: |
+          mkdir out
+          cp src/rattle/build/rattle out/rattle
+          sum=$(sha256sum out/rattle | cut -d ' ' -f 1)
+          echo "The compiler for commit $COMMIT, with inputs $INPUTS, has SHA-256 \`$sum\`." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$EXPECT" ] && [ "$sum" != "$EXPECT" ]; then
+            echo "::error::The compiler has another SHA-256 than expected: $EXPECT"
+            exit 1
+          fi
+          zstd -19 -T0 --rm out/rattle -o "out/rattle-$INPUTS.zst"
+          echo "$sum  rattle  $COMMIT" > "out/rattle-$INPUTS.sha256"
+          ls -l out
+
+      - name: Keep the compiler
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: out
+          compression-level: 0
+
+      - name: Keep the measurements
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: measurements
+          path: bootstrap.json
+          if-no-files-found: ignore
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Get the history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: tools
+
+      - name: Get the compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: out
+
+      - name: Publish it, if its commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          INPUTS: ${{ needs.build.outputs.inputs }}
+        run: |
+          git merge-base --is-ancestor "$COMMIT" HEAD || { echo "$COMMIT isn't on main, so nothing is published."; exit 0; }
+          gh release view toolchain > /dev/null 2>&1 ||
+            gh release create toolchain --prerelease --title "Compilers for development" \
+              --notes "Compilers that our workflow built from this repository, for our own builds and tests. They aren't releases. The name of each has the hash that \`tools/ci/compiler-inputs\` prints."
+          published=$(gh release view toolchain --json assets --jq '.assets[].name')
+          if grep -qx "rattle-$INPUTS.sha256" <<< "$published"; then
+            gh release download toolchain --pattern "rattle-$INPUTS.sha256" --output published.sha256
+            if [ "$(cut -d ' ' -f 1 published.sha256)" != "$(cut -d ' ' -f 1 "out/rattle-$INPUTS.sha256")" ]; then
+              echo "::error::The same inputs gave another compiler before: $(cat published.sha256)"
+              exit 1
+            fi
+            echo "The same compiler is published already."
+          else
+            gh release upload toolchain "out/rattle-$INPUTS.zst" "out/rattle-$INPUTS.sha256"
+          fi

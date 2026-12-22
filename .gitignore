@@ -1,0 +1,3 @@
+# What a session keeps for itself: ids, retries, waiting runs, spending
+/.agent/
+__pycache__/

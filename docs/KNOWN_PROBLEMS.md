@@ -1,0 +1,45 @@
+# Known problems
+
+What is wrong with Rattle and Rattled, as far as we know, and the phase of [the roadmap](../ROADMAP.md) that closes it. This sums up upstream's documents, issues and pull requests, two outside audits, the press, public discussions, and an inventory made for this project. Version 1.0 can't be released while a problem that blocks production is open.
+
+## In short
+
+| Gap or complaint | Today | Phase |
+|---|---|---|
+| **Safety and correctness** | | |
+| Builds without proofs aren't memory safe | No check on an index or an overflow, 13 listed memory bugs, and `as u16` may [not cut a number off](https://github.com/anthropics/rattle/issues/281) | 3 |
+| The front end silently changes programs | 56 more listed bugs. The same file can print [1 with Rust and 2 with Rattle](https://github.com/anthropics/rattle/issues/335), even when proved | 3 |
+| Contracts can say less than they seem to | 78 listed traps | 3 |
+| The proof checker can accept something false | 8 open cases, and 246 lesser ones, such as 65 where a text means something other than it says. About 1,950 more are on unpublished lists, "mostly right programs refused" | 3, searched again in 11 |
+| A library's contract can be false until a whole program is proved | Most of the 18 listed holes | 3 |
+| Unsafe defaults | `HashMap` has a fixed public seed, so an attacker can make keys collide. `#[forbid(unsafe_code)]` is ignored | 3 |
+| Foreign code can break a safe program | An enum from C isn't checked, a large stack frame can jump over the guard, and an exported `close` silently replaces the system's | 3 |
+| The compiler can hang, crash or run out of memory | A listed hole, "even on a valid program" | 3 |
+| Nothing is checked at start-up | A missing processor feature or a closed output goes unnoticed | 4 |
+| **Trust** | | |
+| "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | 2, 3, 4 |
+| The guarantees are hard to find | Spread over long lists of special cases | 4 |
+| Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | 1, 11 |
+| Nobody maintains it | No releases, no fixes, no way to report a security bug, not even a `--version` | 1, 4 |
+| It ties users to Anthropic | It is Apache-2.0 and never calls home, but proofs are hard to write without an AI | 4, 5 |
+| **Use** | | |
+| It takes hours to build | No downloads | 1, 4 |
+| It runs only on x86-64 Linux | | 6–9 |
+| Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | 5 |
+| It is hard to debug | No line numbers or backtraces, and a stack overflow prints nothing | 4, 5 |
+| Slow spots | For example, overflow checks can make a loop [11 times slower](https://github.com/anthropics/rattle/issues/128) | 5 |
+| Words such as `spec` are keywords only in some places | [Valid code is refused](https://modulovalue.com/blog/bugs-in-a-verified-parser/) | 3 |
+| Errors are only text, and there are no warnings | A `match` arm that can never run goes unnoticed | 3 |
+| It is hard to use other people's code | No package manager, and only 11 of the [100 most downloaded Rust libraries](https://github.com/Se9uencer/does-it-work-on-rattle) work | 4, 5 |
+| It is hard to learn | Contracts and proofs use a second language, AnTT | 3, 4 |
+
+These limits stay. Each is stated with its reason, and in every verdict that it affects:
+
+- **From source text to intermediate code** the compiler is tested, not proved. A verdict is about the program as the compiler understood it, which `rattle explain` shows.
+- **Foreign code:** a program that calls it is proved only down to the intermediate code.
+- **Resources:** a proved program can still run out of stack or memory and stop, and a panic ends it. Nothing is promised about time or side channels.
+- **What the proofs rest on:** the processor and the system as modelled, and the two proof kernels. Anthropic hasn't published its proof of the second one.
+- **Operating conditions:** each target lists what has to hold around a program. For example, one that opens its own memory as a file (`/proc/self/mem`) can break anything. A program checks at start what it can, and the list names the rest.
+- **The compiler you download** isn't itself verified.
+- **Hostile code:** building source from someone you don't trust needs a sandbox.
+- **Missing features,** such as `asm!`, memory-mapped files and GPUs, give a clear error.
