@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Builds a compiler that runs on Apple Silicon, on Linux and from the port's source.
+#
+#     tools/ci/mac-compiler PORT COMPILER
+#
+# PORT is a checkout of the port, and COMPILER one of ours. Upstream's own bootstrap steps build the
+# port for this machine, and that build makes PORT/rattle/build/mac/{rattle,antt.shims}.
+
+set -euo pipefail
+
+compiler=$(realpath "$2")
+cd "$1/rattle"
+# shellcheck disable=SC1091 # the port has this file
+source bootstrap/steps.sh
+mkdir -p build/stage{1,2} build/mac
+export ANTT_CACHE_DIR=$PWD/build/antt-cache
+
+echo "== AnTT"
+build_antt --config profile.release.lto=false --config profile.release.codegen-units=16
+generate_sources
+bootstrap/mounts/generate.sh
+
+echo "== the port's small compiler, for Linux"
+compile "$compiler" build/stage1 compiler/cli/bootstrap
+link "$compiler" build/stage1 bootstrap
+
+echo "== the port's full compiler, for Linux"
+compile_with_prover build/stage1/bootstrap build/stage2
+build_image
+# shellcheck disable=SC2154 # steps.sh sets it
+link build/stage1/bootstrap build/stage2 rattle --image "$image"
+
+echo "== the same, for Macs"
+touch build/no-library # the Mac builds the library itself
+python3 -B bootstrap/macos/build_rattle.py build-rattle build/stage2/rattle build/mac --dylib build/no-library --jobs "$(nproc)"
+file build/mac/rattle
+sha256sum build/mac/{rattle,antt.shims}
