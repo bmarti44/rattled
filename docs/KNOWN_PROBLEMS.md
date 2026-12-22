@@ -1,6 +1,26 @@
 # Known problems
 
-What is wrong with Rattle and Rattled, as far as we know, and the phase of [the roadmap](../ROADMAP.md) that closes it. This sums up upstream's documents, issues and pull requests, two outside audits, the press, public discussions, and an inventory made for this project. Version 1.0 can't be released while a problem that blocks production is open.
+What is wrong with Rattle and Rattled, as far as we know, and the phase of [the roadmap](../ROADMAP.md) that closes it. Version 1.0 can't be released while a problem that blocks production is open.
+
+## The list
+
+[`known-problems.csv`](known-problems.csv) has one row for each problem. Don't read it whole. Search it, as in `grep -i closure docs/known-problems.csv`, or filter it on GitHub.
+
+| Rows | Where they come from |
+|---|---|
+| `FE1`–`FE69` | Upstream's [known bugs in the front end](../rattle/docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) |
+| `CT1`–`CT78` | Upstream's [contracts that mislead](../rattle/docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead) |
+| `HO1`–`HO18` | Upstream's [known holes](../rattle/docs/THREAT_MODEL_DETAILS.md#known-holes) |
+| `AnTT-…` | The 260 rows still marked open in the proof checker's [own record](../antt/docs/soundness-record.md), under its ids. (F) accepts something false, (S) is stale or means something else than it says, (N) breaks a rule and nothing false follows, (Q) answers a question wrongly |
+| `I` and a number | Upstream's issue or pull request with that number |
+| Other letters | An inventory made for this project from the source, the documents, two outside audits, the press and public discussions |
+
+- `source` gives the evidence. Line numbers are those of upstream's commit `3237c1496`.
+- `silent` means that the compiler, the checker or the library gives a wrong result with no error. That always blocks 1.0.
+- `status` is `open`, `fixed`, `refused` (the build stops with a clear error), `limit` (it stays), or `split` (it sums up other rows and closes with them).
+- `closed_by` names the test for `fixed` and `refused`, the reason for `limit`, and the other rows for `split`.
+
+A new problem gets a row before anyone works on it.
 
 ## In short
 
