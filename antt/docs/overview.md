@@ -1,5 +1,7 @@
 # AnTT: the overview
 
+<!-- Changed by the Rattled project: the folder mathlib/ is gone. -->
+
 The long form of `README.md`. Paths are from AnTT's folder.
 
 Research preview. Not maintained and not accepting contributions.
@@ -32,7 +34,7 @@ This page holds for the copy that it stands in. To build it: `cargo build --rele
 | Scale | a cache by declaration with early cut-off; modules and proofs as tasks on a pool of threads (`-j`); limits on steps and memory, which as a rule end with exit status 3 (a tactic that passes its own count, or lacks an instance that met a limit, refuses with 1) | `docs/packaging.md`, `docs/parallelism.md` |
 | Speed | preliminary figures: on the synthetic benchmarks ported from smalltt (most of them) at or ahead of Lean and Agda, five to six times ahead of smalltt on evaluation and up to about 4.5 times behind it on elaboration; no machine words, arrays or machine code; the main kernel runs long computations as bytecode | `bench/README.md` |
 | Embedding | a builder of terms; plug-ins that supply modules, syntax and tactics; errors as data; an export for outside checkers (the programs here import nothing from Lean) | `crates/antt-elab/src/plugin.rs` |
-| Libraries | `lib`, the standard library, after Lean's core, with the Dedekind reals and analysis over them, and ports of parts of Agda's cubical library, mathlib and an Iris-style separation logic: some <!--library-lines-->146,871<!----> lines; the folder `mathlib` has a translation of nearly all of Mathlib, on classical axioms | `lib/README.md`, `port/` |
+| Libraries | `lib`, the standard library, after Lean's core, with the Dedekind reals and analysis over them, and ports of parts of Agda's cubical library, mathlib and an Iris-style separation logic: some <!--library-lines-->146,871<!----> lines | `lib/README.md`, `port/` |
 
 **Absent by design:** `Prop` and irrelevance (but any two elements of a data type with no index and no constructor in its block, such as `⊥`, are equal by definition, and so are two proofs of `¬ A`), K and UIP, cumulativity, connections and reversal, coercions, tactic scripts, macros and reflection, `with`, copatterns, `deriving` (`hlevel` does its work).
 **Absent:** inductive-inductive and inductive-recursive types; tactics written in AnTT; support for native extensions of a host's own (the interface is there, on trust).
@@ -118,7 +120,7 @@ At least four came from outside hunters, and ours from our own attacks and Rattl
 To write AnTT, start at `docs/primer.md`; the index is `docs/README.md`. The old kernel and the reference checker, which some pages name, are not published.
 Build it by `cargo build --release -p antt -p antt-core`, with Rust 1.99 and a C compiler (`rust-toolchain.toml` pins a nightly of 1.99, which rustup fetches; 15 to 18 minutes, much of that on one thread, and 9 GiB), or by `tools/pgo/build.sh`, whose `antt` checks a tenth or more faster; the folders, the gate (`./devloop.sh`) and each command are in `docs/layout.md`.
 To recheck with the proved kernel, and leave the elaborator out, check a project's `src` into an empty cache folder (that leaves out a mounted library which no text imports, also where it fills a `mod` line; a check of the project's folder brings all that it mounts, with its axioms) and run `antt-core --show NAME FOLDER`, with `--allow-native-ext` and `--allow-axioms` for what the project file enables and accepts: that kernel checks every finished term again, and the theorem's statement and axioms are printed; `--kernel new` has the main kernel do it, and `both` each (`docs/core-checker.md`).
-Files that are ported from other projects lie under `third_party/`, with a link at their place in the tree (`NOTICE.md` names them). Copy `lib/` whole and with `cp -rL`, and `port/` and the Mathlib folder beside it if you use them (the libraries mount each other by relative paths), or keep `third_party/` beside `lib/` and `port/`, and name such a file by its place, not by its real path.
+Files that are ported from other projects lie under `third_party/`, with a link at their place in the tree (`NOTICE.md` names them). Copy `lib/` whole and with `cp -rL`, and `port/` beside it if you use it (the libraries mount each other by relative paths), or keep `third_party/` beside `lib/` and `port/`, and name such a file by its place, not by its real path.
 `editors/` has a TextMate and a tree-sitter grammar, and `antt lsp` is a language server (`docs/tooling.md`); there is no editor client of ours, nor an input method for the Unicode signs.
 Where a message asks you to report a fault of AnTT, it means to whoever maintains your copy.
 A test (`crates/antt/tests/front_page.rs`) fails if a keyword, tactic or command is missing above.

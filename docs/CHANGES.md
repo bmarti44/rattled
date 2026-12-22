@@ -4,5 +4,4 @@ What works in upstream's Rattle and works differently here, or not at all. Each 
 
 | Since | What changed | Why | How to adapt |
 |---|---|---|---|
-
-Nothing has changed yet.
+| 0.1 | The folder `antt/mathlib` is gone: the translation of Lean's Mathlib and its translator | No build uses it, and it was more than half of the repository | Take the folder from [Anthropic's repository](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/mathlib), and mount it beside AnTT's own libraries as before |

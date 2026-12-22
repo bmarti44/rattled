@@ -505,8 +505,8 @@ K23,"Parallel checking has documented determinism exceptions under resource pres
 K24,"AnTT's planned deterministic, per-module Bazel integration, persistent workers and finer-grained build cutoff are incomplete.","inventory; Packaging, sections 5–6",no,no,-,limit,Only convenience and build speed. Phase 2 measures whether agents get their answers fast enough
 K25,"Only x86-64 Linux with the required overflow checks receives upstream's full checker support. macOS lacks the ordinary cache, memory watcher and proved kernel.","inventory; Overview, judge; reports #6 #83 #317",no,yes,6,open,
 K26,"AnTT lacks several convenient proof-language constructs and library lemmas, including general recursion without encodings, some automation and nested-type support.","inventory; Overview, kernel lowering contract; reports #178 #179 #196 #251",no,no,-,limit,Only convenience for proofs. The library grows where our own proofs need it
-K27,"Lean translation can change a proposition's meaning, refuses some legal Lean terms and omits declarations. Mathlib uses additional assumptions.","inventory; Mathlib trust, Mathlib guide; reports #218 #1507 #1531",no,no,1,open,
-K28,Public Mathlib cache contents differ from the source-build path. Python versions and module discovery have separate reproducibility problems.,inventory; reports #136 #141 #238 #385 #1429 #1537 #1542 #1554,no,no,1,open,
+K27,"Lean translation can change a proposition's meaning, refuses some legal Lean terms and omits declarations. Mathlib uses additional assumptions.","inventory; Mathlib trust, Mathlib guide; reports #218 #1507 #1531",no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
+K28,Public Mathlib cache contents differ from the source-build path. Python versions and module discovery have separate reproducibility problems.,inventory; reports #136 #141 #238 #385 #1429 #1537 #1542 #1554,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 B1,"The shipped compiler is built without its own proofs, uses Rust AnTT and musl, and is trusted to check its own backend. Its own conditional verdict depends on roughly 140 foreign assumptions.","inventory; Compiler's own proofs, bootstrap",no,yes,4,open,
 B2,"Independent reconstruction is available only for a smaller compiler and restricted programs. It excludes async, assembly, foreign code and higher-level claims and does not cover ordinary bootstrap stages 2–5.",inventory; Independent recheck,no,no,4,open,
 B3,The supplied independent recheck helper misses caches needed for many ordinary programs.,inventory; reports #133 #327,no,no,3,open,
@@ -663,7 +663,7 @@ I128,Rust dialect: overflow checks keep a matmul loop scalar (10–11×); with w
 I131,refuse a tenth varint byte past bit 63 in two readers (K18),PR #131,yes,yes,3,open,
 I133,"`bootstrap/recheck/caches.sh` lists too few caches for most programs, so `recheck.sh` can't recheck them (B3)",issue #133; fix offered in #327,no,no,3,open,
 I134,fix platform assumptions in nine tests (B15),PR #134,no,no,3,open,
-I136,"mathlib: `tools/check.py` can hang forever on Python 3.10, the minimum the README gives (CPython gh-105829) (K28)",issue #136; fix offered in #141 #238,no,no,1,open,
+I136,"mathlib: `tools/check.py` can hang forever on Python 3.10, the minimum the README gives (CPython gh-105829) (K28)",issue #136; fix offered in #141 #238,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I138,"std: the DNS resolver silently drops a nameserver with an IPv6 zone, such as fe80::1%eth0 (L10)",issue #138; fix offered in #330,yes,yes,3,open,
 I139,par-tests: reject non-ASCII digits in --pool and leading-dash LIST (B15),PR #139,no,no,3,open,
 I140,front-page/counts: match cfg(test) with word boundary and either any() order (P6),PR #140,no,no,3,open,
@@ -697,7 +697,7 @@ I192,"[antt-facade] Word operators such as or, and, at are read as arguments of 
 I193,[antt-facade] binds_elsewhere misses a misplaced binder behind a nested λ (V2),issue #193; fix offered in #202 #209,yes,yes,3,open,
 I206,"antt: `grind` proposes no function at a goal that asks for one, not even where any serves or one is at hand (K17)",issue #206; fix offered in #216 #217,no,no,3,open,
 I207,"antt: `grind` proposes no text at a goal that asks for one, though the literal that serves stands in the goal (K17)",issue #207; fix offered in #216 #217,no,no,3,open,
-I218,Lean translator refuses some terms that Lean's kernel accepts (K27),issue #218,no,no,1,open,
+I218,Lean translator refuses some terms that Lean's kernel accepts (K27),issue #218,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I219,rattle/proof-terms: 25.86× faster wide pattern replay and 26.81% lower peak RSS (P4),PR #219,no,no,5,open,
 I220,126× faster spill-slot benchmark and 15.7× faster large-switch compilation (P3),PR #220,no,no,5,open,
 I223,"antt check prints a project file's control characters raw when ""name"" or a ""mounts"" key holds them (D14)",issue #223; fix offered in #241,no,no,3,open,
@@ -764,12 +764,12 @@ I377,AnTT hover reports a component's type on the parentheses of a tuple or nest
 I378,"`antt lsp` ignores `contentFormat: [""plaintext""]` and always returns Markdown hover responses (D15)",issue #378; fix offered in #1028,no,no,3,open,
 I379,antt-facade's argument lookup counts its own synthetic wrapper name `it` as a use in the term (V2),issue #379; fix offered in #393,yes,yes,3,open,
 I382,"1,004.5% faster O3 build planning and dispatch on 209 jobs (P2)",PR #382,no,no,5,open,
-I385,"AnTT mathlib targets: Mathlib's public cache gives 532,619 and stops client/held at the roots guard (source build matches); plus aarch64 results (K28)",issue #385,no,no,1,open,
+I385,"AnTT mathlib targets: Mathlib's public cache gives 532,619 and stops client/held at the roots guard (source build matches); plus aarch64 results (K28)",issue #385,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I392,260.39% faster on a 393 KB eager byte-static fixture in rattle interpret (P4),PR #392,no,no,5,open,
 I1165,227% faster crate-argument planning on Rattle’s 209-crate compiler graph (P2),PR #1165,no,no,5,open,
 I1427,"print the usage text again, not the license header (D8)",PR #1427,no,no,3,open,
 I1428,check alloc's intrinsics too (B4),PR #1428,yes,yes,3,open,
-I1429,let find.py -w and -S run on macOS (K28),PR #1429,no,no,1,open,
+I1429,let find.py -w and -S run on macOS (K28),PR #1429,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1439,allow TcpListener to request a backlog larger than 128 (L11),PR #1439,no,no,5,open,
 I1440,antt-elab: refuse check when old carried parts cannot be removed (C125) (K12),PR #1440,no,yes,3,open,
 I1446,[antt] Four LEB128 decoders wrap values past the integer width instead of rejecting them (2^64 reads as 0) (K18),issue #1446; fix offered in #1467,yes,yes,3,open,
@@ -789,10 +789,10 @@ I1462,refuse a number past u128::MAX in two readers (K18),PR #1462,yes,yes,3,ope
 I1511,Validate bootstrap arguments before touching build outputs (B13),PR #1511,no,no,3,open,
 I1517,"antt check and antt report quote text from the file a module's symbolic link leads to, including whole private keys (D14)",issue #1517; fix offered in #1540,no,no,3,open,
 I1519,name missing --contracts instead of split-function hint on PartPasses failure (D6),PR #1519,no,no,3,open,
-I1531,"Lean translator: a project's own `VAdd`, or a root over `Sort u`, can make AnTT accept a theorem that is false in Lean (K27)",issue #1531,yes,yes,1,open,
+I1531,"Lean translator: a project's own `VAdd`, or a root over `Sort u`, can make AnTT accept a theorem that is false in Lean (K27)",issue #1531,yes,yes,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1535,[resolve] Malformed #[ignore] and #[should_panic()] attributes are accepted (F18),issue #1535,yes,yes,3,open,
-I1537,keep submodules referenced by package-qualified imports (K28),PR #1537,no,no,1,open,
-I1542,"antt/mathlib/tools/check.py: on Python 3.14 (forkserver), workers get LIB=""ml"" and write self-imports; `held` ends with no verdict (K28)",issue #1542; fix offered in #1554,no,no,1,open,
+I1537,keep submodules referenced by package-qualified imports (K28),PR #1537,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
+I1542,"antt/mathlib/tools/check.py: on Python 3.14 (forkserver), workers get LIB=""ml"" and write self-imports; `held` ends with no verdict (K28)",issue #1542; fix offered in #1554,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1547,104.63% faster on capped adjacent-word loads in simplify (P3),PR #1547,no,no,5,open,
 I1548,"2,122.25% faster layout for a generated 2,048-tag enum (P3)",PR #1548,no,no,5,open,
 I1575,remove the folders that the cli_interface tests leave (D18),PR #1575,no,no,3,open,

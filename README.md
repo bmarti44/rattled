@@ -69,8 +69,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 
 ### AnTT
 
-- [Nearly all of Lean's Mathlib](antt/mathlib/README.md), as an AnTT library: over 230,000 theorems, translated and checked.
-- [An existing Lean proof of the Generalized Riemann Hypothesis](antt/mathlib/README.md), based on Levent Alpöge's proof with Claude, and translated into 1.4 GB of AnTT proof terms and checked. The same checker that verifies your Rattle programs scales to research mathematics. Note that this proof has not been peer-reviewed yet.
+- [Nearly all of Lean's Mathlib](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/mathlib), and a Lean proof of the Generalized Riemann Hypothesis that has not been peer-reviewed yet, both translated and checked. They are in Anthropic's repository. This one leaves them out.
 
 ### The formal x86 processor model
 

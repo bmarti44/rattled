@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the folder mathlib/ is gone.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -230,9 +231,8 @@ echo "== no \`use\` path below a library's root begins with a module of the libr
 # of the library is not in scope. The tool prints each line that is to change; without --check it rewrites them. It reads the texts of the
 # libraries that project files declare, and no text inside a Rust test. It builds nothing, so it stands early. --cases tests the tool first.
 python3 tools/own-library-paths/own_library_paths.py --cases
-# (without mathlib/, the Mathlib library)
 OURS=()
-for it in */; do [[ $it == mathlib/ || $it == target/ ]] || OURS+=("$it"); done
+for it in */; do [[ $it == target/ ]] || OURS+=("$it"); done
 python3 tools/own-library-paths/own_library_paths.py --check --beside port/cubical cubical port/cubical/overrides "${OURS[@]}"
 
 # What the lanes do. The log reads as if they ran in a row.

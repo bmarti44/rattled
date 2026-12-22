@@ -11,7 +11,7 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 - [x] 3. `docs/KNOWN_PROBLEMS.md` with one row for each problem
 - [ ] 4. The build workflow. It is there, and its first run is going on
 - [ ] 5. Measurements of the bootstrap, the largest proofs and the recheck
-- [ ] 6. `antt/mathlib` removed
+- [ ] 6. `antt/mathlib` removed. It is out, and the compiler is being built without it to compare
 - [ ] 7. `./dev`, the rules that protect `main`, the launch agent and the learning loop. Only the rules are left
 
 **Next step:** build upstream's commit from source on a GitHub machine.

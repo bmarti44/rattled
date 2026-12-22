@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the folder mathlib/ is gone.
 
 """Keeps the spelling American, in prose, comments, messages, names and file names.
 
@@ -83,9 +84,8 @@ STAYS = (
 )
 # Files that keep their spelling: others' texts, and this tool.
 KEPT = "third_party/|tools/american/"
-# (mathlib/ is the Mathlib library, with its authors' names and spelling)
 LEFT = re.compile(
-    rf"({KEPT}|mathlib/|target/|Cargo\.lock$)|.*(/target/|LICEN[SC]E|COPYING)"
+    rf"({KEPT}|target/|Cargo\.lock$)|.*(/target/|LICEN[SC]E|COPYING)"
 )
 # A word. Each part of a name counts alone, and the letter of an escape such as \n isn't part of the next word.
 WORD = re.compile(rf"({STAYS}|\\[nt])|[A-Z]?[a-z]+|[A-Z]+(?![a-z])")

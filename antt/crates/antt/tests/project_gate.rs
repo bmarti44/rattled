@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the folder mathlib/ is gone.
 
 //! The project gate: EVERY PROJECT OF THIS REPOSITORY IS HELD TO SOMETHING. The projects are found by program (every
 //! `antt-project.json` under antt's folder), so that a new one is gated from the day it is committed. Each is either on
@@ -192,8 +193,6 @@ fn every_project_is_held_to_something() {
     let root = std::fs::canonicalize(&root).expect("antt's folder");
     let mut files = Vec::new();
     projects(&root, &mut files);
-    // (the Mathlib library has a check of its own)
-    files.retain(|it| !it.starts_with(root.join("mathlib")));
     let mut failures: Vec<String> = Vec::new();
     let mut met = vec![false; ELSEWHERE.len()];
     let mut limited = vec![false; STEP_LIMITS.len()];
