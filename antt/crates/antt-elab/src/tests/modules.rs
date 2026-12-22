@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: one test leaves out a file name that macOS refuses.
+// Changed by the Rattled project: one test leaves out a file name that macOS refuses, and one tests
+// that an operator isn't brought with two fixities.
 
 //! Several modules in one session (docs/packaging.md §1; `session::check_with`): qualified
 //! access, `use` groups with renaming, aliases, what is not `pub`, fixities across files, and the loader's
@@ -31226,6 +31227,52 @@ fn a_leaf_and_a_glob_that_bring_one_thing_make_one_row() {
             .is_some_and(|e| e.1.contains("`clear` cannot be unfolded here")),
         "{error:?}"
     );
+}
+
+/// One operator by two lines, or globs, that give it two fixities is refused, whichever comes first: the first one's would decide how a text is read.
+#[test]
+fn one_operator_is_not_brought_with_two_fixities() {
+    let base = "pub data T : Type 0 where\n  a : T\n  ◌∘◌ : T → T → T\n\nabbrev pub ◌⋆◌ : T → T → T\n◌⋆◌ x y = x\n\nabbrev pub ⟨◌⟩ : T → T\n⟨◌⟩ x = x\n";
+    let raw =
+        "from c.Set.Base use T\nmod Raw (k : T) where\npub from c.Set.Base use ◌∘◌, ◌⋆◌, ⟨◌⟩\n";
+    // (a line with terms takes the fixity of the file)
+    let with = |fixity: &str| {
+        format!(
+            "from c.Set.Base use a\npub from c.Set.Raw a use ◌∘◌, ◌⋆◌, ⟨◌⟩\n\n{fixity} 6 ◌∘◌ ◌⋆◌\n"
+        )
+    };
+    let (left, right) = (with("infixl"), with("infixr"));
+    let files = [
+        ("c.Set.Base", base),
+        ("c.Set.Raw", raw),
+        ("c.Set.L", &*left),
+        ("c.Set.M", &*left),
+        ("c.Set.R", &*right),
+    ];
+    for (first, second) in [("L", "R"), ("R", "L"), ("L", "Base"), ("Base", "L")] {
+        for op in ["◌∘◌", "◌⋆◌"] {
+            let line = |of: &str| format!("from c.Set.{of} use {op}\n");
+            let c = run_as(&files, "c.Set", &(line(first) + &line(second)));
+            let says = "one name has only one fixity";
+            assert!(stopped_with(&c, says), "{first} {second}: {:?}", c.stopped);
+            let block = format!("mod B where\n  {}  {}", line(first), line(second));
+            let c = run_as(&files, "c.Set", &block);
+            assert!(!c.accepted(), "{block}");
+        }
+    }
+    let globs = "from c.Set.L use *\nfrom c.Set.R use *\n";
+    let c = run_as(&files, "c.Set", globs);
+    let says = "comes by two globs and has two fixities";
+    assert!(stopped_with(&c, says), "{:?}", c.stopped);
+    // (one fixity, a name that takes none, or a leaf that settles it)
+    for text in [
+        "from c.Set.L use ◌∘◌, ◌⋆◌, ⟨◌⟩\nfrom c.Set.M use ◌∘◌, ◌⋆◌\nfrom c.Set.R use ⟨◌⟩\n",
+        "from c.Set.L use *\nfrom c.Set.M use *\n",
+        &format!("{globs}from c.Set.R use ◌∘◌, ◌⋆◌\n"),
+    ] {
+        let c = run_as(&files, "c.Set", text);
+        assert!(c.accepted(), "{text}: {:?} {:?}", c.stopped, c.decls);
+    }
 }
 
 /// Two globs that bring two different things under one spelling are refused at the second, in words that name both, in either order. A leaf that names one of them

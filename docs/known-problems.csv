@@ -345,7 +345,7 @@ AnTT-E156,"(S) the sealed constant of an `unfold … in` is closed over the vari
 AnTT-E160,"(N) a check that is woken inside a recursive call's argument may name the scrutinee in a case, which its twin with the type written may not",antt/docs/soundness-record.md:595,no,no,3,open,
 AnTT-E162,"(S) `rw` rewrites the base case of the recursive call that a clause leaves, so along a loop a value turns on how a convertible goal is spelled; on the trunk since that day",antt/docs/soundness-record.md:597,yes,yes,3,open,
 AnTT-E170,"(N) a field of `(x → ih)`, or a pun, may be spelled like the function that is being defined",antt/docs/soundness-record.md:605,no,no,3,open,
-AnTT-E172,"(S) an operator that is brought with two fixities takes the first line's, so the order of `use` lines moves the parse",antt/docs/soundness-record.md:607,yes,yes,3,open,
+AnTT-E172,"(S) an operator that is brought with two fixities takes the first line's, so the order of `use` lines moves the parse",antt/docs/soundness-record.md:607,yes,yes,3,fixed,antt/crates/antt-elab/src/tests/modules.rs (one_operator_is_not_brought_with_two_fixities)
 AnTT-E174,"(N) the mark `pattern` passes at a record with the labels 0 and 1, though each use is refused",antt/docs/soundness-record.md:609,no,no,3,open,
 AnTT-E177,(N) an instance whose type is an `abbrev` for a function type gets its mark,antt/docs/soundness-record.md:612,no,no,3,open,
 AnTT-E178,"(N) under `--allow-holes` an instance's mark, its privacy or a forced place is judged otherwise than once the hole is filled",antt/docs/soundness-record.md:613,no,no,3,open,

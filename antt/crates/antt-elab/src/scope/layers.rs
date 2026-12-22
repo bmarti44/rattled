@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an operator is not brought with two fixities.
 
 //! The scope's other name-binding layers — block frames, the pending members of the group being
 //! scoped, the imports — each read as a slice or by name and changed only through methods that
@@ -1025,27 +1026,27 @@ impl Imports {
         its.map_or(Passes::default(), |it| it.1.clone())
     }
 
-    /// If the constructor `i`, which a line of the file asks for, cannot share its spelling with an
-    /// import that is there already: that import, and why. Were `i` let in, the one imported first
-    /// would be the one meant, or give the fixity. It is checked against [`Imports::held_against`].
+    /// If `i`, which a line of the file asks for, cannot share its spelling with an import that is
+    /// there already, another constructor or the same thing: that import, and why. Were `i` let in,
+    /// the one imported first would be the one meant, or give the fixity. It is checked against
+    /// [`Imports::held_against`].
     pub(super) fn clash(
         &self,
         i: &Import,
         data_type_of: DataTypeOf<'_>,
     ) -> Option<(GlobalId, Clash)> {
-        let its = data_type_of(i.global)?;
         let name = i.spelling.as_str();
         // (of `⟨◌⟩`, or of a name that is no operator's, no fixity is ever read)
-        let fixity_matters = is_operator_name(name)
-            && (name.starts_with(antt_text::atoms::HOLE) || name.ends_with(antt_text::atoms::HOLE));
-        self.held_against(name)
-            .find_map(|m| match data_type_of(m.global)? == its {
-                true => Some((m.global, Clash::OneType(its))),
-                false if fixity_matters && m.fixity != i.fixity => {
-                    Some((m.global, Clash::Fixity(m.fixity)))
+        let fixity_matters = is_operator_name(name) && takes_a_fixity(name);
+        self.held_against(name).find_map(|m| {
+            if m.global != i.global {
+                let its = data_type_of(i.global)?;
+                if data_type_of(m.global)? == its {
+                    return Some((m.global, Clash::OneType(its)));
                 }
-                false => None,
-            })
+            }
+            (fixity_matters && m.fixity != i.fixity).then_some((m.global, Clash::Fixity(m.fixity)))
+        })
     }
 
     /// The spellings that a line of the file asked for and that denote one global alone, in the order of the spellings.

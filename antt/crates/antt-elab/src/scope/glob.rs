@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an operator is not brought with two fixities.
 
 //! The glob, `use a.b.*` (docs/packaging.md §1.1): every name that the file may see of a module below its own.
 //!
@@ -458,17 +459,6 @@ impl<'a, 't> Scoper<'a, 't> {
             if row.unfold {
                 self.may_unfold.insert(row.global);
             }
-            // one thing by two globs is one row, with the marks of both
-            if (self.header().imports.held_against(spelling)).any(|m| m.global == row.global)
-                && self.header().imports.passes(spelling, row.global) == passes
-            {
-                let mine = |r: &&mut Import| r.global == row.global && r.spelling == spelling;
-                for mine in self.frames.lines_mut(HEADER).used.iter_mut().filter(mine) {
-                    mine.public |= glob.public;
-                    mine.unfold |= unfold;
-                }
-                continue;
-            }
             let joining = Import {
                 spelling: spelling.to_string(),
                 global: row.global,
@@ -484,32 +474,48 @@ impl<'a, 't> Scoper<'a, 't> {
             )]
             let said = self.globals.looks().as_its_table_says();
             let data_type_of = |g: GlobalId| said.data_type_of(g);
+            let clash = self.header().imports.clash(&joining, &data_type_of);
+            let again =
+                (self.header().imports.held_against(spelling)).any(|m| m.global == row.global);
+            // one thing by two globs is one row, with the marks of both
+            if again
+                && clash.is_none()
+                && self.header().imports.passes(spelling, row.global) == joining.passes
+            {
+                let mine = |r: &&mut Import| r.global == row.global && r.spelling == spelling;
+                for mine in self.frames.lines_mut(HEADER).used.iter_mut().filter(mine) {
+                    mine.public |= glob.public;
+                    mine.unfold |= unfold;
+                }
+                continue;
+            }
             // (Nothing but an earlier glob has brought this spelling. Only constructors share one, and only where the order of the lines decides
             // nothing between them: [`Imports::clash`].)
             let both_constructors = |m: &layers::Member| {
                 data_type_of(m.global).is_some() && data_type_of(row.global).is_some()
             };
-            if !self
-                .header()
-                .imports
-                .held_against(spelling)
-                .all(both_constructors)
-                || self
+            if again
+                || !self
                     .header()
                     .imports
-                    .clash(&joining, &data_type_of)
-                    .is_some()
+                    .held_against(spelling)
+                    .all(both_constructors)
+                || clash.is_some()
             {
                 let name = crate::names::shown(&spelling);
                 let first = came_by
                     .get(spelling)
                     .cloned()
                     .unwrap_or_else(|| glob.path());
+                let differs = match clash {
+                    Some((it, layers::Clash::Fixity(_))) if it == row.global => "has two fixities",
+                    _ => "means two things",
+                };
                 return self.err(
                     glob.at,
                     crate::m![
                         format!(
-                            "`{name}` comes by two globs and means two things: the glob of `{first}` brings one and that of `{}` another. Name the one that is meant, which covers both: `",
+                            "`{name}` comes by two globs and {differs}: the glob of `{first}` brings one and that of `{}` another. Name the one that is meant, which covers both: `",
                             glob.path()
                         ),
                         crate::message::Import::of(&table.module, spelling)

@@ -1,6 +1,6 @@
 # Libraries, imports and the build
 
-<!-- Changed by the Rattled project: macOS has a build id too, and says how much memory there is, and a check is refused if old parts can't be removed. -->
+<!-- Changed by the Rattled project: macOS has a build id too, and says how much memory there is, a check is refused if old parts can't be removed, and an operator is not brought with two fixities. -->
 
 §1 (imports), §2.2 (libraries, the tree of modules, the project file) and §4.3a (the checked-module artifact and the cache) describe AnTT as built.
 The Bazel integration (§3) is not built.
@@ -104,7 +104,7 @@ What each part means:
     So can a module that the child comes to pass on: beside a definition `X` that a leaf names, `X.v` is then the module's `v`, and the field is written `(X).v`.
   - *In a `use` line a glob's name covers no library in silence:* a row that is spelled like the first name of a `use` line of the file, where that name means a library, is refused, as a declaration so spelled is. That line is written behind `package.`. (The path before an empty list goes by the glob's name.) This holds for lines of the header alone: below it the glob's name wins (a known fault).
   - *Two globs that bring two different things under one spelling are refused* at the second; a leaf that names one of them settles it.
-    One thing by two globs is one row.
+    One thing by two globs is one row, and refused if they give it two fixities.
   - *`unfoldable from a.b use *`* passes the right to unfold on where a row has it, and refuses nothing.
   - *The spelling:* `*` is the glob where it stands alone behind `use`, or last behind a dot in a list: `from c.Set use Basic.*, Image.*`.
     It takes no `as`.
@@ -258,6 +258,7 @@ Those marked "after Rust" follow Rust's own rule.
    *Constructors.*
    Constructors of one spelling overload, whether the file declares them or `use` lines name them, unless the order of the lines would pick between them.
    So two constructors of ONE data type, which only a renaming brings under one spelling (`from M use a as t, b as t`, in one list or on two lines), and two whose declared fixities differ, under an operator's spelling that begins or ends with `◌` (`◌∷◌`, `¬◌`; not `⟨◌⟩`), are refused at the second (otherwise the first import's constructor, and its fixity, would silently win).
+   So is any one operator that two lines bring with two fixities.
    A file's own constructor shares its name with the constructors that header lines name, but not beside a `pub from` line, nor in a module that a host program builds. An operator takes their fixity, and a line that gives another is refused; what a line with terms brings takes the file's. Beside anything else that a line brings it is refused like any other declaration (§1.1).
    *The prelude.*
    Another module's name of a spelling that the prelude also has, brought by a `use` line, HIDES what the prelude brought unasked, as a declaration does, fixity included (`from M use ¬◌` parses `¬` by M's fixity, not `Prim`'s).
