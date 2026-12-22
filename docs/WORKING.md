@@ -17,8 +17,8 @@
 | Command | The question it answers |
 |---|---|
 | `./dev setup` | Is this machine ready? It installs pinned tools in the user's own folder, on a Mac or Linux, without sudo, and runs one small test. |
-| `./dev check [PATH]` | Is my change right so far? Today that is formatting, the repository's rules, and the tests of the AnTT crates that it touches. Phase 2 adds what it does to contracts, and the affected tests, run with the edited compiler. |
-| `./dev test [TARGET]` | *Phase 2.* Is it right everywhere it can matter? What this machine can't run goes to GitHub, for one exact commit. It refuses if there are uncommitted changes. |
+| `./dev check [PATH]` | Is my change right so far? That is formatting, the repository's rules, and the tests of the AnTT crates that it touches. |
+| `./dev test [TARGET]` | Does the compiler of my last commit still do everything right? GitHub builds it and runs the Bazel tests of `TARGET`, such as `//tests/language/...`, or all 4,449. It refuses if there are uncommitted changes. |
 | `./dev diff [TARGET]` | *Phase 2.* What did my compiler change really do? It lists the functions whose intermediate code changed. |
 | `./dev merge BRANCH` | May this change go in? If it keeps every rule, `main` moves to it. |
 | `./dev learn` | What goes wrong for agents again and again, and did the fixes work? |

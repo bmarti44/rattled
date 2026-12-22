@@ -3,6 +3,7 @@
 
 ./dev setup           get this machine ready: pinned tools in your own cache folder, no sudo
 ./dev check [PATH]    is the change right so far? PATH limits which crates are tested
+./dev test [TARGET]   run Bazel tests, by default all, on GitHub with the compiler of your last commit
 ./dev merge BRANCH    move main to the branch's last commit, if it keeps every rule
 ./dev learn           what goes wrong for agents again and again, and whether its fixes work
 ./dev unattended X    X is on, off or status: a launch agent that keeps the work going on a Mac
@@ -28,6 +29,10 @@ def main():
         import check
 
         return check.main(*arguments)
+    if command == "test":
+        import on_github
+
+        return on_github.main(*arguments)
     if command == "merge" and len(arguments) == 1:
         import merge
 

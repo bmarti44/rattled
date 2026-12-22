@@ -227,7 +227,7 @@ def test_crates(tree, tests):
 
 
 def not_run(tree, touched):
-    """What the change touches and nothing here tests yet."""
+    """What the change touches and isn't tested here."""
     untested = re.compile(r"(rattle/[^/]+|x86-model/[^/]+|antt/(?!crates/|kernels/|tools/agda2antt/)[^/]+)")
     parts = sorted({match[1] for match in map(untested.match, tree.changed) if match})
     return parts + (["the test programs of the crate antt"] if "--bins" in touched.get("antt", []) else [])
@@ -262,7 +262,7 @@ def main(path=None, root=pinned.ROOT, tests=True, since="origin/main"):
     commit = tree.git("rev-parse", "--short", "HEAD").strip()
     print(f"PASS {checked}, at {commit}{' with uncommitted changes' if tree.git('status', '--porcelain') else ''}")
     if tests and (parts := not_run(tree, touched)):
-        print(f"  Not tested, since Phase 2 brings those tests: {', '.join(parts)}")
+        print(f"  Not tested: {', '.join(parts)}. ./dev test runs the tests in rattle/, and Phase 2 brings the others")
     return 0
 
 

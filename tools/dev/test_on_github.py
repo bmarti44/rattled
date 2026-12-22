@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""tools/ci/tests.py puts each test into one part and records each failure. ./dev test shows the first."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from itertools import chain, permutations
+from pathlib import Path
+from unittest import mock
+
+import on_github
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import tests as upstream
+
+TESTS = {f"//{folder}:{name}_test": weight for folder in "abcdefg" for name, weight in (("x", 1), ("y", 10), ("z", 3))}
+LOG = "\n".join(
+    f"test (1)\tGet its compiler\t2027-01-01T00:00:00.1Z {line}" for line in ("Stage 3", "error: no such name", " --> a.rt:3")
+)
+
+
+def summary(label, status="PASSED"):
+    return {"id": {"testSummary": {"label": label}}, "testSummary": {"overallStatus": status, "totalRunDurationMillis": "1200"}}
+
+
+class OnGithub(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.log, self.events = Path(folder.name) / "a log", Path(folder.name) / "events.json"
+        self.log.write_text("\n".join(f"line {n}" for n in range(100)))
+
+    def found(self, *events, labels=("//a:x_test", "//a:y_test"), ended=0):
+        lines = [event if isinstance(event, bytes) else json.dumps(event).encode() for event in events]
+        self.events.write_bytes(b"\n".join(lines))
+        return upstream.results(self.events, labels, ended)
+
+    def shown(self, found, passed=True, log=LOG):
+        return "\n".join(on_github.verdict(passed, found, "at abc", lambda: log))
+
+    def test_each_test_is_in_one_part(self):
+        for parts in (1, 2, 3, 5, 40):
+            found = [upstream.part_of(TESTS, part, parts) for part in range(1, parts + 1)]
+            self.assertEqual(sorted(chain(*found)), sorted(TESTS))
+            for part in found:
+                self.assertEqual(len(part) % 3, 0, "a folder was cut in two")
+
+    def test_all_pass(self):
+        found = self.found(summary("//a:x_test"), summary("//a:y_test"))
+        self.assertEqual(found["//a:x_test"], {"status": "PASSED", "seconds": 1.2})
+        self.assertEqual(upstream.report(found), ["PASS 2 tests: 2 PASSED"])
+        self.assertEqual(self.shown(found), "PASS 2 tests, at abc, development check")
+
+    def test_bazel_that_fails_though_all_pass(self):
+        found = self.found(summary("//a:x_test"), summary("//a:y_test"), ended=1)
+        self.assertEqual(upstream.report(found), ["FAIL 2 tests: 2 PASSED", "- EXIT CODE 1: `bazelisk test`"])
+        self.assertIn("FAIL 0 of 2 tests, at abc\n  EXIT CODE 1: bazelisk test\nerror: no such name\n", self.shown(found))
+
+    def test_bazel_that_was_killed(self):
+        cut = '{"progress": "≡"}'.encode()[:-3]  # inside of the symbol
+        for events, first in (([], "NO RESULT"), ([summary("//a:x_test"), cut], "PASSED")):
+            found = self.found(*events, ended=124)
+            self.assertEqual([result["status"] for result in found.values()], [first, "NO RESULT", "EXIT CODE 124"])
+            self.assertIn("  EXIT CODE 124: bazelisk test\n", self.shown(found))
+            self.assertIn("  EXIT CODE 124: bazelisk test", self.shown(found, passed=False, log=on_github.tried("git", "nonsense")))
+
+    def test_one_that_fails(self):
+        output = {"name": "test.log", "uri": self.log.as_uri()}
+        failed = {"id": {"testResult": {"label": "//a:y_test"}}, "testResult": {"status": "FAILED", "testActionOutput": [output]}}
+        found = self.found(summary("//a:x_test"), failed, summary("//a:y_test", "FAILED"))
+        self.assertIn("- FAILED: `//a:y_test`", upstream.report(found))
+        self.assertIn("FAIL 1 of 2 tests, at abc\n  FAILED: //a:y_test\n== //a:y_test\nline 60\n", self.shown(found))
+
+    def test_one_that_was_not_built(self):
+        broken = {"id": {"actionCompleted": {"label": "//a:y"}}, "action": {"exitCode": 1, "stderr": {"uri": self.log.as_uri()}}}
+        found = self.found(broken, summary("//a:x_test"))
+        self.assertIn("- NO RESULT: `//a:y_test`", upstream.report(found))
+        self.assertEqual(upstream.report(found)[0], "FAIL 2 tests: 1 PASSED, 1 NO RESULT")
+        self.assertIn("FAIL 1 of 2 tests", self.shown(found))
+        self.assertIn("== the build of //a:y\nline 0\n", self.shown(found))
+        self.assertLessEqual(len(self.shown(found).splitlines()), 38)
+
+    def test_a_machine_that_ran_no_test(self):
+        self.assertTrue(upstream.report({})[0].startswith("FAIL"))
+        found = self.found(summary("//a:x_test"), summary("//a:y_test"))
+        for some in ({}, found):
+            lines = "FAIL without the results of all tests, at abc\nerror: no such name\n --> a.rt:3"
+            self.assertEqual(self.shown(some, passed=False), lines)
+
+    def test_no_part_may_be_missing(self):
+        found = {"//a:x_test": {"status": "PASSED"}}
+        for parts, whole in (([], False), (["1-of-1"], True), (["1-of-2"], False), (["2-of-2", "1-of-2"], True)):
+            with tempfile.TemporaryDirectory() as folder:
+                for part in parts:
+                    (Path(folder) / part).mkdir()
+                    (Path(folder) / part / f"results-{part}.json").write_text(json.dumps(found))
+                self.assertEqual(on_github.gathered(folder), (found if parts else {}, whole))
+                for file in Path(folder).glob("1*/*"):
+                    file.write_text("{}")
+                    self.assertFalse(on_github.gathered(folder)[1])
+
+    def test_the_worst_that_a_part_says_counts(self):
+        passed, failed, shown = {"status": "PASSED"}, {"status": "FAILED", "log": []}, {"status": "FAILED", "log": ["error"]}
+        for said in permutations([passed, failed, shown]):
+            with tempfile.TemporaryDirectory() as folder:
+                for part, result in enumerate(said, 1):
+                    (Path(folder) / str(part)).mkdir()
+                    (Path(folder) / str(part) / f"results-{part}-of-3.json").write_text(json.dumps({"//a:x_test": result}))
+                self.assertEqual(on_github.gathered(folder), ({"//a:x_test": shown}, True))
+
+
+def answer(status, conclusion="", commit="mine", code=0):
+    text = json.dumps({"status": status, "conclusion": conclusion, "headSha": commit})
+    return subprocess.CompletedProcess([], code, stdout=text, stderr="no network")
+
+
+class Waiting(unittest.TestCase):
+    def ends(self, *answers):
+        with mock.patch.object(on_github.time, "sleep"), mock.patch.object(subprocess, "run", side_effect=answers):
+            return on_github.conclusion("1", "mine")
+
+    def test_until_it_ends(self):
+        self.assertEqual(self.ends(answer("queued"), answer("", code=1), answer("completed", "success")), "success")
+
+    def test_a_run_of_another_commit_is_no_answer(self):
+        with self.assertRaisesRegex(SystemExit, "is at other, and yours at mine"):
+            self.ends(answer("completed", "success", "other"), answer(""))
+
+    def test_not_for_ever(self):
+        with self.assertRaisesRegex(SystemExit, "no network"):
+            self.ends(*[answer("", code=1)] * on_github.PATIENCE)
+
+
+class Pushing(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.folder = Path(scratch.name)
+        self.git("init", "--quiet", "--bare", "remote")
+        for clone in ("mine", "theirs"):
+            self.git("clone", "--quiet", "remote", clone)
+            self.git("checkout", "--quiet", "-b", "work", at=clone)
+        patch = mock.patch.object(on_github.pinned, "ROOT", self.folder / "mine")
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.commit("first", "mine")
+        on_github.push("work")
+
+    def git(self, *arguments, at=""):
+        who = ["-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+        done = subprocess.run(["git", *who, *arguments], cwd=self.folder / at, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def commit(self, message, at, *how):
+        self.git("commit", "--quiet", "--allow-empty", "--message", message, *how, at=at)
+
+    def pushed(self):
+        return self.git("log", "--format=%s", "work", at="remote").splitlines()
+
+    def test_an_edited_commit_replaces_the_old_one(self):
+        self.commit("first, edited", "mine", "--amend")
+        on_github.push("work")
+        self.assertEqual(self.pushed(), ["first, edited"])
+
+    def test_work_that_this_branch_never_had_stays(self):
+        self.git("pull", "--quiet", "origin", "work", at="theirs")
+        self.commit("theirs", "theirs")
+        self.git("push", "--quiet", "origin", "work", at="theirs")
+        self.commit("mine", "mine")
+        self.git("fetch", "--quiet", at="mine")  # as another program may at any time
+        with self.assertRaises(SystemExit):
+            on_github.push("work")
+        self.assertEqual(self.pushed(), ["theirs", "first"])
+
+
+if __name__ == "__main__":
+    unittest.main()
