@@ -27,9 +27,9 @@ A pass prints one line that says what was checked, such as `PASS parser tests, a
 
 ### Seeing what the code does
 
-- **A map:** `rattle/compiler/README.md`, one page from source to machine code, with one line for each folder and its tests. Today there is no overview, and most of the compiler's 25 folders have no guide.
+- **A map:** [`rattle/compiler/README.md`](../rattle/compiler/README.md), one page from source to machine code, with one line for each folder and its tests, and where to look for each kind of bug.
 - **`rattle explain`:** prints a function and its contract as the compiler understood them, with every name resolved. Upstream says that no command does this today.
-- **Already there, now easy to find in `AGENTS.md`:** `rattle expand` shows what macros wrote, `rattle interpret` runs the intermediate code and names the first undefined step, and `bazel run //PACKAGE:NAME.dev -- --only PREFIX` shows one function's open goals.
+- **Already there, now easy to find in `AGENTS.md`:** `rattle expand` shows what macros wrote outside of function bodies, `rattle interpret` runs the intermediate code and names the first undefined step, and `bazel run //PACKAGE:NAME.dev -- --only PREFIX` shows one function's open goals.
 
 ### Hard to fool
 

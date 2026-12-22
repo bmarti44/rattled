@@ -26,7 +26,7 @@ Rattled is a maintained, unofficial fork of Rattle. Only autonomous agents work 
 
 | To find | Look in |
 |---|---|
-| The compiler, from source text to machine code | `rattle/compiler/` |
+| The compiler, from source text to machine code | `rattle/compiler/`, with [a map](rattle/compiler/README.md) of its steps, folders and tests |
 | The standard library | `rattle/library/` |
 | What programs mean, for proofs | `rattle/logic/` |
 | The proof checker and its two kernels | `antt/crates/`, `antt/kernels/` |
