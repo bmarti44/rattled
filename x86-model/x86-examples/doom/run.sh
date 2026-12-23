@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: no name or link of the guest's moves a file out of its box.
 cd "$(dirname "$0")" || exit
 . ../common.sh
 prepare
@@ -47,7 +48,10 @@ echo "Starting Doom."
 cat messages
 
 # The opening screen melt follows the clock, so only the frames after it count.
+# The guest chose the names and may have left links, so a name is no option and no link is followed.
 n=0
-for frame in $(printf '%s\n' SDL_window* | tail -n $frames); do mv "$frame" $((n += 1)).bmp; done
+set -- SDL_window*
+[ $# -le $frames ] || shift $(($# - frames))
+for frame; do mv -T -- "$frame" $((n += 1)).bmp; done
 cat ./?.bmp ./??.bmp | sha256sum | cat - finished | expect
 echo "Open $here/play.html to watch the frames at full size."
