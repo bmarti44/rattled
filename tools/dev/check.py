@@ -68,6 +68,13 @@ def shell(tree):
     return tree.run([pinned.path("shellcheck"), *files]) if files else []
 
 
+def rust(tree):
+    """AnTT's sources that rustfmt would write differently. It says so in seconds, and a crate's tests can take an hour."""
+    files = [tree.root / file for file in tree.changed if re.fullmatch(r"antt/(crates|kernels|tools)/.*\.rs", file)]
+    files = [file for file in files if file.is_file() and not file.is_symlink()]
+    return tree.run(["rustfmt", "--check", *files], "antt") if files else []
+
+
 def workflows(tree):
     files = [file for file in tree.ours if re.fullmatch(r"\.github/workflows/.*\.yml", file)]
     return tree.run([pinned.path("actionlint"), "-shellcheck", pinned.path("shellcheck"), *files])
@@ -180,7 +187,7 @@ def quiet(tree):
     ]
 
 
-RULES = [python, shell, workflows, links, problems, notices, owner, short, private, quiet]
+RULES = [python, shell, rust, workflows, links, problems, notices, owner, short, private, quiet]
 
 
 # ---- The tests
@@ -216,12 +223,7 @@ def test_crates(tree, tests):
         return found  # a crate that uses a touched one may not compile any more
     for name, options in tests.items():
         lint = ["cargo", "clippy", "--quiet", "--package", name, *(options or ["--all-targets"]), "--", "-D", "warnings"]
-        found = (
-            tree.run(["cargo", "fmt", "--check", "--package", name], "antt")
-            or tree.run(lint, "antt")
-            or tree.run(["cargo", "test", "--quiet", "--package", name, *options], "antt")
-        )
-        if found:
+        if found := tree.run(lint, "antt") or tree.run(["cargo", "test", "--quiet", "--package", name, *options], "antt"):
             return found
     return []
 

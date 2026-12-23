@@ -179,9 +179,12 @@ class PlantedFaults(unittest.TestCase):
             self.commit(f"From {page}")
             self.assertTrue(self.check().startswith(says), page)
 
-    def test_broken_crate(self):
-        # Changed, with a notice, and no longer what rustfmt writes.
+    def test_unformatted_rust(self):
         self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn  spaces() {}\n")
+        self.assertEqual(self.check(), "FAIL rust")
+
+    def test_broken_crate(self):
+        self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn unused() {}\n")
         self.assertEqual(self.check(crates=True), "FAIL crates")
 
     def test_crate_that_others_use(self):
