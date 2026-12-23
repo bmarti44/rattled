@@ -669,7 +669,7 @@ I134,fix platform assumptions in nine tests (B15),PR #134,no,no,3,fixed,antt/cra
 I136,"mathlib: `tools/check.py` can hang forever on Python 3.10, the minimum the README gives (CPython gh-105829) (K28)",issue #136; fix offered in #141 #238,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I138,"std: the DNS resolver silently drops a nameserver with an IPv6 zone, such as fe80::1%eth0 (L10)",issue #138; fix offered in #330,yes,yes,3,open,
 I139,par-tests: reject non-ASCII digits in --pool and leading-dash LIST (B15),PR #139,no,no,3,fixed,antt/tools/par-tests/par_tests.py (its own --cases)
-I140,front-page/counts: match cfg(test) with word boundary and either any() order (P6),PR #140,no,no,3,open,
+I140,front-page/counts: match cfg(test) with word boundary and either any() order (P6),PR #140,no,no,3,fixed,antt/tools/test_tools.py (test_what_only_tests_use_is_not_counted)
 I142,AnTT sketch sweep misses an exact 10% increase in steps (P6),issue #142; fix offered in #198 #208,no,no,3,open,
 I143,antt interface DIR FILE replaces any existing FILE that is not *.antt / antt-project.json (no overwrite check) (D11),issue #143; fix offered in #210,no,yes,3,open,
 I144,[parser] A hint before an `async` closure fails to parse (F11),issue #144; fix offered in #320 #331,no,no,3,open,
@@ -734,7 +734,7 @@ I290,"call-twins/tree.py: refuse a DST that is, holds, or stands inside SRC (D11
 I291,carry-text: a mistyped --check must not become a write (D11),PR #291,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
 I292,chained must not rewrite list syntax inside strings and comments (D12),PR #292,yes,yes,3,fixed,"antt/tools/antt_lines.py (SAME, which tools/unbroken/unbroken.py --cases checks)"
 I293,bench copies.py: a comment after 'where' hid the constructors from renaming (P6),PR #293,no,no,3,open,
-I295,front-page counts: a #[cfg(test)] braced use left its ';' to be counted (P6),PR #295,no,no,3,open,
+I295,front-page counts: a #[cfg(test)] braced use left its ';' to be counted (P6),PR #295,no,no,3,fixed,antt/tools/test_tools.py (test_what_only_tests_use_is_not_counted)
 I296,devloop/miri: the recorded key could never match the gate's key (B15),PR #296,yes,yes,3,fixed,antt/devloop.sh (it compares the three records itself)
 I297,second-reading fresh.sh: two failed checks could pass the gate (B14),PR #297,yes,yes,2,fixed,antt/tools/test_tools.py (test_two_failed_checks_that_leave_the_same_files_are_no_pass)
 I298,port/cubical regen.sh: a relative WORKDIR was resolved (and rm -rf'd) in the tree (D11),PR #298,no,yes,3,fixed,antt/tools/test_tools.py (test_a_relative_work_folder_is_the_callers)

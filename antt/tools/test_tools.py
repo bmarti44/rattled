@@ -2,6 +2,7 @@
 """Tests of the tools and scripts here that have no cases of their own. devloop.sh runs them. They need no antt."""
 
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,19 @@ exit $STATUS
         for expected in (0, 1):
             status, said = self.run_tool("tools/second-reading/fresh.sh", antt, "work", ".", STATUS=str(expected))
             self.assertEqual(status, expected, said)
+
+    def test_what_only_tests_use_is_not_counted(self):
+        without_tests = runpy.run_path(str(ANTT / "tools/front-page/counts.py"))["without_tests"]
+        for only_tests in (
+            "#[cfg(test)]\nuse a::{b, c};\n",
+            "#[cfg(any(test, antt_audit))]\nfn f() {}\n",
+            "#[cfg(any(antt_audit, test))]\nfn f() {}\n",
+            "#[cfg(all(test, unix))]\nfn f() {}\n",
+        ):
+            with self.subTest(only_tests):
+                self.assertEqual(without_tests(only_tests)[0].strip(), "")
+        counted = "#[cfg(all(testing, unix))]\nfn f() {}\n"
+        self.assertEqual(without_tests(counted)[0], counted)
 
 
 if __name__ == "__main__":

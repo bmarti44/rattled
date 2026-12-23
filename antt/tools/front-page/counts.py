@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it knows more ways to mark an item for tests, and takes such an item's last `;` with it.
 
 """Counts what docs/overview.md quotes of this folder, and writes the figures between its marks.
 
@@ -22,7 +23,8 @@ TOKEN = re.compile(
     re.S,
 )
 TEST = re.compile(
-    r"#\[cfg\((test|antt_second_reading)\)\]|#\[cfg\(any\(test,\s*antt_\w+\)\)\]|#\[cfg\(all\(test[^\]]*\)\]"
+    r"#\[cfg\((test|antt_second_reading)\)\]|#\[cfg\(all\(test\b[^\]]*\)\]"
+    r"|#\[cfg\(any\((test,\s*antt_\w+|antt_\w+,\s*test)\)\)\]"
 )
 ITEM = re.compile(
     r'(pub(\s*\([^)]*\))?\s+)?((unsafe|const|async|extern(\s*"S*")?|default)\s+)*'
@@ -75,6 +77,8 @@ def item_end(text: str, at: int, is_item: bool) -> int:
             depth -= 1
             if depth == 0 and c == "}":
                 rest = re.compile(r"[ \t]*([,;\n])").match(text, j + 1)
+                if rest and rest[1] == ";":  # as after `use a::{b, c}`
+                    return rest.end()
                 if is_item or (rest and rest[1] == "\n"):
                     return j + 1
                 if rest:
