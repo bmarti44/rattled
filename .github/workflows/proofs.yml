@@ -36,6 +36,9 @@ jobs:
     outputs:
       commit: ${{ steps.commit.outputs.commit }}
     steps:
+      - name: Leave time to keep the measurements
+        run: echo "DEADLINE=$(($(date +%s) + 345 * 60))" >> "$GITHUB_ENV" # GitHub ends the job after 360 minutes
+
       - name: Get the tools of this workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +65,8 @@ jobs:
           TARGETS: ${{ inputs.targets }}
         run: |
           read -rd '' -a targets <<< "$TARGETS" || true
-          tools/ci/measure.py proofs timeout --kill-after=2m 340m tools/ci/prove src "${targets[@]}"
+          left=$((DEADLINE - $(date +%s)))
+          tools/ci/measure.py proofs timeout --kill-after=2m "$left" tools/ci/prove src "${targets[@]}"
 
       - name: Pack what the recheck reads
         if: inputs.recheck
@@ -100,6 +104,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
+      - name: Leave time to keep the measurements
+        run: echo "DEADLINE=$(($(date +%s) + 345 * 60))" >> "$GITHUB_ENV" # GitHub ends the job after 360 minutes
+
       - name: Get the tools of this workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,7 +140,8 @@ jobs:
           # From AnTT's folder, whose rust-toolchain.toml Cargo then follows.
           (cd src/antt && rustup toolchain install &&
             cargo build --release --locked --package antt --target-dir ../rattle/build/cargo)
-          sed "s|^|$PWD/made/|" caches/caches | JOBS=4 xargs tools/ci/measure.py recheck timeout --kill-after=2m 340m \
+          left=$((DEADLINE - $(date +%s)))
+          sed "s|^|$PWD/made/|" caches/caches | JOBS=4 xargs tools/ci/measure.py recheck timeout --kill-after=2m "$left" \
             src/rattle/bootstrap/recheck/recheck.sh "$program" "$PWD/program"
           sum=$(sha256sum program | cut -d ' ' -f 1)
           echo "Rechecked at $COMMIT, kernels: $KERNEL. $program has SHA-256 \`$sum\`." | tee -a "$GITHUB_STEP_SUMMARY"
