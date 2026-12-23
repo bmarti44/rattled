@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""tools/ci/tests.py puts each test into one part and records each failure. ./dev test shows the first."""
+"""tools/ci/tests.py puts each target into one part and records each failure. ./dev test shows the first."""
 
 import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from itertools import chain, permutations
@@ -11,11 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 import on_github
+from on_github import tests as upstream
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
-import tests as upstream
-
-TESTS = {f"//{folder}:{name}_test": weight for folder in "abcdefg" for name, weight in (("x", 1), ("y", 10), ("z", 3))}
+WEIGHTS = {f"//{folder}:{name}_test": weight for folder in "abcdefg" for name, weight in (("x", 1), ("y", 10), ("z", 3))}
 LOG = "\n".join(
     f"test (1)\tGet its compiler\t2027-01-01T00:00:00.1Z {line}" for line in ("Stage 3", "error: no such name", " --> a.rt:3")
 )
@@ -25,6 +22,14 @@ def summary(label, status="PASSED"):
     return {"id": {"testSummary": {"label": label}}, "testSummary": {"overallStatus": status, "totalRunDurationMillis": "1200"}}
 
 
+def completed(label, **result):
+    return {"id": {"targetCompleted": {"label": label}}, "completed": result}
+
+
+def rule(kind, *tags):
+    return {"ruleClass": kind, "attribute": [{"name": "name", "stringValue": "x"}, {"name": "tags", "stringListValue": [*tags]}]}
+
+
 class OnGithub(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -32,31 +37,50 @@ class OnGithub(unittest.TestCase):
         self.log, self.events = Path(folder.name) / "a log", Path(folder.name) / "events.json"
         self.log.write_text("\n".join(f"line {n}" for n in range(100)))
 
-    def found(self, *events, labels=("//a:x_test", "//a:y_test"), ended=0):
+    def found(self, *events, ended=0, **more):
         lines = [event if isinstance(event, bytes) else json.dumps(event).encode() for event in events]
         self.events.write_bytes(b"\n".join(lines))
-        return upstream.results(self.events, labels, ended)
+        targets = {"//a:x_test": "PASSED", "//a:y_test": "PASSED", **{f"//a:{name}": status for name, status in more.items()}}
+        return upstream.results(self.events, targets, ended)
 
     def shown(self, found, passed=True, whole=True, log=LOG):
         return "\n".join(on_github.verdict(passed, whole, found, "at abc", lambda: log))
 
     def test_each_test_is_in_one_part(self):
         for parts in (1, 2, 3, 5, 40):
-            found = [upstream.part_of(TESTS, part, parts) for part in range(1, parts + 1)]
-            self.assertEqual(sorted(chain(*found)), sorted(TESTS))
+            found = [upstream.part_of(WEIGHTS, part, parts) for part in range(1, parts + 1)]
+            self.assertEqual(sorted(chain(*found)), sorted(WEIGHTS))
             for part in found:
                 self.assertEqual(len(part) % 3, 0, "a folder was cut in two")
 
     def test_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"))
         self.assertEqual(found["//a:x_test"], {"status": "PASSED", "seconds": 1.2})
-        self.assertEqual(upstream.report(found), ["PASS 2 tests: 2 PASSED"])
-        self.assertEqual(self.shown(found), "PASS 2 tests, at abc, development check")
+        self.assertEqual(upstream.report(found), ["PASS 2 targets: 2 PASSED"])
+        self.assertEqual(self.shown(found), "PASS 2 targets: 2 PASSED, at abc, development check")
+
+    def test_what_is_only_built(self):
+        tests = [summary("//a:x_test"), summary("//a:y_test")]
+        # A test isn't done when its program is built.
+        for some, status in ((tests, "PASSED"), (tests[1:], "NO RESULT")):
+            found = self.found(completed("//a:x_test", success=True), *some, completed("//a:lib", success=True), lib="BUILT")
+            self.assertEqual([result["status"] for result in found.values()], [status, "PASSED", "BUILT"])
+        found = self.found(*tests, completed("//a:lib", failureDetail={}), lib="BUILT", ended=1)
+        self.assertIn("  NO RESULT: //a:lib\n", self.shown(found))
+
+    def test_a_test_that_needs_another_processor(self):
+        kinds = [rule("_library"), rule("_run_test"), rule("_run_test", "manual", "needs_processor")]
+        self.assertEqual([upstream.hoped(kind, "avx2 avx512_vpopcntdq") for kind in kinds], ["BUILT", "PASSED", "PASSED"])
+        hoped = [upstream.hoped(kind, "avx2") for kind in kinds]
+        self.assertEqual(hoped[:2], ["BUILT", "PASSED"])
+        found = self.found(summary("//a:x_test"), summary("//a:y_test"), completed("//a:wide", success=True), wide=hoped[2])
+        lines = "PASS 3 targets: 2 PASSED, 1 BUILT (no AVX-512 to run it), at abc, development check"
+        self.assertEqual(self.shown(found), lines)
 
     def test_bazel_that_fails_though_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"), ended=1)
-        self.assertEqual(upstream.report(found), ["FAIL 2 tests: 2 PASSED", "- EXIT CODE 1: `bazelisk test`"])
-        lines = "FAIL 0 of 2 tests, at abc\n  EXIT CODE 1: bazelisk test\n== the job test (1)\nerror: no such name\n"
+        self.assertEqual(upstream.report(found), ["FAIL 2 targets: 2 PASSED", "- EXIT CODE 1: `bazelisk test`"])
+        lines = "FAIL 2 targets: 2 PASSED, at abc\n  EXIT CODE 1: bazelisk test\n== the job test (1)\nerror: no such name\n"
         self.assertIn(lines, self.shown(found))
 
     def test_bazel_that_was_killed(self):
@@ -72,14 +96,15 @@ class OnGithub(unittest.TestCase):
         failed = {"id": {"testResult": {"label": "//a:y_test"}}, "testResult": {"status": "FAILED", "testActionOutput": [output]}}
         found = self.found(summary("//a:x_test"), failed, summary("//a:y_test", "FAILED"))
         self.assertIn("- FAILED: `//a:y_test`", upstream.report(found))
-        self.assertIn("FAIL 1 of 2 tests, at abc\n  FAILED: //a:y_test\n== //a:y_test\nline 60\n", self.shown(found))
+        lines = "FAIL 2 targets: 1 PASSED, 1 FAILED, at abc\n  FAILED: //a:y_test\n== //a:y_test\nline 60\n"
+        self.assertIn(lines, self.shown(found))
 
     def test_one_that_was_not_built(self):
         broken = {"id": {"actionCompleted": {"label": "//a:y"}}, "action": {"exitCode": 1, "stderr": {"uri": self.log.as_uri()}}}
         found = self.found(broken, summary("//a:x_test"))
         self.assertIn("- NO RESULT: `//a:y_test`", upstream.report(found))
-        self.assertEqual(upstream.report(found)[0], "FAIL 2 tests: 1 PASSED, 1 NO RESULT")
-        self.assertIn("FAIL 1 of 2 tests", self.shown(found))
+        self.assertEqual(upstream.report(found)[0], "FAIL 2 targets: 1 PASSED, 1 NO RESULT")
+        self.assertIn("FAIL 2 targets: 1 PASSED, 1 NO RESULT, at abc", self.shown(found))
         self.assertIn("== the build of //a:y\nline 0\n", self.shown(found))
         self.assertLessEqual(len(self.shown(found).splitlines()), 38)
 
@@ -88,8 +113,8 @@ class OnGithub(unittest.TestCase):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"))
         lines = "at abc\n== the job test (1)\nerror: no such name\n --> a.rt:3"
         for passed, some in ((False, {}), (False, found), (True, found)):
-            self.assertEqual(self.shown(some, passed, whole=False), f"FAIL without the results of all tests, {lines}")
-        self.assertEqual(self.shown(found, passed=False), f"FAIL, though all 2 tests passed, {lines}")
+            self.assertEqual(self.shown(some, passed, whole=False), f"FAIL without the results of all targets, {lines}")
+        self.assertEqual(self.shown(found, passed=False), f"FAIL, though all 2 targets passed, {lines}")
 
     def test_an_error_stays_with_its_job(self):
         log = LOG + "\nmodel\tBuild\t2027-01-01T00:00:00.1Z error: another"

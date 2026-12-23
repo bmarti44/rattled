@@ -1,7 +1,8 @@
-# Runs upstream's Bazel tests with the commit's own compiler, and records a result for each: all of
-# them on twelve machines, or those of the named targets on one. All use one build of the compiler.
-# With all of them, AnTT's own gate and the build of the processor's model run too. ./dev test starts it,
-# and ./dev merge asks for the last job if a change touches one of upstream's folders.
+# Runs upstream's Bazel tests with the commit's own compiler, and builds all else that `bazel test`
+# would, since that checks proofs too: everything on twelve machines, or the named targets on one. It
+# records a result for each. All use one build of the compiler. With everything, AnTT's own gate and the
+# build of the processor's model run too. ./dev test starts it, and ./dev merge asks for the last job if
+# a change touches one of upstream's folders.
 
 name: Tests
 
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: Bazel targets whose tests to run, if not all
+        description: Bazel targets to test or build, if not all
         default: ""
 
 permissions:

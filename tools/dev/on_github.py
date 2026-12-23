@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -10,22 +11,24 @@ from pathlib import Path
 import pinned
 from merge import run
 
+sys.path.insert(0, str(pinned.ROOT / "tools/ci"))
+import tests
+
 EVERY = 10  # seconds between two questions to GitHub
 PATIENCE = 60  # questions in a row that GitHub may leave without an answer
 
 
 def verdict(passed, whole, found, about, log):
-    """What to say of a run: which tests failed, and the most useful log.
+    """What to say of a run: how many targets passed, which failed, and the most useful log.
 
     `passed` is GitHub's word on the run, `whole` says whether every part has results, and `log` gets GitHub's log.
     """
     # What didn't build comes first, since tests fail because of it.
-    failed = sorted((name for name in found if found[name]["status"] != "PASSED"), key=lambda name: name.startswith("//"))
-    tests, bad = (sum(name.startswith("//") for name in names) for names in (found, failed))
+    failed = sorted((name for name in found if not tests.is_good(found[name])), key=lambda name: name.startswith("//"))
     if passed and whole and not failed:
-        return [f"PASS {tests} tests, {about}, development check"]
-    without = f"FAIL, though all {tests} tests passed" if whole else "FAIL without the results of all tests"
-    lines = [f"FAIL {bad} of {tests} tests, {about}" if failed else f"{without}, {about}"]
+        return [f"{tests.summary(found)}, {about}, development check"]
+    without = f"FAIL, though all {len(found)} targets passed" if whole else "FAIL without the results of all targets"
+    lines = [f"{tests.summary(found) if failed else without}, {about}"]
     lines += [f"  {found[name]['status']}: {name}" for name in failed[:8]]
     shown = next((name for name in failed if found[name].get("log")), "")
     return lines + ([f"== {shown}", *found[shown]["log"][:25]] if shown else first_error(log()))
@@ -40,13 +43,13 @@ def first_error(log):
 
 
 def gathered(folder):
-    """The results of all tests, and whether every part has some. A file's name says which part it is, and of how many."""
+    """The results of all targets, and whether every part has some. A file's name says which part it is, and of how many."""
     files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).glob("*/results-*-of-*.json")}
     parts = int(max(files, default="0").rpartition("-")[2])
     whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
     # The last word counts: a failure before a pass, and one with a log before one without.
     found = [each for part in files.values() for each in part.items()]
-    found.sort(key=lambda each: (each[1]["status"] != "PASSED", bool(each[1].get("log"))))
+    found.sort(key=lambda each: (not tests.is_good(each[1]), bool(each[1].get("log"))))
     return dict(found), whole
 
 

@@ -4,8 +4,9 @@
     tests.py PART PARTS [TARGET...]    writes results-PART-of-PARTS.json
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
-those marked `manual`, which `//...` skips. One that has no result, such as because its program
-didn't build, has failed.
+those marked `manual`, which `//...` skips. It also finds all else that upstream's two commands for
+tests build, since only a build checks the proofs of some crates. What has no result, such as a test
+whose program didn't build, has failed.
 """
 
 import json
@@ -20,41 +21,64 @@ from urllib.parse import unquote, urlparse
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
 WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
+# A few tests need a processor with AVX-512, which not all of GitHub's machines have.
+NOT_RUN = "BUILT (no AVX-512 to run it)"
 
 
-def all_tests(targets):
-    """Each test's label with its weight."""
-    query = f"tests(set({' '.join(targets or ['//...'])}))"
+def all_targets(targets):
+    """Bazel's rule for each target, by its label."""
+    wanted = f"set({' '.join(targets or ['//...'])})"
+    named = f"set({' '.join(target for target in targets if not target.endswith(('...', ':all', ':*', ':all-targets')))})"
+    # Like Bazel, this passes over a manual target unless it is named. A group has nothing of its own to build.
+    skipped = f"attr(tags, '\\bmanual\\b', {wanted}) + kind('^(filegroup|alias) ', {wanted}) except {named}"
+    query = f"tests({wanted}) + (kind(' rule$', {wanted}) except ({skipped}) except kind('^test_suite ', {wanted}))"
+    if not targets:
+        query += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else
     command = ["bazelisk", "query", "--noshow_progress", "--output=streamed_jsonproto", query]
     lines = subprocess.run(command, cwd=RATTLE, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
     rules = [json.loads(line)["rule"] for line in lines]
-    return {rule["name"]: WEIGHT[value(rule, "timeout")] for rule in sorted(rules, key=lambda rule: rule["name"])}
+    return {rule["name"]: rule for rule in sorted(rules, key=lambda rule: rule["name"])}
 
 
 def value(rule, name):
-    return next(attribute.get("stringValue") for attribute in rule["attribute"] if attribute["name"] == name)
+    found = next((attribute for attribute in rule["attribute"] if attribute["name"] == name), {})
+    return found.get("stringValue") or found.get("stringListValue", [])
 
 
-def part_of(tests, part, parts):
+def hoped(rule, processor):
+    """A target's status if all goes well. It starts with PASSED for a test, or else with BUILT."""
+    if not rule["ruleClass"].endswith("_test"):  # as Bazel wants the name of each kind of test to end
+        return "BUILT"
+    return NOT_RUN if "needs_processor" in value(rule, "tags") and "avx512_vpopcntdq" not in processor else "PASSED"
+
+
+def part_of(weights, part, parts):
     """The labels of one part. The parts are about as heavy as each other, and none cuts a folder in two."""
-    total, before, chosen = sum(tests.values()), 0, []
-    for _, folder in groupby(tests, key=lambda label: label.split(":")[0]):
+    total, before, chosen = sum(weights.values()), 0, []
+    for _, folder in groupby(weights, key=lambda label: label.split(":")[0]):
         labels = list(folder)
         if before * parts // total == part - 1:
             chosen += labels
-        before += sum(tests[label] for label in labels)
+        before += sum(weights[label] for label in labels)
     return chosen
 
 
-def results(events, labels, ended):
-    """Bazel's status for each of these tests, from its file of events, and each build that failed. `ended` is its exit code."""
-    found = {label: {"status": "NO RESULT"} for label in labels}
+def results(events, targets, ended):
+    """The status of each target, from Bazel's file of events, and each build that failed.
+
+    `targets` has the status that each should have, and `ended` is Bazel's exit code.
+    """
+    found = {label: {"status": "NO RESULT"} for label in targets}
     if ended:
         found["bazelisk test"] = {"status": f"EXIT CODE {ended}"}
     for event in all_events(events):
         if summary := event.get("testSummary"):
             seconds = round(int(summary.get("totalRunDurationMillis", 0)) / 1000, 1)
             found[event["id"]["testSummary"]["label"]].update(status=summary["overallStatus"], seconds=seconds)
+        elif event.get("completed", {}).get("success"):
+            label = event["id"]["targetCompleted"]["label"]
+            if targets.get(label, "PASSED") != "PASSED":  # a test isn't done when it is built
+                found[label]["status"] = targets[label]
         elif (result := event.get("testResult")) and result["status"] != "PASSED":
             for output in result.get("testActionOutput", []):
                 if output["name"] == "test.log":
@@ -79,23 +103,34 @@ def lines_of(output):
     return file.read_text(encoding="utf-8", errors="replace").splitlines() if file.is_file() else []
 
 
+def is_good(result):
+    return result["status"].startswith(("PASSED", "BUILT"))
+
+
+def summary(found):
+    counts = Counter(result["status"] for label, result in found.items() if label.startswith("//"))
+    word = "PASS" if counts and all(map(is_good, found.values())) else "FAIL"
+    return f"{word} {sum(counts.values())} targets: " + ", ".join(f"{number} {status}" for status, number in counts.most_common())
+
+
 def report(found):
-    failed = {label: result["status"] for label, result in found.items() if result["status"] != "PASSED"}
-    tests = Counter(result["status"] for label, result in found.items() if label.startswith("//"))
-    counts = ", ".join(f"{number} {status}" for status, number in tests.most_common())
-    lines = [f"{'FAIL' if failed or not tests else 'PASS'} {sum(tests.values())} tests: {counts}"]
-    return lines + [f"- {status}: `{label}`" for label, status in sorted(failed.items())]
+    return [summary(found)] + [f"- {found[label]['status']}: `{label}`" for label in sorted(found) if not is_good(found[label])]
 
 
-def main(part, parts, *targets):
-    labels = part_of(all_tests(targets), int(part), int(parts))
+def main(part, parts, *named):
+    rules, processor = all_targets(named), Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
+    targets = {label: hoped(rules[label], processor) for label in part_of(weights, int(part), int(parts))}
     names, events = Path("targets").resolve(), Path("events.json").resolve()
-    names.write_text("\n".join(labels), encoding="utf-8")
+    names.write_text("\n".join(targets), encoding="utf-8")
     events.touch()  # Bazel may be killed before it writes any
-    command = ["bazelisk", "test", "--noshow_progress", f"--target_pattern_file={names}", f"--build_event_json_file={events}"]
+    verb = "test" if "PASSED" in targets.values() else "build"  # since `bazel test` fails if it finds no test to run
+    command = ["bazelisk", verb, "--noshow_progress", f"--target_pattern_file={names}", f"--build_event_json_file={events}"]
+    if NOT_RUN in targets.values():
+        command.append("--test_tag_filters=-needs_processor")
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
-    found = results(events, labels, ended)
+    found = results(events, targets, ended)
     Path(f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = report(found)
     print("\n".join(lines[:60]))
