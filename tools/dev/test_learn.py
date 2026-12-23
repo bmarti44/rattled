@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -182,6 +183,12 @@ class Learn(unittest.TestCase):
         self.claude(FAILURE, day=20, command="ls")
         self.claude(FAILURE, day=20, command="cat ./dev tools/dev/lessons.json")
         self.assertEqual(self.lesson(**FIXED)[0]["measured"]["tried"], 0)
+
+    def test_a_pattern_that_matches_nothing_stops_no_agent(self):
+        settings = json.loads((Path(learn.__file__).parents[2] / ".claude/settings.json").read_text(encoding="utf-8"))
+        shell, command = settings["env"]["CLAUDE_CODE_SHELL"], "at=main; echo $at:rattle/x --include=*.none"
+        done = subprocess.run([shell, "-c", command], capture_output=True, text=True, check=True)
+        self.assertEqual((done.stdout, done.stderr), ("main:rattle/x --include=*.none\n", ""))
 
 
 if __name__ == "__main__":
