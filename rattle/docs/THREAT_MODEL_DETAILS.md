@@ -145,7 +145,6 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - A `spec` that ends in `requires run ensures` replaces the crate's `#![total]` or `#![never_panics]`, with no `#[partial]` on the function. So does any `spec` on a closure. On `main` it can replace only `#![total]`, and the program may then panic or run forever.
 - On an impl of a generic method, such a `spec` is read as a mark by its text, and AnTT doesn't check that reading directly.
 - Impls for `S` and `&S` are numbered together, as are those for `u8` and `(u8,)`, so entries for `impl-S` and `impl-S-2` may each limit the wrong one.
-- An entry for a trait doesn't limit its methods that have no body.
 
 Equality can say less than it does in code:
 

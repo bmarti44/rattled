@@ -298,6 +298,11 @@ pub fn find_misleading(table: &Summary, all: &[Located<'_>]) -> Option<String> {
                     "`{listed}` is a type; its methods are under paths like `impl-Name` and `Name::impl-Drop`, so name those"
                 ));
             }
+            KindRef::Trait(_) if let Some(listed) = limit_on(table, below) => {
+                return Some(format!(
+                    "`{listed}` has no function of its own to limit, as it is a trait, and its impls have their own lines; give each method that has a body a line instead"
+                ));
+            }
             _ => {}
         }
     }

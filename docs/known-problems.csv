@@ -27,7 +27,7 @@ CT25,"An entry is for every item of its name. So one that frees `fn run` also fr
 CT26,"A `spec` that ends in `requires run ensures` replaces the crate's `#![total]` or `#![never_panics]`, with no `#[partial]` on the function. So does any `spec` on a closure.",rattle/docs/THREAT_MODEL_DETAILS.md:139,yes,yes,3,open,
 CT27,"On an impl of a generic method, such a `spec` is read as a mark by its text, and AnTT doesn't check that reading directly.",rattle/docs/THREAT_MODEL_DETAILS.md:140,yes,yes,3,open,
 CT28,"Impls for `S` and `&S` are numbered together, as are those for `u8` and `(u8,)`, so entries for `impl-S` and `impl-S-2` may each limit the wrong one.",rattle/docs/THREAT_MODEL_DETAILS.md:141,yes,yes,3,open,
-CT29,An entry for a trait doesn't limit its methods that have no body.,rattle/docs/THREAT_MODEL_DETAILS.md:142,yes,yes,3,open,
+CT29,An entry for a trait doesn't limit its methods that have no body.,rattle/docs/THREAT_MODEL_DETAILS.md:142,yes,yes,3,fixed,rattle/tests/prover/owed.sh
 CT30,An entry for a function also covers a module with the same path.,rattle/docs/THREAT_MODEL_DETAILS.md:143,yes,yes,3,fixed,rattle/tests/prover/owed.sh
 CT31,"A clause sees nothing inside a `Cell`, `RefCell`, `OnceCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyCell`, `LazyLock`, `TakeOnce`, atomic or `Weak`, even as a field, except for a lock's level.",rattle/docs/THREAT_MODEL_DETAILS.md:147,yes,yes,3,open,
 CT32,"Any two C function pointers are equal too, as are any two `Waker`s, and any two `Weak`s of a `dyn`.",rattle/docs/THREAT_MODEL_DETAILS.md:148,yes,yes,3,open,

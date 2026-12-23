@@ -107,6 +107,7 @@ A function then does only what its bounds' methods do, at any arguments, and wha
 - The table passes over `main`, and any function that is foreign or `async`, or has an IO contract (even beside plain clauses), only rows, or a whole `spec` of its own or its trait's. It also passes over a generic default body with no mark, a closure in a static, the methods of a `dyn`, and an `async` block. So a limited function may return a block, but can't poll or drop it.
 - Each path with a limit needs a function in it, and a type's own path can't have a limit.
 - A path in the table names one thing. If a function shares its path with a module, a type or a trait, rename one, or give the function a `limited_to` and no line, if a wider one doesn't allow less. What is in the function's own body doesn't count.
+- A trait's own path can't have a limit, since the methods that an impl writes have that impl's line. Give each method of the trait that has a body a line.
 - Impls with one name differ by a count, as `impl-Name` and `impl-Name-2` do. If a line limits one of them, another that may do more needs a line of its own.
 - A default body with an allowance can use only its trait's required methods and earlier defaults, as a total one can.
 - A guard's `drop` has its allowance where it pays no debt. A leveled lock's triples state their own limits.

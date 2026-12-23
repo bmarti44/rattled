@@ -305,6 +305,15 @@ refused '`Can` has no function' listing Can
 echo 'pub trait Can { fn h<T>(&self, it: &T); }' > "$work/app.rt"
 refused '`Can` has no function' listing Can
 
+# A line for a trait would limit only the bodies in it, and not those of its impls, so it names a method.
+echo 'pub trait Can { fn h(&self); fn both(&self) { self.h() } }' > "$work/app.rt"
+refused '`Can` has no function of its own to limit, as it is a trait' listing Can
+listing Can::both
+freeing Can
+echo 'pub fn loud() {} pub trait Can { fn both(&self) {} } pub struct S; impl Can for S { fn both(&self) { loud() } }' > "$work/app.rt"
+refused '`Can` has no function of its own to limit, as it is a trait' listing Can
+listing Can::both
+
 # A line is for one thing. What is in a function's own body doesn't count.
 for other in 'pub mod run { pub fn f() {} }' 'pub struct run { pub it: u8 }' 'pub trait run { fn f(&self) {} }'; do
   echo "pub fn run() {} $other" > "$work/app.rt"
