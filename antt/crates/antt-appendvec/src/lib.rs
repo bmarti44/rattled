@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an element type that no reservation fits doesn't compile.
 
 //! Append-only vectors of FIXED capacity that exactly one thread appends to while any number
 //! of threads read the already-published prefix without a lock — the storage under antt's
@@ -84,12 +85,30 @@ pub enum Full {
 
 impl<T: Copy> AppendVec<T> {
     /// Reserve `cap` slots (address space only: memory is committed as slots are written) and
-    /// return the vector, shareable, with its one writer.
+    /// return the vector, shareable, with its one writer. A `T` without size, or aligned to more than the smallest page, does not
+    /// compile:
+    ///
+    /// ```compile_fail,E0080
+    /// let made = antt_appendvec::AppendVec::<()>::with_capacity(4);
+    /// ```
+    ///
+    /// ```compile_fail,E0080
+    /// #[derive(Clone, Copy)]
+    /// #[repr(align(8192))]
+    /// struct Wide(u8);
+    /// let made = antt_appendvec::AppendVec::<Wide>::with_capacity(4);
+    /// ```
     pub fn with_capacity(cap: usize) -> Result<(Arc<AppendVec<T>>, Writer<T>), ReserveError> {
-        assert!(
-            std::mem::size_of::<T>() > 0,
-            "AppendVec of a zero-sized type"
-        );
+        const {
+            assert!(
+                std::mem::size_of::<T>() > 0,
+                "AppendVec of a zero-sized type"
+            );
+            assert!(
+                std::mem::align_of::<T>() <= reserve::SMALLEST_PAGE,
+                "AppendVec of a type aligned to more than a page"
+            );
+        }
         let bytes = cap
             .checked_mul(std::mem::size_of::<T>())
             .ok_or(ReserveError::TooLarge)?;

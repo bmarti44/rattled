@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `SMALLEST_PAGE`.
 
 //! The reservation under an [`AppendVec`](crate::AppendVec): `cap` bytes of address space
 //! mapped `PROT_NONE` — committed nowhere, charged against no overcommit limit in any Linux
@@ -226,6 +227,9 @@ impl Drop for Region {
         debug_assert_eq!(r, 0, "munmap failed: errno {}", errno());
     }
 }
+
+/// The smallest page of the systems that antt runs on. A reservation begins on a page, whatever [`page_size`] says.
+pub(crate) const SMALLEST_PAGE: usize = 4096;
 
 fn page_size() -> usize {
     // SAFETY: sysconf has no preconditions.
