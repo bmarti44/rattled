@@ -75,6 +75,7 @@ jobs:
           TARGETS: ${{ inputs.targets }}
         run: |
           chmod +x rattle/build/rattle # an artifact doesn't keep that
+          sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           read -rd '' -a targets <<< "$TARGETS" || true
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${targets[@]}"
 
