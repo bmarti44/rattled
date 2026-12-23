@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: application.rs has what positions.rs needs too.
+// Changed by the Rattled project: application.rs has what positions.rs needs too, and a pattern's
+// parentheses bind nothing.
 
 //! A term's outer forms, from antt's parser alone. Layout, comments, parentheses, level arguments and
 //! the names of binders leave no trace.
@@ -16,6 +17,7 @@ use antt_elab::cst::LamBinder;
 use antt_elab::layout::layout;
 use antt_elab::parse::parse;
 use antt_elab::token::TokIx;
+use antt_elab::token::TokKind;
 use antt_elab::token::Tokens;
 use antt_elab::token::lex;
 use antt_terms::StackBudget;
@@ -211,11 +213,14 @@ impl<'a> Reader<'a> {
         Some(())
     }
 
-    /// Only the scope says which of a pattern's names are constructors, so each token counts as a binder.
+    /// Only the scope says which of a pattern's names are constructors, so each token counts as a binder,
+    /// but for parentheses, which leave no trace.
     fn read_body(&mut self, part: usize, case: &Case) -> Option<()> {
         let (first, last) = self.tree.expr_toks(case.lhs);
-        for token in first.0..=last.0 {
-            self.scope.push(self.spelling(TokIx(token)));
+        for token in (first.0..=last.0).map(TokIx) {
+            if !matches!(self.tokens.kind(token), TokKind::LParen | TokKind::RParen) {
+                self.scope.push(self.spelling(token));
+            }
         }
         self.read_expr(part, case.body)
     }
