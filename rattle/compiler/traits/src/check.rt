@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: in checked code, an impl that owes a proof has to be `unsafe`,
-// and an impl for `str` or `[T]` needs those of the supertraits.
+// Changed by the Rattled project: `check_item` refuses a circular impl, an impl for `str` or `[T]` needs
+// those of the supertraits, and in checked code an impl that owes a proof has to be `unsafe`.
 
 //! Checking traits, impls and thread locals.
 
@@ -76,6 +76,9 @@ pub fn check_item(
         return Err((id, Error::Reached(limit)));
     }
     check_unsized_impl(items, impls, item)?;
+    if circular::rests_on_itself(items, item) {
+        return Err((id, Error::CircularWitness));
+    }
 
     // This comes last, since `unsafe` mends none of the others.
     if matches!(item.kind(), ItemKind::Impl(it) if it.owes_proof()) {
@@ -424,7 +427,7 @@ pub(crate) fn any_instance(inference: &mut Inference, item: &Item, header: Ty) -
     inference.instantiate(item.table(), header, arguments.as_slice(), &mut Vec::new())
 }
 
-fn check_not_circular(
+fn check_implied_markers(
     solver: &Solver<'_>,
     inference: &mut Inference,
     item: &Item,
@@ -439,9 +442,6 @@ fn check_not_circular(
     else {
         return Ok(());
     };
-    if circular::has_endless_part(solver.items(), item, index) {
-        return Err(Error::CircularWitness);
-    }
 
     let position = match subject {
         Head::Parameter(0) => 0,
@@ -453,6 +453,8 @@ fn check_not_circular(
     };
     if circular::has_implied_markers(solver, inference, inner, ty) {
         Ok(())
+    } else if circular::rests_on_itself(solver.items(), item) {
+        Err(Error::CircularWitness)
     } else {
         Err(Error::UnmetBound(index))
     }
@@ -485,7 +487,7 @@ fn check_parts(
         {
             return Err(Error::EndlessType);
         }
-        check_not_circular(solver, inference, item, trait_id, position)?;
+        check_implied_markers(solver, inference, item, trait_id, position)?;
         if chooses_named_impl(solver.items(), inference, part)
             && !may_rest_on_name(solver.items(), item, trait_id, position)
         {

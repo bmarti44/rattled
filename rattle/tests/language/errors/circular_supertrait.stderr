@@ -1,10 +1,10 @@
-error: this impl may get a supertrait from itself, by way of one of its bounds
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
   --> circular_supertrait.rt:11:1
    |
 11 | impl Special for Counter {}
    | ^
 
-error: this impl may get a supertrait from itself, by way of one of its bounds
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
   --> circular_supertrait.rt:18:1
    |
 18 | impl Third for Counter {}

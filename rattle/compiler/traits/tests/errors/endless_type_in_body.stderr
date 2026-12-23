@@ -1,8 +1,8 @@
-error: this needs an impl whose associated type is endless, or too large for `--search-depth`
-  --> endless_type_in_body.rt:30:5
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> endless_type_in_body.rt:13:1
    |
-30 |     needs::<Twice<Twice<Twice<u8>>>>(byte)
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+13 | impl Tree for u8 {
+   | ^
 
 error: this needs an impl whose associated type is endless, or too large for `--search-depth`
   --> endless_type_in_body.rt:30:5
@@ -16,4 +16,10 @@ error: this needs an impl whose associated type is endless, or too large for `--
 30 |     needs::<Twice<Twice<Twice<u8>>>>(byte)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 3 errors
+error: this needs an impl whose associated type is endless, or too large for `--search-depth`
+  --> endless_type_in_body.rt:30:5
+   |
+30 |     needs::<Twice<Twice<Twice<u8>>>>(byte)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 4 errors

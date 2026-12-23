@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the types of `circular.rt`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -21,7 +22,12 @@ allowances = [
   ("built_in::Rule::impl-Clone::clone", no_more),
   ("built_in::Rule::impl-PartialEq::eq", no_more),
   ("check::binders::Shown::impl-Clone::clone", no_more),
-  ("check::circular::Stored::impl-Clone::clone", no_more),
+  ("check::circular::Call::impl-Drop::drop", fallible_allocations),
+  ("check::circular::Shown::impl-Drop::drop", fallible_allocations),
+  ("check::circular::Shown::impl-PartialEq::eq", fallible_allocations),
+  ("check::circular::Step::impl-Drop::drop", fallible_allocations),
+  ("check::circular::Wait::impl-Drop::drop", fallible_allocations),
+  ("check::circular::Walk::impl-Drop::drop", fallible_allocations),
   ("check::constrained::Generic::impl-Clone::clone", no_more),
   ("check::constrained::Generic::impl-PartialEq::eq", no_more),
   ("entry::CheckedSolver::impl-Drop::drop", fallible_allocations),

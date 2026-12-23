@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `circular.rt` uses `stored_part`.
 
 //! A witness's parts: `Self`, its associated types, and the witnesses of their bounds.
 
@@ -523,9 +524,8 @@ pub(crate) fn trait_of_part<'a>(items: &'a Items, of_impl: &Item, index: u32) ->
     }
 }
 
-fn stored_part(item: &Item, index: u32) -> Option<Ty>
-    requires { HasItsTypes item.now }
-    ensures { HasAny item.now.table result }
+pub(crate) fn stored_part(item: &Item, index: u32) -> Option<Ty>
+    ensures { HasItsTypes item.now → HasAny item.now.table result }
 {
     let ItemKind::Impl(it) = item.kind() else {
         return None;

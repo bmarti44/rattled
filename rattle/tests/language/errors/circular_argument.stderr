@@ -1,4 +1,4 @@
-error: this impl may get a supertrait from itself, by way of one of its bounds
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
   --> circular_argument.rt:21:1
    |
 21 | impl Closes for Counter {}

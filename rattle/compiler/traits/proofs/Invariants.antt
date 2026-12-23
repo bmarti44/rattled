@@ -58,7 +58,20 @@ pub from Rattle.traits.crate.invariants.Check {𝓁} use
     check-check_overlap, check-check_parts, check-check_tuple, check-has_written_drop,
     check-may_rest_on_name, check-skipped_supertrait
 pub from Rattle.traits.crate.invariants.Check.Circular {𝓁} use
-    check-circular-has_endless_part, check-circular-has_implied_markers, check-circular-implied_by
+    check-circular-add_families,
+    check-circular-add_impls_in,
+    check-circular-families_of,
+    check-circular-has_implied_markers,
+    check-circular-impl-Walk-a-ends,
+    check-circular-impl-Walk-a-find,
+    check-circular-impl-Walk-a-finds_all,
+    check-circular-impl-Walk-a-place_of,
+    check-circular-implied_by,
+    check-circular-is_from_user,
+    check-circular-reached_by,
+    check-circular-rests_on_itself,
+    check-circular-stored_terms,
+    check-circular-takes_parts_of_parts
 pub from Rattle.traits.crate.invariants.Check.Constrained {𝓁} use
     check-constrained-check_constrained, check-constrained-has_known_arguments,
     check-constrained-has_known_lifetimes, check-constrained-is_known,

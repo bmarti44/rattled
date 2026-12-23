@@ -276,7 +276,7 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::FieldLacksTrait { .. } => "one of the type's fields doesn't implement this trait",
         Error::UnpinAtSomeLifetimes => "a `pin` field may be `Unpin` at only some lifetimes",
         Error::CircularWitness =>
-            "this impl may get a supertrait from itself, by way of one of its bounds",
+            "this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own",
         Error::CopyWithoutClone => "a `Copy` type has to implement `Clone`",
         Error::CloneOfReference => "a reference can't have an impl of `Clone`",
         Error::CopyWithDrop => "a type with a written `Drop` can't be `Copy`",

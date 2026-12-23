@@ -1,0 +1,43 @@
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_bounds.rt:14:5
+   |
+14 |     impl<T> B for S<T> {}
+   |     ^
+
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_bounds.rt:24:5
+   |
+24 |     impl<T> B for S<T> {}
+   |     ^
+
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_bounds.rt:34:5
+   |
+34 |     impl<T> B for S<T> {}
+   |     ^
+
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_bounds.rt:43:5
+   |
+43 |     impl B for S<u8> {}
+   |     ^
+
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_bounds.rt:51:5
+   |
+51 |     impl Tree for u8 { type Shape = Once<u8>; fn depth() -> u8 { 1 } }
+   |     ^
+
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_bounds.rt:60:5
+   |
+60 |     impl lent::Under for S<u8> {}
+   |     ^
+
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_bounds.rt:70:5
+   |
+70 |     impl<T: Leaf> Family for Node<T> { type Back = Self; type Out<U> = T where U: Leaf; }
+   |     ^
+
+found 7 errors

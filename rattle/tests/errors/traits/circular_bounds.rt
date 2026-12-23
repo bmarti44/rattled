@@ -1,0 +1,134 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// Nothing here implements `Greets`, or makes a type `Copy`. Each of these impls would have that from itself.
+
+mod by_itself {
+    trait Greets { fn greet() -> u8; }
+    trait A { type X<U>: Greets; fn greets(&self) -> u8 { <Self::X<u8> as Greets>::greet() } }
+    trait B: A {}
+    struct S<T>(T);
+    impl<W: B> A for W { type X<U> = <W as A>::X<U>; }
+    impl<T> B for S<T> {}
+    fn generic<W: A>() -> u8 { <W::X<u8> as Greets>::greet() }
+    fn runs() -> u8 { generic::<S<u8>>() + S(1u8).greets() }
+}
+
+mod in_another_type {
+    trait A { type X<U>: Copy; }
+    trait B: A {}
+    struct S<T>(T);
+    impl<W: B> A for W { type X<U> = Option<<W as A>::X<U>>; }
+    impl<T> B for S<T> {}
+}
+
+mod by_two {
+    trait A { type X<U>: Send; }
+    trait C { type Z<U>: Send; }
+    trait B: A + C {}
+    struct S<T>(T);
+    impl<W: B> A for W { type X<U> = <W as C>::Z<U>; }
+    impl<W: B> C for W { type Z<U> = <W as A>::X<U>; }
+    impl<T> B for S<T> {}
+}
+
+mod by_a_field {
+    trait A { type X<U>: Copy; }
+    trait B: A {}
+    #[derive(Clone, Copy)]
+    struct S<T>(T);
+    impl<W: B> A for W { type X<U> = S<<W as A>::X<U>>; }
+    impl B for S<u8> {}
+}
+
+mod of_a_plain_type {
+    // `Twice<Once<u8>>::Shape` is `(Twice<Once<u8>>::Shape)::Shape`.
+    trait Tree { type Shape: Tree; fn depth() -> u8; }
+    struct Twice<T>(T);
+    struct Once<T>(T);
+    impl Tree for u8 { type Shape = Once<u8>; fn depth() -> u8 { 1 } }
+    impl<T: Tree> Tree for Once<T> { type Shape = Twice<T::Shape>; fn depth() -> u8 { 2 } }
+    impl<T: Tree> Tree for Twice<T> { type Shape = <<T::Shape as Tree>::Shape as Tree>::Shape; fn depth() -> u8 { 3 } }
+    fn generic<T: Tree>() -> u8 { <<<T::Shape as Tree>::Shape as Tree>::Shape as Tree>::depth() }
+    fn runs() -> u8 { generic::<u8>() }
+}
+
+mod of_another_crate {
+    struct S<T>(T);
+    impl lent::Under for S<u8> {}
+}
+
+mod of_what_the_impl_is_given {
+    // It ends, but only what a user of `Out` gives for `U` counts as given there, as in `fine`.
+    trait Base {}
+    trait Mid: Base {}
+    trait Leaf: Mid {}
+    trait Family { type Back: Family; type Out<U>: Base where U: Leaf; }
+    struct Node<T>(T);
+    impl<T: Leaf> Family for Node<T> { type Back = Self; type Out<U> = T where U: Leaf; }
+}
+
+// These end.
+
+mod fine {
+    trait A { type X<U>: Copy; }
+    struct S<T>(T);
+    struct Q<T>(T);
+    impl A for u8 { type X<U> = u8; }
+    impl<T: A> A for S<T> { type X<U> = T::X<U>; }
+    impl<T: A> A for Q<T> { type X<U> = Option<<S<T> as A>::X<U>>; }
+    fn twice<W: A>(x: W::X<u8>) -> (W::X<u8>, W::X<u8>) { (x, x) }
+    fn go() -> (Option<u8>, Option<u8>) { twice::<Q<S<u8>>>(Some(1)) }
+
+    trait Deep { type Next: Deep; fn depth() -> u8 { 1 } }
+    impl Deep for u8 { type Next = u8; }
+    impl<T: Deep> Deep for S<T> { type Next = T::Next; }
+    impl<T: Deep> Deep for Q<T> { type Next = <<T as Deep>::Next as Deep>::Next; }
+
+    trait Graph { type Back: Graph; type Two: Deep; }
+    impl<T: Deep> Graph for S<T> { type Back = Self; type Two = <<T as Deep>::Next as Deep>::Next; }
+    trait Tagged { type Back: Tagged; type Two: Deep; type Tag<U>; type More<U>: Clone where U: Clone; }
+    impl<T: Deep> Tagged for S<T> {
+        type Back = Self;
+        type Two = <<T as Deep>::Next as Deep>::Next;
+        type Tag<U> = U;
+        type More<U> = Option<U> where U: Clone;
+    }
+
+    trait Base {}
+    trait Mid: Base {}
+    trait Leaf: Mid {}
+    trait Family { type Back: Family; type Out<U>: Base where U: Leaf; }
+    struct Node;
+    impl Family for Node { type Back = Self; type Out<U> = U where U: Leaf; }
+}
+
+mod wide {
+    struct C;
+    trait Top<U> {}
+    trait Inner<U>: Top<U> {}
+    trait Outer<U>: Inner<U> {}
+    trait Gives<U>: Top<U> {}
+    trait Both: Outer<u16> + Outer<u8> + Wide<u8> {}
+    trait Closes: Both {}
+    impl<T: Gives<U>, U> Inner<U> for T {}
+    impl<T: Gives<U>, U> Outer<U> for T {}
+    impl<T: Gives<u8> + Gives<u16>> Both for T {}
+    impl<T: Closes + Top<u16>> Gives<u16> for T {}
+    impl Top<u8> for C {}
+    impl Top<u16> for C {}
+    impl Gives<u8> for C {}
+    impl Closes for C {}
+    trait Plain {}
+    impl<T> Plain for T {}
+    trait One<U>: Plain {}
+    impl<T, U> One<U> for T {}
+    trait Two<U>: One<(U, u8)> + One<(U, u16)> + One<(U, u32)> + One<(U, u64)> + One<(U, i8)> {}
+    impl<T, U> Two<U> for T {}
+    trait Three<U>: Two<(U, u8)> + Two<(U, u16)> + Two<(U, u32)> + Two<(U, u64)> + Two<(U, i8)> {}
+    impl<T, U> Three<U> for T {}
+    trait Wide<U>: Three<(U, u8)> + Three<(U, u16)> + Three<(U, u32)> + Three<(U, u64)> + Three<(U, i8)> {}
+    impl<T, U> Wide<U> for T {}
+}
