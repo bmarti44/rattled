@@ -74,9 +74,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           newest=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '[.assets[] | select(.name | endswith(".zst"))] | sort_by(.createdAt) | last | .name')
-          gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$newest"
-          zstd -d "$newest" -o last-compiler
+            --jq '[.assets[] | select(.name | endswith(".sha256"))] | sort_by(.createdAt) | last | .name | rtrimstr(".sha256")')
+          gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$newest.*"
+          zstd -d "$newest.zst" -o last-compiler
+          echo "$(cut -d ' ' -f 1 "$newest.sha256")  last-compiler" | sha256sum --check
           chmod +x last-compiler
           echo "Starting from $newest: $(sha256sum last-compiler)"
           echo "LAST_COMPILER=$PWD/last-compiler" >> "$GITHUB_ENV"
@@ -157,5 +158,7 @@ jobs:
             fi
             echo "The same compiler is published already."
           else
-            gh release upload toolchain "out/rattle-$INPUTS.zst" "out/rattle-$INPUTS.sha256"
+            # The checksum comes last, so where there is one, the compiler is complete.
+            gh release upload toolchain "out/rattle-$INPUTS.zst" --clobber
+            gh release upload toolchain "out/rattle-$INPUTS.sha256"
           fi
