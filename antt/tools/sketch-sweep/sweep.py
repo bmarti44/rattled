@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a rise of exactly a tenth counts.
 
 """Makes each clause of antt's accept fixtures a hole in turn, and compares two builds of antt on every such sketch.
 
@@ -24,6 +25,7 @@ import argparse
 import concurrent.futures
 import contextlib
 import fnmatch
+import fractions
 import importlib
 import io
 import json
@@ -47,7 +49,7 @@ FIXTURES = "fixtures/surface/accept"
 # A whole sweep that makes fewer sketches than this did not see the fixtures: COULD NOT RUN.
 FLOOR = 6000
 # A sketch counts as dearer (or cheaper) if its steps are a tenth more (or less) and differ by at least SMALL.
-TENTH, SMALL = 1.1, 1000
+TENTH, SMALL = fractions.Fraction(11, 10), 1000  # (the float 1.1 is a little more)
 # The last line names at most this many sketches in one list. DIR/out/rows.tsv has them all.
 NAMED = 12
 SCRATCH_PROJECT = '{"name": "scratch", "src": "."}\n'
@@ -436,7 +438,7 @@ class Score:
             "out of memory or stack on both %s; "
             "steps, on the %d sketches with one verdict on both builds and neither out of memory or stack: "
             "base %d, head %d (x%.3f); "
-            "up by x%s or more %d, the worst %s; down by as much %d"
+            "up by x%.1f or more %d, the worst %s; down by as much %d"
         ) % (
             self.word()[0],
             self.why + "; " if self.why else "",
@@ -953,6 +955,18 @@ def cases():
         "steps, on the 6 sketches with one verdict on both builds and neither out of memory or stack: "
         "base 25080, head 107010 (x4.267); "
         "up by x1.1 or more 1, the worst x17.97 (a:5); down by as much 1",
+    )
+
+    def edge(b, h):
+        score = Score()
+        sketches = (fake(f=("has-holes", ["T"], [], [], n - 10)) for n in (b, h))
+        score.add("a:1", *sketches, [])  # (the kernel's ten steps come on top)
+        return len(score.dearer), score.cheaper
+
+    expect(
+        "steps: just a tenth more is dearer, and the other way round it is cheaper",
+        [edge(11000, 12099), edge(11000, 12100), edge(12100, 11000)]
+        == [(0, 0), (1, 0), (0, 1)],
     )
     many = Score()
     many.by[ENDS] = ["a:%d" % n for n in range(NAMED + 3)]
