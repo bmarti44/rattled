@@ -1,5 +1,7 @@
 # Contracts in macros
 
+<!-- Changed by the Rattled project: which patterns can have a $name. -->
+
 **This is provisional.** A macro's rules may write clauses, ghost members, ghost fields and marks such as `#[total]`.
 
 ```
@@ -19,7 +21,7 @@ counters! { next_small: u8, 255; next_large: u16, 65535; }
 
 ## What a `$name` means
 
-AnTT parses the text as it is written, and each `$name` in it is a variable that a `let` binds around the term. So it has to be a whole name, with spaces around it, and can't be in a case's pattern. A binder of that name hides it. Its argument is one of these:
+AnTT parses the text as it is written, and each `$name` in it is a variable that a `let` binds around the term. So it has to be a whole name, with spaces around it, can't be in a case's pattern, and can't be a name that a tuple or record pattern of a `let`, `λ` or `do` binds. A field's label may have that name. A binder that is only that name hides it. Its argument is one of these:
 
 | Argument | Value |
 |---|---|
