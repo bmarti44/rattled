@@ -77,7 +77,7 @@ A phase is a series of small changes, and `main` moves to each one only once it 
 ### Phase 2: Fast answers that agents can trust
 
 1. Import [#171](https://github.com/anthropics/rattle/pull/171), since today a failing test script counts as a pass.
-2. Split upstream's suites across free machines by listing every Bazel target, including those marked `manual`, which `//...` skips. A change runs what it can affect. Each night runs as much as fits from empty caches, and each release needs all of it.
+2. Run all of upstream's tests and proofs on free machines. List every Bazel target for that, with the tests marked `manual`, which `//...` skips. A change to one of upstream's folders goes in only after all of them passed on its exact commit, so nothing repeats them at night.
 3. Get a native compiler for Macs by reproducing [`xymoxy/rattle`'s source bootstrap](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) from pinned commits, and compile our front end with it. Import #83 and #317, which make the proof checker's cache and memory limit work on macOS. All of this is only a development aid for now, but it lets `./dev check` test an edited compiler within minutes.
 4. Add `./dev test`, `./dev diff`, the compiler's map, the shared caches, and a rule that no promise is taken back unless a judge says why.
 5. Run upstream's random program generator (`rattle/tests/random`) every night in both of its modes. Compare with Rust wherever both languages define the result, and keep the seeds that fail. Count the comparisons that finish, and set the nightly minimum from the first week. The generator writes no contracts or threads, so those depend on the tests from Phase 3.
