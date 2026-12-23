@@ -88,6 +88,7 @@ impl Error {
                 names.trait_of(bound),
                 names.reason(cause)
             ),
+            Error::HiddenMethod { library, own, trait_id } => names.rivals(library, own, trait_id, name),
             Error::NoSuchField(ty) =>
                 format!("`{}` has no visible field {}", names.of(ty), quoted(name)),
             Error::CannotTry(ty) => format!(
@@ -426,6 +427,31 @@ impl Names<'_> {
             Some(bound) => format!(", since {}", self.unsatisfied(bound)),
             None => String::new(),
         }
+    }
+
+    /// The paths that tell two methods apart.
+    fn rivals(self, library: Ty, own: Ty, trait_id: Option<ItemId>, name: &Option<Name>) -> String
+        requires {
+            CanName self × Has self.inference.now.table library × Has self.inference.now.table own
+        }
+    {
+        let owner = match trait_id {
+            Some(id) => self.name_of(id),
+            None => format!("<{}>", self.of(own)),
+        };
+        let name = match name {
+            Some(it) => it.as_str(),
+            None => FLAW,
+        };
+        let whole = self.of(library);
+        let shown = match self.inference.head(library) {
+            Head::Reference(_) => whole.as_str(),
+            // Text, a slice, a path or a `dyn`, whose reference is a type of the library's.
+            _ => whole.trim_start_matches('&').trim_start_matches("mut "),
+        };
+        format!(
+            "the library has a method of this name too, so write `{owner}::{name}` or `<{shown}>::{name}`"
+        )
     }
 
     fn trait_of(self, bound: Ty) -> String

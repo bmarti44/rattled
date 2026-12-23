@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: casts to a pointer with `_`.
+-- Changed by the Rattled project: casts to a pointer with `_`, and an error for a method that hides
+-- yours.
 
 -- An id is an index into one of the checker's lists. Those only grow, so an id stays in range.
 
@@ -99,6 +100,7 @@ error_needs (Error.CannotLend ty) = ty.index + 1
 error_needs (Error.NotCallable ty) = ty.index + 1
 error_needs (Error.NoSuchMethod ty) = ty.index + 1
 error_needs (Error.UnmetMethod a b) = max a.index b.index + 1
+error_needs (Error.HiddenMethod a b _) = max a.index b.index + 1
 error_needs (Error.NoSuchField ty) = ty.index + 1
 error_needs (Error.HasNoElements ty) = ty.index + 1
 error_needs (Error.CannotTry ty) = ty.index + 1

@@ -1,0 +1,31 @@
+error: `as_ref` could mean more than one thing
+  --> two_impls.rs:57:19
+   |
+57 |     bytes.cmp(Two.as_ref());
+   |                   ^^^^^^
+
+error: `as_ref` could mean more than one thing
+  --> two_impls.rs:58:25
+   |
+58 |     Ord::cmp(bytes, Two.as_ref());
+   |                         ^^^^^^
+
+error: `as_ref` could mean more than one thing
+  --> two_impls.rs:59:20
+   |
+59 |     same(text, Two.as_ref());
+   |                    ^^^^^^
+
+error: `as_ref` could mean more than one thing
+  --> two_impls.rs:60:22
+   |
+60 |     second(text, Two.as_ref());
+   |                      ^^^^^^
+
+error: `borrow` could mean more than one thing
+  --> two_impls.rs:61:22
+   |
+61 |     second(text, Two.borrow());
+   |                      ^^^^^^
+
+found 5 errors

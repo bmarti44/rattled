@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: paths from a reference.
+// Changed by the Rattled project: more of the library's own methods, and paths from a reference.
 
 //! The methods of `core` and `std`, on values that log, and against a trait's methods of the same names.
 //!
@@ -98,7 +98,7 @@ method_any: $call0-clone() $call0-clone() $call0-to_owned() $call0-to_string() $
     let r = unshuffled(format!(\"{x:?}\"))
     let r = vec![x; $small]
     let r = $wrap(x).clone()
-unusual_method: $call1-at($small) $call1-at_mut($small) $call1-index($small) $call1-equivalent(&$other) $call0-into_inner() $call0-into_raw() $call0-make_mut() $call0-deref_move()
+unusual_method: $call1-try_push($item) $call0-destroy_empty() $call1-try_put($item) $call0-unlock() $call1-at($small) $call1-at_mut($small) $call1-index($small) $call1-equivalent(&$other) $call0-into_inner() $call0-into_raw() $call0-make_mut() $call0-deref_move()
 relation: == != < <= > >=
 wrap: & Some Box::new Reverse Arc::new Ok::<_,u8>
 extreme: min max

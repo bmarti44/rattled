@@ -283,7 +283,7 @@ Descriptors 0, 1 and 2 are open when the process starts. Nothing checks that. If
 
 Such a program can get a verdict, which is about the code that runs.
 
-- In either dialect, a call can pick another method, mostly since our library has other methods and impls than the usual one, and no type is unsized. The dialect's README lists [those gotchas](../tests/dialect/README.md#gotchas-in-lookup).
+- In either dialect, a call can pick another method than Rust, since our library has other impls, and no type is unsized. The dialect's README lists [those gotchas](../tests/dialect/README.md#gotchas-in-lookup), and `rattle explain` prints which function each call runs.
 - A derived `partial_cmp` calls `cmp`, and a derived `clone` copies, even where `Ord` or `Copy` is derived in another attribute.
 - A derive doesn't ask its trait of a `T::Of<X>` whose `X` needs a derived impl, as `<K as ToOwned>::Owned` can, or of one that a bound fixes, as in `T: Iterator<Item = U>`. So its impl applies more widely, and `(&s).clone()` can clone `s` in place of the reference.
 - A function's name takes a pointer's space in a constant, behind a `dyn`, and if the function is `async` or `unsafe`. Only `size_of_val`, a type's name and its `TypeId` show it.
@@ -305,7 +305,6 @@ Such a program can get a verdict, which is about the code that runs.
 - An array pattern's variables are dropped from last to first, even after a `..`.
 - A `Display` impl's `fmt` is gathered whole before a writer sees it. So a writer that caps its output can't stop that impl from filling memory, and one that acts on each write, as an indenter does, gives other output. An impl that writes nothing hands it one empty text.
 - If only later code shows an operand's type, as in `|x, y| x < y`, it gets the other's. So a later `Deref` coercion can pass over your impl for the two types. That goes for a value whose type comes from a cast to `*const _` too, in safe code as well.
-- If `w` has two impls of `AsRef`, `s.cmp(w.as_ref())` on a `&[u8]` can pick the other one.
 - In a closure that writes through a `&mut` whose variable `p` has no `mut`, `&p` is the address of the closure's own copy.
 - A glob import can swap `core`'s silent `panic!` and assertions with `std`'s, which print. A dependency's macro can replace a prelude macro by writing a `macro_rules!` or a `use`.
 - A macro's fragment goes by Rattle's grammar, so `pin x` matches a `$p:pat`. `local_inner_macros` doesn't reach a macro that another crate's macro writes. `stringify!` spaces a few tokens in its own way, and breaks no long line. `column!` counts in bytes what a `cfg` erased from its line. `stringify!` keeps the carriage return of a line break inside a literal, and a macro's rule can fail to match such a literal or doc comment, so that another rule runs.

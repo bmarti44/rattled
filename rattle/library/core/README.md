@@ -1,6 +1,6 @@
 # core
 
-<!-- Changed by the Rattled project: `ExactClone` is gone. -->
+<!-- Changed by the Rattled project: `ExactClone` is gone, and where to list a method that Rust's library lacks. -->
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
@@ -126,6 +126,8 @@ No contract rules out a waker that does nothing.
 | `specs/` | The definitions that contracts name. `Lib.antt` lists them in reading order. |
 | `specs/Lemmas/` | Lemmas that other crates' proofs use |
 | `proofs/` | The proofs, in a folder for each group of modules |
+
+A new method of a type or a trait that Rust's library lacks also goes into the list in `compiler/typeck/src/checker/methods/extras.rt`, for any crate of the library. Otherwise it silently hides a program's own method of that name.
 
 A crate's `default_tactic` is `auto` or one of the sets that add to it.
 

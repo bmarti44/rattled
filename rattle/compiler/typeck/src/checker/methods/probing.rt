@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: lookup can pass over the library's methods.
 
 //! Which candidate method takes a type in a given way.
 
@@ -286,7 +287,8 @@ impl<'src> Checker<'src> {
         }
     }
 
-    /// A `&_` tells nothing, since it might stand for a reference to something with no size.
+    /// A `&_` tells nothing, since it might stand for a reference to something with no size. Nor does the
+    /// `&P` of a call where `P` is `&str`: it looks the same if `P` is `str`.
     #[inline]
     pub(super) fn telling_head(&self, expected: Option<Ty>) -> Option<Head>
         requires { HasAnyTy self.now.cx expected }
@@ -294,7 +296,20 @@ impl<'src> Checker<'src> {
         let wanted = expected?;
         match self.cx.head(wanted) {
             Head::Reference(_) if self.holds_unknown(wanted) => None,
+            Head::Reference(_) if self.points_to_wide(wanted) => None,
             head => Some(head),
+        }
+    }
+
+    fn points_to_wide(&self, reference: Ty) -> bool
+        requires { HasTy self.now.cx reference }
+    {
+        let Some((_, pointee)) = self.cx.as_reference(reference) else {
+            return false;
+        };
+        match self.cx.head(pointee) {
+            Head::Named(id) if self.cx.scope().is_reference_form(id) => true,
+            _ => self.wide_access(pointee).is_some(),
         }
     }
 
@@ -311,7 +326,7 @@ impl<'src> Checker<'src> {
         requires { HasMethod self.old.cx method × HasTy self.old.cx ty }
         ensures { Grows self.old.cx self.new.cx }
     {
-        if method.signature.receiver() != Some(taken) {
+        if method.signature.receiver() != Some(taken) || self.passes_over(method) {
             return false;
         }
         let Owner::Impl(id) = method.signature.owner() else {
@@ -358,6 +373,9 @@ impl<'src> Checker<'src> {
         requires { HasMethod self.old.cx method × HasTy self.old.cx ty × HasTy self.old.cx lent }
         ensures { Grows self.old.cx self.new.cx × HasAnyTy self.new.cx result }
     {
+        if self.passes_over(method) {
+            return None;
+        }
         let signature = method.signature;
         let (Owner::Trait(trait_id, _) | Owner::Final(trait_id)) = signature.owner() else {
             return None;

@@ -1,12 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a boxed slice's `into_iter()` is refused in edition 2021, and a
-// method that Rust finds later gives way.
+// method that Rust finds later gives way, and a method that hides one of yours gives way or is
+// refused.
 
 //! Method calls.
 
 mod arguments;
 mod boxing;
+mod extras;
 mod missing;
 mod objects;
 mod opening;
@@ -37,6 +39,7 @@ use crate::{Callee, Error, Expr, ExprKind, Feature};
 use base::{SmallVec, Span};
 pub(super) use passing::Passing;
 pub(super) use pointers::dyn_form;
+use passing::hidden_method;
 use pointers::holder_of;
 use resolve::Method;
 use types::{Access, Head, Item, LangItem, Owner, Ty};
@@ -131,6 +134,11 @@ impl<'src> Checker<'src> {
                         first = Some(found);
                         passing = passed;
                         continue;
+                    }
+                    (Some((hiding, _)), _) if passing == Passing::Library => {
+                        let trait_id = self.trait_of_method(found.0.method);
+                        let error = hidden_method(hiding, found.0, trait_id);
+                        return done(self.reject(name_span, error));
                     }
                     _ => return self.call_found(site, found, method),
                 },

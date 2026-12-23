@@ -1,0 +1,127 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The library's own methods, which Rust's library lacks, hide none of yours.
+
+use std::fs::File;
+
+trait LimitedPush {
+    fn try_push(&mut self, value: u8) -> Result<(), u8>;
+}
+
+impl LimitedPush for Vec<u8> {
+    fn try_push(&mut self, value: u8) -> Result<(), u8> {
+        Err(value)
+    }
+}
+
+trait Shut {
+    fn close(self) -> u8;
+}
+
+impl Shut for File {
+    fn close(self) -> u8 {
+        1
+    }
+}
+
+trait Shrink {
+    fn try_resize(&self) -> u8;
+}
+
+/// The library's is found on the `Vec`, and this one behind it.
+impl Shrink for [u8] {
+    fn try_resize(&self) -> u8 {
+        2
+    }
+}
+
+trait Nearest {
+    fn hypot_nearest(self, other: f32) -> u8;
+}
+
+impl Nearest for f32 {
+    fn hypot_nearest(self, _: f32) -> u8 {
+        3
+    }
+}
+
+fn hidden(mut list: Vec<u8>, file: File) {
+    list.try_push(2);
+    list.try_resize();
+    file.close();
+    3f32.hypot_nearest(4.0);
+}
+
+fn told_apart(mut list: Vec<u8>, file: File) {
+    LimitedPush::try_push(&mut list, 2);
+    <Vec<u8>>::try_push(&mut list, 2);
+    list.as_slice().try_resize();
+    <File as Shut>::close(file);
+}
+
+mod elsewhere {
+    fn not_in_scope(mut list: Vec<u8>) {
+        list.try_push(2);
+    }
+}
+
+/// The library's traits have methods too that Rust's lack.
+mod of_traits {
+    use std::any::Any;
+    use std::error::Error;
+    use std::fmt::{self, Debug, Display, Formatter};
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct Item;
+
+    impl Item {
+        fn as_unknown(&self) {}
+        fn as_unknown_mut(&mut self) {}
+        fn fmt_to(&self) {}
+        fn error_outline(&self) {}
+        fn finish(&self) {}
+    }
+
+    impl Debug for Item {
+        fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+            f.write_str("item")
+        }
+    }
+
+    impl Display for Item {
+        fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+            f.write_str("item")
+        }
+    }
+
+    impl Error for Item {}
+
+    impl Future for Item {
+        type Output = ();
+
+        fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<()> {
+            Poll::Ready(())
+        }
+    }
+
+    fn hidden(mut item: Box<Item>) {
+        item.as_unknown();
+        item.as_unknown_mut();
+        item.fmt_to();
+        item.error_outline();
+        item.finish();
+    }
+
+    fn hidden_behind_a_reference(item: &mut Item) {
+        item.finish();
+    }
+
+    fn told_apart(mut item: Box<Item>) {
+        Item::as_unknown(&item);
+        Item::finish(&item);
+        (*item).as_unknown_mut();
+        (*item).finish();
+    }
+}

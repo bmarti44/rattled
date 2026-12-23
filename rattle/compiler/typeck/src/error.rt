@@ -73,6 +73,12 @@ pub enum Error {
 
     /// A boxed slice's `into_iter()`, in a file of an edition where it gives references.
     OldIntoIter,
+    /// The library's method would run in place of this trait's, or of this type's.
+    HiddenMethod {
+        library: Ty,
+        own: Ty,
+        trait_id: Option<ItemId>,
+    },
 
     NoSuchField(Ty),
     PrivateField,

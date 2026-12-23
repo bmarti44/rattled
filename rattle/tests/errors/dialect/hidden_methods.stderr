@@ -1,0 +1,61 @@
+error: the library has a method of this name too, so write `LimitedPush::try_push` or `<Vec<u8, Global>>::try_push`
+  --> hidden_methods.rs:50:10
+   |
+50 |     list.try_push(2);
+   |          ^^^^^^^^
+
+error: the library has a method of this name too, so write `Shrink::try_resize` or `<Vec<u8, Global>>::try_resize`
+  --> hidden_methods.rs:51:10
+   |
+51 |     list.try_resize();
+   |          ^^^^^^^^^^
+
+error: the library has a method of this name too, so write `Shut::close` or `<File>::close`
+  --> hidden_methods.rs:52:10
+   |
+52 |     file.close();
+   |          ^^^^^
+
+error: the library has a method of this name too, so write `Nearest::hypot_nearest` or `<f32>::hypot_nearest`
+  --> hidden_methods.rs:53:10
+   |
+53 |     3f32.hypot_nearest(4.0);
+   |          ^^^^^^^^^^^^^
+
+error: the library has a method of this name too, so write `<Item>::as_unknown` or `<Box<Item, Global>>::as_unknown`
+   --> hidden_methods.rs:110:14
+    |
+110 |         item.as_unknown();
+    |              ^^^^^^^^^^
+
+error: the library has a method of this name too, so write `<Item>::as_unknown_mut` or `<Box<Item, Global>>::as_unknown_mut`
+   --> hidden_methods.rs:111:14
+    |
+111 |         item.as_unknown_mut();
+    |              ^^^^^^^^^^^^^^
+
+error: the library has a method of this name too, so write `<Item>::fmt_to` or `<Box<Item, Global>>::fmt_to`
+   --> hidden_methods.rs:112:14
+    |
+112 |         item.fmt_to();
+    |              ^^^^^^
+
+error: the library has a method of this name too, so write `<Item>::error_outline` or `<Box<Item, Global>>::error_outline`
+   --> hidden_methods.rs:113:14
+    |
+113 |         item.error_outline();
+    |              ^^^^^^^^^^^^^
+
+error: the library has a method of this name too, so write `<Item>::finish` or `<Box<Item, Global>>::finish`
+   --> hidden_methods.rs:114:14
+    |
+114 |         item.finish();
+    |              ^^^^^^
+
+error: the library has a method of this name too, so write `<Item>::finish` or `<&mut Item>::finish`
+   --> hidden_methods.rs:118:14
+    |
+118 |         item.finish();
+    |              ^^^^^^
+
+found 10 errors

@@ -1,0 +1,90 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The library's methods that Rust's library lacks. Each new one belongs here too, or it can silently hide a
+//! method that Rust would find.
+//!
+//! To make the list, each public method of the library that takes `self` was tried as `Type::name` or
+//! `Trait::name` with `rustc`. Those that it doesn't know, or calls unstable, are here.
+
+/// Types and traits that Rust's library lacks, or has only in unstable Rust. All of their methods count.
+const OURS: &[&str] = &[
+    "Arena", "Brand", "Deferred", "Element", "ExtendZeroed", "Gap", "KeyedCell", "KeyedMutex",
+    "KeyedOnce", "Lent", "LeveledGuard", "Listener", "Mask", "Promise", "SetOnce", "Signal",
+    "Signals", "Simd", "Slot", "Slots", "StdinSession", "StdoutSession", "TakeOnce", "Waiter",
+];
+
+/// The methods of each other type or trait that Rust has only in unstable Rust or not at all. A type's
+/// don't count if a trait of Rust's prelude has that name.
+const METHODS: &[(&str, &[&str])] = &[
+    ("Allocator", &["reallocate"]),
+    ("Any", &["as_unknown", "as_unknown_mut"]),
+    ("Args", &["next_bytes"]),
+    ("Arguments", &[
+        "align", "binary", "debug", "display", "flags", "in_lower_hex", "in_upper_hex", "lower_exp",
+        "lower_hex", "octal", "pointer", "precision", "precision_from", "upper_exp", "upper_hex",
+        "width", "width_from",
+    ]),
+    ("AsPath", &["to_path"]),
+    ("BinaryHeap", &["into_native"]),
+    ("BTreeMap", &["destroy_empty", "into_native", "try_put"]),
+    ("BTreeSet", &["into_native", "try_put"]),
+    ("BuildHasher", &["is_fixed"]),
+    ("Condvar", &["listen", "promise"]),
+    ("Discriminant", &["to_bits"]),
+    ("Display", &["fmt_to"]),
+    ("Error", &["error_outline"]),
+    ("ExitCode", &["to_u8"]),
+    ("f32", &[
+        "atan2_nearest", "cos_almost_nearest", "hypot_nearest", "powf_almost_nearest",
+        "sin_almost_nearest", "tan_almost_nearest",
+    ]),
+    ("f64", &[
+        "acos_nearest", "acosh_nearest", "asin_nearest", "asinh_nearest", "atan2_nearest",
+        "atan_nearest", "atanh_nearest", "cbrt_nearest", "cos_almost_nearest", "cosh_nearest",
+        "exp2_nearest", "exp_m1_nearest", "exp_nearest", "hypot_nearest", "ln_1p_nearest",
+        "ln_nearest", "log10_nearest", "log2_nearest", "powf_almost_nearest", "sin_almost_nearest",
+        "sinh_nearest", "tan_almost_nearest", "tanh_nearest",
+    ]),
+    ("File", &["close"]),
+    ("Fn", &["call"]),
+    ("FnMut", &["call_mut"]),
+    ("FnOnce", &["call_once"]),
+    ("Future", &["finish"]),
+    ("HashMap", &["destroy_empty", "into_native"]),
+    ("HashSet", &["into_native"]),
+    ("LinkedList", &["destroy_empty"]),
+    ("Location", &["text"]),
+    ("MutexGuard", &["unlock"]),
+    ("OnceCell", &["get_or_insert", "try_insert"]),
+    ("OsString", &["into_vec"]),
+    ("ParseCharError", &["was_empty"]),
+    ("ParseFloatError", &["kind"]),
+    ("RefOsStr", &["as_bytes"]),
+    ("Scope", &["defer", "defer_without_panics", "spawn_with_stack"]),
+    ("SliceIndex", &["get", "index"]),
+    ("Sort", &["into_items"]),
+    ("Stderr", &["write_fmt"]),
+    ("Stdout", &["write_fmt"]),
+    ("String", &["make_ascii_lowercase", "make_ascii_uppercase", "try_push", "try_push_str"]),
+    ("SystemTime", &["try_elapsed"]),
+    ("TryFromFloatSecsError", &["is_negative"]),
+    ("TryFromIntError", &["kind"]),
+    ("TypeId", &["fingerprint"]),
+    ("Vec", &[
+        "destroy_empty", "extend_from_bytes", "extend_from_copies", "extend_repeating",
+        "extend_with_copies", "move_tail", "push_within_capacity", "remove_last",
+        "resize_with_copies", "try_extend_from_copies", "try_extend_from_slice", "try_insert",
+        "try_push", "try_resize",
+    ]),
+    ("VecDeque", &["destroy_empty"]),
+    ("Write", &["joins_pieces", "string_for_fmt"]),
+];
+
+/// Whether a program in Rust can't mean this method of the library's, by the name of its type or trait.
+pub(super) fn rust_lacks(owner: &str, method: &str) -> bool {
+    OURS.contains(&owner)
+        || METHODS
+            .iter()
+            .any(|(name, methods)| *name == owner && methods.contains(&method))
+}

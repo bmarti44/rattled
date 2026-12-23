@@ -103,10 +103,11 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 
 ## Gotchas in lookup
 
-In either dialect, a call takes the first method that fits, by Rattle's types and Rattle's library. That may not be the one that you expect, and nothing warns of it yet. A verdict is about the method that runs. To be sure of one, call it through its trait, as `Trait::name(&value)`.
+In either dialect, a call takes the first method that fits, by Rattle's types and Rattle's library. That may not be the one that Rust takes, in the cases below. `rattle explain` prints which function each call runs, and a verdict is about that one. To be sure of one, call it through its trait, as `Trait::name(&value)`.
 
-- **The library's extra methods come before your trait's,** as `try_push` on a `Vec` and `close` on a `File` do. One of a library trait, such as `call`, can make yours ambiguous. So can `is` and the three downcasts on a `dyn Error`, and `error_outline` on any error. On a `Box<dyn Error>`, `downcast_mut` comes before a `&self` method of that name from your impl for any `T: Error + ?Sized`. A few, such as `destroy_empty`, have a `requires`, so without a proof a call needs `unsafe`.
+- **A method that only our library has never hides yours.** Where `list.try_push(1)` could be the `Vec`'s or your trait's, it is refused, and you write `Trait::try_push(&mut list, 1)` or `<Vec<u8>>::try_push(&mut list, 1)`. Such a path always names the library's, even where Rust would take your trait's. The same goes for a method that only our version of a trait has, such as `Future::finish`. A method of a library trait, such as `call`, can make yours ambiguous. So can `is` and the three downcasts on a `dyn Error`, and `error_outline` on any error. On a `Box<dyn Error>`, `downcast_mut` comes before a `&self` method of that name from your impl for any `T: Error + ?Sized`. A few, such as `destroy_empty`, have a `requires`, so without a proof a call needs `unsafe`.
 - **A reference is `Drop`,** so calling your own `fn drop(self)` through one finds `Drop::drop`, and is refused.
+- **If a type has both `AsRef<str>` and `AsRef<&str>`,** `as_ref()` on it is refused as an argument that takes a `&P`, as in `text.cmp(it.as_ref())`, and where a `&&str` is expected, since the two look the same there. The same goes for slices and paths, and for `borrow()`. So is `(&text).borrow()` for a `&&str`, where `text` is any `&str`. For the `&str`, write `let other: &str = it.as_ref();` first. For the `&&str`, write `<It as AsRef<&str>>::as_ref(&it)`, or `<It as Borrow<&str>>::borrow(&it)`.
 - **Where the library lacks a usual method,** your trait's method of that name runs.
 - **Where it lacks a usual impl,** lookup passes over an impl that needs it. For example, a `String` isn't `Deref` or `Index<RangeFull>`.
 - **Importing `Deref` doesn't bring `DerefStr` or `DerefSlice`.** So if `S`'s target is text or a slice, `deref` on a `&S` gives that `&S`.
@@ -128,6 +129,7 @@ In either dialect, a call takes the first method that fits, by Rattle's types an
 - **A `dyn A` in a bound on `A`'s own associated type or parameter is another type,** if `A` has a supertrait, which that one lacks. So under `trait A: N { type K: Takes<Box<dyn A<K = u8>>>; }` its `TypeId` differs, a trait's method can run in place of an inherent one, and an impl of `Takes` for that box is refused.
 - **A `dyn` that repeats its trait's binding is another type.** Under `trait Bytes: Iterator<Item = u8>`, an impl for `Box<dyn Bytes>` doesn't cover a `Box<dyn Bytes<Item = u8>>`.
 - **If `A: Send`, `dyn A + Send` and `dyn A` are one type,** so your impl for a `Box<dyn A + Send>` covers a `Box<dyn A>` too. An `impl dyn A + Send` is refused. Write `impl dyn A`.
+- **The `nth` and `nth_back` of a `dyn Iterator` call `next` or `next_back` for each item,** and not the hidden type's own `nth`.
 - **A `*mut T` doesn't find a method of `*const T`.**
 - **An impl for a function pointer applies to some functions' names,** such as an `unsafe fn`'s.
 - **A constructor has a new type each time that it is used as a value.** So on `P(Some::<u8>, Some::<u8>)`, lookup passes over `impl<T> P<T, T>`.

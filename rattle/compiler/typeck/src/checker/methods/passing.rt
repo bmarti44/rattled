@@ -3,17 +3,22 @@
 
 //! Methods that would hide one of yours, where Rust would find that one.
 
-ghost { from Rattle.typeck.specs.Ids use HasPick };
+ghost { from Rattle.typeck.specs.Ids use HasError, HasPick, HasTy };
 
 use super::Pick;
+use super::extras::rust_lacks;
 use crate::checker::Checker;
-use crate::ExprKind;
-use types::{Access, LangItem};
+use crate::{Error, ExprKind};
+use base::ItemId;
+use resolve::Method;
+use types::{Access, FloatTy, Head, ItemKind, LangItem, Owner, Scalar, Ty};
 
 /// What a second look passes over, after the first has found such a method.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Passing {
     Nothing,
+    /// The library's own methods. One of yours is then an error, since it would be hidden.
+    Library,
     /// Methods that take a pinned `self`, for a place that isn't pinned. Rust never pins one, so any
     /// other method comes first.
     Pinned,
@@ -33,6 +38,68 @@ impl<'src> Checker<'src> {
         if is_pinned {
             return Some(Passing::Pinned);
         }
+        let method = pick.method;
+        if method.item.is_in_library() && self.is_extra(method, pick.self_ty) {
+            return Some(Passing::Library);
+        }
         None
+    }
+
+    /// Whether Rust lacks this method of the library's, by the name of its type or of its trait.
+    fn is_extra(&self, method: Method<'src>, self_ty: Ty) -> bool
+        requires { HasTy self.now.cx self_ty }
+    {
+        let name = method.item.name();
+        if matches!(method.signature.owner(), Owner::Impl(_))
+            && rust_lacks(self.name_in_table(self_ty), name)
+        {
+            return true;
+        }
+        matches!(self.trait_of_method(method), Some(id) if rust_lacks(self.item_name(id), name))
+    }
+
+    fn name_in_table(&self, ty: Ty) -> &str
+        requires { HasTy self.now.cx ty }
+    {
+        match self.cx.head(ty) {
+            Head::Scalar(Scalar::Float(FloatTy::Binary32)) => "f32",
+            Head::Scalar(Scalar::Float(FloatTy::Binary64)) => "f64",
+            Head::Named(id) => self.item_name(id),
+            _ => "",
+        }
+    }
+
+    fn item_name(&self, id: ItemId) -> &str {
+        match self.cx.items().find(id) {
+            Some(item) => item.name(),
+            None => "",
+        }
+    }
+
+    /// The trait that a path can name the method by.
+    pub(super) fn trait_of_method(&self, method: Method) -> Option<ItemId> {
+        let owner = method.signature.owner();
+        // An impl for `str` or `[T]` is an inherent one of the reference.
+        if let Owner::Impl(id) = owner
+            && let Some(item) = self.cx.items().find(id)
+            && let ItemKind::Impl(header) = item.kind()
+        {
+            return header.unsized_trait();
+        }
+        owner.enclosing_trait()
+    }
+
+    pub(super) fn passes_over(&self, method: Method) -> bool {
+        self.passing == Passing::Library && method.item.is_in_library()
+    }
+}
+
+pub(super) fn hidden_method(hiding: Pick, own: Pick, trait_id: Option<ItemId>) -> Error
+    ensures { (table : _) → HasPick table hiding → HasPick table own → HasError table result }
+{
+    Error::HiddenMethod {
+        library: hiding.self_ty,
+        own: own.self_ty,
+        trait_id,
     }
 }
