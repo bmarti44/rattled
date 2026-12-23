@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: Bazel sets memory aside for large_code.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:logic.bzl", "logic_test")
@@ -222,7 +223,8 @@ logic_test(
     program = "search_depth.sh",
 )
 
-# Each executable takes over 2 GiB, so they run only when named.
+# Each executable takes over 2 GiB, so they run only when named. Linking `large_code` takes up to 21 GiB,
+# so Bazel sets that aside for each step, and runs only as many at once as there is memory for.
 [
     program_test(
         name = name + suffix,
@@ -235,7 +237,7 @@ logic_test(
         tags = [
             "manual",
             "no-cache",
-        ],
+        ] + (["resources:memory:22000"] if name == "large_code" else []),
         whole_program = o3,
         deps = ["//library/std"],
     )
