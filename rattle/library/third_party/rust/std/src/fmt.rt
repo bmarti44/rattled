@@ -106,7 +106,7 @@ pub trait Display {
         let mut inner = Formatter::new(&mut gathered, options);
         let outcome = self.fmt(&mut inner);
         inner.close();
-        f.write_any(gathered.as_str())?;
+        f.write_str(gathered.as_str())?;
         outcome
     }
 }

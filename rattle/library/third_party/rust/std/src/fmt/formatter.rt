@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: an empty text reaches the writer.
 
 //! Padding and indenting text.
 
@@ -252,7 +253,7 @@ impl<W: Write> Formatter<'_, W> {
 
         let mut gathered = String::with_capacity(GATHERED_BYTES);
         let outcome = super::append(value, options, &mut gathered);
-        self.write_any(gathered.as_str())?;
+        self.write_str(gathered.as_str())?;
         outcome
     }
 
