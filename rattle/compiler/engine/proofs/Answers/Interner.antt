@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Interner {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -51,7 +52,7 @@ same_values _ [] = refl
 same_values test (first ∷ rest) = ap (cond (test first.0) (some first.1)) (same_values test rest)
 
 index_insert :
-    {K : Type 0} {hash : K → ℕ → Type 0} (eq : K → K → Bool) (old new : hashed.Map K ℕ)
+    {B K : Type 0} {hash : B → K → ℕ → Type 0} (eq : K → K → Bool) (old new : hashed.Map K ℕ)
     (keys : List K) (key : K)
     → ((key : K) → IsTrue (eq key key))
     → ((a b : K) → IsTrue (eq a b) → a ≡ b)

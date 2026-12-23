@@ -1,11 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a clone of a map checks its keys.
+-- Changed by the Rattled project: a clone of a map checks its keys, and the hash depends on the builder.
 
 -- A `HashMap` keeps its invariant, and its methods their clauses.
 from RattleGenerated.Prelude use ThisTarget
 mod Valid {𝓁} ⦃this_target : ThisTarget⦄ where
-from Rattle.core.specs.Lemmas.Traits.Hash use hashes_alike
+from Rattle.core.specs.Lemmas.Traits.Hash use hashes_alike, keyed_hasher
 from Rattle.core.specs.Traits.Hash use Digest, Hashes, IsFixed, IsFunction, State
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.Collections.Hashed.Hashes use
@@ -20,13 +20,13 @@ from Rattle.std.specs.Lemmas.Distinct use after_retaining, inserts, moved, prese
 from Rattle.std.specs.Lemmas.Hashed use adding_admits, inserting_admits, no_key
 from Rattle.std.specs.Lemmas.Query use same_class
 use std.List.Permᴰ
-from std.Path use sym, ◌∙◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
-for_keys : {K : Type 0} (starts : Digest → State → Type 0) (hash : K → State → State)
+for_keys : {B K : Type 0} (starts : B → Digest → State → Type 0) (hash : K → State → State)
     → IsFixed starts
     → IsFunction (Hashes starts hash)
-for_keys _ hash fixed key m n p q =
-    fixed (hash key) m n
+for_keys _ hash fixed builder key m n p q =
+    fixed builder (hash key) m n
       (record {
         digest = p.digest;
         start = p.start;
@@ -59,7 +59,9 @@ collections-hash_map-lawful-impl-LawfulMap-K-V-S-make_room-invariant_of-self g i
 pub collections-hash_map-lawful-impl-LawfulMap-K-V-S-make_room-returns-clause-is_new :
     needs.collections-hash_map-lawful-impl-LawfulMap-K-V-S-make_room-returns-clause-is_new-goal
 collections-hash_map-lawful-impl-LawfulMap-K-V-S-make_room-returns-clause-is_new g it =
-    (it.requires.0,
+    let same : it.args.self.old.hasher ≡ it.args.self.new.hasher = grind in
+    (subst (λ hasher. Hashes g.S-BuildHasher.starts g.K-Hash.hash hasher it.args.key.now it.args.hash) same
+        it.requires.0,
       λ fixed. grind (it.requires.1 fixed,
         (moved g.K-Eq.laws (it.invariant_of-self.is_valid fixed).is_map
             it.make_room.ensures.keeps.moves).lookups
@@ -80,7 +82,10 @@ collections-hash_map-lawful-impl-LawfulMap-K-V-S-put-invariant_of-self g it = re
         (inserts g.K-Eq.laws it.args.entry (it.invariant_of-self.is_valid fixed).is_map
           (grind (it.requires.is_new.1 fixed)) it.put.ensures.puts.moves).0.is_map;
     is_hashed =
-        after_putting it.put.ensures.puts it.requires.is_new.0
+        after_putting it.put.ensures.puts
+          (subst
+            (λ hasher. Hashes g.S-BuildHasher.starts g.K-Hash.hash hasher it.args.entry.0 it.args.hash)
+            (ap (λ map. map.hasher) it.fields_of-self.is) it.requires.is_new.0)
           (it.invariant_of-self.is_valid fixed).is_hashed;
   };
 }
@@ -142,7 +147,7 @@ collections-hash_map-lawful-impl-LawfulMap-K-S-replace_key-returns g it fixed =
     let key = it.args.key in
     let same = it.make_room.ensures.same fixed in
     let is_new = sym (same.lookups key) ∙ it.make_room.ensures.is_new.1 fixed in
-    (sym (no_key (g.K-PartialEq.eq key) (entries it.args.self.old) is_new),
+    (sym (no_key (g.K-PartialEq.eq key) (entries it.args.self.old.raw) is_new),
       renews_absent g.K-Eq.laws key _ _ is_new
         (moved_first (key, tt) same (it.put.ensures.inserts fixed)))
 
@@ -203,7 +208,7 @@ pub collections-hash_map-map-impl-HashMap-K-V-S-2-remove_entry-returns-in_err-sl
 collections-hash_map-map-impl-HashMap-K-V-S-2-remove_entry-returns-in_err-slot-clause-key g it
       fixed =
     let absent =
-      it.find-slot.ensures.absent (it.invariant_of-self-field-0.is_valid fixed)
+      it.find-slot.ensures.absent _ (it.invariant_of-self-field-0.is_valid fixed)
         it.hash_with.ensures.value it.in_err-slot.is in
     rw (it.fields_of-self.is, it.fields_of-self-field-0.is)
       (sym (
@@ -291,8 +296,8 @@ collections-hash_map-map-impl-HashMap-K-V-S-4-entry-returns-in-Some-clause-is_oc
 pub collections-hash_map-map-impl-PartialEq-for-HashMap-K-V-S-eq-equals_valid-requires-clause-own :
     needs.collections-hash_map-map-impl-PartialEq-for-HashMap-K-V-S-eq-equals_valid-requires-clause-own-goal
 collections-hash_map-map-impl-PartialEq-for-HashMap-K-V-S-eq-equals_valid-requires-clause-own g it =
-    it.invariant_of-self-field-0.is_valid
-      (for_keys g.S-BuildHasher.starts g.K-Hash.hash (it.is_fixed.ensures.value it.if-is_fixed.is))
+    (it.invariant_of-self-field-0.is_valid
+      (for_keys g.S-BuildHasher.starts g.K-Hash.hash (it.is_fixed.ensures.value it.if-is_fixed.is))).is_map
 
 pub collections-hash_map-map-impl-PartialEq-for-HashMap-K-V-S-eq-equals_valid-requires-clause-other :
     needs.collections-hash_map-map-impl-PartialEq-for-HashMap-K-V-S-eq-equals_valid-requires-clause-other-goal
@@ -300,6 +305,10 @@ collections-hash_map-map-impl-PartialEq-for-HashMap-K-V-S-eq-equals_valid-requir
       it =
     it.invariant_of-other-field-0.is_valid
       (for_keys g.S-BuildHasher.starts g.K-Hash.hash (it.is_fixed.ensures.value it.if-is_fixed.is))
+
+pub collections-hash_map-random_state-impl-BuildHasher-for-RandomState-is_fixed-returns :
+    needs.collections-hash_map-random_state-impl-BuildHasher-for-RandomState-is_fixed-returns-goal
+collections-hash_map-random_state-impl-BuildHasher-for-RandomState-is_fixed-returns _ _ = keyed_hasher
 
 pub collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-invariant_of-result :
     needs.collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-invariant_of-result-goal

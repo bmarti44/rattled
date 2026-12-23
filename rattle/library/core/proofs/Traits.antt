@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- The common traits' impls and methods.
 
@@ -16,6 +17,7 @@ pub mod Jumping
 pub mod Ops
 pub mod Runs
 pub mod Searching
+pub mod SipHash
 pub mod Skipping
 pub mod Yielding
 pub mod Accumulating

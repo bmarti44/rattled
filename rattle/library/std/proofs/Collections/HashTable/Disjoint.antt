@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- The goals of lending the values of several keys.
 from RattleGenerated.Prelude use ThisTarget
@@ -213,13 +214,14 @@ collections-hash_map-disjoint-impl-RawMap-K-V-values_at-returns-clause-others _ 
 -- ---- By keys
 
 loan_of :
-    {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} (raw : MutValue (Raw K V))
-    (test : K → Bool)
+    {B K V : Type 0} {eq : K → K → Bool} {hash : B → K → ℕ → Type 0} {builder : B}
+    (raw : MutValue (Raw K V)) (test : K → Bool)
     → IsEquivalence eq
     → IsClass eq test
-    → IsValid eq hash raw.old
-    → IsValid eq hash raw.new
-    → (slot : Option ℕ) (value : Option (MutValue V)) → IsFound (IsValid eq hash raw.old) raw.old test slot
+    → IsValid eq hash builder raw.old
+    → IsValid eq hash builder raw.new
+    → (slot : Option ℕ) (value : Option (MutValue V))
+    → IsFound (IsValid eq hash builder raw.old) raw.old test slot
     → IsLoanAt raw.old.slots raw.new.slots slot value
     → IsLoanOf (borrowed raw) test value
 loan_of _ _ _ _ valid _ none _ absent e = rw e (absent valid)
@@ -250,7 +252,7 @@ collections-hash_map-disjoint-impl-RawMap-K-V-get_disjoint_mut-loop-index-preser
               cc only (same, has_query, it.element-keys.is) in
             rw (same, is_query) (find.result, at_set_same now.slots now.index _ omega,
                 elim (by_option find.result) [
-                  | inl e ↦ rw e λ valid. find.ensures.absent valid it.hash_with.ensures.value e
+                  | inl e ↦ rw e λ valid. find.ensures.absent _ valid it.hash_with.ensures.value e
                   | inr (slot, e) ↦ rw e (find.ensures.found slot e)
                 ])
       ])
@@ -284,7 +286,10 @@ collections-hash_map-disjoint-impl-RawMap-K-V-get_disjoint_mut-returns-clause-le
             let (query, has_query) = has_some it.args.keys index omega in
             let (own, has_slot, is_found) = found index query has_query in
             let at =
-              subst (IsFound (IsValid g.K-PartialEq.eq (Hashes g.S-BuildHasher.starts g.K-Hash.hash) raw.old) raw.old (test query)) (sym (is_there _ index own has_slot) ∙ chosen)
+              subst
+                (IsFound (IsValid g.K-PartialEq.eq (Hashes g.S-BuildHasher.starts g.K-Hash.hash)
+                    it.args.hasher.now raw.old) raw.old (test query))
+                (sym (is_there _ index own has_slot) ∙ chosen)
                 is_found in
             cc only (fails index query has_query,
               passes raw.old (test query) slot entry (to_index _ slot holds) at) in

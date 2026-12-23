@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- Lemmas that take what the standard library ensures to the terms of the compiler's specs.
 mod Bridge {𝓁} where
@@ -319,7 +320,8 @@ mod _ {V : Type 0} where
       → referent found ≡ get eqb map key
   got map key found is = same_referent found ∙ is ∙ same_values key (hashed.entries map)
 
-  pub assigned : {hash : ℕ → ℕ → Type 0} (old new : hashed.Map ℕ V) (key : ℕ) {value : Option V}
+  pub assigned : {B : Type 0} {hash : B → ℕ → ℕ → Type 0} (old new : hashed.Map ℕ V) (key : ℕ)
+      {value : Option V}
       → hashed.Assigns same_key hash (same_key key) value old new
       → ((other : ℕ) → get eqb new other ≡ cond (eqb key other) value (get eqb old other))
         × Unit {0}
@@ -350,7 +352,7 @@ pub contained : (set : hashed.Set ℕ) (key : ℕ) {found : Bool}
     → found ≡ contains eqb set key
 contained set key is = is ∙ ap hashed.is_some (same_values key (hashed.entries set))
 
-pub added : {hash : ℕ → ℕ → Type 0} (old new : hashed.Set ℕ) (key : ℕ)
+pub added : {B : Type 0} {hash : B → ℕ → ℕ → Type 0} (old new : hashed.Set ℕ) (key : ℕ)
     → hashed.Adds same_key hash key old new
     → ((other : ℕ) → contains eqb new other ≡ cond (eqb key other) true (contains eqb old other))
       × Unit {0}

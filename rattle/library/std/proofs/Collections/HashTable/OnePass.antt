@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- The goals of `==` on valid maps.
 from RattleGenerated.Prelude use ThisTarget
@@ -75,5 +76,5 @@ collections-hash_map-equality-impl-RawMap-K-V-equals_valid-returns g it =
     let included : includes g.K-PartialEq.eq g.V-PartialEq.eq other own ≡ true =
       grind (drop_of_length-le it.args.self.now.slots {i = it.loop-slot.slot} omega) in
     grind (included,
-      both_ways g.K-Eq.laws g.V-PartialEq.eq g.V-PartialEq.laws other own it.requires.own.is_map.distinct
+      both_ways g.K-Eq.laws g.V-PartialEq.eq g.V-PartialEq.laws other own it.requires.own.distinct
         included grind)

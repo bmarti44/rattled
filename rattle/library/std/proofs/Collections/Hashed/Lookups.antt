@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- The goals of a `RawMap`'s methods that only call the table's.
 from RattleGenerated.Prelude use ThisTarget
@@ -25,7 +26,7 @@ collections-hash_map-impl-RawMap-K-V-contains_key-returns g it valid =
     elim (by_option it.find.result) [
       | inl e ↦
           grind only
-            (e, it.is_some.ensures.value, it.find.ensures.absent valid it.hash_with.ensures.value e)
+            (e, it.is_some.ensures.value, it.find.ensures.absent _ valid it.hash_with.ensures.value e)
       | inr (slot, e) ↦
           let at = it.find.ensures.found slot e in
           grind only
@@ -45,7 +46,7 @@ collections-hash_map-impl-RawMap-K-V-get-returns g it valid =
 pub collections-hash_map-methods-impl-RawMap-K-V-get_key_value-returns-in_err-find :
     needs.collections-hash_map-methods-impl-RawMap-K-V-get_key_value-returns-in_err-find-goal
 collections-hash_map-methods-impl-RawMap-K-V-get_key_value-returns-in_err-find g it valid =
-    let absent = it.find.ensures.absent valid it.hash_with.ensures.value it.in_err-find.is in
+    let absent = it.find.ensures.absent _ valid it.hash_with.ensures.value it.in_err-find.is in
     (sym (
         no_key (against g.Q-PartialEq.eq g.K-Borrow.borrowed it.args.key) (entries it.args.self.now)
           absent),
@@ -103,7 +104,7 @@ pub collections-hash_map-impl-RawMap-K-V-3-insert-returns-else-find-clause-inser
 collections-hash_map-impl-RawMap-K-V-3-insert-returns-else-find-clause-inserts g it valid =
     let entry : g.K.Value × g.V.Value = (it.args.key, it.args.value) in
     let is_new =
-      it.find-slot.ensures.absent valid
+      it.find-slot.ensures.absent _ valid
         (hashes_alike _ _ (λ _. refl) it.hash_with-hash.ensures.value) it.in-None.is in
     let same = moved g.K-Eq.laws valid.is_map it.make_room.ensures.keeps.moves in
     let (assigns, stores) = moved_first entry same (

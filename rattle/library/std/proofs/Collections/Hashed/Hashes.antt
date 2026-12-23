@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `with_cloned_keys`.
+-- Changed by the Rattled project: `with_cloned_keys`, and the hash depends on the builder.
 
 -- Each change leaves a table hashed, and a valid one valid.
 from Prim.Native.Nat use suc, zero, ℕ
@@ -106,29 +106,29 @@ mod _ {κ} {K V : Type 0} {hash : K → ℕ → Type κ} where
   pub not_moved : (raw : Raw K V) → Rehashes hash raw raw
   not_moved _ = record { moves = Permᴰ.refl _; hashes = λ it. it }
 
-mod _ {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} where
-  pub starts_valid : (raw : Raw K V) → IsEmpty raw → IsFunction hash → IsValid eq hash raw
+mod _ {B K V : Type 0} {eq : K → K → Bool} {hash : B → K → ℕ → Type 0} {builder : B} where
+  pub starts_valid : (raw : Raw K V) → IsEmpty raw → IsFunction hash → IsValid eq hash builder raw
   starts_valid raw empty fixed = record {
     is_map = empty_is_map (entries raw) (empty.0, ap length empty.0) fixed;
     is_hashed = when_empty raw empty;
   }
 
-  mod _ (laws : IsEquivalence eq) {old new : Raw K V} (valid : IsValid eq hash old) where
+  mod _ (laws : IsEquivalence eq) {old new : Raw K V} (valid : IsValid eq hash builder old) where
     pub with_no_more :
-        HasNoMore (entries old) (entries new) → KeepsHashes old new → IsValid eq hash new
+        HasNoMore (entries old) (entries new) → KeepsHashes old new → IsValid eq hash builder new
     with_no_more fewer keeps = record {
       is_map = still_a_map laws valid.is_map fewer;
       is_hashed = still_hashed keeps valid.is_hashed;
     }
 
-    pub with_its_keys : KeepsKeys old new → IsValid eq hash new
+    pub with_its_keys : KeepsKeys old new → IsValid eq hash builder new
     with_its_keys it = with_no_more (with_same_keys (entries old) (entries new) it.keys) it.hashes
 
     pub with_cloned_keys : {is_clone : Relation K}
         → ((x y : K) → is_clone x y → eq x y ≡ true)
-        → ((x y : K) → eq x y ≡ true → (number : ℕ) → hash x number → hash y number)
+        → ((x y : K) → eq x y ≡ true → (number : ℕ) → hash builder x number → hash builder y number)
         → ClonesKeys is_clone old new
-        → IsValid eq hash new
+        → IsValid eq hash builder new
     with_cloned_keys {is_clone} equal alike it = record {
       is_map = rekeyed laws valid.is_map (weaker_clones is_clone _ equal _ _ it.keys);
       is_hashed = record {
@@ -140,13 +140,13 @@ mod _ {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} where
       };
     }
 
-    pub rehashed : Rehashes hash old new → IsValid eq hash new
+    pub rehashed : Rehashes (hash builder) old new → IsValid eq hash builder new
     rehashed it = record {
       is_map = (moved laws valid.is_map it.moves).is_map;
       is_hashed = it.hashes valid.is_hashed;
     }
 
-    pub after_taking : {slot : ℕ} {entry : K × V} → Takes slot entry old new → IsValid eq hash new
+    pub after_taking : {slot : ℕ} {entry : K × V} → Takes slot entry old new → IsValid eq hash builder new
     after_taking it = record {
       is_map = record {
         is_function = valid.is_map.is_function;

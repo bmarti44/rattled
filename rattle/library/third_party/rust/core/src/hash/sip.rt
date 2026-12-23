@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: contracts say what it computes.
 
 //! SipHash-1-3.
 //! This is adapted from `DefaultHasher` in the earlier Rattle's core.
@@ -6,6 +7,7 @@
 use crate::hash::Hasher;
 use crate::hash::fold::read_u64;
 use crate::intrinsics::wrapping_add;
+use crate::marker::Model;
 
 #[derive(Clone, Copy)]
 pub struct DefaultHasher {
@@ -19,14 +21,26 @@ pub struct DefaultHasher {
     length: u64,
 }
 
+impl Model for DefaultHasher {
+    ghost Value = { specs.sip.Words };
+    ghost DefaultHasher = {
+        λ v0 v1 v2 v3 tail length.
+          record { v0 = v0; v1 = v1; v2 = v2; v3 = v3; tail = tail; length = length }
+    };
+}
+
 impl DefaultHasher {
     #[inline]
-    pub fn new() -> DefaultHasher {
+    pub fn new() -> DefaultHasher
+        ensures { result ≡ specs.sip.keyed 0 0 }
+    {
         DefaultHasher::new_with_keys(0, 0)
     }
 
     #[inline]
-    pub fn new_with_keys(key0: u64, key1: u64) -> DefaultHasher {
+    pub fn new_with_keys(key0: u64, key1: u64) -> DefaultHasher
+        ensures { result ≡ specs.sip.keyed key0 key1 }
+    {
         DefaultHasher {
             v0: key0 ^ 0x736f_6d65_7073_6575,
             v1: key1 ^ 0x646f_7261_6e64_6f6d,
@@ -38,7 +52,9 @@ impl DefaultHasher {
     }
 
     /// One round. With a word of 0, it only stirs the state.
-    fn write_word(&mut self, word: u64) {
+    fn write_word(&mut self, word: u64)
+        ensures { self.new ≡ specs.sip.round word self.old }
+    {
         let v1 = self.v1;
         let v3 = self.v3 ^ word;
 
@@ -56,7 +72,9 @@ impl DefaultHasher {
         self.v0 = v0 ^ word;
     }
 
-    fn write_byte(&mut self, byte: u8) {
+    fn write_byte(&mut self, byte: u8)
+        ensures { self.new ≡ specs.sip.byte byte self.old }
+    {
         self.tail |= (byte as u64) << (8 * (self.length & 7));
         self.length = wrapping_add(self.length, 1);
         if self.length & 7 == 0 {
@@ -67,6 +85,8 @@ impl DefaultHasher {
 }
 
 impl Default for DefaultHasher {
+    ghost is_default = { λ it. it ≡ specs.sip.keyed 0 0 };
+
     #[inline]
     fn default() -> DefaultHasher {
         DefaultHasher::new()
@@ -74,6 +94,9 @@ impl Default for DefaultHasher {
 }
 
 impl Hasher for DefaultHasher {
+    ghost state = { specs.sip.state };
+    ghost digest = { specs.sip.digest };
+
     fn finish(&self) -> u64 {
         let mut last = *self;
         last.write_word((self.length & 0xff) << 56 | self.tail);
@@ -86,6 +109,8 @@ impl Hasher for DefaultHasher {
 
     fn write(&mut self, bytes: &[u8]) {
         let len = bytes.len();
+        // Only the proof reads this. It shows that each field fits.
+        let _length = self.length;
 
         let mut at = 0;
         while at < len && self.length & 7 != 0 {

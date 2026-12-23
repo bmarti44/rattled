@@ -1,4 +1,5 @@
 -- Modified by Anthropic, 2026-12-14
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What a hasher does with what is written to it. The collections need only that these are functions.
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
@@ -64,22 +65,31 @@ abbrev pub Admits : Option ℕ → (result : ℕ) → Type 0
 Admits none _ = Unit {0}
 Admits (some number) result = result ≡ number
 
--- A hasher that `starts` holds of may give this number for the key.
-pub record Hashes {K : Type 0} (starts : Digest → State → Type 0) (hash : K → State → State) (key : K)
-    (number : ℕ) : Type 0 where
+-- A hasher that `starts` holds of, for this builder, may give this number for the key.
+pub record Hashes {B K : Type 0} (starts : B → Digest → State → Type 0) (hash : K → State → State)
+    (builder : B) (key : K) (number : ℕ) : Type 0 where
   pub digest : Digest
   pub start : State
-  pub is_start : starts digest start
+  pub is_start : starts builder digest start
   pub is_number : Admits (digest (hash key start)) number
 
-abbrev pub IsFunction : {K : Type 0} → (K → ℕ → Type 0) → Type 0
-IsFunction {K} hashes = (key : K) (m n : ℕ) → hashes key m → hashes key n → m ≡ n
+-- Each builder always gives a key the same number. Two builders may give it different ones.
+abbrev pub IsFunction : {B K : Type 0} → (B → K → ℕ → Type 0) → Type 0
+IsFunction {B} {K} hashes =
+    (builder : B) (key : K) (m n : ℕ) → hashes builder key m → hashes builder key n → m ≡ n
 
-abbrev pub IsFixed : (starts : Digest → State → Type 0) → Type 0
+abbrev pub IsFixed : {B : Type 0} (starts : B → Digest → State → Type 0) → Type 0
 IsFixed starts = IsFunction (Hashes {K = State → State} starts λ write. write)
 
-abbrev pub ByDefault : {H : Type 0} (is_default : H → Type 0) → (H → State) → Digest → Digest → State → Type 0
-ByDefault {H} is_default state own digest start =
+-- Every builder's hashers start from the default.
+abbrev pub ByDefault : {B H : Type 0} (is_default : H → Type 0)
+    → (H → State)
+    → Digest
+    → B
+    → Digest
+    → State
+    → Type 0
+ByDefault {H = H} is_default state own _ digest start =
     (own ≡ digest) × (hasher : H) × is_default hasher × (state hasher ≡ start)
 
 -- Bytes are written all at once, and other elements in turn.

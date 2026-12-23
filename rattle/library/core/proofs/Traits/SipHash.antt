@@ -1,0 +1,187 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The goals that the generator leaves for `hash/sip.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod SipHash {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.core.crate.needs {𝓁} as needs
+from Rattle.core.crate.proofs.Numbers.Operators.Arithmetic use word_width
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Traits.Hash use read_u64
+from Rattle.core.specs.Traits.SipHash use
+    Words, byte, finished, first_bytes, is_whole, last_bytes, over, packed, round, state, unpacked,
+    word, words, write
+from native.Bits use bit_and-le_right
+from native.Bool use eqb
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- As one number
+
+abbrev IsBelow : ℕ → Type 0
+IsBelow number = number < 2 ^ 64
+
+opened : {number low high : ℕ}
+    → IsBelow low
+    → number ≡ over low high
+    → (number % 2 ^ 64 ≡ low) × (number / 2 ^ 64 ≡ high)
+opened low_fits is_number = (omega, omega)
+
+unpacks : (it : Words)
+    → IsBelow it.v0
+    → IsBelow it.v1
+    → IsBelow it.v2
+    → IsBelow it.v3
+    → IsBelow it.tail
+    → unpacked (packed it) ≡ it
+unfolding unpacked
+unpacks it v0 v1 v2 v3 tail =
+    let first = opened v0 refl in
+    let second = opened v1 first.1 in
+    let third = opened v2 second.1 in
+    let fourth = opened v3 third.1 in
+    let fifth = opened tail fourth.1 in
+    λ i. record {
+      v0 = first.0 i;
+      v1 = second.0 i;
+      v2 = third.0 i;
+      v3 = fourth.0 i;
+      tail = fifth.0 i;
+      length = fifth.1 i;
+    }
+
+-- ---- One more turn of a loop
+
+one_less : {at len : ℕ} → at < len → len - at ≡ suc (len - (at + 1))
+one_less inside = omega
+
+when_true : {A : Type 0} {test : Bool} {x y : A} → test ≡ true → cond test x y ≡ x
+when_true {x} {y} is_true = ap (λ test. cond test x y) is_true
+
+when_false : {A : Type 0} {test : Bool} {x y : A} → test ≡ false → cond test x y ≡ y
+when_false {x} {y} is_false = ap (λ test. cond test x y) is_false
+
+-- The first loop ends at a whole word, or with the bytes.
+at_whole : (bytes : List ℕ) (at count : ℕ) (it : Words)
+    → is_whole it ≡ true
+    → first_bytes bytes at count it ≡ words bytes at (count / 8) (count % 8) it
+unfolding first_bytes words last_bytes
+at_whole _ _ zero _ _ = refl
+at_whole _ _ (suc _) _ whole = when_true whole
+
+mod _ (bytes : List ℕ) (at len : ℕ) (it : Words) where
+  first_turn : (next : ℕ)
+      → at < len
+      → is_whole it ≡ false
+      → get_elem? bytes at ≡ some next
+      → first_bytes bytes at (len - at) it ≡ first_bytes bytes (at + 1) (len - (at + 1)) (byte next it)
+  unfolding first_bytes
+  first_turn next inside is_open found =
+      let is_next : get_or bytes at 0 ≡ next =
+        cc only (found, get_elem?-eq-get_or bytes 0 (at_bound bytes at found)) in
+      let start : first_bytes bytes at (len - at) it
+          ≡ first_bytes bytes (suc at) (len - (at + 1)) (byte (get_or bytes at 0) it) =
+        ap (λ count. first_bytes bytes at count it) (one_less inside) ∙ when_false is_open in
+      let after : suc at ≡ at + 1 = omega in
+      start ∙ λ i. first_bytes bytes (after i) (len - (at + 1)) (byte (is_next i) it)
+
+  last_turn : (next : ℕ)
+      → at < len
+      → get_elem? bytes at ≡ some next
+      → last_bytes bytes at (len - at) it ≡ last_bytes bytes (at + 1) (len - (at + 1)) (byte next it)
+  unfolding last_bytes
+  last_turn next inside found =
+      let is_next : get_or bytes at 0 ≡ next =
+        cc only (found, get_elem?-eq-get_or bytes 0 (at_bound bytes at found)) in
+      let start : last_bytes bytes at (len - at) it
+          ≡ last_bytes bytes (suc at) (len - (at + 1)) (byte (get_or bytes at 0) it) =
+        ap (λ count. last_bytes bytes at count it) (one_less inside) in
+      let after : suc at ≡ at + 1 = omega in
+      start ∙ λ i. last_bytes bytes (after i) (len - (at + 1)) (byte (is_next i) it)
+
+  word_turn : 8 ≤ len - at
+      → words bytes at ((len - at) / 8) ((len - at) % 8) it
+        ≡ words bytes (at + 8) ((len - (at + 8)) / 8) ((len - (at + 8)) % 8)
+          (word (read_u64 bytes (at + 8)) it)
+  unfolding words
+  word_turn inside =
+      let count : (len - at) / 8 ≡ suc ((len - (at + 8)) / 8) = omega in
+      let rest : (len - at) % 8 ≡ (len - (at + 8)) % 8 = omega in
+      λ i. words bytes at (count i) (rest i) it
+
+  at_end : len ≤ at
+      → first_bytes bytes at (len - at) it ≡ words bytes at ((len - at) / 8) ((len - at) % 8) it
+  unfolding first_bytes words last_bytes
+  at_end inside =
+      let none_left : len - at ≡ 0 = omega in
+      ap (λ count. first_bytes bytes at count it) none_left
+        ∙ sym (ap (λ count. words bytes at (count / 8) (count % 8) it) none_left)
+
+  words_end : len - at < 8
+      → words bytes at ((len - at) / 8) ((len - at) % 8) it ≡ last_bytes bytes at (len - at) it
+  unfolding words
+  words_end inside =
+      let count : (len - at) / 8 ≡ 0 = omega in
+      let rest : (len - at) % 8 ≡ len - at = omega in
+      λ i. words bytes at (count i) (rest i) it
+
+  last_end : len ≤ at → last_bytes bytes at (len - at) it ≡ it
+  unfolding last_bytes
+  last_end inside =
+      let none_left : len - at ≡ 0 = omega in
+      ap (λ count. last_bytes bytes at count it) none_left
+
+-- ---- The methods
+
+pub hash-sip-impl-DefaultHasher-write_word-returns :
+    needs.hash-sip-impl-DefaultHasher-write_word-returns-goal
+unfolding round
+hash-sip-impl-DefaultHasher-write_word-returns it = grind_qf
+
+pub hash-sip-impl-DefaultHasher-write_byte :
+    needs.hash-sip-impl-DefaultHasher-write_byte-needs
+unfolding byte
+hash-sip-impl-DefaultHasher-write_byte = record {
+  cast-tail = λ it. grind;
+  overflow_mul-tail = λ it. let masked = bit_and-le_right it.args.self.old.length 7 in grind;
+  overflow_shl-tail = λ it. let masked = bit_and-le_right it.args.self.old.length 7 in grind;
+  returns = λ it. grind;
+}
+
+pub hash-sip-impl-Hasher-for-DefaultHasher-finish-returns :
+    needs.hash-sip-impl-Hasher-for-DefaultHasher-finish-returns-goal
+unfolding finished
+hash-sip-impl-Hasher-for-DefaultHasher-finish-returns it = grind unpacks
+
+pub hash-sip-impl-Hasher-for-DefaultHasher-write :
+    needs.hash-sip-impl-Hasher-for-DefaultHasher-write-needs
+unfolding word
+hash-sip-impl-Hasher-for-DefaultHasher-write = record {
+  loop-at-init = λ it. grind;
+  in_bounds-bytes = λ it. grind;
+  overflow_add-at = λ it. let word = word_width it.target in grind;
+  loop-at-preserved = λ it. grind first_turn;
+  loop-at-smaller = λ it. grind;
+  loop-len-init = λ it. grind (at_whole, at_end);
+  overflow_sub-len = λ it. grind;
+  overflow_add-at-2 = λ it. let word = word_width it.target in grind;
+  read_u64-requires = λ it. grind;
+  overflow_add-at-3 = λ it. let word = word_width it.target in grind;
+  loop-len-preserved = λ it. grind word_turn;
+  loop-len-smaller = λ it. grind;
+  loop-at-2-init = λ it. grind words_end;
+  in_bounds-bytes-2 = λ it. grind;
+  overflow_add-at-4 = λ it. let word = word_width it.target in grind;
+  loop-at-2-preserved = λ it. grind last_turn;
+  loop-at-2-smaller = λ it. grind;
+  returns = λ it.
+      let old = it.args.self.old in
+      let ends : it.args.self.new ≡ write it.args.bytes.now old = grind last_end in
+      let same : unpacked (packed old) ≡ old = grind unpacks in
+      let word = ap packed (ends ∙ ap (write it.args.bytes.now) (sym same)) in
+      λ i. record { word = word i; step = (state old).step };
+}

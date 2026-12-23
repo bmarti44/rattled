@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- The goals of what holds a position in a map.
 from RattleGenerated.Prelude use ThisTarget
@@ -71,7 +72,7 @@ pub collections-hash_map-entry-impl-VacantEntry-a-K-V-S-key-returns-clause-is_ne
     needs.collections-hash_map-entry-impl-VacantEntry-a-K-V-S-key-returns-clause-is_new-goal
 collections-hash_map-entry-impl-VacantEntry-a-K-V-S-key-returns-clause-is_new g it fixed =
     rw it.fields_of-self.is (
-      no_key (g.K-PartialEq.eq it.fields_of-self.key) (entries it.fields_of-self.map.old)
+      no_key (g.K-PartialEq.eq it.fields_of-self.key) (entries it.fields_of-self.map.old.raw)
         (it.invariant_of-self.is_new.1 fixed))
 
 pub collections-hash_map-entry-impl-VacantEntry-a-K-V-S-insert-returns :

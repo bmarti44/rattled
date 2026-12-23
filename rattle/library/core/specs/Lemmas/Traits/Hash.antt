@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- That equal values hash alike.
 from Prim.Native.Nat use suc, ℕ
@@ -7,6 +8,7 @@ from Rattle.core.specs.Traits.Cmp use as_list, bool_cmp, int_cmp, is_eq, list_eq
 from Rattle.core.specs.Traits.Hash use
     Admits, ByDefault, Digest, Hashes, IsFunction, IsSeed, State, byte_of, bytes, each, folding,
     its_word, list, option, seed, slice, unsigned
+use Rattle.core.specs.Traits.SipHash as sip
 from Rattle.core.specs.Lemmas.Traits.Cmp use list_ties
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.List use length
@@ -137,11 +139,11 @@ mod _ {A : Type 0} (eq : A → A → Bool) (hash : A → State → State)
 
 -- ---- Hashing a key
 
-pub hashes_alike : {A B : Type 0} {starts : Digest → State → Type 0} {one : A → State → State}
-    {x : A} {number : ℕ} (other : B → State → State) (y : B)
+pub hashes_alike : {S A B : Type 0} {starts : S → Digest → State → Type 0} {one : A → State → State}
+    {builder : S} {x : A} {number : ℕ} (other : B → State → State) (y : B)
     → ((state : State) → one x state ≡ other y state)
-    → Hashes starts one x number
-    → Hashes starts other y number
+    → Hashes starts one builder x number
+    → Hashes starts other builder y number
 hashes_alike {number = number} _ _ same it = record {
   digest = it.digest;
   start = it.start;
@@ -149,9 +151,9 @@ hashes_alike {number = number} _ _ same it = record {
   is_number = subst (λ (state : State). Admits (it.digest state) number) (same it.start) it.is_number;
 }
 
-mod _ {K : Type 0} {hash : K → State → State} where
-  from_seed : {key : K} {number : ℕ}
-      → Hashes (ByDefault IsSeed folding its_word) hash key number
+mod _ {S K : Type 0} {hash : K → State → State} where
+  from_seed : {builder : S} {key : K} {number : ℕ}
+      → Hashes (ByDefault IsSeed folding its_word) hash builder key number
       → number ≡ (hash key seed).word
   from_seed {key} {number} it =
       let (digest, _, is_seed, start) = it.is_start in
@@ -161,5 +163,18 @@ mod _ {K : Type 0} {hash : K → State → State} where
       subst (λ (answer : Option ℕ). Admits answer number) same it.is_number
 
   -- The maps' default hasher gives a key the same number each time.
-  pub default_hasher : IsFunction (Hashes (ByDefault IsSeed folding its_word) hash)
-  default_hasher _ _ _ first second = from_seed first ∙ sym (from_seed second)
+  pub default_hasher : IsFunction (Hashes {B = S} (ByDefault IsSeed folding its_word) hash)
+  default_hasher _ _ _ _ first second = from_seed first ∙ sym (from_seed second)
+
+mod _ {K : Type 0} {hash : K → State → State} where
+  from_keys : (keys : sip.Keys) {key : K} {number : ℕ}
+      → Hashes sip.ByKeys hash keys key number
+      → Admits (sip.digest (hash key (sip.state (sip.keyed keys.key0 keys.key1)))) number
+  from_keys keys {key} {number} it =
+      let (is_digest, is_start) = it.is_start in
+      subst (λ (answer : Option ℕ). Admits answer number) (λ i. is_digest i (hash key (is_start i)))
+        it.is_number
+
+  -- So does each builder that has keys of its own, such as a `RandomState`.
+  pub keyed_hasher : IsFunction (Hashes sip.ByKeys hash)
+  keyed_hasher keys _ _ _ first second = from_keys keys first ∙ sym (from_keys keys second)

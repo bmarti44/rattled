@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what SipHash's loops still have to take in.
 
 -- The loops of `hash.rt` and its modules. Each position stays within the slice.
 from RattleGenerated.Prelude use ThisTarget
@@ -7,6 +8,7 @@ mod Hash {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 use Rattle.core.crate.given {𝓁} as asked_for
 from Rattle.core.specs.Traits.Hash use blocks, each
+from Rattle.core.specs.Traits.SipHash use first_bytes, last_bytes, words, write
 from native.List use drop
 from std.Path use ◌≡◌
 
@@ -32,10 +34,16 @@ hash-fold-impl-FoldHasher-mix_bytes = record {
 abbrev pub hash-sip-impl-Hasher-for-DefaultHasher-write :
     asked_for.hash-sip-impl-Hasher-for-DefaultHasher-write-given
 hash-sip-impl-Hasher-for-DefaultHasher-write = record {
-  loop-at = λ it. it.at ≤ it.len;
+  loop-at = λ it.
+      it.at ≤ it.len
+      × (first_bytes it.bytes.now it.at (it.len - it.at) it.self.old ≡ write it.bytes.now it.args.self.old);
   loop-at-measure = λ it. it.len - it.at;
-  loop-len = λ it. it.at ≤ it.len;
+  loop-len = λ it.
+      it.at ≤ it.len
+      × (words it.bytes.now it.at ((it.len - it.at) / 8) ((it.len - it.at) % 8) it.self.old
+        ≡ write it.bytes.now it.args.self.old);
   loop-len-measure = λ it. it.len - it.at;
-  loop-at-2 = λ _. Unit {0};
+  loop-at-2 = λ it.
+      last_bytes it.bytes.now it.at (it.len - it.at) it.self.old ≡ write it.bytes.now it.args.self.old;
   loop-at-2-measure = λ it. it.len - it.at;
 }

@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a clone checks its keys.
+// Changed by the Rattled project: a clone checks its keys, and the hash depends on the builder.
 
 //! A set that finds a key by its hash. It is a map with no values.
 
@@ -58,7 +58,7 @@ where
         };
 }
 
-impl<K: Hash + Clone, S: BuildHasher + Clone> Clone for HashSet<K, S> {
+impl<K: Hash + Clone, S: BuildHasher + Copy> Clone for HashSet<K, S> {
     ghost is_clone = { λ original clone. specs.clone.IsEquality K-Clone.is_clone → clone ≡ original };
     ghost exact = { specs.clone.given K-Clone.exact λ keys _ _ it. it keys };
 

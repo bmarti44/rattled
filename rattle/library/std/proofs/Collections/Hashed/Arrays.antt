@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- The goals of making a map or a set from an array.
 from RattleGenerated.Prelude use ThisTarget
@@ -35,7 +36,7 @@ takes_all adds items result (inr (_, _, so_far, (start, xs, (empty, started, is_
     (start, subst IsEmptyMap (sym same) is_empty, rw (all, sym ended.1) at takes)
 takes_all _ _ _ (inr (_, _, _, _, inr (_, _, refused))) = absurd (grind only refused.1)
 
-mod _ {K : Type 0} (eq : K → K → Bool) (hash : K → ℕ → Type 0) (is_function : IsFunction hash)
+mod _ {B K : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) (is_function : IsFunction hash)
     (key : K) where
   assigns_all : {V : Type 0} (before : Map K V) (items : List (K × V)) (after : Map K V)
       → Takes (AlwaysTakes λ old item new. IsFunction hash → Inserts eq hash item old new)

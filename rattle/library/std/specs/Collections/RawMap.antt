@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `ClonesKeys`.
+-- Changed by the Rattled project: `ClonesKeys`, and the hash depends on the builder.
 
 -- All that a hash map needs of its table. No client needs these definitions.
 --
@@ -110,19 +110,27 @@ mod _ {K V : Type 0} where
     pub moves : Permᴰ (entries old) (entries new)
     pub hashes : IsHashed hash old → IsHashed hash new
 
-  -- ---- Keys with laws
+  -- ---- Keys with laws, by this builder's hash
 
-  mod _ (eq : K → K → Bool) (hash : K → ℕ → Type 0) where
+  mod _ {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) (builder : B) where
     pub record IsValid (raw : Raw K V) : Type 0 where
       pub is_map : IsMap eq hash (entries raw)
-      pub is_hashed : IsHashed hash raw
+      pub is_hashed : IsHashed (hash builder) raw
 
     abbrev pub IsKept : Raw K V → Type 0
     IsKept raw = IsFunction hash → IsValid raw
 
     abbrev pub IsNew : Raw K V → (key : K) (number : ℕ) → Type 0
     IsNew raw key number =
-        hash key number × (IsFunction hash → lookup (entries raw) (eq key) ≡ none)
+        hash builder key number × (IsFunction hash → lookup (entries raw) (eq key) ≡ none)
+
+-- A table and the builder that its keys are hashed by.
+pub record Lawful (K V B : Type 0) : Type 0 where
+  pub raw : Raw K V
+  pub hasher : B
+
+abbrev pub table : {K V B : Type 0} → MutValue (Lawful K V B) → MutValue (Raw K V)
+table map = record { old = map.old.raw; new = map.new.raw }
 
 -- ---- Keys without laws, which closures test and hash
 

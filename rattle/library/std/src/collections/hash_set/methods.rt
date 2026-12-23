@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 //! The methods of a `HashSet` that are about its capacity, or that give a stored key back.
 
@@ -87,7 +88,7 @@ pub struct ExtractIf<'a, K: Hash, F, S: BuildHasher = FoldState> {
 
 impl<'a, K: Hash, F, S: BuildHasher> Model for ExtractIf<'a, K, F, S> {
     ghost Value = { specs.visiting.Extracting K (Unit {0}) F };
-    ghost ExtractIf = { λ map slot test. specs.raw.extracting map slot test };
+    ghost ExtractIf = { λ map slot test. specs.raw.extracting (specs.raw.table map) slot test };
 }
 
 unsafe impl<

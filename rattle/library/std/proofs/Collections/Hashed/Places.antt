@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What reading, writing or emptying the slot of a key does to the look-ups.
 from Prim.Native.Nat use ℕ
@@ -38,9 +39,9 @@ mod _ {K V : Type 0} where
         ∙ at_set_same (entries old) (index_of old slot) _ (at_bound (entries old) _ it.was_at),
       passes old test slot (key, before) it.was_at at)
 
-mod _ {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} where
-  mod _ (laws : IsEquivalence eq) {old : Raw K V} (valid : IsValid eq hash old) (test : K → Bool)
-      (class : IsClass eq test) where
+mod _ {B K V : Type 0} {eq : K → K → Bool} {hash : B → K → ℕ → Type 0} where
+  mod _ (laws : IsEquivalence eq) {builder : B} {old : Raw K V} (valid : IsValid eq hash builder old)
+      (test : K → Bool) (class : IsClass eq test) where
     pub read : (slot : ℕ) (entry : K × V)
         → HasEntry old slot entry
         → IsAt old test slot
@@ -127,7 +128,7 @@ mod _ {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} where
         ∙ stores e other same;
   }
 
-mod _ {K : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} (laws : IsEquivalence eq) (key : K)
+mod _ {B K : Type 0} {eq : K → K → Bool} {hash : B → K → ℕ → Type 0} (laws : IsEquivalence eq) (key : K)
     (old new : Set K) where
   pub renews_absent :
       lookup old (eq key) ≡ none → Inserts eq hash (key, tt) old new → Renews eq hash key old new

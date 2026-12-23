@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 mod proofs {𝓁} where
 from RattleStatements.ThisTarget use usize_bits_cases
@@ -1325,7 +1326,7 @@ pub from Rattle.core.crate.proofs.Traits.Cmp {𝓁} use
     cmp-impl-u128-max, cmp-impl-u128-min, cmp-impl-u16-max, cmp-impl-u16-min, cmp-impl-u32-max,
     cmp-impl-u32-min, cmp-impl-u64-max, cmp-impl-u64-min, cmp-impl-u8-max, cmp-impl-u8-min,
     cmp-impl-usize-max, cmp-impl-usize-min
-pub from Rattle.core.crate.proofs.Traits.Hash {𝓁} use
+pub from Rattle.core.crate.proofs.Traits.SipHash {𝓁} use
     hash-sip-impl-DefaultHasher-write_byte, hash-sip-impl-Hasher-for-DefaultHasher-write
 pub from Rattle.core.crate.proofs.Traits.Ops use
     ops-impl-Drop-for-A-B-C-drop, ops-impl-Drop-for-A-B-drop, ops-impl-Drop-for-A-drop,

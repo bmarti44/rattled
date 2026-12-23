@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 //! A `RawMap` that is right for its keys' equality and hash. An entry borrows this, since it names a slot.
 
@@ -13,13 +14,13 @@ pub(crate) struct LawfulMap<K: Hash, V, S: BuildHasher> {
     pub(super) hasher: S,
 
     pub(crate) ghost is_valid: {
-        specs.raw.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) raw
+        specs.raw.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) hasher raw
     },
 }
 
 impl<K: Hash, V, S: BuildHasher> Model for LawfulMap<K, V, S> {
-    ghost Value = { specs.raw.Raw K V };
-    ghost LawfulMap = { λ raw _. raw };
+    ghost Value = { specs.raw.Lawful K V S };
+    ghost LawfulMap = { λ raw hasher. record { raw = raw; hasher = hasher } };
 }
 
 unsafe impl<#[may_dangle] K: Drop, #[may_dangle] V: Drop, #[may_dangle] S: Drop> Drop for LawfulMap<
@@ -31,17 +32,17 @@ where
     K: Hash,
     S: BuildHasher,
 {
-    ghost dropped = { λ it. specs.dropping.AllEntries (specs.raw.entries it) K-Drop.dropped V-Drop.dropped };
+    ghost dropped = { λ it. specs.dropping.AllEntries (specs.raw.entries it.raw) K-Drop.dropped V-Drop.dropped };
 
     #[inline]
     fn drop(&mut self)
         total_if {
-            specs.dropping.AllEntries (specs.raw.entries self)
+            specs.dropping.AllEntries (specs.raw.entries self.raw)
                 (K-Drop.drop-total_if this-call) (V-Drop.drop-total_if this-call)
             × ((hasher : S) → S-Drop.drop-total_if this-call hasher)
         }
         panics_only_if {
-            specs.dropping.AnyPanics (specs.raw.entries self)
+            specs.dropping.AnyPanics (specs.raw.entries self.raw)
                 (K-Drop.drop-allows this-call) (V-Drop.drop-allows this-call)
             ⊎ ((hasher : S) × S-Drop.drop-allows this-call hasher panic)
         }
@@ -60,10 +61,11 @@ where
 impl<K: Hash, V, S: BuildHasher> LawfulMap<K, V, S> {
     #[inline]
     pub(super) fn take(&mut self, slot: usize) -> (K, V)
-        requires { specs.raw.IsUsed self.old slot }
-        ensures takes { specs.raw.Takes slot result self.old self.new }
+        requires { specs.raw.IsUsed self.old.raw slot }
+        ensures takes { specs.raw.Takes slot result self.old.raw self.new.raw }
         ensures was_valid {
-            specs.raw.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old
+            specs.raw.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old.hasher
+              self.old.raw
         }
     {
         self.raw.take(slot)
@@ -73,16 +75,19 @@ impl<K: Hash, V, S: BuildHasher> LawfulMap<K, V, S> {
     #[inline]
     pub(super) fn make_room(&mut self, hash: u64, key: &K)
         requires {
-            specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old key.now hash
+            specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old.hasher
+              self.old.raw key.now hash
         }
-        ensures room { 0 < specs.raw.room self.new }
+        ensures room { 0 < specs.raw.room self.new.raw }
         ensures is_new {
-            specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.new key.now hash
+            specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.new.hasher
+              self.new.raw key.now hash
         }
         ensures same {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
             specs.hash.IsFunction hashes
-            → specs.hashed.IsSameMap K-PartialEq.eq hashes (specs.raw.entries self.old) (specs.raw.entries self.new)
+            → specs.hashed.IsSameMap K-PartialEq.eq hashes
+                (specs.raw.entries self.old.raw) (specs.raw.entries self.new.raw)
         }
     {
         self.raw.make_room(1, &self.hasher);
@@ -90,16 +95,18 @@ impl<K: Hash, V, S: BuildHasher> LawfulMap<K, V, S> {
 
     #[inline]
     pub(super) fn put(&mut self, hash: u64, entry: (K, V)) -> usize
-        requires room { 0 < specs.raw.room self.old }
+        requires room { 0 < specs.raw.room self.old.raw }
         requires is_new {
-            specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old entry.0 hash
+            specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old.hasher
+              self.old.raw entry.0 hash
         }
-        ensures is_used { specs.raw.IsUsed self.new result }
-        ensures is_at { specs.raw.HasEntry self.new result entry }
+        ensures is_used { specs.raw.IsUsed self.new.raw result }
+        ensures is_at { specs.raw.HasEntry self.new.raw result entry }
         ensures inserts {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
             specs.hash.IsFunction hashes
-            → specs.hashed.Inserts K-PartialEq.eq hashes entry (specs.raw.entries self.old) (specs.raw.entries self.new)
+            → specs.hashed.Inserts K-PartialEq.eq hashes entry
+                (specs.raw.entries self.old.raw) (specs.raw.entries self.new.raw)
         }
     {
         self.raw.put(hash, entry)
@@ -107,10 +114,13 @@ impl<K: Hash, V, S: BuildHasher> LawfulMap<K, V, S> {
 
     #[inline]
     pub(super) fn value_at(&mut self, slot: usize) -> &mut V
-        requires { specs.raw.IsUsed self.old slot }
-        ensures writes { (key : K) × specs.raw.Writes slot (key, result.old) (key, result.new) self.old self.new }
+        requires { specs.raw.IsUsed self.old.raw slot }
+        ensures writes {
+            (key : K) × specs.raw.Writes slot (key, result.old) (key, result.new) self.old.raw self.new.raw
+        }
         ensures was_valid {
-            specs.raw.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old
+            specs.raw.IsKept K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old.hasher
+              self.old.raw
         }
     {
         self.raw.at_mut(slot).1
@@ -123,8 +133,9 @@ impl<K: Hash, S: BuildHasher> LawfulMap<K, (), S> {
         ensures {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
             specs.hash.IsFunction hashes
-            → (result ≡ specs.hashed.lookup_key (specs.raw.entries self.old) (K-PartialEq.eq key))
-              × specs.hashed.Renews K-PartialEq.eq hashes key (specs.raw.entries self.old) (specs.raw.entries self.new)
+            → (result ≡ specs.hashed.lookup_key (specs.raw.entries self.old.raw) (K-PartialEq.eq key))
+              × specs.hashed.Renews K-PartialEq.eq hashes key
+                  (specs.raw.entries self.old.raw) (specs.raw.entries self.new.raw)
         }
     {
         let hash = hash_with(&self.hasher, &key);

@@ -1,0 +1,133 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- SipHash-1-3, which `DefaultHasher` computes, on numbers below 2^64.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Traits.Hash use Digest, State, read_u64, shifted
+from native.Bool use eqb
+from native.List use get_or, length
+from std.Bool use Bool, cond
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- `tail` has the bytes since the last whole word, the first of them lowest. `length` counts all bytes.
+pub record Words : Type 0 where
+  pub v0 : ℕ
+  pub v1 : ℕ
+  pub v2 : ℕ
+  pub v3 : ℕ
+  pub tail : ℕ
+  pub length : ℕ
+
+pub record Keys : Type 0 where
+  pub key0 : ℕ
+  pub key1 : ℕ
+
+abbrev pub keyed : (key0 key1 : ℕ) → Words
+keyed key0 key1 = record {
+  v0 = bit_xor key0 0x736f_6d65_7073_6575;
+  v1 = bit_xor key1 0x646f_7261_6e64_6f6d;
+  v2 = bit_xor key0 0x6c79_6765_6e65_7261;
+  v3 = bit_xor key1 0x7465_6462_7974_6573;
+  tail = 0;
+  length = 0;
+}
+
+abbrev pub plus : (a b : ℕ) → ℕ
+plus a b = (a + b) % 2 ^ 64
+
+abbrev pub turned : (word bits : ℕ) → ℕ
+turned word bits = bit_or (shifted word bits) (word / 2 ^ (64 - bits))
+
+-- One round.
+unfoldable pub round : (word : ℕ) → Words → Words
+round word it =
+    let w3 = bit_xor it.v3 word in
+    let a0 = plus it.v0 it.v1 in
+    let a2 = plus it.v2 w3 in
+    let a1 = bit_xor (turned it.v1 13) a0 in
+    let a3 = bit_xor (turned w3 16) a2 in
+    let b2 = plus a2 a1 in
+    let b0 = plus (turned a0 32) a3 in
+    record it {
+      v0 = bit_xor b0 word;
+      v1 = bit_xor (turned a1 17) b2;
+      v2 = turned b2 32;
+      v3 = bit_xor (turned a3 21) b0;
+    }
+
+abbrev pub is_whole : Words → Bool
+is_whole it = eqb (bit_and it.length 7) 0
+
+unfoldable pub byte : (number : ℕ) → Words → Words
+byte number it =
+    let next : Words = record it {
+      tail = bit_or it.tail (shifted number (8 * bit_and it.length 7));
+      length = plus it.length 1;
+    } in
+    cond (is_whole next) (record (round next.tail next) { tail = 0 }) next
+
+unfoldable pub word : (number : ℕ) → Words → Words
+word number it =
+    let next = round number it in
+    record next { length = plus next.length 8 }
+
+-- ---- A write: bytes until a word is whole, then words, and then the bytes that are left
+
+unfoldable pub last_bytes : (bytes : List ℕ) (at count : ℕ) → Words → Words
+last_bytes _ _ zero it = it
+last_bytes bytes at (suc n) it = last_bytes bytes (suc at) n (byte (get_or bytes at 0) it)
+
+unfoldable pub words : (bytes : List ℕ) (at count rest : ℕ) → Words → Words
+words bytes at zero rest it = last_bytes bytes at rest it
+words bytes at (suc n) rest it = words bytes (at + 8) n rest (word (read_u64 bytes (at + 8)) it)
+
+unfoldable pub first_bytes : (bytes : List ℕ) (at count : ℕ) → Words → Words
+first_bytes _ _ zero it = it
+first_bytes bytes at (suc n) it =
+    cond (is_whole it) (words bytes at (suc n / 8) (suc n % 8) it)
+      (first_bytes bytes (suc at) n (byte (get_or bytes at 0) it))
+
+abbrev pub write : (bytes : List ℕ) → Words → Words
+write bytes it = first_bytes bytes 0 (length bytes) it
+
+unfoldable pub finished : Words → ℕ
+finished it =
+    let last = round (bit_or (shifted (bit_and it.length 0xff) 56) it.tail) it in
+    let stirred = round 0 (round 0 (round 0 (record last { v2 = bit_xor last.v2 0xff }))) in
+    bit_xor (bit_xor (bit_xor stirred.v0 stirred.v1) stirred.v2) stirred.v3
+
+-- ---- As one number
+
+-- `low` below `high`.
+abbrev pub over : (low high : ℕ) → ℕ
+over low high = low + 2 ^ 64 * high
+
+abbrev pub packed : Words → ℕ
+packed it = over it.v0 (over it.v1 (over it.v2 (over it.v3 (over it.tail it.length))))
+
+unfoldable pub unpacked : ℕ → Words
+unpacked number =
+    let after0 = number / 2 ^ 64 in
+    let after1 = after0 / 2 ^ 64 in
+    let after2 = after1 / 2 ^ 64 in
+    let after3 = after2 / 2 ^ 64 in
+    record {
+      v0 = number % 2 ^ 64;
+      v1 = after0 % 2 ^ 64;
+      v2 = after1 % 2 ^ 64;
+      v3 = after2 % 2 ^ 64;
+      tail = after3 % 2 ^ 64;
+      length = after3 / 2 ^ 64;
+    }
+
+abbrev pub state : Words → State
+state it = record { word = packed it; step = λ bytes number. packed (write bytes (unpacked number)) }
+
+abbrev pub digest : Digest
+digest it = some (finished (unpacked it.word))
+
+-- What a builder's hashers start from, if it has these keys.
+abbrev pub ByKeys : Keys → Digest → State → Type 0
+ByKeys keys own start = (own ≡ digest) × (start ≡ state (keyed keys.key0 keys.key1))

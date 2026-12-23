@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Library {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -98,7 +99,8 @@ pub library-impl-Library-s-a-item-returns-clause-first :
 library-impl-Library-s-a-item-returns-clause-first known = grind (usual, common_steps)
 
 by_number :
-    {V : Type 0} {hash : ℕ → ℕ → Type 0} {key : ℕ} {value : Option V} {old new : hashed.Map ℕ V}
+    {B V : Type 0} {hash : B → ℕ → ℕ → Type 0} {key : ℕ} {value : Option V}
+    {old new : hashed.Map ℕ V}
     → hashed.Assigns ids.eq hash (ids.eq key) value old new
     → hashed.Assigns (λ x y. is_eq (nat_cmp x y)) hash (λ y. is_eq (nat_cmp key y)) value old new
 by_number {hash = hash} {key} {value} {old} {new} =

@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a clone checks its keys.
+// Changed by the Rattled project: a clone checks its keys, and the hash depends on the builder.
 
 //! The public map. A contract sees only its entries.
 
@@ -24,7 +24,7 @@ pub struct HashMap<K: Hash, V, S: BuildHasher = FoldState>(pub(crate) LawfulMap<
 
 impl<K: Hash, V, S: BuildHasher> Model for HashMap<K, V, S> {
     ghost Value = { specs.hashed.Map K V };
-    ghost HashMap = { λ map. specs.raw.entries map };
+    ghost HashMap = { λ map. specs.raw.entries map.raw };
 }
 
 unsafe impl<#[may_dangle] K: Drop, #[may_dangle] V: Drop, #[may_dangle] S: Drop> Drop for HashMap<
@@ -647,7 +647,7 @@ impl<K: Hash, V, S: BuildHasher> HashMap<K, V, S> {
     }
 }
 
-impl<K: Hash + Clone, V: Clone, S: BuildHasher + Clone> Clone for HashMap<K, V, S> {
+impl<K: Hash + Clone, V: Clone, S: BuildHasher + Copy> Clone for HashMap<K, V, S> {
     ghost is_clone = {
         λ original clone.
           specs.clone.IsEquality K-Clone.is_clone → specs.clone.IsEquality V-Clone.is_clone → clone ≡ original
@@ -660,7 +660,7 @@ impl<K: Hash + Clone, V: Clone, S: BuildHasher + Clone> Clone for HashMap<K, V, 
     {
         HashMap(LawfulMap {
             raw: self.0.raw.duplicate::<Checked>(),
-            hasher: self.0.hasher.clone(),
+            hasher: self.0.hasher,
         })
     }
 }

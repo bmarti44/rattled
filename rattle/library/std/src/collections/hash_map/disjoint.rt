@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 //! Lending several values at once.
 
@@ -17,7 +18,7 @@ impl<K, V> RawMap<K, V> {
         S: BuildHasher,
         K: HashKey<Q>,
         ensures lends {
-            specs.raw.IsValid K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old
+            specs.raw.IsValid K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) hasher.now self.old
             → specs.visiting.LendsEach (specs.against Q-PartialEq.eq K-Borrow.borrowed) keys
                 (specs.raw.borrowed self) result
         }

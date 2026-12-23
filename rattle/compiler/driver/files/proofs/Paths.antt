@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What a map from paths holds, as the files that it stands for.
 mod Paths {𝓁} where
@@ -29,7 +30,7 @@ file_at (file ∷ rest) path =
     ap₂ (λ test later. cond test (some file.1) later) (same_test path file.0) (file_at rest path)
 
 pub assigned :
-    {hash : Text → ℕ → Type 0} (old new : hashed.Map Text Bytes) (path : Text)
+    {B : Type 0} {hash : B → Text → ℕ → Type 0} (old new : hashed.Map Text Bytes) (path : Text)
     {contents : Option Bytes}
     → hashed.Assigns text_eq hash (text_eq path) contents old new
     → (other : Text)

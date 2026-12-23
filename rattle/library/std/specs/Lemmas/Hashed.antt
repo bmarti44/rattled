@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What a test finds among a map's entries, and that equality of maps and of sets has its laws.
 from Prim.Native.Nat use suc, zero, ℕ
@@ -158,7 +159,7 @@ sets_equal keys = maps_equal {V = Unit {0}} keys all_equal
 -- ---- An empty map
 
 -- Core's `default_hasher` gives the last premise for a map with the default hasher.
-pub empty_is_map : {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} (map : Map K V)
+pub empty_is_map : {B K V : Type 0} {eq : K → K → Bool} {hash : B → K → ℕ → Type 0} (map : Map K V)
     → IsEmptyMap map
     → IsFunction hash
     → IsMap eq hash map
@@ -236,7 +237,7 @@ mod _ {K V : Type 0} (eq : K → K → Bool) where
           ∙ first_stays start xs so_far takes other (ap (key_of (eq other)) none_yet))
     collects_first_keys _ _ _ (inr (_, _, _, _, inr (_, _, refused))) = absurd (grind only refused.1)
 
-mod _ {K : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} (laws : IsEquivalence eq) where
+mod _ {B K : Type 0} {eq : K → K → Bool} {hash : B → K → ℕ → Type 0} (laws : IsEquivalence eq) where
   pub inserting_admits : {V : Type 0} (entry : K × V) (old new : Map K V)
       → Inserts eq hash entry old new
       → Admits eq entry.0 old new

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Constants {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -143,7 +144,8 @@ is_word IntTy.I64 _ (least, most) = (grind least, grind most)
 is_word IntTy.I128 _ (least, most) = (grind least, grind most)
 is_word IntTy.Isize _ (least, most) = (grind least, grind most)
 
-same_eq : {eq : ℤ → ℤ → Bool} {hash : ℤ → ℕ → Type 0} {key : ℤ} {old new : hashed.Set ℤ}
+same_eq : {eq : ℤ → ℤ → Bool} {B : Type 0} {hash : B → ℤ → ℕ → Type 0} {key : ℤ}
+    {old new : hashed.Set ℤ}
     → hashed.Adds eq hash key old new
     → ((x y : ℤ) → eq x y ≡ int_eq x y)
     → eq ≡ int_eq

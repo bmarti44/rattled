@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What the hash collections hold. A `test` says whether a key is the one that is sought.
 pub mod Visiting
@@ -79,14 +80,15 @@ mod _ {K V : Type 0} where
   AreDistinct _ [] = Unit
   AreDistinct eq (entry ∷ rest) = (value_of (eq entry.0) rest ≡ none) × AreDistinct eq rest
 
-  -- Every map that was built with this equality and this hash has it, if its hasher always gives a key the
+  -- Every map that was built with this equality and this hash has it, if each builder always gives a key the
   -- same number.
-  pub record IsMap (eq : K → K → Bool) (hash : K → ℕ → Type 0) (map : Map K V) : Type 0 where
+  pub record IsMap {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0)
+      (map : Map K V) : Type 0 where
     pub is_function : IsFunction hash
     pub distinct : AreDistinct eq (entries map)
 
   -- Every `HashMap` has this.
-  abbrev pub IsKept : (eq : K → K → Bool) (hash : K → ℕ → Type 0) → Map K V → Type 0
+  abbrev pub IsKept : {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) → Map K V → Type 0
   IsKept eq hash map = IsFunction hash → IsMap eq hash map
 
   abbrev pub IsEmptyMap : Map K V → Type 0
@@ -97,7 +99,7 @@ mod _ {K V : Type 0} where
   latest _ _ so_far [] = so_far
   latest eq key so_far (entry ∷ rest) = latest eq key (cond (eq entry.0 key) (some entry.1) so_far) rest
 
-  mod _ (eq : K → K → Bool) (hash : K → ℕ → Type 0) where
+  mod _ {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) where
     pub record IsSameMap (old new : Map K V) : Type 0 where
       pub was_map : IsMap eq hash old
       pub is_map : IsMap eq hash new
@@ -163,8 +165,8 @@ mod _ {K V : Type 0} where
   IsOf eq key it = IsFor eq key (occupied it)
 
   -- This is the key's value. If the key had none, it starts as one that `is_start` holds of.
-  pub record Gives (eq : K → K → Bool) (hash : K → ℕ → Type 0) (key : K) (is_start : V → Type 0)
-      (old new : Map K V) (value : MutValue V) : Type 0 where
+  pub record Gives {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) (key : K)
+      (is_start : V → Type 0) (old new : Map K V) (value : MutValue V) : Type 0 where
     pub if_present : (had : V) → lookup old (eq key) ≡ some had → value.old ≡ had
     pub if_absent : lookup old (eq key) ≡ none → is_start value.old
     pub assigns : Assigns eq hash (eq key) (some value.new) old new
@@ -175,8 +177,8 @@ mod _ {K V : Type 0} where
   GoesOn eq old new = (new.map.new ≡ old.map.new) × ((key : K) → IsFor eq key old → IsFor eq key new)
 
   -- An occupied entry's value is lent to a call that `gives` describes.
-  pub record Modifies {κ} (eq : K → K → Bool) (hash : K → ℕ → Type 0) (key : K) (gives : MutValue V → Type κ)
-      (old new : Entry K V) : Type κ where
+  pub record Modifies {κ} {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) (key : K)
+      (gives : MutValue V → Type κ) (old new : Entry K V) : Type κ where
     pub if_occupied : is_occupied old ≡ true
         → (value : MutValue V) × gives value × Lends eq hash (eq key) old.map.old new.map.old (some value)
     pub if_vacant : is_occupied old ≡ false → new.map.old ≡ old.map.old
@@ -187,7 +189,7 @@ mod _ {K : Type 0} where
   abbrev pub has : Set K → (test : K → Bool) → Bool
   has it test = is_some (lookup it test)
 
-  abbrev pub IsSet : (eq : K → K → Bool) (hash : K → ℕ → Type 0) → Set K → Type 0
+  abbrev pub IsSet : {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) → Set K → Type 0
   IsSet eq hash it = IsMap eq hash it
 
   abbrev pub IsEmptySet : Set K → Type 0
@@ -198,7 +200,7 @@ mod _ {K : Type 0} where
   is_among _ so_far [] = so_far
   is_among test so_far (key ∷ rest) = is_among test (test key || so_far) rest
 
-  mod _ (eq : K → K → Bool) (hash : K → ℕ → Type 0) where
+  mod _ {B : Type 0} (eq : K → K → Bool) (hash : B → K → ℕ → Type 0) where
     pub record Adds (key : K) (old new : Set K) : Type 0 where
       pub was_set : IsSet eq hash old
       pub is_set : IsSet eq hash new

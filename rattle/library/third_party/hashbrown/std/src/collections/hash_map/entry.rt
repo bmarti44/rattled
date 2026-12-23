@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 //! What holds a position in a map. `loose.rt` has the dialect's twins of these.
 
@@ -37,13 +38,14 @@ pub struct OccupiedEntry<'a, K: Hash, V, S: BuildHasher = FoldState> {
     pub(super) map: &'a mut LawfulMap<K, V, S>,
     pub(super) slot: usize,
 
-    pub(super) ghost is_used: { specs.raw.IsUsed map.old slot },
+    pub(super) ghost is_used: { specs.raw.IsUsed map.old.raw slot },
 }
 
 impl<'a, K: Hash, V, S: BuildHasher> Model for OccupiedEntry<'a, K, V, S> {
     ghost Value = { specs.hashed.Occupied K V };
     ghost OccupiedEntry = {
-        λ map slot. record { map = specs.raw.borrowed map; index = specs.raw.index_of map.old slot }
+        λ map slot.
+          record { map = specs.raw.borrowed (specs.raw.table map); index = specs.raw.index_of map.old.raw slot }
     };
 }
 
@@ -65,15 +67,16 @@ pub struct VacantEntry<'a, K: Hash, V, S: BuildHasher = FoldState> {
     pub(super) key: K,
     pub(super) hash: u64,
 
-    pub(super) ghost has_room: { 0 < specs.raw.room map.old },
+    pub(super) ghost has_room: { 0 < specs.raw.room map.old.raw },
     pub(super) ghost is_new: {
-        specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) map.old key hash
+        specs.raw.IsNew K-PartialEq.eq (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) map.old.hasher
+          map.old.raw key hash
     },
 }
 
 impl<'a, K: Hash, V, S: BuildHasher> Model for VacantEntry<'a, K, V, S> {
     ghost Value = { specs.hashed.Vacant K V };
-    ghost VacantEntry = { λ map key _. record { map = specs.raw.borrowed map; key = key } };
+    ghost VacantEntry = { λ map key _. record { map = specs.raw.borrowed (specs.raw.table map); key = key } };
 }
 
 unsafe impl<
@@ -279,7 +282,7 @@ pub struct ExtractIf<'a, K: Hash, V, F, S: BuildHasher = FoldState> {
 
 impl<'a, K: Hash, V, F, S: BuildHasher> Model for ExtractIf<'a, K, V, F, S> {
     ghost Value = { specs.visiting.Extracting K V F };
-    ghost ExtractIf = { λ map slot test. specs.raw.extracting map slot test };
+    ghost ExtractIf = { λ map slot test. specs.raw.extracting (specs.raw.table map) slot test };
 }
 
 unsafe impl<

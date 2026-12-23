@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Claims {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -58,4 +59,7 @@ claims-own_but-roots-preserved known =
     let roots-steps : known.roots.roots-iterator ≡ known.in-Some-next.field-0.now
           ∷ known.borrow-next-2.new =
       rw known.in-Some-next.is at known.next-2.ensures.value.lower in
-    loops.counted_step roots-loop roots-steps grind_qf
+    let holds = roots-loop.holds in
+    let members = (known.remove.ensures.value bridge.default_hasher).1.members in
+    loops.counted_step roots-loop roots-steps λ id has.
+      grind_qf only (holds id, has, members id)

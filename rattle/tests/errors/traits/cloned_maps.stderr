@@ -1,0 +1,13 @@
+error: `HashMap<u32, u8, Keyed>` doesn't implement `Clone`, since `Keyed` doesn't implement `Copy`
+  --> cloned_maps.rt:23:5
+   |
+23 |     takes_clones(map);
+   |     ^^^^^^^^^^^^^^^^^
+
+error: `HashSet<u32, Keyed>` doesn't implement `Clone`, since `Keyed` doesn't implement `Copy`
+  --> cloned_maps.rt:24:5
+   |
+24 |     takes_clones(set);
+   |     ^^^^^^^^^^^^^^^^^
+
+found 2 errors

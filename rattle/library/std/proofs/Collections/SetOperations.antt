@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What the operations on two hash sets pick.
 from RattleGenerated.Prelude use ThisTarget
@@ -83,7 +84,7 @@ mod _ {K : Type 0} {eq : K → K → Bool} where
   keys_differ (entry ∷ rest) (absent, distinct) =
       (sym (is_listed (eq entry.0) rest) ∙ ap is_some absent, keys_differ rest distinct)
 
-  pub distinct_keys : {V : Type 0} {hash : K → ℕ → Type 0} (map : Map K V)
+  pub distinct_keys : {B V : Type 0} {hash : B → K → ℕ → Type 0} (map : Map K V)
       → IsMap eq hash map → NoneEqual eq (firsts (entries map))
   distinct_keys map valid = keys_differ map valid.distinct
 

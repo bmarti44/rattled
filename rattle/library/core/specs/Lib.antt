@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What core's contracts say.
 pub mod Unsafe
@@ -108,6 +109,7 @@ pub use Rattle.core.specs.Numbers.F64.Plain as plain_floats
 pub use Rattle.core.specs.Unsafe.Fields as fields
 pub use Rattle.core.specs.Objects.Handle as handle
 pub use Rattle.core.specs.Traits.Hash as hash
+pub use Rattle.core.specs.Traits.SipHash as sip
 pub use Rattle.core.specs.Numbers.Int as int
 pub use Rattle.core.specs.Numbers.Int.Conversions as conversions
 pub use Rattle.core.specs.Numbers.Int.Duration as duration

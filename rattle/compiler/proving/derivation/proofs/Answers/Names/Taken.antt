@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Taken {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -27,7 +28,8 @@ is_counted : (counts : Map (List ℕ) ℕ) (name : List ℕ) → count_of counts
 unfolding total
 is_counted counts name = value_of-le-sum_by (λ (count : ℕ). count) (text_eq name) (entries counts)
 
-after_insert : {hash : List ℕ → ℕ → Type 0} {old new : Map (List ℕ) ℕ} (name : List ℕ) (count : ℕ)
+after_insert : {B : Type 0} {hash : B → List ℕ → ℕ → Type 0} {old new : Map (List ℕ) ℕ}
+    (name : List ℕ) (count : ℕ)
     → Assigns text_eq hash (text_eq name) (some count) old new
     → total new + count_of old name ≡ total old + count
 unfolding total

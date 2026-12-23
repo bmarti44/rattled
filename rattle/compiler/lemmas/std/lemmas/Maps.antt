@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What holds of all of a map's values after a change. A hash map's contracts speak only of lookups,
 -- so these rest on its keys being distinct.
@@ -122,7 +123,7 @@ mod _ {K V : Type 0} {eq : K → K → Bool} (laws : IsEquivalence eq) where
 
   -- ## Inserting into a hash map, or removing from it
 
-  mod _ {hash : K → ℕ → Type 0} {old new : Map K V} (key : K) {value : Option V}
+  mod _ {B : Type 0} {hash : B → K → ℕ → Type 0} {old new : Map K V} (key : K) {value : Option V}
       (is_map : IsMap eq hash old) (assigns : Assigns eq hash (eq key) value old new) where
     pub All-Assigns : (P : V → Type 0) → All P (values old) → IfSome value P → All P (values new)
     All-Assigns P all holds =

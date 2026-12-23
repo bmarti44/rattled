@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `rekeyed`.
+-- Changed by the Rattled project: `rekeyed`, and the hash depends on the builder.
 
 -- What a hash map's look-ups give after a change to its entries, in whatever order that leaves them.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -226,7 +226,7 @@ mod _ {K V : Type 0} {eq : K → K → Bool} (laws : IsEquivalence eq) where
       → value_of (eq key) list ≡ value_of (eq other) list
   equal_keys list key other same = same_value _ _ (λ it. laws.congr key other it same) list
 
-  mod _ {hash : K → ℕ → Type 0} where
+  mod _ {B : Type 0} {hash : B → K → ℕ → Type 0} where
     pub still_a_map :
         {old new : Map K V} → IsMap eq hash old → HasNoMore old new → IsMap eq hash new
     still_a_map {old} {new} valid fewer = record {

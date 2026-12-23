@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a clone of a map checks its keys.
+// Changed by the Rattled project: a clone of a map checks its keys, and the hash depends on the builder.
 
 //! A map that finds a key by its hash. Each entry lies in a slot, and `hash_table.rt` has the bytes that lead there.
 
@@ -152,7 +152,7 @@ impl<K, V> RawMap<K, V> {
         K: HashKey<Q>,
         ensures {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
-            specs.raw.IsValid K-PartialEq.eq hashes self.now
+            specs.raw.IsValid K-PartialEq.eq hashes hasher.now self.now
             → result ≡ specs.hashed.is_some
                 (specs.hashed.lookup (specs.raw.entries self.now) (specs.against Q-PartialEq.eq K-Borrow.borrowed key))
         }
@@ -166,7 +166,7 @@ impl<K, V> RawMap<K, V> {
         K: HashKey<Q>,
         ensures {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
-            specs.raw.IsValid K-PartialEq.eq hashes self.now
+            specs.raw.IsValid K-PartialEq.eq hashes hasher.now self.now
             → specs.hashed.referent result
                 ≡ specs.hashed.lookup (specs.raw.entries self.now) (specs.against Q-PartialEq.eq K-Borrow.borrowed key)
         }
@@ -182,7 +182,7 @@ impl<K, V> RawMap<K, V> {
         ensures lends {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
             let test = specs.against Q-PartialEq.eq K-Borrow.borrowed key in
-            specs.raw.IsValid K-PartialEq.eq hashes self.old
+            specs.raw.IsValid K-PartialEq.eq hashes hasher.now self.old
             → specs.hashed.Lends K-PartialEq.eq hashes test
                 (specs.raw.entries self.old) (specs.raw.entries self.new) result
         }
@@ -198,7 +198,7 @@ impl<K, V> RawMap<K, V> {
         ensures removes {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
             let test = specs.against Q-PartialEq.eq K-Borrow.borrowed key in
-            specs.raw.IsValid K-PartialEq.eq hashes self.old
+            specs.raw.IsValid K-PartialEq.eq hashes hasher.now self.old
             → (result ≡ specs.hashed.lookup (specs.raw.entries self.old) test)
               × specs.hashed.Assigns K-PartialEq.eq hashes test None
                   (specs.raw.entries self.old) (specs.raw.entries self.new)
@@ -223,26 +223,30 @@ impl<K: Hash + Eq, V> RawMap<K, V> {
     #[inline]
     fn make_room<S: BuildHasher>(&mut self, additional: usize, hasher: &S)
         ensures room { additional ≤ specs.raw.room self.new }
-        ensures keeps { specs.raw.Rehashes (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old self.new }
+        ensures keeps {
+            specs.raw.Rehashes (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash hasher.now) self.old self.new
+        }
     {
-        self.reserve_by(additional, |key: &K| -> u64
-            ensures { specs.hash.Hashes S-BuildHasher.starts K-Hash.hash key.now result }
+        self.reserve_by(additional, move |key: &K| -> u64
+            ensures { specs.hash.Hashes S-BuildHasher.starts K-Hash.hash hasher.now key.now result }
         { hash_with(hasher, key) });
     }
 
     fn try_reserve<S: BuildHasher>(&mut self, additional: usize, hasher: &S) -> Result<(), AllocError>
-        ensures { specs.raw.Rehashes (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old self.new }
+        ensures { specs.raw.Rehashes (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash hasher.now) self.old self.new }
     {
-        self.try_reserve_by(additional, |key: &K| -> u64
-            ensures { specs.hash.Hashes S-BuildHasher.starts K-Hash.hash key.now result }
+        self.try_reserve_by(additional, move |key: &K| -> u64
+            ensures { specs.hash.Hashes S-BuildHasher.starts K-Hash.hash hasher.now key.now result }
         { hash_with(hasher, key) })
     }
 
     fn shrink_to<S: BuildHasher>(&mut self, capacity: usize, hasher: &S)
-        ensures keeps { specs.raw.Rehashes (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash) self.old self.new }
+        ensures keeps {
+            specs.raw.Rehashes (specs.hash.Hashes S-BuildHasher.starts K-Hash.hash hasher.now) self.old self.new
+        }
     {
-        self.shrink_by(capacity, |key: &K| -> u64
-            ensures { specs.hash.Hashes S-BuildHasher.starts K-Hash.hash key.now result }
+        self.shrink_by(capacity, move |key: &K| -> u64
+            ensures { specs.hash.Hashes S-BuildHasher.starts K-Hash.hash hasher.now key.now result }
         { hash_with(hasher, key) });
     }
 }
@@ -252,7 +256,7 @@ impl<K: Hash + Eq + Drop, V> RawMap<K, V> {
         ensures inserts {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
             let test = K-PartialEq.eq key in
-            specs.raw.IsValid K-PartialEq.eq hashes self.old
+            specs.raw.IsValid K-PartialEq.eq hashes hasher.now self.old
             → (result ≡ specs.hashed.lookup (specs.raw.entries self.old) test)
               × specs.hashed.Assigns K-PartialEq.eq hashes test (Some value)
                   (specs.raw.entries self.old) (specs.raw.entries self.new)
@@ -260,7 +264,7 @@ impl<K: Hash + Eq + Drop, V> RawMap<K, V> {
         }
         ensures hashes {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
-            specs.raw.IsHashed hashes self.old → specs.raw.IsHashed hashes self.new
+            specs.raw.IsHashed (hashes hasher.now) self.old → specs.raw.IsHashed (hashes hasher.now) self.new
         }
     {
         let hash = hash_with(hasher, &key);

@@ -1,0 +1,28 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A map's clone keeps the table, so it takes a copy of the builder. A builder's own `clone` could hash otherwise.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, DefaultHasher, RandomState};
+
+#[derive(Clone, Drop)]
+struct Keyed(u64);
+
+impl BuildHasher for Keyed {
+    type Hasher = DefaultHasher;
+
+    fn build_hasher(&self) -> DefaultHasher {
+        DefaultHasher::new_with_keys(self.0, 0)
+    }
+}
+
+fn takes_clones<T: Clone>(_value: &T) {}
+
+fn takes(map: &HashMap<u32, u8, Keyed>, set: &HashSet<u32, Keyed>, other: &HashMap<u32, u8, RandomState>) {
+    takes_clones(map);
+    takes_clones(set);
+    takes_clones(other);
+}
+
+fn main() {}

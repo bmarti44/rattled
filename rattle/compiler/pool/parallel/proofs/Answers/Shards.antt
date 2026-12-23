@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Shards {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -194,7 +195,7 @@ shards-impl-Shards-HashMap-ItemId-E-filled-returns generics known =
         (rw known.unwrap-last.ensures.value at last) others key
 
 assigned_by :
-    {V : Type 0} {hash : ℕ → ℕ → Type 0} {eq : ℕ → ℕ → bools.Bool} (old new : hashed.Map ℕ V)
+    {B V : Type 0} {hash : B → ℕ → ℕ → Type 0} {eq : ℕ → ℕ → bools.Bool} (old new : hashed.Map ℕ V)
     (key : ℕ) {value : options.Option V}
     → hashed.Assigns eq hash (eq key) value old new
     → ((a b : ℕ) → paths.◌≡◌ (eq a b) (order.is_eq (order.nat_cmp a b)))

@@ -1,6 +1,6 @@
 # core
 
-<!-- Changed by the Rattled project: `ExactClone` is gone, and where to list a method that Rust's library lacks. -->
+<!-- Changed by the Rattled project: `ExactClone` is gone, where to list a method that Rust's library lacks, and look-ups with a `RandomState` have contracts too. -->
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
@@ -138,7 +138,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 | `with_lists` | the same | `==` on lists and text, a permutation's length, `fill`, `resize`, `vec![x; n]` and trimming |
 | `with_elements` | the same | `with_lists`, a `pop` after a `push`, and that an index or a `get` is the list's `get_or` |
 | `with_iterators` | `alloc`'s `specs/Lemmas/Collecting.antt` | What `collect`, `extend` and `count` give, but for `take` and `skip`. For what a closure computes, list `maps_by` or `keeps_by` too. If that depends on a capture, cite `drains_map` or `drains_filter`, which take the closure's invariant |
-| `with_maps` | `std`'s `specs/Lemmas/Lookups.antt` | `with_lists`, and look-ups with the default hasher |
+| `with_maps` | `std`'s `specs/Lemmas/Lookups.antt` | `with_lists`, and look-ups with the default hasher or a `RandomState` |
 
 `iterators/collected` and `porting/cited` in `std/tests` use them. The second cites others by name: `first_is_least` after a sort, `spelled_out` for an array, `utf8_of_ascii` after `is_ascii`, and `few_digits` for a number's text. `specs/Text/Characters.antt` has the function from bytes to characters. No set turns `position`, `any`, `all`, `find` or a closure that captures into a fact about the list, but `specs/Lemmas/Traits/Listing.antt` does in a line, as in `iterators/listed` in `std/tests`.
 

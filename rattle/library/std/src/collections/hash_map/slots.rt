@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 //! Finding, filling and emptying a map's slots.
 
@@ -27,8 +28,8 @@ impl<K, V> RawMap<K, V> {
         }
         ensures absent {
             let hashes = specs.hash.Hashes S-BuildHasher.starts K-Hash.hash in
-            specs.raw.IsValid K-PartialEq.eq hashes self.now
-            → specs.hash.Hashes S-BuildHasher.starts Q-Hash.hash key hash
+            (builder : S) → specs.raw.IsValid K-PartialEq.eq hashes builder self.now
+            → specs.hash.Hashes S-BuildHasher.starts Q-Hash.hash builder key hash
             → result ≡ None
             → specs.hashed.lookup (specs.raw.entries self.now) (specs.against Q-PartialEq.eq K-Borrow.borrowed key)
                 ≡ None

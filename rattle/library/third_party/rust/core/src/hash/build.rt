@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 //! What makes a hasher for each key of a map.
 
@@ -9,13 +10,13 @@ use crate::marker::PhantomData;
 pub trait BuildHasher {
     type Hasher: Hasher + Drop;
 
-    /// What holds of every hasher that a value of this type builds.
-    ghost starts: { specs.hash.Digest → specs.hash.State → Type 0 } = { λ _. λ _. ⊤ };
+    /// What holds of every hasher that this value builds.
+    ghost starts: { Self → specs.hash.Digest → specs.hash.State → Type 0 } = { λ _. λ _. λ _. ⊤ };
 
     fn build_hasher(&self) -> Self::Hasher
-        ensures { starts Self-Hasher-Hasher.digest (Self-Hasher-Hasher.state result) };
+        ensures { starts self.now Self-Hasher-Hasher.digest (Self-Hasher-Hasher.state result) };
 
-    /// Whether every hasher that this type builds is known to give a key the same number.
+    /// Whether each builder of this type is known to give a key the same number every time.
     fn is_fixed(&self) -> bool
         ensures { result ≡ true → specs.hash.IsFixed starts }
     {
@@ -29,7 +30,7 @@ pub trait BuildHasher {
 
 #[inline]
 pub fn hash_with<S: BuildHasher, T: Hash>(builder: &S, value: &T) -> u64
-    ensures { specs.hash.Hashes S-BuildHasher.starts T-Hash.hash value.now result }
+    ensures { specs.hash.Hashes S-BuildHasher.starts T-Hash.hash builder.now value.now result }
 {
     let mut hasher = builder.build_hasher();
     T::hash(value, &mut hasher);

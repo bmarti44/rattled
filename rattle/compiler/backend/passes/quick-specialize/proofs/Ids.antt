@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- What a map's methods ensure where its key is an ItemId, in the words of the specs.
 from RattleGenerated.Prelude use ThisTarget
@@ -28,7 +29,8 @@ mod _ {V : Type 0} where
       (map : hashed.Map ℕ V) (key : ℕ) → hashed.lookup map (ids.eq key) ≡ get eqb map key
   same_lookup map key = same_values key (hashed.entries map)
 
-  pub assigned : {hash : ℕ → ℕ → Type 0} (old new : hashed.Map ℕ V) (key : ℕ) {value : Option V}
+  pub assigned : {B : Type 0} {hash : B → ℕ → ℕ → Type 0} (old new : hashed.Map ℕ V) (key : ℕ)
+      {value : Option V}
       → hashed.Assigns ids.eq hash (ids.eq key) value old new
       → (other : ℕ) → get eqb new other ≡ cond (eqb key other) value (get eqb old other)
   assigned old new key {value} it other =

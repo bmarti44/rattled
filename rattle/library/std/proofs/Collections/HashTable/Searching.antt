@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
 
 -- The goals of a search.
 from RattleGenerated.Prelude use ThisTarget
@@ -121,7 +122,7 @@ collections-hash_map-slots-impl-RawMap-K-V-find-returns-clause-found _ it slot e
 
 pub collections-hash_map-slots-impl-RawMap-K-V-find-returns-clause-absent :
     needs.collections-hash_map-slots-impl-RawMap-K-V-find-returns-clause-absent-goal
-collections-hash_map-slots-impl-RawMap-K-V-find-returns-clause-absent g it valid is_hash e =
+collections-hash_map-slots-impl-RawMap-K-V-find-returns-clause-absent g it builder valid is_hash e =
     let query = it.args.key in
     let test = against g.Q-PartialEq.eq g.K-Borrow.borrowed query in
     absent test (entries it.args.self.now) λ index entry is_at.
@@ -129,7 +130,7 @@ collections-hash_map-slots-impl-RawMap-K-V-find-returns-clause-absent g it valid
       by_bool (test entry.0)
         (λ passes.
           let (number, gives, leads) = valid.is_hashed.each slot entry found in
-          let same = valid.is_map.is_function entry.0 number it.args.hash gives (
+          let same = valid.is_map.is_function builder entry.0 number it.args.hash gives (
             hashes_alike g.K-Hash.hash entry.0
               (λ state.
                 g.Q-Hash.respects_eq query (g.K-Borrow.borrowed entry.0) passes state

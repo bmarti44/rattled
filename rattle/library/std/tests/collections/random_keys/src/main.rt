@@ -1,0 +1,61 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A map that hashes by random keys promises all that one with the default hasher does.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
+
+#[total]
+fn finds_by_default(map: &mut HashMap<u32, u8>, key: u32) -> bool
+    ensures { result ≡ true }
+{
+    map.insert(key, 42);
+    map.get(&key) == Some(&42)
+}
+
+#[total]
+fn finds_at_random(map: &mut HashMap<u32, u8, RandomState>, one: u32, other: u32) -> bool
+    requires { one ≢ other }
+    ensures { result ≡ true }
+{
+    map.insert(one, 7);
+    map.insert(other, 42);
+    map.remove(&one);
+    !map.contains_key(&one) && map.get(&other) == Some(&42)
+}
+
+/// A clone hashes by the same keys.
+#[total]
+fn finds_in_clone(map: &mut HashMap<u32, u8, RandomState>, key: u32) -> bool
+    ensures { result ≡ true }
+{
+    map.insert(key, 42);
+    map.clone().get(&key) == Some(&42)
+}
+
+#[total]
+fn has(set: &mut HashSet<u32, RandomState>, key: u32) -> bool
+    ensures { result ≡ true }
+{
+    set.insert(key);
+    set.contains(&key)
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut map = HashMap::with_hasher(RandomState::new());
+    let mut other = HashMap::with_hasher(RandomState::new());
+    for number in 0..100 {
+        map.insert(number, 1);
+        other.insert(99 - number, 1);
+    }
+    // They have other keys, so one key's hash in the two differs.
+    let is_same = map == other && map.hasher().hash_one(1u32) != other.hasher().hash_one(1u32);
+
+    let finds_all = finds_by_default(&mut HashMap::new(), 1)
+        && finds_at_random(&mut map, 1, 2)
+        && finds_in_clone(&mut other, 200)
+        && has(&mut HashSet::with_hasher(RandomState::new()), 3);
+    if is_same && finds_all && map != other { 42 } else { 0 }
+}
