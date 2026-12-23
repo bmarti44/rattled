@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import check
 
@@ -113,9 +114,9 @@ class PlantedFaults(unittest.TestCase):
 
     def test_intent_that_the_owner_asked_for(self):
         self.append("INTENT.md", "x\n")
-        self.commit("Add x", "--all")
+        self.commit('Add x\n\nOwner: ""', "--all")
         self.assertEqual(self.check(), "FAIL owner")
-        self.commit('Add x\n\nOwner: "please add x"', "--amend")
+        self.commit('Add x\n\nOwner: "please\nadd x"', "--amend")
         self.assertRegex(self.check(), "^PASS")
 
     def test_intent_that_moved(self):
@@ -192,6 +193,12 @@ class Selection(unittest.TestCase):
 
     def selected(self, *files, path=None):
         return check.crates(SimpleNamespace(root=check.pinned.ROOT, changed=files), path)
+
+    def test_a_manifest_that_cargo_cannot_read(self):
+        failed = SimpleNamespace(returncode=101, stdout="", stderr="error: unclosed table\n --> Cargo.toml:3:9")
+        said = self.assertRaisesRegex(SystemExit, "FAIL cargo metadata .*\nerror: unclosed table")
+        with mock.patch.object(check.subprocess, "run", return_value=failed), said:
+            self.selected("antt/Cargo.toml")
 
     def test_a_program_that_cargo_calls_by_another_name(self):
         self.assertEqual(self.selected("antt/crates/antt/tests/report.rs"), {"antt": ["--test=antt_report"]})

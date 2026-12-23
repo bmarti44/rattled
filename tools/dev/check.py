@@ -146,7 +146,7 @@ def owner(tree):
     if "INTENT.md" not in tree.changed or not tree.lines("ls-tree", "--name-only", tree.base, "INTENT.md"):
         return []
     commits = [text for text in tree.git("log", "-z", "--format=%B", f"{tree.base}..HEAD", "--", "INTENT.md").split("\0") if text]
-    asked = all(re.search(r'^Owner: ".+', message, re.MULTILINE) for message in commits)
+    asked = all(re.search(r'^Owner: "[^"]*\w[^"]*"', message, re.MULTILINE) for message in commits)
     if asked and not tree.lines("status", "--porcelain", "--", "INTENT.md"):
         return []
     return ['INTENT.md: only the owner changes this file. If they asked for this, quote them in the commit, as in: Owner: "words"']
@@ -193,7 +193,9 @@ def crates(tree, path):
     if not files:
         return {}
     ask = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
-    done = subprocess.run(ask, cwd=tree.root / "antt", env=pinned.environment(), check=True, capture_output=True, text=True)
+    done = subprocess.run(ask, cwd=tree.root / "antt", env=pinned.environment(), capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(f"FAIL {' '.join(ask)}\n{done.stderr.strip()}")
     packages = {Path(package["manifest_path"]).parent: package for package in json.loads(done.stdout)["packages"]}
     found = {}
     for file in files:
