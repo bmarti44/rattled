@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- Where an item in a body ends. It is skipped there, as a body is in a file, and is parsed apart.
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
@@ -23,6 +24,7 @@ ends_in_semicolon =
     next "use"
     or next "type"
     or next "static"
+    or next "ghost"
     or next "const" and (second_is Identifier or second "_")
 
 abbrev pub at_function : Test

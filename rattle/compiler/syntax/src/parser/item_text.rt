@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: fixes to what the parser accepts.
 
 //! Skips an item in a body.
 
@@ -125,5 +126,6 @@ fn ends_in_semicolon(parser: &Parser<'_>) -> bool
     parser.at(Use)
         || parser.at(TypeKeyword)
         || parser.at(Static)
+        || parser.at(Ghost)
         || (parser.at(Const) && (parser.second_is(Identifier) || parser.second_is(Underscore)))
 }
