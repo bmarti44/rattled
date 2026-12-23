@@ -1,7 +1,10 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: why it is safe without a proof.
 
 //! A slice's bytes as elements of another type, with no contract yet. A program that reaches this gets no
 //! verdict.
+//!
+//! Both functions are `unsafe`. Their caller vouches that the bytes are values of the other type.
 
 use crate::slice::{MutSlice, RefSlice, empty, empty_mut, from_raw_parts, from_raw_parts_mut};
 

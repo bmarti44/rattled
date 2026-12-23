@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a verdict can take whole crates.
 
 //! The last step, which links the crates' theorems.
 
@@ -61,6 +62,7 @@ pub struct Verdict<level l> logic l {
 
 impl Prover {
     /// Each theorem comes after those of its crate's dependencies. `proved` has each crate's interface.
+    /// Of a sliced crate it takes what the program reaches, or `takes_all`.
     pub fn check_program(
         &self,
         mut theorems: Vec<Theorem>,
@@ -68,12 +70,13 @@ impl Prover {
         main_crate: &str,
         limits: CompilationConfig,
         allows_avx512: bool,
+        takes_all: bool,
     ) -> Result<Verdict, Vec<Error>>
         panics_only_if { AnttMayPanic }
         ensures { IfOk result λ it. allows_avx512 ≡ false → it.uses_avx512 ≡ false }
     {
         owners::check_program(&theorems)?;
-        cut_to_slices(&mut theorems);
+        cut_to_slices(&mut theorems, takes_all);
         let mut missing = find_missing(&theorems, main_crate);
         missing.append(&mut find_too_deep(&theorems, limits));
         if !missing.is_empty() {

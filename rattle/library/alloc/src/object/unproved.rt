@@ -1,7 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: why it is safe without a proof.
 
 //! Taking the value out of a `Box` of a `dyn`. This isn't proved, and `core`'s `Any` can't name a box.
+//!
+//! `downcast` is safe all the same. The hidden type is `T` by the same comparison as in `downcast_ref`, which is
+//! proved, and a `Box<T>` frees that block with the same layout.
 
 use core::any::Any;
 use core::ptr::NonNull;

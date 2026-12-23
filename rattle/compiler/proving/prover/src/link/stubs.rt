@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a theorem says of what sort each item is that it leaves out.
 
 //! Puts a stub in the place of each `asm fn`'s reference.
 //!
@@ -180,7 +181,7 @@ fn with_stubs(replaced: &[ItemId], mir: &Unit) -> Unit {
 pub fn replace_references(replaced: &[ItemId], selected: &mut Selected<'_, '_>) {
     for it in selected.mir.functions() {
         if replaced.contains(&it.id()) {
-            let code = Named::new(code_id(it.id()), code_name(it.name()), true);
+            let code = Named::new(code_id(it.id()), code_name(it.name()), Name::new("function"));
             selected.left_out.push(code);
         }
     }

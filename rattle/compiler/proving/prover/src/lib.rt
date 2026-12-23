@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it exports `list_left_out`.
 
 //! Has antt check a program, crate by crate.
 //!
@@ -47,7 +48,7 @@ pub use hiding::{Hiding, Taking, assumed_laws};
 pub use layers::{Chain, Layers, all_layers};
 pub use layouts::Layouts;
 pub use prover::{Logic, Prover, is_for_tests};
-pub use select::Selection;
+pub use select::{Selection, list_left_out};
 pub use source::Crate;
 pub use theorem::Theorem;
 pub use verdict::Verdict;

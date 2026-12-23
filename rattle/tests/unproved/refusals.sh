@@ -114,11 +114,13 @@ for name in ./input "$PWD/input" link hard; do
 done
 refuses 'would overwrite' verdict --image ./input --output input app.rt
 refuses 'both outputs' bodies --export-output ./app.rtg --output app.rtg app.rt
-cp input app.verdict.axioms
-refuses 'would overwrite' verdict --image app.verdict.axioms app.rt
+for list in app.verdict.{axioms,left_out}; do
+    cp input $list
+    refuses 'would overwrite' verdict --image $list app.rt
+done
 cp input app.partial
 refuses 'would overwrite' build --unproved --incremental --output app "core=$core" app=./app.partial,core
-[[ $(cat input link hard app.verdict.axioms app.partial | sort -u) == kept ]]
+[[ $(cat input link hard app.verdict.{axioms,left_out} app.partial | sort -u) == kept ]]
 
 # The first crate with an error is the one that is reported, on any number of threads.
 echo 'pub fn f() -> u8 { in_a_body }' > a.rt

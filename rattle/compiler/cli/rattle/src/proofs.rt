@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
+// A verdict can take whole crates, and then lists what their theorems leave out.
 
 //! What each proving step reads and writes.
 
@@ -28,6 +29,7 @@ use link_versions::Versions;
 use pool::Pool;
 use prover::{
     Computed, Contracts, Interfaces, Layers, Layouts, Logic, Prover, Selection, Theorem, all_layers,
+    list_left_out,
 };
 use resolve::Expansion;
 use runtime::RuntimeConfig;
@@ -513,6 +515,7 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
 {
     let (prover, known) = start(arguments)?;
     let (theorems, proved, ids) = read_theorems(arguments, &known, pool)?;
+    let left_out = if arguments.takes_all { Some(list_left_out(&theorems)) } else { None };
 
     let verdict = prover
         .check_program(
@@ -521,6 +524,7 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             arguments.crate_name,
             arguments.limits,
             arguments.uses_avx512,
+            arguments.takes_all,
         )
         .map_err(without_sources)?;
 
@@ -536,13 +540,16 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     }
 
     list_axioms(arguments.output, &described)?;
+    if let Some(list) = left_out {
+        disk::write(&disk::left_out_beside(arguments.output), list.as_bytes())?;
+    }
     let written = if arguments.writes_mir {
         crate::proved::write_mir(arguments, verdict, ids)
     } else {
         crate::proved::write_executable(arguments, &verdict, ids, config, pool)
     };
     if let Err(message) = written {
-        disk::remove_old(&disk::axioms_beside(arguments.output))?;
+        disk::remove_old_output(arguments.output)?;
         return Err(message);
     }
     Ok(())

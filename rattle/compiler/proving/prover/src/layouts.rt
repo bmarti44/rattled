@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a theorem says of what sort each item is that it leaves out.
 
 //! The third step for a crate, which has MIR's type checker run on it.
 //!
@@ -295,7 +296,9 @@ pub fn crate_is_typed(
 #[never_panics]
 fn left_out_function(theorem: &Theorem, id: ItemId) -> Option<&Defined> {
     let mut left_out = theorem.left_out.as_slice().iter();
-    if !left_out.any(|it| it.id() == id && *it.item()) && !theorem.declares(id) {
+    if !left_out.any(|it| it.id() == id && matches!(it.item().as_str(), "function" | "constant"))
+        && !theorem.declares(id)
+    {
         return None;
     }
     let mut headers = theorem.headers.as_slice().iter();

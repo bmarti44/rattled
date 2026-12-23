@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: why it is safe without a proof.
 
 //! How an `Arc` or an `Rc` of a `dyn` is upcast, or opened for a method that takes `self` in one. The compiler
 //! calls these by their paths, around what it does for a box. That box points to the counts, so nothing else may
-//! use or drop it. A program that reaches this gets no verdict.
+//! use or drop it. A program that reaches this gets no verdict. Each function is `unsafe`.
 //!
 //! TODO(counted-dyn): this is a stopgap. The logic has to upcast and open these pointers itself, and then
 //! this goes.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: why it is safe without a proof.
 
 //! An id that needs no bound, for a trait such as `Error` whose impls may be generic.
 
@@ -33,6 +34,7 @@ impl Outline {
     }
 }
 
+/// It is safe all the same, since it only compares two addresses.
 mod unproved {
     use super::{NotGeneric, Outline, table};
     use crate::intrinsics::{is_same, retype};

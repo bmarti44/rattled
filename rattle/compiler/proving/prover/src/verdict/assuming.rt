@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call says that it takes only slices.
 
 //! The last step for a program that calls foreign code. Its theorem has each import's contract as a hypothesis.
 
@@ -117,7 +118,7 @@ impl Prover {
         panics_only_if { AnttMayPanic }
     {
         owners::check_program(&theorems)?;
-        cut_to_slices(&mut theorems);
+        cut_to_slices(&mut theorems, false);
         let imports = find_imports(&theorems)?;
 
         let mut missing = find_missing(&theorems, main_crate);

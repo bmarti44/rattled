@@ -1,6 +1,10 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: why it is safe without a proof.
 
 //! A `Vec`'s spare room, with no contract yet. A program that reaches this gets no verdict.
+//!
+//! It is safe all the same. The room is the vector's own, from its last element up to its capacity, and a
+//! `MaybeUninit` may hold anything.
 
 use core::mem::MaybeUninit;
 use core::slice;

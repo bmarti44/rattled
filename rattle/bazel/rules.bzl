@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: --output_groups=mir gives the MIR.
+# Changed by the Rattled project: --output_groups=mir gives the MIR, and a verdict can take whole crates.
 
 """Rules for the crates that this compiler builds.
 
@@ -234,6 +234,8 @@ def _build_whole(ctx, crate):
     return _run_step(ctx, "build", "unproved", ctx.actions.args().add_all(words), inputs)
 
 def _binary_impl(ctx):
+    if ctx.attr.whole_crates and not ctx.attr.proved:
+        fail("`whole_crates` is about the verdict, which `proved = False` leaves out")
     if foreign_info(ctx).shims:
         fail("a crate below this program calls foreign code, so the program needs `cc_deps = []`")
 
@@ -244,13 +246,17 @@ def _binary_impl(ctx):
         # An IO harness with no test writes no list, so only the plain harness declares one. The two would be equal.
         if ctx.attr.axioms and not is_io_harness(ctx):
             listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.axioms"))
-        executable = _verdict(ctx, _level_options(ctx) + _runtime_options(ctx), _hints(ctx, crate), listed)
+        options = _level_options(ctx) + _runtime_options(ctx)
+        if ctx.attr.whole_crates:
+            options.append("--whole-crates")
+            listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.left_out"))
+        executable = _verdict(ctx, options, _hints(ctx, crate), listed)
     elif ctx.attr.o3:
         executable = _build_whole(ctx, crate)
     else:
         executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate))
     published = _publish(ctx, executable)
-    return [crate, DefaultInfo(executable = published, files = depset([published] + listed)), OutputGroupInfo(_validation = checks, mir = crate.mir)]
+    return [crate, DefaultInfo(executable = published, files = depset([published] + listed)), OutputGroupInfo(_validation = checks, listed = depset(listed), mir = crate.mir)]
 
 def _test_impl(ctx):
     files = [ctx.file._runner, ctx.executable.harness, ctx.executable.io_harness, ctx.attr.crate[CrateInfo].test_list]
@@ -344,7 +350,9 @@ _RUNTIME_CONFIG = {
 _library = rule(implementation = _library_impl, attrs = _ATTRIBUTES)
 _binary = rule(
     implementation = _binary_impl,
-    attrs = _ATTRIBUTES | _RUNTIME_CONFIG | _LEVEL | _FALLBACK,
+    attrs = _ATTRIBUTES | _RUNTIME_CONFIG | _LEVEL | _FALLBACK | {
+        "whole_crates": attr.bool(doc = "Whether its verdict takes all of the `sliced` crates below it too, and not only what it reaches. NAME.verdict.left_out then lists what the crates' theorems leave out."),
+    },
     executable = True,
 )
 _crate_test = rule(

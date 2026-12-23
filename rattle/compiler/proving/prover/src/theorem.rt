@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a theorem says of what sort each item is that it leaves out.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -76,8 +77,8 @@ use std::collections::BTreeSet;
 pub struct Theorem {
     pub(crate) krate: Name,
     pub(crate) mir: Unit,
-    /// The crate's other items, each with whether it is a function.
-    pub(crate) left_out: IdVec<(), Named<bool>>,
+    /// The crate's other items, each with its sort, such as `function`.
+    pub(crate) left_out: IdVec<(), Named<Name>>,
     /// How many opaque types it hides.
     pub(crate) opaque_count: u32,
     pub(crate) hidden_parts: IdVec<(), Name>,

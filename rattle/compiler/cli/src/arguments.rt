@@ -71,6 +71,8 @@ options:
                             --no-debug-assertions, --edition and --env too
   --sliced                  let a verdict take only what it reaches; the crates below need it too.
                             The typing step then writes only that it passed
+  --whole-crates            make a verdict take all of those crates too, and list what their theorems
+                            leave out in a file beside the executable, OUTPUT.left_out
   --mir                     make a verdict write the MIR that it verified, in place of an executable;
                             `verified compile` reads that file
   --checked-logic FOLDER    the output of the logic step
@@ -210,6 +212,7 @@ pub struct Arguments<'a> {
     pub watches: bool,
     pub is_untracked: bool,
     pub is_sliced: bool,
+    pub takes_all: bool,
     pub is_trial: bool,
     pub skips_callees: bool,
     pub writes_mir: bool,
@@ -267,6 +270,7 @@ impl<'a> Arguments<'a> {
             watches: false,
             is_untracked: false,
             is_sliced: false,
+            takes_all: false,
             profile: None,
             is_trial: false,
             skips_callees: false,
@@ -318,6 +322,8 @@ impl<'a> Arguments<'a> {
                 arguments.tests = Tests::Kept;
             } else if word.as_str() == "--sliced" {
                 arguments.is_sliced = true;
+            } else if word.as_str() == "--whole-crates" {
+                arguments.takes_all = true;
             } else if word.as_str() == "--mir" {
                 arguments.writes_mir = true;
             } else if word.as_str() == "--whole-program" {
@@ -357,7 +363,7 @@ impl<'a> Arguments<'a> {
         }
         arguments.check_image()?;
         arguments.check_processor()?;
-        arguments.check_mir()?;
+        arguments.check_verdict()?;
         if arguments.is_trial && !matches!(arguments.step, Step::Theorem) {
             return Err(String::from("error: only the `theorem` step takes `--trial`"));
         }
@@ -434,7 +440,8 @@ impl<'a> Arguments<'a> {
     #[unconfined]
     fn check_outputs(&self) -> Result<(), String> {
         let (axioms, partial) = (disk::axioms_beside(self.output), disk::partial_path(self.output));
-        let mut written = vec![self.output, axioms.as_str()];
+        let left_out = disk::left_out_beside(self.output);
+        let mut written = vec![self.output, axioms.as_str(), left_out.as_str()];
         if self.is_incremental {
             written.push(partial.as_str());
         }
@@ -470,9 +477,14 @@ impl<'a> Arguments<'a> {
         Ok(())
     }
 
-    fn check_mir(&self) -> Result<(), String> {
-        if self.writes_mir && (self.image.is_some() || !matches!(self.step, Step::Verdict)) {
-            return Err(String::from("error: only a verdict with no `--image` takes `--mir`"));
+    fn check_verdict(&self) -> Result<(), String> {
+        if self.image.is_none() && matches!(self.step, Step::Verdict) {
+            return Ok(());
+        }
+        for &(option, is_given) in &[("--mir", self.writes_mir), ("--whole-crates", self.takes_all)] {
+            if is_given {
+                return Err(format!("error: only a verdict with no `--image` takes `{option}`"));
+            }
         }
         Ok(())
     }

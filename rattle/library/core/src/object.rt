@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: why it is safe without a proof.
 
 //! Trait objects. Each is a pointer and a table, and `D` is a `dyn Trait`, which only names the bounds.
 //!
@@ -216,7 +217,7 @@ unsafe fn open_mut<'a, T, D>(_object: MutDyn<'a, D>) -> &'a mut T
     crate::process::abort()
 }
 
-/// A program that reaches this gets no verdict.
+/// A program that reaches this gets no verdict. It is safe all the same, since it only gives an address.
 pub mod unproved {
     #[inline]
     pub fn address_of_hidden<D>(object: super::RefDyn<'_, D>) -> *mut u8 {

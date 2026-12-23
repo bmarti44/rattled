@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: which `repr`s there are. -->
+<!-- Changed by the Rattled project: which `repr`s there are, and a verdict can take whole crates. -->
 # Rattle reference
 
 In Rattle each value has one owner, who can lend it to many readers with `&`, or to one writer with `&mut`. It has structs, enums, pattern matching, generics, traits, closures and `async`.
@@ -74,6 +74,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `axioms` | [The axioms](#axioms) that its specs and proofs may use |
 | `logic` | A `rattle_logic`, if its specs or proofs import other AnTT libraries |
 | `sliced` | Each verdict takes only the items that the program reaches, which is faster for a large library |
+| `whole_crates` | Its verdict takes all of the `sliced` crates below it too, and lists in `NAME.verdict.left_out` what the crates' theorems leave out, but for constants |
 | `large`, `proof_megabytes` | Its steps of proving reserve more memory |
 | `threads` | Threads for each step. Raise it for a large crate. |
 

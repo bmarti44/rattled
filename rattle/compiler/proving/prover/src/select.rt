@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says of what sort each item is that it leaves out, and lists them.
 
 //! Which of a crate's MIR its theorem is about. The verdict refuses a program that needs any other.
 
@@ -241,8 +242,8 @@ pub struct Selected<'p, 'a> {
     pub statics: Vec<Declared>,
     pub thread_locals: Vec<Declared>,
 
-    /// The crate's other items, each with whether it is a function.
-    pub left_out: Vec<Named<bool>>,
+    /// The crate's other items, each with its sort, such as `function`.
+    pub left_out: Vec<Named<Name>>,
 }
 
 impl<'p, 'a> Selected<'p, 'a> {
@@ -447,7 +448,7 @@ pub fn select<'p, 'a>(
             built_in.push(it.clone());
             pointer_methods.push((function, method));
         } else {
-            left_out.push(Named::new(it.id(), it.name().clone(), true));
+            left_out.push(Named::new(it.id(), it.name().clone(), sort_of(plan, it.id())));
         }
     }
     functions.append(&mut built_in);
@@ -499,7 +500,14 @@ pub fn select<'p, 'a>(
                 Declaration::Type(_) | Declaration::Impl(_) => {}
             }
         } else {
-            left_out.push(Named::new(it.id(), it.name().clone(), false));
+            let sort = match it.item().get() {
+                Declaration::Type(_) => "type",
+                Declaration::Impl(_) => "impl",
+                Declaration::ThreadLocal(_) => "thread_local",
+                Declaration::Static(mir) if mir.writable || is_static(plan, it.id()) => "static",
+                Declaration::Static(_) => "constant",
+            };
+            left_out.push(Named::new(it.id(), it.name().clone(), Name::new(sort)));
         }
     }
     Selected {
@@ -512,15 +520,28 @@ pub fn select<'p, 'a>(
     }
 }
 
+/// Whether the source declares it as a static, and not as a constant.
+#[never_panics]
+fn is_static(plan: &Plan<'_>, id: ItemId) -> bool {
+    matches!(plan.items().find(id), Some(item) if matches!(item.kind(), ItemKind::Static(_)))
+}
+
+/// The sort of a function that is left out. A constant has one too, which computes it.
+#[never_panics]
+fn sort_of(plan: &Plan<'_>, id: ItemId) -> Name {
+    let is_constant = matches!(plan.items().find(id), Some(item) if item.constant().is_some());
+    Name::new(if is_constant { "constant" } else { "function" })
+}
+
 /// The crate's methods that have only their traits' defaults for code.
 #[never_panics]
-fn shared_methods(plan: &Plan<'_>) -> Vec<Named<bool>> {
+fn shared_methods(plan: &Plan<'_>) -> Vec<Named<Name>> {
     let mut all = Vec::new();
     for id in plan.functions().keys() {
         if plan.items().shared_default(*id).is_some()
             && let Some(item) = plan.items().find(*id)
         {
-            all.push(Named::new(*id, Name::new(item.path().as_str()), true));
+            all.push(Named::new(*id, Name::new(item.path().as_str()), Name::new("function")));
         }
     }
     all
@@ -593,6 +614,27 @@ fn is_undeclared(plan: &Plan<'_>, it: Use) -> bool {
     matches!(it, Use::Ownership(_))
         && plan.items().find(it.id()).is_none()
         && !plan.is_declared(it.id())
+}
+
+/// Each item but the constants that its own crate's theorem left out, with its sort. Every other function with a body
+/// is proved.
+#[never_panics]
+pub fn list_left_out(theorems: &[Theorem]) -> String {
+    let mut lines = BTreeSet::new();
+    for theorem in theorems {
+        for it in theorem.left_out.as_slice() {
+            let sort = it.item().as_str();
+            if sort != "constant" && !crate::link::routines::is_routine(theorem, it.id()) {
+                lines.insert(format!("{sort} {}\n", it.name().as_str()));
+            }
+        }
+    }
+
+    let mut list = String::new();
+    for line in &lines {
+        list.push_str(line);
+    }
+    list
 }
 
 /// An error for each item that some theorem's MIR names, and that its own crate's theorem left out. It only
@@ -732,7 +774,7 @@ fn reached_from(
 ) -> BTreeSet<ItemId> {
     let (mut all, mut pending) = (shared_methods(plan), Vec::new());
     for it in whole.functions() {
-        all.push(Named::new(it.id(), it.name().clone(), true));
+        all.push(Named::new(it.id(), it.name().clone(), Name::new("function")));
     }
     for it in &all {
         let Some(function) = plan.functions().get(&it.id()) else {

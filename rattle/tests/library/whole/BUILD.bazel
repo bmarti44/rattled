@@ -1,0 +1,39 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+# A program's verdict covers only what it reaches of the standard library. This one covers all of that but the
+# modules that its crates list as `unproved`. Every program without a proof of its own rests on it.
+rattle_binary(
+    name = "whole",
+    large = True,
+    whole_crates = True,
+    deps = [
+        "//library/arena",
+        "//library/bump",
+        "//library/std",
+    ],
+)
+
+filegroup(
+    name = "listed",
+    srcs = [":whole"],
+    output_group = "listed",
+)
+
+# What isn't in left_out.txt is proved, is a constant, or has no code of its own.
+sh_test(
+    name = "left_out_test",
+    size = "small",
+    srcs = ["left_out.sh"],
+    args = [
+        "$(rootpath left_out.txt)",
+        "$(rootpath :listed)",
+    ],
+    data = [
+        "left_out.txt",
+        ":listed",
+    ],
+)

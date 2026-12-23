@@ -1,0 +1,124 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the standard library's theorems leave out, and why that is safe. The verdict in this folder lists the same.
+# All other impls are proved, and so are all other functions that have a body.
+#
+# These have none. An intrinsic is a part of the language, which only the library can declare. Those that another crate
+# can name are `unsafe`, but for `os::thread_local::stage`, whose argument the type checker checks. The link compares
+# each system call with the model of Linux. `global` declares an allocator, which each program defines. The library has no
+# foreign functions.
+#
+# Constants aren't listed. src/constants.rs proves that those whose type has an invariant keep it. They are named there
+# by hand, so nothing notices a new one.
+
+# The modules that have no proof yet. The first lines of each say why it is safe all the same.
+function alloc::alloc::unproved::impl-Box-MaybeUninit-T::assume_init
+function alloc::alloc::unproved::impl-Box-MaybeUninit-T::write
+function alloc::alloc::unproved::impl-Box-T::new_uninit
+function alloc::alloc::unproved::impl-Box-T::new_zeroed
+function alloc::object::unproved::impl-Box-dyn-Any-Drop-Send-Sync-b::downcast
+function alloc::object::unproved::impl-Box-dyn-Any-Drop-Send-b::downcast
+function alloc::object::unproved::impl-Box-dyn-Any-Drop-b::downcast
+function alloc::object::unproved::impl-Box-dyn-Any-Send-Sync-b::downcast
+function alloc::object::unproved::impl-Box-dyn-Any-Send-b::downcast
+function alloc::object::unproved::impl-Box-dyn-Any-b::downcast
+function alloc::object::unproved::into_parts
+function alloc::vec::unproved::impl-Vec-T-A::spare_capacity_mut
+function core::any::outline::unproved::impl-Outline::is
+function core::mem::unproved::impl-ManuallyDrop-T::drop
+function core::mem::unproved::impl-ManuallyDrop-T::take
+function core::mem::unproved::impl-MaybeUninit-T::assume_init_read
+function core::mem::unproved::impl-MaybeUninit-T::zeroed
+function core::object::unproved::address_of_hidden
+impl core::slice::disjoint::unproved::Run::impl-Drop
+function core::slice::disjoint::unproved::Run::impl-Drop::drop
+function core::slice::disjoint::unproved::aligned_run
+function core::slice::disjoint::unproved::greatest_divisor
+function core::slice::disjoint::unproved::impl-MutSlice-a-T::align_to_mut
+function core::slice::disjoint::unproved::impl-RefSlice-a-T::align_to
+impl std::error::unproved::impl-Downcast-for-Box-dyn-Error
+impl std::error::unproved::impl-Downcast-for-Box-dyn-Error-Drop
+impl std::error::unproved::impl-Downcast-for-Box-dyn-Error-Drop-Send
+impl std::error::unproved::impl-Downcast-for-Box-dyn-Error-Drop-Send-Sync
+function std::error::unproved::impl-Downcast-for-Box-dyn-Error-Drop-Send-Sync::downcast
+function std::error::unproved::impl-Downcast-for-Box-dyn-Error-Drop-Send::downcast
+function std::error::unproved::impl-Downcast-for-Box-dyn-Error-Drop::downcast
+function std::error::unproved::impl-Downcast-for-Box-dyn-Error::downcast
+impl std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-Drop-Send-Sync-static
+function std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-Drop-Send-Sync-static::downcast_mut
+impl std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-Drop-Send-static
+function std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-Drop-Send-static::downcast_mut
+impl std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-Drop-static
+function std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-Drop-static::downcast_mut
+impl std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-static
+function std::error::unproved::impl-DowncastMut-a-for-a-mut-dyn-Error-static::downcast_mut
+impl std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-Send-Sync-static
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-Send-Sync-static::downcast_ref
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-Send-Sync-static::is
+impl std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-Send-static
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-Send-static::downcast_ref
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-Send-static::is
+impl std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-static
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-static::downcast_ref
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-Drop-static::is
+impl std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-static
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-static::downcast_ref
+function std::error::unproved::impl-DowncastRef-a-for-a-dyn-Error-static::is
+function std::object::unproved::rc::from_box
+function std::object::unproved::rc::from_opened
+function std::object::unproved::rc::into_box
+function std::object::unproved::sync::from_box
+function std::object::unproved::sync::from_opened
+function std::object::unproved::sync::into_box
+impl std::rc::object::counts::unproved::impl-From-BoxDyn-D-for-RcDyn-D
+function std::rc::object::counts::unproved::impl-From-BoxDyn-D-for-RcDyn-D::from
+function std::rc::object::counts::unproved::impl-Rc-dyn-Any-Drop-b::downcast
+function std::string::unproved::impl-String::as_mut_vec
+function std::sync::arc::object::counts::unproved::impl-Arc-dyn-Any-Drop-Send-Sync-b::downcast
+impl std::sync::arc::object::counts::unproved::impl-From-BoxDyn-D-for-ArcDyn-D
+function std::sync::arc::object::counts::unproved::impl-From-BoxDyn-D-for-ArcDyn-D::from
+
+# The compiler makes these drops itself, in compiler/lower/src/built_in.rt: for tuples of up to 17 parts, arrays, owning
+# references and what needs no drop. Code that has `core` runs the library's own impls instead, but for the owning ones.
+# An owning reference's drop only calls that of what it points to.
+function generated_0212369d82fdfcb7
+function generated_0f11a00dac5b0deb
+function generated_1a36679591416b1d
+function generated_31e67056db50a0d1
+function generated_437550f696ced1bf
+function generated_4bbffa9397000a0d
+function generated_51d5ab00d45fe13c
+function generated_6a017082f186ad01
+function generated_8988dc7772ffc2e6
+function generated_9fdf4a39ed44ee03
+function generated_a26ec62b62f261a5
+function generated_aec931597c6959bb
+function generated_b68d8c3a5e583be9
+function generated_b87c13a9d5796895
+function generated_bf38e39d9ab727f9
+function generated_c2bc00f44fc89323
+function generated_c65642c2f618fe00
+function generated_cfa864ddc255f973
+function generated_d1a5a14e3d5f122f
+function generated_d221d8082a85d6a7
+impl generated_06e63f097daa840b
+impl generated_06f1f208b18ef2d7
+impl generated_2984941e0b560b09
+impl generated_3e38f0de0db3bcfb
+impl generated_408d7d485c4cdfd9
+impl generated_56a9daf41604cf85
+impl generated_5fd041e859d6e015
+impl generated_6f2d2e1ea8fef1e6
+impl generated_845b7f6a4a3ddeb4
+impl generated_8e7ad86ea744552f
+impl generated_8ea1aba76ac7d363
+impl generated_9230d0547c310d2d
+impl generated_928623869b508827
+impl generated_963a49fd322fa742
+impl generated_a245c60ef0c57cb1
+impl generated_aacf15930c94a05d
+impl generated_c4d7488dacdeb573
+impl generated_c855728933825087
+impl generated_d89e97b794a81f41
+impl generated_db1c3d8820bef57f

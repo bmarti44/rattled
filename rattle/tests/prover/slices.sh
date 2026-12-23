@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a verdict that takes whole crates.
 
 # A verdict takes only what its program reaches of a sliced crate, and still checks all of that.
 source "$(dirname "$0")/steps.sh"
@@ -27,6 +28,7 @@ pub trait Step { const BY: isize; }
 impl Step for u8 { const BY: isize = -1; }
 pub fn step<T: Step>() -> isize { T::BY }
 pub mod raw {
+    pub static TEN: u8 = 10;
     pub fn eight() -> u8 { 8 }
     pub struct Eight;
     impl crate::Give for Eight { fn give(self) -> u8 { let Eight = self; 8 } }
@@ -75,8 +77,15 @@ proving_step verdict app --mir "$work"/{lib,app}.theorem
 [ "$(head -c 4 "$work/app.verdict" | tr -d '\0')" != $'\x7fELF' ] || fail "--mir wrote an executable"
 grep -aq lib::nine "$work/app.verdict" || fail "the MIR lacks a function that main reaches"
 ! grep -aq lib::MARK "$work/app.verdict" || fail "the MIR has a static that nothing reaches"
+proving_step verdict app --mir --whole-crates "$work"/{lib,app}.theorem
+grep -aq lib::MARK "$work/app.verdict" || fail "the MIR lacks a static, though the verdict takes whole crates"
+for it in 'function lib::raw::eight' 'static lib::raw::TEN'; do
+  grep -qx "$it" "$work/app.verdict.left_out" || fail "the list lacks the $it of an unproved module"
+done
+! grep -q 'lib::[^r]' "$work/app.verdict.left_out" || fail "the list has an item that is proved"
 
 verdict 7
+[ ! -e "$work/app.verdict.left_out" ] || fail "an older list outlived the next verdict"
 
 # A negative word's static needs wide pointers, though no function here does.
 verdict 'lib::step::<u8>(); 7'
@@ -142,7 +151,7 @@ verdict_over_mid() {
   echo "fn main() -> u8 { $1 }" > "$work/app.rt"
   proving_step theorem app "${on_lib[@]}" --interface "$work/mid.interface" \
     --codegen-interface "$work/mid.codegen-interface" "$work/app.rt"
-  proving_step verdict app "$work"/{lib,mid,app}.theorem
+  proving_step verdict app $whole "$work"/{lib,mid,app}.theorem
 }
 
 # refused MESSAGE BODY
@@ -153,8 +162,10 @@ refused() {
   fi
 }
 
+whole=
 proving_step theorem mid --sliced "${on_lib[@]}" "$work/mid.rt"
 verdict_over_mid 'mid::seven()'
+whole=--whole-crates refused 'needs `lib::rest::unproved`' 'mid::seven()'
 refused 'needs `lib::rest::unproved`' 'mid::calls(); 7'
 refused 'needs `lib::rest::unproved`' 'mid::calls_that(); 7'
 refused 'needs `lib::rest::unproved`' 'mid::through(&mid::BOTH)'
