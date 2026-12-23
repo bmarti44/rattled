@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: tests with many orders of threads.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -21,3 +22,33 @@ program_test(
     root = "shown_locks.rs",
     deps = ["//library/std"],
 )
+
+# In each of these, threads wait in one way or a few. If a wake is lost, all of them sleep in the end, and the
+# interpreter ends the run as deadlocked. But while others run, it also wakes a sleeper for no reason at times. So
+# a thread that has woken another goes to sleep at once, at a barrier, where that matters.
+#
+# We tried this on copies of the library with wakes that we had taken out or put in the wrong place. The rarest showed
+# in 18 of 1,000 seeds.
+[
+    program_test(
+        name = name,
+        srcs = [name + ".rs"],
+        output = "stdout.stdout" if name == "stdout" else None,
+        proved = False,
+        root = name + ".rs",
+        seeds = 1000,
+        deps = ["//library/std"],
+    )
+    for name in [
+        "barrier",
+        "channels",
+        "condvar",
+        "joining",
+        "mutex",
+        "native_condvar",
+        "once",
+        "parking",
+        "rw_lock",
+        "stdout",
+    ]
+]

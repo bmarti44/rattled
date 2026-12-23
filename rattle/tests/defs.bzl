@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: an interpreter_test can try many seeds.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -55,12 +56,26 @@ _run_test = rule(
     test = True,
 )
 
+_SEEDS_AT_ONCE = 4
+
+# The script runs itself with each seed. One that ends with 255 stops `xargs`.
+_EACH_SEED = """
+if [ $# = 0 ]; then
+    seq 0 {last} | xargs -P {at_once} -I SEED sh -c '
+        "$0" SEED > $TEST_TMPDIR/logSEED 2>&1 && exit
+        echo "seed SEED, again: bazel test --test_output=errors --test_arg=SEED {label}" >> $TEST_TMPDIR/logSEED
+        cat $TEST_TMPDIR/logSEED
+        exit 255' "$0" && [ -s $TEST_TMPDIR/outcome{last} ]
+    exit
+fi
+"""
+
 def _interpreter_test_impl(ctx):
     rattle, mir = ctx.executable._rattle, ctx.attr.program[CrateInfo].mir.to_list()
     text = """
-{rattle} interpret --crate-name {name} --output $TEST_TMPDIR/outcome {limits} {mir} > $TEST_TMPDIR/output || exit
-cat $TEST_TMPDIR/outcome
-head -n 1 $TEST_TMPDIR/outcome | grep -qx '{outcome}' && cmp {output} $TEST_TMPDIR/output
+{rattle} interpret --crate-name {name} --output $TEST_TMPDIR/outcome$1 ${{1:+--seed $1}} {limits} {mir} > $TEST_TMPDIR/output$1 || exit
+cat $TEST_TMPDIR/outcome$1
+head -n 1 $TEST_TMPDIR/outcome$1 | grep -qx '{outcome}' && cmp {output} $TEST_TMPDIR/output$1
 """.format(
         rattle = rattle.short_path,
         name = ctx.attr.program.label.name,
@@ -69,6 +84,9 @@ head -n 1 $TEST_TMPDIR/outcome | grep -qx '{outcome}' && cmp {output} $TEST_TMPD
         outcome = "aborted.*" if ctx.attr.status in (PANICKED, OVERFLOWED) else "returned %d" % ctx.attr.status,
         output = ctx.file.output.short_path if ctx.file.output else "/dev/null",
     )
+    if ctx.attr.seeds:
+        label = "//%s:%s" % (ctx.label.package, ctx.label.name)
+        text = _EACH_SEED.format(last = ctx.attr.seeds - 1, at_once = _SEEDS_AT_ONCE, label = label) + text
     return _script(ctx, text, [rattle] + mir + ctx.files.output)
 
 interpreter_test = rule(
@@ -76,6 +94,7 @@ interpreter_test = rule(
     attrs = LIMIT_ATTRIBUTES | {
         "output": attr.label(allow_single_file = True),
         "program": attr.label(providers = [CrateInfo]),
+        "seeds": attr.int(doc = "Runs the program with each seed below this. With 0, it runs once, with the default seed."),
         "status": attr.int(),
         "_rattle": attr.label(default = "//bazel:rattle", executable = True, cfg = "target"),
     },
@@ -114,11 +133,12 @@ def verdict_test(name, program, tags = [], **kwargs):
         fail("%s isn't proved" % program)
     _verdict_test(name = name, program = program, size = "small", tags = tags, **kwargs)
 
-def program_test(name, status = 0, input = None, output = None, interpret = True, optimize_too = False, loopback = False, ulimits = ["-s 8192"], arguments = [], variables = {}, signal = None, **kwargs):
+def program_test(name, status = 0, input = None, output = None, interpret = True, seeds = 0, optimize_too = False, loopback = False, ulimits = ["-s 8192"], arguments = [], variables = {}, signal = None, **kwargs):
     """Builds the program NAME. NAME_test runs it on these arguments, or else on a scratch directory, with
     these `ulimit` options and environment variables, and checks its status and output.
 
-    NAME_interpreter_test runs the program's MIR instead, unless it has an input.
+    NAME_interpreter_test runs the program's MIR instead, unless it has an input. With `seeds`, it does so with each
+    seed below that number, and so in as many orders of its threads.
     NAME.baseline is the same program from the baseline generator, and it has a test too.
     A program with `o3` or `baseline` has no such twin.
     With `optimize_too`, NAME.o3 and NAME.o3_crates are built at O3, as one program and crate by crate.
@@ -152,7 +172,14 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
             tags = ["manual", "needs_loopback", "runs_program"] if loopback else ["manual", "needs_processor", "runs_program"] if kwargs.get("processor") else kwargs.get("tags", []) + ["runs_program"],
         )
     if interpret and not input:
-        interpreter_test(name = name + "_interpreter_test", program = name, status = status, output = output)
+        interpreter_test(
+            name = name + "_interpreter_test",
+            program = name,
+            status = status,
+            output = output,
+            seeds = seeds,
+            tags = ["cpu:%d" % _SEEDS_AT_ONCE] if seeds else [],
+        )
 
 def joined_test(name, status = 0, **kwargs):
     """Joins a library to an image that has a foreign `main`. NAME_test runs that, as for a program."""
