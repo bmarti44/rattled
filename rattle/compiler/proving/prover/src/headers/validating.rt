@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is said of misplaced fields.
 
 //! Checks each statement against its item's description, so that `compiler/proving/statements` isn't trusted.
 
@@ -310,7 +311,7 @@ fn misplaced_field(location: Location, ty: Option<&Written<'_>>, index: usize) -
         }
 
         let text = format!(
-            "a clause, and the terms of any import around it, must list named fields in order, as in `{spelled}`, each by its own name or `_`\nto pass another term, first bind it to the field's name, as in `let {last} = .. in`; write a name that antt reserves as `«open»`\na function of the specs that is named like a variant has to be imported, be declared in `specs/Lib.antt`, or be in a module that this file names by `pub use .. as`"
+            "a clause, and the terms of any import around it, must list named fields in order, as in `{spelled}`, each by its own name or `_`\nto pass another term, first bind it to the field's name, as in `let {last} = .. in`; write a name that antt reserves as `«open»`\nif an operator may have a part of such a name, as behind `specs.f`, put `({spelled})` in parentheses, or import that operator under another name\na function of the specs that is named like a variant has to be imported, be declared in `specs/Lib.antt`, or be in a module that this file names by `pub use .. as`"
         );
         return Error::NoRule(location, text);
     }

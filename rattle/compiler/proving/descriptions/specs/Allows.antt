@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what tells an operator's word from an argument.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -67,10 +68,15 @@ allowances = [
   ("positions::check_function", unrestricted),
   ("positions::check_positions", unrestricted),
   ("positions::each_binds", unrestricted),
+  ("positions::each_is_operand", unrestricted),
+  ("positions::each_run_is_operand", unrestricted),
   ("positions::has_another_count", unrestricted),
+  ("positions::has_part", unrestricted),
   ("positions::is_from_elsewhere", unrestricted),
   ("positions::hides_an_import", unrestricted),
   ("positions::locks_bind", unrestricted),
+  ("positions::may_be_a_part", unrestricted),
+  ("positions::may_begin_an_operator", unrestricted),
   ("positions::models_by_name", unrestricted),
   ("positions::rules_bind", unrestricted),
   ("positions::spec_binds", unrestricted),

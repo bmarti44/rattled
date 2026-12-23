@@ -20,11 +20,16 @@ use antt_elab::cst::Stmt;
 use antt_elab::layout::layout;
 use antt_elab::parse::parse;
 use antt_elab::token::TokIx;
+use antt_elab::token::TokKind;
 use antt_elab::token::lex;
 use antt_terms::StackBudget;
 
 use crate::application::atoms;
 use crate::application::may_be_operator;
+use crate::import_line::Brings;
+use crate::import_line::HOLE;
+use crate::import_line::Line;
+use crate::import_line::parts;
 use crate::outline::Names;
 use crate::product::PREFIX;
 use crate::product::as_file;
@@ -59,8 +64,55 @@ pub fn arguments(text: &str, head: &str, index: usize) -> Names {
             Some(part) => vec![part.to_string(), String::new(), String::new()],
             None => Vec::new(),
         };
-        Names(read_arguments(&file, &head, index, stack).unwrap_or_else(unread))
+        let uses = read_arguments(&file, &head, index, stack);
+        let is_part = outer_part(&head).is_some();
+        let strings = |it: Use| match is_part {
+            true => vec![it.name, it.mark.to_string(), it.argument],
+            false => vec![it.argument],
+        };
+        Names(uses.map_or_else(unread, |all| all.into_iter().flat_map(strings).collect()))
     })
+}
+
+/// For each of the uses that `arguments` lists, the dotted names outside of any brackets that stand before
+/// that argument in its sequence, but the head, with spaces between them. Behind a module's name each may
+/// begin an operator, and a word after it may be a later part of that operator.
+pub fn dotted_names_before(text: &str, head: &str, index: usize) -> Names {
+    let (file, head) = (as_file(text), head.to_string());
+    on_large_stack(move |stack| {
+        let uses = read_arguments(&file, &head, index, stack).unwrap_or_default();
+        Names(uses.into_iter().map(|it| it.dotted_before.join(" ")).collect())
+    })
+}
+
+/// The parts of each operator that an import brings, by the name that it gives it, or that a term names, and so
+/// of each that the term declares.
+pub fn operator_parts(text: &str) -> Names {
+    // This only saves reading it.
+    if !text.contains(HOLE) {
+        return Names(Vec::new());
+    }
+
+    let names: Vec<String> = match (Line::read(text).map(|it| it.brings), lex(text)) {
+        (Some(Brings::Items(items)), _) => items.into_iter().map(|(_, alias)| alias).collect(),
+        (None, Ok(tokens)) => {
+            let all = (0..tokens.toks.len() as u32).map(TokIx);
+            let names = all.filter(|it| tokens.kind(*it) == TokKind::Name);
+            names.map(|it| tokens.text(text, it).to_string()).collect()
+        }
+        _ => Vec::new(),
+    };
+    let operators = names.iter().filter(|it| it.contains(HOLE));
+    let found: BTreeSet<&str> = operators.flat_map(|it| parts(it)).collect();
+    Names(found.into_iter().map(String::from).collect())
+}
+
+/// A name with one of its arguments.
+struct Use {
+    name: String,
+    mark: &'static str,
+    argument: String,
+    dotted_before: Vec<String>,
 }
 
 /// The `f` of `.f` or `f.`.
@@ -116,7 +168,7 @@ fn read_binders(file: &str, stack: StackBudget) -> Option<Vec<String>> {
     Some(names.map(String::from).collect())
 }
 
-fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> Option<Vec<String>> {
+fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> Option<Vec<Use>> {
     let tokens = layout(file, lex(file).ok()?).ok()?;
     let tree = parse(file, &tokens, stack).ok()?;
     let span = |token: TokIx| Some(tokens.toks.get(token.0 as usize)?.span);
@@ -162,7 +214,8 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
         Expr::Seq(items) => Some(items),
         _ => None,
     });
-    for application in sequences.flat_map(|items| items.split(ends)) {
+    let applications = sequences.flat_map(|all| all.split(ends).map(move |it| (all, it)));
+    for (sequence, application) in applications {
         let Some(end) = application.last().map(|it| tree.item_toks(it).1) else {
             continue;
         };
@@ -174,19 +227,32 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
                 && is_use(*name)
             {
                 heads.insert(name.0);
-                if part.is_some() {
-                    let mark = if ends_a_pattern(*name, end) { "↦" } else { "" };
-                    found.extend([tokens.text(file, *name), mark].map(String::from));
-                }
                 let argument = atoms.get(position + 1 + index);
-                found.push(argument.and_then(|it| text_of(it)).unwrap_or_default());
+                let start = argument.and_then(|it| it.first()).map(|it| tree.item_toks(it).0);
+                let dotted = sequence.iter().filter_map(|item| match item {
+                    Item::QName(it) if it != name && start.is_some_and(|end| it.0 < end.0) => {
+                        Some(tokens.text(file, *it).to_string())
+                    }
+                    _ => None,
+                });
+                found.push(Use {
+                    name: tokens.text(file, *name).to_string(),
+                    mark: if ends_a_pattern(*name, end) { "↦" } else { "" },
+                    dotted_before: dotted.collect(),
+                    argument: argument.and_then(|it| text_of(it)).unwrap_or_default(),
+                });
             }
         }
     }
 
     let all = (0..tokens.toks.len() as u32).map(TokIx);
     for name in all.filter(|it| part.is_some() && !heads.contains(&it.0) && is_use(*it)) {
-        found.extend([tokens.text(file, name), "", ""].map(String::from));
+        found.push(Use {
+            name: tokens.text(file, name).to_string(),
+            mark: "",
+            argument: String::new(),
+            dotted_before: Vec::new(),
+        });
     }
     Some(found)
 }

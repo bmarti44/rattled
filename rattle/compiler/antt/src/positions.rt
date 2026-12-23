@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what tells an operator's word from an argument.
 
 //! What a term has at each position of a λ or an application, by antt's parser.
 
@@ -23,6 +24,25 @@ pub fn arguments(text: &str, head: &str, index: usize) -> Vec<String>
     panics_only_if { AnttMayPanic }
 {
     strings(&facade::arguments(text, head, index))
+}
+
+/// For each of those uses, or of those of a name's last part `.f`, the dotted names outside of any brackets
+/// that stand before that argument in its sequence, but the head, with spaces between them. Behind a
+/// module's name each may begin an operator, and a word after it may be a later part of that operator.
+pub fn dotted_names_before(text: &str, head: &str, index: usize) -> Vec<String>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    strings(&facade::dotted_names_before(text, head, index))
+}
+
+/// The parts of each operator that an import brings, by the name that it gives it, or that a term names, and so
+/// of each that the term declares.
+pub fn operator_parts(text: &str) -> Vec<String>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    strings(&facade::operator_parts(text))
 }
 
 /// A use of a name, with one of its arguments.

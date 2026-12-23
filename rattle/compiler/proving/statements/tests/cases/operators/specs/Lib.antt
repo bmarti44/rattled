@@ -1,0 +1,42 @@
+-- Copyright 2026 The Rattled project
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+
+infixl 60 ◌⊙◌ ◌swapping◌ ◌at◌
+
+-- These two give the triple before them a last condition that takes the parameters in the other order.
+abbrev pub ◌⊙◌ {a b c d e f} :
+  {Call : Type a} {A : Type b} {B : Type c} {Claim : Type d} {Run : Type e} {Spec : Type f}
+  → (Run → (Call → A → A → B → Claim) → Spec) → (Call → A → A → B → Claim) → Run → Spec
+◌⊙◌ triple post go = triple go λ call x y result. post call y x result
+
+abbrev pub ◌swapping◌ {a b c d e f} :
+  {Call : Type a} {A : Type b} {B : Type c} {Claim : Type d} {Run : Type e} {Spec : Type f}
+  → (Run → (Call → A → A → B → Claim) → Spec) → (Call → A → A → B → Claim) → Run → Spec
+◌swapping◌ triple post go = ◌⊙◌ triple post go
+
+-- It gives a constructor its second field first.
+abbrev pub ◌at◌ : {A : Type 0} → (ℕ → ℕ → A) → ℕ → A
+◌at◌ make end = make end 0
+
+-- Its later part may be a triple's own `run`.
+infix 60 later◌run◌
+
+abbrev pub later◌run◌ {a b c d e f} :
+  {Call : Type a} {A : Type b} {B : Type c} {Claim : Type d} {Run : Type e} {Spec : Type f}
+  → (Run → (Call → A → A → B → Claim) → Spec) → (Call → A → A → B → Claim) → Run → Spec
+later◌run◌ triple post go = ◌⊙◌ triple post go
+
+-- It drops a condition.
+abbrev pub keep {a} : {Run : Type a} → Run → (ℕ → ℕ → ℕ → ℕ → Type 0) → Run
+keep it _ = it
+
+infixl 60 ◌first◌then◌
+infix 60 given◌first◌
+
+abbrev pub ◌first◌then◌ : {A : Type 0} → (ℕ → ℕ → A) → ℕ → ℕ → A
+◌first◌then◌ make one other = make one other
+
+abbrev pub given◌first◌ : {A : Type 0} → (ℕ → ℕ → A) → ℕ → A
+given◌first◌ make one = make one 0

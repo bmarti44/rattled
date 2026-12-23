@@ -1,0 +1,106 @@
+// Copyright 2026 The Rattled project
+// SPDX-License-Identifier: Apache-2.0
+
+//! In each of these an operator of the author's takes what reads as an argument of the name before it.
+
+ghost { from Rattle.refused.specs use ◌⊙◌, ◌swapping◌, ◌at◌ };
+
+/// It reads as if it promised `x`.
+pub fn by_symbol(x: u8, y: u8) -> u8
+    spec {
+        λ run. (total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) ⊙ (λ _ x y result. result ≡ x)) run
+    }
+{
+    y
+}
+
+/// So does this.
+pub fn by_word(x: u8, y: u8) -> u8
+    spec {
+        λ run. (total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) swapping (λ _ x y result. result ≡ x)) run
+    }
+{
+    y
+}
+
+pub enum Reach {
+    Nowhere,
+    Until { at: u8, end: u8 },
+}
+
+/// It reads as if `end` were the field of that name.
+pub fn of_fields(reach: &Reach, end: u8)
+    requires { reach.now ≡ types.Until at end }
+{
+}
+
+/// Here `run` is the second word of the operator that `specs.later` begins.
+pub fn by_later_word(x: u8, y: u8) -> u8
+    spec {
+        λ run. (specs.later total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) run (λ _ x y result. result ≡ x)) run
+    }
+{
+    y
+}
+
+mod renamed {
+    ghost { use Rattle.refused.specs as ops };
+
+    /// So it is here, where an import gives the module another name.
+    pub fn by_alias(x: u8, y: u8) -> u8
+        spec {
+            λ run. (ops.later total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) run (λ _ x y result. result ≡ x)) run
+        }
+    {
+        y
+    }
+}
+
+/// The operator `begin◌end` drops the condition that reads as the last one, and another λ binds `begin`.
+pub fn by_own_word(x: u8, y: u8) -> u8
+    spec {
+        λ run. let same : ℕ → ℕ = λ begin. begin in let begin◌end = specs.keep run in
+            total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) begin (λ _ x y result. result ≡ x) end
+                (λ _ _ other result. result ≡ other)
+    }
+{
+    y
+}
+
+/// The same with a word that hides the outermost λ's binder.
+pub fn by_hidden_binder(x: u8, y: u8) -> u8
+    spec {
+        λ run. let run◌end = specs.keep run in
+            total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) run (λ _ x y result. result ≡ x) end
+                (λ _ _ other result. result ≡ other)
+    }
+{
+    y
+}
+
+pub enum Stretch {
+    Empty,
+    Over { first: u8, last: u8 },
+}
+
+mod brought {
+    ghost { from Rattle.refused.specs use ◌first◌then◌ };
+
+    /// Its `last` is 0.
+    pub fn of_later_part(stretch: &super::Stretch, last: u8)
+        requires { stretch.now ≡ types.Over first last then 0 }
+    {
+    }
+}
+
+/// So it is here.
+pub fn of_module(stretch: &Stretch, last: u8)
+    requires { stretch.now ≡ specs.given types.Over first last }
+{
+}
+
+/// And here.
+pub fn of_own_word(stretch: &Stretch, last: u8)
+    requires { let first◌end : ℕ → ℕ = λ n. n in stretch.now ≡ types.Over first last end 0 }
+{
+}

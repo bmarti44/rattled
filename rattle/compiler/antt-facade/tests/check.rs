@@ -701,6 +701,27 @@ fn marks_a_use_that_ends_a_pattern() {
 }
 
 #[test]
+fn lists_the_dotted_names_before_an_argument() {
+    let before = |text| strings(antt_facade::dotted_names_before(text, ".f", 0));
+
+    assert_eq!(before("m.g a ≡ n.h m.f b × m.f c"), ["m.g n.h", "m.g n.h m.f"]);
+    assert_eq!(before("m.f m.g a"), [""]);
+    assert_eq!(before("m.g (n.h) (m.f b)"), [""]);
+    assert_eq!(before("m.g λ a. m.f b"), [""]);
+    assert_eq!(before("m.g f"), [""]);
+}
+
+#[test]
+fn lists_each_part_of_the_operators_that_a_text_names() {
+    let parts = |text| strings(antt_facade::operator_parts(text));
+
+    assert_eq!(parts("from M use a, ◌by◌to◌, ◌⊕◌ -- ◌of◌"), ["by", "to", "⊕"]);
+    assert_eq!(parts("from M use ◌at◌ as ◌on◌"), ["on"]);
+    assert_eq!(parts("let run◌end = a in run b end"), ["end", "run"]);
+    assert!(parts("λ run. run").is_empty());
+}
+
+#[test]
 fn an_interface_has_just_the_items_that_are_passed_on() {
     let interface = |other: &str| {
         let mut passing = Module::default();

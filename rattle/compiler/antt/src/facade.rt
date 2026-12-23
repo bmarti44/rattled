@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what tells an operator's word from an argument.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or aborts. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -549,6 +550,14 @@ unsafe extern "Rust" {
         panics_only_if { AnttMayPanic };
 
     pub safe fn arguments(text: &str, head: &str, index: usize) -> Names
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn dotted_names_before(text: &str, head: &str, index: usize) -> Names
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    pub safe fn operator_parts(text: &str) -> Names
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

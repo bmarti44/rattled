@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the case of operators.
 
 //! The cases in `../../cases`.
 
@@ -85,6 +86,24 @@ pub fn run_all(build: &mut Build, pool: &Pool, core: &str, cases: &str) {
             "impl-Holds-for-HoldsPlain is not stated: Unsupported(Family)",
             "impl-Holds-for-HoldsRefs has no description",
             "impl-Holds-for-HoldsPlain has no description",
+        ],
+    );
+    refuse(
+        build,
+        pool,
+        cases,
+        "operators",
+        &[
+            "by_symbol has no description",
+            "by_word has no description",
+            "of_fields has no description",
+            "by_later_word has no description",
+            "by_alias has no description",
+            "by_own_word has no description",
+            "by_hidden_binder has no description",
+            "of_later_part has no description",
+            "of_module has no description",
+            "of_own_word has no description",
         ],
     );
     build.keep(1);

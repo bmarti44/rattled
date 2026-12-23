@@ -60,6 +60,8 @@ pub use parsed::Parsed;
 pub use parts::Parts;
 pub use positions::arguments;
 pub use positions::binders;
+pub use positions::dotted_names_before;
+pub use positions::operator_parts;
 pub use product::Product;
 pub use product::binds_elsewhere;
 pub use project::Path;

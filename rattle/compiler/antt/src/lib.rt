@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what positions.rt has more.
 
 //! The proof checker antt, as a library.
 //!
@@ -43,7 +44,9 @@ pub use location::Location;
 pub use mentions::Mentions;
 pub use module::{Definition, Module};
 pub use parsed::{Form, Node, Part, parse};
-pub use positions::{Use, arguments, arguments_by_last_part, binders};
+pub use positions::{
+    Use, arguments, arguments_by_last_part, binders, dotted_names_before, operator_parts,
+};
 pub use product::{Factor, Product, binds_elsewhere, is_just_triples};
 pub use project::{File, Interface, LargeModule, Later, Project, StoredInterface, moved_by_split};
 pub use snippet::Snippet;

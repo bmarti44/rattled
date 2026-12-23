@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no operator that is a word may pass for an argument.
 
 //! antt takes parameters and fields by position, so reordering them could change a contract. A header
 //! therefore has to spell each one with its own name or `_`, and after a reordering it is refused.
@@ -143,7 +144,7 @@ pub fn check_positions(
         syntax::ItemKind::Function(function) if hides_an_import(written, function, imports) => Err(
             Error::AmbiguousName,
         ),
-        syntax::ItemKind::Function(function) => check_function(written.item, function),
+        syntax::ItemKind::Function(function) => check_function(written, function, imports),
         _ => Ok(()),
     }
 }
@@ -172,10 +173,14 @@ fn hides_an_import(written: Written<'_>, function: syntax::Function<'_>, imports
     false
 }
 
-fn check_function(item: ItemRef<'_>, function: syntax::Function<'_>) -> Result<(), Error>
+fn check_function(
+    written: Written<'_>,
+    function: syntax::Function<'_>,
+    imports: &[Import],
+) -> Result<(), Error>
     panics_only_if { AnttMayPanic }
 {
-    let mut names = Vec::new();
+    let (item, mut names) = (written.item, Vec::new());
     let parameters = function.parameters();
     for index in 0..parameters.len() {
         names.push(String::from(parameter_name(function, parameters.element(index))));
@@ -197,7 +202,7 @@ fn check_function(item: ItemRef<'_>, function: syntax::Function<'_>) -> Result<(
                 && each_binds(&antt::arguments(text, "total_if", 0), 1, &names)
                 && each_binds(&antt::arguments(text, "total_if", 1), 1, &names)
         } else {
-            !is_spec || spec_binds(text, &names)
+            !is_spec || spec_binds(text, &names) && each_run_is_operand(text, written, imports)
         };
         if !is_bound {
             return Err(Error::MisplacedBinder);
@@ -274,6 +279,52 @@ fn each_binds(conditions: &[String], first: usize, names: &[String]) -> bool
     true
 }
 
+/// The conditions behind the call are only these heads' arguments if the call is one too, and a lock's debt.
+fn each_run_is_operand(text: &str, written: Written<'_>, imports: &[Import]) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    for head in ["partial", "total", "partial_triple", "total_triple"] {
+        if !each_is_operand(text, head, 2, written, imports) {
+            return false;
+        }
+    }
+    each_is_operand(text, "total_if", 3, written, imports)
+        && each_is_operand(text, "acquiring", 1, written, imports)
+        && each_is_operand(text, "acquiring", 3, written, imports)
+}
+
+/// A word may be an operator, so that what follows it is no argument of the head. In parentheses it is none, and
+/// neither is a trait's member, like `G-Guard.debt`, since no module's name has a hyphen in front. Nor is a
+/// binder of the text's outermost λ, unless an operator has a part of that name.
+fn each_is_operand(
+    text: &str,
+    head: &str,
+    index: usize,
+    written: Written<'_>,
+    imports: &[Import],
+) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    let arguments = antt::arguments(text, head, index);
+    if arguments.is_empty() {
+        return true;
+    }
+
+    let binders = antt::binders(text);
+    let dotted = antt::dotted_names_before(text, head, index);
+    for (which, argument) in arguments.iter().enumerate() {
+        let before = dotted.get(which).map(|it| it.as_str()).unwrap_or_default();
+        let is_binder = !argument.is_empty() && binders.contains(argument);
+        if !argument.trim_start().starts_with("(")
+            && !argument.split_once(".").is_some_and(|it| it.0.contains("-"))
+            && (!is_binder || may_be_a_part(argument, before, text, written, imports))
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn models_by_name(variants: &[Variant], model: Written<'_>) -> bool
     panics_only_if { AnttMayPanic }
 {
@@ -322,8 +373,11 @@ fn applies_by_name(
 
     for (index, field) in constructor.fields.iter().enumerate() {
         let uses = antt::arguments_by_last_part(text, &constructor.name, index);
+        let dotted = antt::dotted_names_before(text, &format!(".{}", constructor.name), index);
         for (which, it) in uses.iter().enumerate() {
+            let before = dotted.get(which).map(|it| it.as_str()).unwrap_or_default();
             let is_right = stands_for(&it.argument, field)
+                && !may_be_a_part(&it.argument, before, text, written, imports)
                 || is_of_another_type(&it.name, constructor, &constructors.modules)
                 || is_of_the_specs(&it.name, &constructors.of_specs)
                 || is_from_elsewhere(&it.name, constructor, constructors, written, imports)
@@ -335,6 +389,75 @@ fn applies_by_name(
         }
     }
     true
+}
+
+/// Whether this word may be a part of an operator: of one that an import brings, that the text declares, or that
+/// one of the dotted names `before` it begins.
+fn may_be_a_part(
+    word: &str,
+    before: &str,
+    text: &str,
+    written: Written<'_>,
+    imports: &[Import],
+) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    if has_part(text, word) {
+        return true;
+    }
+    for import in imports {
+        if import.scope.has_start_of(&written.location()) && has_part(&import.text, word) {
+            return true;
+        }
+    }
+
+    for path in before.split(' ') {
+        if word != "_" && may_begin_an_operator(path, written, imports) {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_part(text: &str, word: &str) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    antt::operator_parts(text).iter().any(|it| it.as_str() == word)
+}
+
+/// Whether the path leads into a module that may have an operator of several words, which those of the crates'
+/// types never have. Other paths are a variable's fields or a trait's members.
+fn may_begin_an_operator(path: &str, written: Written<'_>, imports: &[Import]) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    for import in imports {
+        if import.scope.has_start_of(&written.location())
+            && let Some(whole) = import.whole_path(path)
+            && !is_in_types(&whole)
+        {
+            return true;
+        }
+    }
+    for import in imports {
+        if import.scope.has_start_of(&written.location()) && import.whole_path(path).is_some() {
+            return false;
+        }
+    }
+
+    let first = path.split('.').next().unwrap_or_default();
+    let is_library = first.starts_with(|it: char| it.is_uppercase()) && !first.contains('-');
+    !is_in_types(path)
+        && (is_library || matches!(first, "specs" | "package" | "std" | "native"))
+}
+
+/// This is `types.NAME` or `Rattle.CRATE.types.NAME`.
+fn is_in_types(path: &str) -> bool {
+    let mut names = path.split('.');
+    match names.next() {
+        Some("types") => true,
+        Some("Rattle") => names.nth(1) == Some("types"),
+        _ => false,
+    }
 }
 
 fn is_of_another_type(
