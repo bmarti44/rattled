@@ -735,7 +735,7 @@ I291,carry-text: a mistyped --check must not become a write (D11),PR #291,no,yes
 I292,chained must not rewrite list syntax inside strings and comments (D12),PR #292,yes,yes,3,fixed,"antt/tools/antt_lines.py (SAME, which tools/unbroken/unbroken.py --cases checks)"
 I293,bench copies.py: a comment after 'where' hid the constructors from renaming (P6),PR #293,no,no,3,open,
 I295,front-page counts: a #[cfg(test)] braced use left its ';' to be counted (P6),PR #295,no,no,3,open,
-I296,devloop/miri: the recorded key could never match the gate's key (B15),PR #296,yes,yes,3,open,
+I296,devloop/miri: the recorded key could never match the gate's key (B15),PR #296,yes,yes,3,fixed,antt/devloop.sh (it compares the three records itself)
 I297,second-reading fresh.sh: two failed checks could pass the gate (B14),PR #297,yes,yes,2,open,
 I298,port/cubical regen.sh: a relative WORKDIR was resolved (and rm -rf'd) in the tree (D11),PR #298,no,yes,3,fixed,antt/tools/test_tools.py (test_a_relative_work_folder_is_the_callers)
 I299,bazel run_tests.sh: the last test was dropped without a trailing newline (B14),PR #299,yes,yes,2,open,
