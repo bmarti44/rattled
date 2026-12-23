@@ -2,6 +2,7 @@
 """tools/ci/tests.py puts each target into one part and records each failure. ./dev test shows the first."""
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -63,12 +64,24 @@ class OnGithub(unittest.TestCase):
         with mock.patch.object(upstream, "query", side_effect=[["//not:asked_for"], tests, []]):
             self.assertEqual([*upstream.users({*tests[:2]}).values()], [set(), {*tests[:2]}, set()])
 
+    def test_options_are_for_bazel(self):
+        tests = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS]
+        query, run = mock.Mock(side_effect=[[test] for test in tests]), mock.Mock(return_value=mock.Mock(returncode=0))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.log.parent)
+        known = {"all_targets": lambda named: {name: rule("_verdict_test") for name in named}, "features": set, "query": query}
+        with mock.patch.multiple(upstream, **known), mock.patch.object(upstream.subprocess, "run", run):
+            upstream.main(1, 1, "--norun_validations", *tests)  # so there is room for all three
+        self.assertEqual((run.call_args[0][0][-1], Path("targets").read_text().split()), ("--norun_validations", tests))
+        with self.assertRaisesRegex(SystemExit, "only for the targets that you name"):
+            on_github.test("--help")
+
     def test_a_package_that_is_not_there(self):
         good = ("//...", "//compiler", "//compiler:verdicts", "//compiler/backend/link/...", "//library/std:all")
         self.assertEqual([on_github.is_there(target) for target in good], [True] * len(good))
         for target in ("//compiler/link/...", "//compiler/link:link_test", "//compiler/link"):
             with self.assertRaisesRegex(SystemExit, rf"no package for {target}\n  Look: .*'\*/link/\*BUILD.bazel'"):
-                on_github.test(target)
+                on_github.test("--norun_validations", target)
 
     def test_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"))

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Runs upstream's Bazel tests, or one part of them, and records a result for each.
 
-    tests.py PART PARTS [TARGET...]    writes results-PART-of-PARTS.json
-    tests.py rest FOLDER               runs the tests that all these parts left, for lack of AVX-512
+    tests.py PART PARTS [--OPTION...] [TARGET...]    writes results-PART-of-PARTS.json
+    tests.py rest FOLDER                             runs the tests that all these parts left, for lack of AVX-512
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
 those marked `manual`, which `//...` skips. It also finds all else that upstream's two commands for
 tests build, since only a build checks the proofs of some crates. What has no result, such as a test
-whose program didn't build, has failed.
+whose program didn't build, has failed. Options are for Bazel: --norun_validations checks no proofs.
 """
 
 import json
@@ -161,11 +161,12 @@ def features():
     return set(Path("/proc/cpuinfo").read_text(encoding="utf-8").split())
 
 
-def main(part, parts, *named):
+def main(part, parts, *words):
+    options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     rules, processor = all_targets(named), features()
     weights = {label: COMPILERS.get(label) or WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     needed = users(rules.keys())
-    if named and sum(map(bool, needed.values())) > 1:
+    if named and "--norun_validations" not in options and sum(map(bool, needed.values())) > 1:
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     chosen = rules if named else part_of(weights, needed, int(part), int(parts))
     targets = {label: hoped(rules[label], processor) for label in chosen}
@@ -177,11 +178,13 @@ def main(part, parts, *named):
     command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
+    command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     Path(f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = report(found)
+    lines[0] += "".join(f", with {option}" for option in options)
     print("\n".join(lines[:60]))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:

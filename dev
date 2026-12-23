@@ -3,7 +3,8 @@
 
 ./dev setup           get this machine ready: pinned tools in your own cache folder, no sudo
 ./dev check [PATH]    is the change right so far? PATH limits which crates are tested
-./dev test [TARGET]   run Bazel tests, by default all, on GitHub with the compiler of your last commit
+./dev test [TARGET]   run Bazel tests, by default all, on GitHub with the compiler of your last commit. Before the
+                      targets, --norun_validations leaves their proofs out, and other options for Bazel work too
 ./dev diff [TARGET]   which functions of TARGET does that compiler make other MIR for than main's? By default //library/std
 ./dev review FILE     have Astra review this checkout by the prompt in FILE. A session's ID after it goes on with that one
 ./dev merge BRANCH    move main to the branch's last commit, if it keeps every rule
@@ -22,7 +23,8 @@ def main():
     import unattended
 
     unattended.record_session()
-    command, arguments = (sys.argv[1] if len(sys.argv) > 1 else "help"), sys.argv[2:]
+    is_question = len(sys.argv) == 1 or not {"-h", "--help"}.isdisjoint(sys.argv)
+    command, arguments = "help" if is_question else sys.argv[1], sys.argv[2:]
     if command == "setup" and not arguments:
         import pinned
 
@@ -54,7 +56,7 @@ def main():
     if command == "unattended" and arguments in (["on"], ["off"], ["status"], ["run"]):
         return unattended.main(*arguments)
     print(__doc__.strip())
-    return 0 if command in ("help", "-h", "--help") else 2
+    return 0 if command == "help" else 2
 
 
 if __name__ == "__main__":

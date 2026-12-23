@@ -93,6 +93,10 @@ Most tests lie in the folder's own `tests/`. "Proof only" means that there is a 
 
 Run a test from `rattle/` with `bazel test LABEL`, on x86-64 Linux. A target `NAME_run` runs a crate's tests, and the `NAME_test` beside it checks its proofs, which takes longer. For a program, `NAME_interpreter_test` runs its MIR: if that passes and `NAME_test` fails, look in `backend/`.
 
+No function of the compiler may call itself, directly or through others, unless [a list](cli/tests/recursion/library.txt) says how deep it goes. After any change, `./dev test --norun_validations //compiler/cli/tests/recursion:rattle_test` checks that in 15 minutes.
+
+If you add, remove or rename a loop, check its crate's theorem too, as in `./dev test //compiler/resolve:resolve_test`. A function's record in `proofs/Invariants/` has to name each of its loops.
+
 | Wrong | Look in | Quick test |
 |---|---|---|
 | A file isn't found or parsed | `driver/src/modules.rt`, `syntax/` | `//compiler/syntax/tests:syntax_tests_run` |
