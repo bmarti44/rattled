@@ -305,6 +305,43 @@ refused '`Can` has no function' listing Can
 echo 'pub trait Can { fn h<T>(&self, it: &T); }' > "$work/app.rt"
 refused '`Can` has no function' listing Can
 
+# Functions that no line can limit need one that says so, unless their own contract does.
+sed 's/("quiet", unrestricted)/("", no_more),\n  ("main", unrestricted)/' "$work/lifted.antt" > "$work/main.antt"
+echo 'fn main() {}' > "$work/app.rt"
+refused "the table can't limit \`main\`" listing ''
+refused "the table can't limit \`main\`" listing main
+table=$work/main.antt limited Allows.antt
+echo 'fn main() spec { λ run. limited_to (λ _. no_effects) this-clauses run } {}' > "$work/app.rt"
+listing ''
+echo 'pub trait Can { fn both<T>(&self, _it: &T) {} }' > "$work/app.rt"
+refused "the table can't limit \`Can::both\`" listing ''
+echo 'pub trait Can { #[never_panics] fn both<T>(&self, _it: &T) {} }' > "$work/app.rt"
+listing ''
+
+# So a line for a function whose own contract says more would limit nothing, nor would one that longer lines cover.
+wide='λ run. partial (λ _. any_effects) (λ _. ⊤) run (λ _ _. ⊤)'
+echo "pub fn loud() {} pub fn run() spec { $wide } { loud() }" > "$work/app.rt"
+refused '`run` has no function to limit' listing run
+echo 'pub fn loud() {} fn main() spec { λ run. limited_to (λ _. any_effects) this-clauses run } { loud() }' > "$work/app.rt"
+refused '`main` has no function to limit' listing main
+echo 'pub mod m { unsafe extern "C" { pub safe fn getpid(); } }' > "$work/app.rt"
+refused '`m` has no function to limit' listing m
+echo 'pub mod quiet { pub fn f() {} }' > "$work/app.rt"
+sed 's/("quiet", unrestricted)/("quiet", no_more),\n  ("quiet::f", no_more)/; s/, unrestricted$//' "$work/lifted.antt" > "$work/longer.antt"
+table=$work/longer.antt refused '`quiet` has no function to limit' limited Allows.antt
+
+# A default that an impl inherits has the trait's limit, so a line that names the impl or the method can't allow less.
+echo 'pub fn loud() {} pub struct S; pub trait Can { fn g(&self); fn f(&self) { loud() } }
+  impl Can for S { fn g(&self) {} }' > "$work/app.rt"
+refused 'the default that the impl inherits as `impl-Can-for-S::f` has `unrestricted`' listing impl-Can-for-S
+refused 'the default that the impl inherits as `impl-Can-for-S::f` has `unrestricted`' listing impl-Can-for-S::f
+listing impl-Can-for-S::g
+sed 's/("quiet", unrestricted)/("impl-Can-for-S", no_more),\n  ("impl-Can-for-S::f", unrestricted)/' "$work/lifted.antt" > "$work/inherited.antt"
+table=$work/inherited.antt limited Allows.antt
+sed 's/("quiet", unrestricted)/("Can::f", no_more),\n  ("impl-Can-for-S", no_more)/; s/, unrestricted$//' "$work/lifted.antt" > "$work/both.antt"
+sed 's/{ loud() }/{ self.g() }/' "$work/app.rt" > "$work/calm.rt" && mv "$work/calm.rt" "$work/app.rt"
+table=$work/both.antt limited Allows.antt
+
 # A line for a trait would limit only the bodies in it, and not those of its impls, so it names a method.
 echo 'pub trait Can { fn h(&self); fn both(&self) { self.h() } }' > "$work/app.rt"
 refused '`Can` has no function of its own to limit, as it is a trait' listing Can

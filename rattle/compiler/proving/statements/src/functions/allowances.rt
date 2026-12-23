@@ -6,6 +6,7 @@
 
 use super::specs::spec_of;
 use crate::callable::{has_traits_spec, parameter_count};
+use crate::clauses::limit_of;
 use crate::names::{Library, list, logic};
 use crate::opaque::async_function_of;
 use crate::stating::{Located, Stated, Written};
@@ -262,8 +263,13 @@ fn without_comments(text: &str) -> String {
     code
 }
 
-/// What is wrong with a line of the table that doesn't limit just what it seems to, and what to write instead.
-pub fn find_misleading(table: &Summary, all: &[Located<'_>]) -> Option<String> {
+/// What is wrong with a table that doesn't limit just what it seems to, and what to write instead. `summaries` has
+/// those of `all`.
+pub fn find_misleading(
+    table: &Summary,
+    all: &[Located<'_>],
+    summaries: &Summaries,
+) -> Option<String> {
     // A line with no limit promises nothing, and may be for another build's code, such as the tests.
     let mut unused: Vec<&Wording> = table.wordings.iter().collect();
     unused.retain(|it| !it.part.as_str().is_empty() && in_text(it.text.as_str()).restricts());
@@ -292,7 +298,27 @@ pub fn find_misleading(table: &Summary, all: &[Located<'_>]) -> Option<String> {
                     "`{listed}` misses `{below}`, whose impl has the same name but for a count, and which may do more; give that impl a line of its own"
                 ));
             }
-            KindRef::Function(_) => unused.retain(|it| !is_within(below, it.part.as_str())),
+            KindRef::Function(function) if let Some(line) = limiting(table, below) => {
+                let (listed, limit) = (line.part.as_str(), line.text.as_str());
+                if is_passed_over(summaries, located, function) {
+                    return Some(format!(
+                        "the table can't limit `{below}`, as it is `main`, an `async fn` or a generic default method with no mark; give it the line `(\"{below}\", unrestricted)`, or `main` a `limited_to`"
+                    ));
+                }
+                let inherited = named_default(summaries, function, below, listed);
+                if let Some(allowed) = inherited
+                    && !allows_as_much(limit, allowed)
+                {
+                    return Some(format!(
+                        "`{listed}` is limited to `{}`, but the default that the impl inherits as `{below}` has `{}`; write that method in the impl, or give it a line that allows as much",
+                        limit.trim(),
+                        allowed.trim()
+                    ));
+                }
+                if inherited.is_some() || holds_for(summaries, located, function) {
+                    unused.retain(|it| it.part.as_str() != listed);
+                }
+            }
             KindRef::Type(_) if let Some(listed) = limit_on(table, below) => {
                 return Some(format!(
                     "`{listed}` is a type; its methods are under paths like `impl-Name` and `Name::impl-Drop`, so name those"
@@ -307,7 +333,40 @@ pub fn find_misleading(table: &Summary, all: &[Located<'_>]) -> Option<String> {
         }
     }
     let listed = unused.first()?.part.as_str();
-    Some(format!("`{listed}` has no function to limit; correct the path, or remove the line"))
+    Some(format!(
+        "`{listed}` has no function to limit: there is none, or each has a longer line, is foreign or inherited, or says in its own contract what it may do; correct the path, or remove the line"
+    ))
+}
+
+/// The allowance of a default that an impl inherits, if the line names that impl or the method.
+fn named_default<'s>(
+    summaries: &'s Summaries,
+    function: FunctionRef<'_>,
+    path: &str,
+    listed: &str,
+) -> Option<&'s str> {
+    let (owner, _) = path.rsplit_once("::")?;
+    let (items, id) = (function.item().items(), function.id());
+    if is_within(listed, owner) && items.get().inherited_default(id).is_some() {
+        Some(allowance_text(summaries.find(id)?))
+    } else {
+        None
+    }
+}
+
+/// Whether the function takes the limit of the line that decides, or defines one that is compared with it.
+fn holds_for(
+    summaries: &Summaries,
+    located: &Located<'_>,
+    function: FunctionRef<'_>,
+) -> bool {
+    match summaries.find(function.id()) {
+        Some(summary) => {
+            function.item().get().defines().is_some()
+                || takes_listed(summaries, located, function, summary)
+        }
+        None => true,
+    }
 }
 
 /// The paths in the table that are a function's own.
@@ -426,6 +485,11 @@ fn deciding<'t>(table: &'t Summary, path: &str) -> Option<&'t Wording> {
     found
 }
 
+/// The line that decides, if it has a limit.
+fn limiting<'t>(table: &'t Summary, path: &str) -> Option<&'t Wording> {
+    deciding(table, path).filter(|it| in_text(it.text.as_str()).restricts())
+}
+
 pub(crate) fn listed_for(summaries: &Summaries, function: FunctionRef<'_>) -> Allowance {
     in_text(listed_text(summaries, function))
 }
@@ -436,15 +500,22 @@ pub(crate) fn give_listed(all: &[Located<'_>], summaries: &mut Summaries) {
         if let KindRef::Function(function) = located.item.kind()
             && listed_for(summaries, function).restricts()
             && let Some(mut summary) = summaries.find(function.id()).cloned()
-            && (located.is_unwritten_method()
-                || spec_of(Some(located.syntax)).is_none()
-                || summary.is_releasing_drop())
-            && can_have_one(summaries, function, &summary)
+            && takes_listed(summaries, located, function, &summary)
         {
             give_allowance(&mut summary, listed_text(summaries, function));
             summaries.insert(function.id(), summary);
         }
     }
+}
+
+fn takes_listed(
+    summaries: &Summaries,
+    located: &Located<'_>,
+    function: FunctionRef<'_>,
+    summary: &Summary,
+) -> bool {
+    let has_none = located.is_unwritten_method() || spec_of(Some(located.syntax)).is_none();
+    (has_none || summary.is_releasing_drop()) && can_have_one(summaries, function, summary)
 }
 
 /// It has a plain contract that is proved, and whose limit is its own.
@@ -470,6 +541,29 @@ fn can_have_one(summaries: &Summaries, function: FunctionRef<'_>, summary: &Summ
             }
             _ => true,
         }
+}
+
+/// Whether the table can't limit a function that somebody wrote, and no contract says what it may do.
+fn is_passed_over(
+    summaries: &Summaries,
+    located: &Located<'_>,
+    function: FunctionRef<'_>,
+) -> bool {
+    let Some(summary) = summaries.find(function.id()) else {
+        return false;
+    };
+    let (item, id) = (function.item(), function.id());
+    let items = item.items().get();
+    let is_anothers = item.get().is_foreign_function()
+        || items.inherited_default(id).is_some()
+        || items.forwarded_method(id).is_some()
+        || async_function_of(item).is_some();
+    let says_it = !summary.is_plain
+        || limit_of(Some(located.syntax)).is_some()
+        || !located.is_unwritten_method() && spec_of(Some(located.syntax)).is_some()
+        || !matches!(has_traits_spec(summaries, function), Ok(false));
+
+    !is_anothers && !says_it && !can_have_one(summaries, function, summary)
 }
 
 /// `Trait-MayDo`, which is what some method may do at some arguments. It lists them as `MayPanic` does.

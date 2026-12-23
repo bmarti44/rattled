@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: an async function under a limit.
 
 # The variants of this program, for ../variants.sh.
 
@@ -76,6 +77,14 @@ check_allowing() {
 
     edit $listed/src/main.rt 'let mut items = [3, 1, 8];' 'let _later = async { 1u8 }; let mut items = [3, 1, 8];'
     fails $listed 'an async block, which has no limit' quiet-answer -effects
+
+    edit $listed/src/main.rt 'pub fn answer()' 'pub async fn later() -> u8 { 1 } pub fn answer()'
+    fails $listed 'an async function under a limit' "can't limit \`quiet::later\`"
+
+    edit $listed/src/main.rt 'pub fn answer()' 'pub async fn later() -> u8 { 1 } pub fn answer()'
+    edit $listed/specs/Allows.antt 'Allowance, allocations, no_more' 'Allowance, allocations, no_more, unrestricted'
+    edit $listed/specs/Allows.antt '("quiet", no_more)' '("quiet", no_more), ("quiet::later", unrestricted)'
+    proves $listed 'an async function whose line says that it has no limit'
 
     local library=allowing/library
 

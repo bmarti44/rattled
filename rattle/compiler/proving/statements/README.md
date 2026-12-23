@@ -104,8 +104,11 @@ A function then does only what its bounds' methods do, at any arguments, and wha
 - A callee whose own limit is just `call_named` or `call_on` needs that name in the caller's list.
 - A trait's generic method does what its impl's allowance and its own bounds do. Through a bound, it may do anything if no mark counts it.
 - A closure has its function's or its constant's allowance, unless it has a spec or is a function's path. An inherited default has the least that includes the default's and those that it rests on, with all their calls. Its impl's entry doesn't count.
-- The table passes over `main`, and any function that is foreign or `async`, or has an IO contract (even beside plain clauses), only rows, or a whole `spec` of its own or its trait's. It also passes over a generic default body with no mark, a closure in a static, the methods of a `dyn`, and an `async` block. So a limited function may return a block, but can't poll or drop it.
-- Each path with a limit needs a function in it, and a type's own path can't have a limit.
+- The table can't limit `main`, an `async fn`, or a generic default body with no mark. Where a line would, the function needs a line of its own that says so, as in `("main", unrestricted)`. For `main`, a `limited_to` will do too.
+- It passes over any function whose own contract says what it does: one that is foreign, or has an IO contract (even beside plain clauses), only rows, or a whole `spec` of its own or its trait's.
+- It also passes over a closure in a static, the methods of a `dyn`, and an `async` block. A call of one of those counts as doing anything. So a limited function may return a block, but can't poll or drop it.
+- Each path with a limit needs a function in it that takes its limit from that line, or that is marked `defines`. A type's own path can't have a limit.
+- A line for an impl or its method has to allow as much as each default that the impl inherits there. Write that method in the impl, or give it a line that says what it does. A line for a module, the crate or a function with the impl in its body isn't compared with what that impl inherits.
 - A path in the table names one thing. If a function shares its path with a module, a type or a trait, rename one, or give the function a `limited_to` and no line, if a wider one doesn't allow less. What is in the function's own body doesn't count.
 - A trait's own path can't have a limit, since the methods that an impl writes have that impl's line. Give each method of the trait that has a body a line.
 - Impls with one name differ by a count, as `impl-Name` and `impl-Name-2` do. If a line limits one of them, another that may do more needs a line of its own.

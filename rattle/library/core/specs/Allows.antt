@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: lines for `count` and `last`, which it doesn't limit.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 -- Most exceptions call an unmarked generic method or through a `dyn`, or have a proof by hand that assumes no limit.
@@ -31,6 +32,8 @@ allowances = [
   ("iter::collect::partition", unrestricted),
   ("iter::ending::impl-Iterator-for-Fuse-I::count", unrestricted),
   ("iter::ending::impl-Iterator-for-Fuse-I::last", unrestricted),
+  ("iter::iterator::Iterator::count", unrestricted),
+  ("iter::iterator::Iterator::last", unrestricted),
   ("iter::iterator::Iterator::partition", unrestricted),
   ("iter::iterator::Iterator::unzip", unrestricted),
   ("object::calls", unrestricted),

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a table is checked once each function has its summary.
 
 //! States a crate's items.
 
@@ -136,7 +137,6 @@ pub fn state(
             }
         }
     }
-    crate::contracts::owed::check_listed_paths(specs, &without_the_allocator(&own))?;
     let mut stated = statements::state_crate(
         definitions.krate(),
         &own,
@@ -145,6 +145,7 @@ pub fn state(
         &mut summaries,
         pool,
     );
+    crate::contracts::owed::check_listed_paths(specs, &without_the_allocator(&own), &summaries)?;
     let mut unsupported = Unsupported::below(items.get(), source.name, below);
     leave_out(
         source.name,

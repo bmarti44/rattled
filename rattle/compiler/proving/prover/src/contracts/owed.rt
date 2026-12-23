@@ -21,7 +21,7 @@ use base::{IdVec, ItemPath, Name, Span};
 use goals::linking;
 use pool::Pool;
 use quote::{cite, quote_index};
-use statements::{Library, Located, Owed, list};
+use statements::{Library, Located, Owed, Summaries, list};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The contracts step is given the second by its path from `specs/`.
@@ -99,10 +99,14 @@ fn check_is_no_table(file: &File) -> Result<(), Vec<Error>> {
 }
 
 #[never_panics]
-pub fn check_listed_paths(specs: &[File], own: &[Located<'_>]) -> Result<(), Vec<Error>> {
+pub fn check_listed_paths(
+    specs: &[File],
+    own: &[Located<'_>],
+    summaries: &Summaries,
+) -> Result<(), Vec<Error>> {
     if let Some(file) = specs.iter().find(|it| it.path() == TABLE)
         && let Some(table) = statements::read_allowances(file.text())
-        && let Some(text) = statements::find_misleading(&table, own)
+        && let Some(text) = statements::find_misleading(&table, own, summaries)
     {
         return Err(vec![Error::NoRule(file.location(), text)]);
     }
