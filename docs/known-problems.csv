@@ -798,7 +798,7 @@ I1537,keep submodules referenced by package-qualified imports (K28),PR #1537,no,
 I1542,"antt/mathlib/tools/check.py: on Python 3.14 (forkserver), workers get LIB=""ml"" and write self-imports; `held` ends with no verdict (K28)",issue #1542; fix offered in #1554,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1547,104.63% faster on capped adjacent-word loads in simplify (P3),PR #1547,no,no,5,open,
 I1548,"2,122.25% faster layout for a generated 2,048-tag enum (P3)",PR #1548,no,no,5,open,
-I1575,remove the folders that the cli_interface tests leave (D18),PR #1575,no,no,3,open,
+I1575,remove the folders that the cli_interface tests leave (D18),PR #1575,no,no,3,fixed,"antt/crates/antt/tests/cli_interface.rs (no test, since it is about what these tests leave)"
 I1584,"shape_report: Triangle::area returns zero for valid sides (2^52, 2^52, 1) (P7)",issue #1584; fix offered in #1648,no,no,3,open,
 I1592,carry-nat: a mistyped --check after the root must not become a write (D11),issue #1592; fix offered in #1602,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
 I1595,"Docs vs observed behaviour: derived partial_cmp, local Box-move guard, lock()/join() in the Rust dialect, stage0 memory note (D16/F4/F9)",issue #1595; fix offered in #1605,no,yes,3,open,

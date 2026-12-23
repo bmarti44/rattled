@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no interface stands for a text that can't be looked at.
+// Changed by the Rattled project: no interface stands for a text that can't be looked at, and its
+// folders go when a test ends.
 
 //! `antt interface`, and the commands that check a file over what it wrote.
 
@@ -72,6 +73,12 @@ impl Room {
             self.write(&format!("records/{it}"), record.expect("written"));
         }
         self.is(&["check", "--recheck-links", "records", "top"], code, words);
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
