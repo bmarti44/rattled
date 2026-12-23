@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a number past u64::MAX is refused, not cut short.
+// Changed by the Rattled project: a number past u64::MAX is refused, not cut short, and no shared value passes for another.
 
 //! A value as bytes, for a later run of the same build. So this is no format: it
 //! changes with the types, and whoever stores it does so under the build's id.
@@ -29,8 +29,9 @@ pub type Moving = Box<dyn Fn([u32; 2]) -> Option<[u32; 2]>>;
 pub struct Out {
     moving: Option<Moving>,
     bytes: Vec<u8>,
-    /// the shared values written so far, each with its number: by address and type, since empty lists of several types may lie at one address
-    shared: Map<(usize, std::any::TypeId), u64>,
+    /// the shared values written so far, each with its number: by address and type, since empty lists of several types may lie at one address.
+    /// Each is held here, so that no later value takes the address of one that was dropped
+    shared: Map<(usize, std::any::TypeId), (u64, Box<dyn std::any::Any>)>,
     /// shared texts go by what they say, so that the bytes do not show which holders happened to share one
     texts: TextMap<Arc<str>, usize>,
     depth: u32,
@@ -101,15 +102,17 @@ impl Out {
     fn shared<T: ?Sized + 'static>(
         &mut self,
         address: usize,
+        holder: impl std::any::Any,
         put: impl FnOnce(&mut Out) -> Option<()>,
     ) -> Option<()> {
         let address = (address, std::any::TypeId::of::<T>());
-        if let Some(&number) = self.shared.get(&address) {
+        if let Some(&(number, _)) = self.shared.get(&address) {
             return number.put(self);
         }
         0u64.put(self)?;
         put(self)?;
-        self.shared.insert(address, self.shared.len() as u64 + 1);
+        let number = self.shared.len() as u64 + 1;
+        self.shared.insert(address, (number, Box::new(holder)));
         Some(())
     }
 }
@@ -239,7 +242,7 @@ impl Wire for Arc<str> {
     fn put(&self, to: &mut Out) -> Option<()> {
         let address = Arc::as_ptr(self).cast::<u8>().addr();
         let first = *to.texts.entry(Arc::clone(self)).or_insert(address);
-        to.shared::<str>(first, |to| to.text(self))
+        to.shared::<str>(first, self.clone(), |to| to.text(self))
     }
 
     fn take(from: &mut In<'_>) -> Option<Arc<str>> {
@@ -259,7 +262,8 @@ impl Wire for antt_bytes::reads::ReadKind {
 
 impl<T: Wire + 'static> Wire for Arc<[T]> {
     fn put(&self, to: &mut Out) -> Option<()> {
-        to.shared::<[T]>(Arc::as_ptr(self).cast::<u8>().addr(), |to| to.list(self))
+        let address = Arc::as_ptr(self).cast::<u8>().addr();
+        to.shared::<[T]>(address, self.clone(), |to| to.list(self))
     }
 
     fn take(from: &mut In<'_>) -> Option<Arc<[T]>> {
@@ -269,7 +273,7 @@ impl<T: Wire + 'static> Wire for Arc<[T]> {
 
 impl<T: Wire + 'static> Wire for Arc<T> {
     fn put(&self, to: &mut Out) -> Option<()> {
-        to.shared::<T>(Arc::as_ptr(self).addr(), |to| {
+        to.shared::<T>(Arc::as_ptr(self).addr(), self.clone(), |to| {
             to.one_deeper(|to| T::put(self, to))
         })
     }
@@ -533,5 +537,21 @@ mod tests {
         assert!(bytes_of(&deep(DEEPEST - 1)).is_some() && bytes_of(&deep(DEEPEST)).is_none());
         // (a list that claims more than the bytes hold takes no more room than they could fill)
         assert!(value_of::<Vec<u64>>(&bytes_of(&(u64::MAX >> 1)).expect("a number")).is_none());
+    }
+
+    /// The second value may lie where the first lay.
+    #[test]
+    fn a_value_that_was_dropped_does_not_pass_for_the_next() {
+        struct InTurn;
+        impl Wire for InTurn {
+            fn put(&self, to: &mut Out) -> Option<()> {
+                (0..9u64).try_for_each(|n| Arc::<[u64]>::from([n; 4]).put(to))
+            }
+            fn take(from: &mut In<'_>) -> Option<InTurn> {
+                (0..9u64).try_for_each(|n| (*Arc::<[u64]>::take(from)? == [n; 4]).then_some(()))?;
+                Some(InTurn)
+            }
+        }
+        assert!(value_of::<InTurn>(&bytes_of(&InTurn).expect("bytes")).is_some());
     }
 }
