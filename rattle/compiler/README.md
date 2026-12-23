@@ -105,7 +105,7 @@ If you add, remove or rename a loop, check its crate's theorem too, as in `./dev
 | A name means the wrong thing | `resolve/src/names/`, `resolve/src/scope/` | `//compiler/resolve/tests:resolve_tests_run` |
 | The wrong method or impl is picked | `typeck/src/checker/methods/`, `traits/` | `//compiler/traits/tests:traits_tests_run` |
 | A type error is wrong or missing | `typeck/` | `//compiler/typeck/tests:cases_test` |
-| A borrow error is wrong or missing | `borrowck/` | `//compiler/borrowck/tests:all` |
+| A borrow error is wrong or missing | `borrowck/`. What is moved, lent or dropped, and when: `elaborate/src/walk/`, with guards in `guards.rt` | `//compiler/borrowck/tests:all`, `//tests/dialect/moves/...` |
 | A `match` takes the wrong arm | `typeck/src/checker/patterns.rt` (what a pattern means), then `elaborate/src/decisions.rt` | `//compiler/elaborate/tests/arms:arms_interpreter_test` |
 | A drop or the order of evaluation is wrong | `elaborate/src/drops/`, `elaborate/src/walk/` | `//compiler/elaborate/tests/order:order_interpreter_test` |
 | A cast or an operator is wrong | `elaborate/src/walk/operations.rt` picks a checked, lossy or plain one. `lower/src/emitter/` writes it. | `//compiler/lower/tests:lower_tests_run` |
