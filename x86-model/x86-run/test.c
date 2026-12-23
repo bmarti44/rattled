@@ -87,10 +87,18 @@ static int set_timer(void) {
 }
 
 static void test_timers(void) {
+  int other = set_timer();
   siginfo_t found = {.si_code = SI_TIMER};
   found.si_timerid = set_timer();
   expect("the signal of a timer", 1, describe_timer(&found));
   expect("the guest's number for it", SIGUSR1, found.si_signo);
+  long result;
+  keep_time(SYS_timer_delete, (long[6]){other}, &result);
+  expect("the signal of a timer after another has gone", 1, describe_timer(&found));
+  keep_time(SYS_timer_delete, (long[6]){found.si_timerid}, &result);
+  expect("the signal of a deleted timer", 0, describe_timer(&found));
+
+  set_timer();
   forget_timers();
   expect("a change to a timer of the parent", 0, withdrawn_timer(&found));
 }
