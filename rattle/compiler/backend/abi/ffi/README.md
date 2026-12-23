@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: foreign enums are checked. -->
+<!-- Changed by the Rattled project: foreign enums and the names of exports are checked. -->
 # Calling C and Rust
 
 An `extern` block declares functions that the program calls in its own process, and foreign code can call an `extern "C" fn`. The link writes [an adapter](adapters/src/plan.rt) between the two calling conventions for each.
@@ -42,7 +42,7 @@ pub extern "C" fn area(size: Size) -> f64 { .. }
 
 An `extern "C" fn` has the same kinds of signature, and can't be generic except in lifetimes. Its name, like an import's, is a pointer of an `extern "C" fn` type, which either language can call. That is another type than `fn`, and implements no `Fn` trait. The pointer isn't equal to the one that C has for the same import or export, so neither side can recognize a function by its address. What a call passes by value can name a generic parameter only behind a pointer. To pass a closure, give C the address of a `&mut dyn FnMut`.
 
-`#[unsafe(no_mangle)]` exports a function under its own name, and `#[unsafe(export_name = "..")]` under another. An export with the name of one of libc's functions, like `close`, replaces it with no warning. A panic ends the process, and foreign code mustn't unwind or jump past a Rattle frame, as `pthread_exit` and cancellation do.
+`#[unsafe(no_mangle)]` exports a function under its own name, and `#[unsafe(export_name = "..")]` under another. The link refuses an export with a name that a shared library in an executable image has or needs, such as libc's `close`: that library would call the export instead. An image that is linked with `-rdynamic` shows it every name, so that is refused too. To replace such a function on purpose, define it in C, and call the export from there. The system's linker says nothing of a name that only a static library has, or any in a shared object, so there an export still replaces that function with no warning. A panic ends the process, and foreign code mustn't unwind or jump past a Rattle frame, as `pthread_exit` and cancellation do.
 
 An import can't return twice, as `setjmp` and `vfork` do. After a `fork`, only the calling thread goes on in the child. It mustn't return to Rattle code if another thread may have held a lock or been in the allocator. A child process inherits the runtime's ignored `SIGPIPE` and any signals that `Signals::new` blocked, even across an `exec`, so reset those in the child.
 

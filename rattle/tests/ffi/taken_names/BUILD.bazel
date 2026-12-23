@@ -1,0 +1,53 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("//bazel:rules.bzl", "rattle_binary", "rattle_exports", "rattle_library")
+load(":refused.bzl", "refused_join_test")
+
+MESSAGE = "has or needs a function `close`, and would call the export of that name instead, so export it under another"
+
+# It doesn't link, so nothing builds it. The test uses its objects and its image.
+rattle_binary(
+    name = "program",
+    srcs = ["program.rt"],
+    cc_deps = [],
+    proved = False,
+    root = "program.rt",
+    tags = ["manual"],
+)
+
+refused_join_test(
+    name = "program_test",
+    size = "small",
+    crate = "program.crate",
+    image = "program_image",
+    message = MESSAGE,
+)
+
+rattle_library(
+    name = "library",
+    srcs = ["library.rt"],
+    proved = False,
+    root = "library.rt",
+)
+
+rattle_exports(
+    name = "exports",
+    crate = ":library",
+)
+
+cc_binary(
+    name = "c_image",
+    srcs = ["main.c"],
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+refused_join_test(
+    name = "library_test",
+    size = "small",
+    crate = ":library",
+    image = ":c_image",
+    message = MESSAGE,
+)

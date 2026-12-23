@@ -161,6 +161,12 @@ pub fn image_error(path: &str, error: &hosted::Error) -> String {
             "{path} expects an export `{}`, so link it again with this program's imports",
             name.as_str()
         ),
+        Error::Taken(name) => {
+            let name = name.as_str();
+            format!(
+                "a shared library that {path} was linked with has or needs a function `{name}`, and would call the export of that name instead, so export it under another, as with `#[unsafe(export_name = \"my_{name}\")]`"
+            )
+        }
         Error::OtherMain => format!(
             "exactly one of the crate and the foreign code in {path} must have a `main`, so link it again with this program's imports"
         ),

@@ -1,0 +1,17 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Without an error, libc would call this `close` for its own files.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn close(_: i32) -> i32 {
+    0
+}
+
+/// No shared library has this one.
+#[unsafe(no_mangle)]
+pub extern "C" fn close_all() {}
+
+fn main() -> u8 {
+    0
+}

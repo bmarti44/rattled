@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and an
+// export can't take the place of a shared library's function.
 
 //! An image of foreign code, and joining a program to it.
 //!
@@ -119,8 +120,25 @@ impl Image {
 
         match left.iter().next() {
             Some(name) => Err(Error::Lacks(Name::new(name))),
-            None => Ok(()),
+            None => self.check_names(boundary),
         }
+    }
+
+    /// The loader would give an export of the executable to each shared library that looks for its name.
+    fn check_names(&self, boundary: &Boundary) -> Result<(), Error> {
+        let is_dynamic = self.segments.iter().any(|it| it.kind == elf::PT_INTERP);
+        if boundary.exports.is_empty() || !is_dynamic {
+            return Ok(());
+        }
+
+        let sections = self.header.read_sections(&self.file).ok_or(Error::Malformed)?;
+        let shown = symbols::shown(&self.file, &sections).ok_or(Error::Malformed)?;
+        for (name, _) in &boundary.exports {
+            if shown.contains(&name.as_str().as_bytes()) {
+                return Err(Error::Taken(name.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// `program` is what our linker made with this image's stubs. Returns the executable.

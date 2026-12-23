@@ -1,0 +1,14 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The name counts, and not the function's.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn triple(number: u32) -> u32 {
+    number * 3
+}
+
+#[unsafe(export_name = "close")]
+pub extern "C" fn shut(_: i32) -> i32 {
+    0
+}

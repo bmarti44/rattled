@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an export can't take the place of a shared library's function.
 
 //! Linking a program that calls foreign code. libc starts such a program and its threads.
 //!
@@ -43,6 +44,8 @@ pub enum Error {
     Lacks(Name),
     /// The image was linked for a program that exported this function.
     NotExported(Name),
+    /// A shared library that the image was linked with has or needs a function of this export's name.
+    Taken(Name),
     /// The image was linked for a library and this isn't one, or the other way around.
     OtherMain,
     /// The image takes more than `MAX_IMAGE_BYTES`, on disk or in memory.

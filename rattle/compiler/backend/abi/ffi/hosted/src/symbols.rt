@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an export can't take the place of a shared library's function.
 
 //! Adds the program's sections and symbols to the image's, for debuggers and profilers.
 //! Linux loads none of this.
 
 use crate::elf::{self, Header, Section, Symbol};
 use crate::program::Program;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `file` is the image. `program` is to lie from `offset` to `end`, and is loaded at `address`.
 /// Returns what is to follow it.
@@ -95,6 +96,24 @@ pub fn addresses(program: &Program, prefix: &str) -> Option<BTreeMap<String, u64
         }
     }
     Some(addresses)
+}
+
+/// The names that an executable defines for its shared libraries. The system's linker puts one there if
+/// such a library has or needs it, or all of them if it is asked to.
+pub fn shown<'a>(file: &'a [u8], sections: &[Section]) -> Option<BTreeSet<&'a [u8]>> {
+    let mut names = BTreeSet::new();
+    let Some(section) = sections.iter().find(|it| it.kind == elf::SHT_DYNSYM) else {
+        return Some(names);
+    };
+    let table = section.contents(file)?;
+    let strings = elf::section_at(sections, section.link)?.contents(file)?;
+    for index in 0..table.len() as u64 / elf::SYMBOL_BYTES {
+        let symbol = Symbol::read(table, index)?;
+        if symbol.section != elf::SHN_UNDEF {
+            names.insert(elf::string_at(strings, symbol.name)?);
+        }
+    }
+    Some(names)
 }
 
 fn replace(file: &mut Vec<u8>, sections: &mut [Section], index: u64, contents: &[u8]) -> Option<()>
