@@ -1,0 +1,7 @@
+error: these rules are malformed, or have an unsupported fragment
+ --> builtin_tail.rt:7:14
+  |
+7 | macro_rules! grab {
+  |              ^^^^
+
+found 1 error

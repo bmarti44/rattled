@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a built-in macro's rule can write.
 
 from RattleGenerated.Prelude use ThisTarget
 mod BuiltIn {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,8 +9,8 @@ from Prim.Native.Nat use ◌-◌
 use Rattle.expansion.crate.given {𝓁} as goal
 use Rattle.goal_lemmas.specs.Loops as loops
 
-abbrev pub built_in-impl-BuiltIn-a-quote : goal.built_in-impl-BuiltIn-a-quote-given {0}
-built_in-impl-BuiltIn-a-quote = record { loop-written = λ now. Unit }
+abbrev pub built_in-impl-BuiltIn-a-quote_from : goal.built_in-impl-BuiltIn-a-quote_from-given {0}
+built_in-impl-BuiltIn-a-quote_from = record { loop-written = λ now. Unit }
 
 abbrev pub built_in-impl-BuiltIn-a-with_tests : goal.built_in-impl-BuiltIn-a-with_tests-given {0}
 built_in-impl-BuiltIn-a-with_tests = record {

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what a built-in macro's rule can write.
 
 mod invariants {𝓁} where
 pub mod Writers
@@ -21,7 +22,7 @@ pub from Rattle.expansion.crate.invariants.Bindings {𝓁} use bindings-impl-Mat
 pub from Rattle.expansion.crate.invariants.BuiltIn.Debug {𝓁} use
     built_in-debug-arm, built_in-debug-header, built_in-debug-index_of, built_in-debug-write
 pub from Rattle.expansion.crate.invariants.BuiltIn {𝓁} use
-    built_in-impl-BuiltIn-a-quote, built_in-impl-BuiltIn-a-with_tests
+    built_in-impl-BuiltIn-a-quote_from, built_in-impl-BuiltIn-a-with_tests
 pub from Rattle.expansion.crate.invariants.Contracts {𝓁} use
     contracts-impl-Constant-print, contracts-impl-Written-owns_its_contracts, contracts-number
 pub from Rattle.expansion.crate.invariants.Derive {𝓁} use

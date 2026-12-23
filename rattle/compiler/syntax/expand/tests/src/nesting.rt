@@ -3,9 +3,9 @@
 // Changed by the Rattled project: tests of our fixes.
 
 use base::{ItemId, Name, Span};
-use expansion::{Conditions, Configuration, Error, Expander, Macro, Scope, Tests};
+use expansion::{Conditions, Configuration, Error, Expander, Macro, Scope, TestBelow, Tests};
 use limits::{DEFAULT_MACRO_DEPTH, EffortConfig, Limit};
-use syntax::{Input, Origin};
+use syntax::{Input, Origin, ParsedFile};
 
 /// Every path names the same macro.
 #[derive(Drop)]
@@ -39,15 +39,32 @@ impl<'m> Scope<'m> for Only<'m> {
 
 /// The tokens that `m!` writes as items, with one space between them. A fragment's bracket is a `|`.
 fn expand(rules: &str, arguments: &str) -> Result<String, Error> {
+    let expanded = expand_with(
+        &Configuration::without_features(Tests::Erased),
+        rules,
+        arguments,
+    )?;
+    let mut words = Vec::new();
+    for text in expanded.file().input().texts() {
+        words.push(if text == " " { "|" } else { text });
+    }
+    words.retain(|word| *word != "\n");
+    Ok(words.join(" "))
+}
+
+fn expand_with(
+    configuration: &Configuration,
+    rules: &str,
+    arguments: &str,
+) -> Result<ParsedFile, Error> {
     let rules = Macro::new(ItemId::root("test"), Input::source(rules), false)?;
-    let configuration = Configuration::without_features(Tests::Erased);
     let text = format!("m! {{ {arguments} }}");
     let file = syntax::parse_file(&text);
     let calls = file.items().get(0).expect("it is there").calls();
     match Expander::item(
         &mut Only {
             rules: &rules,
-            configuration: &configuration,
+            configuration,
         },
         file.input(),
         syntax::TokenBuf::new(),
@@ -55,14 +72,7 @@ fn expand(rules: &str, arguments: &str) -> Result<String, Error> {
         &calls,
         &EffortConfig::default(),
     ) {
-        Ok((expanded, _)) => {
-            let mut words = Vec::new();
-            for text in expanded.file().input().texts() {
-                words.push(if text == " " { "|" } else { text });
-            }
-            words.retain(|word| *word != "\n");
-            Ok(words.join(" "))
-        }
+        Ok((expanded, _)) => Ok(expanded),
         Err((_, error)) => Err(error),
     }
 }
@@ -85,7 +95,7 @@ fn a_built_in_macro_finds_a_deep_value() {
     let depth = 100_000;
     let matcher = nested("$( a ", "$name:ident", " )?", depth);
     let rules = format!(
-        "{{ (start $($t:tt)*) => {{ type T = [u8; {{ m!($($t)*); }}]; }}; ({matcher}) => {{ builtin # stringify fmt }} }}"
+        "{{ (start $($t:tt)*) => {{ type T = [u8; {{ m!($($t)*); }}]; }}; ({matcher}) => {{ builtin # stringify }} }}"
     );
     let arguments = format!("start {} b", "a ".repeat(depth));
     assert_eq!(
@@ -230,4 +240,21 @@ fn a_variable_named_prove_starts_no_claim() {
 fn a_macro_takes_no_inner_mark() {
     let rules = "{ ($($any:tt)*) => {} }";
     assert_eq!(expand(rules, "#![total]"), Err(Error::TakesContract));
+}
+
+/// Otherwise a callback that takes the path apart could read a variable of that name.
+#[test]
+fn a_tests_name_is_not_as_if_the_caller_wrote_it() {
+    let mut configuration = Configuration::without_features(Tests::Erased);
+    configuration.tests_below.push(TestBelow {
+        id: ItemId::root("below"),
+        krate: Name::new("below"),
+        name: Name::new("hidden"),
+        has_io: false,
+    });
+    let rules = "{ (start $callback:ident) => { builtin # with_tests }; ($id:literal => ::$krate:ident::$name:ident,) => { struct $name; } }";
+    let expanded = expand_with(&configuration, rules, "start m").expect("it matches");
+    let input = expanded.file().input();
+    let position = input.as_str().find("hidden").expect("it is there");
+    assert!(input.origin_at(position as u32) != Origin::Source);
 }

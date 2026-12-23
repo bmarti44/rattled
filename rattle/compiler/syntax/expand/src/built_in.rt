@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a built-in macro's rule can write.
 
 //! What a rule writes if its body is `builtin # NAME MODULE`.
 //!
@@ -115,6 +116,12 @@ impl<'a> BuiltIn<'a> {
         }
     }
 
+    /// Whether nothing follows its name but `MODULE`. In what it writes, any other tokens would count as
+    /// the caller's own, and could name the caller's variables.
+    pub(crate) fn is_well_formed(self) -> bool {
+        self.body.open + 4 == self.body.close || self.is_module_path()
+    }
+
     fn is_module_path(self) -> bool {
         let (first, after) = (self.body.open + 4, self.body.close);
         let mut index = first + 1;
@@ -142,7 +149,9 @@ impl<'a> BuiltIn<'a> {
                 continue;
             }
             let (krate, name) = (test.krate.as_str(), test.name.as_str());
-            self.quote(
+            // The callback could use a test's name alone, and then it mustn't be a variable's.
+            self.quote_from(
+                Origin::Mark(0),
                 &format!("{} => ::{krate}::{name},", test.id.to_bits()),
                 &mut out,
             )?;
@@ -223,12 +232,16 @@ impl<'a> BuiltIn<'a> {
 
     /// Appends the tokens of some fixed code, in which a `$` stands for the module.
     fn quote(self, code: &str, out: &mut TokenBuf) -> Result<(), Error> {
+        self.quote_from(Origin::Source, code, out)
+    }
+
+    fn quote_from(self, origin: Origin, code: &str, out: &mut TokenBuf) -> Result<(), Error> {
         for (_, written) in read(Input::source(code))? {
             let token = &written.into_name();
             if token.kind() == Kind::Plain(TokenKind::Unknown) {
                 self.tokens.copy(self.body.open + 4, self.body.close, out);
             } else {
-                out.push_traced(token, Origin::Source, token.is_joint(), self.trace);
+                out.push_traced(token, origin, token.is_joint(), self.trace);
             }
         }
         Ok(())

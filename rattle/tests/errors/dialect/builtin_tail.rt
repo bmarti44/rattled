@@ -1,0 +1,20 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The compiler copies what follows a macro's `builtin # NAME` as the caller's own tokens, so that can only be
+//! the path of a module.
+
+macro_rules! grab {
+    ($name:literal) => { builtin # option_env { count += 1; } core::option::Option };
+}
+
+macro_rules! fine {
+    ($name:literal) => { builtin # option_env $crate::option::Option };
+    () => { builtin # line };
+}
+
+fn counted() -> u8 {
+    let mut count = 1;
+    grab!("AN_UNSET_VARIABLE");
+    count
+}
