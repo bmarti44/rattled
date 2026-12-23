@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: its cases wait for a stand-in that a signal ends.
 
 """Checks that a build of antt still admits a deep nest of recursive calls: a floor under how deep a text may nest.
 
@@ -284,7 +285,9 @@ def cases():
             ),
         ]:
             made[name] = stand_in(d, name, body)
-            got, said = verdict(made[name], 2_000, seconds=1)
+            # (where a handler takes core dumps, a program that a signal ends may be gone only after a second)
+            seconds = 1 if name == "never-ends" else SECONDS
+            got, said = verdict(made[name], 2_000, seconds)
             if (
                 got != want
                 or any(w not in said for w in words)
