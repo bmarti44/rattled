@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two traces make one, with each read once.
 
 //! The read recorder (`docs/parallelism.md`).
 //!
@@ -81,6 +82,15 @@ impl Trace {
     pub(crate) fn answers(&self) -> impl Iterator<Item = ItemRef> + '_ {
         (self.reads.iter().filter(|r| r.kind == ReadKind::Answer)).map(|r| r.item())
     }
+
+    /// The trace of a task that made these reads and then those of `later`.
+    pub(crate) fn then(mut self, later: Trace) -> Trace {
+        let mut seen: HashSet<Read, crate::store::FixedState> =
+            self.reads.iter().copied().collect();
+        let new = later.reads.into_iter().filter(|it| seen.insert(*it));
+        self.reads.extend(new);
+        self
+    }
 }
 
 /// The session that a task serves and the trace that it records.
@@ -133,5 +143,30 @@ impl TaskState {
     /// The trace so far, of a task that a limit has stopped. It allocates nothing.
     pub(crate) fn what_was_read(&mut self) -> Trace {
         std::mem::take(&mut self.trace)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::{Error, ErrorKind};
+
+    /// One item read in two ways is two reads.
+    #[test]
+    fn an_error_that_was_found_later_has_each_read_once_in_first_read_order() {
+        let read = |id, kind| Read::of(ItemRef::Def(DefId(id)), kind);
+        let [a, b] = [1, 2].map(|id| read(id, ReadKind::Interface));
+        let [c, a_body] = [3, 1].map(|id| read(id, ReadKind::Body));
+        let refused = |reads: &[Read]| {
+            let reads = reads.to_vec();
+            Error::new(ErrorKind::TypeMismatch, "refused").having_read(Trace { reads })
+        };
+        let both = |first: &[Read], later: &[Read]| {
+            let found = refused(first).as_found(refused(later));
+            found.reads().reads.clone()
+        };
+        assert_eq!(both(&[a, b], &[b, a_body, a, c]), [a, b, a_body, c]);
+        assert_eq!(both(&[a, b], &[]), [a, b]);
+        assert_eq!(both(&[], &[b, a]), [b, a]);
     }
 }

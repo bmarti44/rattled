@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two refusals that meet have each read once.
 
 //! Kernel errors. The *kind* is an enum and is what fixtures pin (`fixtures/README.md`); what an
 //! error says is prose for people and is never matched on.
@@ -384,10 +385,10 @@ impl Error {
         self
     }
 
-    /// `found`, which says what is wrong, in place of this refusal, of the reads of both.
+    /// `found`, which says what is wrong, in place of this refusal, of the reads of both: this refusal's were made first.
     #[cold]
     pub fn as_found(self, mut found: Error) -> Error {
-        (found.said.reads.reads).extend(self.said.reads.reads);
+        found.said.reads = self.said.reads.then(found.said.reads);
         found
     }
 
