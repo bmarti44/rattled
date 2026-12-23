@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: antt's executable is the same wherever it is built.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -51,12 +52,18 @@ require_same_crates() {
 }
 
 # build_antt OPTION... Cargo runs in antt's folder, which chooses the toolchain.
-# Its copy of antt's lock file changes only in the allocator.
+# Its copy of antt's lock file changes only in the allocator. Cargo puts a hash of where a crate lies into
+# its symbols, relative to antt only if it is below that, so a link there leads to the allocator.
 build_antt() {
+  local folder
+  folder=$(cd ../antt && pwd -P)
   install -D -m 644 ../antt/Cargo.lock build/cargo/antt/Cargo.lock
-  env -C ../antt cargo build --release --package antt --target $musl "$@" \
+  mkdir -p "$folder/target"
+  ln -sfn "$PWD/bootstrap/image/for-antt" "$folder/target/for-antt"
+  env -C "$folder" cargo build --release --package antt --target $musl "$@" \
+    -Z trim-paths --config 'profile.release.trim-paths="all"' \
     --config "resolver.lockfile-path='$PWD/build/cargo/antt/Cargo.lock'" \
-    --config "patch.crates-io.mimalloc.path='$PWD/bootstrap/image/for-antt'"
+    --config "patch.crates-io.mimalloc.path='$folder/target/for-antt'"
   require_same_crates build/cargo/antt/Cargo.lock
   install -D build/cargo/$musl/release/antt build/cargo/release/antt
 }
