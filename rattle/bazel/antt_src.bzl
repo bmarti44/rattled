@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the third-party crates have overflow checks too.
 
 """antt's crates as a repository, with the third-party crates at the versions in antt's Cargo.lock.
 
@@ -35,8 +36,9 @@ _LOADS = """load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
 load("@rules_rust//rust:defs.bzl", "rust_library")
 """
 
+# AnTT asks for overflow checks in all that it links, since both kernels compute with num-bigint.
 def _call(rule, data, **attributes):
-    common = 'srcs = glob(["**/*.rs"]), %s = glob(["**"]), rustc_flags = %r' % (data, RUSTC_FLAGS + ["--cap-lints=allow", "-Copt-level=3"])
+    common = 'srcs = glob(["**/*.rs"]), %s = glob(["**"]), rustc_flags = %r' % (data, RUSTC_FLAGS + ["--cap-lints=allow", "-Copt-level=3", "-Coverflow-checks=on"])
     return "%s(%s, %s)\n" % (rule, common, ", ".join(["%s = %r" % it for it in attributes.items()]))
 
 def _build_file(name, version):

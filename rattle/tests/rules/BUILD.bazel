@@ -1,9 +1,10 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the test of AnTT's overflow checks is new.
 
 load("//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 load("//tests:defs.bzl", "theorem_test")
-load(":defs.bzl", "proves_test")
+load(":defs.bzl", "overflow_checks_test", "proves_test")
 
 rattle_library(name = "below")
 
@@ -80,4 +81,9 @@ proves_test(
     name = "theorem_test",
     proves = BELOW + [":proved_library"],
     target = ":theorem",
+)
+
+overflow_checks_test(
+    name = "antt_overflow_checks_test",
+    target = "@antt_src//:antt",
 )

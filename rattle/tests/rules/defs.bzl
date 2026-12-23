@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: overflow_checks_test is new.
 
-"""A test of which proofs a build would run. It reads the action graph, and builds nothing."""
+"""Tests of which proofs a build would run, and of AnTT's flags. They read the action graph, and build nothing."""
 
 load("//bazel:proofs.bzl", "ProofInfo")
 
@@ -31,6 +32,13 @@ def _needed_files(target):
         pending = [makers[file].inputs for file in found if file in makers]
     return needed
 
+def _script(ctx, errors):
+    """A test that prints the errors, and passes if there are none."""
+    script = ctx.actions.declare_file(ctx.label.name + ".sh")
+    lines = ['echo "Building %s %s."\n' % (ctx.attr.target.label, error) for error in errors]
+    ctx.actions.write(script, "#!/bin/sh\n%sexit %d\n" % ("".join(lines), 1 if errors else 0), is_executable = True)
+    return [DefaultInfo(executable = script)]
+
 def _proves_test_impl(ctx):
     needed = _needed_files(ctx.attr.target)
     errors = ["doesn't prove %s" % crate.label for crate in ctx.attr.proves if crate[ProofInfo].theorem not in needed]
@@ -38,11 +46,7 @@ def _proves_test_impl(ctx):
     # Every step of proving reads the checked logic.
     if not ctx.attr.proves and ctx.file._logic in needed:
         errors.append("runs a proof")
-
-    script = ctx.actions.declare_file(ctx.label.name + ".sh")
-    lines = ['echo "Building %s %s."\n' % (ctx.attr.target.label, error) for error in errors]
-    ctx.actions.write(script, "#!/bin/sh\n%sexit %d\n" % ("".join(lines), 1 if errors else 0), is_executable = True)
-    return [DefaultInfo(executable = script)]
+    return _script(ctx, errors)
 
 _proves_test = rule(
     implementation = _proves_test_impl,
@@ -58,3 +62,25 @@ _proves_test = rule(
 def proves_test(**kwargs):
     """Checks that building `target` proves the crates in `proves`, or with none, that it runs no proof."""
     _proves_test(**dict(kwargs, size = "small"))
+
+def _overflow_checks_test_impl(ctx):
+    # The aspect also sees the toolchain's own programs, which come from other repositories.
+    flags = {
+        action.outputs.to_list()[0].path: [flag for flag in action.argv if "overflow-checks" in flag]
+        for action in ctx.attr.target[_GraphInfo].actions.to_list()
+        if action.mnemonic == "Rustc" and action.outputs.to_list()[0].owner.repo_name == ctx.attr.target.label.repo_name
+    }
+    errors = ["compiles %s without overflow checks" % name for name, found in flags.items() if found[-1:] != ["-Coverflow-checks=on"]]
+    if not [name for name in flags if "/libnum_bigint" in name]:
+        errors.append("doesn't seem to compile num-bigint")
+    return _script(ctx, errors)
+
+_overflow_checks_test = rule(
+    implementation = _overflow_checks_test_impl,
+    attrs = {"target": attr.label(aspects = [_graph])},
+    test = True,
+)
+
+def overflow_checks_test(**kwargs):
+    """Checks that each Rust crate of AnTT below `target`, third-party ones included, is compiled with overflow checks."""
+    _overflow_checks_test(**dict(kwargs, size = "small"))

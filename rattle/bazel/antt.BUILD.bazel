@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
-# Changed by the Rattled project: antt-elab's stamp covers antt-process-sys.
+# Changed by the Rattled project: antt-elab's stamp covers antt-process-sys, and its build script has overflow checks.
 
 """antt's crates, as the one package of @antt_src. Adapted from the earlier Rattle's build."""
 
@@ -185,6 +185,7 @@ cargo_build_script(
     ),
     edition = "2024",
     pkg_name = "antt-elab",
+    rustc_flags = ["-Coverflow-checks=on"],
     rundir = ".",
     version = "0.0.0",
 )
