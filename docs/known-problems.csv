@@ -690,7 +690,7 @@ I169,"x86-run: without --net, sendto/sendmsg with a zero-length address get EACC
 I170,"x86-run: timers.c's table grows with every timer ever created, and each execve deletes every id ever issued (S17)",issue #170; fix offered in #184 #232,no,no,3,open,
 I171,Fix unsupported-test harness silently ignoring failing case scripts (B14),PR #171,yes,yes,2,open,
 I172,antt-export: refuse whole-file export of withheld definitions instead of panicking (K19),PR #172,no,no,3,open,
-I174,antt-proved: refuse grammar count overflows instead of wrapping (K18),PR #174,yes,yes,3,open,
+I174,antt-proved: refuse grammar count overflows instead of wrapping (K18),PR #174,yes,yes,3,fixed,antt/kernels/proved/src/grammar.rs (a_count_past_u32_max_is_a_limit)
 I175,antt-native: make ScalarLiterals::reduce fallible and validate payloads (K18),PR #175,yes,yes,3,open,
 I176,"fix factual inaccuracies in README, reference and model docs (D16)",PR #176,no,no,4,open,
 I181,No published checker build - downstream AnTT users cannot reproduce a check (M6),issue #181; fix offered in #252,no,no,4,open,

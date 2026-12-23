@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a count that doesn't fit its table is a limit, and doesn't wrap.
 
 //! The grammar of raw terms (raw-terms.md), after antt-judge's load.rs. It can only refuse: no yes rests on it. census.rs reads `Items`.
 use kernel::advice::door::Board;
@@ -19,6 +20,11 @@ pub type Res<X = ()> = Result<X, u8>;
 
 pub fn want(ok: bool, kind: u8) -> Res {
     ok.then_some(()).ok_or(kind)
+}
+
+/// A count for a table of `u32`. Wrapped, it would let the filter pass over what it is to look at.
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or_else(|_| stop(Stop::Limit(0)))
 }
 
 /// A value for each definition, data declaration and record, for all hands. Few values differ, so each is kept once.
@@ -549,7 +555,7 @@ impl Walk<'_> {
             (11, Item::Data(d)) if n.b < d.sorts as u64 => Ok(d.levels),
             (11 | 13, _) if own.is_some() => Err(INVALID_SIGNATURE),
             (13, Item::Data(d)) if n.b < d.sorts as u64 => {
-                it.room = (d.params + d.sorts + d.cons.len()) as u32;
+                it.room = count(d.params + d.sorts + d.cons.len());
                 Ok(d.levels + 1)
             }
             (11 | 13, _) => Err(UNKNOWN_DATA),
@@ -737,7 +743,7 @@ impl Walk<'_> {
         };
         self.plan.push(usize::from(tag != 7 && it.places != 0));
         self.infos.push(Info {
-            steps: it.1.len() as u32,
+            steps: count(it.1.len()),
             ..it.0
         });
         Ok(())
@@ -817,7 +823,8 @@ impl Walk<'_> {
                 Step::Bind(class) => {
                     let (term, list) = (matches!(class, Class::Term), list as usize);
                     if far.lists[list][class as usize] == 0 && !(term && list == 0) {
-                        far.lists[list][class as usize] = far.lists.len() as u32;
+                        // (its key is one more)
+                        far.lists[list][class as usize] = count(far.lists.len() + 1) - 1;
                         reserved(far.lists.try_reserve(1));
                         far.lists.push([0; 4]);
                     }
@@ -939,6 +946,7 @@ pub fn walk(
     bytes: u64,
 ) -> Res<(Vec<usize>, Res)> {
     items.takes(p)?;
+    count(p.nodes.len());
     let own = if let Body::Data(_, params, sorts, cons) = &p.body {
         Some(counts(p, params, sorts, cons))
     } else {
@@ -994,4 +1002,42 @@ pub fn walk(
         _ => {}
     }
     Ok((w.plan, want(!w.mixed_face, ILL_SORTED)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    /// An eliminator of a sort with 2^32 - 1 parameters has room for 2^32 arguments, which wrapped to none.
+    #[test]
+    fn a_count_past_u32_max_is_a_limit() {
+        let items = Items::default();
+        let wide = Counts {
+            levels: 0,
+            params: u32::MAX as usize,
+            sorts: 1,
+            cons: Vec::new(),
+        };
+        items.all.set(1, 7, Item::Data(Arc::new(wide)));
+        let eliminator = Node {
+            tag: 13,
+            a: 7,
+            b: 0,
+            c: 0,
+            xs: vec![0],
+        };
+        let part = Part {
+            trusted: false,
+            id: 1,
+            nodes: vec![eliminator],
+            arity: 0,
+            body: Body::Def(0, 1, 0, 0),
+        };
+        let walked = catch_unwind(AssertUnwindSafe(|| {
+            walk(&items, &[vec![0]], &part, 1 << 20, 1 << 20).is_ok()
+        }));
+        let why = walked.expect_err("the count wrapped");
+        assert!(matches!(why.downcast_ref::<Stop>(), Some(Stop::Limit(0))));
+    }
 }

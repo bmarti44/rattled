@@ -1,5 +1,5 @@
 # The record of attack: AnTT's, and the public record of other systems
-
+<!-- Changed by the Rattled project: the faults that this fork mended are marked so. -->
 `overview.md` has the summary; this page has the rows.
 It was first counted on 2026-11-24. Nearly all rows were found by AI agents that attacked or read the code, on made-up text.
 A *wrong yes* is a text that AnTT accepted and should have refused, or that meant another term than it reads.
@@ -88,7 +88,7 @@ The proved kernel (`kernel/proved.md` has the theorem, its limits and what it tr
 | real items | `lib`, the ports, all of Mathlib as translated terms, and, by an earlier version, Rattle's folder and compiler (130 million items, counted for each unit of the build, over 703 axioms and what other units judged): all accepted |
 | questions | the new kernel's 1.4 million, with mutants of levels, seals, annotations and records among them: no other verdict, 8 unanswered. Of 9,109 accepted texts of past attacks it refuses none, and meets a limit on 3 |
 | its `unsafe` code | Miri passes the store and small sessions under both aliasing models; a build whose heaps move at each reset gave no crash and no other verdict on 36 sets and five libraries at up to 16 threads (run only by the code's writer) |
-| where it parted from the rules | an earlier version accepted an extension type whose last clause is `⊥ ↦ []` (nothing false followed), and refused two kinds of right text; and its filter of the grammar gave up after a count, so an edited file with an ill-formed term passed (nothing false followed); all mended. Open: a forged file can keep it running past its limits; and a made twin of a 64-bit hash makes it refuse a true text; and a count that wraps lets a crafted file skip the class check of its variables (a file of 4 GiB; nothing false followed) |
+| where it parted from the rules | an earlier version accepted an extension type whose last clause is `⊥ ↦ []` (nothing false followed), and refused two kinds of right text; and its filter of the grammar gave up after a count, so an edited file with an ill-formed term passed (nothing false followed); and a count in that filter that wrapped let a crafted file skip the class check of its variables (a file of 4 GiB; nothing false followed); all mended. Open: a forged file can keep it running past its limits; and a made twin of a 64-bit hash makes it refuse a true text |
 | not done | a proof of our own rules; a model under `lem` or `ac`; a reading by a person; months of use |
 
 ## 1b. The new elaborator
