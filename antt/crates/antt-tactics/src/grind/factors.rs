@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a quotient is compared with the sum of up to four others.
 
 //! Products follow the order of their factors: `y * a ≤ y * b` is added from `a ≤ b`, where the values break it.
 
@@ -358,7 +359,7 @@ impl Search<'_, '_, '_> {
             || self.monotonicity(&all, &all, [-1, -1])?)
     }
 
-    /// Compares a quotient with another factor, the sum of two or a small number, and a divisor with a small number; with `any`, each
+    /// Compares a quotient with another factor, the sum of some others or a small number, and a divisor with a small number; with `any`, each
     /// factor with 0.
     fn against_near_numbers(
         &mut self,
@@ -379,15 +380,25 @@ impl Search<'_, '_, '_> {
                 ..q.clone()
             };
             let other = |b: &&Choice| quotient && !self.same(q.x, b.x) && self.same_rest(q, b);
-            let mut others = Vec::from_iter(all.iter().filter(other).cloned());
-            if let [a, b] = Vec::from_iter(others.iter().filter(|it| !it.brought))[..] {
-                let (x, at) = (self.operate(K::Add, &[a.x, b.x]), |k: usize| {
-                    &a.at[k] + &b.at[k]
-                });
-                let at = [at(0), a.at[1].clone(), at(2)];
-                others.insert(0, Choice { x, at, ..q.clone() });
-            }
-            for b in others.iter().chain([&none]) {
+            let others = Vec::from_iter(all.iter().filter(other));
+            let plain = Vec::from_iter(others.iter().filter(|it| !it.brought));
+            // (their sum, and those of two out of three)
+            let whole = (2..=4).contains(&plain.len()).then_some(plain.len());
+            let left_out = whole
+                .into_iter()
+                .chain(0..if plain.len() == 3 { 3 } else { 0 });
+            let sum_without = |out: usize| {
+                let mut some = (0..plain.len()).filter(|&k| k != out).map(|k| plain[k]);
+                let mut sum = Choice::clone(some.next().expect("two or more"));
+                for it in some {
+                    sum.x = self.operate(K::Add, &[sum.x, it.x]);
+                    sum.at[0] = &sum.at[0] + &it.at[0];
+                    sum.at[2] = &sum.at[2] + &it.at[2];
+                }
+                sum
+            };
+            let sums = Vec::from_iter(left_out.map(sum_without));
+            for b in sums.iter().chain(others).chain([&none]) {
                 for (lower, upper) in [(q, b), (b, q)] {
                     let gaps = match any {
                         true => [(lower.x == zero).into(); 2],

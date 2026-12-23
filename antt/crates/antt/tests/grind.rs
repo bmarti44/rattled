@@ -13625,3 +13625,27 @@ another_sum a = grind
     }
     assert_eq!(said["another_sum"].0, "rejected");
 }
+
+/// Remainders and quotients by a variable, where four quotients by it have to be told apart.
+#[test]
+fn sums_are_divided_by_a_variable() {
+    let said = report(
+        "sums-divided-by-a-variable",
+        "remainder : (a b m : ℕ) → 0 < m → (a + b) % m ≡ (a % m + b % m) % m
+remainder a b m h = grind
+
+shifted : (a k m : ℕ) → 0 < m → (a + k * m) % m ≡ a % m
+shifted a k m h = grind
+
+quotient : (a b m : ℕ) → 0 < m → (a + b) / m ≡ a / m + b / m + (a % m + b % m) / m
+quotient a b m h = grind
+
+no_carry : (a b m : ℕ) → 0 < m → (a + b) / m ≡ a / m + b / m
+no_carry a b m h = grind
+",
+    );
+    for name in ["remainder", "shifted", "quotient"] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["no_carry"].0, "rejected");
+}
