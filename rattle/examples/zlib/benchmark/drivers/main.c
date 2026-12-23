@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it refuses a file that doesn't fit.
 
 // The driver for a library in C. Its state and buffers are made once, outside the timing.
 #include "codec.h"
@@ -31,7 +32,7 @@ static long now(void) {
 static size_t read_file(const char *path, byte *input) {
     int file = open(path, O_RDONLY);
     ssize_t length = read(file, input, ROOM);
-    CHECK(length >= 0 && close(file) == 0);
+    CHECK(length >= 0 && length < ROOM && close(file) == 0); // a full buffer may lack the file's end
     return length;
 }
 
