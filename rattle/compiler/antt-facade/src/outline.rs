@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a public block's private functions aren't public.
 
 //! What a file declares and names, from antt's parser alone.
 
@@ -135,8 +136,9 @@ fn outermost_in(file: &Cst) -> Vec<(DeclId, bool)> {
             Decl::Marked { mark, inner, .. } => {
                 pending.push((*inner, is_public || matches!(mark, Mark::Pub)))
             }
+            // A block's `pub` says nothing of what is in it.
             Decl::Mutual(body) | Decl::Module { body, .. } => {
-                pending.extend(body.items.iter().rev().map(|&id| (id, is_public)))
+                pending.extend(body.items.iter().rev().map(|&id| (id, false)))
             }
             _ => found.push((id, is_public)),
         }

@@ -695,7 +695,7 @@ I175,antt-native: make ScalarLiterals::reduce fallible and validate payloads (K1
 I176,"fix factual inaccuracies in README, reference and model docs (D16)",PR #176,no,no,4,open,
 I181,No published checker build - downstream AnTT users cannot reproduce a check (M6),issue #181; fix offered in #252,no,no,4,open,
 I186,AnTT tree-sitter grammar gives an ERROR node for pub instances S = (…) (D15),issue #186; fix offered in #204 #222,no,no,3,open,
-I191,keep a pub block's private functions out of public_functions (V2),PR #191,no,yes,3,open,
+I191,keep a pub block's private functions out of public_functions (V2),PR #191,no,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I192,"[antt-facade] Word operators such as or, and, at are read as arguments of an application (V2)",issue #192; fix offered in #203,yes,yes,3,open,
 I193,[antt-facade] binds_elsewhere misses a misplaced binder behind a nested λ (V2),issue #193; fix offered in #202 #209,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I206,"antt: `grind` proposes no function at a goal that asks for one, not even where any serves or one is at hand (K17)",issue #206; fix offered in #216 #217,no,no,3,open,
