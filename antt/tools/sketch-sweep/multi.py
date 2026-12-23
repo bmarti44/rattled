@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it leaves no __pycache__ here.
 
 """sweep.py with SEVERAL clauses of a text made holes at once (README.md, 'Several holes at once').
 
@@ -14,6 +15,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True  # nothing is written into the tree that holds this tool
 try:
     from . import sweep
 except ImportError:  # run by its path

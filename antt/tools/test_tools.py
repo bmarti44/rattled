@@ -3,6 +3,7 @@
 
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,7 @@ class Tools(unittest.TestCase):
 
     def run_tool(self, tool, *arguments, **variables):
         """Runs the tool in the test's own folder, and gives its exit status and what it printed."""
-        by = "bash" if tool.endswith(".sh") else sys.executable
+        by = "bash" if str(tool).endswith(".sh") else sys.executable
         command = [by, ANTT / tool, *arguments]
         done = subprocess.run(
             command, cwd=self.at, env=os.environ | variables, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
@@ -96,6 +97,19 @@ exit $STATUS
             with self.subTest(script):
                 status, said = self.run_tool(f"bench/cross/{script}", *arguments)
                 self.assertEqual((status, "wrote" in said), (2, False), said)
+
+    def test_tools_leave_no_bytecode(self):
+        for tool, *arguments in (
+            ("paste-back/paste_back.py", "--cases"),
+            ("long-mismatches/long_mismatches.py",),
+            ("sketch-sweep/multi.py",),
+            ("call-twins/libtwins.py",),
+        ):
+            with self.subTest(tool):
+                tools = self.at / Path(tool).stem
+                shutil.copytree(ANTT / "tools", tools, ignore=shutil.ignore_patterns("__pycache__"))
+                self.run_tool(tools / tool, *arguments, PYTHONDONTWRITEBYTECODE="")
+                self.assertEqual(list(tools.rglob("__pycache__")), [])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it leaves no __pycache__ here.
 
 """Plants small slips in admitted texts to get long type mismatches, and measures whether antt's refusal shows where the two sides differ.
 
@@ -69,6 +70,7 @@ import time
 import typing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True  # nothing is written into the tree that holds this tool
 
 
 def _paste_back():
