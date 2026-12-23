@@ -150,7 +150,7 @@ FE52,"A derive macro can miss its type's own doc, so another of its rules can ma
 FE53,"An ambiguous call of a macro, after a `#[macro_use] mod` that redefines it in one expansion, can run the older macro.",rattle/docs/THREAT_MODEL_DETAILS.md:343,yes,yes,3,open,
 FE54,"In a `.rs` file, `r#gen` matches a macro rule's `gen`, and a `$t:ty` takes `gen`, so another rule can run.",rattle/docs/THREAT_MODEL_DETAILS.md:344,yes,yes,3,open,
 FE55,"A `where` clause can decide a number differently: one about a type with no parameter, as `P: Into<u64>`, is taken as a hint, and one about `<W<T> as A>::Out` isn't, if an impl gave a callee's result that type.",rattle/docs/THREAT_MODEL_DETAILS.md:345,yes,yes,3,open,
-FE56,"Only the library should implement `DerefMove`, but an impl for a `&dyn A` or a `&mut dyn A` of your own trait is accepted.",rattle/docs/THREAT_MODEL_DETAILS.md:346,yes,yes,3,open,
+FE56,"Only the library should implement `DerefMove`, but an impl for a `&dyn A` or a `&mut dyn A` of your own trait is accepted.",rattle/docs/THREAT_MODEL_DETAILS.md:346,yes,yes,3,fixed,rattle/tests/errors/dialect/deref_move_dyn.rt
 FE57,"A safe function's `requires` isn't checked, and neither are a trait's laws. For example, `vec::at` checks no bound, even in a `.rs` file.",rattle/docs/THREAT_MODEL_DETAILS.md:354,yes,yes,3,open,
 FE58,"A closure, a function's name, an async block or a returned `impl Trait` can be `'static` while its associated type borrows.",rattle/docs/THREAT_MODEL_DETAILS.md:355,yes,yes,3,open,
 FE59,A signature can lose a lifetime in an associated type whose value goes through another impl.,rattle/docs/THREAT_MODEL_DETAILS.md:356,yes,yes,3,open,
