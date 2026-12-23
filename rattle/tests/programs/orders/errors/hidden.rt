@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
-//! Each of these would hide a name from the check for mixed impls.
+//! None of these gets `Two`, which the module only imports.
 
 pub trait Count {}
 

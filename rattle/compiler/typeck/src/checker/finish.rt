@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; casts to a pointer with `_` and borrowed constants that raw pointers are made from.
+// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; casts to a
+// pointer with `_` and borrowed constants that raw pointers are made from, and an impl with a name
+// is used only where the name is written.
 
 //! What waits until the whole body has been seen.
 
@@ -53,12 +55,6 @@ impl Checker<'_> {
         if self.cx.has_reported() {
             return;
         }
-        if let Some(span) = self.first_ambiguous() {
-            return self.report(
-                span,
-                Error::Unresolved(resolve::Error::Impl(resolve::ImplError::AmbiguousImpl)),
-            );
-        }
         if let Some(&(span, _)) = self.cx.pending().first() {
             return self.report(span, Error::AnnotationNeeded);
         }
@@ -69,15 +65,13 @@ impl Checker<'_> {
         }
 
         // Names and returned types are checked by walking each witness as a tree.
-        let has_trees = self.cx.has_named_impls()
-            | self.cx.has_imports()
-            | self.cx.hidden_span().is_some();
+        let has_trees = self.cx.has_named_impls() | self.cx.hidden_span().is_some();
         // This gives up, which is reported later.
         if self.cx.any_is_too_large_to_infer(has_trees) {
             return;
         }
 
-        if self.cx.has_named_impls() || self.cx.has_imports() {
+        if self.cx.has_named_impls() {
             self.check_named_impls();
         }
 
@@ -207,10 +201,6 @@ impl Checker<'_> {
         ensures { Grows self.old.cx self.new.cx × IfSome result (HasError self.new.cx) }
     {
         match *error {
-            Error::AnnotationNeeded => {
-                self.first_ambiguous()?;
-                Some(Error::Unresolved(resolve::Error::Impl(resolve::ImplError::AmbiguousImpl)))
-            }
             Error::MismatchedTypes { expected, found } if self.asks_for_unsized(expected, found) =>
                 Some(Error::UnsizedArgument),
             Error::MismatchedTypes { expected, found } => {

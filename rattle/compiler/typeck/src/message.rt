@@ -114,8 +114,6 @@ impl Error {
                 "a type here holds one impl, but a bound or a `dyn` leads to another; try starting the callee's bounds with the type's own, or replacing the type's bound with a parameter for each associated type".to_string(),
             Error::AmbiguousSelfCall =>
                 "this could mean two impls, so call it through `Self::` or the type's own name".to_string(),
-            Error::BuiltInOperator =>
-                "this is built in, so it can't use the impl that the module imports".to_string(),
             Error::InvalidLiteral(error) => literal_message(error).to_string(),
             Error::ZeroInCString => "a C string can't hold a zero byte".to_string(),
             Error::CStringPattern =>
@@ -196,7 +194,7 @@ pub fn mixed(items: &Items, mixing: Mixing) -> String {
             name_of(items, id)
         ),
         Mixing::Replaced(id) => format!(
-            "an impl here rests on another impl of `{}` than this module would use",
+            "an impl here rests on another impl of `{}` than a search would find",
             name_of(items, id)
         ),
         Mixing::BuiltIn(id) => format!(

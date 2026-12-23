@@ -1,28 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
-//! Each callee can also use an impl that rests on the default.
+//! A callee can also use an impl that rests on the default.
 
 use sorted::{Key, Point};
-
-trait Ranked: Key {}
-
-impl Ranked for Point {}
-
-fn as_object(point: &Point) -> &dyn Ranked
-where
-    Point: Key,
-{
-    point
-}
-
-mod by_x {
-    use across::ByX;
-
-    fn key_of(point: &sorted::Point) -> u8 {
-        super::as_object(point).key()
-    }
-}
 
 trait Shown {}
 
@@ -46,10 +28,10 @@ impl From<u8> for Point as Diagonal {
     }
 }
 
-mod diagonal {
-    use super::Diagonal;
+fn converted<T: From<u8>>(x: u8) -> T {
+    x.into()
+}
 
-    fn both() -> (sorted::Point, sorted::Point) {
-        (sorted::Point::from(1u8), 2u8.into())
-    }
+fn diagonal() -> Point {
+    converted::<Diagonal>(1)
 }

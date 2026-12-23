@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a trait and an impl know what is owed that only a proof can show.
+// Changed by the Rattled project: a trait and an impl know what is owed that only a proof can show,
+// and an impl with a name is used only where the name is written.
 
 //! What a header declares. Each type here is in its item's table.
 
@@ -319,16 +320,6 @@ impl Item {
         ensures { IsTrue result → sort_of self.now.kind ≡ Sort.Impl }
     {
         !self.namesakes().is_empty()
-    }
-
-    /// Whether importing this named impl overrides the default. One for a bare parameter would
-    /// override every default, even in its own bounds. And a type's default impls keep to each other,
-    /// so `inside` is the type of the default impl that is asking, if any.
-    pub fn overrides_default(&self, inside: Option<Head>) -> bool {
-        match self.self_head() {
-            None | Some(Head::Parameter(_)) => false,
-            head => head != inside,
-        }
     }
 
     /// The head of the type that this is an impl of a trait for.
@@ -783,7 +774,6 @@ pub struct Generics {
     outlives: List<Outlives>,
     defaults: List<(u32, Ty)>,
     inherited: u32,
-    imported: List<ItemId>,
     unwritten: List<u32>,
     levels: LevelParameters,
     const_types: List<(u32, Scalar)>,
@@ -802,7 +792,6 @@ impl Encode for Generics {
         self.outlives.encode(out);
         self.defaults.encode(out);
         compact::encode(self.inherited, out);
-        self.imported.encode(out);
         self.unwritten.encode(out);
         self.levels.encode(out);
         self.const_types.encode(out);
@@ -817,7 +806,6 @@ impl Encode for Generics {
             outlives: List::decode(input)?,
             defaults: List::decode(input)?,
             inherited: compact::decode(input)?,
-            imported: List::decode(input)?,
             unwritten: List::decode(input)?,
             levels: LevelParameters::decode(input)?,
             const_types: List::decode(input)?,

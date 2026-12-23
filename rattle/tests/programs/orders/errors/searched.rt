@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Each of these would confuse an integer and a box, if a second search stood in for the impl that was chosen.
 
@@ -24,29 +25,6 @@ pub impl Make for u8 as Unboxed {
 
     fn make() -> usize {
         8
-    }
-}
-
-pub trait Remake: Make {
-    fn remake(&self) -> Self::Out;
-}
-
-mod unboxed {
-    use super::{Remake, Unboxed};
-
-    pub impl Remake for u8 as OnUnboxed {
-        fn remake(&self) -> usize {
-            8
-        }
-    }
-}
-
-mod returned {
-    use super::unboxed::OnUnboxed;
-    use super::{Make, Remake};
-
-    fn through_two_bounds() -> impl Make<Out = Box<u8>> + Remake + Drop {
-        0u8
     }
 }
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 from RattleGenerated.Prelude use ThisTarget
 mod NamedImpl {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -10,7 +11,6 @@ from Rattle.resolve.crate.given {𝓁} use
     scope-named_impl-holds_witness-given, scope-named_impl-impl-Scope-a-any_has_use_for-given,
     scope-named_impl-impl-Scope-a-has_use_for-given,
     scope-named_impl-impl-Scope-a-fact_with_member-given,
-    scope-named_impl-impl-Scope-a-own_default_head-given,
     scope-named_impl-impl-Scope-a-set_own_name-given, scope-named_impl-impl-Scope-a-sole_impl-given,
     scope-named_impl-impl-Scope-a-term_of_name-given,
     scope-named_impl-impl-Scope-a-trait_of_own_impl-given, scope-named_impl-may_fit-given
@@ -25,12 +25,6 @@ abbrev pub scope-named_impl-impl-Scope-a-fact_with_member :
     scope-named_impl-impl-Scope-a-fact_with_member-given {0}
 scope-named_impl-impl-Scope-a-fact_with_member = record {
   loop-id = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
-}
-
-abbrev pub scope-named_impl-impl-Scope-a-own_default_head :
-    scope-named_impl-impl-Scope-a-own_default_head-given {0}
-scope-named_impl-impl-Scope-a-own_default_head = record {
-  loop-fact = λ now. loops.Counted now.fact-iterator-initial now.fact-iterator λ fact-index. Unit;
 }
 
 abbrev pub scope-named_impl-impl-Scope-a-set_own_name :

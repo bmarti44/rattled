@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 -- `fn keep<T: Drop + Send>(a: T, b: bool, c: bool) { let x; if b { x = a }; show::<T, (), bool>(b, c); }`
 
@@ -85,7 +86,6 @@ keep = record {
     outlives = [];
     defaults = [];
     inherited = 0;
-    imported = [];
     unwritten = [];
     maybe_sized = [];
     levels = record { bound = None };

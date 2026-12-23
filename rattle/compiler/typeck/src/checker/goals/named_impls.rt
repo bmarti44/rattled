@@ -1,25 +1,23 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Inferring the impls that types hold, and refusing code that would pass over a named impl.
 
 ghost {
   from Rattle.typeck.specs.Ids use
-    Grows, HasAnyTy, HasExpr, HasGoal, HasItem, HasKind, HasTy, HasTys, Ids, NamesTrait
+    Grows, HasAnyTy, HasExpr, HasGoal, HasItem, HasTy, HasTys, NamesTrait
 };
-ghost { from RattleLemmas.Options use IfSome };
-ghost { from RattleLemmas.Quantifiers use All };
 
-use crate::checker::operators::trait_for;
 use crate::checker::{Checker, is_named};
 use crate::context::Context;
-use crate::{Callee, Error, Expr, ExprKind, PatternKind, UnaryOp};
+use crate::{Callee, Error, Expr, ExprKind};
 use base::{ItemId, SmallVec, Span};
 use crate::sleepers::Role;
 use resolve::Method;
 use syntax::{GenericArgument, List, Segment};
 use traits::Mixing;
-use types::{Goal, Head, Item, ItemKind, LangItem, Origin, Owner, Parameter, Scalar, Ty};
+use types::{Goal, Head, Item, ItemKind, LangItem, Origin, Parameter, Ty};
 
 impl<'src> Checker<'src> {
     /// Leaves a type's undecided witnesses to the rest of the body, as after `let set = Set::new()`.
@@ -220,16 +218,6 @@ impl<'src> Checker<'src> {
             && is_self(receiver)
     }
 
-    /// The first goal that is stuck because two imports fit it.
-    pub(crate) fn first_ambiguous(&self) -> Option<Span> {
-        for &(span, goal) in self.cx.pending() {
-            if matches!(goal, Goal::Holds { bound, .. } if self.cx.imports_fitting(bound) > 1) {
-                return Some(span);
-            }
-        }
-        None
-    }
-
     /// This comes once every type is known.
     #[inline(never)]
     pub(crate) fn check_named_impls(&mut self)
@@ -239,31 +227,12 @@ impl<'src> Checker<'src> {
             let expr = self.cx.nth(index);
             if let Some(mixing) = self.mixing_in(expr) {
                 self.report(self.cx.span(expr), Error::Mixed(mixing));
-            } else if self.hides_imported_order(expr) {
-                self.report(self.cx.span(expr), Error::BuiltInOperator);
             } else {
                 self.check_searches_after(expr);
             }
         }
         if let Some(span) = self.cx.hidden_span() {
             self.check_real_witnesses(span);
-        }
-
-        let mut position = 0;
-        while let Some(&expr) = self.cx.operators().get(position) {
-            if self.bypasses_import(expr) {
-                self.report(self.cx.span(expr), Error::BuiltInOperator);
-            }
-            position += 1;
-        }
-
-        for index in 0..self.cx.all_patterns().len() {
-            if let Some(&(PatternKind::Equal(_), ty, span)) = self.cx.all_patterns().get(index)
-                && !matches!(self.cx.head(ty), Head::Scalar(_))
-                && self.has_either_import(LangItem::PartialEq, &[ty])
-            {
-                self.report(span, Error::BuiltInOperator);
-            }
         }
     }
 
@@ -302,23 +271,6 @@ impl<'src> Checker<'src> {
         }
     }
 
-    /// An integer's own `min`, `max` and `clamp` hide `Ord`'s, and use the default order.
-    fn hides_imported_order(&mut self, expr: Expr) -> bool
-        requires { HasExpr self.old.cx expr }
-        ensures { Grows self.old.cx self.new.cx }
-    {
-        if let ExprKind::Call(Callee::Item(id, _), _) | ExprKind::Function(id, _) = self
-            .cx
-            .kind(expr)
-            && let Some(scalar) = integer_ordered_by(&self.cx, id)
-        {
-            let ty = self.cx.leaf(Head::Scalar(scalar));
-            return self.has_import(LangItem::Ord, &[ty])
-                || self.has_import(LangItem::LooseOrd, &[ty]);
-        }
-        false
-    }
-
     fn mixing_in(&mut self, expr: Expr) -> Option<Mixing>
         requires { HasExpr self.old.cx expr }
         ensures { Grows self.old.cx self.new.cx }
@@ -338,51 +290,6 @@ impl<'src> Checker<'src> {
         }
     }
 
-    /// An operator on scalars calls no impl.
-    fn bypasses_import(&mut self, operator: Expr) -> bool
-        requires { HasExpr self.old.cx operator }
-        ensures { Grows self.old.cx self.new.cx }
-    {
-        let Some((lang, operands)) = trait_behind(self.cx.kind(operator)) else {
-            return false;
-        };
-
-        let (mut scalars, mut written) = (SmallVec::new(), SmallVec::new());
-        for &operand in operands.as_slice() {
-            scalars.push(self.cx.ty(operand));
-            // The operator may have read through a reference.
-            written.push(match self.cx.kind(operand) {
-                ExprKind::Deref(reference) => self.cx.ty(reference),
-                _ => self.cx.ty(operand),
-            });
-        }
-        if let (&[left, right], &[first, second]) = (scalars.as_slice(), written.as_slice())
-            && (self.has_import(lang, &[left, second]) || self.has_import(lang, &[first, right]))
-        {
-            return true;
-        }
-        self.has_either_import(lang, scalars.as_slice())
-            || self.has_either_import(lang, written.as_slice())
-    }
-
-    /// Of the trait, or of its loose version.
-    fn has_either_import(&mut self, lang: LangItem, arguments: &[Ty]) -> bool
-        requires { HasTys self.old.cx arguments.now × NamesTrait lang }
-        ensures { Grows self.old.cx self.new.cx }
-    {
-        if self.has_import(lang, arguments) {
-            return true;
-        }
-        let Some(&ty) = arguments.first() else {
-            return false;
-        };
-        match lang {
-            LangItem::PartialEq => self.has_import(LangItem::LoosePartialEq, &[ty, ty]),
-            LangItem::PartialOrd => self.has_import(LangItem::LoosePartialOrd, &[ty, ty]),
-            _ => false,
-        }
-    }
-
     /// Whether a bound in scope gives the type this trait, so that a caller may give it a name.
     pub(crate) fn has_bound(&mut self, lang: LangItem, ty: Ty) -> bool
         requires { HasTy self.old.cx ty × NamesTrait lang }
@@ -397,20 +304,6 @@ impl<'src> Checker<'src> {
         false
     }
 
-    /// Whether an import fits this trait, given `Self` and its other arguments.
-    pub(crate) fn has_import(&mut self, lang: LangItem, arguments: &[Ty]) -> bool
-        requires { HasTys self.old.cx arguments.now × NamesTrait lang }
-        ensures { Grows self.old.cx self.new.cx }
-    {
-        if self.cx.has_imports()
-            && let Some(trait_id) = self.cx.lang(lang)
-        {
-            let bound = self.cx.bound(trait_id, true, arguments);
-            return self.cx.imports_fitting(bound) > 0;
-        }
-        false
-    }
-
     /// Whether one of these types holds a witness that a `dyn` hides.
     pub(crate) fn holds_hidden_witness(&self, types: &[Ty]) -> bool
         requires { HasTys self.now.cx types.now }
@@ -419,14 +312,6 @@ impl<'src> Checker<'src> {
             matches!(self.cx.head(part), Head::Part(_)) && self.cx.is_from_dyn(part)
         })
     }
-
-    #[inline]
-    pub(crate) fn is_overridden(&self, lang: LangItem, ty: Ty) -> bool
-        requires { HasTy self.now.cx ty }
-    {
-        self.cx.has_imports()
-            && matches!(self.cx.lang(lang), Some(id) if self.cx.is_overridden(id, ty))
-    }
 }
 
 /// Whether it is a future or an `impl Trait`.
@@ -434,45 +319,8 @@ fn is_returned(item: &Item) -> bool {
     matches!(item.kind(), ItemKind::Type(it) if matches!(it.origin(), Origin::Coroutine(_) | Origin::Opaque(_)))
 }
 
-fn integer_ordered_by(cx: &Context, function: ItemId) -> Option<Scalar> {
-    let item = cx.items().find(function)?;
-    if matches!(item.name(), "min" | "max" | "clamp")
-        && let ItemKind::Function(it) = item.kind()
-        && let Owner::Impl(id) = it.owner()
-        && let Some(owner) = cx.items().find(id)
-        && let ItemKind::Impl(block) = owner.kind()
-        && block.implements().is_none()
-        && let Head::Scalar(scalar @ Scalar::Int(_)) = owner.own_table().head_at(block.self_ty())
-    {
-        return Some(scalar);
-    }
-    None
-}
-
 fn is_into_iter(cx: &Context, function: ItemId) -> bool {
     matches!(cx.lang(LangItem::IntoIterator), Some(id) if id.child("into_iter") == function)
-}
-
-/// The trait that a built-in operator stands for, and the operands whose types are its arguments.
-fn trait_behind(operator: ExprKind) -> Option<(LangItem, SmallVec<Expr>)>
-    ensures lang { IfSome result (λ it. NamesTrait it.0) }
-    ensures operands {
-        (ids : Ids) → HasKind ids operator → IfSome result (λ it. All (HasExpr ids) it.1)
-    }
-{
-    Some(match operator {
-        ExprKind::Unary(UnaryOp::Neg, operand) => (LangItem::Neg, SmallVec::from_slice(&[operand])),
-        ExprKind::Unary(UnaryOp::Not, operand) => (LangItem::Not, SmallVec::from_slice(&[operand])),
-        ExprKind::Binary(op, left, right) => match op.traits() {
-            Some((arithmetic, _)) => (arithmetic, SmallVec::from_slice(&[left, right])),
-            None => (trait_for(op), SmallVec::from_slice(&[left])),
-        },
-        ExprKind::Assign(Some(op), left, right) => (
-            op.traits()?.1,
-            SmallVec::from_slice(&[left, right]),
-        ),
-        _ => return None,
-    })
 }
 
 /// `self`, perhaps borrowed or dereferenced.

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 -- These derived clones equal their originals.
 from RattleGenerated.Prelude use ThisTarget
@@ -26,7 +27,7 @@ same_pairs {A} {B} =
 
 pub same_generics : IsEquality contracts.item-Generics-impl-Clone-members.is_clone
 same_generics _ _ it = it.1 (same_lists, (same_lists, (same_lists, (same_pairs, (same_lists,
-    (same_lists, (same, same_pairs)))))))
+    (same, same_pairs))))))
 
 pub same_impls : IsEquality contracts.item-Impl-impl-Clone-members.is_clone
 same_impls _ _ it = it.1 (same, (λ _ _ it. it.1 same, (same_lists, (same, (λ _ _ it. it.1 same,

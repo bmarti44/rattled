@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Reading and setting an item's lifetimes, parameters and levels.
 
 use crate::item::{Generics, Outlives, Parameter};
 use crate::{IntTy, Level, LevelParameter, LevelParameters, List, Scalar, Ty};
-use base::{ItemId, Name};
+use base::Name;
 
 impl Generics {
     pub fn new(
@@ -27,7 +28,6 @@ impl Generics {
             outlives: List::from_vec(outlives),
             defaults: List::from_vec(defaults),
             inherited,
-            imported: List::new(),
             unwritten: List::new(),
             levels: LevelParameters::none(),
             const_types: List::new(),
@@ -208,11 +208,6 @@ impl Generics {
             .count()
     }
 
-    /// The named impls that the item's module imports. Only its own crate may look them up.
-    pub fn imported(&self) -> &[ItemId] {
-        self.imported.as_slice()
-    }
-
     /// Whether an item with these can define a linked one. It names no lifetime or level, may assume less of what
     /// outlives what, and is in another module, which may rename a trait. All else is the same.
     pub fn can_define(&self, declared: &Generics) -> bool {
@@ -233,7 +228,6 @@ impl Generics {
         rest.lifetimes = declared.lifetimes.clone();
         rest.levels = declared.levels.clone();
         rest.outlives = declared.outlives.clone();
-        rest.imported = declared.imported.clone();
         rest == *declared
             && self.parameters().len() == declared.parameters().len()
             && self.lifetime_count() == declared.lifetime_count()
@@ -244,16 +238,6 @@ impl Generics {
         ensures { result ≡ self.now }
     {
         self.clone()
-    }
-
-    pub fn set_imported(&mut self, imported: Vec<ItemId>)
-        ensures {
-            (self.new.parameters ≡ self.old.parameters)
-            × (self.new.outlives ≡ self.old.outlives)
-            × (self.new.defaults ≡ self.old.defaults)
-        }
-    {
-        self.imported = List::from_vec(imported);
     }
 
     /// Whether an impl's method takes this witness only because its trait's method does. Its body

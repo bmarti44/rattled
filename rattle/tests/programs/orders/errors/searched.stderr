@@ -1,43 +1,37 @@
-error: an associated type here isn't the type that is needed
-  --> searched.rt:48:32
-   |
-48 |     fn through_two_bounds() -> impl Make<Out = Box<u8>> + Remake + Drop {
-   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 error: the impl that this calls doesn't give the type that is needed here
-  --> searched.rt:98:34
+  --> searched.rt:76:34
    |
-98 |     let made: &Made<Unboxed> = &*source;
+76 |     let made: &Made<Unboxed> = &*source;
    |                                  ^^^^^^
 
 error: the impl that this calls doesn't give the type that is needed here
-   --> searched.rt:104:33
-    |
-104 |     let made: &Made<Unboxed> = &source[true];
-    |                                 ^^^^^^^^^^^^
+  --> searched.rt:82:33
+   |
+82 |     let made: &Made<Unboxed> = &source[true];
+   |                                 ^^^^^^^^^^^^
 
 error: the impl that this calls doesn't give the type that is needed here
-   --> searched.rt:110:5
-    |
-110 |     source()
-    |     ^^^^^^^^
+  --> searched.rt:88:5
+   |
+88 |     source()
+   |     ^^^^^^^^
 
 error: the impl that this calls doesn't give the type that is needed here
-   --> searched.rt:115:34
-    |
-115 |     let made: &[Made<Unboxed>] = &sources;
-    |                                  ^^^^^^^^
+  --> searched.rt:93:34
+   |
+93 |     let made: &[Made<Unboxed>] = &sources;
+   |                                  ^^^^^^^^
 
 error: this impl applies to some of the same types as `core::ops::impl-FnOnce-Arguments-for-F`
-   --> searched.rt:132:1
+   --> searched.rt:110:1
     |
-132 | impl FnOnce<()> for Callable {
+110 | impl FnOnce<()> for Callable {
     | ^
 
 error: expected `Box<u8, Global>`, found `usize`
-   --> searched.rt:153:5
+   --> searched.rt:131:5
     |
-153 |     <Source<Callable> as Caller>::run(Callable)
+131 |     <Source<Callable> as Caller>::run(Callable)
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 7 errors
+found 6 errors

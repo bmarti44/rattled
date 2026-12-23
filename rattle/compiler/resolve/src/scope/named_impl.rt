@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! The names of impls in types and paths, as in `Set<ByX>` and `ByX::cmp`.
 //!
@@ -473,20 +474,7 @@ impl<'a> Scope<'a> {
         requires has { Has types.now.table bound }
         ensures { IfOk result (λ it. IfSome it (λ found. IsOneOf (items_of self.now) found.now)) }
     {
-        self.sole_impl(types, self.definitions.namesakes(name.first), false, bound)
-    }
-
-    pub(super) fn import_for(&self, types: &Inference, bound: Ty) -> Result<Option<&'a Item>, Error>
-        requires ready { IsReady self.now types.now }
-        requires has { Has types.now.table bound }
-        ensures { IfOk result (λ it. IfSome it (λ found. IsOneOf (items_of self.now) found.now)) }
-    {
-        self.sole_impl(
-            types,
-            self.definitions.imported_impls(self.module),
-            true,
-            bound,
-        )
+        self.sole_impl(types, self.definitions.namesakes(name.first), bound)
     }
 
     /// The one of these impls whose header fits a bound.
@@ -494,7 +482,6 @@ impl<'a> Scope<'a> {
         &self,
         types: &Inference,
         impls: &[ItemId],
-        are_imported: bool,
         bound: Ty,
     ) -> Result<Option<&'a Item>, Error>
         requires ready { IsReady self.now types.now }
@@ -512,9 +499,7 @@ impl<'a> Scope<'a> {
                 continue;
             }
             let item = self.item(id)?;
-            let fits = (!are_imported || item.overrides_default(self.own_default_head(types)))
-                && may_fit(item, types, bound);
-            if fits && found.replace(id).is_some() {
+            if may_fit(item, types, bound) && found.replace(id).is_some() {
                 return Err(Error::Impl(ImplError::AmbiguousImpl));
             }
         }
@@ -522,18 +507,6 @@ impl<'a> Scope<'a> {
             Some(id) => Ok(Some(self.item(id)?)),
             None => Ok(None),
         }
-    }
-
-    /// In a default impl of a trait, the head of its type.
-    fn own_default_head(&self, types: &Inference) -> Option<Head>
-        requires { IsReady self.now types.now }
-    {
-        for fact in self.facts() {
-            if self.own_name.is_none() && matches!(types.head(fact.witness), Head::Impl(_)) {
-                return Some(types.head(self.self_ty?));
-            }
-        }
-        None
     }
 
     /// An impl isn't defined while its own header resolves, but is among the facts.

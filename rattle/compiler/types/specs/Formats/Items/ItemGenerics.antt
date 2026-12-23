@@ -1,9 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 from Rattle.encoding.specs.Format use Format, return, ◌>>=◌
 from Rattle.encoding.specs.Formats.IdIdVec use format as format_of_IdVec
-from Rattle.encoding.specs.Formats.ItemItemId use format as format_of_ItemId
 from Rattle.encoding.specs.Formats.Name use format as format_of_Name
 from Rattle.encoding.specs.Formats.Pair use format as format_of_Pair
 from Rattle.encoding.specs.Formats.U32 use format as format_of_u32
@@ -24,7 +24,6 @@ format = do
   outlives ← format_of_IdVec {K = Unit {0}} format_of_Outlives
   defaults ← format_of_IdVec {K = Unit {0}} (format_of_Pair format_of_u32 format_of_Ty)
   inherited ← compact w32
-  imported ← format_of_IdVec {K = Unit {0}} format_of_ItemId
   unwritten ← format_of_IdVec {K = Unit {0}} format_of_u32
   levels ← format_of_LevelParameters
   const_types ← format_of_IdVec {K = Unit {0}} (format_of_Pair format_of_u32 format_of_Scalar)
@@ -35,7 +34,6 @@ format = do
     outlives = outlives;
     defaults = defaults;
     inherited = inherited;
-    imported = imported;
     unwritten = unwritten;
     levels = levels;
     const_types = const_types;

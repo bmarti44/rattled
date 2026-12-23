@@ -1,7 +1,13 @@
 error: `bool` doesn't implement `Gives<Maker = u8, Wide>`
-  --> parts.rt:34:22
+  --> parts.rt:32:18
    |
-34 |         let _given = gives::<bool, u8>(true);
-   |                      ^^^^^^^^^^^^^^^^^^^^^^^
+32 |     let _given = gives::<bool, Wide>(true);
+   |                  ^^^^^^^^^^^^^^^^^^^
 
-found 1 error
+error: `bool` doesn't implement `Gives<Maker = u8, Wide>`
+  --> parts.rt:32:18
+   |
+32 |     let _given = gives::<bool, Wide>(true);
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 2 errors

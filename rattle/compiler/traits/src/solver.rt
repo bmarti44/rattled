@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Choosing the witness for a bound.
 
@@ -401,9 +402,7 @@ impl<'a> Solver<'a> {
     {
         let mut needed = trait_id;
         loop {
-            if self.has_default_candidate(inference, needed, self_ty)
-                || self.is_overridden(inference, needed, self_ty)
-            {
+            if self.has_default_candidate(inference, needed, self_ty) {
                 return true;
             }
             match self.impls.fallback(needed) {
@@ -436,11 +435,6 @@ impl<'a> Solver<'a> {
     /// How many generic parameters its item has.
     pub fn parameter_count(&self) -> usize {
         self.item.generics().parameters().len()
-    }
-
-    /// The named impls that the item's module imports.
-    pub fn imported(&self) -> &'a [ItemId] {
-        self.item.generics().imported()
     }
 
     pub(crate) fn item(&self) -> &'a Item
@@ -736,12 +730,6 @@ impl<'a> Solver<'a> {
     {
         if self.pretense == Pretense::OtherCrates {
             return self.find_in_any_crate(inference, asked, head, next);
-        }
-        if !self.imported().is_empty() {
-            match self.find_imported(inference, asked, next) {
-                Outcome::Ready(Found::Nothing) => {}
-                imported => return imported,
-            }
         }
         self.find_default(inference, asked, head, None, next)
     }

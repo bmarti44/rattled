@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts can be checked.
+// Changed by the Rattled project: casts can be checked, and an impl with a name is used only where
+// the name is written.
 
 //! Checked operators, indices and casts, and lossy casts.
 //!
@@ -608,21 +609,6 @@ impl<'a> Walk<'a> {
         ensures keeps { Keeps self.old self.new }
         ensures has { IfSome result (HasCallee self.new) }
     {
-        let trait_id = self.library_item(span, lang)?;
-
-        // `a += b` calls `Add` here, which the type checker doesn't know.
-        if self.cx.types.has_imports()
-            && let Some(&witness) = self
-                .cx
-                .method(span, trait_id, self_ty, other)?
-                .1
-                .as_slice()
-                .last()
-            && self.cx.types.has_named_impl(witness)
-        {
-            self.cx.report(span, Error::ImportedOperator);
-            return None;
-        }
         Some(self.find_method(span, lang, self_ty, other, output)?.1)
     }
 

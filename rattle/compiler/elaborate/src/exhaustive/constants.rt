@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: its search for an `==` is used elsewhere too.
+// Changed by the Rattled project: its search for an `==` is used elsewhere too, and an impl with a
+// name is used only where the name is written.
 
 //! Which variant a constant is. A pattern compares it by `==`, so only exhaustiveness needs to know.
 
@@ -55,7 +56,7 @@ fn find_variant(
             ExprKind::Called(inner) | ExprKind::Ascribe(inner, _) => part = inner,
             ExprKind::Construct(position, written) => match tree.fields(written) {
                 [] => return Some((position, most_variants(cx, ty))),
-                &[(_, field)] if is_plain_wrapper(cx, ty) => {
+                &[(_, field)] if most_variants(cx, ty) == 1 => {
                     fields.push(field);
                     part = field;
                 }
@@ -64,16 +65,6 @@ fn find_variant(
             _ => return None,
         }
     }
-}
-
-/// Whether a type has one variant, and its derives can see no named impl.
-fn is_plain_wrapper(cx: &Context<'_>, ty: Ty) -> bool
-    requires known { HasTy cx.now.types ty }
-{
-    let Head::Named(id) = cx.types.head(ty) else {
-        return false;
-    };
-    most_variants(cx, ty) == 1 && cx.types.item(id).generics().imported().is_empty()
 }
 
 fn most_variants(cx: &Context<'_>, ty: Ty) -> u32

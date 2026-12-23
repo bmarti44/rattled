@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: errors of the lint `unsafe_code`, and for a foreign `char`, and a
-// definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies.
+// definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies,
+// and an impl with a name is used only where the name is written.
 
 //! Errors in names and headers.
 
@@ -236,7 +237,6 @@ pub enum Feature {
     RequiredResult,
     ForeignStatic,
     FunctionAbi,
-    ImplImportInBody,
     ItemInConstant,
     AssociatedBound,
     DefaultOfLaterBound,
@@ -598,7 +598,6 @@ impl Feature {
                 "an impl's associated type that has no parameters, and names one of its own that has",
             Feature::DynAtTwoLifetimes =>
                 "a `dyn` with two bounds that differ only in their lifetimes",
-            Feature::ImplImportInBody => "importing a named impl inside a function",
             Feature::RequiredResult =>
                 "a required method that is `async` or returns `impl Trait`, with a const parameter or a bound that mentions its trait's parameters",
             Feature::FunctionAbi => "an `extern fn` whose ABI isn't \"C\"",

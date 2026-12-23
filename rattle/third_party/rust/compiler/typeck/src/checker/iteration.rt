@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Ranges and `for` loops.
 
@@ -265,12 +266,7 @@ impl<'src> Checker<'src> {
         let ty = self.cx.ty(start);
         let is_integer = matches!(self.cx.head(ty), Head::Scalar(Scalar::Int(_)))
             || self.cx.unknown_kind(ty) == Some(UnknownKind::Integer);
-        let range = self.cx.ty(items);
-        if is_integer
-            && self.lang_of(range) == Some(LangItem::Range)
-            && !self.is_overridden(LangItem::Iterator, range)
-            && !self.is_overridden(LangItem::IntoIterator, range)
-        {
+        if is_integer && self.lang_of(self.cx.ty(items)) == Some(LangItem::Range) {
             Some((start, end))
         } else {
             None
@@ -308,7 +304,6 @@ impl<'src> Checker<'src> {
         let (ty, span) = (self.cx.ty(items), self.cx.span(items));
         let is_plain = self.cx.unknown_kind(ty).is_none()
             && !matches!(self.cx.head(ty), Head::Reference(_))
-            && !self.is_overridden(LangItem::IntoIterator, ty)
             && !self.has_bound(LangItem::IntoIterator, ty);
         let may_have_own = is_plain
             && self.cx.has_unknown(ty)

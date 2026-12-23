@@ -1,9 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
-//! Each of these would read an integer as a box, by taking a type from one impl and code from another.
-
-use core::ops::{Deref, DerefMut, Index, IndexMut};
+//! This would read an integer as a box, by taking a type from one impl and code from another.
 
 pub trait Number {
     fn number(&self) -> &usize;
@@ -58,76 +57,4 @@ pub impl Base for Both as Boxed {
 /// A caller may meet `Base` by `Boxed`, but `Sub` still rests on the default.
 fn through_a_bound<T: Number + Base>(value: &mut T) -> &mut T::Out {
     value.get_mut()
-}
-
-pub struct Pointer<T>(T);
-
-impl<T: Base> Deref for Pointer<T> {
-    type Target = T::Out;
-
-    fn deref(&self) -> &T::Out {
-        self.0.get()
-    }
-}
-
-impl<T: Sub> DerefMut for Pointer<T> {
-    fn deref_mut(&mut self) -> &mut T::Out {
-        self.0.get_mut()
-    }
-}
-
-impl<T: Base> Index<bool> for Pointer<T> {
-    type Output = T::Out;
-
-    fn index(&self, _index: bool) -> &T::Out {
-        self.0.get()
-    }
-}
-
-impl<T: Sub> IndexMut<bool> for Pointer<T> {
-    fn index_mut(&mut self, _index: bool) -> &mut T::Out {
-        self.0.get_mut()
-    }
-}
-
-pub trait Make {
-    type Out;
-
-    fn make(&self) -> Self::Out;
-}
-
-pub trait Maker: Make {}
-
-impl Make for u8 {
-    type Out = Box<u8>;
-
-    fn make(&self) -> Box<u8> {
-        Box::new(*self)
-    }
-}
-
-impl Maker for u8 {}
-
-pub impl Make for u8 as Unboxed {
-    type Out = usize;
-
-    fn make(&self) -> usize {
-        8
-    }
-}
-
-mod imported {
-    use super::{Both, Boxed, Maker, Pointer, Unboxed};
-
-    fn through_a_result(number: u8) -> impl Maker<Out = Box<u8>> + Drop {
-        number
-    }
-
-    fn through_deref_mut(pointer: &mut Pointer<Both>) -> &mut Box<u8> {
-        &mut **pointer
-    }
-
-    fn through_index_mut(pointer: &mut Pointer<Both>) -> &mut Box<u8> {
-        &mut (*pointer)[true]
-    }
 }

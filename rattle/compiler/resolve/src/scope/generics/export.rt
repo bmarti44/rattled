@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Copying a scope's generics into an item's table.
 
@@ -63,7 +64,6 @@ impl<'a> Scope<'a> {
         generics.set_levels(levels);
         generics.set_const_types(generics::const_types(self.parameters.as_slice()));
         generics.set_maybe_sized(self.maybe_sized.clone());
-        generics.set_imported(self.definitions.imported_impls(self.module).to_vec());
         (table, generics)
     }
 

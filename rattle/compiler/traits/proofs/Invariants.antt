@@ -126,9 +126,8 @@ pub from Rattle.traits.crate.invariants.Mixing {𝓁} use
     mixing-impl-Solver-a-replaced_part, mixing-impl-Solver-a-with_witnesses, mixing-is_held_by_type,
     mixing-is_repeat, mixing-missing_default, mixing-replaces_default, mixing-rival_default
 pub from Rattle.traits.crate.invariants.Named {𝓁} use
-    named-best_namesake, named-impl-Solver-a-confirm, named-impl-Solver-a-find_imported,
-    named-impl-Solver-a-imports_fitting, named-impl-Solver-a-is_overridden, named-name_implements,
-    named-named_impl_in, named-supertrait_by_name
+    named-best_namesake, named-impl-Solver-a-confirm, named-name_implements, named-named_impl_in,
+    named-supertrait_by_name
 pub from Rattle.traits.crate.invariants.Parts {𝓁} use
     parts-complete, parts-impl-Solver-a-has_finite_types, parts-impl-Solver-a-has_only_finite_types,
     parts-impl-Solver-a-part_by_header, parts-impl-Solver-a-part_of_assumed,

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! The search for a witness, among the bounds in scope and the impls. A witness may need others,
 //! so it is a [`Machine`].
@@ -84,10 +85,9 @@ impl Wanted {
 pub(crate) enum Task<'a> {
     Any(Wanted),
     Impl(Wanted),
-    Default(Wanted),
     Marker(Wanted),
     Match(&'a Item, Wanted),
-    /// For a part of an impl's witness: the chosen impl, or else the default.
+    /// For a part of an impl's witness: the chosen impl, or else a default one.
     Part(Option<&'a Item>, TraitBound),
     /// For the bounds of the generic associated type that has this witness.
     Bounds(Ty),
@@ -303,8 +303,7 @@ impl<'a> Scope<'a> {
                 Step::Done(Err(give_up(types))),
             Task::Any(wanted) => Step::Call(self.reducing(wanted.bound), Frame::Reduced(wanted)),
             Task::Reduce(wanted) => self.reduce(types, wanted),
-            Task::Impl(wanted) => Step::or_error(self.find_impl(types, wanted)),
-            Task::Default(wanted) => or_unmet(self.find_default(types, wanted)),
+            Task::Impl(wanted) => or_unmet(self.find_impl(types, wanted)),
             Task::Marker(wanted) => or_unmet(self.find_marker(types, wanted)),
             Task::Match(item, wanted) => or_unmet(self.match_impl(types, item, wanted)),
             Task::Part(chosen, bound) => or_unmet(self.find_part(types, chosen, bound)),
@@ -538,11 +537,11 @@ impl<'a> Scope<'a> {
         let wanted = Wanted::new(bound);
         match chosen {
             Some(item) => self.match_impl(types, item, wanted),
-            None => self.find_default(types, wanted),
+            None => self.find_impl(types, wanted),
         }
     }
 
-    /// For a supertrait, one with the enclosing impl's name comes before an imported one.
+    /// For a supertrait, the one with the enclosing impl's name.
     fn chosen_impl(
         &self,
         types: &Inference,
@@ -553,13 +552,10 @@ impl<'a> Scope<'a> {
         requires has { Has types.now.table bound }
         ensures { IfOk result (λ it. IfSome it (λ found. IsOneOf (items_of self.now) found.now)) }
     {
-        if is_supertrait
-            && let Some(name) = self.own_name
-            && let Some(item) = self.namesake_for(types, name, bound)?
-        {
-            return Ok(Some(item));
+        match self.own_name {
+            Some(name) if is_supertrait => self.namesake_for(types, name, bound),
+            _ => Ok(None),
         }
-        self.import_for(types, bound)
     }
 }
 

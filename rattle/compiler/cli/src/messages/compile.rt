@@ -242,7 +242,7 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::Mixed(_) => "this mixes a named impl with another",
         Error::MayLackSize(_) => "a `?Sized` parameter is given here to one that needs a size",
         Error::RestsOnName =>
-            "an imported impl can meet a named impl's supertrait, but no other bound of a trait",
+            "a named impl can meet another's supertrait, but no other bound of a trait",
         Error::ShadowedImpl =>
             "not supported yet: a bound or its supertrait is about concrete types, and an impl also meets it",
         Error::UnmetTypeBound(..) => "this doesn't meet the bounds of",
@@ -327,8 +327,6 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
             "can't move a field out of a box that a raw pointer may point into",
         Error::PartialMoveOutOfBox => "can't move only part of a box's value",
         Error::OtherImpl => "the impl that this calls doesn't give the type that is needed here",
-        Error::ImportedOperator =>
-            "this is built in, so it can't use the impl that the module imports",
         Error::Mixed(_) => "this mixes a named impl with another",
         Error::PartlyMutablePath => "put this pointer in a variable before writing through it",
         Error::ClaimInConstant => "a value that is computed while compiling can't have a `prove!`",

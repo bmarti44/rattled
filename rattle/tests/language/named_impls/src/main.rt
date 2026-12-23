@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and `ByY` keeps its trait's laws.
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and `ByY`
+// keeps its trait's laws, and an impl with a name is used only where the name is written.
 
 //! Each way to use a named impl. It aborts if one runs another impl.
 
@@ -83,15 +84,22 @@ fn inferred() -> Least<ByY> {
     least
 }
 
+/// An import only brings the name into scope.
 mod imported {
-    use super::{ByY, LEFT, LOW, Least, Point, check, inferred};
+    use super::{ByY, LEFT, LOW, Least, Point, check, inferred, is_less};
 
     #[derive(Clone, Copy, PartialEq, PartialOrd)]
     struct Wrapper(Point);
 
-    pub fn run() -> Least<Point> {
-        check(LOW < LEFT && (LOW, 0u8) < (LEFT, 0u8) && Wrapper(LOW) < Wrapper(LEFT));
+    pub fn run() -> Least<ByY> {
+        check(LEFT < LOW && (LEFT, 0u8) < (LOW, 0u8) && Wrapper(LEFT) < Wrapper(LOW));
+        check(LEFT.cmp(&LOW).is_lt() && is_less(LEFT, LOW) && is_less::<ByY>(LOW, LEFT));
         inferred()
+    }
+
+    pub fn in_a_body() {
+        use super::Reversed;
+        check(LEFT < LOW && is_less::<Reversed<Point>>(LOW, LEFT));
     }
 }
 
@@ -287,6 +295,7 @@ mod arguments {
 fn main() -> u8 {
     written();
     check(inferred().0 == Some(LOW) && imported::run().0 == Some(LOW));
+    imported::in_a_body();
     by_glob::run();
     arguments::run();
     layouts();

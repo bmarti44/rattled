@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Members {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -31,12 +32,11 @@ from Rattle.resolve.crate.needs {𝓁} use
     definitions-members-impl-Scope-a-has_in_scope-matches!head-requires-goal,
     definitions-members-impl-Scope-a-is_in_use-loop-other-preserved-goal,
     definitions-members-impl-Scope-a-may_implement-child-requires-goal,
-    definitions-members-impl-Scope-a-may_implement-impl_may_apply-2-requires-clause-is_impl-goal,
+    definitions-members-impl-Scope-a-may_implement-impl_may_apply-requires-clause-is_impl-goal,
     definitions-members-impl-Scope-a-may_implement-implies-requires-clause-given-goal,
     definitions-members-impl-Scope-a-may_implement-implies-then-are_same-requires-clause-given-goal,
     definitions-members-impl-Scope-a-may_implement-loop-bounding-preserved-goal,
     definitions-members-impl-Scope-a-may_implement-loop-fact-preserved-goal,
-    definitions-members-impl-Scope-a-may_implement-loop-id-2-preserved-goal,
     definitions-members-impl-Scope-a-may_implement-loop-id-preserved-goal,
     definitions-members-impl-Scope-a-push_declared-children_at-requires-goal,
     definitions-members-impl-Scope-a-push_declared-head_at-then-eq-requires-goal,
@@ -549,6 +549,32 @@ definitions-members-impl-Scope-a-may_implement-loop-bounding-preserved known =
       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
         grind (usual, elements)))
 
+pub definitions-members-impl-Scope-a-may_implement-impl_may_apply-requires-clause-is_impl :
+    definitions-members-impl-Scope-a-may_implement-impl_may_apply-requires-clause-is_impl-goal
+definitions-members-impl-Scope-a-may_implement-impl_may_apply-requires-clause-is_impl known =
+    let bounding-same : known.into_iter.result ≡ known.as_slice.result.now = grind_qf in
+    let bounding-loop = known.loop-bounding.invariant in
+    let bounding-holds = bounding-loop.holds in
+    let bounding-fits = loops.counted_fits bounding-loop bounding-same in
+    let bounding-steps : known.loop-bounding.bounding-iterator ≡ [] =
+      (rw known.in-None.is at known.next.ensures.value.lower).0 in
+    let bounding-test = loops.counted_ended bounding-loop bounding-same bounding-steps in
+    let key-steps : known.loop-key.key-iterator ≡ known.in-Some-next.field-0
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next.is at known.next-2.ensures.value.lower in
+    let id-same : known.into_iter-3.result ≡ known.as_slice-2.result.now = grind_qf in
+    let id-loop = known.loop-id.invariant in
+    let id-holds = id-loop.holds in
+    let id-fits = loops.counted_fits id-loop id-same in
+    let id-steps : known.loop-id.id-iterator ≡ known.in-Some-next-2.field-0.now
+          ∷ known.borrow-next-3.new =
+      rw known.in-Some-next-2.is at known.next-3.ensures.value.lower in
+    let id-test = loops.counted_inside id-loop id-same id-steps in
+    let id-item =
+      loops.counted_item id-loop id-same id-steps known.in-Some-next-2.field-0.now in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
 pub definitions-members-impl-Scope-a-may_implement-loop-id-preserved :
     definitions-members-impl-Scope-a-may_implement-loop-id-preserved-goal
 definitions-members-impl-Scope-a-may_implement-loop-id-preserved known =
@@ -559,83 +585,20 @@ definitions-members-impl-Scope-a-may_implement-loop-id-preserved known =
     let bounding-steps : known.loop-bounding.bounding-iterator ≡ [] =
       (rw known.in-None.is at known.next.ensures.value.lower).0 in
     let bounding-test = loops.counted_ended bounding-loop bounding-same bounding-steps in
-    let id-same : known.into_iter-2.result ≡ known.imported_impls.result.now = grind_qf in
-    let id-loop = known.loop-id.invariant in
-    let id-holds = id-loop.holds in
-    let id-fits = loops.counted_fits id-loop id-same in
-    let id-steps : known.loop-id.id-iterator ≡ known.in-Some-next.field-0.now
+    let key-steps : known.loop-key.key-iterator ≡ known.in-Some-next.field-0
           ∷ known.borrow-next-2.new =
       rw known.in-Some-next.is at known.next-2.ensures.value.lower in
+    let id-same : known.into_iter-3.result ≡ known.as_slice-2.result.now = grind_qf in
+    let id-loop = known.loop-id.invariant in
+    let id-holds = id-loop.holds in
+    let id-fits = loops.counted_fits id-loop id-same in
+    let id-steps : known.loop-id.id-iterator ≡ known.in-Some-next-2.field-0.now
+          ∷ known.borrow-next-3.new =
+      rw known.in-Some-next-2.is at known.next-3.ensures.value.lower in
     let id-test = loops.counted_inside id-loop id-same id-steps in
-    let id-item = loops.counted_item id-loop id-same id-steps known.in-Some-next.field-0.now in
+    let id-item =
+      loops.counted_item id-loop id-same id-steps known.in-Some-next-2.field-0.now in
     loops.counted_step id-loop id-steps (
-      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
-        grind (usual, elements)))
-
-pub definitions-members-impl-Scope-a-may_implement-impl_may_apply-2-requires-clause-is_impl :
-    definitions-members-impl-Scope-a-may_implement-impl_may_apply-2-requires-clause-is_impl-goal
-definitions-members-impl-Scope-a-may_implement-impl_may_apply-2-requires-clause-is_impl known =
-    let bounding-same : known.into_iter.result ≡ known.as_slice.result.now = grind_qf in
-    let bounding-loop = known.loop-bounding.invariant in
-    let bounding-holds = bounding-loop.holds in
-    let bounding-fits = loops.counted_fits bounding-loop bounding-same in
-    let bounding-steps : known.loop-bounding.bounding-iterator ≡ [] =
-      (rw known.in-None.is at known.next.ensures.value.lower).0 in
-    let bounding-test = loops.counted_ended bounding-loop bounding-same bounding-steps in
-    let id-same : known.into_iter-2.result ≡ known.imported_impls.result.now = grind_qf in
-    let id-loop = known.loop-id.invariant in
-    let id-holds = id-loop.holds in
-    let id-fits = loops.counted_fits id-loop id-same in
-    let id-steps : known.loop-id.id-iterator ≡ [] =
-      (rw known.in-None-next.is at known.next-2.ensures.value.lower).0 in
-    let id-test = loops.counted_ended id-loop id-same id-steps in
-    let key-steps : known.loop-key.key-iterator ≡ known.in-Some-next-2.field-0
-          ∷ known.borrow-next-3.new =
-      rw known.in-Some-next-2.is at known.next-3.ensures.value.lower in
-    let id-2-same : known.into_iter-4.result ≡ known.as_slice-2.result.now = grind_qf in
-    let id-2-loop = known.loop-id-2.invariant in
-    let id-2-holds = id-2-loop.holds in
-    let id-2-fits = loops.counted_fits id-2-loop id-2-same in
-    let id-2-steps : known.loop-id-2.id-iterator ≡ known.in-Some-next-3.field-0.now
-          ∷ known.borrow-next-4.new =
-      rw known.in-Some-next-3.is at known.next-4.ensures.value.lower in
-    let id-2-test = loops.counted_inside id-2-loop id-2-same id-2-steps in
-    let id-2-item =
-      loops.counted_item id-2-loop id-2-same id-2-steps known.in-Some-next-3.field-0.now in
-    first_of
-      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
-
-pub definitions-members-impl-Scope-a-may_implement-loop-id-2-preserved :
-    definitions-members-impl-Scope-a-may_implement-loop-id-2-preserved-goal
-definitions-members-impl-Scope-a-may_implement-loop-id-2-preserved known =
-    let bounding-same : known.into_iter.result ≡ known.as_slice.result.now = grind_qf in
-    let bounding-loop = known.loop-bounding.invariant in
-    let bounding-holds = bounding-loop.holds in
-    let bounding-fits = loops.counted_fits bounding-loop bounding-same in
-    let bounding-steps : known.loop-bounding.bounding-iterator ≡ [] =
-      (rw known.in-None.is at known.next.ensures.value.lower).0 in
-    let bounding-test = loops.counted_ended bounding-loop bounding-same bounding-steps in
-    let id-same : known.into_iter-2.result ≡ known.imported_impls.result.now = grind_qf in
-    let id-loop = known.loop-id.invariant in
-    let id-holds = id-loop.holds in
-    let id-fits = loops.counted_fits id-loop id-same in
-    let id-steps : known.loop-id.id-iterator ≡ [] =
-      (rw known.in-None-next.is at known.next-2.ensures.value.lower).0 in
-    let id-test = loops.counted_ended id-loop id-same id-steps in
-    let key-steps : known.loop-key.key-iterator ≡ known.in-Some-next-2.field-0
-          ∷ known.borrow-next-3.new =
-      rw known.in-Some-next-2.is at known.next-3.ensures.value.lower in
-    let id-2-same : known.into_iter-4.result ≡ known.as_slice-2.result.now = grind_qf in
-    let id-2-loop = known.loop-id-2.invariant in
-    let id-2-holds = id-2-loop.holds in
-    let id-2-fits = loops.counted_fits id-2-loop id-2-same in
-    let id-2-steps : known.loop-id-2.id-iterator ≡ known.in-Some-next-3.field-0.now
-          ∷ known.borrow-next-4.new =
-      rw known.in-Some-next-3.is at known.next-4.ensures.value.lower in
-    let id-2-test = loops.counted_inside id-2-loop id-2-same id-2-steps in
-    let id-2-item =
-      loops.counted_item id-2-loop id-2-same id-2-steps known.in-Some-next-3.field-0.now in
-    loops.counted_step id-2-loop id-2-steps (
       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
         grind (usual, elements)))
 
@@ -649,25 +612,18 @@ definitions-members-impl-Scope-a-may_implement-child-requires known =
     let bounding-steps : known.loop-bounding.bounding-iterator ≡ [] =
       (rw known.in-None.is at known.next.ensures.value.lower).0 in
     let bounding-test = loops.counted_ended bounding-loop bounding-same bounding-steps in
-    let id-same : known.into_iter-2.result ≡ known.imported_impls.result.now = grind_qf in
-    let id-loop = known.loop-id.invariant in
-    let id-holds = id-loop.holds in
-    let id-fits = loops.counted_fits id-loop id-same in
-    let id-steps : known.loop-id.id-iterator ≡ [] =
-      (rw known.in-None-next.is at known.next-2.ensures.value.lower).0 in
-    let id-test = loops.counted_ended id-loop id-same id-steps in
     let key-steps : known.loop-key.key-iterator ≡ [] =
-      (rw known.in-None-next-3.is at known.next-3.ensures.value.lower).0 in
-    let fact-same : known.into_iter-5.result ≡ known.facts.result.now = grind_qf in
+      (rw known.in-None-next-2.is at known.next-2.ensures.value.lower).0 in
+    let fact-same : known.into_iter-4.result ≡ known.facts.result.now = grind_qf in
     let fact-loop = known.loop-fact.invariant in
     let fact-holds = fact-loop.holds in
     let fact-fits = loops.counted_fits fact-loop fact-same in
-    let fact-steps : known.loop-fact.fact-iterator ≡ known.in-Some-next-4.field-0.now
-          ∷ known.borrow-next-5.new =
-      rw known.in-Some-next-4.is at known.next-5.ensures.value.lower in
+    let fact-steps : known.loop-fact.fact-iterator ≡ known.in-Some-next-3.field-0.now
+          ∷ known.borrow-next-4.new =
+      rw known.in-Some-next-3.is at known.next-4.ensures.value.lower in
     let fact-test = loops.counted_inside fact-loop fact-same fact-steps in
     let fact-item =
-      loops.counted_item fact-loop fact-same fact-steps known.in-Some-next-4.field-0.now in
+      loops.counted_item fact-loop fact-same fact-steps known.in-Some-next-3.field-0.now in
     first_of
       (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
 
@@ -681,25 +637,18 @@ definitions-members-impl-Scope-a-may_implement-implies-then-are_same-requires-cl
     let bounding-steps : known.loop-bounding.bounding-iterator ≡ [] =
       (rw known.in-None.is at known.next.ensures.value.lower).0 in
     let bounding-test = loops.counted_ended bounding-loop bounding-same bounding-steps in
-    let id-same : known.into_iter-2.result ≡ known.imported_impls.result.now = grind_qf in
-    let id-loop = known.loop-id.invariant in
-    let id-holds = id-loop.holds in
-    let id-fits = loops.counted_fits id-loop id-same in
-    let id-steps : known.loop-id.id-iterator ≡ [] =
-      (rw known.in-None-next.is at known.next-2.ensures.value.lower).0 in
-    let id-test = loops.counted_ended id-loop id-same id-steps in
     let key-steps : known.loop-key.key-iterator ≡ [] =
-      (rw known.in-None-next-3.is at known.next-3.ensures.value.lower).0 in
-    let fact-same : known.into_iter-5.result ≡ known.facts.result.now = grind_qf in
+      (rw known.in-None-next-2.is at known.next-2.ensures.value.lower).0 in
+    let fact-same : known.into_iter-4.result ≡ known.facts.result.now = grind_qf in
     let fact-loop = known.loop-fact.invariant in
     let fact-holds = fact-loop.holds in
     let fact-fits = loops.counted_fits fact-loop fact-same in
-    let fact-steps : known.loop-fact.fact-iterator ≡ known.in-Some-next-4.field-0.now
-          ∷ known.borrow-next-5.new =
-      rw known.in-Some-next-4.is at known.next-5.ensures.value.lower in
+    let fact-steps : known.loop-fact.fact-iterator ≡ known.in-Some-next-3.field-0.now
+          ∷ known.borrow-next-4.new =
+      rw known.in-Some-next-3.is at known.next-4.ensures.value.lower in
     let fact-test = loops.counted_inside fact-loop fact-same fact-steps in
     let fact-item =
-      loops.counted_item fact-loop fact-same fact-steps known.in-Some-next-4.field-0.now in
+      loops.counted_item fact-loop fact-same fact-steps known.in-Some-next-3.field-0.now in
     first_of
       (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
 
@@ -713,25 +662,18 @@ definitions-members-impl-Scope-a-may_implement-loop-fact-preserved known =
     let bounding-steps : known.loop-bounding.bounding-iterator ≡ [] =
       (rw known.in-None.is at known.next.ensures.value.lower).0 in
     let bounding-test = loops.counted_ended bounding-loop bounding-same bounding-steps in
-    let id-same : known.into_iter-2.result ≡ known.imported_impls.result.now = grind_qf in
-    let id-loop = known.loop-id.invariant in
-    let id-holds = id-loop.holds in
-    let id-fits = loops.counted_fits id-loop id-same in
-    let id-steps : known.loop-id.id-iterator ≡ [] =
-      (rw known.in-None-next.is at known.next-2.ensures.value.lower).0 in
-    let id-test = loops.counted_ended id-loop id-same id-steps in
     let key-steps : known.loop-key.key-iterator ≡ [] =
-      (rw known.in-None-next-3.is at known.next-3.ensures.value.lower).0 in
-    let fact-same : known.into_iter-5.result ≡ known.facts.result.now = grind_qf in
+      (rw known.in-None-next-2.is at known.next-2.ensures.value.lower).0 in
+    let fact-same : known.into_iter-4.result ≡ known.facts.result.now = grind_qf in
     let fact-loop = known.loop-fact.invariant in
     let fact-holds = fact-loop.holds in
     let fact-fits = loops.counted_fits fact-loop fact-same in
-    let fact-steps : known.loop-fact.fact-iterator ≡ known.in-Some-next-4.field-0.now
-          ∷ known.borrow-next-5.new =
-      rw known.in-Some-next-4.is at known.next-5.ensures.value.lower in
+    let fact-steps : known.loop-fact.fact-iterator ≡ known.in-Some-next-3.field-0.now
+          ∷ known.borrow-next-4.new =
+      rw known.in-Some-next-3.is at known.next-4.ensures.value.lower in
     let fact-test = loops.counted_inside fact-loop fact-same fact-steps in
     let fact-item =
-      loops.counted_item fact-loop fact-same fact-steps known.in-Some-next-4.field-0.now in
+      loops.counted_item fact-loop fact-same fact-steps known.in-Some-next-3.field-0.now in
     loops.counted_step fact-loop fact-steps (
       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
         grind (usual, elements)))

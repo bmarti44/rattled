@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Resolving names. Each method is that of `BodyScope`.
 
@@ -95,9 +96,6 @@ impl<'src> Context<'src> {
     pub(crate) fn likely_methods(&mut self, name: &str, head: Head) -> SmallVec<Method<'src>>
         ensures { (self.new ≡ self.old) × All (HasMethod self.new) result }
     {
-        if !self.solver.imported().is_empty() {
-            return self.trait_methods(name);
-        }
         let heads = [
             head,
             Head::Reference(Access::Shared),

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a path on a reference finds a trait's member first, as in Rust.
+// Changed by the Rattled project: a path on a reference finds a trait's member first, as in Rust,
+// and an impl with a name is used only where the name is written.
 
 //! Finding a type's methods and constants by name.
 
@@ -715,15 +716,6 @@ impl<'a> Scope<'a> {
         let bounds = self.traits_bounding(types, ty);
         for &bounding in bounds.as_slice() {
             if self.definitions().implies(bounding, trait_id) {
-                return true;
-            }
-        }
-
-        for &id in self.definitions().imported_impls(self.module()) {
-            if let Ok(implemented) = self.trait_of_impl(id)
-                && implemented == trait_id
-                && self.impl_may_apply(types, id, ty)
-            {
                 return true;
             }
         }

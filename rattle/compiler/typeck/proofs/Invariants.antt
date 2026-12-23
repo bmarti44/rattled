@@ -1,6 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures in constants, casts to a pointer with `_`, `?Sized` parameters that are passed on, and borrowed constants that raw pointers are made from.
+-- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures
+-- in constants, casts to a pointer with `_`, `?Sized` parameters that are passed on, and borrowed
+-- constants that raw pointers are made from, and an impl with a name is used only where the name is
+-- written.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -116,11 +119,9 @@ pub from Rattle.typeck.crate.invariants.Checker.Goals {𝓁} use
     checker-goals-impl-Checker-output_index, checker-goals-impl-Checker-require_declared_bounds,
     checker-goals-impl-Checker-require_within
 pub from Rattle.typeck.crate.invariants.Checker.Goals.NamedImpls {𝓁} use
-    checker-goals-named_impls-impl-Checker-src-bypasses_import,
     checker-goals-named_impls-impl-Checker-src-check_named_impls,
     checker-goals-named_impls-impl-Checker-src-check_parts_kept,
     checker-goals-named_impls-impl-Checker-src-check_real_witnesses,
-    checker-goals-named_impls-impl-Checker-src-first_ambiguous,
     checker-goals-named_impls-impl-Checker-src-has_impl_name,
     checker-goals-named_impls-impl-Checker-src-is_among,
     checker-goals-named_impls-impl-Checker-src-is_pending_part,

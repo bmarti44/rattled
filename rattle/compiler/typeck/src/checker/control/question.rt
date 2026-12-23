@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! `operand?`, which becomes a `match`.
 
@@ -348,7 +349,6 @@ impl Checker<'_> {
             && (!self.cx.has_unknown(from) || self.has_open_type(from))
             && ((!self.cx.has_unknown(from) && !self.cx.has_unknown(to))
                 || self.fitting_impls(LangItem::From, &[to, from]) <= 1)
-            && !self.has_import(LangItem::From, &[to, from])
         {
             self.expect(span, from, to);
             return error;

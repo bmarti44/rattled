@@ -28,8 +28,6 @@ pub enum Error {
     OtherImpl,
     /// `self.method()` in a named impl, for a method of that name's.
     AmbiguousSelfCall,
-    /// A pattern or an operator on scalars, whose trait has an imported impl.
-    BuiltInOperator,
 
     LiteralOutOfRange(Ty),
     InvalidLiteral(syntax::LiteralError),

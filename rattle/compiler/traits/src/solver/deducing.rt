@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Setting the unknowns of a bound that is stuck, from the only impl or assumption that could meet it.
 //!
@@ -114,7 +115,7 @@ impl Solver<'_> {
         Some(trait_id)
     }
 
-    /// A rule or an import would be one more way to meet the bound. So might a slice or a `dyn`,
+    /// A rule would be one more way to meet the bound. So might a slice or a `dyn`,
     /// which a reader could take `&_` or `Box<_>` to hold.
     #[inline]
     fn can_count_ways(
@@ -130,7 +131,6 @@ impl Solver<'_> {
         inference.unknown_kind(self_ty) != Some(UnknownKind::Any)
             && self.impls.rule(trait_id).is_none()
             && inference.survey(bound, self.items.limits()) == Survey::HasUnknown
-            && !self.is_overridden(inference, trait_id, self_ty)
             && (self.has_one_way(inference, trait_id, self_ty)
                 || (!refers_to_unknown(inference, bound)
                     && !inference.any_part(bound, |part| self.may_be_other_form(inference, part))))

@@ -1,43 +1,37 @@
-error: an impl here rests on another impl of `Iterator` than this module would use
-  --> replaced.rt:66:18
+error: this would use the default impl of `Key`, which bypasses the named one
+  --> replaced.rt:45:5
    |
-66 |         for _ in super::Ones {}
-   |                  ^^^^^^^^^^^
+45 |     with_a_fixed_type(source)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: this would use the default impl of `Iterator`, which bypasses the named one
-  --> replaced.rt:70:9
+error: this would use the default impl of `Base`, which bypasses the named one
+  --> replaced.rt:94:5
    |
-70 |         super::exhaust(Counter)
-   |         ^^^^^^^^^^^^^^^^^^^^^^^
+94 |     keyed
+   |     ^^^^^
 
-error: an impl here rests on another impl of `Count` than this module would use
-  --> replaced.rt:79:9
+error: an impl here rests on another impl of `Base` than a search would find
+  --> replaced.rt:97:44
    |
-79 |         counter
-   |         ^^^^^^^
+97 | fn through_a_result(keyed: Keyed<High>) -> impl Shown {
+   |                                            ^^^^^^^^^^
 
-error: an impl here rests on another impl of `Count` than this module would use
-  --> replaced.rt:82:30
-   |
-82 |     fn through_a_result() -> impl Recount + Drop {
-   |                              ^^^^^^^^^^^^^^^^^^^
-
-error: `PartialEq` is built in for the types of a bound here, so a named impl can't meet it
-   --> replaced.rt:129:9
+error: an impl here rests on another impl of `Iterator` than a search would find
+   --> replaced.rt:122:14
     |
-129 |         is_yes("no")
-    |         ^^^^^^^^^^^^
+122 |     for _ in stock {}
+    |              ^^^^^
 
-error: `PartialEq` is built in for the types of a bound here, so a named impl can't meet it
-   --> replaced.rt:133:9
+error: this would use the default impl of `Base`, which bypasses the named one
+   --> replaced.rt:122:14
     |
-133 |         is_zero(1)
-    |         ^^^^^^^^^^
+122 |     for _ in stock {}
+    |              ^^^^^
 
 error: `From` is built in for the types of a bound here, so a named impl can't meet it
-   --> replaced.rt:137:9
+   --> replaced.rt:147:5
     |
-137 |         pass_on::<super::Zeroed>(Err(1))
-    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+147 |     pass_on::<Zeroed>(Err(1))
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 7 errors
+found 6 errors

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! The items, the inference and the trait solver, and whatever else holds one of their types.
 //!
@@ -620,22 +621,6 @@ impl<'a> Known<'a> {
 
     pub fn assumes_of_compound(&self, trait_id: ItemId) -> bool {
         self.solver.assumes_of_compound(trait_id)
-    }
-
-    pub fn is_overridden(&self, trait_id: ItemId, ty: Ty) -> bool
-        requires { HasTy self.now ty }
-    {
-        self.solver.is_overridden(&self.inference, trait_id, ty)
-    }
-
-    pub fn has_imports(&self) -> bool {
-        !self.solver.imported().is_empty()
-    }
-
-    pub fn has_named_impl(&self, witness: Ty) -> bool
-        requires { HasTy self.now witness }
-    {
-        traits::proved::named_impl_in(self.items, &self.inference, witness).is_some()
     }
 
     // Closures

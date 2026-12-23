@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Derived comparisons, which go by variant and then by each field in written order.
 
@@ -342,7 +343,7 @@ impl Comparison {
         pairs
     }
 
-    /// Its type, if that has built-in comparisons and no import overrides them.
+    /// Its type, if that has built-in comparisons.
     fn scalar(&self, cx: &Context<'_>, place: Place) -> Option<Scalar>
         requires place { Has self.now.method.draft place }
         requires known { comparison_terms self.now ≤ cx.now.types.terms }
@@ -350,7 +351,6 @@ impl Comparison {
         let ty = self.method.draft.places().ty(place);
         match cx.types.head(ty) {
             Head::Scalar(Scalar::Unit) => None,
-            _ if cx.types.is_overridden(cx.types.lang(self.lang)?, ty) => None,
             Head::Scalar(scalar) => Some(scalar),
             _ => None,
         }

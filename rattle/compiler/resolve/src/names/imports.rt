@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! `use` items.
 
@@ -573,12 +574,7 @@ fn globs_if_right(
             requires { cut.now.end ≤ length imports.now }
         { contested_starts(names, cut.within(imports)) },
     ));
-    // A module's impls are listed in the order in which they were imported.
-    if !starts.is_empty()
-        && !(looks_closer
-            && were_declared(names, earlier, &starts)
-            && !definitions.imports_impls(earlier))
-    {
+    if !starts.is_empty() && !(looks_closer && were_declared(names, earlier, &starts)) {
         return None;
     }
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 -- `async fn waits(timer: Timer) -> usize { let it = timer; it.await; size_of::<(Timer, Timer)>() }`
 
@@ -99,7 +100,6 @@ function = record {
     outlives = [];
     defaults = [];
     inherited = 0;
-    imported = [];
     unwritten = [];
     maybe_sized = [];
     levels = record { bound = None };

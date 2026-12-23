@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 -- A `dyn First + Drop + Second` is opened in the order in which its bundle is built.
 
@@ -47,7 +48,6 @@ generics = record {
   outlives = [];
   defaults = [];
   inherited = 0;
-  imported = [];
   unwritten = [];
   maybe_sized = [];
   levels = record { bound = None };

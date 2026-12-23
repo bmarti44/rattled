@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Finding the impl that meets a bound in a header. `None` means that no impl does.
 
@@ -8,9 +9,7 @@ ghost { from Rattle.resolve.specs.Steps.Search use KeepsTypes };
 ghost { from Rattle.resolve.specs.Terms use Adds, HasImpl, HasTrait, IsBound, IsFact, IsOneOf };
 ghost { from Rattle.types.specs.Table use Has };
 ghost { from RattleLemmas.Options use IfSome };
-ghost { from RattleLemmas.Results use IfOk };
 
-use crate::Error;
 use crate::definitions::index::ANY_TYPE;
 use crate::scope::capture::{
     Captured, bindings_of, capture_each, capture_from_bindings, capture_levels, captured_by,
@@ -98,18 +97,8 @@ impl<'a> Scope<'a> {
         AreCandidates, AreConditions, AreContents, IsMatching, IsNext, IsTask
     };
 
-    pub(crate) fn find_impl(&self, types: &Inference, wanted: Wanted) -> Result<Next<'a>, Error>
-        requires ready { IsReady self.now types.now }
-        requires bound { IsBound (items_of self.now) types.now.table wanted.bound }
-        ensures { IfOk result (IsNext (items_of self.now) types.now.table) }
-    {
-        match self.import_for(types, wanted.bound.ty)? {
-            Some(imported) => Ok(Step::Tail(Task::Match(imported, wanted))),
-            None => Ok(Step::Tail(Task::Default(wanted))),
-        }
-    }
-
-    pub(crate) fn find_default(&self, types: &mut Inference, wanted: Wanted) -> Option<Next<'a>>
+    /// A default one.
+    pub(crate) fn find_impl(&self, types: &mut Inference, wanted: Wanted) -> Option<Next<'a>>
         requires ready { IsReady self.now types.old }
         requires bound { IsBound (items_of self.now) types.old.table wanted.bound }
         ensures keeps { Adds (items_of self.now) types.old types.new }

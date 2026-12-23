@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
-//! Each of these would give one type two orders.
+//! Each of these would give one type two equalities or two orders.
 
 #![dialect(Rust)]
 
@@ -22,19 +23,5 @@ mod tight {
         fn eq(&self, other: &u8) -> bool {
             self.0 == *other
         }
-    }
-}
-
-impl Ord for u8 as Down {
-    fn cmp(&self, other: &u8) -> std::cmp::Ordering {
-        other.cmp(self)
-    }
-}
-
-mod down {
-    use super::Down;
-
-    fn greater(a: u8, b: u8) -> u8 {
-        a.max(b)
     }
 }

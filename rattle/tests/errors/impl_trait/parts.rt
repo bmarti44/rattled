@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 // A caller can't meet `M: Make` with a named impl, whose `Out` isn't the one that `T` gives.
 
@@ -27,13 +28,9 @@ impl Gives for bool {
     type Maker = u8;
 }
 
-mod named {
-    use super::{Wide, gives};
-
-    fn call() -> ! {
-        let _given = gives::<bool, u8>(true);
-        loop {}
-    }
+fn by_name() -> ! {
+    let _given = gives::<bool, Wide>(true);
+    loop {}
 }
 
 // These are fine.

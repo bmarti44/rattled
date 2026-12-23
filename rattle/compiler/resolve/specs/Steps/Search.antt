@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 -- The search for a witness.
 
@@ -26,7 +27,6 @@ from std.Path use ◌≡◌
 abbrev pub IsTask : Holds Task
 IsTask items table (Task.Any it) = IsBound items table it.bound
 IsTask items table (Task.Impl it) = IsBound items table it.bound
-IsTask items table (Task.Default it) = IsBound items table it.bound
 IsTask items table (Task.Marker it) = IsBound items table it.bound
 IsTask items table (Task.Match item it) = IsOneOf items item.now × IsBound items table it.bound
 IsTask items table (Task.Part chosen bound) =

@@ -1,14 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `?Sized` parameters that are passed on.
+// Changed by the Rattled project: `?Sized` parameters that are passed on, and an impl with a name
+// is used only where the name is written.
 
 //! Finding witnesses and associated types, and checking impls.
 //!
 //! A witness is the evidence for a bound. It is a finite term, so no bound can justify itself.
 //! A bound may have several, since [an impl can have a name](../../../tests/programs/orders/README.md).
 //!
-//! A body may take a type from the only default impl that fits, unless it imports a named one. So a
-//! new impl can break other crates.
+//! A body may take a type from the only default impl that fits. So a new impl can break other crates.
 
 #![targets("x86_64-linux")]
 #![total(derives)]

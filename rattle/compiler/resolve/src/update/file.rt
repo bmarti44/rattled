@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a crate with levels of the lint `unsafe_code` is resolved again.
+// Changed by the Rattled project: a crate with levels of the lint `unsafe_code` is resolved again,
+// and an impl with a name is used only where the name is written.
 
 //! Resolving one file again, against the rest of its crate as it stands.
 
@@ -52,7 +53,7 @@ impl Definitions {
         }
 
         let modules = before.modules(old.module());
-        if is_used_by_other_outlines(self, located) || imports_impls(self, &modules) {
+        if is_used_by_other_outlines(self, located) {
             return None;
         }
 
@@ -225,12 +226,6 @@ fn is_used_by_other_outlines(definitions: &Definitions, located: &[(ItemId, Span
         .added()
         .iter()
         .any(|item| relies_on(item, &own) && !own.contains(&item.id()))
-}
-
-pub(super) fn imports_impls(definitions: &Definitions, modules: &HashSet<ItemId>) -> bool {
-    modules
-        .iter()
-        .any(|module| !definitions.imported_impls(*module).is_empty())
 }
 
 /// An impl is found through its trait, so that one doesn't count.

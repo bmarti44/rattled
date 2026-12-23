@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: nobody but the library implements `DerefMove`, for any type.
+// Changed by the Rattled project: nobody but the library implements `DerefMove`, for any type, and
+// an impl with a name is used only where the name is written.
 
 //! The steps of resolving a crate, in order.
 
@@ -362,9 +363,7 @@ impl<'s> Resolver<'s> {
         // Few are named or have attributes, and reading each one's syntax is slow on one thread.
         let marked = marked_among(pool, &declared);
         self.bind_impl_names(&marked);
-        let bound = self.definitions.names().added().len();
         let globs = self.resolve_imports(pool, &imports);
-        self.import_impls(&imports, bound);
         if self.errors.is_empty() {
             self.read_forms(&marked);
         }

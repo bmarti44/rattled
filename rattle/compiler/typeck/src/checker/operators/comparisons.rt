@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! `==`, `<` and the like, which are built in on scalars and call a trait on any other type.
 //!
@@ -511,11 +512,6 @@ impl<'src> Checker<'src> {
     {
         let (mut left, mut right) = (first, second);
         loop {
-            if self.is_overridden(trait_for(op), self.cx.ty(left))
-                || self.is_overridden(self.comparison(op), self.cx.ty(left))
-            {
-                break;
-            }
             // A `&mut` isn't ordered against a `&`.
             if !matches!(op, BinaryOp::Eq | BinaryOp::Ne)
                 && self.cx.head(self.cx.ty(left)) == Head::Reference(Access::Unique)

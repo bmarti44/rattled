@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 // In each of these, only one default impl holds, but it doesn't decide a type.
 
@@ -37,21 +38,6 @@ impl Take<Option<u8>> for Dot {}
 // This one is fine.
 fn by_default() {
     Dot.take_one(None);
-}
-
-mod names {
-    use super::{Dot, Take};
-
-    pub impl Take<Option<bool>> for Dot as Flags {}
-}
-
-mod importer {
-    use super::names::Flags;
-    use super::{Dot, Take};
-
-    fn by_named_impl() {
-        Dot.take_one(None);
-    }
 }
 
 impl<T: Send> Take<i32> for [T; 1] {}

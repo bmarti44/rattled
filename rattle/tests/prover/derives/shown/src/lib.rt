@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! What a caller knows of a derived `Debug`. The crate has no mark.
 
@@ -187,7 +188,8 @@ mod names {
     }
 }
 
-pub mod overriding {
+/// An import leaves the default, so `Pin` is shown by that.
+pub mod importing {
     use super::names::Secret;
 
     #[derive(Debug, Drop)]

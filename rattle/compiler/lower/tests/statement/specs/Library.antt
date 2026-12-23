@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: headers say what is owed that only a proof can show.
+-- Changed by the Rattled project: headers say what is owed that only a proof can show, and an impl
+-- with a name is used only where the name is written.
 
 -- A few items, as the compiler stores them.
 
@@ -34,7 +35,6 @@ item id path table kind = record {
     outlives = [];
     defaults = [];
     inherited = 0;
-    imported = [];
     unwritten = [];
     maybe_sized = [];
     levels = record { bound = None };

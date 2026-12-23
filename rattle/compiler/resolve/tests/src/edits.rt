@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Editing one piece of a crate's text.
 
@@ -260,10 +261,10 @@ fn a_clause_on_main_needs_the_whole_crate() {
 }
 
 #[test]
-fn importing_a_named_impl_touches_the_whole_module() {
+fn importing_a_named_impl_touches_no_other_item() {
     let named = "mod loud { pub impl super::Show for u8 as Loud {} }";
     assert!(touched_by("// item", named) == [false, true, false]);
-    assert!(touched_by("// item", &format!("{named} use loud::Loud;")) == [true; 3]);
+    assert!(touched_by("// item", &format!("{named} use loud::Loud;")) == [false, true, false]);
     assert!(!updates_file("// item", "impl Show for u8 as Loud {}"));
 }
 

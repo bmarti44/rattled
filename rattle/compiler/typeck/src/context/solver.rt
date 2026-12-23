@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a body can ask whether an item is of its crate.
+// Changed by the Rattled project: a body can ask whether an item is of its crate, and an impl with
+// a name is used only where the name is written.
 
 //! Questions for the trait solver. Each method is that of `Solver`.
 
@@ -301,25 +302,6 @@ impl Context<'_> {
     }
 
     // Bounds with several witnesses
-
-    #[inline]
-    pub(crate) fn has_imports(&self) -> bool {
-        !self.solver.imported().is_empty()
-    }
-
-    #[inline]
-    pub(crate) fn imports_fitting(&self, bound: Ty) -> u32
-        requires { HasTy self.now bound }
-    {
-        self.solver.imports_fitting(&self.inference, bound)
-    }
-
-    #[inline]
-    pub(crate) fn is_overridden(&self, id: ItemId, ty: Ty) -> bool
-        requires { HasTy self.now ty }
-    {
-        self.solver.is_overridden(&self.inference, id, ty)
-    }
 
     #[inline]
     pub(crate) fn find_mixing(&mut self, id: ItemId, arguments: &[Ty]) -> Option<Mixing>

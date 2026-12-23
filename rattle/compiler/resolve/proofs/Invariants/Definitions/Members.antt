@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Members {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -133,9 +134,8 @@ abbrev pub definitions-members-impl-Scope-a-may_implement :
 definitions-members-impl-Scope-a-may_implement = record {
   loop-bounding = λ now.
       loops.Counted now.bounding-iterator-initial now.bounding-iterator λ bounding-index. Unit;
-  loop-id = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
   loop-key = λ now. Unit;
-  loop-id-2 = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-2-index. Unit;
+  loop-id = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
   loop-fact = λ now. loops.Counted now.fact-iterator-initial now.fact-iterator λ fact-index. Unit;
 }
 

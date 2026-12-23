@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: names act only where they are written, and impls can be `unsafe`.
 
 use sorted::{Key, Pair, Point};
 
@@ -47,32 +48,6 @@ unsafe impl Key for Point as Halved {
     }
 }
 
-mod two_imports {
-    use across::ByX;
-    use sorted::{Key, Point};
-    use up::ByY;
-
-    fn key(point: Point) -> u8 {
-        point.key()
-    }
-}
-
-unsafe impl PartialEq for u8 as Never {
-    fn eq(&self, other: &u8) -> bool {
-        false
-    }
-}
-
-unsafe impl Eq for u8 as Never {}
-
-mod operator {
-    use super::Never;
-
-    fn is_zero(number: u8) -> bool {
-        number == 0
-    }
-}
-
 struct Heap<T: Key>(T);
 
 fn heap<T: Key>(first: T) -> Heap<T> {
@@ -99,13 +74,3 @@ fn contains<T: Key, Q: Key>(pair: &Pair<T>, key: &Q) {}
 fn looked_up_by_the_default(point: Point) {
     contains(&by_x(point), &point);
 }
-
-mod hash_set {
-    use super::Never;
-
-    fn has_zero(set: &std::collections::HashSet<u8>) -> bool {
-        set.contains(&0u8)
-    }
-}
-
-// Changed by the Rattled project: without a proof, such an impl is `unsafe`.

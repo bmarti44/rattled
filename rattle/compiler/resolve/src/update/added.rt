@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl with a name is used only where the name is written.
 
 //! Resolving the items that an edit adds to a file whose other items keep their text.
 
@@ -9,7 +10,7 @@ use crate::resolver::resolve_file;
 use crate::scope::primitive;
 use crate::update::Contents;
 use crate::update::difference::Place;
-use crate::update::file::{imports_impls, removal_from};
+use crate::update::file::removal_from;
 use crate::{Changes, Definitions, Error, Location};
 use base::{ItemId, Span};
 use pool::Pool;
@@ -36,7 +37,6 @@ impl Definitions {
             || self.depends_on_macros(new)
             || contents.has_macros(added)
             || !contents.crate_wide().is_empty()
-            || imports_impls(self, &contents.modules(new.module()))
             || !self.are_plain_and_new(added)
         {
             return None;
