@@ -47,11 +47,21 @@ class OnGithub(unittest.TestCase):
         return "\n".join(on_github.verdict(passed, whole, found, "at abc", lambda: log))
 
     def test_each_test_is_in_one_part(self):
+        with_compiler = {"//b:x_test", "//f:y_test"}
         for parts in (1, 2, 3, 5, 40):
-            found = [upstream.part_of(WEIGHTS, part, parts) for part in range(1, parts + 1)]
+            found = [upstream.part_of(WEIGHTS, {"//b:x_test": with_compiler}, part, parts) for part in range(1, parts + 1)]
             self.assertEqual(sorted(chain(*found)), sorted(WEIGHTS))
-            for part in found:
-                self.assertEqual(len(part) % 3, 0, "a folder was cut in two")
+            for folder in [with_compiler, *({label for label in WEIGHTS if label[2] == f} - with_compiler for f in "abcdefg")]:
+                self.assertEqual(sum(not folder.isdisjoint(part) for part in found), 1, "a folder was cut in two")
+
+    def test_one_machine_proves_no_two_compilers(self):
+        tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]
+        for named, needed in ((tests, [[test] for test in tests]), (group, [group] * 3)):
+            rules, query = {label: rule("_verdict_test") for label in named}, mock.Mock(side_effect=needed)
+            with mock.patch.multiple(upstream, all_targets=lambda named, rules=rules: rules, features=set, query=query):
+                self.assertIn("no room", upstream.main(1, 1, *named))
+        with mock.patch.object(upstream, "query", side_effect=[["//not:asked_for"], tests, []]):
+            self.assertEqual([*upstream.users({*tests[:2]}).values()], [set(), {*tests[:2]}, set()])
 
     def test_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"))

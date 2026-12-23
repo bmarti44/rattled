@@ -29,18 +29,21 @@ AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vb
 NOT_RUN = "BUILT (no AVX-512 to run it)"
 
 
+def query(expression, *options):
+    command = ["bazelisk", "query", "--noshow_progress", *options, expression]
+    return subprocess.run(command, cwd=RATTLE, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
+
+
 def all_targets(targets):
     """Bazel's rule for each target, by its label."""
     wanted = f"set({' '.join(targets or ['//...'])})"
     named = f"set({' '.join(target for target in targets if not target.endswith(('...', ':all', ':*', ':all-targets')))})"
     # Like Bazel, this passes over a manual target unless it is named. A group has nothing of its own to build.
     skipped = f"attr(tags, '\\bmanual\\b', {wanted}) + kind('^(filegroup|alias) ', {wanted}) except {named}"
-    query = f"tests({wanted}) + (kind(' rule$', {wanted}) except ({skipped}) except kind('^test_suite ', {wanted}))"
+    chosen = f"tests({wanted}) + (kind(' rule$', {wanted}) except ({skipped}) except kind('^test_suite ', {wanted}))"
     if not targets:
-        query += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else
-    command = ["bazelisk", "query", "--noshow_progress", "--output=streamed_jsonproto", query]
-    lines = subprocess.run(command, cwd=RATTLE, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
-    rules = [json.loads(line)["rule"] for line in lines]
+        chosen += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else
+    rules = [json.loads(line)["rule"] for line in query(chosen, "--output=streamed_jsonproto")]
     return {rule["name"]: rule for rule in sorted(rules, key=lambda rule: rule["name"])}
 
 
@@ -56,10 +59,20 @@ def hoped(rule, processor):
     return NOT_RUN if "needs_processor" in value(rule, "tags") and not processor >= AVX512 else "PASSED"
 
 
-def part_of(weights, part, parts):
-    """The labels of one part. The parts are about as heavy as each other, and none cuts a folder in two."""
+def users(labels):
+    """The labels that need each whole compiler. Bazel proves it for each of them, even for a test that only runs it."""
+    return {compiler: labels & set(query(f"rdeps(//..., {compiler})")) for compiler in COMPILERS}
+
+
+def part_of(weights, users, part, parts):
+    """The labels of one part. The parts are about as heavy as each other.
+
+    None cuts a folder in two, and what needs a whole compiler counts as a folder.
+    """
+    folder_of = {label: label.split(":")[0] for label in weights}
+    folder_of.update((label, compiler) for compiler, labels in users.items() for label in labels)
     total, before, chosen = sum(weights.values()), 0, []
-    for _, folder in groupby(weights, key=lambda label: label.split(":")[0]):
+    for _, folder in groupby(sorted(weights, key=folder_of.get), key=folder_of.get):
         labels = list(folder)
         if before * parts // total == part - 1:
             chosen += labels
@@ -151,7 +164,10 @@ def features():
 def main(part, parts, *named):
     rules, processor = all_targets(named), features()
     weights = {label: COMPILERS.get(label) or WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-    chosen = rules if named else part_of(weights, int(part), int(parts))
+    needed = users(rules.keys())
+    if named and sum(map(bool, needed.values())) > 1:
+        return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
+    chosen = rules if named else part_of(weights, needed, int(part), int(parts))
     targets = {label: hoped(rules[label], processor) for label in chosen}
     names, events = Path("targets").resolve(), Path("events.json").resolve()
     names.write_text("\n".join(targets), encoding="utf-8")
