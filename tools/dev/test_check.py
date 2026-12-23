@@ -130,6 +130,14 @@ class PlantedFaults(unittest.TestCase):
         git(self.copy, *person, "commit", "--allow-empty", "--message", "x")
         self.assertEqual(self.check(), "FAIL private")
 
+    def test_link_to_a_page_of_others_in_a_commit(self):
+        person = ["-c", "user.name=x", "-c", "user.email=x@users.noreply.github.com", "-c", "commit.gpgsign=false"]
+        pages = ["https://github.com/anthropics/rattle/pull/171", "anthropics/rattle#171", "bmarti44/rattled#1, and #2"]
+        for page, says in zip(pages, ["FAIL quiet", "FAIL quiet", "PASS"], strict=True):
+            git(self.copy, "reset", "--hard", self.start)
+            git(self.copy, *person, "commit", "--allow-empty", "--message", f"From {page}")
+            self.assertTrue(self.check("--rules").startswith(says), page)
+
     def test_broken_crate(self):
         # Changed, with a notice, and no longer what rustfmt writes.
         self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn  spaces() {}\n")

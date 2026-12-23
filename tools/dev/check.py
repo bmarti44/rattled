@@ -163,7 +163,18 @@ def private(tree):
     return wrong
 
 
-RULES = [python, shell, workflows, links, problems, notices, owner, short, private]
+def quiet(tree):
+    """On GitHub, a commit's message that names an issue or a pull request puts a note on its page. We send others nothing."""
+    page = re.compile(r"([\w.-]+/[\w.-]+)(?:#|/(?:issues|pull|discussions)/)\d")
+    commits = [text.partition(" ") for text in tree.git("log", "-z", "--format=%h %B", f"{tree.base}..HEAD").split("\0") if text]
+    return [
+        f"commit {commit}: GitHub would put a note on a page of {name}. Name it in words, such as 'upstream's pull request 171'"
+        for commit, _, message in commits
+        for name in sorted(set(page.findall(message)) - {"bmarti44/rattled"})
+    ]
+
+
+RULES = [python, shell, workflows, links, problems, notices, owner, short, private, quiet]
 
 
 # ---- The tests
