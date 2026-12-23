@@ -1,5 +1,7 @@
 # The stored items of a session, as bytes: the export format
 
+<!-- Changed by the Rattled project: a session that lacks a definition's body is refused. -->
+
 What `crates/antt-export` writes, for checkers outside AnTT. No proof says that what AnTT accepts is derivable in the written theory (`docs/kernel/`). It can be tested item by item: a program outside AnTT annotates an admitted item as the theory's formers are annotated, and a small proved checker judges the result. For that one needs the item as the kernel holds it, and something to hold the written bytes to.
 
 **The idea.** AnTT has a content hash of every item. (Its cache goes by other hashes, which cover the names of bound variables too. Those are not exported.) A definition has two, of its interface and of its body. A data or record declaration has one. They are made outside the kernel, from the kernel's public API (`crates/antt-text/src/digest.rs`: `Hashed::iface_hash`, `body_hash`, `data_hash`, `record_hash`). Each digest is the SHA-256 of a MESSAGE, a tagged, self-delimiting encoding of the item's terms. The file holds each digest, as `antt_text::digest` gives it, and the message, written a second time by this crate over the kernel's public API. A reader hashes the message as it stands, compares, and then decodes it.
@@ -137,7 +139,7 @@ One file per session, but for parts (below). Items stand in the order in which t
 | header | str "antt stored items 2"; str which build of AnTT this is (below); str how the session was made, in words; u8 1 if `Globals::trust_report` is clean, with `antt-judge`'s word for the kernel's, else 0; u32 the number of items |
 | each item | u8 kind (1 definition, 2 data declaration, 3 record declaration); str name (a data declaration's is its first sort's); u32 number; u8 admission (1 checked, 2 assumed, 3 on trust); then for each digest (a definition: interface, then body; a declaration: its one) the 32 bytes of the digest and the message of section 3 as a `bytes` of section 1 (its u64 length first); then section 5's fields, all together, as one `bytes` |
 
-The file ends with the last item.
+The file ends with the last item. A session that was not given the body of some definition has no such file: `file::write` answers with the definition's name.
 
 **The build's string.** The command writes the first half of what `antt report` prints as `antt.kernel_build`: `src-` and a hash of what the elaborator and the crates below it, the kernel among them, were built from: their sources, the compiler, the profile, the target and the flags (`crates/antt-elab/build.rs`). So a debug and a release build of one tree write different strings. It does NOT cover `crates/antt-export`'s own sources, nor those of `crates/antt-native`. The words on how the session was made name the step limit and the files, or the library and its source root, as they were spelled on the command line, so two runs write the same bytes only for the same spelling. (The second half of that string is the running executable's own identity, which differs between `antt` and `antt-export` of one build, so it is left out.)
 

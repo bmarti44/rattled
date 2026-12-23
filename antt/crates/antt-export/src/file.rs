@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a session that lacks a definition's body is refused, not met with a panic.
 
 //! The file (`docs/export-format.md`, section 4): a header, then each item as the lister gives it, the
 //! messages under its digests, and what stands beside them.
@@ -8,7 +9,8 @@ use crate::lister::{kind_byte, list, session_byte};
 use crate::message;
 use crate::stream::Bytes;
 use antt_terms::Globals;
-use antt_terms::globals::ItemRef;
+use antt_terms::globals::{DefBody, ItemRef};
+use std::sync::Arc;
 
 /// What the caller says of the session. The writer holds none of it to the kernel.
 pub struct Header<'a> {
@@ -32,13 +34,17 @@ pub fn messages<M: Bytes + Default>(g: &Globals, item: ItemRef) -> Vec<M> {
     }
 }
 
-/// The whole session.
-pub fn write(g: &Globals, header: &Header<'_>) -> Vec<u8> {
+/// The whole session. `Err`: the name of a definition whose body the session was not given.
+pub fn write(g: &Globals, header: &Header<'_>) -> Result<Vec<u8>, Arc<str>> {
     write_under::<Globals>(g, header)
 }
 
 /// The same of a session that is clean if a `K` checked it.
-pub fn write_under<K: 'static>(g: &Globals, header: &Header<'_>) -> Vec<u8> {
+pub fn write_under<K: 'static>(g: &Globals, header: &Header<'_>) -> Result<Vec<u8>, Arc<str>> {
+    let mut defs = g.defs().iter().flatten();
+    if let Some(d) = defs.find(|d| d.body == DefBody::Withheld) {
+        return Err(Arc::clone(&d.name));
+    }
     let mut out = Vec::new();
     out.str("antt stored items 2");
     out.str(header.build);
@@ -63,5 +69,5 @@ pub fn write_under<K: 'static>(g: &Globals, header: &Header<'_>) -> Vec<u8> {
         crate::beside::write(g, l.item, &mentions, &mut beside);
         out.bytes(&beside);
     }
-    out
+    Ok(out)
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a session that lacks a body can't be written whole.
 
 //! A part of a session (`part::Part`): what it holds, in which order, and that its bytes go by names and terms alone.
 
@@ -94,15 +95,16 @@ fn a_whole_item_has_its_binders_names() {
 fn a_parts_bytes_go_by_names_and_terms_alone() {
     let turned = [TYPES[1], TYPES[0], LEMMAS[2], LEMMAS[1], LEMMAS[0], TOP];
     let (a, b) = (in_order(), session(&turned, true));
-    assert_ne!(write(&a, &HEADER), write(&b, &HEADER), "PREMISE");
+    let [first, second] = [&a, &b].map(|g| write(g, &HEADER).expect("it has each body"));
+    assert_ne!(first, second, "PREMISE");
     assert_eq!(
         bytes(&a, &definitions(&a, &["top", "unused", "one"])),
         bytes(&b, &definitions(&b, &["one", "unused", "top"]))
     );
 }
 
-/// A definition whose body the session was not given is refused whole, as is one with no body that is no axiom. The first is named
-/// as where the body is there.
+/// A definition whose body the session was not given is refused whole, as is one with no body that is no axiom, and as is the whole
+/// session. The first is named as where the body is there.
 #[test]
 fn a_withheld_body_can_only_be_named() {
     let mut g = session(&[&TYPES[..], &LEMMAS[1..]].concat(), false);
@@ -120,6 +122,7 @@ fn a_withheld_body_can_only_be_named() {
         let refused = Part::of(&g, &definitions(&g, &["unused", name]), &|_| is_axiom).err();
         assert_eq!(refused.as_deref(), Some(name));
     }
+    assert_eq!(write(&g, &HEADER).err().as_deref(), Some("one"));
     let [without, with] = [g, in_order()].map(|mut g| {
         let one = g.lookup("one").expect("admitted");
         let ty = g.def(one).expect("held").ty;
@@ -167,7 +170,8 @@ fn a_librarys_part_is_the_same_on_threads_and_over_a_cache() {
 #[test]
 fn a_part_has_the_sessions_digests() {
     for (path, g) in common::sessions() {
-        let session = digests(read(&write(&g, &HEADER), "a build", "a test"));
+        let file = write(&g, &HEADER).expect("it has each body");
+        let session = digests(read(&file, "a build", "a test"));
         let all = Vec::from_iter(antt_export::lister::list(&g).iter().map(|it| it.item));
         let whole = read_a_part(&bytes(&g, &all), "a build", "a test");
         assert_eq!(digests(whole), session, "{path}");

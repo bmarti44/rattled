@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `write_under` can refuse a session.
 
 //! What the tests share: the accept fixtures' sessions, one at a time, and a reader of the file.
 #![allow(dead_code)] // (each test file uses its part)
@@ -35,4 +36,5 @@ pub const HEADER: antt_export::file::Header<'static> = antt_export::file::Header
 /// The file of a session that the judge has checked.
 pub fn written(g: &Globals) -> Vec<u8> {
     antt_export::file::write_under::<antt_elab::session::kernel::Decides>(g, &HEADER)
+        .expect("it has each body")
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `write_under` can refuse a session.
 
 //! `antt-export [--step-limit N] [--part] -o OUT (FILE.core.antt… | [--natives] SRC)`: check the core files, in
 //! the order given, or the library whose source root is the directory SRC, in one session made from sources
@@ -494,6 +495,7 @@ fn run() -> ExitCode {
             build: &build[..own.unwrap_or(build.len())],
             made_by: &made_by,
         };
+        let whole = "made from sources, it has each body";
         let bytes = match part {
             true => {
                 let said = |it| {
@@ -503,12 +505,12 @@ fn run() -> ExitCode {
                 };
                 let (all, mut bytes) = (Vec::from_iter(g.item_refs()), Vec::new());
                 // (neither kind of session lets in a hole, so what has no body is an axiom)
-                (Part::of(&g, &all, &|_| true).expect("made from sources, it has each body"))
+                (Part::of(&g, &all, &|_| true).expect(whole))
                     .write(&header, &said, &mut bytes)
                     .expect("memory takes it");
                 bytes
             }
-            false => antt_export::file::write_under::<Decides>(&g, &header),
+            false => antt_export::file::write_under::<Decides>(&g, &header).expect(whole),
         };
         // whole or not at all: written to OUT.partial, which is then moved onto OUT. (What bears
         // either name is this command's own, or nothing: [`in_the_way`]. An older OUT.partial is
