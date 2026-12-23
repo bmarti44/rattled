@@ -6,6 +6,9 @@
 A line of output such as "Stage 3" starts a new part. Memory is what the whole machine uses, swap
 included. It looks every 5 seconds and at the end of each part, so a shorter peak can be missed. The
 result goes to NAME.json and, on GitHub, to the run's summary.
+
+The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
+log and all results, if a command leaves GitHub's own agent too little to answer.
 """
 
 import json
@@ -17,17 +20,28 @@ import sys
 import threading
 import time
 
+LEFT_GIB = 1.5  # for GitHub's agent
 EVERY = 5  # seconds between two samples
 SAY_EVERY = 600  # seconds between two signs of life
 PART = re.compile(r"^(Stage \d+|== .+)$")
 
 
+def memory_kib():
+    with open("/proc/meminfo", encoding="ascii") as file:
+        return {line.split(":")[0]: int(line.split()[1]) for line in file}
+
+
 def used_gib():
     """Memory and swap in use on this machine."""
-    with open("/proc/meminfo", encoding="ascii") as file:
-        kib = {line.split(":")[0]: int(line.split()[1]) for line in file}
-    memory = kib["MemTotal"] - kib["MemAvailable"]
-    return (memory + kib["SwapTotal"] - kib["SwapFree"]) / 2**20
+    kib = memory_kib()
+    return (kib["MemTotal"] - kib["MemAvailable"] + kib["SwapTotal"] - kib["SwapFree"]) / 2**20
+
+
+def fenced(command):
+    """The command with a limit on its memory. sudo would give it another PATH."""
+    limit = int(memory_kib()["MemTotal"] - LEFT_GIB * 2**20)
+    scope = ["systemd-run", "--quiet", "--scope", f"--uid={os.getuid()}", f"--gid={os.getgid()}", f"--property=MemoryMax={limit}K"]
+    return ["sudo", "--preserve-env", *scope, "env", f"PATH={os.environ['PATH']}", *command]
 
 
 def disk_gib():
@@ -72,7 +86,7 @@ def main():
     meter, done = Meter(), threading.Event()
     watcher = threading.Thread(target=meter.watch, args=(done,), daemon=True)
     watcher.start()
-    child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    child = subprocess.Popen(fenced(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     for line in child.stdout:
         print(line, end="", flush=True)
         if PART.match(line.strip()):
