@@ -45,7 +45,7 @@ class Meter:
         if self.parts:
             self.sample()
         with self.lock:
-            self.began = time.time()
+            self.began = time.monotonic()
             self.parts.append({"part": name, "minutes": 0.0, "memory_gib": 0.0, "disk_gib": 0.0})
 
     def sample(self):
@@ -53,22 +53,22 @@ class Meter:
             part = self.parts[-1]
             part["memory_gib"] = max(part["memory_gib"], round(used_gib(), 1))
             part["disk_gib"] = max(part["disk_gib"], round(disk_gib() - self.disk_before, 1))
-            part["minutes"] = round((time.time() - self.began) / 60, 1)
+            part["minutes"] = round((time.monotonic() - self.began) / 60, 1)
             return dict(part)
 
     def watch(self, done):
-        said = time.time()
+        said = time.monotonic()
         while not done.wait(EVERY):
             part = self.sample()
-            if time.time() - said >= SAY_EVERY:
-                said = time.time()
+            if time.monotonic() - said >= SAY_EVERY:
+                said = time.monotonic()
                 print(f"[measure] {part}", flush=True)
 
 
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    name, command = sys.argv[1], sys.argv[2:]
+    name, command, started = sys.argv[1], sys.argv[2:], time.monotonic()
     meter, done = Meter(), threading.Event()
     watcher = threading.Thread(target=meter.watch, args=(done,), daemon=True)
     watcher.start()
@@ -87,7 +87,7 @@ def main():
         "name": name,
         "exit_status": status,
         "processors": os.cpu_count(),
-        "minutes": round(sum(part["minutes"] for part in parts), 1),
+        "minutes": round((time.monotonic() - started) / 60, 1),
         "memory_gib": max(part["memory_gib"] for part in parts),
         "disk_gib": max(part["disk_gib"] for part in parts),
         "parts": parts,
