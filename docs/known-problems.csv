@@ -817,7 +817,7 @@ I1628,20.8% lower peak RSS in an x86 emission fixture: tighten assembler scratch
 I1629,63% lower median write time for four-record native plain Splicer output (P4),PR #1629,no,no,5,open,
 I1635,"180% of stock CPU throughput loading 7,000 wide Rattle lists (P4)",PR #1635,no,no,5,open,
 I1640,Generated proof fails FitsStarred when an `ensures*` names a raw-pointer `result` (V19),issue #1640,no,no,5,open,
-I1655,"No warning for a match arm that binds every value, or for the unreachable arms after it (F19)",issue #1655,yes,yes,3,open,
+I1655,"No warning for a match arm that binds every value, or for the unreachable arms after it (F19)",issue #1655,yes,yes,3,fixed,rattle/tests/errors/unreachable/capital_names.rs
 I1658,"Loop invariant not proven when two ways of a turn join after an if, though each way alone is (V19)",issue #1658,no,no,5,open,
 I1664,Could Rattle warn when a public function's requires clauses admit no inputs? (V14),issue #1664,no,yes,4,open,
 I1701,antt silently ignores `--process-memory` when its process is in several hundred groups (K22),issue #1701,yes,yes,3,open,

@@ -1,0 +1,7 @@
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> in_rattle.rt:10:9
+   |
+10 |         LOWEST => true,
+   |         ^^^^^^
+
+found 1 error

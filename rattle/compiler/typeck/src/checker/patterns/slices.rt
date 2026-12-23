@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
 
 //! Patterns for the elements of a slice or an array.
 //!
@@ -49,6 +50,7 @@ impl<'src> Checker<'src> {
         source: Source<'src>,
         ty: Ty,
         is_unsized: bool,
+        is_tested: bool,
     ) -> Pattern
         requires { HasTy self.old.cx ty }
         ensures { Grows self.old.cx self.new.cx × HasPattern self.new.cx result }
@@ -56,6 +58,7 @@ impl<'src> Checker<'src> {
         let subject = Subject {
             is_unsized,
             is_written_unsized: is_unsized,
+            is_tested,
             ..Subject::new(ty, self.cx.names().len())
         };
         self.whole_pattern(source, subject)

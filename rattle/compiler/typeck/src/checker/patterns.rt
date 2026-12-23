@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
 
 //! Patterns, with default binding modes.
 
@@ -44,6 +45,9 @@ pub(crate) struct Subject {
     is_written_unsized: bool,
     /// Whether a written `&` has led to it.
     is_pointee: bool,
+    /// Whether the pattern is there to test the value, as in a `match`. Then a capital name is taken for a
+    /// constant that isn't in scope.
+    is_tested: bool,
     /// Whether it is a part of a value whose type is an error, and so may be behind a reference.
     follows_error: bool,
     /// Where this pattern's names start, among those in scope.
@@ -84,6 +88,7 @@ impl Subject {
             is_unsized: false,
             is_written_unsized: false,
             is_pointee: false,
+            is_tested: false,
             follows_error: false,
             first_name,
             repeats: None,

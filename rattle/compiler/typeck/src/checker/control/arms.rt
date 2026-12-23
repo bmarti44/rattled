@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
 
 //! What a `match` tells its arms about the expected type.
 
@@ -33,7 +34,7 @@ impl<'src> Checker<'src> {
         // These copies of the patterns stay unused.
         let outer_names = self.cx.names().len();
         for index in 0..arms.len() {
-            self.bind_scrutinee(arms.element(index).pattern(), subject, is_unsized);
+            self.bind_scrutinee(arms.element(index).pattern(), subject, is_unsized, true);
             self.cx.truncate_names(outer_names);
         }
 

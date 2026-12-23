@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
 
 //! Patterns that bind a name.
 
@@ -23,6 +24,8 @@ pub(super) struct Binder<'src> {
     by_reference: bool,
     access: syntax::Access,
     hides_item: bool,
+    /// Whether it would be the constant of this name, if there were one.
+    is_path: bool,
 }
 
 impl<'src> Binder<'src> {
@@ -32,6 +35,7 @@ impl<'src> Binder<'src> {
             by_reference: false,
             access: syntax::Access::plain(),
             hides_item,
+            is_path: true,
         }
     }
 
@@ -116,6 +120,7 @@ impl<'src> Checker<'src> {
                 by_reference,
                 access,
                 hides_item: self.cx.is_item_pattern(name.as_str()),
+                is_path: false,
             }),
             syntax::PatternKind::Path(path) => {
                 let name = path.as_ident()?;
@@ -170,6 +175,7 @@ impl<'src> Checker<'src> {
             by_reference,
             access,
             hides_item,
+            is_path,
         } = binder;
         let span = self.at(name.span());
         if hides_item {
@@ -186,6 +192,9 @@ impl<'src> Checker<'src> {
         // Only a function's own parameters are outside its body.
         if span.len() == 4 && self.offset > 0 && name.as_str() == "self" {
             self.report(span, Error::NotAVariableName);
+        }
+        if is_path && subject.is_tested && is_capital(name.as_str()) {
+            self.report(span, Error::CapitalVariable);
         }
 
         let declaration = Declaration::new(
@@ -228,4 +237,9 @@ impl<'src> Checker<'src> {
         self.expect(span, declaration.ty, declared.ty);
         earlier
     }
+}
+
+/// Whether its first letter is.
+fn is_capital(name: &str) -> bool {
+    matches!(name.trim_start_matches('_').chars().next(), Some(first) if first.is_uppercase())
 }

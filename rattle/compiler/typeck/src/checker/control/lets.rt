@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
 
 //! `let` statements.
 
@@ -220,7 +221,12 @@ impl<'src> Checker<'src> {
         }
         ensures { Grows self.old.cx self.new.cx × HasStatement self.new.cx result }
     {
-        let pattern = self.bind_scrutinee(source.pattern, subject.ty, subject.is_unsized);
+        let pattern = self.bind_scrutinee(
+            source.pattern,
+            subject.ty,
+            subject.is_unsized,
+            otherwise.is_some(),
+        );
         if let Some(annotated) = source.written
             && !matches!(
                 self.cx.pattern_kind(pattern),

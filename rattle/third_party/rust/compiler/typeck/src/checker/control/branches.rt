@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
 
 //! Conditions, `if` and `match`.
 
@@ -51,7 +52,7 @@ impl<'src> Checker<'src> {
         ensures { Builds self.old.cx self.new.cx result }
     {
         let tested = self.unless_too_large(value.expr);
-        let bound = self.bind_scrutinee(pattern, self.cx.ty(tested), value.is_unsized);
+        let bound = self.bind_scrutinee(pattern, self.cx.ty(tested), value.is_unsized, true);
         self.cx
             .add(ExprKind::Let(bound, tested), self.cx.boolean(), span)
     }
@@ -210,7 +211,7 @@ impl<'src> Checker<'src> {
             return done(self.end_match(begun));
         }
         let (arm, Operand { expr, is_unsized }) = (written.element(begun.next), begun.scrutinee);
-        let pattern = self.bind_scrutinee(arm.pattern(), self.cx.ty(expr), is_unsized);
+        let pattern = self.bind_scrutinee(arm.pattern(), self.cx.ty(expr), is_unsized, true);
 
         let later = OpenMatch {
             next: begun.next + 1,

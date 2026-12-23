@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: errors for checked code.
+// Changed by the Rattled project: errors for checked code, for a capital name that a pattern would
+// bind, and for a boxed slice's `into_iter()` in edition 2021.
 
 //! Type errors. Their types are in the body's [`types::Inference`].
 
@@ -83,6 +84,8 @@ pub enum Error {
     InconsistentBindings,
     RepeatedBinding,
     NotAVariableName,
+    /// A pattern that tests a value would bind a name that reads as a constant's or a variant's.
+    CapitalVariable,
     /// `ref`, `mut` or `&`, in a pattern that has gone through a reference without a `&`.
     ModifierBehindReference,
     /// A pattern takes several elements of a slice as one value.

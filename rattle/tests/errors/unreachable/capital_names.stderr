@@ -1,0 +1,49 @@
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:14:9
+   |
+14 |         LOWEST => 1,
+   |         ^^^^^^
+
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:20:14
+   |
+20 |         Some(LOWEST) => 1,
+   |              ^^^^^^
+
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:27:12
+   |
+27 |     if let High = level { 1 } else { 2 }
+   |            ^^^^
+
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:31:20
+   |
+31 |     while let Some(LOWEST) = numbers.pop() {}
+   |                    ^^^^^^
+
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:35:14
+   |
+35 |     let Some(Number) = number else { return 0 };
+   |              ^^^^^^
+
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:40:22
+   |
+40 |     matches!(number, LOWEST)
+   |                      ^^^^^^
+
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:44:20
+   |
+44 |     match number { Small @ 0..=9 => Small, _ => 0 }
+   |                    ^^^^^
+
+error: no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter
+  --> capital_names.rs:48:20
+   |
+48 |     match number { _LOWEST => 1 }
+   |                    ^^^^^^^
+
+found 8 errors

@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+mod limits {
+    pub const LOWEST: u8 = 1;
+}
+
+fn is_lowest(number: u8) -> bool {
+    match number {
+        LOWEST => true,
+        _ => false,
+    }
+}
