@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a session is refused if old parts can't be removed.
 
 //! The session (spec §1.2): drives one surface file through the phases in declaration order —
 //! lexing, layout, parsing, then scope checking group by group with each group's names entering
@@ -1733,7 +1734,7 @@ pub enum SessionRefused {
     /// for want of room
     Arena(ArenaRefused),
     /// The options name directories below the cache that do not lie apart from it ([`Below::dir`]), or an interface cannot be used: the session was called
-    /// incorrectly. The words say which.
+    /// incorrectly. Or the parts that an earlier check left in the cache can't be removed. The words say which.
     NotApart(String),
 }
 

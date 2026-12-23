@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: old parts that can't be removed are an error, and missing ones aren't.
 
 //! Checked files that a check reads where they lie and never writes: [`super::CheckOptions::cache_below`].
 //!
@@ -734,13 +735,17 @@ fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
     dir.join(format!("{CARRIED}.{which}.{}.{now:x}", std::process::id()))
 }
 
-/// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files.
+/// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files. `Err`: it may lie there yet.
 pub(crate) fn remove_the_parts(dir: &std::path::Path) -> std::io::Result<()> {
-    let old = beside_the_parts(dir, "old");
-    match std::fs::rename(dir.join(CARRIED), &old) {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let (folder, old) = (dir.join(CARRIED), beside_the_parts(dir, "old"));
+    match std::fs::rename(&folder, &old) {
         Ok(()) => std::fs::remove_dir_all(old),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+        // (a system can refuse the rename where nothing lies, as in a `dir` that is a file, or that can't be written)
+        Err(e) => match folder.symlink_metadata() {
+            Err(gone) if matches!(gone.kind(), NotFound | NotADirectory) => Ok(()),
+            _ => Err(e),
+        },
     }
 }
 
@@ -1224,6 +1229,18 @@ mod tests {
             assert_eq!(put_there, ends);
             assert_eq!(names(&dir), [super::CARRIED]);
             assert_eq!(names(&dir.join(super::CARRIED)), [left]);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn where_no_parts_lie_there_is_nothing_to_remove() {
+        let dir = std::env::temp_dir().join(format!("antt-no-parts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        std::fs::write(dir.join("file"), "").expect("written");
+        for at in ["", "missing", "file", "file/below"] {
+            super::remove_the_parts(&dir.join(at)).expect(at);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

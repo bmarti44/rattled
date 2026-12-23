@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no record is asked for a text that may lie where the system can't look.
+// Changed by the Rattled project: no record is asked for a text that may lie where the system can't look, and old parts that stay stop the check.
 
 //! The prelude and the modules of native extensions.
 
@@ -143,9 +143,13 @@ pub(super) fn prelude_over(
     let mut met = met.map_err(SessionRefused::NotApart)?;
     (met.by_texts, met.lists_texts) = (by_texts, lists_texts);
     // (Whatever this check writes into its cache directory, the parts that an earlier check left there were made from what lay there
-    // before. So they go first, and a check that carries writes them anew at its end: no new file ever lies beside an old part.)
+    // before. So they go first, and a check that carries writes them anew at its end: no new file ever lies beside an old part. If they can't go, there is no check: C125.)
     if let Some(cache) = &opts.cache {
-        let _ = below::remove_the_parts(&cache.dir);
+        below::remove_the_parts(&cache.dir).map_err(|e| {
+            let at = cache.dir.join(below::CARRIED);
+            let why = format!("cannot remove the old parts at {}: {e}", at.display());
+            SessionRefused::NotApart(why)
+        })?;
     }
     if let Some(why) = tree::Tree::new(opts.limits.stack).a_mount_is_refused(resolve) {
         let why = found::said_by_the_loader(&why);

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a check is refused if old parts can't be removed.
 
 //! A host's steps hand on interfaces, and the last check links them ([`crate::interface`], A HOST).
 
@@ -206,4 +207,29 @@ fn no_hash_ends_in_a_module_that_another_step_checked() {
     };
     assert!(shown("z") != shown("s z"));
     EVERYWHERE.set("Core");
+}
+
+/// Where a step's old parts can't be moved away, a new file would lie beside them, so there is no check (C125). (No folder is closed to
+/// root, for whom this tests nothing.)
+#[test]
+fn a_check_is_refused_if_old_parts_cannot_be_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let room = Room::new("linked-unremovable-parts");
+    interface_of(&room, ("Aa", HEAD), (&[], &[]), &[]);
+    let dir = room.0.join("Aa");
+    let before = files(&dir);
+    let turn = |mode| {
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).expect("turned")
+    };
+    turn(0o555);
+    let closed = std::fs::write(dir.join("probe"), "").is_err();
+    let edited = format!("{HEAD}pub extra : N\nextra = z\n");
+    let handed = vec![("Aa", vec![("Aa.Top", edited)])];
+    let again = closed.then(|| step_if_it_opens(&room, ("Aa", &["Aa.Top"]), handed, &[], false));
+    turn(0o755);
+    if let Some(again) = again {
+        let why = again.err().expect("a check over old parts");
+        assert!(why.contains("cannot remove the old parts"), "{why}");
+        assert!(files(&dir) == before);
+    }
 }
