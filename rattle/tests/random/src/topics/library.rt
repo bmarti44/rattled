@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: paths from a reference.
 
 //! The methods of `core` and `std`, on values that log, and against a trait's methods of the same names.
 //!
@@ -17,7 +18,9 @@ run:
 step: $checked_step $checked_step $checked_step $checked_step $checked_step
     { $unusual_method; $rival_impl*1 $result*1 }
     { trait Rival: Drop { fn @comparing<A>($self, _: A) -> u16 { 777 } } let r = x[..].@comparing(&$other[..]); $rival_impl*1 $result*1 }
+    { trait Rival: Sized { fn @by_path(self) -> u16 { 777 } } impl Rival for &str {} impl<X> Rival for &[X] {} show(&<&str>::@by_path(\"ab\")); show(&<&[T]>::@by_path(&[$items])); show(&<str>::@by_path(\"ab\")); }
 comparing: eq ne lt cmp partial_cmp
+by_path: len is_empty
 checked_step:
     if false { @method; return; } { @method; $rival_impl*1 $result*1 }
 method: $method_@favorite_kind $method_@favorite_kind $method_@favorite_kind $method_any

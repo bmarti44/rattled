@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a path on a reference finds a trait's member first, as in Rust.
 
 //! Finding a type's methods and constants by name.
 
@@ -19,6 +20,7 @@ use crate::definitions::index::{ANY_TYPE, UNSIZED};
 use crate::definitions::is_filed_at;
 use crate::definitions::supertraits::Supertraits;
 use crate::names::is_loose_item;
+use crate::resolver::Shape;
 use crate::scope::Scope;
 use crate::terms::{are_same, trait_of};
 use crate::{Error, Feature};
@@ -37,12 +39,14 @@ pub struct Method<'a> {
 
 impl<'a> Scope<'a> {
     /// Looks among the type's own members, then in the traits that bound it, and then in the traits
-    /// that are in scope.
+    /// that are in scope. `is_reference` says that this is a reference to what has no size. Its own
+    /// members are those of its target, so they come last. So does the `into_vec` of a `Box<[T]>`.
     pub(crate) fn find_member(
         &mut self,
         types: &Inference,
         ty: Ty,
         name: &str,
+        is_reference: bool,
     ) -> Result<Option<(ItemId, ItemId)>, Error>
         requires ready { IsReady self.old types.now }
         requires closed { IsClosed (items_of self.old) × Knows (items_of self.old) types.now.table }
@@ -66,8 +70,12 @@ impl<'a> Scope<'a> {
             }
         }
 
-        if found.member.is_some() {
-            return Ok(found.member);
+        let of_target = found.member;
+        if let Some((owner, _)) = of_target {
+            if !is_reference && !self.takes_boxed(head, definitions.member(owner, name)) {
+                return Ok(of_target);
+            }
+            found = Found::new(name);
         }
 
         self.note_read(ItemId::root(name));
@@ -100,11 +108,44 @@ impl<'a> Scope<'a> {
             }
         }
 
-        if found.member.is_none() && found.is_private {
+        if found.member.is_some() || of_target.is_some() {
+            Ok(found.member.or(of_target))
+        } else if found.is_private {
             Err(Error::Private)
         } else {
-            Ok(found.member)
+            Ok(None)
         }
+    }
+
+    /// Whether this is a struct that stands for a reference to what has no size, as `&str` and `&Path` do.
+    pub(crate) fn is_wide_reference(&self, head: Head) -> bool {
+        let Head::Named(id) = head else {
+            return false;
+        };
+        let forms = &self.definitions().forms;
+        let lang = match self.items().find(id) {
+            Some(item) => item.lang(),
+            None => None,
+        };
+        forms.find(forms.origin_of(id), Shape::Reference) == Some(id)
+            || matches!(
+                lang,
+                Some(
+                    LangItem::RefStr
+                        | LangItem::RefSlice
+                        | LangItem::MutSlice
+                        | LangItem::RefDyn
+                        | LangItem::MutDyn
+                )
+            )
+    }
+
+    /// Whether this is the library's method for a `self: Box<Self>` of `str`, `[T]` or `Path`. What such a `Box`
+    /// has of its own takes no `self`, unlike the `downcast` of a `Box<dyn Any>`.
+    fn takes_boxed(&self, head: Head, member: Option<&Item>) -> bool {
+        matches!(head, Head::Named(id) if self.definitions().forms.is_pointer(id))
+            && matches!(member, Some(item) if item.is_in_library())
+            && takes_self_by_value(member)
     }
 
     /// The library's own members of `str` or `[T]`, which take this reference to it by value.

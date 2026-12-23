@@ -1,0 +1,19 @@
+of the reference, of the reference to a slice
+3 3 3
+of the reference to a path true true
+["a", "b"]
+of the reference to a dyn, of the reference to a dyn
+of the dyn, of the dyn
+of the box of the box
+[1, 2]
+of the box of the box
+[97, 98]
+of the box
+"a"
+Some(5)
+Some(5)
+Some(6)
+Some(6)
+Some(7)
+Some(7)
+yours

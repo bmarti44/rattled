@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `<&str>::name` is told from `str::name`.
 
 //! What a path in an expression or a pattern names.
 
@@ -268,17 +269,35 @@ impl<'a> BodyScope<'a> {
         ensures has { IfOk result (IsValue self.old.items types.new.table) }
     {
         let last = last_segment(path);
+        let is_reference = self.scope.is_wide_reference(types.head(ty)) && !self.names_unsized(path);
         if no_arguments(last).is_ok() {
-            return self.member(types, goals, ty, last);
+            return self.member(types, goals, ty, last, is_reference);
         }
 
-        let value = self.member(types, goals, ty, last)?;
+        let value = self.member(types, goals, ty, last, is_reference)?;
         if matches!(value, Value::Constructor(..))
             && !self.starts_with_bare_enum(path, types.head(ty))
         {
             no_arguments(last)?;
         }
         Ok(value)
+    }
+
+    /// Whether it starts with `str` or a name such as `Path`, whose members are those of a reference to it.
+    fn names_unsized(&mut self, path: Path<'a>) -> bool
+        ensures { self.new ≡ self.old }
+    {
+        let end = path.segments().len().saturating_sub(1);
+        if path.qualifier().is_some() {
+            return false;
+        }
+        if end == 1 && path.segments().element(0).name().as_str() == "str" {
+            return true;
+        }
+        match self.scope.walk(path, end, Namespace::Types) {
+            Ok((Target::Item(id), _)) => self.scope.definitions().forms.is_unsized(id),
+            _ => false,
+        }
     }
 
     /// A variant can take its enum's arguments only after the enum's own name, with none.
@@ -472,6 +491,7 @@ impl<'a> BodyScope<'a> {
         goals: &mut Vec<Goal>,
         ty: Ty,
         segment: Segment<'a>,
+        is_reference: bool,
     ) -> Outcome<Value>
         requires ready { CanResolve self.old types.old }
         requires has { Has types.old.table ty }
@@ -501,7 +521,7 @@ impl<'a> BodyScope<'a> {
             return Ok(Value::Constructor(ty, variant));
         }
 
-        let found = at(span, self.scope.find_member(types, ty, name))?.ok_or((
+        let found = at(span, self.scope.find_member(types, ty, name, is_reference))?.ok_or((
             span,
             Error::UnknownMember,
         ))?;

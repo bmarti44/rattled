@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a path from a reference is told from one from its target.
 
 //! The members of `str`, of `[T]` and of a `dyn`, in the dialect.
 
@@ -112,7 +113,7 @@ impl<'a> BodyScope<'a> {
         }
         if let Some(object) = first_child(types, shared)
             && types.head(object) == Head::Dyn
-            && let Some(found) = at(span, self.scope.find_member(types, object, name))?
+            && let Some(found) = at(span, self.scope.find_member(types, object, name, false))?
             && self.dyn_has(types, object, found.0)
         {
             return self.member_in(types, goals, object, found, segment);
@@ -227,7 +228,7 @@ impl<'a> BodyScope<'a> {
         ensures keeps { self.new ≡ self.old }
         ensures found { IfOk result (HasMember self.old.items) }
     {
-        match self.scope.find_member(types, shared, name)? {
+        match self.scope.find_member(types, shared, name, false)? {
             Some(member) if is_in_library(self.items().find(member.0)) => Ok(member),
             Some(_) => Err(Error::Unsupported(Feature::UnsizedArgument)),
             None => Err(Error::UnknownMember),

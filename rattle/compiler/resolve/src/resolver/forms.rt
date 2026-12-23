@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a form can tell whether it stands for a pointer.
 
 //! The items that the library has in place of a type or a trait at an argument with no size.
 //!
@@ -191,6 +192,12 @@ impl Forms {
             Some(form) => form.origin,
             None => id,
         }
+    }
+
+    /// Whether this is a pointer to text, a slice or a name such as `Path`, but no reference. One to a `dyn` isn't.
+    pub(crate) fn is_pointer(&self, id: ItemId) -> bool {
+        matches!(self.with_target(id), Some(form)
+            if matches!(form.shape, Shape::Str | Shape::Slice | Shape::Named(_)))
     }
 
     fn with_target(&self, id: ItemId) -> Option<Form> {
