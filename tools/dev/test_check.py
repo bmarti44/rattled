@@ -153,6 +153,9 @@ class PlantedFaults(unittest.TestCase):
         self.assertEqual(self.check(), "FAIL problems")
 
     def test_changed_file_that_moved(self):
+        for number in range(100):
+            self.append(f"docs/{number}.md", f"{number}\n")
+        git(self.copy, "add", "docs")
         git(self.copy, "mv", "antt/lib/src/Algebra.antt", "antt/lib/src/Moved.antt")
         self.assertNotIn("notices", self.check())
         self.append("antt/lib/src/Moved.antt", "-- one more line\n")

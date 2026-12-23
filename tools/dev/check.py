@@ -151,7 +151,9 @@ def problems(tree):
 
 def notices(tree):
     """The license wants a notice in each file of upstream's that we change, also if it moved."""
-    changes = [line.split("\t") for line in tree.lines("diff", "--name-status", "--find-renames", "--diff-filter=MR", UPSTREAM)]
+    # If many files are new or gone, Git stops looking for those that moved. antt/mathlib alone had 11,491.
+    moved = ["--find-renames", "-l0", "--diff-filter=MR", UPSTREAM, "--", ":(exclude)antt/mathlib"]
+    changes = [line.split("\t") for line in tree.lines("diff", "--name-status", *moved)]
     return [
         f"{file}: we changed it, so it needs a line such as 'Changed by the Rattled project'"
         for file in [change[-1] for change in changes if change[0] != "R100"]
