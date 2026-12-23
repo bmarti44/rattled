@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a named impl inside a type decides no lifetime.
 
 //! An impl's header has to decide its parameters, or one associated type could have two values.
 
@@ -11,7 +12,7 @@ use crate::built_in::Rule;
 use crate::impls::{Impls, implemented};
 use base::{SmallVec, checked};
 use types::{Head, Item, ItemKind, Lifetime, Parameter, Table, Ty};
-use walk::Preorder;
+use walk::{Preorder, Seen};
 
 /// One of an impl's parameters, by its index.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -107,13 +108,16 @@ fn mark_lifetimes(table: &Table, ty: Ty, known: &mut Known)
     }
 }
 
-/// A projection decides nothing about what it is taken from.
+/// A projection decides nothing about what it is taken from, and nor does a named impl that a type holds, as
+/// in `S<ByX<'a>>`: two that differ in a lifetime make one type.
 fn mark_parameters(table: &Table, ty: Ty, known: &mut Known)
     requires { Has table.now ty }
 {
-    let mut walk = Preorder::new(ty);
+    let (mut walk, mut seen) = (Preorder::new(ty), Seen::new());
     while let Some(part) = walk.next() {
-        if !matches!(table.head_at(part), Head::Part(_)) {
+        if seen.is_new(part)
+            && !matches!(table.head_at(part), Head::Part(_) | Head::Impl(_) | Head::BuiltIn(_))
+        {
             mark_head(table, part, known);
             walk.enter(table.children_at(part));
         }
@@ -163,10 +167,31 @@ fn has_known_arguments(table: &Table, bound: Ty, known: &Known) -> bool
 fn is_known(table: &Table, ty: Ty, known: &Known) -> bool
     requires { Has table.now ty }
 {
-    !table.any_part(ty, |part| match table.head_at(part) {
-        Head::Parameter(index) => !known.as_slice().contains(&Generic::Other(index)),
-        _ => !has_known_lifetimes(table, part, known),
-    })
+    let (mut walk, mut seen) = (Preorder::new(ty), Seen::new());
+    while let Some(part) = walk.next() {
+        if !seen.is_new(part) {
+            continue;
+        }
+        let head = table.head_at(part);
+        let is_known = match head {
+            Head::Parameter(index) => known.as_slice().contains(&Generic::Other(index)),
+            _ => has_known_lifetimes(table, part, known),
+        };
+        if !is_known {
+            return false;
+        }
+        // Only an associated type can depend on the lifetimes of a witness.
+        let is_projected = matches!(
+            head,
+            Head::Part(_) | Head::Apply(_) | Head::Impl(_) | Head::BuiltIn(_)
+        );
+        for &child in table.children_at(part) {
+            if is_projected || !matches!(table.head_at(child), Head::Impl(_) | Head::BuiltIn(_)) {
+                walk.push(child);
+            }
+        }
+    }
+    true
 }
 
 fn has_known_lifetimes(table: &Table, ty: Ty, known: &Known) -> bool

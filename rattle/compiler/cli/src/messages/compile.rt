@@ -1,8 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl can owe a proof, a `char` can't cross to or from C, and it
-// refuses an arm that can never run, a constant that may hold a function pointer as a pattern, and a
-// `transmute` between functions that are called in different ways.
+// Changed by the Rattled project: the errors of our own checks.
 
 //! The wording of the errors in a crate's source.
 
@@ -249,7 +247,7 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::UnmetBinding => "a type here needs an associated type to be something that it isn't",
         Error::Internal => "the trait solver met a malformed item, which is a bug in the compiler",
         Error::UnconstrainedLifetime =>
-            "an associated type has a lifetime that neither the trait nor the type decides",
+            "an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type",
         Error::UndecidedLifetime =>
             "an associated type here has a lifetime that this header doesn't decide; write the type out",
         Error::Orphan => "neither the trait nor the type is from this crate",

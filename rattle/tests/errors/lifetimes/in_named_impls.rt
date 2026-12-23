@@ -1,0 +1,30 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// Two types that differ in a lifetime of a named impl are one type. So it can't decide what an impl gives. Only plain traits have those.
+
+mod plain { #![dialect(Rattle)] pub trait Key { fn key(&self) -> u8; } } use plain::Key;
+struct Point;
+impl<'a> Key for Point as N { fn key(&self) -> u8 { 1 } }
+#[keyed_by(Key)]
+struct S<T: Key>(T);
+
+trait Gives { type Out; }
+trait Of<T> { type Out; }
+trait Family { type Out<U>; }
+trait Has { type In; }
+struct Wrap<T>(T);
+
+impl<'a> Gives for S<N<'a>> { type Out = &'a u8; }
+impl<'a> Of<S<N<'a>>> for u8 { type Out = &'a u8; }
+impl<'a> Gives for Wrap<(u8, S<N<'a>>)> { type Out = &'a u8; }
+impl<'a> Gives for Option<S<N<'a>>> { type Out = fn(&'a u8); }
+impl<'a, T: Has<In = S<N<'a>>>> Of<T> for u16 { type Out = &'a u8; }
+impl<'a> Family for S<N<'a>> { type Out<U> = (U, &'a u8); }
+impl<'a> Gives for Box<dyn Fn(S<N<'a>>)> { type Out = &'a u8; }
+
+// The type has the lifetime too, or the value is a type that has the impl.
+impl<'a> Gives for (S<N<'a>>, &'a u8) { type Out = &'a u8; }
+impl<'a> Gives for (S<N<'a>>,) { type Out = S<N<'a>>; }

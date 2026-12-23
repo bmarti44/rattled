@@ -1,0 +1,62 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// An associated type keeps its lifetimes, whichever impls its value goes through.
+
+trait Gives { type Value; }
+trait Has { type Other; }
+struct It<'a>(&'a u8);
+impl<'a> Has for It<'a> { type Other = &'a u8; }
+
+// A bound that binds the other impl's type
+
+struct Bound<T>(T);
+impl<'b, T: Has<Other = &'b u8>> Gives for Bound<T> { type Value = (&'b u8,); }
+impl<'b, T: Has<Other = &'b u8>> Has for Bound<T> { type Other = &'b u8; }
+fn bad_bound<'a>(x: <Bound<Bound<It<'a>>> as Gives>::Value) -> &'static u8 { x.0 }
+fn bad_generic<'a, T: Has<Other = &'a u8>>(x: <Bound<T> as Gives>::Value) -> &'static u8 { x.0 }
+
+// A type that names the one with the impl
+
+trait Names { type Keeper: Has; }
+struct Lent<'a, T>(&'a u8, T);
+impl<'a, T> Has for Lent<'a, T> { type Other = &'a u8; }
+impl<'a, T: Names> Gives for Lent<'a, T> { type Value = <T::Keeper as Has>::Other; }
+impl<'a> Names for It<'a> { type Keeper = Lent<'a, It<'a>>; }
+type Far<'a> = <Lent<'a, It<'a>> as Gives>::Value;
+struct Holds<'a>(Far<'a>);
+struct Longer<'a, 'b>(&'a Far<'b>);
+fn bad_field<'a>(x: Holds<'a>) -> Holds<'static> { x }
+fn bad_implied<'a, 'b>(_: Longer<'a, 'b>, y: &'a u8) -> &'b u8 { y }
+
+// A generic associated type
+
+trait Lends { type Other<'r>; }
+trait NamesOne { type Keeper: Lends; }
+impl<'a> Lends for It<'a> { type Other<'r> = (&'r u8, &'a u8); }
+impl<'a> NamesOne for It<'a> { type Keeper = It<'a>; }
+trait GivesAt<'r> { type Value; }
+impl<'r, T: NamesOne> GivesAt<'r> for Bound<T> { type Value = <T::Keeper as Lends>::Other<'r>; }
+fn bad_family<'a, 'r>(x: <Bound<It<'a>> as GivesAt<'r>>::Value) -> &'a u8 { x.0 }
+
+// An impl that the language has
+
+struct Calls<T>(T);
+impl<'b, T: Fn() -> &'b u8> Gives for Calls<T> { type Value = (&'b u8,); }
+fn bad_built_in<'a>(x: <Calls<Box<dyn Fn() -> &'a u8>> as Gives>::Value) -> &'static u8 { x.0 }
+
+// A `where` clause about another type
+
+struct Where<T>(T);
+impl<'b, T: Names> Gives for Where<T> where T::Keeper: Has<Other = &'b u8> { type Value = (&'b u8,); }
+fn bad_where<'a>(x: <Where<It<'a>> as Gives>::Value) -> &'static u8 { x.0 }
+
+// These keep them.
+
+fn bound<'a>(x: <Bound<Bound<It<'a>>> as Gives>::Value) -> &'a u8 { x.0 }
+fn field<'a>(x: Holds<'a>) -> &'a u8 { x.0 }
+fn implied<'a, 'b>(_: Longer<'a, 'b>, y: &'b u8) -> &'a u8 { y }
+fn family<'a, 'r>(x: <Bound<It<'a>> as GivesAt<'r>>::Value) -> (&'r u8, &'a u8) { x }
+fn by_where<'a>(x: <Where<It<'a>> as Gives>::Value) -> &'a u8 { x.0 }

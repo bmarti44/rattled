@@ -1,0 +1,13 @@
+error: a lifetime may not live long enough
+  --> in_named_results.rt:24:54
+   |
+24 | fn bad_value<'a>(x: &'a u8) -> &'static u8 { forever(hold(id(lent), None, x)) }
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> in_named_results.rt:25:71
+   |
+25 | fn bad_variable<'a>(x: &'a u8) -> &'static u8 { let f = lent; forever(hold(f, None, x)) }
+   |                                                                       ^^^^^^^^^^^^^^^^
+
+found 2 errors

@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: an impl for `str` or `[T]` needs those of the supertraits.
+-- Changed by the Rattled project: the loops of our changes.
 
 mod invariants {𝓁} where
 pub mod Unclosed
@@ -61,7 +61,8 @@ pub from Rattle.traits.crate.invariants.Check.Circular {𝓁} use
     check-circular-has_endless_part, check-circular-has_implied_markers, check-circular-implied_by
 pub from Rattle.traits.crate.invariants.Check.Constrained {𝓁} use
     check-constrained-check_constrained, check-constrained-has_known_arguments,
-    check-constrained-has_known_lifetimes, check-constrained-mark_arguments,
+    check-constrained-has_known_lifetimes, check-constrained-is_known,
+    check-constrained-mark_arguments,
     check-constrained-mark_lifetimes, check-constrained-mark_parameters,
     check-constrained-mark_value
 pub from Rattle.traits.crate.invariants.Check.Fallbacks {𝓁} use

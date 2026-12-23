@@ -1,4 +1,4 @@
-error: an associated type has a lifetime that neither the trait nor the type decides
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
   --> unconstrained.rt:12:1
    |
 12 | impl<'a> Family for u8 {

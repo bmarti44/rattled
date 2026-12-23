@@ -1,0 +1,28 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// The same for a function's result. A use of its name picks such a lifetime once, and not at each call. Only plain traits have those.
+
+mod plain { #![dialect(Rattle)] pub trait Key { fn key(&self) -> u8; } } use plain::Key;
+struct Point;
+impl<'a> Key for Point as N { fn key(&self) -> u8 { 1 } }
+#[keyed_by(Key)]
+struct S<T: Key>(T);
+
+fn lent<'a>(_: Option<S<N<'a>>>) -> &'a u8 { &1 }
+fn id<T>(it: T) -> T { it }
+
+struct Held<A, F: FnOnce(A)>(F, A);
+trait Gives { type Out; }
+impl<A, R, F: Fn(A) -> R> Gives for (F, A) { type Out = R; }
+struct Kept<T: Gives>(T::Out);
+fn hold<A, R, F: Fn(A) -> R>(_: F, _: Option<A>, it: R) -> Kept<(F, A)> { Kept(it) }
+fn forever<T: Gives<Out = &'static u8>>(it: Kept<T>) -> &'static u8 { it.0 }
+
+fn bad_value<'a>(x: &'a u8) -> &'static u8 { forever(hold(id(lent), None, x)) }
+fn bad_variable<'a>(x: &'a u8) -> &'static u8 { let f = lent; forever(hold(f, None, x)) }
+
+fn calls() -> &'static u8 { lent(None) }
+fn holds(x: &'static u8) -> &'static u8 { forever(hold(lent, None, x)) }

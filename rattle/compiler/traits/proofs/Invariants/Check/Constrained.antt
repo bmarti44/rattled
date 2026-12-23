@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `is_known` has a loop.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Constrained {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -35,6 +36,14 @@ abbrev pub check-constrained-has_known_lifetimes :
 check-constrained-has_known_lifetimes = record {
   loop-lifetime = λ now.
       loops.Counted now.lifetime-iterator-initial now.lifetime-iterator λ lifetime-index. Unit;
+}
+
+abbrev pub check-constrained-is_known : goal.check-constrained-is_known-given {0}
+check-constrained-is_known = record {
+  loop-walk = λ now. HasAll now.table.now now.walk;
+  loop-child = λ now.
+      loops.Counted now.child-iterator-initial now.child-iterator
+        λ child-index. HasAll now.table.now now.walk;
 }
 
 abbrev pub check-constrained-mark_arguments : goal.check-constrained-mark_arguments-given {0}

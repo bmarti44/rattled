@@ -1,0 +1,43 @@
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
+  --> in_named_impls.rt:20:1
+   |
+20 | impl<'a> Gives for S<N<'a>> { type Out = &'a u8; }
+   | ^
+
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
+  --> in_named_impls.rt:21:1
+   |
+21 | impl<'a> Of<S<N<'a>>> for u8 { type Out = &'a u8; }
+   | ^
+
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
+  --> in_named_impls.rt:22:1
+   |
+22 | impl<'a> Gives for Wrap<(u8, S<N<'a>>)> { type Out = &'a u8; }
+   | ^
+
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
+  --> in_named_impls.rt:23:1
+   |
+23 | impl<'a> Gives for Option<S<N<'a>>> { type Out = fn(&'a u8); }
+   | ^
+
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
+  --> in_named_impls.rt:24:1
+   |
+24 | impl<'a, T: Has<In = S<N<'a>>>> Of<T> for u16 { type Out = &'a u8; }
+   | ^
+
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
+  --> in_named_impls.rt:26:1
+   |
+26 | impl<'a> Gives for Box<dyn Fn(S<N<'a>>)> { type Out = &'a u8; }
+   | ^
+
+error: an associated type has a lifetime that neither the trait nor the type decides; one that only a named impl has, as in `S<ByKey<'a>>`, decides no type
+  --> in_named_impls.rt:25:32
+   |
+25 | impl<'a> Family for S<N<'a>> { type Out<U> = (U, &'a u8); }
+   |                                ^
+
+found 7 errors

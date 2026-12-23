@@ -1,0 +1,43 @@
+error: a lifetime may not live long enough
+  --> by_other_impls.rt:18:78
+   |
+18 | fn bad_bound<'a>(x: <Bound<Bound<It<'a>>> as Gives>::Value) -> &'static u8 { x.0 }
+   |                                                                              ^^^
+
+error: a lifetime may not live long enough
+  --> by_other_impls.rt:19:92
+   |
+19 | fn bad_generic<'a, T: Has<Other = &'a u8>>(x: <Bound<T> as Gives>::Value) -> &'static u8 { x.0 }
+   |                                                                                            ^^^
+
+error: a lifetime may not live long enough
+  --> by_other_impls.rt:31:52
+   |
+31 | fn bad_field<'a>(x: Holds<'a>) -> Holds<'static> { x }
+   |                                                    ^
+
+error: a lifetime may not live long enough
+  --> by_other_impls.rt:32:66
+   |
+32 | fn bad_implied<'a, 'b>(_: Longer<'a, 'b>, y: &'a u8) -> &'b u8 { y }
+   |                                                                  ^
+
+error: a lifetime may not live long enough
+  --> by_other_impls.rt:42:77
+   |
+42 | fn bad_family<'a, 'r>(x: <Bound<It<'a>> as GivesAt<'r>>::Value) -> &'a u8 { x.0 }
+   |                                                                             ^^^
+
+error: a lifetime may not live long enough
+  --> by_other_impls.rt:48:91
+   |
+48 | fn bad_built_in<'a>(x: <Calls<Box<dyn Fn() -> &'a u8>> as Gives>::Value) -> &'static u8 { x.0 }
+   |                                                                                           ^^^
+
+error: a lifetime may not live long enough
+  --> by_other_impls.rt:54:71
+   |
+54 | fn bad_where<'a>(x: <Where<It<'a>> as Gives>::Value) -> &'static u8 { x.0 }
+   |                                                                       ^^^
+
+found 7 errors
