@@ -109,6 +109,16 @@ class TakenBack(unittest.TestCase):
         self.assertEqual(listed("requires { index", "requires {  index"), [])
         self.assertEqual(listed("At most `ensures { 3 }`", "At most 4"), [])
 
+    def test_a_constant_that_contracts_name(self):
+        old = "pub const LIMIT: [u8; 2] = [\n    1,\n    2,\n];\nconst OTHER: u8 = 3;\n"
+        found = ["the contracts that rest on LIMIT in rattle/a.rt"]
+        for new in (old.replace("1,", "7,"), old.replace("u8; 2", "u16; 2"), old.replace("LIMIT", "BOUND"), ""):
+            self.assertEqual(list(taken_back("rattle/a.rt", old, new, {"LIMIT"})), found)
+        self.assertEqual(list(taken_back("rattle/a.rt", old, old.replace("3", "4").replace("    1", "  1"), {"LIMIT"})), [])
+        self.assertEqual(list(taken_back("rattle/a.rt", old, "", {"MORE"})), [])
+        two = "impl A for B {\n    const LIMIT: u8 = 1;\n}\nimpl A for C {\n    const LIMIT: u8 = 2;\n}\n"
+        self.assertEqual(list(taken_back("rattle/a.rt", two, two.replace("1", "7"), {"LIMIT"})), found)
+
     def test_files_that_only_promise(self):
         for file in (
             "rattle/library/std/specs/Vec.antt",

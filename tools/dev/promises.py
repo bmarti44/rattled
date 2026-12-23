@@ -21,6 +21,9 @@ PART = re.compile(
     r"|\b(?:requires|ensures|ghost|spec|total_if|panics_only_if|canceled|always)\b[^{}\n]*(?=\{)"
 )
 VALUE = re.compile(r"\s*=\s*(?=\{)")  # it follows the type of a ghost declaration
+# A constant of the code as a contract or a specification names it, for `git grep --word-regexp`, and where the code sets it.
+CITES = r"types\.([A-Za-z0-9_]+[.-])*[A-Z][A-Z0-9_]+"
+CONSTANT = re.compile(r"\b(?:const|static) ([A-Z][A-Z0-9_]+)\b(.*?);[ \t]*$", re.DOTALL | re.MULTILINE)
 # Any other part that a contract gains may ask more of callers, or replace a mark of the whole crate.
 GAINS = ("ensures", "#[total", "#[never_panics", "#![total", "#![never_panics")
 # What a Bazel target may change without proving or testing less.
@@ -42,9 +45,13 @@ def closing(text, start):
     return len(text)
 
 
+def without_comments(text):
+    return HIDDEN.sub(lambda found: " " * len(found[0]) if found[1] else found[0], text)
+
+
 def contracts(text):
     """The parts of each contract in a Rattle file, by the function's name. What stands outside of functions is under ""."""
-    text = HIDDEN.sub(lambda found: " " * len(found[0]) if found[1] else found[0], text)
+    text = without_comments(text)
     code = HIDDEN.sub(lambda found: " " * len(found[0]), text)
     found, marks, name, at = {"": []}, [], "", 0
     while part := PART.search(code, at):
@@ -70,6 +77,11 @@ def contracts(text):
     return found
 
 
+def constants(text):
+    """Each constant of a Rattle file, with its type and value. Several may share a name."""
+    return {(name, " ".join(rest.split())) for name, rest in CONSTANT.findall(without_comments(text))}
+
+
 def targets(text):
     """Each statement of a Bazel file that makes targets, by the first one's name, without what is harmless."""
     found = {}
@@ -84,17 +96,23 @@ def targets(text):
     return found
 
 
-def taken_back(file, old, new):
-    """What a file that was there before no longer promises. `new` is empty if the file is gone."""
+def taken_back(file, old, new, cited=()):
+    """What a file that was there before no longer promises. `new` is empty if the file is gone, and `cited` has the constants
+    that contracts name: they say something else once such a constant changes."""
     if FIXED.match(home(file)):
         yield file
     elif file.endswith("BUILD.bazel"):
         after = targets(new)
         yield from (f"the target {name} in {file}" for name, was in targets(old).items() if after.get(name) != was)
-    elif file.endswith(".rt"):
+    elif file.endswith((".rt", ".rs")):
         after = contracts(new)
         for name, parts in contracts(old).items():
             was, now = Counter(parts), Counter(after.get(name, []))
             gains = GAINS if name else (*GAINS, "ghost", "spec")
             if was - now or any(not part.startswith(gains) for part in now - was):
                 yield f"{f'the contract of {name}' if name else 'a mark or a ghost declaration'} in {file}"
+        sets, cited = constants(old), set(cited)
+        while more := {word for name, rest in sets if name in cited for word in re.findall(r"\b[A-Z][A-Z0-9_]+\b", rest)} - cited:
+            cited |= more  # a constant may be made from others
+        changed = {name for name, _ in sets - constants(new)}
+        yield from (f"the contracts that rest on {name} in {file}" for name in sorted(changed & cited))

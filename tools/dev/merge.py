@@ -29,7 +29,7 @@ TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/test
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
 # processors mean, how the compiler is built, and how it asks for proofs and runs tests.
 JUDGES = re.compile(
-    r"dev$|tools/(?!dev/lessons\.json$)|\.github/|antt/|x86-model/|.*\.(bazelrc|bzl|sh)$|rattle/(MODULE|REPO)\.bazel$"
+    r"dev$|tools/(?!dev/lessons\.json$)|\.github/|\.claude/|antt/|x86-model/|.*\.(bazelrc|bzl|sh)$|rattle/(MODULE|REPO)\.bazel$"
     r"|rattle/(bazel|bootstrap|logic|reference|compiler/(antt|backend/refinement|cli|driver/src/testing|proving|test-harness))\b"
 )
 
@@ -46,6 +46,16 @@ def content(commit, file):
     command = ["git", "cat-file", "--batch", "--follow-symlinks"]
     asked = {"input": f"{commit}:{file}\n", "capture_output": True, "text": True, "errors": "replace"}
     return subprocess.run(command, cwd=pinned.ROOT, check=True, **asked).stdout.partition("\n")[2]
+
+
+def cited(commit):
+    """The constants of the code that contracts and specifications name."""
+    # Only the matches, with no file's name, each a whole word.
+    command = ["git", "grep", "-o", "-h", "-w", "-E", promises.CITES, commit, "--", "*.rt", "*.antt"]
+    done = subprocess.run(command, cwd=pinned.ROOT, capture_output=True, text=True)
+    if done.returncode > 1:  # 1 only says that there is none
+        raise SystemExit(f"FAIL git grep\n{done.stderr.strip()}")
+    return {re.split("[.-]", path)[-1] for path in done.stdout.split()}
 
 
 def refusals(contains_main, files, taken_back, comments, checks):
@@ -83,9 +93,10 @@ def judge(commit, change):
     contains_main = not subprocess.run(["git", "merge-base", "--is-ancestor", main, commit], cwd=pinned.ROOT).returncode
     changed = run("git", "diff", "-z", "--name-status", "--no-renames", f"{main}...{commit}").split("\0")
     files, taken_back = dict(zip(changed[1::2], changed[::2])), []
+    named = cited(main)
     for file, how in files.items():
         if how != "A":
-            taken_back += promises.taken_back(file, content(main, file), content(commit, file))
+            taken_back += promises.taken_back(file, content(main, file), content(commit, file), named)
     about = f"repos/{REPOSITORY}/commits/{commit}"
     # Only the owner's account and its agents can speak for a change.
     comments = [

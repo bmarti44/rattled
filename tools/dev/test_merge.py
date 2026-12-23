@@ -66,6 +66,7 @@ class Refusals(unittest.TestCase):
             "rattle/compiler/driver/src/testing.rt",
             "rattle/examples/exprc/cli/run.sh",
             "rattle/.bazelrc",
+            ".claude/settings.json",
         ):
             self.assertIn("Judge", refused(files=[file]))
             self.assertEqual(refused(files=[file], comments=[INTENT, JUDGE]), "")
@@ -171,6 +172,27 @@ class MovingMain(unittest.TestCase):
         commit = self.commit("a link")
         self.assertEqual(merge.content(commit, "link"), "text\nof it\n")
         self.assertEqual(merge.content(commit, "gone"), "")
+
+    def test_a_constant_that_contracts_name(self):
+        for name, text in {
+            "a.rt": "const STEP: u8 = 2; // small\nconst NEAR: u8 = 2 * STEP;\nconst FREE: u8 = 1;\nstatic LIMIT: u8 = 9;\n",
+            "b.rt": "fn f() -> u8\n    ensures { result ≡ types.tokens-NEAR }\n{ 4 }\n",
+            "specs/B.antt": "abbrev limit = types.LIMIT",
+        }.items():
+            (self.clone / name).parent.mkdir(exist_ok=True)
+            (self.clone / name).write_text(text)
+        self.git("add", ".")
+        main, code = self.commit("constants"), (self.clone / "a.rt").read_text()
+        self.assertEqual(merge.cited(main), {"NEAR", "LIMIT"})
+        self.assertEqual(merge.cited(self.first), set())
+        for old, new, found in (("= 2;", "= 3;", "STEP"), ("= 9", "= 8", "LIMIT"), ("2 *", "4 *", "NEAR"), ("= 1;", "= 7;", "")):
+            (self.clone / "a.rt").write_text(code.replace(old, new))
+            self.git("add", ".")
+            commit = self.commit("another value")
+            self.git("reset", "--quiet", "--hard", main)
+            said = self.judge(commit)[0]
+            self.assertEqual("Judge" in said, bool(found), said)
+            self.assertIn(found and f"the contracts that rest on {found} in a.rt", said)
 
     def test_newer_work_on_the_branch_stays(self):
         self.git("push", "--quiet", "origin", f"{self.third}:refs/heads/work")
