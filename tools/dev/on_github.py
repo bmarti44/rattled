@@ -96,7 +96,19 @@ def failure(number):
     return tried("gh", "run", "view", number, "--log-failed")
 
 
+def is_there(target):
+    """Whether its package exists. Otherwise GitHub would say so only after it has built the compiler."""
+    package, _, _ = target.removeprefix("//").partition(":")
+    whole = package.endswith("...")
+    folder = pinned.ROOT / "rattle" / package.removesuffix("...")
+    return folder.is_dir() if whole else (folder / "BUILD.bazel").is_file()
+
+
 def test(*targets):
+    for target in targets:
+        if not is_there(target):
+            name = target.partition(":")[0].removesuffix("/...").rpartition("/")[2]
+            raise SystemExit(f"FAIL: rattle/ has no package for {target}\n  Look: git ls-files '*/{name}/*BUILD.bazel'")
     passed, number, url, about = started("tests.yml", f"targets={' '.join(targets)}")
     with tempfile.TemporaryDirectory() as folder:
         download = ["gh", "run", "download", number, "--pattern", "part-*", "--dir", folder]

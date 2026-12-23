@@ -9,15 +9,15 @@
     },
     "measured": {
       "since": null,
-      "failed": 7,
-      "tried": 37,
+      "failed": 16,
+      "tried": 78,
       "status": "solved"
     }
   },
   {
     "id": "a-reviewers-scratch-folder",
     "failure": "^\\S+: line \\d+: cannot create temp file for here document: Operation not permitted$",
-    "could": "\\btools\\.exec_command\\b|\\beval\\(load\\(",
+    "could": "\\btools\\.exec_command\\b",
     "fix": {
       "kind": "tool",
       "what": "In a sandbox with no folder to write to, each command of Homebrew's printed this for a reviewer. ./dev review gives them a scratch folder."
@@ -27,7 +27,88 @@
     "measured": {
       "since": "2026-12-23T00:07:26-05:00",
       "failed": 0,
-      "tried": 7,
+      "tried": 77,
+      "status": "solved"
+    }
+  },
+  {
+    "id": "what-was-tried-out",
+    "failure": "^(error: (patch failed: |.*patch does not apply|aborting due to |test failed, to rerun )|FAIL \\d+ (of|targets))",
+    "could": "\\bgh\\b|\\bdev test\\b|\\bgit (apply|am|cherry-pick)\\b|\\b(rustc|cargo)\\b|\\.(log|txt|patch)\\b",
+    "fix": {
+      "kind": "none",
+      "what": "A patch didn't fit, or a compiler or test run found a mistake in what the agent was trying out. That is what those commands are for."
+    },
+    "measured": {
+      "since": null,
+      "failed": 20,
+      "tried": 58,
+      "status": "solved"
+    }
+  },
+  {
+    "id": "one-off-scripts",
+    "failure": "^(\\w+\\.)*\\w*(Error|Exception): ",
+    "could": "\\bpython3( -\\w+)* (-? ?<<|-c |\\S*/scratchpad/\\S+\\.py\\b)",
+    "fix": {
+      "kind": "none",
+      "what": "A script that an agent wrote for one question failed, and the agent corrected it."
+    },
+    "measured": {
+      "since": null,
+      "failed": 15,
+      "tried": 55,
+      "status": "solved"
+    }
+  },
+  {
+    "id": "zsh-isnt-bash",
+    "failure": "^(\\S*zsh|\\(eval\\)):\\d+: (no matches found: |=.* not found$)|^fatal: ambiguous argument '[^']*\\b[0-9a-f]{9,}[a-z]*/",
+    "could": "\\b(grep|rg|find|ls|git|gh)\\b",
+    "fix": {
+      "kind": "advice",
+      "what": "A line in AGENTS.md. ./dev review gives the reviewers a zsh that reads commands like bash."
+    },
+    "since": "2026-12-23T11:00:00-05:00",
+    "test": "tools/dev/test_review.py",
+    "measured": {
+      "since": "2026-12-23T11:00:00-05:00",
+      "failed": 0,
+      "tried": 2,
+      "status": "measuring"
+    }
+  },
+  {
+    "id": "githubs-hourly-limit",
+    "failure": "API rate limit exceede[d]",
+    "could": "\\bgh\\b|\\bdev (test|diff|merge)\\b",
+    "fix": {
+      "kind": "tool",
+      "what": "./dev test asks GitHub every 30 seconds in place of 10, and waits until it answers again."
+    },
+    "since": "2026-12-23T01:52:12-05:00",
+    "test": "tools/dev/test_on_github.py",
+    "measured": {
+      "since": "2026-12-23T01:52:12-05:00",
+      "failed": 0,
+      "tried": 22,
+      "status": "solved"
+    }
+  },
+  {
+    "id": "a-package-that-isnt-there",
+    "failure": "^ERROR: .*(no such package|no targets found beneath) '",
+    "could": "\\bdev (test|diff)\\b",
+    "fix": {
+      "kind": "tool",
+      "what": "./dev test refuses such a target at once. GitHub used to say so only after it had built the compiler."
+    },
+    "since": "2026-12-23T11:00:00-05:00",
+    "test": "tools/dev/test_on_github.py",
+    "measured": {
+      "since": "2026-12-23T11:00:00-05:00",
+      "failed": 0,
+      "tried": 2,
       "status": "measuring"
     }
   }

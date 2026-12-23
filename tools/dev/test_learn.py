@@ -86,6 +86,20 @@ class Learn(unittest.TestCase):
         self.claude("FAIL links in /c.md at line 7")
         self.assertIn("2 of 2 tasks: FAIL links in PATH at line N", self.run_it())
 
+    def test_what_a_shell_says_of_a_command(self):
+        for line in ("(eval):1: no matches found: *.rt", "zsh:1: no matches found: *.rt", "tools/a.sh:1: echo a line of grep's"):
+            self.claude(line)
+            self.claude(line)
+        found = [line.partition(" tasks: ")[2] for line in self.run_it().splitlines() if line.startswith("new")]
+        self.assertEqual(sorted(found), ["(eval):N: no matches found: *.rt", "zsh:N: no matches found: *.rt"])
+
+    def test_an_error_in_the_code_is_no_failure_of_a_task(self):
+        own = "error: the trait solver met a malformed item, which is a bug in the compiler"
+        for _ in range(2):
+            self.claude(f"error: a value is moved twice\n  --> a.rt:7:9\n   |\nerror: no space left\n{own}\n --> a.rt:1:1\n")
+        found = [line.partition(" tasks: ")[2] for line in self.run_it().splitlines() if line.startswith("new")]
+        self.assertEqual(sorted(found), ["error: no space left", own])
+
     def test_other_work_is_left_alone(self):
         for _ in range(3):
             self.claude(FAILURE, folder=self.home / "clone-old")

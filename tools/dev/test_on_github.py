@@ -63,6 +63,13 @@ class OnGithub(unittest.TestCase):
         with mock.patch.object(upstream, "query", side_effect=[["//not:asked_for"], tests, []]):
             self.assertEqual([*upstream.users({*tests[:2]}).values()], [set(), {*tests[:2]}, set()])
 
+    def test_a_package_that_is_not_there(self):
+        good = ("//...", "//compiler", "//compiler:verdicts", "//compiler/backend/link/...", "//library/std:all")
+        self.assertEqual([on_github.is_there(target) for target in good], [True] * len(good))
+        for target in ("//compiler/link/...", "//compiler/link:link_test", "//compiler/link"):
+            with self.assertRaisesRegex(SystemExit, rf"no package for {target}\n  Look: .*'\*/link/\*BUILD.bazel'"):
+                on_github.test(target)
+
     def test_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"))
         self.assertEqual(found["//a:x_test"], {"status": "PASSED", "seconds": 1.2})

@@ -14,11 +14,14 @@ from pathlib import Path
 import pinned
 
 KEPT = ("HOME", "PATH", "LANG", "USER")
+# They write their commands for bash, but Codex runs them in the user's shell. This makes zsh read them like bash.
+LIKE_BASH = "setopt no_nomatch no_equals sh_word_split ksh_arrays bash_rematch"
 
 
 def environment(scratch):
+    Path(scratch, ".zshenv").write_text(LIKE_BASH + "\n", encoding="utf-8")
     kept = {name: os.environ[name] for name in KEPT if name in os.environ}
-    return kept | {"TERM": "dumb", "TMPDIR": str(scratch), "GIT_CONFIG_GLOBAL": "/dev/null"}
+    return kept | {"TERM": "dumb", "TMPDIR": str(scratch), "ZDOTDIR": str(scratch), "GIT_CONFIG_GLOBAL": "/dev/null"}
 
 
 def command(prompt, session):

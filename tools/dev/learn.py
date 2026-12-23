@@ -31,7 +31,10 @@ LESSONS = Path(__file__).with_name("lessons.json")
 ENOUGH = 20  # tasks that could have failed and didn't, before a fix counts as working
 OWN = re.compile(r"\blearn\b|lessons\.json")  # commands whose output shows failures that didn't happen
 FAILURE = re.compile(
-    r"^(?:FAIL .+|(?:\w+\.)*\w*(?:Error|Exception): .+|(?:error|fatal)(?:\[\w+\])?: .+|\S*sh: .+|.+: command not found)$",
+    # What a compiler says of a place in the code is about that code, unless it is about a bug of its own.
+    r"^(?!(?!.*\b(?:bug|internal)\b).+\n *--> )"
+    r"(?:FAIL .+|(?:\w+\.)*\w*(?:Error|Exception): .+|(?:error|fatal)(?:\[\w+\])?: .+|"
+    r"\S*sh: .+|(?:\S*zsh|\(eval\)):\d+: .+|.+: command not found)$",
     re.MULTILINE,
 )
 
