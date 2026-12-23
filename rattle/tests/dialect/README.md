@@ -204,6 +204,8 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **A cast of a function to a number or a raw pointer.** `ptr::fn_addr_eq` compares two addresses.
 - **A type that reaches a trait by two subtraits.** Under `G: Left + Right`, a `Label<G>` whose bound is `G: Base` holds `Left`'s impl of that, so a callee with `G: Right` can't take it. Give the callee `G: Base + Right`.
 - **Passing an `S<W<T>>` out of a function with `where W<T>: Iterator`,** to one that names that type without the clause, given `struct S<I: Iterator>(I::Item)`. Each holds another impl.
+- **A derive on a type with a `T::Item` that a bound fixes to an `S<'static>`, and a field of type `S<'a>`.** References are fine, except with `Debug`. Write the derive's impl by hand.
+- **A derive on a type with a `T::Of<X>` whose `X` goes through a derived impl,** as `<K as ToOwned>::Owned` does if `K` derives `Clone`. Write the derive's impl by hand, with `where T::Of<X>: Clone`.
 - **Two uses of an impl that is derived over `for<'a> fn(T::Of<'a>)`.** A header can't need an associated type through it, as `<S<Y> as ToOwned>::Owned` and `Peekable<Cloned<Iter<'_, S<Y>>>>` do. And `(&s).clone()` is refused if `T::Of<'a>` is `Clone` only at `'static`.
 - **A `Drop` bound on an impl.** Here it would hold of every type.
 - **Another crate's trait for `Pin<Box<Yours>>`.** An impl of `DerefMut` or `Clone` could then undo the pinning.

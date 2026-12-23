@@ -109,6 +109,7 @@ pub enum Error {
     BadAlignment,
     NotDerivable,
     EarlyDerive,
+    LateProjection,
     DefaultVariant,
     UnknownLangItem,
     DuplicateLangItem,
@@ -390,6 +391,8 @@ impl Error {
                 "`Clone` can't be derived in an earlier attribute than `Copy`, or `PartialOrd` than `Ord`; derive both in one",
             Error::DefaultVariant =>
                 "`derive(Default)` on an enum goes with `#[default]` on one unit variant",
+            Error::LateProjection =>
+                "a `T::Name<..>` in a field needs an impl that isn't there yet, as a derived one; write this derive's impl by hand",
             Error::UnknownLangItem => "unknown lang item",
             Error::DuplicateLangItem => "this lang item is already defined",
             Error::MisshapenLangItem =>

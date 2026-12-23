@@ -1,0 +1,7 @@
+error: a lifetime may not live long enough
+ --> fixed_at_static.rs:8:1
+  |
+8 | #[derive(Clone)]
+  | ^
+
+found 1 error

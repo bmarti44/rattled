@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: in the dialect, a derive asks its trait of each `T::Name`, as in Rust.
 
 //! The impls that nobody writes.
 
@@ -26,8 +27,8 @@ use base::{ItemId, checked};
 use expansion::Projection;
 use types::proved::Inference;
 use types::{
-    FullName, Head, Impl, Implementation, Inline, Item, ItemKind, Items, LangItem, Origin, Owner,
-    Parameter, Signature, Table, Ty, Visibility,
+    Access, FullName, Head, Impl, Implementation, Inline, Item, ItemKind, Items, LangItem, Origin,
+    Owner, Parameter, Signature, Table, Ty, Visibility,
 };
 use walk::Preorder;
 
@@ -76,7 +77,7 @@ pub(crate) fn derive_by_parameters<'a>(
     scope.adopt(types, item);
     scope.enter_type(types, item.id());
     let mut subjects = type_parameters(types, item);
-    push_projections(&mut scope, types, projections, &mut subjects)?;
+    push_projections(&mut scope, types, projections, trait_id, &mut subjects)?;
 
     let asked_for = asked_for(scope.items(), trait_id, Origin::Derived);
     let self_ty = conditional_type(&mut scope, types, item, asked_for, &[])?;
@@ -107,12 +108,14 @@ fn type_parameters(types: &mut Inference, item: &Item) -> Vec<Ty>
     found
 }
 
-/// A projection that doesn't resolve yet is left out, as `T::Of<BTreeSet<K>>` is if `K` derives its
-/// `Ord`. The fields come later, and report any real error.
+/// A projection that doesn't resolve is left out. The fields come later, and report the error. But the
+/// dialect refuses one that lacks an impl, as `T::Of<<K as ToOwned>::Owned>` does if `K` derives `Clone`: the
+/// derived impl would apply more widely than Rust's.
 fn push_projections<'a>(
     scope: &mut Scope<'a>,
     types: &mut Inference,
     projections: &[Projection<'a>],
+    trait_id: ItemId,
     found: &mut Vec<Ty>,
 ) -> Result<(), Error>
     requires ready { IsReady scope.old types.old }
@@ -120,13 +123,16 @@ fn push_projections<'a>(
     ensures keeps { Declares scope.old scope.new types.old types.new }
     ensures has { HasAll types.new.table found.new }
 {
+    let is_loose = scope.settings().loose_comparisons;
     for index in 0..projections.len() {
         let projection = &projections[index];
         if !projection.lifetimes.is_empty() {
             continue;
         }
         match scope.ty(types, projection.ty) {
+            Ok(ty) if is_loose => push_asked(scope.items(), types, ty, trait_id, found),
             Ok(ty) => push_open_parts(scope.items(), types, ty, found),
+            Err((_, Error::UnmetBound)) if is_loose => return Err(Error::LateProjection),
             Err((_, error)) if types.has_given_up() => return Err(error),
             Err(_) => scope.recover(Elision::Forbidden),
         }
@@ -153,6 +159,41 @@ fn assume_for_all<'a>(
         }
     }
     Ok(())
+}
+
+/// The dialect asks the trait of whatever a projection stands for. In place of a `&'static X` it asks `X`,
+/// or else a field of type `&'a X` would need that bound too, and `'a: 'static`. Any `&X` can be cloned, copied
+/// and dropped, and a missing `Default` is an error at each use, so those ask nothing.
+fn push_asked(items: &Items, types: &Inference, ty: Ty, trait_id: ItemId, found: &mut Vec<Ty>)
+    requires ty { Has types.now.table ty }
+    requires found { HasAll types.now.table found.old }
+    ensures { HasAll types.now.table found.new }
+{
+    let mut asked = ty;
+    if is_shared_reference(items, types.head(ty)) {
+        if let Some(item) = items.find(trait_id)
+            && let Some(LangItem::Clone | LangItem::Copy | LangItem::Drop | LangItem::Default) = item.lang()
+        {
+            return;
+        }
+        if types.children(ty).is_empty() {
+            return; // a `&str`, which has the other traits
+        }
+        asked = types.child(ty, 0);
+    }
+    if !has_same(types, found, asked) {
+        found.push(asked);
+    }
+}
+
+fn is_shared_reference(items: &Items, head: Head) -> bool {
+    match head {
+        Head::Reference(access) => access == Access::Shared,
+        Head::Named(id) if let Some(item) = items.find(id) => {
+            matches!(item.lang(), Some(LangItem::RefSlice | LangItem::RefStr))
+        }
+        _ => false,
+    }
 }
 
 /// A bound may fix a projection, as `Item = Vec<U::Item>` does. Then this takes those in its value.
