@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the folder mathlib/ is gone. -->
+<!-- Changed by the Rattled project: the folder mathlib/ is gone, and where the programs are. -->
 # AnTT
 
 Research preview. Not maintained and not accepting contributions.
@@ -63,6 +63,8 @@ You will need [rustup](https://rustup.rs/), which fetches the Rust 1.99 nightly[
 cargo build --release -p antt -p antt-core
 ```
 
+This makes `antt` and `antt-core` in `target/release/`. Put that folder on your `PATH` for the commands below.
+
 Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the rest of the documentation. [The standard library](lib/README.md) is in `lib/`, `editors/` has grammars for AnTT, and `antt lsp` provides a language server. Files ported from other projects are under `third_party/` and symlinked into the correct locations, so copy folders such as `lib/` with `cp -rL`.
 
 ## Trusted base
@@ -72,7 +74,7 @@ This repository contains a fast AnTT kernel and a slow AnTT kernel, the latter o
 ```sh
 export ANTT_CACHE_DIR=$(mktemp -d)
 antt check src
-antt-core --show NAME $ANTT_CACHE_DIR
+antt-core --show NAME "$ANTT_CACHE_DIR"
 ```
 
 Here `NAME` is the fully qualified name of a definition, such as `std.Nat.add_comm`. `antt-core` rechecks the core terms that `antt check` wrote, using the slow kernel by default, and prints the elaborated form of the transitive closure of `NAME`'s type, so that you can check it against the intended statement. Note that:
