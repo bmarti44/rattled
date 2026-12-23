@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Comparing runs of scalars a block at a time.
 //!
@@ -186,8 +187,8 @@ pub(crate) fn contains<A: PartialEq>(items: &[A], item: &A) -> bool
 pub(crate) fn is_sorted_from<A: PartialOrd>(items: &[A], mut index: usize) -> bool
     requires { 0 < index × index ≤ length items.now }
     ensures {
-        let AreInOrder = specs.search.AllNeighbors (λ x y. specs.cmp.is_le (A-PartialOrd.partial_cmp x y)) items.now in
-        AreInOrder index → ((result ≡ true) ↔ AreInOrder (length items.now))
+        let are_in_order = specs.search.AllNeighbors (λ x y. specs.cmp.is_le (A-PartialOrd.partial_cmp x y)) items.now in
+        are_in_order index → ((result ≡ true) ↔ are_in_order (length items.now))
     }
 {
     let (len, block) = (items.len(), block_len::<A>());
@@ -317,8 +318,8 @@ fn any_matches<A: Scalar>(items: &[A], item: &A, start: usize, end: usize) -> bo
 fn any_descends<A: PartialOrd>(items: &[A], start: usize, end: usize) -> bool
     requires { 0 < start × start ≤ end × end ≤ length items.now }
     ensures {
-        let AreInOrder = specs.search.AllNeighbors (λ x y. specs.cmp.is_le (A-PartialOrd.partial_cmp x y)) items.now in
-        result ≡ false → AreInOrder start → AreInOrder end
+        let are_in_order = specs.search.AllNeighbors (λ x y. specs.cmp.is_le (A-PartialOrd.partial_cmp x y)) items.now in
+        result ≡ false → are_in_order start → are_in_order end
     }
 {
     let (earlier, later) = (items.split_at(start - 1).1, items.split_at(start).1);

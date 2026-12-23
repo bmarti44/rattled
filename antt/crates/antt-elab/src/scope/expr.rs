@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`.
+// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`,
+// and a host can ask for plain names of variables.
 
 //! Expressions, and the items of an application sequence.
 
@@ -305,7 +306,7 @@ impl<'a, 't> Scoper<'a, 't> {
         for b in binders {
             match b {
                 cst::LamBinder::Name(t) => {
-                    let x = s.bind_in_a_pattern(*t)?;
+                    let x = s.bind_after_a_lambda(*t)?;
                     bs.push(LamBind::Name(x));
                 }
                 cst::LamBinder::Underscore(t) => {
@@ -381,7 +382,7 @@ impl<'a, 't> Scoper<'a, 't> {
             let base = s.locals.len();
             let pat = match lhs {
                 cst::LetLhs::Name(t) => LetBind::Name(s.bind_in_a_pattern(*t)?),
-                cst::LetLhs::Instance(t) => LetBind::Instance(s.bind_tok(*t, LocalKind::Term)?),
+                cst::LetLhs::Instance(t) => LetBind::Instance(s.bind_in_a_pattern(*t)?),
                 cst::LetLhs::Tuple { elems, .. } => LetBind::Tuple(s.tuple_pat(elems)?),
                 cst::LetLhs::Record { fields, close, .. } => {
                     LetBind::Record(s.record_pat(fields, *close)?)
@@ -584,9 +585,7 @@ impl<'a, 't> Scoper<'a, 't> {
                     let base = s.locals.len();
                     let pat = match lhs {
                         cst::LetLhs::Name(t) => LetBind::Name(s.bind_in_a_pattern(*t)?),
-                        cst::LetLhs::Instance(t) => {
-                            LetBind::Instance(s.bind_tok(*t, LocalKind::Term)?)
-                        }
+                        cst::LetLhs::Instance(t) => LetBind::Instance(s.bind_in_a_pattern(*t)?),
                         cst::LetLhs::Tuple { elems, .. } => LetBind::Tuple(s.tuple_pat(elems)?),
                         cst::LetLhs::Record { fields, close, .. } => {
                             LetBind::Record(s.record_pat(fields, *close)?)
@@ -945,7 +944,7 @@ impl<'a, 't> Scoper<'a, 't> {
     /// `{x}` or `⦃x⦄` as a pattern: it binds the argument under its own name.
     #[inline(never)]
     fn pun(&mut self, open: TokIx, x: TokIx, span: Span) -> SResult<SeqItem> {
-        self.bind_tok(x, LocalKind::Term)?;
+        self.bind_in_a_pattern(x)?;
         let v = self.node(span, Tm::PatVar(x));
         Ok(SeqItem::Named(self.arg_label(open, x), v, span))
     }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: notes on odd names of variables.
 
 //! The report's data (docs/elaborator/s7-report-and-formatter.md §7.1–§7.2): what one run of
 //! the checker says about each declaration — the goals its holes left, the obligations its
@@ -2792,7 +2793,7 @@ impl NoteKind {
 /// `"probe-not-judged"` for one that
 /// begins with [`PROBE_NOT_JUDGED_NOTE`], so that a program does not mistake a probe without a
 /// record for one that fits; `"implicit-binders"` for one that begins with [`IMPLICIT_BINDERS_NOTE`]; `"variable-like-a-constructor"` for one that begins with
-/// [`LIKE_A_CONSTRUCTOR_NOTE`], [`LIKE_A_DEFINITION_NOTE`] or [`AT_A_DEAR_TYPE_NOTE`], which is a warning ([`is_a_warning`]), so that a front end can label it; `"waiting-term"` for one that says what a metavariable stands for
+/// [`LIKE_A_CONSTRUCTOR_NOTE`], [`LIKE_A_DEFINITION_NOTE`], [`AT_A_DEAR_TYPE_NOTE`] or [`NEW_VARIABLE_NOTE`], which is a warning ([`is_a_warning`]), so that a front end can label it; `"waiting-term"` for one that says what a metavariable stands for
 /// ([`waiting_note_text`]); `"waited-for"` for the one that stands at what such a term waits for ([`waited_for_text`]), so that a
 /// program has the place to act at as a span; `"tactic-read-by-others"` and `"tactic-chose-data"` by what follows the tactic's name, so that a host can refuse a term that a tactic chose.
 pub fn note_kind(note: &str) -> Option<&'static str> {
@@ -2939,12 +2940,51 @@ pub(crate) fn at_a_dear_type_note(name: &str) -> String {
     )
 }
 
+/// How the warnings begin at a variable whose name doesn't read as a new variable's, for a host that asks for them ([`crate::session::CheckOptions::plain_names`],
+/// [`crate::session::entry::GuestScope::names_are_new`]).
+pub const NEW_VARIABLE_NOTE: &str = "this would be a new variable";
+
+/// That warning, at the variable `name`, which is no plain word.
+pub(crate) fn odd_name_note(name: &str) -> String {
+    let name = crate::names::shown(name);
+    format!(
+        "{NEW_VARIABLE_NOTE}, which matches anything: `{name}`. An operator needs spaces around it. To compare with a value, write `x ≡ …`. A variable's name has only letters, digits, `_`, `-`, primes and subscripts, and begins with a letter or `_`"
+    )
+}
+
+/// That warning, at a variable `name` that has a capital.
+pub(crate) fn capital_as_a_variable_note(name: &str) -> String {
+    let name = crate::names::shown(name);
+    format!(
+        "{NEW_VARIABLE_NOTE}, which matches anything: `{name}`. To compare with a value, write `x ≡ …`. A constructor or a constant needs its module's name before it. A variable's name begins with a small letter or `_`"
+    )
+}
+
+/// That warning, at a variable `name` that hides what has that name. `is_a_value`: with that one may mean to compare.
+pub(crate) fn name_in_use_note(name: &str, is_a_value: bool) -> String {
+    let name = crate::names::shown(name);
+    let compare = format!(" To compare, write `x ≡ {name}`.");
+    let compare = if is_a_value { &compare } else { "" };
+    format!(
+        "{NEW_VARIABLE_NOTE}, and would hide what is called `{name}` here.{compare} For a variable, use another name"
+    )
+}
+
+/// That warning, at a record type's label `name` that a later field's type reads, in place of what has that name.
+pub(crate) fn label_in_use_note(name: &str) -> String {
+    let name = crate::names::shown(name);
+    format!(
+        "{NEW_VARIABLE_NOTE}, and would hide what is called `{name}` from the later fields. If they mean this field, write `{name} as x : …`, and `x` there"
+    )
+}
+
 /// [`NoteKind::is_a_warning`] read off a note's words, for whoever has the words alone.
 pub fn is_a_warning(note: &str) -> bool {
     [
         LIKE_A_CONSTRUCTOR_NOTE,
         LIKE_A_DEFINITION_NOTE,
         AT_A_DEAR_TYPE_NOTE,
+        NEW_VARIABLE_NOTE,
     ]
     .iter()
     .any(|it| note.starts_with(it))

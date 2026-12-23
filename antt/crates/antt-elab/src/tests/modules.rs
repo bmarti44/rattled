@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Changed by the Rattled project: one test leaves out a file name that macOS refuses, and one tests
-// that an operator isn't brought with two fixities.
+// that an operator isn't brought with two fixities, and the options have one more.
 
 //! Several modules in one session (docs/packaging.md §1; `session::check_with`): qualified
 //! access, `use` groups with renaming, aliases, what is not `pub`, fixities across files, and the loader's
@@ -12864,6 +12864,7 @@ fn editor_products_only_when_recording_info() {
                     for_a_report: false,
                     folds: None,
                     heads: None,
+                    plain_names: None,
                     parts_of_the_goal: Vec::new(),
                     whole_types: None,
                     types_within: None,

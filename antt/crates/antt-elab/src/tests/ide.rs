@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: one more option.
 
 //! The surface front end as the language server sees it (`ide`; `docs/tooling.md`): tokens
 //! colored by the resolution table — operator parts included — go-to-definition and hover from
@@ -5774,6 +5775,7 @@ fn recording_never_changes_a_verdict() {
         for_a_report: false,
         folds: None,
         heads: None,
+        plain_names: None,
         parts_of_the_goal: Vec::new(),
         whole_types: None,
         types_within: None,

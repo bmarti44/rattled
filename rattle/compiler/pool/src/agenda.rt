@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Jobs that wait for one another.
 //!
@@ -68,10 +69,10 @@ impl<A: Agenda> Shared<A> {
     pub(crate) fn run_ready<C: Drop + Fn(usize)>(&self, pool: &Pool, call: &C) -> bool
         requires is_ready { (count : ℕ) → C-Fn.pre call.now count }
         requires never_panics { (made : _) (it : _) (arguments : _) → C-Fn.call-allows made it arguments panic → ⊥ }
-        requires ready { (call : _) (it : _) → A-Agenda.ready-allows call it panic → ⊥ }
-        requires take { (call : _) (it : _) → A-Agenda.take-allows call it panic → ⊥ }
-        requires run { (call : _) (job : _) (pool : _) → A-Agenda.run-allows call job pool panic → ⊥ }
-        requires finish { (call : _) (it : _) (done : _) → A-Agenda.finish-allows call it done panic → ⊥ }
+        requires ready { (made : _) (it : _) → A-Agenda.ready-allows made it panic → ⊥ }
+        requires take { (made : _) (it : _) → A-Agenda.take-allows made it panic → ⊥ }
+        requires run { (made : _) (job : _) (workers : _) → A-Agenda.run-allows made job workers panic → ⊥ }
+        requires finish { (made : _) (it : _) (done : _) → A-Agenda.finish-allows made it done panic → ⊥ }
         panics_only_if { ⊥ }
     {
         let mut next = self.state.lock().arrive();
@@ -118,7 +119,7 @@ impl<A: Agenda> State<A> {
         requires ready { (call : _) (it : _) → A-Agenda.ready-allows call it panic → ⊥ }
         requires take { (call : _) (it : _) → A-Agenda.take-allows call it panic → ⊥ }
         requires run { (call : _) (job : _) (pool : _) → A-Agenda.run-allows call job pool panic → ⊥ }
-        requires finish { (call : _) (it : _) (done : _) → A-Agenda.finish-allows call it done panic → ⊥ }
+        requires finish { (call : _) (it : _) (ended : _) → A-Agenda.finish-allows call it ended panic → ⊥ }
         panics_only_if { ⊥ }
     {
         self.running = self.running.saturating_sub(1);

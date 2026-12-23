@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what positions.rt has more, and antt's own names.
+// Changed by the Rattled project: what positions.rt and product.rt have more, and antt's own names.
 
 //! The proof checker antt, as a library.
 //!
@@ -47,7 +47,7 @@ pub use parsed::{Form, Node, Part, parse};
 pub use positions::{
     Use, arguments, arguments_by_last_part, binders, dotted_names_before, operator_parts,
 };
-pub use product::{Factor, Product, binds_elsewhere, is_just_triples};
+pub use product::{Factor, Product, binds_elsewhere, is_just_triples, model_binds_elsewhere};
 pub use project::{File, Interface, LargeModule, Later, Project, StoredInterface, moved_by_split};
 pub use snippet::Snippet;
 pub use term::{Fields, Subterms, SubtermsMut, Term};

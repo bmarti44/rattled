@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Sums, differences and products of integers of 128 bits that tell or stop at an overflow, and
 //! the lesser and the greater of two. None has a branch.
@@ -218,7 +219,7 @@ fn clamped(b: &mut Builder, wrapped: Pair, flag: Value, end: Pair) -> Pair
 
 fn least(b: &mut Builder, is_signed: bool, x: Pair, y: Pair) -> Pair
     requires { AllExist b.old [ x.0, x.1, y.0, y.1 ] }
-    ensures meaning { OnPairs b.old b.new x y result λ x y. Long.other_if_less is_signed y x x y }
+    ensures meaning { OnPairs b.old b.new x y result λ m n. Long.other_if_less is_signed n m m n }
     ensures exists { GivesBoth b.old b.new result }
     ensures flows { KeepsFlow b.old b.new }
 {
@@ -228,7 +229,7 @@ fn least(b: &mut Builder, is_signed: bool, x: Pair, y: Pair) -> Pair
 
 fn greatest(b: &mut Builder, is_signed: bool, x: Pair, y: Pair) -> Pair
     requires { AllExist b.old [ x.0, x.1, y.0, y.1 ] }
-    ensures meaning { OnPairs b.old b.new x y result λ x y. Long.other_if_less is_signed x y x y }
+    ensures meaning { OnPairs b.old b.new x y result λ m n. Long.other_if_less is_signed m n m n }
     ensures exists { GivesBoth b.old b.new result }
     ensures flows { KeepsFlow b.old b.new }
 {

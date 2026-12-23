@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! The surface language as a language-server front end (`antt_ide::FrontEnd`; `docs/tooling.md`,
 //! "One server, two front doors"). Coloring and navigation come from what the session knows
@@ -104,6 +105,7 @@ impl Surface {
             implicits_shown: options.implicits_shown,
             no_advice: false,
             heads: options.heads,
+            plain_names: options.plain_names,
             parts_of_the_goal: options.parts_of_the_goal,
             whole_types: options.whole_types,
             types_within: options.types_within,

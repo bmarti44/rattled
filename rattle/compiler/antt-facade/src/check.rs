@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions.
+// Changed by the Rattled project: a check can describe some of its definitions, and a name that
+// `specs/` binds is a plain word.
 
 //! Runs antt on a project.
 
@@ -490,9 +491,17 @@ fn options(
             antt_meter::left(u64::MAX)
         }))),
         keeps_records,
+        plain_names: Some(is_in_specs),
         session_wanted: !project.computed.is_empty() || !project.described.is_empty(),
         ..CheckOptions::on(stack)
     }
+}
+
+/// Whether the module of this name is of a crate's `specs/`, which states what its contracts mean.
+/// Its library's name has `specs` behind the crate's, and may go on after that.
+fn is_in_specs(module: &str) -> bool {
+    let library = module.split('.').next().unwrap_or_default();
+    library.split(JOINER).skip(1).any(|name| name == "specs")
 }
 
 /// Another process can't get the same one.

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a λ in another λ.
+// Changed by the Rattled project: a λ in another λ, and no variable hides a parameter.
 
 //! Sections as in `refused.rt`, about parameters and fields that antt takes by position.
 
@@ -45,6 +45,46 @@ pub fn f(pair: (u8, u8)) -> u8
     0
 }
 
+// ---- A `let` in a condition takes a parameter's name: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. total (λ _ _. panics_only_if ⊥) (λ _ _. ⊤) run (λ _ _ result. let x : ℕ = 3 in result ≡ x)
+    }
+{
+    3
+}
+
+// ---- A pattern there takes it: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. total (λ _ _. panics_only_if ⊥) (λ _ _. ⊤) run
+            λ _ _ result. elim (Some 3) [ Some x ↦ result ≡ x | None ↦ ⊥ ]
+    }
+{
+    3
+}
+
+// ---- A quantifier there takes the result's name: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec { λ run. partial (λ _ _. any_effects) (λ _ _. (result : ℕ) → result ≡ result) run (λ _ _ _. ⊤) }
+{
+    x
+}
+
+// ---- They may have other names there: accepted
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. partial (λ _ _. any_effects) (λ _ x. (n : ℕ) → x + n ≡ x + n) run
+            λ _ _ result. elim (Some 3) [ Some three ↦ let same = three in result ≡ same | None ↦ ⊥ ]
+    }
+{
+    3
+}
+
 // ---- A condition binds a parameter in a second λ: MisplacedBinder
 
 pub fn f(x: u8, y: u8) -> u8
@@ -65,16 +105,49 @@ pub fn f(x: u8, y: u8) -> u8
     y
 }
 
-// ---- The same promise with each name in its place: accepted
+// ---- The same promise with names of its own: accepted
 
 pub fn f(x: u8, y: u8) -> u8
     spec {
         λ run.
-            let promise = λ (_ : ℕ). λ (_ y r : ℕ). r ≡ y in
+            let promise = λ (_ : ℕ). λ (_ kept r : ℕ). r ≡ kept in
             total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) run (λ _ x y result. promise 0 x y result)
     }
 {
     y
+}
+
+// ---- A helper's parameter stands at the function's own position: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run.
+            let is : ℕ → ℕ → Type 0 = λ _ x. x ≡ 3 in
+            total (λ _ _. panics_only_if (Lift ⊥)) (λ _ _. ⊤) run (λ _ _ result. is 5 result)
+    }
+{
+    3
+}
+
+// ---- So does that of a λ inside a condition: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. total (λ _ _. panics_only_if (Lift ⊥)) (λ _ _. ⊤) run
+            (λ _ _ result. (λ (a x : ℕ). result ≡ x) 5 3)
+    }
+{
+    3
+}
+
+// ---- So does that of a λ around the triple: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. (λ (a x : ℕ). total (λ _ _. panics_only_if (Lift ⊥)) (λ _ _. ⊤) run (λ _ _ result. result ≡ x)) 5 3
+    }
+{
+    3
 }
 
 // ---- A condition is defined elsewhere: MisplacedBinder
@@ -170,6 +243,15 @@ impl core::marker::Model for Range {
     ghost Range = { λ a b. b - a };
 }
 
+// ---- A λ inside a model's function takes a field's name: MisplacedField
+
+pub struct Range { low: u8, high: u8 }
+
+impl core::marker::Model for Range {
+    ghost Value = { ℕ };
+    ghost Range = { λ _ high. (λ (low : ℕ). low) 3 };
+}
+
 // ---- A model's function doesn't name the fields: MisplacedField
 
 pub struct Range { low: u8, high: u8 }
@@ -258,8 +340,8 @@ pub fn f(left: &Left)
 
 pub enum Shape { Pair(u8, u8), Oblong { width: u8, height: u8 } }
 
-pub fn f(shape: &Shape, width: u8)
-    requires is_flat { let height : ℕ = 2 in shape.now ≡ types.Oblong width height }
+pub fn f(shape: &Shape, wide: u8)
+    requires is_flat { let width : ℕ = wide in let height : ℕ = 2 in shape.now ≡ types.Oblong width height }
     requires is_wide { elim shape.now [ types.Pair a _ ↦ 0 < a | types.Shape.Oblong width _ ↦ 0 < width ] }
 {
 }

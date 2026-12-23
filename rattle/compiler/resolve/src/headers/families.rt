@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! The hidden traits and impls that a generic associated type becomes. See [`types::Family`].
 
@@ -385,7 +386,7 @@ pub(super) fn finish_first(
     requires parameters { ParametersName items.now table.table generics.parameters }
     requires parts { HasParts table.table it.parts }
     requires names { PartsName items.now table.table it.parts }
-    ensures id { IfOk result (λ it. it.path.id ≡ entry.now.path.id) }
+    ensures id { IfOk result (λ item. item.path.id ≡ entry.now.path.id) }
     ensures names { IfOk result (CanJoin items.now) }
 {
     let own = own_bound(entry.path.id(), &generics, &mut table);
@@ -458,7 +459,7 @@ pub(super) fn finish_trait(
     requires parameters { ParametersName items.now table.table generics.parameters }
     requires parts { HasParts table.table it.parts }
     requires names { PartsName items.now table.table it.parts }
-    ensures id { IfOk result (λ it. it.path.id ≡ entry.now.path.id) }
+    ensures id { IfOk result (λ item. item.path.id ≡ entry.now.path.id) }
     ensures names { IfOk result (HasItsTraits items.now) }
     ensures is {
         IfOk result (λ item. (item.table ≡ table.table) × (sort_of item.kind ≡ Sort.Trait))

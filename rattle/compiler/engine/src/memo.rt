@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 ghost { from Rattle.engine.specs.Internal.Log use log_end };
 ghost { from Rattle.engine.types use memo-Origin as Origin_variants_ };
@@ -42,8 +43,8 @@ pub(crate) enum Origin {
 impl Origin {
     pub(crate) fn mark_verified(&mut self, now: Revision)
         ensures {
-            (verified_at : ℕ) (log : _)
-            → self.old ≡ Origin_variants_.Query verified_at log
+            (before : ℕ) (log : _)
+            → self.old ≡ (let verified_at = before in Origin_variants_.Query verified_at log)
             → self.new ≡ (let verified_at = now in Origin_variants_.Query verified_at log)
         }
     {

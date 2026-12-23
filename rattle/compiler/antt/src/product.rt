@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of a nested λ.
+// Changed by the Rattled project: which λ of a spec or a model has positions.
 
 //! The form of a term, by antt's parser.
 
@@ -80,13 +80,23 @@ fn is_just_a_triple(factor: Part<'_>) -> bool {
     true
 }
 
-/// Whether some λ in a term has this name at any other position among its binders. A λ that is what
-/// another gives goes on from its positions, since `λ a. λ b. t` is `λ a b. t`. It skips tuple, record
-/// and implicit binders. It reads the text as a snippet at column 0, and finds no binders if that
+/// Whether a spec binds this name anywhere but at this position of a condition. A condition is a λ that is
+/// an argument of the spec's own term. A λ that it gives goes on from its positions, since `λ a. λ b. t` is
+/// `λ a b. t`. Whatever else binds the name has no position: any other λ, such as one inside a condition,
+/// one that is applied at once or a `let`'s value, and a `let`, a pattern, a quantifier, or a record type's
+/// field that a later one reads. It reads the text as a snippet at column 0, and finds no binders if that
 /// doesn't parse.
 pub fn binds_elsewhere(text: &str, name: &str, position: usize) -> bool
     total_if { bounds-end }
     panics_only_if { AnttMayPanic }
 {
     facade::binds_elsewhere(text, name, position)
+}
+
+/// The same for a model's function, where only the outermost λ has positions.
+pub fn model_binds_elsewhere(text: &str, name: &str, position: usize) -> bool
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    facade::model_binds_elsewhere(text, name, position)
 }

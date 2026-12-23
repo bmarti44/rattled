@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `main`'s spec asks for the result's type too.
 
 //! Reads rules off a spec whose triples bind the thread's account.
 //!
@@ -161,7 +162,7 @@ impl<'w, 'a> Function<'w, 'a> {
         Ok(read.into_pis(logic("Debt")))
     }
 
-    fn result_value_type(&mut self) -> Result<Term, Error> {
+    pub(super) fn result_value_type(&mut self) -> Result<Term, Error> {
         let (result_type, _) = self
             .terms
             .split_signature(self.header, &self.terms.scope.own())?;

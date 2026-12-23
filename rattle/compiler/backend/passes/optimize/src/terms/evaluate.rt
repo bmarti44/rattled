@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Evaluates an item's terms, and finds the function that a call reaches.
 
@@ -269,7 +270,7 @@ impl<'a> Terms<'a> {
         }
         ensures items { KeepsItems self.old self.new }
         ensures accepting { StaysAccepting self.old self.new }
-        ensures has { IfSome result λ term. term < count_of self.new }
+        ensures has { IfSome result λ id. id < count_of self.new }
     {
         match term {
             Term::Type(ty) => self.type_value(ty, values),
@@ -378,9 +379,9 @@ fn add_values<'b>(
     requires values { AreFoundBelow (count_of table.old) values.old }
     requires in_order { AreInOrder (length values.old) terms.old }
     ensures learns {
-        Learns table.old table.new λ c. (depth : ℕ) (all : Types.Environment)
-          → LeadsTo c depth values.old terms.old all
-          → Stops c depth values.new terms.new all result
+        Learns table.old table.new λ c. (depth : ℕ) (earlier : Types.Environment)
+          → LeadsTo c depth values.old terms.old earlier
+          → Stops c depth values.new terms.new earlier result
     }
     ensures items { KeepsItems table.old table.new }
     ensures accepting { StaysAccepting table.old table.new }

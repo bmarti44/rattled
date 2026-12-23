@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Linux's system calls. Each function makes one, with Linux's arguments in Linux's order, and returns its
 //! answer. An answer from -4095 to -1 is minus an error's number. Any call may wait forever.
@@ -282,7 +283,7 @@ pub fn sendfile(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>, numbe
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "sendfile" [ number_1, number_2, specs.linux.flag buffer_3, number_4 ] (specs.linux.if_any buffer_3 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "sendfile" [ number_1, number_2, specs.linux.flag buffer_3, number_4 ] (specs.linux.if_any buffer_3 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_3_start = match buffer_3 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -301,7 +302,7 @@ pub fn copy_file_range(number_1: u32, buffer_2: Option<&mut [u8]>, number_3: u32
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "copy_file_range" [ number_1, specs.linux.flag buffer_2, number_3, specs.linux.flag buffer_4, number_5, number_6 ] (specs.linux.if_any buffer_2 (λ it. it.old) ++ specs.linux.if_any buffer_4 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "copy_file_range" [ number_1, specs.linux.flag buffer_2, number_3, specs.linux.flag buffer_4, number_5, number_6 ] (specs.linux.if_any buffer_2 (λ it. it.old) ++ specs.linux.if_any buffer_4 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ it. (it.old, it.new)) ++ specs.linux.if_any buffer_4 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ lent. (lent.old, lent.new)) ++ specs.linux.if_any buffer_4 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_2_start = match buffer_2 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -322,7 +323,7 @@ pub fn splice(number_1: u32, buffer_2: Option<&mut [u8]>, number_3: u32, buffer_
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "splice" [ number_1, specs.linux.flag buffer_2, number_3, specs.linux.flag buffer_4, number_5, number_6 ] (specs.linux.if_any buffer_2 (λ it. it.old) ++ specs.linux.if_any buffer_4 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "splice" [ number_1, specs.linux.flag buffer_2, number_3, specs.linux.flag buffer_4, number_5, number_6 ] (specs.linux.if_any buffer_2 (λ it. it.old) ++ specs.linux.if_any buffer_4 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ it. (it.old, it.new)) ++ specs.linux.if_any buffer_4 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ lent. (lent.old, lent.new)) ++ specs.linux.if_any buffer_4 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_2_start = match buffer_2 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -728,7 +729,7 @@ pub fn file_getattr(number_1: u32, string_2: &[u8], buffer_3: Option<&mut [u8]>,
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "file_getattr" [ number_1, specs.linux.flag buffer_3, number_4, number_5 ] [ string_2.now ]) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "file_getattr" [ number_1, specs.linux.flag buffer_3, number_4, number_5 ] [ string_2.now ]) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ lent. (lent.old, lent.new))) result
     }
 {
     let string_2_start = string_2.as_ptr();
@@ -2850,7 +2851,7 @@ pub fn capget(buffer_1: Option<&mut [u8]>, buffer_2: Option<&mut [u8]>) -> isize
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "capget" [ specs.linux.flag buffer_1, specs.linux.flag buffer_2 ] (specs.linux.if_any buffer_1 (λ it. it.old) ++ specs.linux.if_any buffer_2 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "capget" [ specs.linux.flag buffer_1, specs.linux.flag buffer_2 ] (specs.linux.if_any buffer_1 (λ it. it.old) ++ specs.linux.if_any buffer_2 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_1 (λ it. (it.old, it.new)) ++ specs.linux.if_any buffer_2 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_1 (λ lent. (lent.old, lent.new)) ++ specs.linux.if_any buffer_2 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_1_start = match buffer_1 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -3141,7 +3142,7 @@ pub fn sched_getattr(number_1: u32, buffer_2: Option<&mut [u8]>, number_3: u32, 
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "sched_getattr" [ number_1, specs.linux.flag buffer_2, number_3, number_4 ] []) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "sched_getattr" [ number_1, specs.linux.flag buffer_2, number_3, number_4 ] []) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_2_start = match buffer_2 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -3471,7 +3472,7 @@ pub fn adjtimex(buffer_1: Option<&mut [u8]>) -> isize
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "adjtimex" [ specs.linux.flag buffer_1 ] (specs.linux.if_any buffer_1 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "adjtimex" [ specs.linux.flag buffer_1 ] (specs.linux.if_any buffer_1 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_1 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_1 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_1_start = match buffer_1 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -3489,7 +3490,7 @@ pub fn clock_adjtime(number_1: u32, buffer_2: Option<&mut [u8]>) -> isize
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "clock_adjtime" [ number_1, specs.linux.flag buffer_2 ] (specs.linux.if_any buffer_2 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "clock_adjtime" [ number_1, specs.linux.flag buffer_2 ] (specs.linux.if_any buffer_2 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_2_start = match buffer_2 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -3873,7 +3874,7 @@ pub fn keyctl_read(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>, nu
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "keyctl_read" [ number_1, number_2, specs.linux.flag buffer_3, number_4 ] []) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "keyctl_read" [ number_1, number_2, specs.linux.flag buffer_3, number_4 ] []) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_3_start = match buffer_3 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -3977,7 +3978,7 @@ pub fn fcntl_getlk(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>) ->
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "fcntl_getlk" [ number_1, number_2, specs.linux.flag buffer_3 ] (specs.linux.if_any buffer_3 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "fcntl_getlk" [ number_1, number_2, specs.linux.flag buffer_3 ] (specs.linux.if_any buffer_3 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_3_start = match buffer_3 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -4034,7 +4035,7 @@ pub fn fcntl_ofd_getlk(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "fcntl_ofd_getlk" [ number_1, number_2, specs.linux.flag buffer_3 ] (specs.linux.if_any buffer_3 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "fcntl_ofd_getlk" [ number_1, number_2, specs.linux.flag buffer_3 ] (specs.linux.if_any buffer_3 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_3_start = match buffer_3 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
@@ -5465,7 +5466,7 @@ pub fn nanosleep(bytes_1: Option<&[u8]>, buffer_2: Option<&mut [u8]>) -> isize
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "nanosleep" [ specs.linux.flag bytes_1, specs.linux.flag buffer_2 ] (specs.linux.if_any bytes_1 (λ it. it.now))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "nanosleep" [ specs.linux.flag bytes_1, specs.linux.flag buffer_2 ] (specs.linux.if_any bytes_1 (λ it. it.now))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_2 (λ lent. (lent.old, lent.new))) result
     }
 {
     let bytes_1_start = match bytes_1 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
@@ -5486,7 +5487,7 @@ pub fn clock_nanosleep(number_1: u32, number_2: u32, bytes_3: Option<&[u8]>, buf
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "clock_nanosleep" [ number_1, number_2, specs.linux.flag bytes_3, specs.linux.flag buffer_4 ] (specs.linux.if_any bytes_3 (λ it. it.now))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "clock_nanosleep" [ number_1, number_2, specs.linux.flag bytes_3, specs.linux.flag buffer_4 ] (specs.linux.if_any bytes_3 (λ it. it.now))) io.old io.new)
-        × specs.linux.Gave it.call (specs.linux.if_any buffer_4 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_4 (λ lent. (lent.old, lent.new))) result
     }
 {
     let bytes_3_start = match bytes_3 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
@@ -5529,7 +5530,7 @@ pub fn ppoll(buffer_1: &mut [u8], number_2: u32, buffer_3: Option<&mut [u8]>, nu
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "ppoll" [ number_2, specs.linux.flag buffer_3, number_4 ] ([ buffer_1.old ] ++ specs.linux.if_any buffer_3 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "ppoll" [ number_2, specs.linux.flag buffer_3, number_4 ] ([ buffer_1.old ] ++ specs.linux.if_any buffer_3 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call ([ (buffer_1.old, buffer_1.new) ] ++ specs.linux.if_any buffer_3 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call ([ (buffer_1.old, buffer_1.new) ] ++ specs.linux.if_any buffer_3 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_1_start = buffer_1.as_mut_ptr();
@@ -5552,7 +5553,7 @@ pub fn select(number_1: u32, buffer_2: &mut [u8], buffer_3: &mut [u8], buffer_4:
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "select" [ number_1, 1, 1, 1, specs.linux.flag buffer_5 ] ([ buffer_2.old, buffer_3.old, buffer_4.old ] ++ specs.linux.if_any buffer_5 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "select" [ number_1, 1, 1, 1, specs.linux.flag buffer_5 ] ([ buffer_2.old, buffer_3.old, buffer_4.old ] ++ specs.linux.if_any buffer_5 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call ([ (buffer_2.old, buffer_2.new), (buffer_3.old, buffer_3.new), (buffer_4.old, buffer_4.new) ] ++ specs.linux.if_any buffer_5 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call ([ (buffer_2.old, buffer_2.new), (buffer_3.old, buffer_3.new), (buffer_4.old, buffer_4.new) ] ++ specs.linux.if_any buffer_5 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_2_start = buffer_2.as_mut_ptr();
@@ -5577,7 +5578,7 @@ pub fn pselect6(number_1: u32, buffer_2: &mut [u8], buffer_3: &mut [u8], buffer_
     always io { specs.io.Own (specs.linux.Appends (specs.linux.request "pselect6" [ number_1, 1, 1, 1, specs.linux.flag buffer_5, number_6 ] ([ buffer_2.old, buffer_3.old, buffer_4.old ] ++ specs.linux.if_any buffer_5 (λ it. it.old))) io.old) io.log }
     ensures io {
         (it : specs.linux.Appends (specs.linux.request "pselect6" [ number_1, 1, 1, 1, specs.linux.flag buffer_5, number_6 ] ([ buffer_2.old, buffer_3.old, buffer_4.old ] ++ specs.linux.if_any buffer_5 (λ it. it.old))) io.old io.new)
-        × specs.linux.Gave it.call ([ (buffer_2.old, buffer_2.new), (buffer_3.old, buffer_3.new), (buffer_4.old, buffer_4.new) ] ++ specs.linux.if_any buffer_5 (λ it. (it.old, it.new))) result
+        × specs.linux.Gave it.call ([ (buffer_2.old, buffer_2.new), (buffer_3.old, buffer_3.new), (buffer_4.old, buffer_4.new) ] ++ specs.linux.if_any buffer_5 (λ lent. (lent.old, lent.new))) result
     }
 {
     let buffer_2_start = buffer_2.as_mut_ptr();

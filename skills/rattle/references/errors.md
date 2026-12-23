@@ -1,5 +1,7 @@
 # Messages and open goals
 
+<!-- Changed by the Rattled project: the error for a new variable in a pattern. -->
+
 Search this page for a few plain words of what you see, since names that a message quotes have no marks here. "Open" means a goal that the default tactic leaves. The most common come first.
 
 | Seen | Cause | Write |
@@ -19,7 +21,8 @@ Search this page for a few plain words of what you see, since names that a messa
 | open `invariant_of-self` after a loop that sets a field | A loop keeps only what its own invariant says, not the type's. | Restate it: `loop-i = λ now. now.self.old.lo ≤ now.self.old.hi` |
 | `record …f-plain_parameters has no field b` | A call's ghost arguments see only the caller's parameters, not its locals. | Wrap the call in a helper whose parameter is that value: `fn via(b: u8) { below(b) }`, with `via = record { below-ghosts = λ args. record { limit = args.b + 1 } }` |
 | `mark the function #[unconfined]`, then `an unconfined main may exit with any status, so it can't promise anything` | `println!` needs `#[unconfined]`, which rules out an `ensures` or `#[total]` on `main`. | `#[unconfined] #[partial] fn main()` with no clause, and the contract on a function that it calls. For claims about output, copy `rattle/tests/programs/cat`. |
-| no error, and a verdict for wrong code | A name in a pattern binds a fresh variable, so `Some K ↦ ⊤` matches any `Some`. `a - b` on ℕ stops at 0. An impossible `requires` proves anything. | `result ≡ Some types.K`, or `Some k ↦ k ≡ types.K`. Break the body on purpose and check that the build refuses it. |
+| `this would be a new variable` | A name in a pattern binds a fresh variable, so `Some K ↦ ⊤` would match any `Some`. No variable of a clause may hide a parameter or another variable. | `result ≡ Some types.K`, or `Some k ↦ k ≡ types.K`. Otherwise rename the variable. |
+| no error, and a verdict for wrong code | `a - b` on ℕ stops at 0. An impossible `requires` proves anything. | Break the body on purpose and check that the build refuses it. |
 | open `overflow_…` in `f-closure-1-FnMut-call_mut`; open `returns` after `o.map(\|x\| v.push(*x))` | Closures for `map` and `filter` must hold at any argument, and a captured `&mut` is lost. A `for x in xs` also lacks per-index facts without an invariant. | `for i in 0..xs.len() { … xs[i] … }`, or `if let Some(x) = o { … }` |
 | `omega`: `the goal does not follow from what it read`, at `address_space known.target * ((known.loop-i.i + 1) / …` | The next counter of `for i in a..b` is `(i + 1) % address_space target`. | `grind_qf` or the default tactic, not `omega` |
 | `expected a type, but f-given {𝓁, ?ℓ0} has type (f-contract {𝓁}).Generics → Type` | A generic function's `-needs` and `-given` take its generics. | `pub f {𝓁} : (g : _) → needs.f-needs {𝓁} g`, `f _ = …`; `abbrev pub f {𝓁} : (g : _) → f-given {𝓁, _} g`. A single `-goal` has no such binder in its type: `f-GOAL generics known = …` |

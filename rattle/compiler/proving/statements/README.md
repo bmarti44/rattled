@@ -193,7 +193,7 @@ A clause that cites one of these trusts `src/data/drops/claims.rt`, and a privat
 
 An `async fn` can't have a `spec` yet.
 
-On `main` or a closure, a spec is exactly one `partial` or `total`. There and on a trait's method, a triple is refused if it has an operator around it, or an argument that isn't a λ or the run. Its conditions stay at their own levels, with no `Lift`, and each one's first binder stands for nothing. `main`'s requires `⊤`, allows `any_effects` or `panics_only_if ⊥`, and does no IO. `main` may have `limited_to` instead, even if it is unconfined. A closure's sees what it captures but not `after`, and the closure isn't `Unconditional`. One whose ending depends on `this-call` needs `total_if`.
+On `main` or a closure, a spec is exactly one `partial` or `total`. There and on a trait's method, a triple is refused if it has an operator around it, or an argument that isn't a λ or the run. Its conditions stay at their own levels, with no `Lift`, and each one's first binder stands for nothing. `main`'s requires `⊤`, allows `any_effects` or `panics_only_if ⊥`, and does no IO. `main` may have `limited_to` instead, even if it is unconfined. A closure's sees what it captures but not `after`, nor a parameter that the condition doesn't bind, and the closure isn't `Unconditional`. One whose ending depends on `this-call` needs `total_if`.
 
 An `FnOnce` closure's spec may instead be one `total_triple`, whose conditions bind the account first. Then it meets only a bound with `OnAccount`, whose function sees the triple as `F-FnOnce-call_once-rule`.
 

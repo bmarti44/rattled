@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! What antt filled in: for each written `_` and each omitted implicit argument of a file, the
 //! solution as an edit of the file's text, for `antt info`.
@@ -578,6 +579,7 @@ impl Runs<'_, '_> {
             for_a_report: false,
             folds: None,
             heads: None,
+            plain_names: None,
             parts_of_the_goal: Vec::new(),
             whole_types: None,
             types_within: None,

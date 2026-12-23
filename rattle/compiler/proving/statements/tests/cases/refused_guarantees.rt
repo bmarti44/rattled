@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure.
+// Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure, and a `let`
+// or a λ that takes a parameter's name in a closure's spec.
 
 //! Sections as in `refused.rt`, about marks, `main` and a function's `spec`.
 
@@ -426,6 +427,33 @@ fn f() -> u8 {
         x
     };
     g(1, 1)
+}
+
+// ---- A `let` in a closure's spec takes its parameter's name: MisplacedBinder
+// Described: a closure has no description to lack.
+
+fn f() -> u8 {
+    let g = |x: u8| -> u8
+        spec { λ run. partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ result. let x : ℕ = 3 in result ≡ x) }
+    {
+        3
+    };
+    g(1)
+}
+
+// ---- A λ inside a condition takes it: MisplacedBinder
+// Described: a closure has no description to lack.
+
+fn f() -> u8 {
+    let g = |x: u8| -> u8
+        spec {
+            λ run. partial (λ _ _. any_effects) (λ _ _. ⊤) run
+                (λ _ _ result. (λ (a x : ℕ). result ≡ x) 5 3)
+        }
+    {
+        3
+    };
+    g(1)
 }
 
 // ---- A closure's clause would see its parameter under a capture's name: MisplacedBinder

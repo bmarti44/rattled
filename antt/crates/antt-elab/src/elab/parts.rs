@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! The table in parts, for modules that are walked side by side. A walk writes into a part of its own. When it ends, the part is set aside,
 //! and every thread can read it.
@@ -839,6 +840,7 @@ impl Table {
             is_a_part: true,
             folds: self.folds,
             heads: self.heads,
+            plain_names: self.plain_names,
             parts_of_the_goal: self.parts_of_the_goal.clone(),
             types_within: self.types_within,
             computed_types: self.computed_types,

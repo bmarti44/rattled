@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Drop flags, as in `Moves.antt`.
 
@@ -58,14 +59,14 @@ impl Flags {
 
     pub(super) fn fill(&mut self, function: Ranged<'_>)
         requires {
-            (world : World) × (lang : LangItem → Option ℕ) × All
-              (λ at. is_indexed world lang function.function.now at ≡ false)
+            (world : World) × (langs : LangItem → Option ℕ) × All
+              (λ place. is_indexed world langs function.function.now place ≡ false)
               function.function.now.tables.flagged
         }
         ensures linked { AreLinked function.function.now self.new }
         ensures links { LinksFlags (stored function.function.now.tables) self.new }
         ensures no_element {
-            (number : _) → FlagsNoElement number (stored function.function.now.tables)
+            (n : _) → FlagsNoElement n (stored function.function.now.tables)
         }
     {
         self.first.clear();

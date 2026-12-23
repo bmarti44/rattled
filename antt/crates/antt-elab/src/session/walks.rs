@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! Modules walked side by side on threads. One thread keeps the graph and chooses. [`make`] takes all it needs by value and gives back all it leaves, so it can run on any thread.
 
@@ -788,6 +789,7 @@ pub(super) fn make(
             };
             let scoper = Scoper::new(&text.src, mtoks, mcst, file, scope_globals, stack);
             let mut scoper = with_what_was_asked(scoper, &it, asked, plugins);
+            scoper.names_are_plain = admit.table.plain_names.is_some_and(|it| it(&text.name));
             let stopped = scoper.file(&mcst.file, &mut admit).err().map(Into::into);
             (waits_on, printed) = (scoper.waits_on().map(str::to_string), None);
             admit.nothing_kept();

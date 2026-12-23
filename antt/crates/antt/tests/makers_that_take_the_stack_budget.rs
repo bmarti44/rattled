@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: one more option.
 
 //! Each of these makers gives the default limits on the stack budget that it is handed:
 //! `Limits::on`, `Globals::on`, `CheckOptions::on` and `antt_text::Session::on_stack`. `CheckOptions::under` gives the
@@ -38,6 +39,7 @@ fn each_maker_gives_the_defaults_on_the_budget_that_it_is_handed() {
             for_a_report: false,
             folds: None,
             heads: None,
+            plain_names: None,
             parts_of_the_goal: Vec::new(),
             whole_types: None,
             types_within: None,

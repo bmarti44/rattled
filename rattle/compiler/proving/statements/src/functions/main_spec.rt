@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the spec doesn't see the name `result`, which it binds itself.
 
 //! `main`'s `spec`, which is one triple.
 
@@ -11,7 +12,6 @@ use crate::functions::specs::only_triple;
 use crate::names::{Named, logic, quote_bool, sort_of};
 use crate::stating::{Stated, Written};
 use antt::{Factor, Product, Term};
-use base::Name;
 
 impl<'w, 'a> Function<'w, 'a> {
     /// Defines its clauses, and `main-may_panic` for the claim.
@@ -29,10 +29,18 @@ impl<'w, 'a> Function<'w, 'a> {
         // Its description refuses any other precondition.
         self.define_triple_clause(stated, "requires")?;
 
-        let promise = part_of(written, text, &product, triple, "ensures")?.apply(Term::Variable(
-            Name::new("result"),
-        ));
-        self.define_clause(stated, "ensures", "ensures-as-written", promise)?;
+        let promise = part_of(written, text, &product, triple, "ensures")?;
+        let (binders, values, _) = self.clause_binders("requires")?;
+        let values = values.with("_", self.result_value_type()?);
+        let body = values.lambdas(promise.apply(Term::Innermost(0)));
+        written.define(
+            stated,
+            library,
+            "ensures-as-written",
+            binders,
+            values.into_pis(Term::UniverseOfBody),
+            body,
+        );
         let (binders, values, _) = self.clause_binders("ensures")?;
         self.define_raised(stated, "ensures", binders, values);
 

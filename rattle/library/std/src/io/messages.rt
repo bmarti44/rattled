@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Sending and receiving a list of buffers on a socket, with the peer's address.
 //!
@@ -89,7 +90,7 @@ pub fn receive_message(
         (it : specs.messages.Receives socket (specs.vectored.sizes buffers.old) (length address.old) flags io.old io.new)
         × specs.vectored.StartWith buffers.new it.call
         × specs.messages.HoldsAddress (length address.old) address.new it.call
-        × (specs.messages.map_ok result (λ it. it.count) ≡ specs.io.decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
+        × (specs.messages.map_ok result (λ done. done.count) ≡ specs.io.decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
     }
 {
     let count = buffers.len();

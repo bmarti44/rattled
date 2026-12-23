@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! Scope checking (spec §3): names to binding sites, application sequences and left-hand
 //! sides through mixfix resolution (§2.4), patterns recognized, implicit structure kept
@@ -1017,6 +1018,12 @@ pub struct Scoper<'a, 't> {
     pub(crate) lent_levels: &'a [(crate::names::Name, u32)],
     /// [`crate::session::entry::GuestScope::tactics_refused`], by their rows
     pub(crate) tactics_refused: Vec<GlobalId>,
+    /// [`crate::session::CheckOptions::plain_names`], of this module
+    pub(crate) names_are_plain: bool,
+    /// [`crate::session::entry::GuestScope::names_are_new`]
+    pub(crate) names_are_new: bool,
+    /// under `names_are_new`: the names of the λ that the term begins with
+    names_by_position: Vec<TokIx>,
     /// [`Admit::held_as`], for a term that a host hands over
     pub(crate) held_as: Option<AsksTheKernel<'a>>,
     /// the bounds that a `use` line has met, by the parameter's name
@@ -1080,6 +1087,8 @@ pub struct Scoper<'a, 't> {
     /// Pattern variables of that group that may be warned of if nothing uses them: each with the definition that it hides, if any, and with how many rows
     /// `resolutions` had where it was bound.
     if_unused: Vec<(String, Span, Option<GlobalId>, usize)>,
+    /// under `names_are_new`: the labels of record types that have a name in use, which no later field's type may read
+    labels_in_use: Vec<TokIx>,
     /// the tables from which lines took definitions marked `pattern`
     marked: Vec<Arc<ModuleExports>>,
     /// [`Self::marked_here`]
@@ -1467,6 +1476,9 @@ impl<'a, 't> Scoper<'a, 't> {
             level_places: TextMap::default(),
             lent_levels: &[],
             tactics_refused: Vec::new(),
+            names_are_plain: false,
+            names_are_new: false,
+            names_by_position: Vec::new(),
             held_as: None,
             bounds_read: Default::default(),
             modules: Vec::new(),
@@ -1493,6 +1505,7 @@ impl<'a, 't> Scoper<'a, 't> {
             bound: Default::default(),
             patterns_read: Vec::new(),
             if_unused: Vec::new(),
+            labels_in_use: Vec::new(),
             marked: Default::default(),
             marked_here: Default::default(),
             noted_by_a_telescope: Vec::new(),

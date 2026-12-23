@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`.
+// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`,
+// and a host can ask for plain names of variables.
 
 //! What a dotted name refers to, and the refusal of one that refers to nothing.
 
@@ -1119,7 +1120,7 @@ impl<'a, 't> Scoper<'a, 't> {
             }
             SeqItem::Section { op, kept, span }
         } else if self.pattern_mode {
-            self.bind_tok(t, LocalKind::Term)?;
+            self.bind_in_a_pattern(t)?;
             SeqItem::Operand(self.node(span, Tm::PatVar(t)))
         } else if let Some(why) = self.names_may_be_lent.clone() {
             let unknown = grp!(self).refused(why);

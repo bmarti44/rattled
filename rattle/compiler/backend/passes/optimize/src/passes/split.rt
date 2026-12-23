@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Replaces a local that holds a struct or an enum by one for each field, and one for its variant.
 //!
@@ -127,7 +128,7 @@ fn scatter_parameters(plan: &Plan, count: u32, out: &mut Writer)
     }
     ensures scoped { (room : ℕ) → Fits room plan.now → StaysScoped out.old out.new room }
     ensures tame { AddsNoExit out.old out.new }
-    ensures typed { (count : ℕ) → StaysTyped out.old out.new count }
+    ensures typed { (n : ℕ) → StaysTyped out.old out.new n }
 {
     for parameter in 0..count {
         scatter_parameter(plan, parameter, out);

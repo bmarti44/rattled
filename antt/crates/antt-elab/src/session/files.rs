@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! Cached files: their keys and markers, what they are judged by, and loading them.
 
@@ -163,6 +164,8 @@ pub(super) fn key_prefix_under(opts: &CheckOptions, allow_holes: bool) -> Vec<u8
         folds,
         // a refusal that is kept holds what these ask for
         heads,
+        // a module that is taken as it was judged keeps the warnings that this asks for
+        plain_names,
         parts_of_the_goal,
         // it acts only in such a group
         whole_types: _,
@@ -218,6 +221,7 @@ pub(super) fn key_prefix_under(opts: &CheckOptions, allow_holes: bool) -> Vec<u8
     let build = crate::artifact::kernel_id();
     let folds = folds.map_or("", |_| " folds");
     let heads = heads.map_or("", |_| " heads");
+    let plain = plain_names.map_or("", |_| " plain_names");
     let by = kernel.map_or(String::new(), |it| format!(" by={:?}", it.name));
     let added_natives = added_natives(*natives);
     let parts = match parts_of_the_goal.is_empty() {
@@ -225,7 +229,7 @@ pub(super) fn key_prefix_under(opts: &CheckOptions, allow_holes: bool) -> Vec<u8
         false => format!(" parts={parts_of_the_goal:?}"),
     };
     format!(
-        "kernel={build} natives={natives:?} holes={allow_holes} max_bytes={max_bytes} max_steps={max_steps} arena_nodes={nodes} arena_runs={runs} arena_interned={interned}{folds}{heads}{parts}{by}{added_natives}"
+        "kernel={build} natives={natives:?} holes={allow_holes} max_bytes={max_bytes} max_steps={max_steps} arena_nodes={nodes} arena_runs={runs} arena_interned={interned}{folds}{heads}{plain}{parts}{by}{added_natives}"
     )
     .into_bytes()
 }

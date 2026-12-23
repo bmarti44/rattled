@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Arms that set the state of the loop round them. The state's test further round would wait for a
 //! select and branch all the same, and the numbers let `unroll::states` give each state a loop.
@@ -36,7 +37,7 @@ fn steers(f: &Func, g: &Graph, nest: &Loops, head: Label, state: Reg) -> bool
 }
 
 pub fn sets_state(f: &Func, g: &Graph, nest: &Loops, roles: &Roles, d: &Diamond) -> bool
-    requires { Good f.now × ((g : Graph) × Shaped f.now g d.now) }
+    requires { Good f.now × ((any : Graph) × Shaped f.now any d.now) }
 {
     if !nest.is_head[d.merge.id as usize % BLOCKS] {
         return false;

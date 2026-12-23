@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of a host that asks for plain names or new ones.
 
 //! A pattern's variable that is spelled like a constructor of the type that it is matched at draws a warning, and the text is admitted, unless the variable catches cases.
 
@@ -19,14 +20,27 @@ fn run(entry: &str) -> Checked {
 }
 
 fn run_under(entry: &str, steps: Option<u64>) -> Checked {
+    run_with(entry, move |mut opts| {
+        opts.limits = steps.map_or(opts.limits, |most| opts.limits.with_max_steps(most));
+        opts
+    })
+}
+
+fn run_with(
+    entry: &str,
+    with: impl FnOnce(CheckOptions) -> CheckOptions + Send + 'static,
+) -> Checked {
     let modules = [("lib.Nat", NAT), ("lib.Sh", SH)];
     let map = Map::from_iter(modules.map(|(name, text)| (name.to_string(), text.to_string())));
     let entry = entry.to_string();
     antt_terms::with_large_stack(move |stack| {
         let mut resolve = MemoryModules(map);
-        let mut opts = CheckOptions::on(stack);
-        opts.limits = steps.map_or(opts.limits, |most| opts.limits.with_max_steps(most));
-        check_with(&entry, "lib.App", &mut resolve, opts)
+        check_with(
+            &entry,
+            "lib.App",
+            &mut resolve,
+            with(CheckOptions::on(stack)),
+        )
     })
 }
 
@@ -1000,5 +1014,179 @@ fn a_list_set_tight_or_empty_is_told() {
         let c = run(&format!("{list}{text}"));
         let said = format!("{:?}", c.decls[1]);
         assert!(said.contains("the empty list is written `[]`"), "{said}");
+    }
+}
+
+/// A host can ask for plain names in some modules. Then any binder of such a module draws a warning whose name reads as something else.
+#[test]
+fn a_host_can_ask_for_plain_names() {
+    let warned_at = |text: &str, asked: Option<fn(&str) -> bool>| {
+        let text = entry(Under::All, text);
+        let c = run_with(&text, move |mut opts| {
+            opts.plain_names = asked;
+            opts
+        });
+        assert!(c.stopped.is_none(), "{text}: {:?}", c.stopped);
+        let p = c.decls.iter().find(|d| d.name == "p").expect("p");
+        assert_eq!(p.status, Status::Admitted, "{text}: {:?}", p.errors);
+        let warnings = p.noted.iter().filter(|note| note.kind.is_a_warning());
+        let at = warnings.map(|note| note.at.text(&text).to_string());
+        at.collect::<Vec<String>>()
+    };
+    for (text, name) in [
+        ("p : ℕ → ℕ\np n+1 = z0", "n+1"),
+        ("p : ℕ → ℕ\np 1u8 = z0", "1u8"),
+        ("p : ℕ → ℕ\np -1 = z0", "-1"),
+        ("p : ℕ → ℕ\np 'a' = z0", "'a'"),
+        ("p : ℕ → ℕ\np Color::Red = z0", "Color::Red"),
+        (
+            "p : ℕ → ℕ\np n = elim n [ ℕ.zero ↦ z0 | suc x≤y ↦ x≤y ]",
+            "x≤y",
+        ),
+        ("p : ℕ → ℕ\np = λ x². x²", "x²"),
+        ("p : ℕ → ℕ\np n = let n*2 = n in n*2", "n*2"),
+        ("p : ℕ × ℕ → ℕ\np = λ (1u8, n). n", "1u8"),
+        ("p : (n+1 : ℕ) → ℕ\np n = n", "n+1"),
+    ] {
+        assert_eq!(warned_at(text, None), [""; 0], "{text}");
+        assert_eq!(
+            warned_at(text, Some(|it| it == "lib.Nat")),
+            [""; 0],
+            "{text}"
+        );
+        assert_eq!(
+            warned_at(text, Some(|it| it == "lib.App")),
+            [name],
+            "{text}"
+        );
+    }
+    for text in [
+        "p : (A : Type 0) → A → A\np A a = a",
+        "p : ℕ → ℕ\np n₁' = n₁'",
+        "p : ℕ → ℕ\np a-b_2 = a-b_2",
+        "p : ℕ → ℕ\np _ = z0",
+        "p : (ℕ → ℕ) → ℕ\np ◌! = ◌! z0",
+        "p : ℕ → ℕ\np ℕ.zero = z0\np (suc n) = n",
+    ] {
+        assert_eq!(
+            warned_at(text, Some(|it| it == "lib.App")),
+            [""; 0],
+            "{text}"
+        );
+    }
+}
+
+/// So it can for new names in the terms that it gives ([`crate::session::entry::GuestScope::names_are_new`]).
+#[test]
+fn a_host_can_ask_for_new_names() {
+    use crate::session::entry::{Entry, GuestScope, ImportLine};
+    use crate::span::Span;
+    let said = |ty: &str, body: &str, names_are_new: bool| -> Vec<String> {
+        let src = format!("f|{ty}|{body}");
+        let (at_ty, at_body) = (
+            Span::new(2, 2 + ty.len()),
+            Span::new(3 + ty.len(), src.len()),
+        );
+        antt_terms::with_large_stack(move |stack| {
+            let mut files = MemoryModules(Map::from_iter([("Nat".to_string(), NAT.to_string())]));
+            let lines = [ImportLine::new("Nat", Span::default())];
+            let opts = CheckOptions::on(stack);
+            let mut entry = Entry::open("Mine", &lines, &mut files, opts).expect("it opens");
+            let mut names = crate::names::NameTable::unbranded(&src);
+            let scope = GuestScope {
+                uses: super::leaves(&["Nat", "Nat.{ℕ, suc}"]),
+                names_are_new,
+                ..GuestScope::default()
+            };
+            let mut g = entry.builder().group(&[], &[]);
+            let [ty, body] = [at_ty, at_body]
+                .map(|it| (entry.term(&mut names, &mut g, it, &scope)).expect("it is read"));
+            g.clause(crate::build::Lhs::Alias, body, Vec::new(), at_body);
+            let f = names
+                .name(&super::nm("f"), Span::new(0, 1))
+                .expect("a name");
+            let submitted = entry.submit(&names, &g.function(f, ty).expect("closes"));
+            let report = &submitted.reports[0];
+            assert_eq!(report.status, Status::Admitted, "{:?}", report.errors);
+            let warnings = (report.notes.iter()).filter(|it| crate::report::is_a_warning(&it.1));
+            warnings.map(|it| it.1.clone()).collect()
+        })
+    };
+    let one = "ℕ → ℕ";
+    for (ty, body, words) in [
+        (
+            one,
+            "λ k. elim k [ suc n+1 ↦ Nat.zero | _ ↦ Nat.zero ]",
+            "`n+1`. An operator needs spaces",
+        ),
+        (
+            one,
+            "λ k. (λ (1u8 : ℕ). k) k",
+            "`1u8`. An operator needs spaces",
+        ),
+        (
+            one,
+            "λ k. elim k [ suc Other ↦ Nat.zero | _ ↦ Nat.zero ]",
+            "needs its module's name",
+        ),
+        (one, "λ k. let K = k in K", "begins with a small letter"),
+        ("ℕ × ℕ → ℕ", "λ (K, n). n", "begins with a small letter"),
+        (one, "λ k. let k = suc k in k", "hide what is called `k`"),
+        (
+            one,
+            "λ k. elim k [ suc k ↦ k | _ ↦ Nat.zero ]",
+            "write `x ≡ k`",
+        ),
+        (
+            one,
+            "λ k. (λ (f : (k : ℕ) → ℕ). f k) suc",
+            "hide what is called `k`",
+        ),
+        (
+            one,
+            "λ k. (λ (Nat : ℕ). Nat) k",
+            "hide what is called `Nat`",
+        ),
+        (
+            one,
+            "λ k. (λ (suc : ℕ). suc) k",
+            "hide what is called `suc` here. For a variable",
+        ),
+        (
+            one,
+            "λ k. (λ (T : Type 0). k) (record { k : ℕ; low : (λ (_ : ℕ). ℕ) k })",
+            "hide what is called `k` from the later fields",
+        ),
+        (
+            one,
+            "λ k. (λ (T : Type 0). k) (record { n+1 : ℕ; low : ℕ })",
+            "`n+1`. An operator needs spaces",
+        ),
+    ] {
+        let warnings = said(ty, body, true);
+        let is_it = matches!(&warnings[..], [it] if it.contains(words) && it.starts_with(crate::report::NEW_VARIABLE_NOTE));
+        assert!(is_it, "{body}: {warnings:?}");
+        assert_eq!(said(ty, body, false), [""; 0], "{body}");
+    }
+    for (ty, body) in [
+        (one, "λ k. elim k [ Nat.zero ↦ Nat.zero | suc n ↦ n ]"),
+        (one, "λ K. K"),
+        (one, "λ k. (λ (S : Type 0) (s : S). k) ℕ k"),
+        (one, "λ k. let ◌! : ℕ → ℕ = λ n. n in ◌! k"),
+        // (a label is part of the type, and hides nothing if no later field reads it)
+        (one, "λ k. (λ (T : Type 0). k) (record { k : ℕ; low : ℕ })"),
+        (
+            one,
+            "λ k. (λ (T : Type 0). k) (record { k as n : ℕ; low : (λ (_ : ℕ). ℕ) n })",
+        ),
+        (
+            one,
+            "λ k. (λ (T : Type 0). k) (record { n : ℕ; low : (λ (_ : ℕ). ℕ) n })",
+        ),
+        // (the names of the λ that the term begins with stand for arguments)
+        (one, "λ Nat. Nat"),
+        ("ℕ → ℕ → ℕ", "λ Nat suc. suc"),
+    ] {
+        assert_eq!(said(ty, body, true), [""; 0], "{body}");
     }
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! What a bound asks for.
 
@@ -278,7 +279,7 @@ fn may_be_witness(home: Home<'_>, ty: Ty) -> bool
     requires { Has home.table.now ty }
     ensures {
         IsFalse result
-        → (world : World) → shows world home.table.now home.generics.now ty ≡ None
+        → (any : World) → shows any home.table.now home.generics.now ty ≡ None
     }
 {
     match home.table.head_at(ty) {

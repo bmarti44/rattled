@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Diamonds that only count, or pick flags.
 
@@ -258,7 +259,7 @@ const MAX_LINKS: u32 = 8;
 
 /// Whether the diamond counts, or is a link of a condition under which later code only counts.
 pub fn ends_in_count(f: &Func, g: &Graph, roles: &Roles, d: &Diamond) -> bool
-    requires { Good f.now × ((g : Graph) × Shaped f.now g d.now) }
+    requires { Good f.now × ((any : Graph) × Shaped f.now any d.now) }
 {
     only_counts(f, roles, d) || (picks_flags(f, roles, d) && leads_to_count(f, g, roles, d.merge))
 }

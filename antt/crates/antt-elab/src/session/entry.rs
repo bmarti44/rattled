@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! The session's entry below the parser: a module is opened with its import lines, its declaration
 //! groups are submitted one at a time, and it is finished into the report `antt check` prints.
@@ -780,6 +781,10 @@ pub struct GuestScope<'t> {
     /// Tactics of the prelude that the term may not call, by their names: not open in it, and refused by whatever path, leaf or lent name it reaches them. It goes by names: what
     /// another tactic does inside (`search` also closes goals as `cc` and `omega` do; `simp` and `rw` seek side conditions as `search` does), the bare signs of cofibrations and what a plug-in builds are not held to it.
     pub tactics_refused: Vec<Name>,
+    /// For a host whose readers take what the term binds for a new name. A variable that the term binds draws a warning if its name is no plain word ([`crate::names::is_a_plain_word`]), or means
+    /// something in the term already; and if a pattern or a `let` binds it and it doesn't begin like a variable, but with a capital. The names of the λ that the term begins with stand for
+    /// arguments, by their positions, so they may hide anything.
+    pub names_are_new: bool,
     /// The level parameters that the term may name, each with its number as [`crate::build::Level::param`] counts. Goals and refusals show a level by the name that the group gives it, so lend that one.
     pub levels: Vec<(Name, u32)>,
     /// What may fill an omitted `⦃x⦄` in the term, beside the instances in the module's scope: each a lent thing with its projections. A set of instances is refused here: a line of the module brings it. A term that leaves out a `⦃x⦄` of
@@ -2027,6 +2032,7 @@ impl<'t> Entry<'t> {
         .with_modules_begun(begun)
         .with_mounts(self.admit.table.home.mounts.clone());
         scoper.lent_levels = &scope.levels;
+        scoper.names_are_new = scope.names_are_new;
         scoper.held_as = Some(&held_as);
         let not_open = [&scope.tactics_not_lent[..], &scope.tactics_refused].concat();
         super::import_prelude_but(&mut scoper, &self.prim_exports, &not_open);

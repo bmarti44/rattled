@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! What the session knows of a module's names beside the kernel ([`Table`], [`Global`]), what a group may see of it ([`seen`]), and the data of reports: goals, hovers, errors.
 //! The rules are `antt_refiner`'s; [`shows`] and [`forms`] put what it finds into words. None of it is trusted for typing; the table and [`seen`] are trusted
@@ -757,6 +758,8 @@ pub struct Shared {
     pub(crate) folds: Option<fn(&str) -> bool>,
     /// [`crate::session::CheckOptions::heads`]
     pub(crate) heads: Option<fn(&str) -> bool>,
+    /// [`crate::session::CheckOptions::plain_names`]
+    pub(crate) plain_names: Option<fn(&str) -> bool>,
     /// [`crate::session::CheckOptions::parts_of_the_goal`]
     pub(crate) parts_of_the_goal: Vec<crate::session::WantedArgument>,
     /// [`crate::session::CheckOptions::types_within`]
@@ -2711,6 +2714,7 @@ impl Table {
             // an option of the session
             folds: _,
             heads: _,
+            plain_names: _,
             parts_of_the_goal: _,
             types_within: _,
             computed_types: _,

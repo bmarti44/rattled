@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a macro's $name in a tuple or record pattern is refused.
+// Changed by the Rattled project: a macro's $name in a tuple or record pattern is refused, and so is a variable that hides one.
 
 //! What each form of generated term means, and what a snippet sees around it.
 
@@ -377,16 +377,16 @@ fn a_macros_variable_is_refused_where_a_value_is_taken_apart() {
         )
     };
 
-    // A use of the variable is no pattern, a field's label binds nothing, and a binder that is only its name
-    // shadows it openly.
+    // A use of the variable is no pattern, and a field's label binds nothing.
     for text in [
         "let (a , b) : ℕ × ℕ = ($n , 3) in a",
         "let f : Id ℕ $n $n × ℕ → ℕ = λ ((a , b) : Id ℕ $n $n × ℕ). b in $n",
         "let (record { $n = a } , b) : record { $n : ℕ } × ℕ = (record { $n = 2 } , 3) in a",
-        "let $n : ℕ = 2 in $n",
-        "let f : ℕ → ℕ = λ $n. $n in f 2",
     ] {
         checked(text).unwrap();
+    }
+    for text in ["let $n : ℕ = 2 in $n", "let f : ℕ → ℕ = λ $n. $n in f 2"] {
+        assert_refused(checked(text), SNIPPET, "hide what is called `$n`");
     }
     checked(&in_do("(a , b) ← ($n , 3)")).unwrap();
 

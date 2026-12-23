@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: tests of how a contract's text is read.
+// Changed by the Rattled project: tests of how a contract's text is read, and of a variable's name.
 
 //! A build in three steps: the first states a claim, the second proves it, and the last uses it.
 
@@ -264,6 +264,109 @@ upright = up";
             assert!(error.message().contains("binds a variable"), "{error:?}");
         }
     }
+}
+
+const ODD_NAMES: [&str; 6] = ["n+1", "1u8", "-1", "'a'", "Color::Red", "x∷[]"];
+
+/// Each would match anything, or hide what a reader takes it for.
+#[test]
+fn rejects_a_new_variable_that_reads_as_something_else() {
+    let specs = "
+pub data Side : Type 0 where
+  Up : Side
+  down : ℕ → Side
+
+pub start : Side
+start = down 3
+
+pub two : ℕ × ℕ
+two = (1 , 2)
+
+pub Limit : ℕ
+Limit = 3
+
+pub count : {S : Type 1} → S → ℕ
+count _ = 1";
+    let matching = |name: &str| format!("elim specs.start [ specs.down {name} ↦ 1 | _ ↦ 2 ]");
+    let refuse = |text: &str, words: &str| {
+        let error = check_beside(specs, text).map(drop).expect_err(text);
+        assert!(error.message().contains("new variable"), "{text}: {error:?}");
+        assert!(error.message().contains(words), "{text}: {error:?}");
+    };
+
+    for name in ODD_NAMES {
+        refuse(&matching(name), "needs spaces around it");
+        refuse(&format!("let {name} : specs.ℕ = 3 in 1"), "needs spaces around it");
+        refuse(&format!("specs.count (({name} : specs.ℕ) → specs.ℕ)"), "needs spaces around it");
+    }
+
+    refuse(&matching("Limit"), "its module's name");
+    refuse(&matching("Other"), "a small letter");
+    refuse("let Up = specs.start in 1", "a small letter");
+    refuse("let (Limit , n) = specs.two in n", "a small letter");
+
+    refuse("let n : specs.ℕ = 1 in let n : specs.ℕ = n in n", "hide what is called `n`");
+    refuse(&format!("let n : specs.ℕ = 1 in (λ (_ : specs.ℕ). n) ({})", matching("n")), "`x ≡ n`");
+    refuse("let n : specs.ℕ = 1 in (λ (n : specs.ℕ). n) n", "hide what is called `n`");
+    refuse("let n : specs.ℕ = 1 in (λ (_ : specs.ℕ). n) (specs.count ((n : specs.ℕ) → specs.ℕ))", "hide what is called `n`");
+    refuse("let specs : specs.ℕ = 1 in specs", "hide what is called `specs`");
+    refuse("specs.count ((specs : specs.ℕ) → Unit {0})", "hide what is called `specs`");
+
+    for text in [
+        "elim specs.start [ specs.Up ↦ 1 | specs.down n₀' ↦ n₀' ]",
+        "let (first , _) = specs.two in first",
+        "let a-b_2 : specs.ℕ = 1 in a-b_2",
+        "let ◌⊞◌ : specs.ℕ → specs.ℕ → specs.ℕ = λ a _. a in ◌⊞◌ 1 2",
+        "(λ (S : Type 0) (f : S → specs.ℕ) (s : S). f s) specs.ℕ (λ a. a) 2",
+        "specs.count ((n : specs.ℕ) (N : specs.ℕ) → specs.ℕ)",
+    ] {
+        check_beside(specs, text).unwrap();
+    }
+}
+
+/// The names of the λ that a snippet begins with are a function's parameters or a struct's fields.
+#[test]
+fn a_snippets_own_parameters_may_have_any_plain_name() {
+    let given = |text: &str| Term::snippet(text, 4, CLAIM, "");
+    let check_function = |body: Term| {
+        let library = path(&["Example", "specs"]);
+        let mut files = Files::default();
+        files.add("Lib.antt", "pub from Prim.Native.Nat use ℕ", NO_LOCATION);
+        let number = || Term::global(library.clone(), "ℕ");
+
+        let mut module = Module::default();
+        module.use_module(library.clone());
+        let ty = Term::pi("n", number(), Term::pi("m", number(), number()));
+        module.define("it", ty, body, false, NO_LOCATION);
+        let mut project = Project::default();
+        project.add_files(&library, files);
+        project.add_module(&path(&["Last"]), module);
+        check(project, "parameters")
+    };
+
+    check_function(given("λ specs N. N")).unwrap();
+    check_function(Term::lambda("n", given("λ n. n"))).unwrap();
+    for text in ["λ n. λ specs. specs", "λ n m. let specs = n in specs"] {
+        let error = check_function(given(text)).map(drop).expect_err(text);
+        assert!(error.message().contains("hide what is called"), "{error:?}");
+    }
+}
+
+#[test]
+fn rejects_an_odd_name_in_specs() {
+    for name in ODD_NAMES {
+        for text in [
+            format!("pub same : Type 0 → Type 0\nsame {name} = Unit {{0}}"),
+            format!("pub same : ({name} : Type 0) → Type 1\nsame _ = Type 0"),
+        ] {
+            let error = check_passing_on("specs", &text).map(drop).expect_err(&text);
+            assert!(error.message().contains("needs spaces around it"), "{error:?}");
+            assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+            check_passing_on("proofs", &text).unwrap();
+        }
+    }
+    let plain = "infix 50 ◌⊞◌\npub ◌⊞◌ : {A : Type 0} → A → A → A\nN' ⊞ _ = N'";
+    check_passing_on("specs", plain).unwrap();
 }
 
 #[test]
@@ -571,9 +674,105 @@ fn finds_a_binder_out_of_place() {
     assert!(is_misplaced("f\n× g λ (x : ℕ). x"));
 }
 
+/// Only a condition's own λ has positions, and a condition is an argument of the spec's own term.
+#[test]
+fn only_a_condition_has_positions() {
+    let is_misplaced = |text| antt_facade::binds_elsewhere(text, "x", 1);
+
+    for text in [
+        "λ run. total (λ _ x. x) (λ _ (x : ℕ). x) run λ _ x r. r",
+        "λ run. total (λ _. λ x. x) run",
+        "λ run. total (λ _. let a = b in λ x. x) run",
+        "λ run. (total (λ _ x. x) run) × (g ((λ _ x. x)))",
+        "λ run. (n : ℕ) → a → total (λ _ x. x) run",
+        "λ run. a × (n : ℕ) × total (λ _ x. x) run",
+        "λ run. let a = b in total (λ _ x. x) run",
+        "λ run. (total (λ _ x. x) ⊙ (λ _ x. x)) run",
+        "λ run. h (total (λ _ x. x) run)",
+    ] {
+        assert!(!is_misplaced(text), "{text}");
+    }
+    for text in [
+        // Inside a condition.
+        "λ run. total run (λ _ _ r. (λ (a x : ℕ). r ≡ x) 5 3)",
+        "λ run. total run (λ _ _ r. f λ a x. r ≡ x)",
+        "λ run. total run (λ _ _ r. let is : ℕ → ℕ → Type 0 = λ _ x. r ≡ x in is 5 3)",
+        "λ run. total run (λ _ _ r. a × g (λ _ x. x))",
+        // Applied at once.
+        "λ run. (λ (a x : ℕ). total run (λ _ _ r. r ≡ x)) 5 3",
+        "λ run. total run × (λ a x. x) 5 3",
+        "λ run. total ((λ a x. x) 5 3) run",
+        // The value of a `let`.
+        "λ run. let is : ℕ → ℕ → Type 0 = λ _ x. x ≡ 3 in total run (λ _ _ r. is 5 r)",
+        // The motive and the cases of an `elim`.
+        "λ run. elim a as (λ _ x. b) [ c ↦ d ]",
+        "λ run. elim a [ c ↦ λ _ x. b ]",
+        "λ run. total (elim a [ c ↦ λ _ x. b ]) run",
+        "λ run. total run (λ _. elim a [ c ↦ λ x. b ])",
+        // What the outer λ gives is no condition.
+        "λ run x. total run",
+        "λ run. λ a x. total run",
+    ] {
+        assert!(is_misplaced(text), "{text}");
+    }
+
+    let is_misplaced = |text| antt_facade::model_binds_elsewhere(text, "x", 0);
+    assert!(!is_misplaced("λ x _. x"));
+    assert!(is_misplaced("λ _ b. (λ (x : ℕ). x) 3"));
+    assert!(is_misplaced("λ _ b. f λ x. x"));
+    assert!(is_misplaced("f λ x _. x"));
+}
+
+#[test]
+fn finds_a_binder_that_is_no_lambda() {
+    let is_misplaced = |text| antt_facade::binds_elsewhere(text, "x", 1);
+
+    for text in [
+        "λ a. let x = a in x",
+        "λ a. let x : ℕ = a in x",
+        "λ a. let (b, x) = a in x",
+        "λ a. let record { b = x } = a in x",
+        "λ a. elim a [ Some x ↦ x | _ ↦ a ]",
+        "λ a. elim a [ Some (Some {b = x}) ↦ x | _ ↦ a ]",
+        "λ (a, x). x",
+        "λ ((a, x) : A). x",
+        "λ record { a = x }. x",
+        "λ {x}. x",
+        "λ {a = x}. x",
+        "λ a. (x : ℕ) → x ≡ a",
+        "λ a. {x : ℕ} → x ≡ a",
+        "λ a. (b x : ℕ) × (x ≡ a)",
+        "λ a. do\n  x ← a\n  f x",
+        "λ a. do\n  let x = a\n  f x",
+        "λ a. record { x : ℕ; low : x ≡ a }",
+        "λ a. record { x : ℕ × ℕ; low : a ≡ x.0 }",
+        "λ a. record { x : A; low : a ≡ x.now }",
+        "λ a. record { b as x : ℕ; low : x ≡ a }",
+    ] {
+        assert!(is_misplaced(text), "{text}");
+    }
+    for text in [
+        "λ a. let b = x in b",
+        "λ a. let b : x = a in b",
+        "λ a. elim a [ Some {x = b} ↦ b | _ ↦ x ]",
+        "λ (a, b). x",
+        "λ record { x = a }. a",
+        "λ {x = a}. a",
+        "λ a. (b : x) → b ≡ x",
+        "λ a. (b : x) × (b ≡ x)",
+        "λ a. do\n  b ← x\n  f b",
+        "λ a. record { x : ℕ; low : a ≡ 3 }",
+        "λ a. record { x : ℕ; low : a.x ≡ xs.0 }",
+        "λ a. record { x as b : ℕ; low : b ≡ a }",
+        "λ a. record { x = a; low = 3 }",
+    ] {
+        assert!(!is_misplaced(text), "{text}");
+    }
+}
+
 #[test]
 fn counts_on_through_a_lambda_that_another_gives() {
-    let is_misplaced = |text| antt_facade::binds_elsewhere(text, "x", 2);
+    let is_misplaced = |text| antt_facade::model_binds_elsewhere(text, "x", 2);
 
     for text in [
         "λ a b x. x",
@@ -582,7 +781,6 @@ fn counts_on_through_a_lambda_that_another_gives() {
         "λ a. ((λ (b x : ℕ). x))",
         "λ a {b}. λ x. x",
         "λ a. let c = b in λ b x. x",
-        "λ a. elim a [ c ↦ λ b x. x | _ ↦ (λ b x. x) ]",
     ] {
         assert!(!is_misplaced(text), "{text}");
     }
@@ -591,8 +789,8 @@ fn counts_on_through_a_lambda_that_another_gives() {
         "λ a b. λ c x. x",
         "λ a. (λ b c x. x)",
         "λ a. let c = b in λ b c x. x",
-        "λ a. elim a [ c ↦ λ b c x. x ]",
-        // These start over, since they are only a part of what the outer one gives.
+        // These have no position, since they are only a part of what the outer one gives.
+        "λ a. elim a [ c ↦ λ b x. x ]",
         "λ a b. f λ x. x",
         "λ a b. (λ x. x) b",
         "λ a b. let c = λ x. x in c",

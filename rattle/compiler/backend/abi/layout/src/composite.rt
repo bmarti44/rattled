@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Lays out a struct or an enum, given its fields' layouts, as `Rules.antt` does.
 //!
@@ -71,10 +72,10 @@ pub(crate) fn lay_out_variants(
     ensures shape {
         (m : Meaning) (layouts : List (List Scalars.Layout))
         → map (map extent_of) layouts ≡ extents_in unplaced
-        → let types = map (map (value_of m)) (types_in (Parts_variants_.Variants unplaced)) in
+        → let tys = map (map (value_of m)) (types_in (Parts_variants_.Variants unplaced)) in
           Relates result (IsInstanceOfShape (type_definition_of definition.now)) (
             bind
-              (arrange m.program (repr_of definition.now.repr) types layouts)
+              (arrange m.program (repr_of definition.now.repr) tys layouts)
               (if_small m.program))
     }
 {

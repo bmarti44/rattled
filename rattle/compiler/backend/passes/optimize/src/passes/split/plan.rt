@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Gives each wanted local its part, as far as there is room.
 
@@ -142,11 +143,11 @@ fn add_part(
         → HaveShapes (outlines shapes.now) parts.new
     }
     ensures planned {
-        (c : Context) (types : _)
+        (c : Context) (tys : _)
         → AreShapes c shapes.now
-        → slice_get types (length parts.old) ≡ Some ty
-        → Planned c types parts.old locals.old
-        → Planned c types parts.new locals.new
+        → slice_get tys (length parts.old) ≡ Some ty
+        → Planned c tys parts.old locals.old
+        → Planned c tys parts.new locals.new
     }
     ensures typed {
         (count : ℕ)

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! If-conversion: a branch around a few total instructions becomes a `Select`.
 
@@ -264,7 +265,7 @@ fn goes_before_threading(
     threaded: &Threaded,
     d: &Diamond,
 ) -> bool
-    requires { Good f.now × ((g : Graph) × Shaped f.now g d.now) }
+    requires { Good f.now × ((any : Graph) × Shaped f.now any d.now) }
 {
     if bounds::fills_vector(f, d.merge) {
         return false;

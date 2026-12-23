@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Whether a diamond is worth flattening: its arms are short, it tests what a loop has just loaded,
 //! or it is a turn of a search that is unrolled.
@@ -372,7 +373,7 @@ fn follows_scan(
     waits: &Recurrences,
     d: &Diamond,
 ) -> bool
-    requires { Good f.now × ((g : Graph) × Shaped f.now g d.now) }
+    requires { Good f.now × ((any : Graph) × Shaped f.now any d.now) }
 {
     let mid_flow::loops::Within::Loop { head } = loops.innermost(d.from) else {
         return false;
@@ -389,7 +390,7 @@ fn follows_scan(
 
 /// The same search for a place, where a test for a tie came first.
 fn keeps_place_past_tie(f: &Func, g: &Graph, roles: &Roles, d: &Diamond) -> bool
-    requires { Good f.now × ((g : Graph) × Shaped f.now g d.now) }
+    requires { Good f.now × ((any : Graph) × Shaped f.now any d.now) }
 {
     let ways = g.preds[d.from.id as usize];
     let above = g.sources[ways.first as usize % EDGES];

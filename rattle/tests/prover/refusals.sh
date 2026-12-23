@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: tests of a clause's variables.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -235,6 +236,81 @@ done
 echo 'fn f() -> u8 ensures { let e : ℕ → (ℕ ↔ ⊤) = λ p. ((λ _. tt), (λ _. p)) in result ≡ simp e tt } { 9 }' > "$work/main.rt"
 fails step theorem
 grep -qF "not in scope" "$work/errors"
+
+# A clause's variable would match anything, so its name can't read as a value.
+cat > "$work/Specs.antt" << 'END'
+from Prim.Native.Nat use ℕ
+pub data Side : Type 0 where
+  up : Side
+  down : Side
+abbrev pub two : ℕ × ℕ
+two = (1 , 2)
+abbrev pub side : Side
+side = up
+END
+# Takes a clause, in which `most` is a parameter, and then words of its error. With none, it has to be fine.
+binds() {
+  echo "ghost { from Rattle.app.specs use up }; const LIMIT: u8 = 3; enum Hue { Warm, Cold(u8) }
+    fn f<const BY: u8>(it: u8, hue: &Hue, most: u8) requires { $1 } {} fn main() {}" > "$work/main.rt"
+  if [ $# = 1 ]; then
+    step theorem --spec "Lib.antt=$work/Specs.antt"
+    return
+  fi
+  if ! fails step theorem --spec "Lib.antt=$work/Specs.antt"; then
+    echo "this clause should be refused: $1"
+    exit 1
+  fi
+  for words in "${@:2}"; do
+    grep -qF -- "$words" "$work/errors" || { echo "$1 has no error with: $words"; cat "$work/errors"; exit 1; }
+  done
+}
+new="this would be a new variable"
+for name in 1u8 -1 "'a'" Color::Red n+1; do
+  binds "elim (Some it) [ Some $name ↦ ⊤ | _ ↦ ⊥ ]" "$new" "needs spaces around it"
+  binds "let ($name , n) = specs.two in n ≡ 2" "$new"
+done
+binds 'let x∷[] = specs.two in ⊤' "$new" "needs spaces around it"
+for name in LIMIT Warm; do
+  binds "elim (Some hue) [ Some $name ↦ ⊤ | _ ↦ ⊥ ]" "$new" "needs its module's name before it"
+done
+binds 'elim (Some hue.now) [ Some Warm ↦ ⊤ | _ ↦ ⊥ ]' "spelled like a constructor"
+binds 'let (Low , n) = specs.two in n ≡ 2' "$new" "begins with a small letter"
+binds 'elim (Some it) [ Some most ↦ ⊤ | _ ↦ ⊥ ]' "$new" 'hide what is called `most`' 'write `x ≡ most`'
+binds 'elim (Some it) [ Some BY ↦ ⊤ | _ ↦ ⊥ ]' "$new" 'called `BY`'
+binds 'let most : ℕ = 3 in most ≡ 3' "$new" 'called `most`'
+binds '(most : ℕ) → most ≡ most' "$new" 'called `most`'
+binds '(λ (n : ℕ). (λ (most : ℕ). most ≡ n) 1) 1' "$new" 'called `most`'
+binds '(λ (n : ℕ). (λ (n : ℕ). n ≡ 1) 1) 1' "$new" 'called `n`'
+binds 'let length : ℕ = 3 in most ≡ length' "$new" 'called `length` here. For a variable, use another name'
+binds 'record { most : ℕ; low : most ≡ 3 }' "$new" 'called `most` from the later fields' 'write `most as x : …`'
+binds 'record { n+1 : ℕ; low : n+1 ≡ 3 }' "$new" "needs spaces around it"
+
+# These names are plain and new. An imported constructor in a pattern matches only itself, so then a case can be missing.
+binds "elim (Some it) [ Some n' ↦ n' ≡ types.LIMIT | None ↦ ⊥ ]"
+binds 'elim (Some hue.now) [ Some types.Hue.Warm ↦ ⊤ | Some (types.Hue.Cold n₀) ↦ n₀ ≡ most | _ ↦ ⊥ ]'
+binds 'let ◌⊞◌ : ℕ → ℕ → ℕ = λ a b. a + b in ◌⊞◌ 1 2 ≡ 3'
+binds '(λ (S : Type 0) (s : S). s ≡ s) ℕ most'
+binds 'record { most : ℕ; low : it ≡ it }'
+binds 'record { most as n : ℕ; low : n ≡ most }'
+binds 'elim specs.side [ up ↦ ⊤ | _ ↦ ⊥ ]'
+binds 'elim specs.side [ up ↦ ⊤ ]' "no case of the"
+
+# An invariant's record can't take a field's name either.
+echo 'struct S { a: u8, ghost good: { record { a : ℕ; low : a ≡ 3 } } } fn main() {}' > "$work/main.rt"
+fails step theorem
+grep -qF 'called `a` from the later fields' "$work/errors"
+
+# The names in specs/ have to be plain too. There, a pattern's variable may have a capital.
+in_specs() {
+  printf 'from Prim.Native.Nat use ℕ\n%b\n' "$1" > "$work/Specs.antt"
+  echo 'fn main() {}' > "$work/main.rt"
+  step theorem --spec "Lib.antt=$work/Specs.antt"
+}
+in_specs 'abbrev pub same : {S : Type 0} → S → S\nsame N = N\ninfix 50 ◌⊞◌\nabbrev pub ◌⊞◌ : ℕ → ℕ → ℕ\na ⊞ _ = a'
+for name in 1u8 n+1 "'a'" Color::Red 'x∷[]'; do
+  fails in_specs "abbrev pub same : ℕ → ℕ\nsame $name = 1"
+  grep -qF "$new" "$work/errors"
+done
 
 # A derived method that has no generated proof is reported at its type.
 printf 'pub from RattleOwnership.Formula use ftrue\n' > "$work/Specs.antt"

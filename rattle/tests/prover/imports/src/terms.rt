@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! An import gives terms to its module.
 
@@ -25,9 +26,9 @@ impl<T, const N: usize> Buffer<T, N> {
         N - items.len()
     }
 
-    /// A clause's own binder isn't the import's `N`.
+    /// A clause's own variable changes nothing in the import's terms.
     pub fn size() -> usize
-        ensures { (N : ℕ) → result ≡ capacity }
+        ensures { (n : ℕ) → result ≡ capacity }
     {
         N
     }

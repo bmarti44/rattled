@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! Imported syntax (`crate::plugin`), and antt as the guest of another front end's text (`crate::session::entry`).
 
@@ -905,6 +906,13 @@ impl<'a, 't> Scoper<'a, 't> {
         e: ExprId,
         group: crate::build::Group<'t>,
     ) -> (crate::build::Group<'t>, SResult<Node>) {
+        if let cst::Expr::Lam { binders, .. } = self.cst.expr(e) {
+            let by_position = binders.iter().filter_map(|it| match it {
+                cst::LamBinder::Name(t) => Some(*t),
+                _ => None,
+            });
+            self.names_by_position = by_position.collect();
+        }
         let outer = self.begin_group(group);
         let n = self.scoped(|s| s.term(e));
         (self.end_group(outer), n)

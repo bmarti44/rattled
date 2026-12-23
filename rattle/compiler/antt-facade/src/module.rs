@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a pattern's variable may be called.
 
 //! A generated module.
 
@@ -249,9 +250,8 @@ impl Module {
 
     /// Lets every snippet write `c.item` for an item of the module `a.b.c`. No item comes into scope.
     ///
-    /// So in a pattern, an item without its `c.` is a variable and matches anything. That is usually
-    /// refused for a constructor or a `pattern abbrev`, but not for a renamed constructor or a
-    /// plain definition.
+    /// So in a pattern, an item without its `c.` is a variable and matches anything. That is refused
+    /// if its name begins with a capital, and usually for another constructor or `pattern abbrev`.
     pub fn use_module(&mut self, module: Path) {
         self.imports.entry(module.clone()).or_default();
         self.used.push(module);

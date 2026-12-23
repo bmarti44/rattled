@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: lookup can pass over the methods that take a pin.
+// Changed by the Rattled project: lookup can pass over the methods that take a pin, and a clause's
+// variable has a name that nothing else has.
 
 //! Methods that take `self` in a pointer, as in `self: Box<Self>` and `self: &Arc<Self>`.
 
@@ -83,7 +84,7 @@ impl<'src> Checker<'src> {
         ensures {
             Grows self.old.cx self.new.cx
             × IfOk result
-                (λ found. IfSome found (λ it. HasMethod self.new.cx it.0 × HasTy self.new.cx it.1))
+                (λ probed. IfSome probed (λ it. HasMethod self.new.cx it.0 × HasTy self.new.cx it.1))
         }
     {
         if !holder.is_borrowed && self.referent(pointer).is_some() {

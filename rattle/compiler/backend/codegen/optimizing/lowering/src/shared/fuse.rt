@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Builds a value where the next statement stores it. Once the first bytes are written, the code
 //! calls only routines that copy or write a tag.
@@ -80,7 +81,7 @@ where
     logic l
     requires { HoldsFrame pass.now shared.now }
     ensures closed {
-        Closes pass.now shared.now result λ is_open. place_is_closed is_open (place_of place.now)
+        Closes pass.now shared.now result λ opens. place_is_closed opens (place_of place.now)
     }
     ensures named { IsTrue result → Knows pass.now (named_by_place place.now) }
 {

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another, and a
+// clause's variable has a name that nothing else has.
 
 //! A library's items, which are a fixed list even while most are still packed.
 
@@ -43,11 +44,11 @@ pub struct Shelf {
     all: Memo<Option<Packed>, Unpacked>,
     ghost invariant: {
         (all ≡ file)
-          × IfSome file (λ file.
-            IsWhole (read_named format_of_Header) file count
+          × IfSome file (λ packed.
+            IsWhole (read_named format_of_Header) packed count
             × (count < 2 ^ 63)
             × (count ≤ length chunks * 16)
-            × ArePlaces file 0 16 chunks)
+            × ArePlaces packed 0 16 chunks)
     },
 }
 

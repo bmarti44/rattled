@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! The witnesses that come from rules of the language.
 
@@ -170,9 +171,9 @@ impl Requiring<'_> {
         ensures keeps { Keeps items.now inference.old inference.new }
         ensures goals { AddsGoals inference.new.table next.old next.new }
         ensures has {
-            (items : _)
-            → CanRequire items inference.old.table self.old
-            → CanRequire items inference.new.table self.new
+            (known : _)
+            → CanRequire known inference.old.table self.old
+            → CanRequire known inference.new.table self.new
         }
     {
         let bound = inference.bound(items, needed, &[ty]);

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: notes on a record type's labels.
 
 //! The compound operands: `elim`, the cubical forms, levels, tuples and records.
 
@@ -264,6 +265,7 @@ impl<'a, 't> Scoper<'a, 't> {
                 });
             }
             let ty = self.expr_scoped(f.val)?;
+            self.note_an_odd_label(f.name, f.alias.is_some());
             let x = match f.alias {
                 Some((_, name)) => {
                     self.check_usable(f.name)?;

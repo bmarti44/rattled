@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variables have plain, new names.
 
 //! Replays a generated module into antt's builder.
 
@@ -81,6 +82,7 @@ pub(crate) fn replay<'t>(
         names,
         scope: GuestScope {
             tactics_refused: choosing_tactics(),
+            names_are_new: true,
             ..GuestScope::default()
         },
         generics: Vec::new(),

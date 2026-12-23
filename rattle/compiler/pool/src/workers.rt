@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! The pool's threads.
 //!
@@ -91,7 +92,7 @@ impl Workers {
     pub fn run_agenda<A: Agenda>(&self, shared: &Shared<A>, count: usize, pool: &Pool)
         requires ready { (call : _) (it : _) → A-Agenda.ready-allows call it panic → ⊥ }
         requires take { (call : _) (it : _) → A-Agenda.take-allows call it panic → ⊥ }
-        requires run { (call : _) (job : _) (pool : _) → A-Agenda.run-allows call job pool panic → ⊥ }
+        requires run { (call : _) (job : _) (workers : _) → A-Agenda.run-allows call job workers panic → ⊥ }
         requires finish { (call : _) (it : _) (done : _) → A-Agenda.finish-allows call it done panic → ⊥ }
         panics_only_if { ⊥ }
     {
@@ -127,7 +128,7 @@ impl Drop for Workers {
 fn share_jobs<A: Agenda>(queue: &Queue, count: usize, shared: &Shared<A>, pool: &Pool)
     requires ready { (call : _) (it : _) → A-Agenda.ready-allows call it panic → ⊥ }
     requires take { (call : _) (it : _) → A-Agenda.take-allows call it panic → ⊥ }
-    requires run { (call : _) (job : _) (pool : _) → A-Agenda.run-allows call job pool panic → ⊥ }
+    requires run { (call : _) (job : _) (workers : _) → A-Agenda.run-allows call job workers panic → ⊥ }
     requires finish { (call : _) (it : _) (done : _) → A-Agenda.finish-allows call it done panic → ⊥ }
     panics_only_if { ⊥ }
 {
@@ -136,7 +137,7 @@ fn share_jobs<A: Agenda>(queue: &Queue, count: usize, shared: &Shared<A>, pool: 
         move |scope|
             requires ready { (call : _) (it : _) → A-Agenda.ready-allows call it panic → ⊥ }
             requires take { (call : _) (it : _) → A-Agenda.take-allows call it panic → ⊥ }
-            requires run { (call : _) (job : _) (pool : _) → A-Agenda.run-allows call job pool panic → ⊥ }
+            requires run { (call : _) (job : _) (workers : _) → A-Agenda.run-allows call job workers panic → ⊥ }
             requires finish { (call : _) (it : _) (done : _) → A-Agenda.finish-allows call it done panic → ⊥ }
             panics_only_if { ⊥ }
         {
@@ -146,7 +147,7 @@ fn share_jobs<A: Agenda>(queue: &Queue, count: usize, shared: &Shared<A>, pool: 
                     move ||
                         requires ready { (call : _) (it : _) → A-Agenda.ready-allows call it panic → ⊥ }
                         requires take { (call : _) (it : _) → A-Agenda.take-allows call it panic → ⊥ }
-                        requires run { (call : _) (job : _) (pool : _) → A-Agenda.run-allows call job pool panic → ⊥ }
+                        requires run { (call : _) (job : _) (workers : _) → A-Agenda.run-allows call job workers panic → ⊥ }
                         requires finish { (call : _) (it : _) (done : _) → A-Agenda.finish-allows call it done panic → ⊥ }
                         panics_only_if { ⊥ }
                     { take_jobs(queue, id, shared, pool) },
@@ -166,7 +167,7 @@ fn share_jobs<A: Agenda>(queue: &Queue, count: usize, shared: &Shared<A>, pool: 
 fn take_jobs<A: Agenda>(queue: &Queue, id: LoopId, shared: &Shared<A>, pool: &Pool)
     requires ready { (call : _) (it : _) → A-Agenda.ready-allows call it panic → ⊥ }
     requires take { (call : _) (it : _) → A-Agenda.take-allows call it panic → ⊥ }
-    requires run { (call : _) (job : _) (pool : _) → A-Agenda.run-allows call job pool panic → ⊥ }
+    requires run { (call : _) (job : _) (workers : _) → A-Agenda.run-allows call job workers panic → ⊥ }
     requires finish { (call : _) (it : _) (done : _) → A-Agenda.finish-allows call it done panic → ⊥ }
     panics_only_if { ⊥ }
 {

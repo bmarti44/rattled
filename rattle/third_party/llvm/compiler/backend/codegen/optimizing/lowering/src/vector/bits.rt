@@ -4,6 +4,7 @@
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
 
@@ -80,11 +81,11 @@ fn spread(out: &mut Builder, bits: Word, w: Width) -> Long
 pub(super) fn masks(out: &mut Builder, bits: Word, w: Width, index: u32) -> Long
     requires { Has out.old bits × (index < 64) }
     ensures value {
-        (total own : _)
-        → total ≤ 64
+        (count own : _)
+        → count ≤ 64
         → Yields out.old out.new
             (λ world regs. Shows world regs (Side.Scalar bits own))
-            λ _ regs numbers. IsPair regs w total index (ones_by_bit w numbers) result
+            λ _ regs numbers. IsPair regs w count index (ones_by_bit w numbers) result
     }
     ensures exists { MakesLong out.old out.new result }
 {

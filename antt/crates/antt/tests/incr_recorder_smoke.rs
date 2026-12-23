@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: one more option.
 
 //! The read recorder and group key (antt-elab `incr`), smoke-tested on the library: keys are a
 //! function of the scoped group (the same file elaborated twice gives the same keys; every key
@@ -25,6 +26,7 @@ fn opts() -> CheckOptions {
         for_a_report: false,
         folds: None,
         heads: None,
+        plain_names: None,
         parts_of_the_goal: Vec::new(),
         whole_types: None,
         types_within: None,
@@ -275,6 +277,7 @@ fn groups_are_reused_and_reuse_equals_fresh() {
         for_a_report: false,
         folds: None,
         heads: None,
+        plain_names: None,
         parts_of_the_goal: Vec::new(),
         whole_types: None,
         types_within: None,

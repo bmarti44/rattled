@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a variable has a name that nothing else has.
 
 //! Sums and products. Those of integers panic on overflow.
 
@@ -298,7 +299,7 @@ macro_rules! integers {
 
         impl<'a> $Trait<&'a $number> for $number {
             ghost start_gives = { λ it. it ≡ Some ( $seen ) };
-            ghost step_gives = { specs.accumulate.Becomes (λ total item. ( $with ) total item.now) };
+            ghost step_gives = { specs.accumulate.Becomes (λ so_far item. ( $with ) so_far item.now) };
 
             #[partial]
             fn $method<I: Iterator<Item = &'a $number> + Drop>(mut items: I) -> $number {

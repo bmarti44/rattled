@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `ExactClone` is gone.
+// Changed by the Rattled project: `ExactClone` is gone, and where a model binds its fields.
 
 //! Structs and enums. Each gets these definitions, after its own name:
 //!
@@ -452,7 +452,7 @@ fn check_order(description: &Written<'_>, variant: &types::Variant) -> Result<()
         if field.position() as usize != index {
             return Err(Error::PrivateFieldFirst);
         }
-        if antt::binds_elsewhere(function, field.name(), index) {
+        if antt::model_binds_elsewhere(function, field.name(), index) {
             return Err(Error::MisplacedField);
         }
     }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: which names are plain words.
 
 //! The names another front end hands antt, with the places in that front end's own source text
 //! they stand at.
@@ -276,6 +277,22 @@ pub(crate) fn no_level_name(name: &str) -> Option<crate::message::Message> {
         )
     }
     matches!(name, "+" | "⊔" | "≥").then(|| told(name))
+}
+
+/// Whether `name` reads as a word: letters, digits, `_`, `-`, primes and subscripts, with a letter or `_` first. An operator with its holes, such as `◌+◌`, counts too, since its
+/// holes show what it is; and so does a word behind `$`, by which a host may mark a name that it gives a value.
+pub fn is_a_plain_word(name: &str) -> bool {
+    let begins = |c: char| c.is_alphabetic() || c == '_';
+    let goes_on =
+        |c: char| begins(c) || c.is_ascii_digit() || ('₀'..='₉').contains(&c) || "-'′″".contains(c);
+    let word = name.strip_prefix('$').unwrap_or(name);
+    name.contains(atoms::HOLE) || word.starts_with(begins) && word.chars().all(goes_on)
+}
+
+/// Whether the plain word `name` begins with no capital: with a small letter or `_`, behind a `$` if it has one. An operator with holes does.
+pub(crate) fn begins_like_a_variable(name: &str) -> bool {
+    let word = name.strip_prefix('$').unwrap_or(name);
+    name.contains(atoms::HOLE) || word.starts_with(|c: char| c.is_lowercase() || c == '_')
 }
 
 /// [`written`] of a name held any way a string is held: how a message states a name in its prose,

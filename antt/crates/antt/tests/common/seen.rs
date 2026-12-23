@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: one more option.
 
 //! What tests/schedule_oracle.rs and tests/walks_oracle.rs compare of two runs, and how.
 #![allow(dead_code)]
@@ -323,6 +324,7 @@ pub fn options(
         for_a_report: false,
         folds: None,
         heads: None,
+        plain_names: None,
         parts_of_the_goal: Vec::new(),
         whole_types: None,
         types_within: None,

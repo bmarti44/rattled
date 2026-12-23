@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Compiling part of one crate for an unproved or incremental build. No theorem relies on this.
 
@@ -450,7 +451,7 @@ impl<'s, 'a, 'b, C> Drop for Asking<'s, 'a, 'b, C> {
 
 impl<'s, 'a: 'b, 'b, C: Context<'a>> Items<'b> for Asking<'s, 'a, 'b, C> {
     fn get(&mut self, id: ItemId) -> Option<&'b Item>
-        total_if { (it : _) (id : _) → C-Items.get-total_if this-call it id }
+        total_if { (it : _) (any : _) → C-Items.get-total_if this-call it any }
         panics_only_if { bounds-panic }
     {
         if let Some(item) = self.scope.items.get(&id.to_bits()) {

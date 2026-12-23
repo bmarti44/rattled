@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! The calls that check a file, a library, a project or a list of modules.
 
@@ -2757,6 +2758,7 @@ pub(crate) fn check_entry_file(
         opts.limits.stack,
     );
     let mut scoper = with_what_it_is_given(scoper, &it, resolve);
+    scoper.names_are_plain = admit.table.plain_names.is_some_and(|it| it(module));
     let stopped = scoper.file(&cst.file, &mut admit).err().map(Into::into);
     let stopped = for_want_of_an_import(stopped, scoper.waits_on(), &behind);
     admit.nothing_kept();

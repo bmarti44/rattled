@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `texts`.
+// Changed by the Rattled project: `texts`, and a spec sees no name that its own conditions bind.
 
 //! A closure's clauses, which become the `pre` and `post` of its impls.
 //!
@@ -162,7 +162,13 @@ pub(crate) fn member<'a>(
         if has_after {
             body = Term::lambda("after", body);
         }
-        body = Term::lambda("result", body);
+        // A spec binds the result itself.
+        let name = if closure.spec().is_some() {
+            "_"
+        } else {
+            "result"
+        };
+        body = Term::lambda(name, body);
     }
 
     let mut names = names_in_scope(written, terms, closure, depth, depth.saturating_add(1))?;
@@ -308,14 +314,18 @@ fn names_in_scope<'a>(
         }
     }
 
+    // A spec's conditions bind the parameters themselves.
+    let is_plain = closure.spec().is_none();
     if let Some(source) = closure.syntax {
         let parameters = source.parameters();
         for index in 0..parameters.len() {
             if let Parameter::Pattern { pattern, .. } = parameters.element(index) {
-                names.push(
-                    name_of_pattern(pattern),
-                    field_of_tuple(Term::Local(arguments), index, parameters.len()),
-                );
+                if is_plain {
+                    names.push(
+                        name_of_pattern(pattern),
+                        field_of_tuple(Term::Local(arguments), index, parameters.len()),
+                    );
+                }
                 spellings.push(name_of_pattern(pattern));
             }
         }

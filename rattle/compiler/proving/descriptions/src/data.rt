@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: where a model binds its fields.
 
 //! The declaration of a struct or an enum.
 
@@ -673,7 +674,7 @@ fn check_order(model: Written<'_>, variant: &Variant) -> Result<(), Error>
 
     for (index, field) in variant.fields().iter().enumerate() {
         if field.position() as usize != index
-            || antt::binds_elsewhere(function, field.name(), index)
+            || antt::model_binds_elsewhere(function, field.name(), index)
         {
             return Err(Error::AmbiguousName);
         }

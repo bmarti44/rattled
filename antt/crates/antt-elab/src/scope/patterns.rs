@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! Patterns, and the left sides of clauses.
 
@@ -207,8 +208,8 @@ impl<'a, 't> Scoper<'a, 't> {
                                 &crate::matter::scope::OnlyBindsNames::HypothesisPattern,
                             )?;
                         }
-                        self.bind_tok(x, LocalKind::Term)?;
-                        self.bind_tok(h, LocalKind::Term)?;
+                        self.bind_in_a_pattern(x)?;
+                        self.bind_in_a_pattern(h)?;
                         Ok(SeqItem::Operand(self.node(span, Tm::PatHyp(x, h))))
                     }
                     _ => self.err(span, Plain::HypothesisPatternOfAnotherForm),

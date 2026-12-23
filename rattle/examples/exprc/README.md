@@ -1,5 +1,7 @@
 # A Verified Compiler in Rattle
 
+<!-- Changed by the Rattled project: a variable has another name. -->
+
 This example is a compiler from a small expression language to x86 Linux executables, written in Rattle and proven correct against our formal model of x86 processors. It is the Rattle counterpart of the verified compiler written in Lean that we release with the x86 model ([`x86-demo`](../../../x86-model/x86-demo)): both compile the same language and prove the same property of the generated executable. The language consists of arithmetic and bitwise operations over 64-bit integers, and the generated executable computes the value of the expression and prints it. While the compiler itself is small, it demonstrates the main pieces of a full functional correctness proof in Rattle: stating a theorem as a contract, connecting Rattle code to AnTT definitions, and decomposing the proof along the structure of the program.
 
 ```sh
@@ -110,7 +112,7 @@ pub fn evaluate(expr: Expr) -> Vec<u8>
     ensures { Computes result (twin.eval expr) }
 
 pub fn link(body: &[u8]) -> Vec<u8>
-    ensures { (value : U64) → Computes body.now value → Prints result (line value) }
+    ensures { (number : U64) → Computes body.now number → Prints result (line number) }
 ```
 
 Below these, each function that emits code has a contract describing what that code does when executed, stated as a Hoare triple over runs of the model (`specs/Machine.antt`). At the bottom, `encode` is proven against the decoder of the model: every modeled processor decodes the emitted bytes as the intended instruction.

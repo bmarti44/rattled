@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Checks that an executable has no thread locals, or statics with tables, besides the proved program's.
 
@@ -79,7 +80,7 @@ fn check_one(
     known: &Known<'_>,
 ) -> Result<(), BuildError>
     requires listed { ValuesMeet (λ it. IsIn it.now (declarations_of _crates.now)) known.now }
-    requires by_id { EntriesMeet (λ id it. it.now.id ≡ id) known.now }
+    requires by_id { EntriesMeet (λ key it. it.now.id ≡ key) known.now }
     ensures { IfOk result λ _. IsStoredIn is_local (declarations_of _crates.now) id }
 {
     let Some(own) = known.get(&id.to_bits()) else {

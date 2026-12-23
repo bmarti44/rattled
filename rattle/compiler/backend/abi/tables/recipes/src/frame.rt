@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Works out where a recipe's parts will lie.
 
@@ -102,7 +103,7 @@ impl Frame {
         ensures frame { IsFrameAfter start self.new }
         ensures size { length self.new.plain ≤ length self.old.plain + 1 }
         ensures kept {
-            (id : ℕ) → IsListed self.old.plain id → IsListed self.new.plain id
+            (other : ℕ) → IsListed self.old.plain other → IsListed self.new.plain other
         }
         ensures listed { IsListed self.new.plain id }
     {

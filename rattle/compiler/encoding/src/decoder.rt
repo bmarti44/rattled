@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 ghost { from Rattle.base.specs.Text use Bytes };
 ghost { from Rattle.encoding.specs.Format use Reads };
@@ -26,8 +27,8 @@ pub struct Decoder<'a> {
     file: Option<&'a Arc<Vec<u8>>>,
     end: usize,
     ghost invariant: {
-        ForSome file λ file.
-          let all = file.now in
+        ForSome file λ held.
+          let all = held.now in
           (length bytes.now ≤ end)
           × (end ≤ length all)
           × (bytes.now ≡ slice_range all (end - length bytes.now) end)

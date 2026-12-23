@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no record is asked for a text that may lie where the system can't look, and old parts that stay stop the check.
+// Changed by the Rattled project: no record is asked for a text that may lie where the system can't look, old parts that stay stop the check, and a host can ask for plain names of variables.
 
 //! The prelude and the modules of native extensions.
 
@@ -190,6 +190,7 @@ pub(super) fn prelude_over(
     kept.into_iter().for_each(BuiltIn::write);
     prelude.table.folds = opts.folds;
     prelude.table.heads = opts.heads;
+    prelude.table.plain_names = opts.plain_names;
     prelude.table.parts_of_the_goal = opts.parts_of_the_goal.clone();
     prelude.table.is_asked_under(&opts);
     if over_interfaces {

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 # Writes src/os/linux.rt and its proofs from the table of signatures. It needs antt on the PATH.
 set -euo pipefail
@@ -467,7 +468,7 @@ pub$(if_private '(crate)') $(unsafety)fn $call($(joined ', ' "${inputs[@]}")) ->
     always io { specs.io.Own (specs.linux.$step io.old) io.log }
     ensures io {
         (it : specs.linux.Appends $request io.old io.new)
-        × specs.linux.Gave it.call $changed result
+        × specs.linux.Gave it.call ${changed//λ it. (it.old, it.new)/λ lent. (lent.old, lent.new)} result
     }
 {$body
     unsafe { raw::$call($(joined ', ' "${passed[@]}" "${last_passed[@]}")) }

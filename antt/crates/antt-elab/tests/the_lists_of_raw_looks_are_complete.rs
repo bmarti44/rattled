@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: one more option.
 
 //! The cache is right only if every look at another declaration is recorded. `crates/antt-elab/clippy.toml` lists the functions and fields
 //! that look and record nothing, so that each use has to say why it may. This test holds the lists complete
@@ -639,6 +640,11 @@ const HARMLESS: &[(&str, &str, &str)] = &[
         "Shared",
         "parts_of_the_goal",
         "an option of the session, a list of items' names with places: it is in a record's key",
+    ),
+    (
+        "Shared",
+        "plain_names",
+        "an option of the session, which goes by a module's name: whether it is on is in a record's key",
     ),
     (
         "Table",

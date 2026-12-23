@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: notes on odd names of variables.
 
 //! Binding a local name, and what is noted of binders and of what they hide.
 
@@ -224,6 +225,23 @@ impl<'a, 't> Scoper<'a, 't> {
         self.patterns_read.append(&mut read);
     }
 
+    /// Notes each label of [`Self::labels_in_use`] that a later field's type reads.
+    fn note_the_labels_that_are_read(&mut self) {
+        let labels = std::mem::take(&mut self.labels_in_use);
+        if labels.is_empty() {
+            return;
+        }
+        let uses = (self.resolutions.iter()).filter(|r| r.occurrence != r.site.span);
+        let used: Set<Site> = uses.map(|r| r.site).collect();
+        for tok in labels {
+            let at = self.span(tok);
+            if used.contains(&self.site(at)) {
+                let said = crate::report::label_in_use_note(self.text(tok));
+                self.note(at, said, true);
+            }
+        }
+    }
+
     /// Runs `work`, which makes a note that is told only if the group is refused. The group may well be admitted, so nothing that `work` asks, looks at or uses is written down: `x.f` under
     /// a variable `x` depends on nothing else of that spelling.
     pub(super) fn leaving_no_mark<R>(&mut self, work: impl FnOnce(&Self) -> R) -> R {
@@ -242,6 +260,7 @@ impl<'a, 't> Scoper<'a, 't> {
     /// [`crate::session::entry::Entry::term`] calls it: a term is no group, so the notes are kept with the group that the term was read into.
     pub(crate) fn take_patterns_read(&mut self) -> Vec<PatternRead> {
         self.note_the_unused();
+        self.note_the_labels_that_are_read();
         std::mem::take(&mut self.patterns_read)
     }
 
@@ -345,13 +364,63 @@ impl<'a, 't> Scoper<'a, 't> {
         self.bind(tok, kind, false)
     }
 
-    /// [`Self::bind_tok`] where a pattern may stand, with a warning if the name begins like a list.
+    /// [`Self::bind_tok`] in a pattern or by a `let`, where a name may be meant to be matched ([`Self::names_are_new`]).
     pub(super) fn bind_in_a_pattern(&mut self, tok: TokIx) -> SResult<Var<'t>> {
+        let x = self.bind_after_a_lambda(tok)?;
+        let name = self.text(tok);
+        // (last: of several warnings at one place the first is told)
+        if self.names_are_new
+            && self.is_name_tok(tok)
+            && !crate::names::begins_like_a_variable(name)
+        {
+            let said = crate::report::capital_as_a_variable_note(name);
+            self.note(self.span(tok), said, true);
+        }
+        Ok(x)
+    }
+
+    /// [`Self::bind_tok`], with a warning if the name begins like a list.
+    pub(super) fn bind_after_a_lambda(&mut self, tok: TokIx) -> SResult<Var<'t>> {
         let (name, at) = (self.text(tok), self.span(tok));
         if name.starts_with('[') && crate::token::begins_like_a_list(at.text(self.src)) {
             self.note(at, crate::report::a_list_set_tight_note(name), true);
         }
         self.bind_tok(tok, LocalKind::Term)
+    }
+
+    /// The variable `tok` is about to be bound: noted if its name is no plain word, or, under [`Self::names_are_new`], means something here already.
+    fn note_an_odd_name(&mut self, tok: TokIx) {
+        if !self.names_are_plain && !self.names_are_new {
+            return;
+        }
+        let name = self.text(tok);
+        let said = if !crate::names::is_a_plain_word(name) {
+            crate::report::odd_name_note(name)
+        } else if self.names_are_new
+            && !self.names_by_position.contains(&tok)
+            && self.is_in_use(name)
+        {
+            crate::report::name_in_use_note(name, self.lookup_local(name).is_some())
+        } else {
+            return;
+        };
+        self.note(self.span(tok), said, true);
+    }
+
+    fn is_in_use(&self, name: &str) -> bool {
+        self.lookup_local(name).is_some()
+            || self.lookup_frames(name).is_some()
+            || self.frames.qualifier(name).is_some()
+    }
+
+    /// [`Self::note_an_odd_name`] of a record type's label. That is part of the type, so it may be a name in use, unless a later field's type reads it.
+    pub(super) fn note_an_odd_label(&mut self, tok: TokIx, has_alias: bool) {
+        let name = self.text(tok);
+        if self.names_are_new && !crate::names::is_a_plain_word(name) {
+            self.note(self.span(tok), crate::report::odd_name_note(name), true);
+        } else if self.names_are_new && !has_alias && self.is_in_use(name) {
+            self.labels_in_use.push(tok);
+        }
     }
 
     /// A name about to be bound or declared must be usable: holes and parts alternating, not a
@@ -427,6 +496,7 @@ impl<'a, 't> Scoper<'a, 't> {
     ) -> SResult<Var<'t>> {
         if self.is_name_tok(tok) {
             self.check_bindable(tok)?;
+            self.note_an_odd_name(tok);
         }
         Ok(self.bind_unchecked(tok, kind, module_param))
     }

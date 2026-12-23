@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! The search for the place of the least item, where the item points to its key as a string does.
 
@@ -124,7 +125,7 @@ fn tests_key_at(f: &Func, g: &Graph, b: Label, test: Test, place: Reg) -> bool
 }
 
 fn keeps(f: &Func, g: &Graph, d: &Diamond, head: Label, place: Reg, new: Reg) -> bool
-    requires { Good f.now × ((g : Graph) × Shaped f.now g d.now) }
+    requires { Good f.now × ((any : Graph) × Shaped f.now any d.now) }
 {
     is_taken(f, head, place)
         && predicted::source_before(f, rows_of(f, head), origin(f, d, new)).id != place.id
@@ -134,7 +135,7 @@ fn keeps(f: &Func, g: &Graph, d: &Diamond, head: Label, place: Reg, new: Reg) ->
 /// Whether the branch picks between the place that the last turn handed on and a new one. The place
 /// seldom changes, and a select would make each turn wait for the last turn's loads.
 pub fn keeps_place(f: &Func, g: &Graph, loops: &Loops, roles: &Roles, d: &Diamond) -> bool
-    requires { Good f.now × ((g : Graph) × Shaped f.now g d.now) }
+    requires { Good f.now × ((any : Graph) × Shaped f.now any d.now) }
 {
     let around = loops.parent_loop[d.from.id as usize];
     let Within::Loop { head } = around else {

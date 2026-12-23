@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Callers that rely on what a sum and a partition promise.
 
@@ -7,7 +8,7 @@ ghost { from std.List use foldl };
 
 #[partial]
 pub fn added(numbers: &[u32]) -> u32
-    ensures { result ≡ foldl (λ total x. total + x) 0 numbers.now }
+    ensures { result ≡ foldl (λ so_far x. so_far + x) 0 numbers.now }
 {
     numbers.iter().sum()
 }

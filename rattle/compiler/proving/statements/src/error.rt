@@ -186,7 +186,7 @@ impl Error {
             Error::SpecNotAlone =>
                 "a `spec` takes the place of every other clause and mark, its crate's and its impls' too; under `#![total]`, add `#[partial]`",
             Error::MisplacedBinder =>
-                "each condition of a `spec` must be one λ that has the parameters and any `result` in order, each by its own name or `_`, and only a triple may be called `partial` or `total`; what stands before a condition, such as `run`, needs parentheses if it isn't bound by the first λ, or if an operator may have a part of that name",
+                "each condition of a `spec` must be one λ that has the parameters and any `result` in order, each by its own name or `_`, and nothing else there may have such a name; only a triple may be called `partial` or `total`; what stands before a condition, such as `run`, needs parentheses if it isn't bound by the first λ, or if an operator may have a part of that name",
             Error::MisplacedSpec =>
                 "an `async fn` can't have a `spec`; a trait's method may have only `partial` and `total`, `main` or a closure only one of those, and an impl's method one of those, `total_if`, or `releasing` if it is a `drop`",
             Error::NotOneTripleOfClauses =>

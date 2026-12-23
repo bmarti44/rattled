@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask for plain names of variables.
 
 //! The options of a check, its cache directory, its listeners and its places for threads.
 
@@ -73,6 +74,10 @@ pub struct CheckOptions {
     /// definition, a data type, a record type or a universe stands there, within [`crate::elab::HEAD_STEPS`] ([`ElabError::head_of`]). So two terms that convert without unfolding such a definition do not
     /// have two heads. The keys of records do not hold the function, so it must not change while one build runs on one cache. `None`, the default, and in antt's own front end: nothing is told.
     pub heads: Option<fn(&str) -> bool>,
+    /// For a host whose readers know few of antt's names. Says of a module, by its whole name, whether a variable that its text binds draws a warning unless its name is a plain word
+    /// ([`crate::names::is_a_plain_word`]): so `n+1` or `1u8` in a pattern does, which reads as something to match. As with `heads`, the answer must not change while one build runs on
+    /// one cache. `None`, the default, and in antt's own front end: no module.
+    pub plain_names: Option<fn(&str) -> bool>,
     /// For a host whose proofs go step by step through a type of its own: the arguments that it wants. Of the terms around a refusal that were checked against a type with a wanted argument, the
     /// innermost counts: the refusal holds those arguments of its type, or, where one is headed by an item or a constructor of which arguments are wanted too, those
     /// ([`crate::elab::error::Related::PartOfTheGoal`]). Under `record_info` a hole's goal holds them too. Empty, the default, and in antt's own front end: nothing is told.
@@ -398,6 +403,7 @@ impl CheckOptions {
             for_a_report: false,
             folds: None,
             heads: None,
+            plain_names: None,
             parts_of_the_goal: Vec::new(),
             whole_types: None,
             types_within: None,

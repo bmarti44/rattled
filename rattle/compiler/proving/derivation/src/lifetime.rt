@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! Lifetimes. Equal ones have the same handle.
 
@@ -38,7 +39,7 @@ pub struct Lifetimes {
     latest: Vec<Option<Lifetime>>,
     ghost invariant: {
         All (IsLifetimeEntry (length entries)) entries
-          × All (λ latest. IfSome latest (HasLifetime (length entries))) latest
+          × All (λ it. IfSome it (HasLifetime (length entries))) latest
     },
 }
 

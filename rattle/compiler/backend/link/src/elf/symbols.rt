@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! The symbol table, which names each item for debuggers and profilers.
 
@@ -85,7 +86,7 @@ fn join_names<'a>(
     pieces: Vec<(&'a [Placed<'a>], Vec<u8>)>,
 ) -> Result<(Rope, Vec<(&'a [Placed<'a>], u32)>), Error>
     requires { All (λ it. length it.1 ≡ names_size (definitions_in it.0.now)) pieces }
-    ensures ok { IfOk result λ it. AreJoined (map (λ it. it.0) pieces) it.0 it.1 }
+    ensures ok { IfOk result λ joined. AreJoined (map (λ it. it.0) pieces) joined.0 joined.1 }
     ensures err {
         OnErr result (MAX_NAME_BYTES ≤ names_size (in_pieces (map (λ it. it.0) pieces)))
     }

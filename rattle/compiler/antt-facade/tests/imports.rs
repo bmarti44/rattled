@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a variable hides nothing that is imported.
 
 //! What an author's import may do to a snippet.
 
@@ -218,7 +219,7 @@ fn it_gives_terms_to_a_module() {
 #[test]
 fn nothing_captures_a_name_in_its_terms() {
     let holds = ["from Terms «T» 0 use Given, Holds"];
-    with_generics("T.1", &holds, "let T = ℕ in (a : Given) → Holds a").unwrap();
+    with_generics("T.1", &holds, "(a : Given) → Holds a").unwrap();
     with_generics("T.1", &holds, "(a : T) → Holds a").unwrap_err();
 
     assert_refused(with_lines(&holds, "Given"), IMPORT, "not in scope");
@@ -229,7 +230,7 @@ fn nothing_captures_a_name_in_its_terms() {
     with_lines(&hidden, "(n : ℕ) (it : n ≤ 14) → Within n it").unwrap();
 
     // These don't use it.
-    with_lines(&holds, "(Holds : ℕ) → Holds ≤ 1 {- Holds -}").unwrap();
+    with_lines(&holds, "(other : ℕ) → other ≤ 1 {- Holds -}").unwrap();
     with_lines(&["from Terms T 0 use Holds as x"], "x").unwrap();
 }
 
@@ -351,7 +352,9 @@ fn a_raw_name_is_refused() {
 
 #[test]
 fn nor_does_a_variable() {
-    check("(Prim : ℕ) → (Own : ℕ × ℕ) → Prim ≤ Own.0", |_| {}).unwrap();
+    check("(Own : ℕ × ℕ) → 1 ≤ Own.0", |_| {}).unwrap();
+    let hiding = check("(Prim : ℕ) → Prim ≤ 1", |_| {});
+    assert_refused(hiding, SNIPPET, "hide what is called `Prim`");
     for text in ["(Prim : ℕ × ℕ) → Prim.0 ≤ 1", "(«Prim» : ℕ × ℕ) → Prim.0 ≤ 1"] {
         assert_refused(check(text, |_| {}), SNIPPET, "rename this variable");
     }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! What the code around a function's body asks of its table.
 
@@ -99,9 +100,9 @@ fn require(
     is_passed: bool,
 ) -> Result<(), Declined>
     ensures {
-        (count : ℕ) (types : List Ty)
-        → RequiresOpen slots.old count layouts.now types
-        → RequiresOpen slots.new count layouts.now (types ++ [ ty ])
+        (count : ℕ) (tys : List Ty)
+        → RequiresOpen slots.old count layouts.now tys
+        → RequiresOpen slots.new count layouts.now (tys ++ [ ty ])
     }
 {
     let Some(term) = table_term(layouts, ty) else {

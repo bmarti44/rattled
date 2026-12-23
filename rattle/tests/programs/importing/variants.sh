@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: what is refused before a verdict, since a clause's variables need names of their own.
 
 # The cases of variants.sh for imports that give terms.
 
@@ -16,11 +17,7 @@ check_importing() {
     fails importing "another term in a method's contract" 'spare` has goals'
 
     edit $source '{ result ≡ left' '{ let N = used in result ≡ left'
-    proves importing "a clause that binds the generic's name"
-
-    edit $source '{ result ≡ left' '{ let N = used in result ≡ left'
-    edit $source 'N - used' 0
-    fails importing 'a body that is right only if that binder captures it' 'spare` has goals'
+    fails importing "a clause that binds the generic's name" 'hide what is called `N`'
 
     edit $source 'N - used' 'let _ = || -> u8 ensures { result ≡ capacity } { N }; N - used'
     proves importing "a closure's clause"

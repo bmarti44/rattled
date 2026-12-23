@@ -4,6 +4,7 @@
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
 
@@ -84,12 +85,12 @@ fn with_table(
     ensures value {
         AreInWords low high w
         → Yields out.old out.new (ShowBoth low high) λ _ regs it.
-          let Has = λ (tables : ℕ).
+          let holds = λ (tables : ℕ).
             IsPair regs w
               (length wanted.now)
               at.1
               (drawn w wanted.now (in_turn it.first it.second low.1.count) tables) in
-          Has at.0 pair → Has (at.0 + 1) result
+          holds at.0 pair → holds (at.0 + 1) result
     }
     ensures exists { MakesLong out.old out.new result }
 {

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: application.rs is new, and it lists antt's own names.
+// Changed by the Rattled project: application.rs is new, and it lists a model's binders and
+// antt's own names.
 
 //! antt for a host in another language: plain functions over opaque types, numbers and slices.
 //!
@@ -65,6 +66,7 @@ pub use positions::dotted_names_before;
 pub use positions::operator_parts;
 pub use product::Product;
 pub use product::binds_elsewhere;
+pub use product::model_binds_elsewhere;
 pub use project::Path;
 pub use project::Project;
 pub use records::records_length;

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: what is refused before a verdict, since a clause's variables need names of their own.
 
 # The cases of variants.sh for foreign functions.
 
@@ -90,7 +91,12 @@ check_assuming() {
 
     edit $source 'fn main' 'const ONE: u16 = 1; fn main'
     edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some x) [ Some ONE ↦ ⊤ | None ↦ ⊥ ] } ensures { result ≡ x % 256'
-    fails assuming "a pattern that binds a constant's name" "isn't the constant"
+    fails assuming "a pattern that binds a constant's name" 'matches anything: `ONE`'
+
+    # A variable that is used may have a small constant's name, and only a verdict refuses that.
+    edit $source 'fn main' 'const limit: u16 = 1; fn main'
+    edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some x) [ Some limit ↦ (λ (_ : ℕ). ⊤) limit | None ↦ ⊥ ] } ensures { result ≡ x % 256'
+    fails assuming "a variable with a constant's name" "isn't the constant"
 
     printf 'mod specs (Holds : Type 0) where\nabbrev pub It : Type 0\nIt = Holds\n' > "$here/assuming/specs/Lib.antt"
     edit $source 'fn main' 'ghost { from Rattle.assuming.specs ⊥ use It }; fn main'
@@ -123,7 +129,7 @@ check_assuming() {
     proves assuming 'an import whose result has a marker with no layout'
 
     edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some (x + 1)) [ Some x ↦ ⊤ | None ↦ ⊥ ] } ensures { result ≡ x % 256'
-    fails assuming "a pattern that binds a parameter's name" 'matches any value'
+    fails assuming "a pattern that binds a parameter's name" 'hide what is called `x`'
 
     local counted='#[repr(C)] #[derive(Drop)] struct Counted { id: u32, count: core::cell::Cell<u32> } unsafe extern "C" { #[total] #[link_name = "htons"] safe fn merge(a: &Counted, b: &Counted)'
     local merging='exchange(&mut x, &mut y); let it = Counted { id: 1, count: core::cell::Cell::new(2) }; merge(&it, &it);'

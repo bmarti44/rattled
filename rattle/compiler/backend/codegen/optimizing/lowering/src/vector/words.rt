@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause's variable has a name that nothing else has.
 
 //! A word of lanes at a time. The lines for neighboring words stand side by side, so that selection
 //! can join them.
@@ -392,10 +393,10 @@ pub(super) fn twice(bits: Word) -> Long
 fn spread(out: &mut Builder, lane: Word, w: Width) -> Long
     requires { Has out.old lane }
     ensures value {
-        (total index : _)
+        (count index : _)
         → Yields out.old out.new
             (λ world regs. Shows world regs (Side.Scalar lane w))
-            λ _ regs bits. IsPair regs w total index bits result
+            λ _ regs bits. IsPair regs w count index bits result
     }
     ensures exists { MakesLong out.old out.new result }
 {
