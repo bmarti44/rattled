@@ -28,7 +28,7 @@ A new problem gets a row before anyone works on it.
 | Gap or complaint | Today | Rows | Phase |
 |---|---|---|---|
 | **Safety and correctness** | | | |
-| Builds without proofs aren't memory safe | No check on an index or an overflow, 13 listed memory bugs, and `as u16` may [not cut a number off](https://github.com/anthropics/rattle/issues/281) | `F8`, `F9`, `R11`, `I281` | 3 |
+| Builds without proofs aren't memory safe | Operators and indexes are checked now, and where code relies on a contract it needs `unsafe`. Some listed memory bugs are left | `F8`, `F9` | 3 |
 | The front end silently changes programs | 56 more listed bugs. The same file can print [1 with Rust and 2 with Rattle](https://github.com/anthropics/rattle/issues/335), even when proved | `FE1`–`FE69`, `F22`, `I335` | 3 |
 | Contracts can say less than they seem to | 78 listed traps | `CT1`–`CT78` | 3 |
 | The proof checker can accept something false | 6 open cases, and 218 lesser ones. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |

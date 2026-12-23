@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: which `repr`s there are, and a verdict can take whole crates. -->
+<!-- Changed by the Rattled project: which `repr`s there are, a verdict can take whole crates, and a program without proofs has checks. -->
 # Rattle reference
 
 In Rattle each value has one owner, who can lend it to many readers with `&`, or to one writer with `&mut`. It has structs, enums, pattern matching, generics, traits, closures and `async`.
@@ -46,11 +46,11 @@ A crate's root may list the targets that it supports, as in `#![targets("x86_64-
 
 A constant or a static that calls the library, such as `AtomicUsize::new(0)` or `size_of`, needs `const_eval = True` in its crate's rule. So does a `thread_local!`.
 
-A program starts at `main`, which may also return its exit status as a `u8`. The build fails unless the proofs check. A rule with `proved = False` skips them, and those of the crates below it. Then nothing is guaranteed, even of safe code, and a proved crate can't depend on it.
+A program starts at `main`, which may also return its exit status as a `u8`. The build fails unless the proofs check. A rule with `proved = False` skips its own, and then [the program checks itself](#a-program-without-proofs). A proved crate can't depend on such a crate.
 
 A proved build that passes usually prints nothing. Its verdict prints any axioms, and notes on unusual options, such as changed limits or a small stack. `NAME.verdict` is the verified executable, and `bazel-bin/PACKAGE/NAME` is a copy of it. Both are the last successful build's, and can stay there after a build that fails. So go by Bazel's exit status, and not by whether they exist.
 
-`rattle build --unproved` skips them too, and needs no Bazel. With `--incremental` it keeps running, and builds again each time you press Enter, redoing only what your edits reach. With `--watch` it builds again whenever a file changes. It patches the executable, so the program behaves like a fresh build's but has other bytes. Unlike a fresh build, it needs a definition of each `extern "Rattle"` function, such as the allocator's, even if only unreached code calls it. Leaving out unused crates can avoid that. A session also doesn't recheck an impl for `str` or `[T]` when just its trait changes, so restart it then.
+`rattle build --unproved` skips all proofs, and needs no Bazel. With `--incremental` it keeps running, and builds again each time you press Enter, redoing only what your edits reach. With `--watch` it builds again whenever a file changes. It patches the executable, so the program behaves like a fresh build's but has other bytes. Unlike a fresh build, it needs a definition of each `extern "Rattle"` function, such as the allocator's, even if only unreached code calls it. Leaving out unused crates can avoid that. A session also doesn't recheck an impl for `str` or `[T]` when just its trait changes, so restart it then.
 
 [`#[test]` functions](../tests/runner/README.md) are proved like any other, by every build of a proved crate, unless its rule lists their module in `unproved_tests`. Crates that only tests use go in `test_deps`. To call a function with `io` clauses, [a test writes `always io { ⊤ }`](../tests/runner/README.md#tests-that-do-io).
 
@@ -69,7 +69,8 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `processor` | Which processor's `asm fn`s run their code. A verdict with such code holds only there. |
 | `const_eval` | Its constants run another crate's `const fn`, or need the layout of another crate's type |
 | `crate_edition`, `crate_features`, `crate_env`, `debug_assertions` | The edition, `cfg` features, `env!` values and debug assertions of its `.rs` files |
-| `proved` | `False` skips its proofs |
+| `proved` | `False` skips its proofs, and [the program checks itself](#a-program-without-proofs) |
+| `unchecked` | `True` leaves out those checks |
 | `unproved` | Modules that its theorem leaves out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant that is computed while compiling may call into such a module, since proofs see only its value. |
 | `axioms` | [The axioms](#axioms) that its specs and proofs may use |
 | `logic` | A `rattle_logic`, if its specs or proofs import other AnTT libraries |
@@ -77,6 +78,33 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `whole_crates` | Its verdict takes all of the `sliced` crates below it too, and lists in `NAME.verdict.left_out` what the crates' theorems leave out, but for constants |
 | `large`, `proof_megabytes` | Its steps of proving reserve more memory |
 | `threads` | Threads for each step. Raise it for a large crate. |
+
+### A program without proofs
+
+A program with `proved = False`, or from `rattle build --unproved`, checks indexes, overflow, division and casts while it runs, and stops if a check fails. That goes for all of its crates, proved or not, but for the standard library. By hand, those are the crates in `--library-crates`, so name none of yours there.
+
+| You write | A program without proofs |
+|---|---|
+| `a + b`, `a / b`, `a << n` and the like, on integers | Panics if it overflows or has no result |
+| `a[i]`, `&a[i..j]` | Panics if that is out of bounds |
+| `n as u8` | Panics if it isn't the same number, but keeps a NaN between floats. Between a float and an integer, it takes whole numbers up to 2^24 for `f32` and 2^53 for `f64` |
+| `x + y` on `f32` or `f64` | Checks nothing, so the result can be a NaN |
+
+That is about plain Rattle. The [Rust dialect](../tests/dialect/README.md) has its own checks of operators and indexes in every build, and its `as` cuts a number off, as in Rust.
+
+Nothing checks a contract while the program runs. So between crates, what only a proof can show needs `unsafe`, and you vouch for it as in Rust:
+
+- **To call or name a function that has a `requires`,** such as `std::vec::at`, which checks no bound. That goes for the functions of other crates and the methods of traits, unless the clause only passes on what a closure of yours requires.
+- **To write an impl of another crate's trait that has laws,** such as a `PartialEq` by hand, whose `==` has to be symmetric and transitive. Derive it, or write `unsafe impl`. The Rust dialect's [comparisons](../tests/dialect/README.md#comparisons) have no laws, so they need neither.
+- **To build or change a value of another crate's type that claims more than its fields' types do,** by a ghost field or an `impl Owns`. Reading or moving one needs nothing.
+
+Your own crate's functions, traits and types are checked code, so you may use them freely, even where a contract of yours then fails. That is a bug, but no harm to memory as long as no `unsafe` block counts on the contract. So a function, a closure or an `async` block with a `requires` can't have one. Make it an `unsafe fn`, or check the condition in its body and leave out the `requires`. As in Rust, a crate with `unsafe` code answers for whatever safe code can do with its public items.
+
+A crate's proofs change none of this, since they are about callers that keep its contracts. What you may call of the standard library without `unsafe` holds up without that. A dozen small modules of it have no proof, and their first lines say why they are safe.
+
+`unchecked = True` in the program's rule, or `--unchecked` by hand, leaves out these four checks, and the need for `unsafe` where only a proof can show something. Then even safe code can corrupt memory. The Rust dialect keeps its own checks. A program is either checked or not, so by hand each of its crates needs that option.
+
+Nothing proves that these checks are enough. [Some safe code can still corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
 
 ## Starting with no proofs
 
@@ -410,7 +438,7 @@ A `rattle_logic` lists the axioms that its libraries use or declare, and a crate
 | `n as u8` | The number fits. |
 | Arithmetic on `f32` or `f64` | The result isn't a NaN. |
 
-None of these is checked at run time. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
+A proved program checks none of these at run time. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
 
 Only the operators and `f64::sqrt` have that goal, so an `f64` can still be a NaN in a proved program. For example, `mul_add`, `hypot`, an iterator's `sum` and a generic `Add` can each give one. `MaybeNan::new` takes an `f64`, and `MaybeNan::<f32>::new` an `f32`. A float argument may be a NaN, so the default tactic doesn't prove even `a * 2.0`. [This function](../tests/programs/quadratic/roots/src/lib.rt) has clauses about floats, and [here](../tests/programs/quadratic/roots/proofs/NoNan.antt) is its proof.
 

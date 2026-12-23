@@ -89,6 +89,8 @@ Most tests lie in the folder's own `tests/`. "Proof only" means that there is a 
 - **Only tested:** that steps 1 to 9 give the right MIR. They are proved to be memory safe, and [parts of them more](../docs/THREAT_MODEL_DETAILS.md#what-the-compilers-own-proofs-say).
 - **Not covered:** any build without proofs, and the `rattle` executable itself. [The threat model](../docs/THREAT_MODEL.md#what-is-trusted) lists what is trusted.
 
+These crates rest on each other's proofs. So a test or tool with `proved = False` needs `unchecked = True` too, or the compiler asks for `unsafe` at thousands of calls.
+
 ## If this is wrong, look here
 
 Run a test from `rattle/` with `bazel test LABEL`, on x86-64 Linux. A target `NAME_run` runs a crate's tests, and the `NAME_test` beside it checks its proofs, which takes longer. For a program, `NAME_interpreter_test` runs its MIR: if that passes and `NAME_test` fails, look in `backend/`.

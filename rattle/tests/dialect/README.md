@@ -53,7 +53,7 @@ A dialect works as an edition does. Each module has one record of [settings](../
 | | `step: fn(u8)` | `where fn(u8): Unconditional`, likewise | `resolve/src/scope/implicit.rt` |
 | `implicit_alias_bounds` | `type A<T> = <T as Neg>::Output` | `type A<T: Neg>`, and any other bound that its type needs | `resolve/src/scope/witness.rt` |
 | `implicit_twins` | `trait A: Debug` | `dyn A` implements `DynDebug`, so a pointer to it is `Debug`. So does one that adds `Send`, `Sync` or `Unpin`. Plain Rattle's traits get no such impl. | `resolve/src/scope/twins.rt` |
-| `checked_operations` | `a + b`, `a[i]` | A check that aborts, and then the plain operation. A few operators call `core`. | `elaborate/src/walk/operations.rt`, `emit/arithmetic.rt` |
+| `checked_operations`, also in plain Rattle [without a proof](../../docs/REFERENCE.md#a-program-without-proofs) | `a + b`, `a[i]` | A check that aborts, and then the plain operation. A few operators call `core`. | `elaborate/src/walk/operations.rt`, `emit/arithmetic.rt` |
 | | `&s[i..j]` | `s.get(i..j).unwrap()` | `elaborate/src/walk/slices.rt` |
 | | `x.sqrt()`, `s.split_at(n)` | A second version of the method, with no precondition | `resolve/src/definitions/members.rt` |
 | `lossy_casts` | `a as T` | A call into `core` that has no precondition | `elaborate/src/walk/operations.rt` |
@@ -96,7 +96,7 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 
 In either dialect, a call takes the first method that fits, by Rattle's types and Rattle's library. That may not be the one that you expect, and nothing warns of it yet. A verdict is about the method that runs. To be sure of one, call it through its trait, as `Trait::name(&value)`.
 
-- **The library's extra methods come before your trait's,** as `try_push` on a `Vec` and `close` on a `File` do. One of a library trait, such as `call`, can make yours ambiguous. So can `is` and the three downcasts on a `dyn Error`, and `error_outline` on any error. On a `Box<dyn Error>`, `downcast_mut` comes before a `&self` method of that name from your impl for any `T: Error + ?Sized`. A few, such as `destroy_empty`, have a `requires`, which only a proof checks.
+- **The library's extra methods come before your trait's,** as `try_push` on a `Vec` and `close` on a `File` do. One of a library trait, such as `call`, can make yours ambiguous. So can `is` and the three downcasts on a `dyn Error`, and `error_outline` on any error. On a `Box<dyn Error>`, `downcast_mut` comes before a `&self` method of that name from your impl for any `T: Error + ?Sized`. A few, such as `destroy_empty`, have a `requires`, so without a proof a call needs `unsafe`.
 - **A reference is `Drop`,** so calling your own `fn drop(self)` through one finds `Drop::drop`, and is refused.
 - **Where the library lacks a usual method,** your trait's method of that name runs.
 - **Where it lacks a usual impl,** lookup passes over an impl that needs it. For example, a `String` isn't `Deref` or `Index<RangeFull>`.
@@ -139,7 +139,7 @@ In either dialect, a call takes the first method that fits, by Rattle's types an
 - **`#![no_std]` hides nothing,** so `sort` and `sqrt` still come first, and your trait's `to_string` can be ambiguous.
 - **A `&mut dyn Fn(..)` that binds lifetimes is `Fn`,** so a blanket impl over `Fn` can come before your impl for it, or for a `&` or a `Box` of it. A wrapper's method that asks for `Fn` likewise comes before a trait's. On a `&mut`, a `Box` or a guard of a `dyn Fn` or `dyn FnMut` that binds lifetimes, a blanket impl over any of the call traits also comes before an `impl<T: ?Sized>` for that pointer, or your impl for a `&` of the `dyn`.
 - **`std::io` has a `read` and a `write`,** so those names are ambiguous under globs of both `io` and `fs`.
-- **`std::vec` has unchecked functions, such as `at` and `extend_from_own`.** `use std::vec::*` in a function hides your own of those names, so an unproved build can read out of bounds. So can a glob of `alloc::vec`, `core::slot`, `core::slice`, `std::alloc`, `std::io` or `std::os::linux`, which have such functions too. With `SliceIndex` in scope, by name or by a glob, its `index` and `get` come before your trait's, and `index` checks no bound.
+- **`std::vec` has unchecked functions, such as `at` and `extend_from_own`.** `use std::vec::*` in a function hides your own of those names. Without a proof a call of one is then refused outside of `unsafe`. So it is with a glob of `alloc::vec`, `core::slot`, `core::slice`, `std::alloc`, `std::io` or `std::os::linux`, which have such functions too, and with the `index` of `SliceIndex`. With that trait in scope, by name or by a glob, its `index` and `get` come before your trait's.
 
 ## Macros
 
@@ -197,6 +197,7 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **An order whose right operand needs a coercion,** if the left one, or what it points to, is a pinned pointer or a type parameter, as in `&T < &&T`, or has an associated type or one that a bound or your impl orders against another. Your impl for two references also applies only once their types are known, literals included, and not under another bound on the left's, or on a type around it, like `Option<&T>`. If their targets can be compared, those are instead. A coercion inside that operand can be refused too, as in `["a"] < [&string]`, and so can `slice < string.as_ref()`.
 - **An order between two forms of a path,** such as a `&Path` and a `PathBuf`.
 - **A literal with no suffix for an operator's trait, if one side is a reference,** as in `x.add(1)` on a `&u64`. Write `1u64`, or use the operator.
+- **`impl AsRef<Path>` for your own type, in a program without proofs.** Its trait promises one path for each value, and nothing would show that. Give your type a method that returns its `&Path`, and pass that. An `unsafe impl` works too, but Rust itself refuses it, so a file for both needs a feature that chooses between two impls.
 - **Some views as a path or as the system's text.** `Components` and a path's `Iter` have neither. A `Cow<OsStr>` and a `&mut` have only `AsRef<OsStr>`, and a `&dyn` of either trait can't be passed where that trait is a bound.
 - **A coercion of the argument of `eq`, `lt` or their like, by your impl for a reference.** The library's impl for two references fits too, so `(&&list).lt(&&other)` needs one `&` less on the right.
 - **Comparing a `&str` or a `&[T]` with what a generic call passes on,** as in `bytes.cmp(black_box(other))` or `text.eq(black_box(other))`. A `let` avoids it.

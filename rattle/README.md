@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the memory that the bootstrap takes, and the processor. -->
+<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, and a program without proofs has checks. -->
 # Rattle
 
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
@@ -40,7 +40,7 @@ The first build checks the logic and standard library, which takes about 5 minut
 
 ## Building without proofs
 
-`rattle build --unproved` skips all proofs, which is the fastest way to iterate. Rattle makes no guarantees for these builds, and even safe code can corrupt memory.
+`rattle build --unproved` skips all proofs, which is the fastest way to iterate. The program then [checks indexes, overflow, division and casts](docs/REFERENCE.md#a-program-without-proofs) while it runs.
 
 ```sh
 bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std}
