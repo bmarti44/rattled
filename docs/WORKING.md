@@ -20,6 +20,7 @@
 | `./dev check [PATH]` | Is my change right so far? That is formatting, the repository's rules, and the tests of the AnTT crates that it touches. |
 | `./dev test [TARGET]` | Does the compiler of my last commit still do everything right? GitHub builds it and runs the Bazel tests of `TARGET`, such as `//tests/language/...`, or all 4,449. It refuses if there are uncommitted changes. |
 | `./dev diff [TARGET]` | *Phase 2.* What did my compiler change really do? It lists the functions whose intermediate code changed. |
+| `./dev review FILE [ID]` | What does Astra say about it? It reads the repository and nothing else. [More below](#review-at-the-end-of-each-phase). |
 | `./dev merge BRANCH` | May this change go in? If it keeps every rule, `main` moves to it. |
 | `./dev learn` | What goes wrong for agents again and again, and did the fixes work? |
 
@@ -82,12 +83,14 @@ The less a machine can check, the higher the effort. Each sub-agent call sets `m
 
 ### Review at the end of each phase
 
-A fresh Astra session reviews each phase, and its later rounds resume that same session in the same worktree:
+A fresh Astra session reviews each phase, and its later rounds go on with that same session in the same worktree. The prompt is in a file:
 
 ```sh
-codex --search exec --subagents -m gpt-6.3-astra -c model_reasoning_effort=xhigh -s read-only -C <throwaway worktree> "<prompt>"
-codex --search exec resume -m gpt-6.3-astra -c model_reasoning_effort=xhigh -c sandbox_mode=read-only <session id> "<what was fixed, what was rejected and why>"
+./dev review PROMPT             # a new review of the worktree that this runs in
+./dev review PROMPT SESSION     # the next round: what was fixed, what was rejected and why
 ```
+
+The reviewers can read the repository and the installed tools, but not the owner's other files or the shell's variables, which can hold passwords.
 
 The prompt says:
 
