@@ -22,6 +22,8 @@ from urllib.parse import unquote, urlparse
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
 WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
+# But to prove a whole compiler takes two hours and 71 GB of disk. This gives each of them a part of its own, of 16.
+COMPILERS = {f"//compiler/cli/{name}:{name}": 1000 for name in ("bootstrap", "rattle", "verified")}
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
@@ -137,7 +139,7 @@ def features():
 
 def main(part, parts, *named):
     rules, processor = all_targets(named), features()
-    weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
+    weights = {label: COMPILERS.get(label) or WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     targets = {label: hoped(rules[label], processor) for label in part_of(weights, int(part), int(parts))}
     names, events = Path("targets").resolve(), Path("events.json").resolve()
     names.write_text("\n".join(targets), encoding="utf-8")

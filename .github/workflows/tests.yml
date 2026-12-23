@@ -1,5 +1,5 @@
 # Runs upstream's Bazel tests with the commit's own compiler, and builds all else that `bazel test`
-# would, since that checks proofs too: everything on twelve machines, or the named targets on one. It
+# would, since that checks proofs too: everything on sixteen machines, or the named targets on one. It
 # records a result for each. All use one build of the compiler. With everything, the build of the
 # processor's model runs too, and AnTT's own gate if the commit's AnTT isn't main's. The last job passes
 # if all of that has, and runs the tests that a part had no AVX-512 for. ./dev test starts it, and
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.targets && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]') }}
+        part: ${{ fromJSON(inputs.targets && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]') }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
