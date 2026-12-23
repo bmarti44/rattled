@@ -23,6 +23,8 @@ import pinned
 import promises
 
 REPOSITORY = "bmarti44/rattled"
+# Upstream's folders. Some of its tests read documentation too, so nothing in them goes in without all tests.
+TESTED = ("rattle/", "antt/", "x86-model/")
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
 # processors mean, how the compiler is built, and how it asks for proofs and runs tests.
 JUDGES = re.compile(
@@ -58,12 +60,12 @@ def refusals(contains_main, files, taken_back, comments, checks):
         yield from (f"  {each}" for each in judges[:20])
         if judges[20:]:
             yield f"  and {len(judges) - 20} more"
-    if "check" not in [name for name, _ in checks]:
-        yield "GitHub hasn't checked it. Push the branch"
-    for name, conclusion in checks:
-        # Another job may have nothing to do for a change.
-        if conclusion != "success" and (name == "check" or conclusion != "skipped"):
-            yield f"on GitHub, {name} says {conclusion or 'nothing yet'}"
+    if ("check", "success") not in checks:
+        yield "it hasn't passed GitHub's check, which begins when you push the branch"
+    if any(file.startswith(TESTED) for file in files) and ("all tests", "success") not in checks:
+        yield "it hasn't passed all tests on GitHub. Run ./dev test"
+    # A job is skipped if it has nothing to do for a change, or if one failed that it needs.
+    yield from (f"on GitHub, {name} says {how or 'nothing yet'}" for name, how in checks if how not in ("success", "skipped"))
 
 
 def move_main(branch, commit, judged_by):

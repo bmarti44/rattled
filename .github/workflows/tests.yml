@@ -1,6 +1,7 @@
 # Runs upstream's Bazel tests with the commit's own compiler, and records a result for each: all of
 # them on twelve machines, or those of the named targets on one. All use one build of the compiler.
-# With all of them, AnTT's own gate and the build of the processor's model run too. ./dev test starts it.
+# With all of them, AnTT's own gate and the build of the processor's model run too. ./dev test starts it,
+# and ./dev merge asks for the last job if a change touches one of upstream's folders.
 
 name: Tests
 
@@ -135,3 +136,11 @@ jobs:
         env:
           ANTT_HOME: ${{ github.workspace }}/antt
         run: tools/ci/measure.py model x86-model/env.sh x86-model/build_all.sh
+
+  all-tests:
+    name: all tests
+    if: ${{ !inputs.targets }}
+    needs: [test, antt, model] # and it is skipped if one of them fails
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Every test of upstream's passed at $GITHUB_SHA"

@@ -17,7 +17,10 @@ INTENT = "Intent: yes, goal 2\nIt keeps the rules from being skipped."
 JUDGE = "Judge: yes, Astra, it only adds a rule"
 
 
-def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=(("check", "success"),)):
+PASSED = [("check", "success"), ("all tests", "success")]
+
+
+def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=PASSED):
     return " ".join(refusals(contains_main, files, taken_back, comments, checks))
 
 
@@ -82,15 +85,21 @@ class Refusals(unittest.TestCase):
     def test_github_has_to_pass(self):
         self.assertIn("failure", refused(checks=[("check", "failure")]))
         self.assertIn("nothing yet", refused(checks=[("check", None)]))
-        self.assertIn("hasn't checked", refused(checks=[]))
-        self.assertIn("build", refused(checks=[("check", "success"), ("build", "failure")]))
+        self.assertIn("GitHub's check", refused(checks=[]))
+        self.assertIn("build", refused(checks=[*PASSED, ("build", "failure")]))
 
     def test_a_skipped_check_is_no_pass(self):
-        self.assertIn("skipped", refused(checks=[("check", "skipped")]))
-        self.assertEqual(refused(checks=[("check", "success"), ("publish", "skipped")]), "")
+        self.assertIn("GitHub's check", refused(checks=[("check", "skipped")]))
+        self.assertEqual(refused(checks=[*PASSED, ("publish", "skipped")]), "")
 
     def test_a_failure_beside_a_pass_of_the_same_name(self):
-        self.assertIn("failure", refused(checks=[("check", "success"), ("build", "failure"), ("build", "success")]))
+        self.assertIn("failure", refused(checks=[*PASSED, ("build", "failure"), ("build", "success")]))
+
+    def test_code_needs_all_tests(self):
+        few, code = [("check", "success"), ("all tests", "skipped")], "rattle/compiler/lower/src/lib.rt"
+        self.assertEqual(refused(checks=few), "")
+        self.assertIn("all tests", refused(checks=few, files=["docs/x.md", code]))
+        self.assertEqual(refused(checks=[*few, *PASSED], files=[code]), "")
 
 
 class MovingMain(unittest.TestCase):
