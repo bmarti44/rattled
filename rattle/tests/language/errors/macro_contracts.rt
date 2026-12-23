@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-
+// Changed by the Rattled project: tests of our fixes.
 // Each call breaks one rule of docs/MACROS.md.
 
 macro_rules! weaken {
@@ -73,3 +73,6 @@ macro_rules! forgets {
 }
 
 forgets!(fn documented() spec /** This doesn't hide the clause. */ { false } {});
+
+// This is a name too, and not the number 1.
+below!(a_name_like_a_number, _1);

@@ -1,6 +1,6 @@
 # Contracts in macros
 
-<!-- Changed by the Rattled project: which patterns can have a $name. -->
+<!-- Changed by the Rattled project: which patterns can have a $name, and every form of a number in a contract. -->
 
 **This is provisional.** A macro's rules may write clauses, ghost members, ghost fields and marks such as `#[total]`.
 
@@ -25,7 +25,7 @@ AnTT parses the text as it is written, and each `$name` in it is a variable that
 
 | Argument | Value |
 |---|---|
-| `255`, `0xff` | That `ℕ`. It can't have a sign or a suffix. |
+| `255`, `0xff`, `0o377`, `0b1111_1111` | That `ℕ`. It can't have a sign or a suffix. |
 | `true`, `false` | That `Bool` |
 | `specs::Order::Less` | That public item of the crate's `specs/`, by its modules' own names |
 

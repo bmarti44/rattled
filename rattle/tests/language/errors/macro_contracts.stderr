@@ -64,4 +64,10 @@ error: a contract can't be passed to a macro
 75 | forgets!(fn documented() spec /** This doesn't hide the clause. */ { false } {});
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 11 errors
+error: a `$name` in antt text has to be a number with no sign or suffix, `true`, `false`, or a path like `specs::Order::less`
+  --> macro_contracts.rt:78:1
+   |
+78 | below!(a_name_like_a_number, _1);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 12 errors

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 //! Proofs about code that macros wrote, with a computed constant and a `char`.
 
@@ -35,6 +36,15 @@ macro_rules! digits {
 }
 
 digits!('0' => 0, '1' => 1);
+
+/// In a clause, a number means the same as in code.
+macro_rules! constant {
+    ($name:ident, $value:expr) => { fn $name() -> u8 ensures { result ≡ $value } { $value } };
+}
+
+constant!(binary, 0b1010);
+constant!(octal, 0o1_7);
+constant!(hexadecimal, 0x_fF);
 
 fn double_of_next(value: u8) -> u8
     requires { value < 100 }

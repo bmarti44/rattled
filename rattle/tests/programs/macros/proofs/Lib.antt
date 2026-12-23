@@ -1,11 +1,22 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: tests of our fixes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Guarantee
 
-from Rattle.macros.crate.needs use double_of_next-needs, main-needs
+from Rattle.macros.crate.needs use
+    binary-needs, double_of_next-needs, hexadecimal-needs, main-needs, octal-needs
+
+pub binary {𝓁} : binary-needs {𝓁}
+binary = record { returns = λ known. omega }
+
+pub octal {𝓁} : octal-needs {𝓁}
+octal = record { returns = λ known. omega }
+
+pub hexadecimal {𝓁} : hexadecimal-needs {𝓁}
+hexadecimal = record { returns = λ known. omega }
 
 pub double_of_next {𝓁} : double_of_next-needs {𝓁}
 double_of_next = record {

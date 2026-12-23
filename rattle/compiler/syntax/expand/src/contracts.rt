@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: every form of a number in a contract that a macro writes.
 
 //! The contracts that a macro writes. `docs/MACROS.md` has the rules.
 //!
@@ -97,22 +98,30 @@ impl Constant {
     }
 }
 
-/// In decimal or hexadecimal, with no suffix.
+/// With no suffix. Only after a prefix can an underscore come first, since `_1` is a name.
 fn number(spelling: &str) -> Option<u128> {
-    let (digits, radix) = match spelling.strip_prefix("0x") {
-        Some(digits) => (digits, 16u128),
-        None => (spelling, 10u128),
+    let (digits, radix) = if let Some(digits) = spelling.strip_prefix("0x") {
+        (digits, 16u128)
+    } else if let Some(digits) = spelling.strip_prefix("0o") {
+        (digits, 8u128)
+    } else if let Some(digits) = spelling.strip_prefix("0b") {
+        (digits, 2u128)
+    } else {
+        (spelling, 10u128)
     };
 
     let mut value = None;
     for &byte in digits.as_bytes() {
         let digit = match byte {
-            b'_' if value.is_some() => continue,
+            b'_' if value.is_some() || radix != 10 => continue,
             b'0'..=b'9' => byte.wrapping_sub(b'0'),
-            b'a'..=b'f' if radix == 16 => byte.wrapping_sub(b'a').wrapping_add(10),
-            b'A'..=b'F' if radix == 16 => byte.wrapping_sub(b'A').wrapping_add(10),
+            b'a'..=b'f' => byte.wrapping_sub(b'a').wrapping_add(10),
+            b'A'..=b'F' => byte.wrapping_sub(b'A').wrapping_add(10),
             _ => return None,
         };
+        if digit as u128 >= radix {
+            return None;
+        }
         value = Some(
             value
                 .unwrap_or(0u128)
