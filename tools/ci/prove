@@ -14,7 +14,7 @@ unproved=$(bazelisk query --noshow_progress "let all = set($*) in \$all
   - attr(proved, 1, kind('^_binary rule$', \$all))
   - attr(proved, 1, attr(proves_on_build, 1, kind('^_library rule$', \$all)))")
 if [ "$unproved" ]; then
-  echo "::error::Building this doesn't check a proof: ${unproved//$'\n'/ }"
+  echo "::error::A build of this could pass with nothing proved: ${unproved//$'\n'/ }"
   echo "If it has proofs, bazelisk test checks them with its theorem test. //compiler:proved has all of the compiler's."
   exit 1
 fi
