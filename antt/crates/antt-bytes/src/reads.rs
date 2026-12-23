@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a set of reads has one encoding, also where two are of one name and kind.
 
 //! What a check read of other modules, and what a module shows its readers: lists of one shape.
 
@@ -178,12 +179,13 @@ pub struct OwnedRead {
 /// tag byte as in the record packs, an index into the names, the 32-byte hash, and its owner: 0 for none, else
 /// one more than an index into the names) — integers in the
 /// packs' varint form ([`crate::bytes`]). The reads are written sorted by
-/// (name, kind), whatever order they come in, so the bytes are a function of the set.
+/// (name, kind, hash, owner), whatever order they come in, so the bytes are a function of the set.
 pub fn encode_reads(reads: &[OwnedRead]) -> Vec<u8> {
     use crate::bytes::{put_str, put_uint};
     let mut reads: Vec<&OwnedRead> = reads.iter().collect();
-    reads.sort_by(|a, b| {
-        (&*a.read.name, a.read.kind.tag()).cmp(&(&*b.read.name, b.read.kind.tag()))
+    reads.sort_by_key(|&it| {
+        let (read, owner) = (&it.read, it.owner.as_deref());
+        (&*read.name, read.kind.tag(), &read.hash.0, owner)
     });
     // (the reads' names are in order by now, and the owners are few)
     let owners: BTreeSet<&str> = reads.iter().filter_map(|r| r.owner.as_deref()).collect();
@@ -405,4 +407,30 @@ pub enum Led {
     /// No name led into the module, but it declares an item that a `use` leaf brings or that a path ends in: another module passes the item on by
     /// `pub use`.
     ByAnItem,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two modules can be asked for one spelling, and one name can be read with two answers.
+    #[test]
+    fn a_set_of_reads_has_one_encoding() {
+        let read = |hash, owner: Option<&str>| OwnedRead {
+            read: Read {
+                kind: ReadKind::Named,
+                name: "x".into(),
+                hash,
+            },
+            owner: owner.map(Into::into),
+        };
+        let all = [
+            read(NAME_FREE, None),
+            read(NAME_FREE, Some("A")),
+            read(NAME_FREE, Some("B")),
+            read(NAME_TAKEN, Some("A")),
+        ];
+        let [a, b, c, d] = all.clone();
+        assert_eq!(encode_reads(&all), encode_reads(&[d, b, c, a]));
+    }
 }
