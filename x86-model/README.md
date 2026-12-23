@@ -1,5 +1,7 @@
 # x86-model
 
+<!-- Changed by the Rattled project: what `build_all.sh` needs. -->
+
 This project contains a formal model of x86 processors developed in both Lean and AnTT. The formal processor models are accompanied by a `UserMachine` model (that provides an idealized operating system interface for user-level processes), as well as a runner that executes binaries on the semantics, a set of example programs, and a small verified compiler. The runner and the compiler are only provided as Lean implementations, and the examples are scripts that use the runner.
 
 | Folder | Contents |
@@ -24,7 +26,7 @@ Build using Lean, installed through [elan](https://github.com/leanprover/elan). 
 export ANTT_HOME=/path/to/antt-checkout
 ```
 
-The `env.sh` script puts AnTT on `PATH` and links its libraries. Use `./env.sh ./build_all.sh` to build all Lean and AnTT components, or `lake build` for the Lean ones alone. `x86-run` needs x86-64 Linux and a C compiler, and Linux 6.7 or later to run processes. Both builds leave it out on other systems.
+The `env.sh` script puts AnTT on `PATH` and links its libraries. Use `./env.sh ./build_all.sh` to build all Lean and AnTT components, or `lake build` for the Lean ones alone. `x86-run` needs x86-64 Linux and a C compiler, and Linux 6.7 or later to run processes. Both builds leave it out on other systems. `build_all.sh` also runs the checks of the runner and of its examples, so it needs that kernel.
 
 ## Demo
 
