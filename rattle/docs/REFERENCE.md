@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: which `repr`s there are, a verdict can take whole crates, and a program without proofs has checks. -->
+<!-- Changed by the Rattled project: which `repr`s there are, a verdict can take whole crates, a program without proofs has checks, and only verdict.sh gives a verdict that counts. -->
 # Rattle reference
 
 In Rattle each value has one owner, who can lend it to many readers with `&`, or to one writer with `&mut`. It has structs, enums, pattern matching, generics, traits, closures and `async`.
@@ -28,7 +28,7 @@ rattle_binary(
 
 The rule's name is the crate's, so it has to be an identifier, and not a keyword. The crate's root is `src/main.rt` or `src/lib.rt`. By default, every rule in a Bazel package takes that package's `src/`, `specs/` and `proofs/`, so give a library with proofs and its binary a folder each.
 
-A crate may be in a Bazel module of your own, as [this one](../tests/outside) is. Copy `.bazelversion` there, and write our labels as `@rattle//library/std`, and our flags as `--@rattle//bazel:max_type_depth`. A crate is visible to every package unless its rule says otherwise, but a `rattle_logic` needs a `visibility` for that. Each module checks the logic and the library's proofs again.
+A crate may be in a Bazel module of your own, as [this one](../tests/outside) is. Copy `.bazelversion` there, and write our labels as `@rattle//library/std`, and our flags as `--@rattle//bazel:max_type_depth`. A crate is visible to every package unless its rule says otherwise, but a `rattle_logic` needs a `visibility` for that. Each module checks the logic and the library's proofs again. A program there can't get [a verdict that counts](THREAT_MODEL.md#which-build-counts) yet.
 
 A crate's name is its target's, up to the first dot. So a second rule for the same proved source, such as one with `o3 = True`, needs a name like `NAME.o3`. With `whole_program = True` as well, O3 optimizes all of a program's crates as one, which can make it faster.
 
@@ -48,7 +48,11 @@ A constant or a static that calls the library, such as `AtomicUsize::new(0)` or 
 
 A program starts at `main`, which may also return its exit status as a `u8`. The build fails unless the proofs check. A rule with `proved = False` skips its own, and then [the program checks itself](#a-program-without-proofs). A proved crate can't depend on such a crate.
 
-A proved build that passes usually prints nothing. Its verdict prints any axioms, and notes on unusual options, such as changed limits or a small stack. `NAME.verdict` is the verified executable, and `bazel-bin/PACKAGE/NAME` is a copy of it. Both are the last successful build's, and can stay there after a build that fails. So go by Bazel's exit status, and not by whether they exist.
+A proved build that passes usually prints nothing. Its verdict prints any axioms, and notes on unusual options, such as changed limits or a small stack. `bazel-bin/PACKAGE/NAME` is the executable, which can stay there after a later build fails.
+
+**That is a development build. Only `rattle/verdict.sh //PACKAGE:NAME` gives a verdict that counts**, for a program or a library of this repository. It builds the target and all below it from your last commit and from nothing else, so commit your changes first. Then it has both of AnTT's kernels check all that the proof rests on again. If it prints `VERDICT`, it leaves the executable and the lists in `build/verdicts`. If not, it prints `NO VERDICT` and why. On 4 cores with 16 GB of memory that took 11 to 21 minutes, up to 10 GB of memory and 9 GB of disk.
+
+A library's verdict is that of an empty program which links all of it, so it has no executable. A contract can still be false for some callers, so only rely on it from a program with its own verdict. A library gets no verdict if it or a crate below it has foreign code, nor if it allocates and its own `deps` don't have `std`.
 
 `rattle build --unproved` skips all proofs, and needs no Bazel. With `--incremental` it keeps running, and builds again each time you press Enter, redoing only what your edits reach. With `--watch` it builds again whenever a file changes. It patches the executable, so the program behaves like a fresh build's but has other bytes. Unlike a fresh build, it needs a definition of each `extern "Rattle"` function, such as the allocator's, even if only unreached code calls it. Leaving out unused crates can avoid that. A session also doesn't recheck an impl for `str` or `[T]` when just its trait changes, so restart it then.
 

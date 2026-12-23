@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, and a program without proofs has checks. -->
+<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, and verdict.sh. -->
 # Rattle
 
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
@@ -36,7 +36,7 @@ echo hello | bazel run //tests/programs/cat   # prove a program that copies its 
 bazel test //tests/runner/stack:stack_test    # run a crate's #[test] functions
 ```
 
-The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
+The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. It is a development build, like every other. `./verdict.sh //tests/programs/cat` says whether that program has [a verdict that counts](docs/THREAT_MODEL.md#which-build-counts). See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
 
 ## Building without proofs
 

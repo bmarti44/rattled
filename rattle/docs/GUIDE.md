@@ -1,6 +1,6 @@
 # A guide to Rattle
 
-<!-- Changed by the Rattled project: a program without proofs has checks. -->
+<!-- Changed by the Rattled project: a program without proofs has checks, and only verdict.sh gives a verdict that counts. -->
 
 Rattle should feel familiar if you know Rust. Each value has a single owner, who can lend it to many readers with `&` or to one writer with `&mut`, and the language has structs, enums, pattern matching, generics, traits, closures and `async`.
 
@@ -31,7 +31,9 @@ The crate's name is defined in its Bazel file, and its root is `src/main.rt` or 
 
 Building a crate also verifies it, including its [`#[test]` functions](../tests/runner/README.md), and the build fails unless every proof checks, apart from any modules that its Bazel file lists as unproved. A passing build prints nothing about its proofs except for any axioms, and `o3 = True` in a binary's rule gives you an optimized executable. A build verifies the whole crate again after each edit, so we have a few ways to iterate faster.
 
-- **Incremental checking**: `bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific functions. You still need a normal build to verify the whole program.
+Every build is a development build. Once you are done, `rattle/verdict.sh //PACKAGE:NAME` says whether a program or a library has [a verdict that counts](THREAT_MODEL.md#which-build-counts).
+
+- **Incremental checking**: `bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific functions. You still need a normal build to check the whole program.
 - **Skipping proofs**: `proved = False` in a rule skips its proofs, and a verified crate can't depend on it. `rattle build --unproved` skips all proofs, works without Bazel, and supports `--incremental` and `--watch`. Such a program [checks each index, sum, division and cast while it runs](REFERENCE.md#a-program-without-proofs) instead, but no contract, so those are yours to keep.
 
 ## Starting without proofs

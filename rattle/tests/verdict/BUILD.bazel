@@ -1,0 +1,18 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# It runs Bazel itself, in a copy of the tree, so it needs the network, 15 GB of disk and most of the memory.
+sh_test(
+    name = "command_test",
+    size = "enormous",
+    srcs = ["command.sh"],
+    data = ["//:bootstrapped"],
+    tags = [
+        "exclusive",
+        "local",
+        "manual",
+        "requires-network",
+    ],
+)

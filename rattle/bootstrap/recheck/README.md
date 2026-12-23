@@ -1,6 +1,7 @@
+<!-- Changed by the Rattled project: what verdict.sh does already. -->
 # Rechecking a verdict
 
-A verdict is normally checked by the compiler's own binary. `recheck.sh` checks it again with only AnTT, and then has the small backend compile the MIR that was proved. So the executable meets its claim even if the compiler that made the proofs was wrong. If you don't trust the proofs' author, or the compiler that made their caches, set `KERNEL=both`. A hostile compiler also must not be able to change this tree or AnTT, so run it in a sandbox, or recheck in a fresh checkout that is given only its caches.
+A verdict that [`verdict.sh`](../../verdict.sh) gives was checked by the compiler's own binary, and then by both kernels. But what the proof states, and that the executable is of the same MIR, is still that binary's word. `recheck.sh` needs neither: it checks the proof against a claim with only AnTT, and then has the small backend compile the MIR that was proved. So the executable meets its claim even if the compiler that made the proofs was wrong. If you don't trust the proofs' author, or the compiler that made their caches, set `KERNEL=both`. A hostile compiler also must not be able to change this tree or AnTT, so run it in a sandbox, or recheck in a fresh checkout that is given only its caches.
 
 1. AnTT checks the claim, from `claims/` and the crates' `specs/`.
 2. The verdict's MIR is written out as modules, with search trees for the backend.
