@@ -11,6 +11,10 @@ Most lines of a new program are wrong. Those that a compiler refuses are blanked
 topic's program has 100 small cases, and each runs in a process of its own. A comparison is one case, or one
 program without a topic, that ran to its end both without optimization and in one other way.
 
+Rust doesn't get a case that says ONLY_RATTLE. A case of the topic "faults" goes wrong on purpose, and may only return,
+panic with a message, or say that it ran out of memory if it asks for more than there can be. So any other ending is a
+finding, even if all ways agree on it.
+
 Where Rust disagrees, KNOWN may explain it by rows of docs/known-problems.csv that are open or a limit. All else is
 new, and fails.
 """
@@ -36,11 +40,14 @@ PLAIN = "plain"  # the programs of two crates, which have no topic
 # Not foreign: its functions need Rust's linker, and the interpreter runs no foreign code.
 TOPICS = re.findall(r"^mod (?!foreign;)(\w+);", (RANDOM / "src/topics.rt").read_text(encoding="utf-8"), re.MULTILINE)
 DIALECT = "#![dialect(Rust)]"
+ONLY_RATTLE = "// only Rattle"
 
 BUILDS = {"unoptimized": ["--baseline"], "dev": [], "O3": ["-O3"], "unchecked": ["-O3", "--unchecked"]}
 WAYS = ["dev", "O3", "unchecked", "interpreter", "Rust"]  # each is compared with "unoptimized"
 # How a run ends that got to its end. Any other ending, such as "ran out of time", allows no comparison.
 FINISHED = ("returned ", "panicked", "died ", "faulted: ", "deadlocked")
+NO_MESSAGE = "died without a message"
+CLEAR = ("returned ", "panicked")  # those that the topic "faults" allows
 
 with (ROOT / "docs/known-problems.csv").open(encoding="utf-8") as rows:
     STANDING = {row["id"] for row in csv.DictReader(rows) if row["status"] in ("open", "limit")}
@@ -58,6 +65,7 @@ KNOWN = {
     "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
     "RT7": (r"\bx\.eq\(", r"^(clone|eq|drop) #.*\n", ""),
 }
+ASKS_TOO_MUCH = re.compile(r"(\b(reserve|repeat|with_capacity)\(|\bvec!\[[^;\n]*; )(i\()?usize::MAX")
 
 COMPILING = 120  # seconds for one step of a compiler
 RUNNING = 10  # seconds for one run
@@ -73,8 +81,8 @@ class Stuck(Exception):
 class Program:
     """The lines of each crate. A blanked line stays as an empty one, so the others keep their numbers."""
 
-    def __init__(self, seed, topic, crates):
-        self.seed, self.topic, self.crates = seed, topic, crates
+    def __init__(self, seed, topic, crates, only_rattle=frozenset()):
+        self.seed, self.topic, self.crates, self.only_rattle = seed, topic, crates, only_rattle
 
     @classmethod
     def parse(cls, seed, topic, text):
@@ -82,12 +90,14 @@ class Program:
             library, start, app = text.partition("use library::{a, base};")
             return cls(seed, topic, {"library": library.split("\n"), "app": (start + app).split("\n")})
         # A case's part lies in either crate, and is `pub` in the lower one.
-        library, cases = [DIALECT], [DIALECT, "use library::*;"]
+        library, cases, only_rattle = [DIALECT], [DIALECT, "use library::*;"], set()
         for piece in re.split(r"^(?=(?:pub )?mod (?:part|case)\d+ \{)", text, flags=re.MULTILINE):
             (library if piece.startswith("pub ") else cases).extend(piece.split("\n"))
+            if ONLY_RATTLE in piece:
+                only_rattle.add(int(re.search(r"\d+", piece)[0]))
         arms = [f"{number} => case{number}::run()," for number in re.findall(r"^mod case(\d+)", text, re.MULTILINE)]
         cases += ["pub fn run(case: u32) { match case {", *arms, "_ => {}", "} }"]
-        return cls(seed, topic, {"library": library, "cases": cases})
+        return cls(seed, topic, {"library": library, "cases": cases}, only_rattle)
 
     def cases(self):
         """The numbers of the cases that are left. A program without a topic is one case."""
@@ -95,9 +105,12 @@ class Program:
             return [0]
         return [int(match[1]) for match in (re.match(r"(\d+) => case", line) for line in self.crates["cases"]) if match]
 
+    def source(self):
+        return "\n".join(line for lines in self.crates.values() for line in lines)
+
     def only(self, cases):
         """A copy without the other cases."""
-        copy = Program(self.seed, self.topic, {name: list(lines) for name, lines in self.crates.items()})
+        copy = Program(self.seed, self.topic, {name: list(lines) for name, lines in self.crates.items()}, self.only_rattle)
         for name, lines in copy.crates.items():
             for index, line in enumerate(lines):
                 match = re.match(r"(?:(?:pub )?mod (?:part|case))?(\d+) (?:\{|=> case)", line)
@@ -122,18 +135,20 @@ class Program:
     def write(self, folder):
         """Writes it for both compilers."""
         texts = {name: "\n".join(lines) for name, lines in self.crates.items()} | {"app": self.main()}
+        rust = self.only(set(self.cases()) - self.only_rattle) if self.only_rattle else self
         if self.topic == PLAIN:
             shutil.copy(RANDOM / "sample/base.rt", folder)
         else:
             texts["support"] = (RANDOM / "support.rt").read_text(encoding="utf-8")
         for name, text in texts.items():
             (folder / f"{name}.rt").write_text(text, encoding="utf-8")
-            (folder / f"{name}.rs").write_text("\n".join(map(in_rust, text.split("\n"))), encoding="utf-8")
+            lines = rust.crates.get(name) or text.split("\n")
+            (folder / f"{name}.rs").write_text("\n".join(map(in_rust, lines)), encoding="utf-8")
 
 
 def in_rust(line):
-    """A line's twin, if it has one. Rust has no named impls, so a name's impls there are those of a type."""
-    line = line.partition("// twin: ")[2] or line.replace(DIALECT, "")
+    """A line's twin, if it has one. Rust has no dialects and no named impls, so a name's impls there are a type's."""
+    line = line.partition("// twin: ")[2] or re.sub(r"#!\[dialect\(\w+\)\]", "", line)
     line = re.sub(r"\bpub (impl(?:<[^{]*?>)? [^{]*? for) P as (\w+)", r"\1 \2", line)
     return re.sub(r"\bpub (impl<[^{]*?> [^{]*? for) T as (\w+)", r"\1 \2<T>", line)
 
@@ -274,37 +289,41 @@ def furnish(folder):
 
 
 def execute(command, cwd):
-    """How a program ended, and what it printed."""
+    """How a program ended, what it printed, and whether it said anything about its end."""
     limited = ["prlimit", "--nofile=32", *command]  # the topic `files` counts on this limit
     try:
         done = subprocess.run(limited, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=RUNNING)
     except subprocess.TimeoutExpired:
-        return "ran out of time", ""
-    output, status = done.stdout.decode(errors="replace"), done.returncode
-    # Rattle's programs die of SIGTRAP if the stack is full, and of SIGILL if they panic. Rust's die of SIGABRT.
-    if status == -5 or b"has overflowed its stack" in done.stderr:
-        return "ran out of stack", output
+        return "ran out of time", "", False
+    output, status, message = done.stdout.decode(errors="replace"), done.returncode, bool(done.stderr)
+    # Rattle's programs die of SIGTRAP if they run out of stack or memory, and of SIGILL if they panic. Rust's die of
+    # SIGABRT either way.
+    ran_out = {-5: b"ran out of stack or memory", -6: b"has overflowed its stack"}.get(status)
+    if ran_out and ran_out in done.stderr:
+        return "ran out of stack", output, message
     if status in (-4, -6):
-        return "panicked", output
-    return f"returned {status}" if status >= 0 else f"died of signal {-status}", output
+        return "panicked" if message else NO_MESSAGE, output, message
+    return f"returned {status}" if status >= 0 else f"died of signal {-status}", output, message
 
 
 def run_case(compilers, program, case, folder):
     """How each way to run a case ended, and what it printed."""
     results = {}
-    for way in [way for way in ("unoptimized", *ways_to_run(program.topic)) if way != "interpreter"]:
+    skipped = ("interpreter", "Rust") if case in program.only_rattle else ("interpreter",)
+    for way in [way for way in ("unoptimized", *ways_to_run(program.topic)) if way not in skipped]:
         with tempfile.TemporaryDirectory(dir=folder) as cwd:
             if program.topic == "files":
                 furnish(Path(cwd))
-            results[way] = execute([folder / ("app" if way == "Rust" else way), str(case)], cwd)
+            results[way] = execute([folder / ("app" if way == "Rust" else way), str(case)], cwd)[:2]
 
     (folder / "main.rt").write_text(program.main(case), encoding="utf-8")
     if report := step(compilers.one_crate("mir", "app", crates(program.topic)["app"], "main.rtm", source="main.rt"), folder):
         raise Stuck("Rattle refused later what it had accepted", report)
-    ending, output = execute(compilers.interpret(program.topic), folder)
+    ending, output, message = execute(compilers.interpret(program.topic), folder)
     if ending == "returned 0":
         ending = (folder / "ending").read_text(encoding="utf-8").split("\n")[0]
-        ending = {"aborted: UserAbort": "panicked"}.get(ending, ending.replace("exited with status", "returned"))
+        panicked = "panicked" if message else NO_MESSAGE
+        ending = {"aborted: UserAbort": panicked}.get(ending, ending.replace("exited with status", "returned"))
     else:
         ending = f"the interpreter {ending}"
     results["interpreter"] = ending, output
@@ -314,8 +333,8 @@ def run_case(compilers, program, case, folder):
 # ---- Judging
 
 
-def judge(results):
-    """The ways that can be compared with the first, those that disagree with it, and why the others can't."""
+def judge(results, topic=""):
+    """The ways that can be compared with the first, those that disagree with it or end wrongly, and why others can't."""
     first = results["unoptimized"]
     compared, wrong, others = [], [], []
     for way in [way for way in WAYS if way in results]:
@@ -332,6 +351,9 @@ def judge(results):
         # An undefined step is wrong, even with nothing to compare it with.
         if results[way][0].startswith("faulted") and way not in wrong:
             wrong.append(way)
+    if topic == "faults":
+        unclear = [way for way, (ending, _) in results.items() if way != "Rust" and not ending.startswith(CLEAR)]
+        wrong += [way for way in unclear if way not in wrong]
     return compared, wrong, others
 
 
@@ -347,6 +369,18 @@ def explain(source, first, second):
     return ""
 
 
+def ran_out_of_memory(source, texts):
+    """Whether the case asks for too much, and every way of ours said so where Rust panicked."""
+    ends = {way: text.partition("\n") for way, text in texts.items() if way != "Rust"}
+    expected = {"interpreter": "aborted: HeapOverflow"}
+    return (
+        ASKS_TOO_MUCH.search(source)
+        and len({output for _, _, output in ends.values()}) == 1
+        and all(ending == expected.get(way, "ran out of stack") for way, (ending, _, _) in ends.items())
+        and texts.get("Rust") == "panicked\n" + ends["interpreter"][2]
+    )
+
+
 def keep(program, what, case, texts):
     """Keeps a finding: the program, with only this case, and every output."""
     folder = Path("random") / f"{program.seed}-{program.topic}-{case}"
@@ -355,8 +389,7 @@ def keep(program, what, case, texts):
     program.write(folder)
     for name, text in texts.items():
         (folder / f"{name}.txt").write_text(text, encoding="utf-8")
-    source = "\n".join(line for lines in program.crates.values() for line in lines)
-    known = explain(source, texts["unoptimized"], texts["Rust"]) if what == "Rust disagreed" else ""
+    known = explain(program.source(), texts["unoptimized"], texts["Rust"]) if what == "Rust disagreed" else ""
     print(f"FOUND {folder.name}: {what}, {known or 'NEW'}", flush=True)
     return {"seed": program.seed, "topic": program.topic, "case": case, "what": what, "known": known}
 
@@ -380,11 +413,13 @@ def test(compilers, program):
                 findings.append(keep(program, what, cases[0], {"report": report}))
     others["refused"] += made - len(program.cases())
     for case, results in tried.items():
-        ways, wrong, reasons = judge(results)
+        ways, wrong, reasons = judge(results, program.topic)
         compared.update(ways)
+        texts = {way: f"{ending}\n{output}" for way, (ending, output) in results.items()}
+        if wrong and ran_out_of_memory(program.only([case]).source(), texts):
+            wrong, reasons = [], ["ran out of memory, as it had to"]
         others.update(reasons)
         if wrong:
-            texts = {way: f"{ending}\n{output}" for way, (ending, output) in results.items()}
             findings.append(keep(program, f"{' and '.join(wrong)} disagreed", case, texts))
     return compared, others, findings
 

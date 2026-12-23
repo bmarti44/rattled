@@ -70,6 +70,17 @@ class Pruning(unittest.TestCase):
         self.assertEqual(random_tests.in_rust("pub impl Base for P as A { x }"), "impl Base for A { x }")
         self.assertEqual(random_tests.in_rust("pub impl<T: Ord> Ord for T as R { x }"), "impl<T: Ord> Ord for R<T> { x }")
 
+    def test_rust_gets_no_case_that_is_only_for_rattle(self):
+        self.assertEqual(self.program.only_rattle, set())
+        program = Program.parse(1, "faults", CASES.replace("a();", "a();\n// only Rattle"))
+        self.assertEqual(program.only([101]).only_rattle, {101})
+        with tempfile.TemporaryDirectory() as folder:
+            program.write(Path(folder))
+            rattle, rust = (Path(folder, f"cases.{kind}").read_text(encoding="utf-8").split("\n") for kind in ("rt", "rs"))
+        self.assertIn("a();", rattle)
+        self.assertNotIn("a();", rust)
+        self.assertEqual(rattle.index("c();"), rust.index("c();"))
+
 
 class Judging(unittest.TestCase):
     def judge(self, **changed):
@@ -109,6 +120,15 @@ class Judging(unittest.TestCase):
             self.assertIn("interpreter", self.judge(unoptimized=(first, "1\n"), interpreter=fault)[1])
         self.assertEqual(self.judge(interpreter=fault), (WAYS, ["interpreter"], []))
 
+    def test_a_fault_may_only_return_or_panic(self):
+        for ending in ("died of signal 11", random_tests.NO_MESSAGE, "ran out of time", "aborted: HeapOverflow", "deadlocked"):
+            results = dict.fromkeys(["unoptimized", *WAYS], (ending, "1\n"))
+            wrong = random_tests.judge(results, "faults")[1]
+            self.assertEqual(set(wrong), {"unoptimized", *WAYS} - {"Rust"})
+        for ending in ("returned 0", "panicked"):
+            results = dict.fromkeys(["unoptimized", *WAYS], (ending, "1\n"))
+            self.assertEqual(random_tests.judge(results, "faults")[1], [])
+
 
 class Explaining(unittest.TestCase):
     ARRAY = "let [_, _a, _] = [loud(1), loud(2), loud(3)];"
@@ -132,6 +152,25 @@ class Explaining(unittest.TestCase):
     def test_a_fixed_problem_explains_nothing(self):
         random_tests.STANDING.remove("FE40")
         self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST), "")
+
+    def test_running_out_of_memory_hides_nothing_else(self):
+        huge = "x.reserve(usize::MAX);"
+        texts = dict.fromkeys(["unoptimized", "dev", "O3"], "ran out of stack\n1\n")
+        texts |= {"interpreter": "aborted: HeapOverflow\n1\n", "Rust": "panicked\n1\n"}
+        self.assertTrue(random_tests.ran_out_of_memory(huge, texts))
+        for call in ("x.repeat(i(usize::MAX)-1)", "Vec::<T>::with_capacity(usize::MAX/2+1)", "vec![x[0].clone(); usize::MAX]"):
+            self.assertTrue(random_tests.ran_out_of_memory(call, texts))
+        for modest in ("x.reserve(1);", "show(&x[usize::MAX]);", "x.push(1); show(&x.get(usize::MAX));"):
+            self.assertFalse(random_tests.ran_out_of_memory(modest, texts))
+        for way, text in {
+            "dev": "ran out of stack\n2\n",
+            "O3": "panicked\n1\n",
+            "interpreter": "ran out of stack\n1\n",
+            "Rust": "panicked\n2\n",
+        }.items():
+            self.assertFalse(random_tests.ran_out_of_memory(huge, texts | {way: text}))
+        for text in ("returned 0\n1\n", "returned 0\n1\n2\n", "panicked\n1\n2\n"):
+            self.assertFalse(random_tests.ran_out_of_memory(huge, texts | {"Rust": text}))
 
 
 class Adding(unittest.TestCase):

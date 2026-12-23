@@ -8,6 +8,6 @@ Names come from small pools, so that modules, imports, impls and variables compe
 
 Such a program has no floats, threads, linear types, contracts or lifetime parameters. Given one of the topics in `src/topics/`, the generator instead prints many small cases in the Rust dialect (except `faults`, below), which build on `support.rt`. A `// twin:` comment gives its line's spelling for another compiler.
 
-The topic `faults` goes wrong on purpose, in both dialects. Such a case may only return, or panic with a message.
+The topic `faults` goes wrong on purpose, in both dialects. Such a case may only return, panic with a message, or say that it ran out of memory if it asks for more than there can be.
 
 `sample/` holds one pruned program and its log. Don't regenerate the log with the compiler that it tests.
