@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a list whose last line doesn't end has all its tests run.
 
 # Tests the test runner, in the folder that it is given. It runs unproved programs, so it needs a sandbox.
 set -eu
@@ -47,6 +48,10 @@ done
 
 run_tests stack "$here/stack/src/lib.rt"
 diff "$here/stack/report.txt" stack.txt
+
+printf %s "$(< stack.tests)" > unended.tests
+bash "$here/../../bazel/run_tests.sh" stack.{plain,with_io}.unproved unended.tests 2 > unended.txt
+diff "$here/stack/report.txt" unended.txt
 
 run_tests headers "$here/headers/src/lib.rt"
 
