@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a wrong count of level parameters is refused.
 
 // Changed by the Rattled project: macOS has a build id too.
 
@@ -6237,7 +6238,7 @@ pub(crate) fn enter_tables(
         let whole = made(block, &blocks)?;
         blocks.push([whole.outside().into(), whole.into()]);
     }
-    let exports = made((String::new(), iface.takes, Vec::new()), &blocks)?.with_blocks(blocks);
+    let exports = made((String::new(), iface.takes?, Vec::new()), &blocks)?.with_blocks(blocks);
     table.table_made(&exports);
     Ok(if from_outside {
         // (of a block to which no `pub` row leads, not all was looked up)

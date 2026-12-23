@@ -781,7 +781,7 @@ I1448,"O3 x86-64: no loop head is aligned, and the same loop runs about 10% slow
 I1449,"`std::thread::join` starts a new thread on every call: about 20 µs per join, about 50 µs when libc starts the program (R10)",issue #1449,no,no,5,open,
 I1450,"[antt-text] wire::Out::shared keys shared values by address without keeping them alive, so a freed temporary's address can alias a different value (K19)",issue #1450; fix offered in #1460,yes,yes,3,open,
 I1451,"[antt-formats] Header parser accepts duplicate singleton lines (two module/content lines, last wins) (K18)",issue #1451; fix offered in #1534,yes,yes,3,open,
-I1452,[antt-formats] Interface JSON numbers past u32 wrap instead of being rejected (sort 2^32 reads as 0) (K18),issue #1452; fix offered in #1560,yes,yes,3,open,
+I1452,[antt-formats] Interface JSON numbers past u32 wrap instead of being rejected (sort 2^32 reads as 0) (K18),issue #1452; fix offered in #1560,yes,yes,3,fixed,antt/crates/antt-formats/tests/rows.rs
 I1453,[antt-appendvec] AppendVec::with_capacity panics for over-aligned (align > page) and zero-sized T instead of returning ReserveError (K22),issue #1453; fix offered in #1641,no,no,3,open,
 I1454,[antt-terms] Error::as_found breaks Trace deduplication and first-read order (K20),issue #1454; fix offered in #1538,no,no,3,open,
 I1455,[antt-core] Archive reader rejects GNU ar symbol table members (/ and /SYM64/) (K21),issue #1455,no,no,3,open,
