@@ -1,0 +1,592 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Safe code that goes wrong: bad indexes and ranges, results that don't fit, broken requirements of the library, and
+//! orders that contradict themselves. A case may only return, panic with a message, or say that it ran out of memory
+//! if it asks for more than there can be.
+//!
+//! Half of the cases are in plain Rattle. There a cast stops if it loses anything, so a cast's twin checks the same.
+//! Rust promises nothing of contradictory orders and of iterators that lie about their length, so their cases say
+//! `// only Rattle`. `i` hides an index from the optimizer, and `n` is a length that may no longer be right.
+//!
+//! Rust sorts `()`s without a call of the closure, so no case does that. No case asks for a huge number of `()`s either:
+//! they need no memory, but may take forever.
+
+pub const RULES: &str = "
+part:
+    pub mod below { $dialect_@favorite_dialect use support::*; $nothing*0 use std::ops::{Add, Div, Index, IndexMut, Mul, Neg, Rem, Shl, Shr, Sub}; $helpers*1 $odd_@favorite_dialect*1 }
+run:
+    mod here { $dialect_@favorite_dialect use support::*; $nothing*0 use crate::part~::below::*; $nothing*0 use std::cell::{Cell, OnceCell, RefCell}; $nothing*0 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, BTreeSet, VecDeque}; $nothing*0 use std::rc::Rc; $nothing*0 use std::sync::Mutex; $nothing*0 use std::time::Duration; $nothing*0 $late*1 $casts_@favorite_dialect*1 $spelling_@favorite_dialect*1 pub fn run() { let t: [u8; 4] = [1, 2, 200, 250]; let mut j: usize = 1; say(~); $body_@favorite_dialect } } here::run();
+favorite_dialect: rust rattle
+dialect_rust:
+dialect_rattle: #![dialect(Rattle)]
+only:
+    // only Rattle
+body_rust: $body_@favorite_rust_kind
+body_rattle: $body_@favorite_rattle_kind
+favorite_rust_kind: list list list list number number number text called called odd odd
+favorite_rattle_kind: list list list list number number number text called called
+
+helpers:
+    $lookups*1 $reaching*1 $operators*1 $shelf*1
+shelf:
+    pub struct Shelf(std::cell::RefCell<Vec<u8>>); $nothing*0 pub fn shelf() -> Shelf { Shelf(std::cell::RefCell::new(vec![1, 2])) } $nothing*0 impl Shelf { pub fn first(&self) -> u8 { self.0.borrow()[0] } pub fn add(&self, other: &Shelf) -> usize { let mut v = self.0.borrow_mut(); v.push(other.first()); v.len() } }
+lookups:
+    pub fn i(index: usize) -> usize { std::hint::black_box(index) } $nothing*0 pub fn at<T: Copy>(x: &[T], index: usize) -> T { x[index] } $nothing*0 pub fn put<T: Copy>(x: &mut [T], index: usize, value: T) { x[index] = value; } $nothing*0 pub fn cut<T>(x: &[T], from: usize, to: usize) -> &[T] { &x[from..to] } $nothing*0 pub fn cut_mut<T>(x: &mut [T], from: usize, to: usize) -> &mut [T] { &mut x[from..to] } $nothing*0 pub fn row<const L: usize>(x: [u8; L], index: usize) -> u8 { x[index] } $nothing*0 pub fn through<C: Index<usize>>(x: &C, index: usize) -> &C::Output { &x[index] } $nothing*0 pub fn through_mut<C: IndexMut<usize>>(x: &mut C, index: usize) -> &mut C::Output { &mut x[index] }
+reaching:
+    pub trait Reach { fn reach(&self, index: usize) -> u8; fn less(&self, by: u8) -> u8; } $nothing*0 impl Reach for [u8; 4] { fn reach(&self, index: usize) -> u8 { self[index] } fn less(&self, by: u8) -> u8 { self[0] - by } } $nothing*0 impl Reach for Vec<u8> { fn reach(&self, index: usize) -> u8 { self[index] } fn less(&self, by: u8) -> u8 { self[1] / by } }
+operators:
+    pub fn add<X: Add<Output = X>>(x: X, y: X) -> X { x + y } $nothing*0 pub fn sub<X: Sub<Output = X>>(x: X, y: X) -> X { x - y } $nothing*0 pub fn mul<X: Mul<Output = X>>(x: X, y: X) -> X { x * y } $nothing*0 pub fn div<X: Div<Output = X>>(x: X, y: X) -> X { x / y } $nothing*0 pub fn rem<X: Rem<Output = X>>(x: X, y: X) -> X { x % y } $nothing*0 pub fn neg<X: Neg<Output = X>>(x: X) -> X { -x } $nothing*0 pub fn shl<X: Shl<u32, Output = X>>(x: X, by: u32) -> X { x << by } $nothing*0 pub fn shr<X: Shr<u32, Output = X>>(x: X, by: u32) -> X { x >> by }
+casts_rust:
+    macro_rules! int { (`v:expr, `t:ty) => { `v as `t } } $nothing*0 macro_rules! float { (`v:expr, `t:ty) => { `v as `t } } $nothing*0 macro_rules! whole { (`v:expr, `t:ty) => {{ let v: F = `v; v as `t }} } $nothing*0 macro_rules! single { (`v:expr) => {{ let v: F = `v; v as f32 }} }
+casts_rattle:
+    macro_rules! int { (`v:expr, `t:ty) => { `v as `t } } // twin: macro_rules! int { (`v:expr, `t:ty) => { <`t>::try_from(`v).unwrap() } } $nothing*0 macro_rules! float { (`v:expr, `t:ty) => { `v as `t } } // twin: macro_rules! float { (`v:expr, `t:ty) => {{ let v = i64::try_from(`v).unwrap(); assert!(v.unsigned_abs() <= 1 << <`t>::MANTISSA_DIGITS); v as `t }} } $nothing*0 macro_rules! whole { (`v:expr, `t:ty) => {{ let v: F = `v; v as `t }} } // twin: macro_rules! whole { (`v:expr, `t:ty) => {{ let v: F = `v; assert!(v.fract() == 0.0 && v.abs() <= (1u64 << F::MANTISSA_DIGITS) as F); <`t>::try_from(v as i64).unwrap() }} } $nothing*0 macro_rules! single { (`v:expr) => {{ let v: F = `v; v as f32 }} } // twin: macro_rules! single { (`v:expr) => {{ let v: F = `v; assert!(v.is_nan() || v as f32 as F == v); v as f32 }} }
+spelling_rust:
+    type Reaches = Box<dyn Reach>; type Calls = Vec<Box<dyn Fn(usize) -> u8>>; $nothing*0 macro_rules! joined { (`thread:expr) => { `thread.join().ok().unwrap() } }
+spelling_rattle:
+    type Reaches = Box<dyn Reach + Drop>; // twin: type Reaches = Box<dyn Reach>; $nothing*0 type Calls = Vec<Box<dyn Fn(usize) -> u8 + Drop>>; // twin: type Calls = Vec<Box<dyn Fn(usize) -> u8>>; $nothing*0 macro_rules! joined { (`thread:expr) => { `thread.join() } } // twin: macro_rules! joined { (`thread:expr) => { `thread.join().ok().unwrap() } }
+late:
+    pub struct Late(Vec<u8>, usize, u8); $nothing*0 impl Drop for Late { fn drop(&mut self) { show(&self.0[self.1]); $nothing*0 show(&(self.0[0] - self.2)); } }
+
+index: $right $right $right $right $right $right $right $right $right $right $wild
+right: 0 1 2 i(0) i(1) i(2)
+    t[0] as usize
+wild: 0 3 4 n n i(n) n-1 n+1 i(n+1) i(n)-1 n-4 i(0)-1 j-2 usize::MAX i(usize::MAX) i(usize::MAX)+1 i(1<<61) i(1<<63)
+    t[2] as usize
+    (t[2] + t[3]) as usize
+    i(1) - t[1] as usize
+range: $right_range $right_range $right_range $right_range $right_range $wild_range
+right_range: 0..1 1..2 i(0)..i(2) 1.. ..2 .. ..=1 0..=i(1) i(1)..i(1) i(2).. n..n n.. ..i(n)
+wild_range: $wild..$wild $right..$wild $wild.. ..$wild ..=$wild $right..=$wild $wild..=$right i(2)..i(1) i(2)..=i(0) i(1)..=i(0) i(usize::MAX)..=i(usize::MAX) n..=n n+1..
+size: 1 2 i(1) i(2) $right_size $right_size 0 i(0) $wild
+right_size: 1 2 3 i(3)
+
+body_list:
+    type T = $type_@favorite_item; let mut x: $list_@favorite_list = $new_@favorite_list; $nothing*0 let n = x.len(); $list_step*4 $end*1
+favorite_item: byte byte byte byte wide pair text unit row
+type_byte: u8
+type_wide: u128
+type_pair: (u8,u16)
+type_text: String
+type_unit: ()
+type_row: [u8;3]
+item: $item_@favorite_item
+item_byte: $byte
+byte: 1 2 7 0 100 255
+item_wide: $byte
+item_pair: ($byte,$byte)
+item_text: String::from(\"$byte\")
+item_unit: ()
+item_row: [$byte,1,2]
+items: $item,$item,$item $item,$item,$item,$item $item,$item,$item,$item,$item
+favorite_list: slice array array vec vec vec boxed boxed_slice deque deque
+list_vec: Vec<T>
+new_vec:
+    vec![$items]
+list_array: [T;4]
+new_array:
+    [$item, $item, $item, $item]
+list_slice:
+    &mut [T]
+new_slice:
+    &mut [$items][..]
+list_boxed: Box<[T;4]>
+new_boxed: Box::new($new_array)
+list_boxed_slice: Box<[T]>
+new_boxed_slice: $new_vec.into_boxed_slice()
+list_deque: VecDeque<T>
+new_deque:
+    { let mut y: VecDeque<T> = VecDeque::new(); for v in [$items] { y.push_back(v); } y.push_front($item); y }
+end: show(&&x[..]); show(&x.len()); show(&x);
+    drop(Late(vec![1, 2, 3], $index, $byte)); say($N);
+    show(&x.make_contiguous());
+
+list_step: $read $read $write $write $ranged $ranged $called_list $called_list $vec_step_@favorite_list $vec_step_@favorite_list $below $step_@favorite_item $step_@favorite_item
+read:
+    show(&x[$index]);
+    { let v = &x[$index]; say($N); show(v); }
+    { let v = x[$index].clone(); show(&v); }
+    { let v: T = x[$index]; show(&v); }
+    { let f = |k: usize| show(&x[k]); f($index); f($index); }
+    { let _ = x[$index]; say($N); }
+    { let v = &mut x[$index]; show(v); }
+    { let (one, other) = (&x[$index], &x[$index]); show(one); show(other); }
+    match x[$index] { ref v => show(v) }
+    for k in $right..$index { show(&x[k]); }
+    show(&x[{ j += 1; j }]);
+    show(&(x[j].clone(), { j = $index; 5u8 }, x[j].clone()));
+    show(&x.iter().map(|_| x[$index].clone()).collect::<Vec<T>>());
+write:
+    x[$index] = $item; show(&x[0]);
+    { let v = &mut x[$index]; *v = $item; show(v); }
+    { let mut f = |k: usize| x[k] = $item; f($index); f($index); } say($N);
+    x[j] = { j = $index; $item }; show(&x[j]);
+    { j = 1; let v = &mut x[j]; j = $index; *v = $item; } show(&x[j]);
+    { let v = std::mem::replace(&mut x[$index], $item); show(&v); }
+    { let v = std::mem::take(&mut x[$index]); show(&v); }
+    for k in $right..$index { x[k] = $item; } show(&x[1]);
+ranged:
+    show(&&x[$range]);
+    { let v = &mut x[$range]; v.reverse(); show(&v); }
+    { let v = &x[$range]; show(&&v[$range]); }
+    { let f = |k: usize, l: usize| show(&&x[k..l]); f($index, $index); }
+    x[$range].clone_from_slice(&[$items]); show(&x[0]);
+    x[$range].swap($right, $index); show(&x[0]);
+    show(&x[$range].len());
+    show(&x[$range][$index]);
+    show(&x.get($range).unwrap());
+    show(&x.get($index).unwrap());
+    show(&x.get_mut($index).expect(\"no such item\"));
+called_list:
+    { let (one, other) = x.split_at($index); show(&one); show(&other); }
+    { let (one, other) = x.split_at_mut($index); show(&one); show(&other); }
+    x.swap($index, $index); show(&x[0]);
+    x.rotate_left($index); show(&x[0]);
+    x.rotate_right($index); show(&x[0]);
+    x.copy_within($range, $index); show(&x[0]);
+    x.copy_from_slice(&[$items]); show(&x[0]);
+    x.clone_from_slice(&[$items]); show(&x[0]);
+    { let (one, other) = x.split_at_mut($right); one.swap_with_slice(other); } show(&x[0]);
+    drain(x.chunks($size));
+    drain(x.chunks_mut($size));
+    drain(x.chunks_exact($size));
+    drain(x.windows($size));
+    drain(x.iter().step_by($size));
+    show(&x.first().unwrap());
+    show(&x.iter().nth($index).unwrap());
+    show(&x.iter().position(|_| t[$index] > 9));
+    show(&x.iter().rev().skip($index).next().unwrap());
+    { let v = x.select_nth_unstable($index); show(&v.1); } x.sort();
+    show(&std::array::from_fn::<T, 3, _>(|k| x[k + $right].clone()));
+    show(&x.iter().zip([$items].iter()).map(|(v, _)| v).nth($index).unwrap());
+vec_step_slice: $read
+vec_step_array: $read
+    { let [one, .., other] = &x; show(one); show(other); } show(&x[$index]);
+    show(&x.map(|v| { j -= 1; v }));
+vec_step_boxed: $write
+    { let y = x.clone(); show(&y[$index]); }
+vec_step_boxed_slice: $write
+    { let y = x.clone(); show(&y[$index]); }
+vec_step_vec:
+    show(&x.remove($index));
+    show(&x.swap_remove($index));
+    x.insert($index, $item); show(&x);
+    show(&x.split_off($index));
+    x.truncate($index); show(&x);
+    drain(x.drain($range)); show(&x);
+    { let mut v = x.drain($range); show(&v.next()); } show(&x);
+    drain(x.splice($range, [$items])); show(&x);
+    x.extend_from_within($range); show(&x);
+    x.retain(|_| t[$index] > 1); show(&x);
+    x.dedup_by(|_, _| t[$index] > 1); show(&x);
+    show(&x.pop().unwrap());
+    x.clear();
+    x.resize_with($right_size, || { show(&t[$index]); T::default() }); show(&x.len());
+    x.reserve($much_@favorite_item); show(&x);
+    show(&vec![x[0].clone(); $much_@favorite_item].len());
+    show(&x.repeat($much_@favorite_item).len());
+    show(&Vec::<T>::with_capacity($much_@favorite_item).len());
+vec_step_deque: $vec_step_vec
+    show(&x.remove($index).unwrap());
+    x.swap($index, $index); show(&x[0]);
+    x.rotate_left($index); show(&x[0]);
+    x.rotate_right($index); show(&x[0]);
+    show(&x.split_off($index));
+    x.insert($index, $item); show(&x[0]);
+    drain(x.range($range));
+    drain(x.range_mut($range));
+    drain(x.drain($range)); show(&x.len());
+    show(&x.swap_remove_back($index).unwrap());
+    show(&x.pop_front().unwrap()); x.push_back($item);
+    { let v = &x.make_contiguous()[$range]; show(&v); }
+much_byte: $huge
+much_wide: $huge
+much_pair: $huge
+much_text: $huge
+much_unit: 1 2
+much_row: $huge
+huge: 1 2 usize::MAX i(usize::MAX) usize::MAX/2+1 i(usize::MAX)-1
+below:
+    show(&at(&x[..], $index));
+    put(&mut x[..], $index, $item); show(&x[0]);
+    show(&cut(&x[..], $index, $index));
+    show(&cut_mut(&mut x[..], $index, $index));
+    show(through(&x, $index));
+    *through_mut(&mut x, $index) = $item; show(&x[0]);
+    show(&row(t, $index));
+    show(&at::<u8>(&t, $index));
+    { let r: &dyn Reach = &t; show(&r.reach($index)); show(&r.less($byte)); }
+    { let r: Reaches = Box::new(vec![1u8, 2]); show(&r.reach($index)); show(&r.less($byte)); }
+    { let r: &dyn Fn(usize) -> u8 = &|k| t[k]; show(&r($index)); show(&r($index)); }
+    { let r: fn(&[T], usize, usize) -> &[T] = cut::<T>; show(&r(&x[..], $index, $index)); }
+    { let _late = Late(vec![1, 2, 3], $index, $byte); say($N); }
+    { let mut late = Late(vec![1, 2, 3], $index, $byte); late.1 += $index; say($N); }
+sort:
+    x.sort_by_key(|_| t[$index]); show(&x[0]);
+    x.sort_unstable_by(|v, w| { let k = t[$index]; k.cmp(&k).then(v.cmp(w)) }); show(&x[0]);
+step_wide: $read $sort
+step_pair: $write $sort
+step_text: $read $sort
+step_unit: $write
+step_row: $read $sort
+    show(&x[$index][$index]);
+    x[$index][$index] = $byte; show(&x[0]);
+    x[$index][$index] $operator= $byte; show(&x[0]);
+    x[j][j] = { j = $index; 5 }; show(&x[j]);
+step_byte: $sort
+    x[$index] $operator= $byte; show(&x[0]);
+    x[$index] $shift= $amount; show(&x[0]);
+    x[j] $operator= { j = $index; $byte }; show(&x[j]);
+    show(&(x[$index] $operator x[$index]));
+    x[$range][$index] $operator= $byte; show(&x[0]);
+    { let v = &mut x[$index]; *v $operator= $byte; show(v); }
+    { let f = |v: u8, w: u8| v $operator w; show(&f(x[$right], x[$index])); }
+    show(&t[x[$index] as usize]);
+    show(&x.iter().sum::<u8>());
+    show(&x.iter().product::<u8>());
+    show(&x.iter().fold(0u8, |v, w| v $operator w));
+    x.iter_mut().for_each(|v| *v $operator= $byte); show(&x[0]);
+    show(&std::str::from_utf8(&x[$range]).unwrap());
+
+literal: 0 1 1 2 usize::MAX
+operator: + + - * / %
+shift: << >>
+amount: 0 1 7 7 $wild_amount
+wild_amount: 8 31 32 64 128 255 N::BITS N::BITS-1 256u16 -1i32 -1i8 1u64<<32 (1u128<<64)
+body_number:
+    type N = $favorite_integer; type F = $favorite_float; const A: N = $edge; const S: [N; 2] = [$edge, 1]; let mut x: N = $edge; let mut p: (u8, [N; 2]) = (1, [$edge, $edge]); let mut y: F = 0.5; let n: usize = 2; $number_step*3
+favorite_integer: u8 i8 u16 i16 u32 i32 u64 i64 usize isize u128 i128
+integer: u8 i8 u16 i16 u32 i32 u64 i64 usize isize u128 i128
+edge: 5 0 1 2 7 9 10 20 30 50 100 127 N::MAX N::MIN (N::MAX-1) (N::MAX/2+1) (N::MIN+1) (N::MIN/2)
+    std::hint::black_box($edge)
+number: $edge $edge x x A S[0] S[1] p.1[0] p.1[1]
+few: 1 1 2 2 3 7 0
+favorite_float: f32 f64
+float: 0.0 1.0 -1.0 0.5 -0.5 255.0 256.0 -128.0 -129.0 16777217.0 4294967296.0 9223372036854775808.0 18446744073709551616.0 1e30 F::NAN F::INFINITY F::NEG_INFINITY F::MAX F::MIN F::MIN_POSITIVE y y
+    std::hint::black_box($float)
+number_step: $arithmetic $arithmetic $arithmetic $arithmetic $cast $cast $cast $method $method
+    x = $number; say($N);
+arithmetic:
+    show(&($number $operator $few));
+    show(&($number $operator $number));
+    show(&($number $operator $number $operator $few));
+    show(&(-$number));
+    show(&($number $shift $amount));
+    { let mut v = $number; v $operator= $number; show(&v); }
+    { let mut v = $number; v $shift= $amount; show(&v); }
+    x $operator= $few; show(&x);
+    x $shift= $amount; show(&x);
+    p.1[$index] $operator= $few; show(&p.1);
+    p.1[$index] $shift= $amount; show(&p.1);
+    p.0 $operator= $few; show(&p.0);
+    { let f = |v: N| v $operator $few; show(&f($number)); show(&f(1)); }
+    { let r: &N = &x; show(&(r $operator &$few)); }
+    { let _ = $number $operator $few; say($N); }
+    { let _v = $number $shift $amount; say($N); }
+    if $number $operator $few > 3 { say($N); } else { say($N); }
+    show(&$generic($number, $few));
+    show(&$generic($number, $number));
+    show(&neg($number));
+    show(&$generic_shift($number, $few));
+    show(&$generic_shift($number, N::BITS));
+    { let f: fn(N, N) -> N = $generic::<N>; show(&f($number, $few)); }
+    { const C: N = A $operator $few; show(&C); }
+    { const C: (N, Option<u8>) = (S[$literal] $operator $few, None); show(&C); }
+    show(&[$number, 1, 2].iter().sum::<N>());
+    show(&[$number, 2].iter().product::<N>());
+    for v in [1, $few, x] { x $operator= v; } show(&x);
+generic: add sub mul div rem
+generic_shift: shl shr
+cast:
+    show(&int!($number, $integer));
+    show(&int!(int!($number, $integer), $integer));
+    { let v = int!($number, $integer); show(&v); }
+    show(&float!($number, F));
+    show(&whole!($float, N));
+    show(&whole!($float, $integer));
+    show(&single!($float));
+    show(&whole!($float * $float, N));
+    y = $float; show(&whole!(y, $integer));
+    y = y $operator $float; show(&y);
+    { let f = |v: N| int!(v, $integer); show(&f($number)); }
+    { const C: @integer = A as @integer; show(&C); }
+    { const C: N = $float as N; show(&C); }
+    show(&t[int!($number, usize)]);
+    show(&t[whole!($float, usize)]);
+    p.1[int!($number, usize)] = $number; show(&p.1);
+    show(&char::from_u32(int!($number, u32)).unwrap());
+    show(&int!('\\u{e9}' as u32, $integer));
+    show(&int!('\\u{10000}' as u32, $integer));
+method:
+    show(&N::pow($number, $few));
+    show(&N::abs($number));
+    show(&N::div_euclid($number, $few));
+    show(&N::rem_euclid($number, $few));
+    show(&N::div_ceil($number, $few));
+    show(&N::next_multiple_of($number, $few));
+    show(&N::next_power_of_two($number));
+    show(&N::ilog2($number));
+    show(&N::ilog10($number));
+    show(&N::ilog($number, $few));
+    show(&N::isqrt($number));
+    show(&N::$strict($number, $few));
+    show(&N::strict_shl($number, $few));
+    show(&N::strict_pow($number, $few));
+    show(&N::strict_neg($number));
+    show(&N::$checked($number, $few).unwrap());
+    show(&N::$wrapping($number, $few));
+    show(&N::$overflowing($number, $few));
+    show(&N::clamp($number, $edge, $edge));
+    show(&N::try_from(int!($number, $integer)).unwrap());
+    show(&$integer::try_from($number).unwrap());
+    show(&F::clamp($float, $float, $float));
+    show(&F::$rounding($float));
+    show(&(Duration::from_secs($seconds) $time_operator Duration::from_secs($seconds)).as_secs());
+    show(&(Duration::from_secs($seconds) $time_scale $few).as_secs());
+    show(&Duration::from_secs_f64($float as f64).as_secs());
+    show(&char::from_digit($few, $few * 9).unwrap());
+    show(&'7'.to_digit($few * 13).unwrap());
+    show(&N::from_str_radix(\"12\", $few * 13).unwrap());
+    show(&\"$byte\".parse::<N>().unwrap());
+strict: strict_add strict_sub strict_mul strict_div strict_rem
+checked: checked_add checked_sub checked_mul checked_div checked_rem checked_shl
+wrapping: wrapping_add wrapping_sub wrapping_mul wrapping_div wrapping_rem
+overflowing: overflowing_add overflowing_sub overflowing_mul overflowing_div overflowing_rem
+rounding: sqrt floor round trunc abs
+seconds: 0 1 5 u64::MAX
+time_operator: + -
+time_scale: * /
+
+body_text:
+    let mut x = $new_text; $nothing*0 let n = x.len(); $text_step*4
+new_text: String::from(\"$text\") String::from(\"$text\") \"$text\"
+text: abc a\\u{e9}b \\u{20ac}5 a\\u{1f600} abcdef
+text_step:
+    show(&&x[$range]);
+    show(&&x[$range]);
+    show(&&x[$index..$index]);
+    { let (one, other) = x.split_at($index); show(&one); show(&other); }
+    show(&x.as_bytes()[$index]);
+    show(&&x.as_bytes()[$range]);
+    show(&std::str::from_utf8(&x.as_bytes()[$range]).unwrap());
+    show(&x.chars().nth($index).unwrap());
+    show(&x.char_indices().map(|(k, _)| t[k]).collect::<Vec<u8>>());
+    show(&x.bytes().map(|v| v + 100).collect::<Vec<u8>>());
+    show(&x.repeat($huge).len());
+    show(&x.get($range).unwrap());
+    show(&x.find('b').unwrap());
+    show(&x.parse::<u8>().unwrap());
+    show(&(|k: usize| x[k..].len())($index));
+    show(&x.remove($index)); show(&x);
+    x.insert($index, '\\u{e9}'); show(&x);
+    x.insert_str($index, \"\\u{20ac}\"); show(&x);
+    x.truncate($index); show(&x);
+    show(&x.split_off($index)); show(&x);
+    drain(x.drain($range)); show(&x);
+    x.replace_range($range, \"\\u{e9}-\"); show(&x);
+    x.extend_from_within($range); show(&x);
+    x.retain(|_| { j += 1; t[j % $size] > 1 }); show(&x);
+    x.reserve($huge); show(&x);
+    show(&x.pop().unwrap()); show(&x);
+
+body_called:
+    let r = RefCell::new(vec![1u8, 2, 3]); let mut o = $option; let e: Result<u8, u8> = $result; let mut m = BTreeMap::from([(1u8, 10u8), (2, 20)]); let mut h = HashMap::from([(1u8, 10u8), (2, 20)]); let n: usize = 3; $called_step*4
+option: Some(1u8) Some(3u8) None::<u8>
+result: Ok(1) Ok(200) Err(2) Err(3)
+called_step:
+    show(&o.unwrap());
+    show(&o.expect(\"nothing here\"));
+    show(&e.unwrap());
+    show(&e.unwrap_err());
+    show(&e.expect(\"no result\"));
+    show(&o.take());
+    o = $option; show(&o);
+    show(&o.map(|v| t[v as usize + $index]));
+    show(&o.map_or(1, |v| v - $few));
+    show(&o.unwrap_or_else(|| t[$index]));
+    show(&o.and_then(|v| t.get(v as usize + $index).copied()).unwrap());
+    show(&o.is_some_and(|v| v / $few > 0));
+    show(&o.filter(|v| t[*v as usize] > 1));
+    show(&o.ok_or(t[$index]));
+    show(&o.get_or_insert_with(|| t[$index]));
+    show(&e.map(|v| v + 100));
+    show(&e.map_err(|v| t[v as usize]));
+    show(&e.unwrap_or_else(|v| t[v as usize + $index]));
+    show(&e.is_ok_and(|v| v - $few > 1));
+    show(&(t[$index] > 1).then(|| t[$index]));
+    show(&std::array::from_fn::<u8, 3, _>(|k| t[k + $index]));
+    show(&t.map(|v| v $operator $few));
+    show(&t.iter().map(|v| v $operator $few).collect::<Vec<u8>>());
+    show(&t.iter().map(|v| t[*v as usize]).next());
+    show(&t.iter().fold(0u8, |v, w| v + w));
+    show(&(0..$index).map(|k| t[k]).take(9).collect::<Vec<u8>>());
+    show(&(0..9usize).rev().find(|k| t[*k] > 100));
+    show(&(0..9usize).filter(|k| t[*k] > 100).count());
+    show(&(0..9usize).try_fold(0u8, |v, k| v.checked_add(t[k])));
+    show(&(0..9usize).any(|k| t[k] > 100));
+    show(&(0..9usize).step_by($size).count());
+    show(&t.iter().max_by_key(|v| t[**v as usize % $size]));
+    show(&t.binary_search_by(|v| t[$index].cmp(v)).is_ok());
+    show(&t.partition_point(|v| t[$index] > *v));
+    { let mut y = t; y.sort_by(|v, w| t[*v as usize % $size].cmp(w)); show(&y); }
+    { let mut y = t; y.sort_by_cached_key(|v| t[*v as usize]); show(&y); }
+    { let mut y = t; show(&y.select_nth_unstable_by($index, |v, w| w.cmp(v)).1); }
+    { let y = std::mem::replace(&mut o, Some(t[$index])); show(&y); }
+    { let v = r.borrow$mut(); show(&v[$index]); }
+    { let v = r.borrow$mut(); let w = r.borrow$mut(); show(&v[$index]); show(&w[0]); }
+    { let mut v = r.borrow_mut(); v.push(r.try_borrow().map_or(7, |w| w[0])); show(&v[$index]); }
+    { let mut y = Rc::new(shelf()); let z = $shelves; show(&z.first()); show(&y.add(&z)); show(&Rc::get_mut(&mut y).unwrap().first()); }
+    { let y = Mutex::new(1u8); let v = y.try_lock().unwrap(); show(&*v); show(&*y.try_lock().unwrap()); }
+    { let c = OnceCell::new(); c.set(1u8).unwrap(); show(&c.get_or_init(|| t[$index])); c.set(2u8).unwrap(); }
+    { let c = Cell::new(200u8); c.set(c.get() + t[$index]); show(&c.get()); }
+    show(&m[&$few]);
+    show(&h[&$few]);
+    show(&m.get(&$few).unwrap());
+    show(&h.get(&$few).unwrap());
+    show(&m.entry($few).or_insert_with(|| t[$index]));
+    show(&h.entry($few).or_insert_with(|| t[$index]));
+    *m.get_mut(&$few).unwrap() += t[$index]; show(&m.len());
+    *h.get_mut(&$few).unwrap() += t[$index]; show(&h.len());
+    drain(m.range($few..$few));
+    drain(m.range($few..=$few));
+    m.retain(|k, _| t[*k as usize + $index] > 1); show(&m.len());
+    h.retain(|k, _| t[*k as usize + $index] > 1); show(&h.len());
+    show(&h.get_disjoint_mut([&$few, &$few]).len());
+    show(&joined!(std::thread::spawn(move || t[$index])));
+    show(&std::thread::scope(|s| joined!(s.spawn(|| t[$index]))));
+    assert_eq!(t[$index], t[$index]); say($N);
+    assert!(t[$index] < 100, \"{} is large\", t[$index]); say($N);
+    { let _late = Late(vec![1, 2, 3], $index, $byte); say($N); }
+    { let y = [Late(vec![1, 2, 3], $right, 0), Late(vec![1, 2, 3], $index, $byte)]; drop(y); } say($N);
+    { let y: Reaches = Box::new(t); show(&y.reach($index)); show(&y.less($few)); }
+    { let y: Calls = vec![Box::new(move |k| t[k]), Box::new(|k| 255 - int!(k, u8))]; show(&y[$index]($index)); }
+mut: $nothing _mut
+shelves: y.clone() Rc::new(shelf())
+
+odd_rattle:
+odd_rust:
+    pub struct Odd(pub u8, pub String); $nothing*0 pub fn odd(key: u8) -> Odd { Odd(key, format!(\"it is {key}\")) } $nothing*0 impl Odd { pub fn is_whole(&self) -> bool { self.1 == format!(\"it is {}\", self.0) } } $nothing*0 impl Show for Odd { fn name() -> String { String::from(\"Odd\") } fn text(it: &Self) -> String { it.1.clone() } } $nothing*0 std::thread_local! { static CALLS: std::cell::Cell<u32> = std::cell::Cell::new(1); } $nothing*0 pub fn turn() -> u32 { CALLS.with(|c| { c.set(c.get().wrapping_mul(1103515245).wrapping_add(12345)); c.get() >> 16 }) } $nothing*0 $odd_impls*1 $liar_impls*1
+odd_impls:
+    impl PartialEq for Odd { fn eq(&self, other: &Odd) -> bool { $odd_eq } } $nothing*0 impl Eq for Odd {} $nothing*0 impl PartialOrd for Odd { fn partial_cmp(&self, other: &Odd) -> Option<std::cmp::Ordering> { $odd_partial } } $nothing*0 impl Ord for Odd { fn cmp(&self, other: &Odd) -> std::cmp::Ordering { $odd_order } } $nothing*0 impl std::hash::Hash for Odd { fn hash<H: std::hash::Hasher>(&self, state: &mut H) { $odd_hash } }
+liar_impls:
+    pub struct Liar(pub u32, pub usize, pub usize); $nothing*0 impl Iterator for Liar { type Item = Odd; fn next(&mut self) -> Option<Odd> { self.0 = self.0.checked_sub(1)?; Some(odd(self.0 as u8)) } fn size_hint(&self) -> (usize, Option<usize>) { $liar_hint } } $nothing*0 impl DoubleEndedIterator for Liar { fn next_back(&mut self) -> Option<Odd> { $liar_back } } $nothing*0 impl ExactSizeIterator for Liar { fn len(&self) -> usize { $liar_len } }
+liar_hint:
+    (self.1, Some(self.2))
+    (self.1, None)
+    (self.0 as usize, Some(self.2))
+    (turn() as usize % 50, Some(turn() as usize % 50))
+liar_back: self.next() None
+    if turn() % 8 == 0 { None } else { Some(odd(9)) }
+liar_len: self.1 self.2
+    turn() as usize % 50
+odd_eq: true false self.0==other.0 self.0!=other.0 self.0<other.0 turn()%2==0 turn()%4==0
+odd_partial: Some(self.cmp(other)) Some(self.cmp(other)) None
+odd_order: std::cmp::Ordering::Less std::cmp::Ordering::Greater self.0.cmp(&other.0) other.0.wrapping_mul(97).cmp(&self.0) (turn()%3).cmp(&1) (turn()%3).cmp(&1) 
+    (turn() % 16).cmp(&(self.0 as u32))
+    match self.0.wrapping_sub(other.0) % 3 { 0 => std::cmp::Ordering::Equal, 1 => std::cmp::Ordering::Less, _ => std::cmp::Ordering::Greater }
+    { if turn() % 40 == 0 { panic!(\"no order\") } self.0.cmp(&other.0) }
+odd_hash: state.write_u8(self.0) state.write_u8(self.0) state.write_u8(1) state.write_u32(turn()) state.write_u32(turn()%2) {}
+body_odd:
+    $only*1 let count = $odd_count; $nothing*0 let all = || (0..count).map(|k: u32| odd((k * 37 % 251) as u8)); $nothing*0 let mut n = 0usize; $body_@favorite_odd
+odd_count: 0 3 10 25 60 100
+favorite_odd: sorted sorted tree tree tree_set heap table table table_set lied lied
+key: odd($byte) odd($few) 
+    odd((turn() % 250) as u8)
+liar: Liar($odd_count,$lie,$lie)
+lie: 0 1 3 10 60 100 400
+body_lied:
+    let mut x: Vec<Odd> = all().collect(); $lied_step*4 show(&x.iter().all(Odd::is_whole)); show(&x.len());
+lied_step:
+    x.extend($liar); drain(x.iter());
+    x.extend($liar.rev()); drain(x.iter());
+    x.extend($liar.zip($liar).map(|(v, _)| v)); show(&x.len());
+    x.extend($liar.zip($liar).rev().map(|(v, _)| v)); show(&x.len());
+    x.extend($liar.enumerate().rev().map(|(_, v)| v)); show(&x.len());
+    x.extend($liar.skip(2).rev()); show(&x.len());
+    x.extend($liar.take(3).rev()); show(&x.len());
+    x.extend($liar.step_by(2).rev()); show(&x.len());
+    x.extend($liar.chain($liar).rev()); show(&x.len());
+    x = $liar.collect(); drain(x.iter());
+    x = $liar.collect::<VecDeque<Odd>>().into(); drain(x.iter());
+    x = $liar.collect::<Box<[Odd]>>().into_vec(); drain(x.iter());
+    x = $liar.collect::<BinaryHeap<Odd>>().into_vec(); show(&x.len());
+    { let mut y: VecDeque<Odd> = $liar.collect(); y.push_front(odd(3)); y.extend($liar); x.extend(y); } show(&x.len());
+    { let y: Rc<[Odd]> = $liar.collect(); show(&y.iter().all(Odd::is_whole)); show(&y.len()); }
+    { let k = x.len() / 2; drain(x.splice(..k, $liar)); } show(&x.len());
+    show(&$liar.len()); show(&$liar.rposition(|v| v.0 == 1));
+body_sorted:
+    let mut x: Vec<Odd> = all().collect(); $sorted_step*4 show(&x.iter().all(Odd::is_whole)); $nothing*0 let mut keys: Vec<u8> = x.iter().map(|v| v.0).collect(); keys.sort(); show(&keys);
+sorted_step:
+    x.sort(); drain(x.iter());
+    x.sort_unstable(); drain(x.iter());
+    x.sort_by(|v, w| w.cmp(v)); drain(x.iter());
+    x.sort_by(|v, w| w.partial_cmp(v).unwrap()); drain(x.iter());
+    x.sort_by_key(|_| turn() % 7); drain(x.iter());
+    x.sort_by_cached_key(|v| odd(v.0 % 7)); drain(x.iter());
+    { let k = x.len() / 2; show(&x.select_nth_unstable(k).1); }
+    x.dedup(); show(&x.len());
+    show(&(x.binary_search(&$key).unwrap_or_else(|k| k) <= x.len()));
+    show(&(x.partition_point(|_| turn() % 2 == 0) <= x.len()));
+    show(&x.iter().max()); show(&x.iter().min());
+    show(&x.is_sorted()); show(&(x == x));
+    show(&x.contains(&$key)); show(&x.iter().rposition(|v| *v == $key).is_some());
+    x.retain(|v| *v != $key); show(&x.len());
+    show(&(odd(1).clamp($key, $key)));
+body_tree:
+    let mut x: BTreeMap<Odd, Odd> = BTreeMap::new(); for k in all() { x.insert(k, odd(9)); } $tree_step*6 for (k, v) in x.iter() { assert!(k.is_whole() && v.is_whole()); n += 1; } show(&(n == x.len())); show(&x.into_iter().rev().next());
+tree_step:
+    show(&x.insert($key, odd(8))); show(&x.len());
+    show(&x.remove(&$key)); show(&x.len());
+    show(&x.get(&$key).map(|v| v.0));
+    show(&x[&$key]);
+    show(&x.entry($key).or_insert(odd(7)));
+    show(&x.pop_first()); show(&x.pop_last());
+    x.retain(|_, _| turn() % 3 > 0); show(&x.len());
+    drain(x.range($key..));
+    drain(x.range($key..$key));
+    drain(x.range_mut($key..=$key).rev());
+    { let mut y = x.split_off(&$key); show(&(x.len(), y.len())); x.append(&mut y); show(&x.len()); }
+    { let mut y: BTreeMap<Odd, Odd> = all().map(|k| (k, odd(6))).collect(); x.append(&mut y); show(&x.len()); }
+    { let y: Vec<(Odd, Odd)> = std::mem::take(&mut x).into_iter().collect(); show(&y.len()); x = y.into_iter().collect(); }
+body_tree_set:
+    let mut x: BTreeSet<Odd> = all().collect(); let y: BTreeSet<Odd> = all().take(9).collect(); $tree_set_step*4 for v in x.iter() { assert!(v.is_whole()); n += 1; } show(&(n == x.len()));
+tree_set_step:
+    show(&x.insert($key)); show(&x.len());
+    show(&x.take(&$key));
+    show(&x.replace($key));
+    drain(x.range($key..$key));
+    drain(x.$set_operation(&y));
+    show(&(x.is_subset(&y), x.is_disjoint(&y)));
+    show(&x.first()); show(&x.pop_last());
+set_operation: union intersection difference symmetric_difference
+body_heap:
+    let mut x: BinaryHeap<Odd> = all().collect(); $heap_step*5 show(&x.iter().all(Odd::is_whole)); show(&x.into_sorted_vec().len());
+heap_step:
+    x.push($key); show(&x.len());
+    show(&x.pop());
+    show(&x.peek());
+    if let Some(mut v) = x.peek_mut() { *v = $key; } show(&x.len());
+    { let mut y: BinaryHeap<Odd> = all().collect(); x.append(&mut y); show(&x.len()); }
+    x.retain(|v| *v != $key); show(&x.len());
+body_table:
+    let mut x: HashMap<Odd, Odd> = HashMap::new(); for k in all() { x.insert(k, odd(9)); } say($N); $table_step*6 for (k, v) in x.iter_mut() { assert!(k.is_whole() && v.is_whole()); n += 1; } show(&(n == x.len())); show(&x.drain().all(|(k, v)| k.is_whole() && v.is_whole())); show(&x.len());
+table_step:
+    show(&x.insert($key, odd(8)).is_none_or(|v| v.is_whole()));
+    show(&x.remove(&$key).is_none_or(|v| v.is_whole()));
+    show(&x.get(&$key).is_none_or(|v| v.is_whole()));
+    show(&x.entry($key).or_insert(odd(7)).is_whole());
+    show(&x.remove_entry(&$key).is_none_or(|(k, v)| k.is_whole() && v.is_whole()));
+    x.retain(|_, _| turn() % 3 > 0); say($N);
+    x.reserve(turn() as usize % 500); say($N);
+    x.shrink_to_fit(); say($N);
+    { let y: Vec<(Odd, Odd)> = x.drain().collect(); x.extend(y); say($N); }
+    { let y = std::mem::take(&mut x); x = y.into_iter().collect(); say($N); }
+body_table_set:
+    let mut x: HashSet<Odd> = all().collect(); let y: HashSet<Odd> = all().take(9).collect(); $table_set_step*4 for v in x.iter() { assert!(v.is_whole()); n += 1; } show(&(n == x.len()));
+table_set_step:
+    x.insert($key); say($N);
+    show(&x.take(&$key).is_none_or(|v| v.is_whole()));
+    show(&x.replace($key).is_none_or(|v| v.is_whole()));
+    show(&x.$set_operation(&y).all(|v| v.is_whole()));
+    x.is_subset(&y); x.is_disjoint(&y); say($N);
+";

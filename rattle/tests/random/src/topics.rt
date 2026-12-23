@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the topic `faults` is new.
 
 //! The topics' grammars, whose programs have `#![dialect(..)]`.
 //!
@@ -10,6 +11,7 @@
 mod captures;
 mod comparisons;
 mod constants;
+mod faults;
 mod files;
 mod foreign;
 mod futures;
@@ -46,6 +48,7 @@ pub fn rules(topic: &str) -> Option<&'static str> {
         "captures" => Some(captures::RULES),
         "comparisons" => Some(comparisons::RULES),
         "constants" => Some(constants::RULES),
+        "faults" => Some(faults::RULES),
         "files" => Some(files::RULES),
         "foreign" => Some(foreign::RULES),
         "futures" => Some(futures::RULES),
