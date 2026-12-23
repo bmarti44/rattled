@@ -40,6 +40,13 @@ class Tools(unittest.TestCase):
                 status, said = self.run_tool("tools/call-twins/tree.py", file.parent, copy)
                 self.assertEqual((status, file.exists()), (1, True), said)
 
+    def test_a_mistyped_check_writes_nothing(self):
+        for tool in ("carry-nat/carry_nat.py", "carry-text/carry_text.py"):
+            for arguments in ([ANTT, "--chek"], ["--chek"], [ANTT, "--check", ANTT]):
+                with self.subTest(tool, arguments=arguments):
+                    status, said = self.run_tool(f"tools/{tool}", *arguments)
+                    self.assertEqual((status, "Run from the antt folder" in said), (1, True), said)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it refuses an option that it doesn't know.
 
 """Writes lib/native-text/src/TextLaws.antt and TextLemmas.antt, whole, from the SIGNATURES of lib/src/List.antt
 and of lib/src/List/Basic.antt, whose lemmas that file passes on.
@@ -28,7 +29,9 @@ except ImportError:  # run by its path
 
 args = sys.argv[1:]
 check = "--check" in args
-args = [a for a in args if not a.startswith("--")]
+args = [a for a in args if a not in ("--check", "--names")]
+if len(args) > 1 or args and args[0].startswith("-"):
+    sys.exit(__doc__)
 root = args[0] if args else "."
 lines = [
     chained(line)
