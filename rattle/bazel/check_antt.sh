@@ -4,6 +4,7 @@
 
 # Takes ANTT JOBS FOLDER OUT AXIOM,.. FOLDER=PROJECT.. -- CHECKED.., and checks the library that is placed at FOLDER.
 # Each CHECKED is the OUT of a library below it, which antt takes on trust.
+# Changed by the Rattled project: a project file has to enable the native extensions of those that it mounts.
 set -euo pipefail
 
 antt=$1 jobs=$2 folder=$3 out=$4
@@ -38,6 +39,22 @@ if [[ $projects =~ axioms|\\ ]]; then
   echo "$folder: a project file can't have a backslash, or any \"axioms\" but ${axioms[*]}" >&2
   exit 1
 fi
+
+# The check below reads only this library's own modules, and `antt check .` also all those of the libraries that it
+# mounts. That needs their native extensions.
+extensions() {
+  tr -d '[:space:]' < "$1/antt-project.json" | grep -oE '"native-extensions":\[[^]]*' | grep -oE '"\w+"' || true
+}
+project=$work/tree/$folder
+enabled=$(extensions "$project")
+for mount in $(tr -d '[:space:]' < "$project/antt-project.json" | grep -oE '"mounts":\{[^}]*' | grep -oE ':"[^"]*' | cut -c 3-); do
+  for extension in $(extensions "$project/$mount"); do
+    if [[ $enabled != *"$extension"* ]]; then
+      echo "$folder: its project file has to enable the native extension $extension, as that of $mount does" >&2
+      exit 1
+    fi
+  done
+done
 
 mkdir "$work/cache"
 for checked; do

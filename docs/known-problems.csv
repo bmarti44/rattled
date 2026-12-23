@@ -624,7 +624,7 @@ I7,antt README: the Bag example fails antt fmt --check (D16),issue #7; fix offer
 I8,"antt primer: Snippets.antt has 3 unused imports, so the sample project prints warnings (D16)",issue #8; fix offered in #51,no,no,4,open,
 I9,"Concurrency bugs in host.c. Two of three are fixed (`x86-model/x86-run/test.c`). Left: the runner and its stand-in call fork while other threads run, and go on without execve, which only glibc makes safe (S17)",issue #9; fix offered in #102,no,no,3,open,
 I17,stop argument lookup at the product sign (V2),PR #17,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
-I18,"rattle/logic/floats: project file misses the char and string extensions, so antt check . fails on 354 modules (B15)",issue #18; fix offered in #39,no,no,3,open,
+I18,"rattle/logic/floats: project file misses the char and string extensions, so antt check . fails on 354 modules (B15)",issue #18; fix offered in #39,no,no,3,fixed,rattle/bazel/check_antt.sh
 I19,"antt: no .gitattributes, so a CRLF checkout (Git for Windows default) can't check any file (M10)",issue #19; fix offered in #40 #57,no,no,3,open,
 I20,antt help NAME exits 0 and prints the full usage when NAME is no command (D8),issue #20; fix offered in #41,no,no,3,open,
 I21,preserve float spelling in concat! (F5),PR #21,yes,yes,3,fixed,rattle/tests/dialect/scopes/src/literals.rs
