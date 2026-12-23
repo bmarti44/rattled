@@ -26,6 +26,7 @@ use antt_terms::StackBudget;
 use crate::application::atoms;
 use crate::application::may_be_operator;
 use crate::outline::Names;
+use crate::product::PREFIX;
 use crate::product::as_file;
 use crate::product::may_spell;
 use crate::stacks::on_large_stack;
@@ -140,6 +141,11 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
         Some(last) => name == last || name.ends_with(head),
         None => name == head || head.contains('.') && name.ends_with(&longer),
     };
+    // `as_file` calls the term by a name of its own.
+    let is_use = |name: TokIx| {
+        let is_in_term = span(name).is_some_and(|it| it.start as usize >= PREFIX.len());
+        is_in_term && is_head(tokens.text(file, name))
+    };
 
     let patterns = patterns_in(&tree);
     let ends_a_pattern = |first: TokIx, last: TokIx| {
@@ -165,7 +171,7 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
         let atoms = Vec::from_iter(atoms(application));
         for (position, atom) in atoms.iter().enumerate() {
             if let [Item::Name(name) | Item::QName(name)] = atom
-                && is_head(tokens.text(file, *name))
+                && is_use(*name)
             {
                 heads.insert(name.0);
                 if part.is_some() {
@@ -178,12 +184,9 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
         }
     }
 
-    let all = 0..tokens.toks.len() as u32;
-    let elsewhere = all.filter(|it| part.is_some() && !heads.contains(it));
-    for name in elsewhere.map(|it| tokens.text(file, TokIx(it))) {
-        if is_head(name) {
-            found.extend([name, "", ""].map(String::from));
-        }
+    let all = (0..tokens.toks.len() as u32).map(TokIx);
+    for name in all.filter(|it| part.is_some() && !heads.contains(&it.0) && is_use(*it)) {
+        found.extend([tokens.text(file, name), "", ""].map(String::from));
     }
     Some(found)
 }

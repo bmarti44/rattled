@@ -629,6 +629,19 @@ fn finds_each_name_that_starts_with_a_part() {
 }
 
 #[test]
+fn the_name_that_a_term_is_read_by_is_no_use() {
+    let first = |text, head| strings(antt_facade::arguments(text, head, 0));
+
+    assert!(first("split a b", "it").is_empty());
+    assert!(first("with a b", ".it").is_empty());
+    assert!(first("f a b", "it.").is_empty());
+
+    assert_eq!(first("it a b", "it"), ["a"]);
+    assert_eq!(first("m.it a b", ".it"), ["m.it", "", "a"]);
+    assert_eq!(first("λ it. a", ".it"), ["it", "", ""]);
+}
+
+#[test]
 fn marks_a_use_that_ends_a_pattern() {
     let mark = |text| strings(antt_facade::arguments(text, ".f", 0)).swap_remove(1);
 

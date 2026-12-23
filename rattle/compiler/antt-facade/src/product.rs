@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: positions.rs sees the prefix.
 
 //! The form of a term, from antt's parser alone.
 
@@ -19,7 +20,7 @@ use antt_terms::StackBudget;
 
 use crate::stacks::on_large_stack;
 
-const PREFIX: &str = "it =\n ";
+pub(crate) const PREFIX: &str = "it =\n ";
 
 /// antt's parser reads only files, so a term is read as a definition's body. Each line gains a space,
 /// since one at column 0 would start another definition.

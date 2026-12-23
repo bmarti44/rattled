@@ -765,7 +765,7 @@ I375,antt-facade counts postfix field projections as extra arguments in `f (p).0
 I376,"antt-facade refuses a macro's `$name` in `elim` cases, but accepts it in tuple and record patterns of `let`, `λ`, and `do` (V2)",issue #376; fix offered in #1666,no,yes,3,fixed,rattle/compiler/antt-facade/tests/terms.rs (a_macros_variable_is_refused_where_a_value_is_taken_apart)
 I377,AnTT hover reports a component's type on the parentheses of a tuple or nested action (D15),issue #377; fix offered in #1156,no,no,3,open,
 I378,"`antt lsp` ignores `contentFormat: [""plaintext""]` and always returns Markdown hover responses (D15)",issue #378; fix offered in #1028,no,no,3,open,
-I379,antt-facade's argument lookup counts its own synthetic wrapper name `it` as a use in the term (V2),issue #379; fix offered in #393,yes,yes,3,open,
+I379,antt-facade's argument lookup counts its own synthetic wrapper name `it` as a use in the term (V2),issue #379; fix offered in #393,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I382,"1,004.5% faster O3 build planning and dispatch on 209 jobs (P2)",PR #382,no,no,5,open,
 I385,"AnTT mathlib targets: Mathlib's public cache gives 532,619 and stops client/held at the roots guard (source build matches); plus aarch64 results (K28)",issue #385,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I392,260.39% faster on a 393 KB eager byte-static fixture in rattle interpret (P4),PR #392,no,no,5,open,
