@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a comment may follow a block's `where`.
 
 """Generate K renamed copies of a core-text file, side by side in one file — the workload's DEPTH ×
 WIDTH knob for the parallel checker's measurements (bench/workload/README.md).
@@ -45,7 +46,7 @@ def declared(src: str) -> set[str]:
             continue
         if toks[0] in ("data", "record"):
             names.add(toks[1])
-            in_block = line.rstrip().endswith("where")
+            in_block = bool(re.search(r"\bwhere\s*(--.*)?$", line))
         else:
             names.add(toks[0])
     return names

@@ -82,6 +82,10 @@ exit $STATUS
         counted = "#[cfg(all(testing, unix))]\nfn f() {}\n"
         self.assertEqual(without_tests(counted)[0], counted)
 
+    def test_a_copy_renames_constructors_below_a_comment(self):
+        declared = runpy.run_path(str(ANTT / "bench/workload/gen/copies.py"))["declared"]
+        self.assertEqual(declared("data D : Type where -- a note\n  c : D\nf : D\n"), {"D", "c", "f"})
+
 
 if __name__ == "__main__":
     unittest.main()
