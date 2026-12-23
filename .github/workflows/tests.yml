@@ -3,7 +3,7 @@
 # records a result for each. All use one build of the compiler. With everything, the build of the
 # processor's model runs too, and AnTT's own gate if the commit's AnTT isn't main's. The last job passes
 # if all of that has, and runs the tests that a part had no AVX-512 for. ./dev test starts it, and
-# ./dev merge asks for that job if a change touches one of upstream's folders.
+# ./dev merge asks for that job if a change touches one of upstream's folders, or what this runs through.
 
 name: Tests
 
@@ -102,7 +102,8 @@ jobs:
       - name: See whether the gate's outcome can differ from main's
         id: gate
         run: |
-          if [ "$GITHUB_REF_NAME" = main ] || ! git diff --quiet origin/main HEAD -- antt .github/workflows/tests.yml; then
+          reads=(antt tools/ci/{make-room,measure.py} .github/workflows/tests.yml)
+          if [ "$GITHUB_REF_NAME" = main ] || ! git diff --quiet origin/main HEAD -- "${reads[@]}"; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
           fi
 

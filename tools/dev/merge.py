@@ -23,8 +23,9 @@ import pinned
 import promises
 
 REPOSITORY = "bmarti44/rattled"
-# Upstream's folders. Some of its tests read documentation too, so nothing in them goes in without all tests.
-TESTED = ("rattle/", "antt/", "x86-model/")
+# Upstream's folders, some of whose tests read documentation too, and what all tests run through. Nothing in them goes
+# in without all tests.
+TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/tests.yml")
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
 # processors mean, how the compiler is built, and how it asks for proofs and runs tests.
 JUDGES = re.compile(
