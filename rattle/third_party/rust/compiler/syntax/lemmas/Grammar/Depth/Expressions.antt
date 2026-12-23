@@ -1,4 +1,5 @@
 -- Modified by Anthropic, 2026-12-14
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- How the rules for expressions and statements start.
 from Prim.Native.Nat use ℕ, ◌+◌
@@ -259,7 +260,10 @@ closure structs = node Form.Closure (
         ∣ absent >> absent >> binary ASSIGNMENT structs))
 
 pub hinted_closure : (structs : Bool) → Tame Start.reads (M.hinted_closure structs)
-hinted_closure structs = skip_hints true >> (at Or or at OrOr or at Move ⇒ closure structs ∣ fail)
+hinted_closure structs = skip_hints true >> (
+    at Async and closure_is_second ⇒ node Form.AsyncClosure (skip >> closure structs)
+    ∣ at Or or at OrOr or at Move ⇒ closure structs
+    ∣ fail)
 
 pub keyword_expression : (structs : Bool) → Tame Start.reads (M.keyword_expression structs)
 unfolding M.keyword_expression

@@ -256,3 +256,10 @@ fn an_operand_may_be_missing_before_a_suffix() {
     check("break.a", "Field [break] [a]");
     check("break?", "Try [break]");
 }
+
+#[test]
+fn a_hint_may_come_before_an_async_closure() {
+    assert!(syntax::parse_body("{ let c = [#[inline] async || 0]; }").is_ok());
+    assert!(syntax::parse_body("{ let c = [#[allow(unused)] async move |x| x]; }").is_ok());
+    assert!(syntax::parse_body("{ let c = [#[inline] async { 0 }]; }").is_err());
+}

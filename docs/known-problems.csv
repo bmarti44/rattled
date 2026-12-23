@@ -672,7 +672,7 @@ I139,par-tests: reject non-ASCII digits in --pool and leading-dash LIST (B15),PR
 I140,front-page/counts: match cfg(test) with word boundary and either any() order (P6),PR #140,no,no,3,fixed,antt/tools/test_tools.py (test_what_only_tests_use_is_not_counted)
 I142,AnTT sketch sweep misses an exact 10% increase in steps (P6),issue #142; fix offered in #198 #208,no,no,3,fixed,antt/tools/sketch-sweep/sweep.py (its own --cases)
 I143,antt interface DIR FILE replaces any existing FILE that is not *.antt / antt-project.json (no overwrite check) (D11),issue #143; fix offered in #210,no,yes,3,open,
-I144,[parser] A hint before an `async` closure fails to parse (F11),issue #144; fix offered in #320 #331,no,no,3,open,
+I144,[parser] A hint before an `async` closure fails to parse (F11),issue #144; fix offered in #320 #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/expressions.rt
 I145,[expand] `#[diagnostic::foo = true]` and `#[doc = true]` are refused: a boolean is not taken as an attribute value (F13),issue #145; fix offered in #244,no,no,3,open,
 I146,[parser] `impl <T as Trait>::Assoc {}` with no generics reads the `<` as generic parameters (F11),issue #146; fix offered in #205 #236,no,no,3,open,
 I149,antt/Cargo.lock pins serde_json 1.0.151 — three open RUSTSEC advisories (cargo audit fails) (S2/S4),issue #149; fix offered in #153,no,yes,3,fixed,antt/Cargo.lock (.github/workflows/advisories.yml looks for advisories about it)

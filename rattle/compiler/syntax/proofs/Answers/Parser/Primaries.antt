@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Primaries {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -83,6 +84,12 @@ parser-primaries-from_primary-returns-then-at known = (grind_qf, grind)
 pub parser-primaries-from_primary-returns : goal.parser-primaries-from_primary-returns-goal
 unfolding primary
 parser-primaries-from_primary-returns known = (grind_qf, grind)
+
+pub parser-primaries-hinted_closure-closure-requires :
+    goal.parser-primaries-hinted_closure-closure-requires-goal
+unfolding skip
+parser-primaries-hinted_closure-closure-requires known =
+    grind_qf (closure_is_nonempty known.borrow-skip_hints.new.tokens.rest)
 
 pub parser-primaries-keyword_expression-closure-requires :
     goal.parser-primaries-keyword_expression-closure-requires-goal
