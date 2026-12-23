@@ -9,7 +9,7 @@
 
 | | Today |
 |---|---|
-| Compiler | Upstream's, unchanged. It runs on x86-64 Linux only |
+| Compiler | Upstream's, with many [known problems](docs/KNOWN_PROBLEMS.md) fixed. Some of the fixes [refuse programs](docs/CHANGES.md) that it accepted. It runs on x86-64 Linux only |
 | Proofs | Upstream's. We haven't checked them on our own machines yet |
 | Builds without proofs | Not memory safe yet. Phase 3 changes that |
 | Downloads | None yet. The first release comes with Phase 4 |
