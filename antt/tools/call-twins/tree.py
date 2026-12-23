@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it no longer deletes SRC if DST is, holds or lies in it.
 
 """tree.py SRC DST
 
@@ -27,7 +28,9 @@ except ImportError:  # run by its path
     from antt_words import MARKS, RESERVED
     from twins import after_the_header
 
-src, dst = sys.argv[1:3]
+src, dst = map(os.path.realpath, sys.argv[1:3])
+if os.path.commonpath([src, dst]) in (src, dst):
+    sys.exit("tree.py deletes DST first, so SRC and DST must lie apart")
 Z = "data ZZ0 : Type 0 where\n  zz0c : ZZ0\n  zz1c : ZZ0\n\nzzdd : ZZ0 → ZZ0\nzzdd x = x\n\n"
 HEAD = "let zz00 : ZZ0 = unfold zzdd in zz0c in "
 

@@ -97,6 +97,7 @@ Paths are from AnTT's folder. What AnTT has today is in `docs/overview.md`.
 - `tools/own-library-paths/` — writes the `use` paths of a project's texts whole, `from c.Top use T` for `from Top use T`, for the
   rule that looks a path's first name up in the module that writes it. It needs no antt. The gate runs its own cases, and its
   `--check` over AnTT's folder.
+- `tools/test_tools.py` — tests of the tools and scripts that have no cases of their own. The gate runs it.
 - `tools/american/` — checks that the spelling is American, and rewrites files and patches that are not.
 - `tools/front-page/` — counts the lines, fixtures and faults that `docs/overview.md` quotes, and writes them there (`--write`).
 - `tools/cfg/` — one file for each build that tests AnTT: `cargo build --config tools/cfg/NAME.toml`.
