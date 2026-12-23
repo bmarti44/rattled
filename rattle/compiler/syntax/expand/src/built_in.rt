@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what a built-in macro's rule can write.
+// Changed by the Rattled project: what a built-in macro's rule can write, and `pin!`'s variable.
 
 //! What a rule writes if its body is `builtin # NAME MODULE`.
 //!
@@ -191,7 +191,7 @@ impl<'a> BuiltIn<'a> {
         out.append(written.input());
         self.quote(
             if is_place {
-                ") { __pinned => __pinned }"
+                ") { __pinned @ _ => __pinned }"
             } else {
                 ")"
             },

@@ -1,6 +1,10 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: no variable of a macro can be the caller's item.
 
 //! The macros that format. Those that print can be called only from an unconfined function.
+//!
+//! A variable that one binds is written `__name @ _`. So it never stands for the caller's item of that name:
+//! a constant or a unit struct that has it is an error.
 
 #[macro_export]
 macro_rules! format_args {
@@ -48,8 +52,8 @@ macro_rules! Debug {
 #[macro_export]
 macro_rules! format {
     ($($input:tt)*) => {{
-        let text = $crate::fmt::eager::format($crate::eager_args!($($input)*));
-        text
+        let __text @ _ = $crate::fmt::eager::format($crate::eager_args!($($input)*));
+        __text
     }};
 }
 
@@ -113,9 +117,9 @@ macro_rules! dbg {
     () => { $crate::eprintln!() };
     ($value:expr $(,)?) => {
         match $value {
-            value => {
-                $crate::eprintln!("{} = {:#?}", $crate::asserted_text!($value), &value);
-                value
+            __value @ _ => {
+                $crate::eprintln!("{} = {:#?}", $crate::asserted_text!($value), &__value);
+                __value
             }
         }
     };
@@ -201,15 +205,15 @@ macro_rules! debug_assert_ne {
 macro_rules! assert_comparison {
     ($operator:tt $text:tt, $left:expr, $right:expr, $note:expr) => {{
         match (&$left, &$right) {
-            (left, right) => if *left $operator *right {} else {
-                $crate::rt::comparison_failed($text, &left, &right, $note)
+            (__left @ _, __right @ _) => if *__left $operator *__right {} else {
+                $crate::rt::comparison_failed($text, &__left, &__right, $note)
             },
         };
     }};
     ($operator:tt $text:tt, $left:expr, $right:expr) => {{
         match (&$left, &$right) {
-            (left, right) => if *left $operator *right {} else {
-                $crate::rt::plain_comparison_failed($text, &left, &right)
+            (__left @ _, __right @ _) => if *__left $operator *__right {} else {
+                $crate::rt::plain_comparison_failed($text, &__left, &__right)
             },
         };
     }};

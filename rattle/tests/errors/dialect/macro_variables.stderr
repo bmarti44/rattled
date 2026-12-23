@@ -1,0 +1,7 @@
+error: this doesn't match how a struct or a variant is declared
+  --> macro_variables.rs:10:5
+   |
+10 |     dbg!(__value);
+   |     ^^^^^^^^^^^^^
+
+found 1 error

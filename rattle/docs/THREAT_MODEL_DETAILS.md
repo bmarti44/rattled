@@ -311,7 +311,6 @@ Such a program can get a verdict, which is about the code that runs.
 - What is left of an array after a pattern is dropped from first to last, and a derived `==` compares fields in their written order.
 - A `move` closure can reborrow captured `&mut`s in place of moving them, if the first arm of a `match` or element of an array is coerced to a later one's type. It then isn't `FnOnce`, so its captures drop at its scope's end, and not in its call.
 - A `move` closure doesn't capture a value that it only matches by an arm like `_ | None`, where `_` comes first, or by a range that takes every value, such as `0..=255`, so that value drops later, with its first owner.
-- A variable that one of the library's macros binds can be read as the caller's item of that name, so a unit struct named `value` makes `dbg!` build a second value.
 - `core`'s silent `panic!`, `todo!` and assertions don't use a variable that only their format string names, so a closure around one doesn't capture it, and it is dropped later.
 - In a closure, `let _ = *a.0` through a reference or a raw pointer counts as a use of `a`, so its captures can drop in another order.
 - A `.rs` file that was written for edition 2021 gets [some of the rules of 2024](../tests/dialect/README.md#older-editions), such as what an `$e:expr` matches and what the prelude has, and those for when temporaries are dropped unless the build names its edition. A macro's temporaries follow its caller's edition.
