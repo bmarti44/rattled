@@ -26,6 +26,7 @@ class Learn(unittest.TestCase):
         self.lessons = self.home / "lessons.json"
         self.lessons.write_text("[]")
         self.number = 0
+        self.github = mock.Mock(returncode=0, stdout="[]")
 
     def claude(self, output, day=1, command="./dev check", folder=None):
         self.number += 1
@@ -56,7 +57,7 @@ class Learn(unittest.TestCase):
         with (
             mock.patch.object(learn, "LESSONS", self.lessons),
             mock.patch.object(learn.pinned, "state", return_value=self.root / ".agent"),
-            mock.patch.object(learn.subprocess, "run", return_value=mock.Mock(returncode=1)),
+            mock.patch.object(learn.subprocess, "run", return_value=self.github),
             contextlib.redirect_stdout(out),
         ):
             learn.main(self.home)
@@ -120,10 +121,11 @@ class Learn(unittest.TestCase):
         self.claude(FAILURE, day=20)
         lesson, _ = self.lesson(**FIXED)
         (self.home / ".claude/projects/p/1.jsonl").unlink()
-        self.fine(9)
         lesson, _ = self.lesson(**lesson)
         self.assertEqual(lesson["measured"]["status"], "back")
-        lesson, _ = self.lesson(**{**lesson, "since": "2027-01-15T00:00:00Z"})
+        for _ in range(learn.ENOUGH):
+            self.claude("fine", day=22)
+        lesson, _ = self.lesson(**{**lesson, "since": "2027-01-21T00:00:00Z"})
         self.assertEqual((lesson["measured"]["status"], lesson["measured"]["before"]), ("solved", [1, 1]))
 
     def test_a_failure_whose_log_is_gone_before_the_fix(self):
@@ -135,6 +137,34 @@ class Learn(unittest.TestCase):
             log.unlink()
         self.fine(learn.ENOUGH)
         self.assertEqual(self.lesson(**{**lesson, **FIXED})[0]["measured"]["status"], "measuring")
+
+    def test_counts_are_kept_before_their_logs_go(self):
+        self.claude(FAILURE)
+        self.claude(FAILURE)
+        lesson, _ = self.lesson()
+        self.assertEqual(lesson["measured"]["before"], [2, 2])
+        for _ in range(98):
+            self.claude("fine")
+        lesson, _ = self.lesson(**lesson)
+        self.assertEqual(lesson["measured"]["before"], [2, 100])
+
+    def test_no_failure_before_the_fix_proves_nothing(self):
+        self.claude("fine")
+        self.fine(9)
+        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "measuring")
+
+    def test_a_lesson_is_only_about_its_commands(self):
+        for _ in range(2):
+            self.claude("AssertionError: output changed", command="./dev check")
+            self.claude("AssertionError: output changed", command="python3 other.py")
+        harmless = {"id": "own", "failure": "^AssertionError", "could": "dev check", "fix": {"kind": "none"}}
+        self.lessons.write_text(json.dumps([harmless]))
+        self.assertIn("2 of 4 tasks: AssertionError: output changed", self.run_it())
+
+    def test_github_that_does_not_answer(self):
+        self.assertNotIn("unknown", self.run_it())
+        self.github = mock.Mock(returncode=1, stderr="no network")
+        self.assertIn("unknown    whether a run on main failed, since GitHub didn't say: no network", self.run_it())
 
     def test_times_of_another_zone(self):
         self.claude(FAILURE, day=10)  # at midnight in UTC, an hour before the fix

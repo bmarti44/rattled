@@ -134,18 +134,19 @@ def status(lesson, measured):
     (failed_before, tried_before), (failed, tried) = measured["before"], measured["after"]
     if failed:
         return "back"
-    likely = not failed_before or tried * failed_before >= EXPECTED * tried_before
+    # With no failure on record from before the fix, nothing shows that there would have been one after it.
+    likely = failed_before and tried * failed_before >= EXPECTED * tried_before
     return "solved" if tried >= ENOUGH and likely else "measuring"
 
 
 def new_failures(lessons, done):
     """Failures of two tasks or more that no lesson is about, the most common first."""
-    known = [re.compile(lesson["failure"], re.MULTILINE) for lesson in lessons]
+    known = [(re.compile(lesson["could"]), re.compile(lesson["failure"], re.MULTILINE)) for lesson in lessons]
     met = defaultdict(set)
     for name, task in done.items():
-        for _, output, _ in task:
+        for command, output, _ in task:
             for line in FAILURE.findall(output):
-                if not any(pattern.search(line) for pattern in known):
+                if not any(could.search(command) and failure.search(line) for could, failure in known):
                     met[kind(line)].add(name)
     return sorted(((len(names), line) for line, names in met.items() if len(names) > 1), reverse=True)
 
@@ -160,10 +161,8 @@ def main(home=None):
     changed = False
     for lesson in lessons:
         now = measure(lesson, done)
-        old = lesson.get("measured", {})
-        if (now["status"], now["since"]) != (old.get("status"), old.get("since")):
-            lesson["measured"] = now
-            changed = True
+        changed = changed or now != lesson.get("measured")
+        lesson["measured"] = now
         if now["status"] != "solved":
             failed, tried = now["after" if now["since"] else "before"]
             print(f"{now['status']:10} {lesson['id']}: {failed} of {tried} tasks")
@@ -173,6 +172,8 @@ def main(home=None):
         print(f"new        {number} of {len(done)} tasks: {line}")
     failed = ["gh", "run", "list", "--status", "failure", "--branch", "main", "--limit", "5", "--json", "workflowName,url"]
     asked = subprocess.run(failed, cwd=folder.parent, capture_output=True, text=True)
+    if asked.returncode:
+        print(f"unknown    whether a run on main failed, since GitHub didn't say: {asked.stderr.strip()[:200]}")
     for run in json.loads(asked.stdout) if asked.returncode == 0 else []:
         print(f"failed     {run['workflowName']} on main: {run['url']}")
     print(f"PASS learn: {len(done)} tasks read, {len(lessons)} lessons{', lessons.json has changed' if changed else ''}")

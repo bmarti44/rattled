@@ -2,7 +2,7 @@
   {
     "id": "checks-at-work",
     "failure": "^(FAIL [a-z, ]+$|AssertionError)",
-    "could": ".",
+    "could": "\\bdev check\\b|tools/dev\\b|\\btest_\\w+\\.py\\b",
     "fix": {
       "kind": "none",
       "what": "Our own checks and tests said so, and the agent corrected its change. That is what they are for."
