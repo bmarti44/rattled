@@ -747,7 +747,7 @@ I304,antt-bytes: encode_reads was not a function of the set (K20),PR #304,no,no,
 I305,zlib benchmark report: uneven repeats printed NaN or hid a repeat (P6),PR #305,no,no,3,fixed,"rattle/examples/zlib/benchmark/report.js (no test, since no run of ours uses this benchmark)"
 I306,zlib benchmark driver: inputs over 64 MiB were silently truncated (P6),PR #306,no,no,3,fixed,"rattle/examples/zlib/benchmark/drivers/main.c (no test, since no run of ours uses this benchmark)"
 I307,antt-formats: a duplicate interface part was silently dropped (K18),PR #307,yes,yes,3,fixed,antt/crates/antt-formats/tests/archive.rs
-I314,"[parser] `<=` and `<<=` are read as the start of a qualified path, so `m!(<=)` fails when a `ty`, `pat` or `expr` arm comes first (F11)",issue #314; fix offered in #1667,no,no,3,open,
+I314,"[parser] `<=` and `<<=` are read as the start of a qualified path, so `m!(<=)` fails when a `ty`, `pat` or `expr` arm comes first (F11)",issue #314; fix offered in #1667,no,no,3,fixed,rattle/compiler/syntax/expand/tests/src/nesting.rt
 I315,[parser] A passed-on `$e:expr` fragment in a pattern is accepted only if it is a literal or a path (F12),issue #315,no,no,3,open,
 I317,hold the process to its memory limit on macOS (K25),PR #317,no,yes,6,fixed,antt/crates/antt/tests/cli_process_memory.rs
 I323,gate tools leave __pycache__ in the source tree (D18),issue #323; fix offered in #337 #1588,no,no,3,fixed,antt/tools/test_tools.py (test_tools_leave_no_bytecode)

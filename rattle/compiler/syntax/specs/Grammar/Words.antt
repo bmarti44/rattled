@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- The grammar of single words: names, literals, lifetimes, antt text, hints and access.
 from Rattle.base.specs.Text use Text
@@ -8,7 +9,7 @@ from Rattle.syntax.specs.Ast use Access
 from Rattle.syntax.specs.Hints use hints_len
 from Rattle.syntax.specs.Input use Input, front, joined
 from Rattle.syntax.specs.Lookahead use
-    Test, at, at_byte, at_word, next, non, second, second_is, ◌and◌, ◌or◌
+    Test, at, at_word, next, non, second, second_is, ◌and◌, ◌or◌
 from Rattle.syntax.specs.Notation use
     Rule, any_token, braced, fail, flag, is, maybe_token, pieces, token, when, ◌<·◌, ◌>>=◌, ◌~◌,
     ◌·◌, ◌⇒◌, ◌∣◌
@@ -23,8 +24,9 @@ at_name = at Identifier or next "self" or next "Self" or next "crate" or next "s
 abbrev pub at_plain_path : Test
 at_plain_path = at_name or next "::" or at OpenPath
 
+-- No path starts with a `<=` or a `<<=`.
 abbrev pub at_path : Test
-at_path = at_plain_path or at_byte b'<'
+at_path = at_plain_path or next "<" or next "<<"
 
 abbrev pub at_literal : Test
 at_literal = at Number or at Quoted or next "true" or next "false"

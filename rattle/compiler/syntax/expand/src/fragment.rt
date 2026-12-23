@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: fixes to how macros are expanded.
 
 //! Finds where a fragment such as `$x:expr` ends, mostly by asking the parser.
 
@@ -356,7 +357,8 @@ fn other_end(fragment: Fragment, arguments: &Arguments<'_>, token: Cursor, fuel:
             Nonterminal::Visibility
         }
 
-        (Expr, Plain(TokenKind::Let)) | (Path | Meta, Plain(TokenKind::Lt | TokenKind::Shl)) => {
+        (Expr, Plain(TokenKind::Let)) => return Ok(None),
+        (Path | Meta, Plain(TokenKind::Le | TokenKind::Lt | TokenKind::Shl | TokenKind::ShlEq)) => {
             return Ok(None);
         }
         (Pat | PatParam, Plain(TokenKind::DotDotEq)) => return Ok(None),

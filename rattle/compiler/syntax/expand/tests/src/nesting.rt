@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 use base::{ItemId, Name, Span};
 use expansion::{Conditions, Configuration, Error, Expander, Macro, Scope, Tests};
@@ -129,6 +130,31 @@ fn a_bound_in_parentheses_picks_no_other_rule() {
         assert_eq!(expand(rules, arguments), Ok("struct Type ;".to_string()));
     }
     assert_eq!(expand(rules, "[A] (B)"), Ok("struct Other ;".to_string()));
+}
+
+/// But a `<` or a `<<` may begin a qualified path.
+#[test]
+fn a_less_than_or_equal_sign_begins_no_path() {
+    let mut wrong = String::new();
+    for fragment in ["ty", "pat", "pat_param", "expr", "path", "meta"] {
+        for operator in ["<=", "<<="] {
+            let rules = format!(
+                "{{ ($a:{fragment}) => {{ struct Fragment; }}; ({operator}) => {{ struct Operator; }} }}"
+            );
+            let result = expand(&rules, operator);
+            if result != Ok("struct Operator ;".to_string()) {
+                wrong.push_str(&format!("{fragment} {operator}: {result:?}; "));
+            }
+        }
+    }
+    let rules = "{ ($t:ty) => { struct Type; }; ($($rest:tt)*) => { struct Other; } }";
+    for arguments in ["<A as B>::C", "<<A as B>::C as D>::E"] {
+        let result = expand(rules, arguments);
+        if result != Ok("struct Type ;".to_string()) {
+            wrong.push_str(&format!("ty {arguments}: {result:?}; "));
+        }
+    }
+    assert_eq!(wrong.as_str(), "");
 }
 
 #[test]
