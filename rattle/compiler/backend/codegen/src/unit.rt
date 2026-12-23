@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a function without its body lists only its signature's terms.
 
 //! MIR items, with their names.
 
@@ -12,7 +13,10 @@ ghost { from RattleTables.Table use IsIn };
 
 use base::{ItemId, Name};
 use encoding::{DecodeError, Decoder, Encode, Encoder};
-use mir::{BodyBuf, Entry, Function, List, PackedDeclaration, PackedFunction};
+use mir::{
+    BodyBuf, Element, Entry, Function, Generics, List, PackedDeclaration, PackedFunction, TermBuf,
+    Ty,
+};
 use std::marker::Model;
 
 /// The name is for messages and the symbol table.
@@ -194,6 +198,8 @@ impl Encode for Unit {
     }
 }
 
+/// The function's header. Terms are numbered in order of first use, so those that only the body uses
+/// come after the signature's.
 #[never_panics]
 pub fn without_body(function: &PackedFunction) -> PackedFunction {
     let Function {
@@ -202,15 +208,38 @@ pub fn without_body(function: &PackedFunction) -> PackedFunction {
         result,
         ..
     } = function.get();
+    let mut end = end_of(result);
+    for ty in parameters.copy() {
+        end = end.max(end_of(ty));
+    }
+    let (count, mut terms) = (end.saturating_sub(generics.parameter_count), TermBuf::new());
+    for term in generics.terms.copy() {
+        if terms.as_list().len() < count as usize {
+            terms.push(&term);
+        }
+    }
+
     let body = BodyBuf::new();
     PackedFunction::new(&Function {
-        generics,
+        generics: Generics {
+            parameter_count: generics.parameter_count,
+            terms: terms.as_list(),
+        },
         parameters,
         result,
         variables: List::new(&[]),
         entry: Entry::Start,
         body: body.as_body(),
     })
+}
+
+/// One more than the parameter or term that the type is, if it is one.
+#[never_panics]
+fn end_of(ty: Ty) -> u32 {
+    match ty {
+        Ty::Term(index) => index.saturating_add(1),
+        _ => 0,
+    }
 }
 
 #[never_panics]
