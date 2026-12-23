@@ -79,12 +79,12 @@ A phase is a series of small changes, and `main` moves to each one only once it 
 
 1. Import [#171](https://github.com/anthropics/rattle/pull/171), since today a failing test script counts as a pass.
 2. Run all of upstream's tests and proofs on free machines. List every Bazel target for that, with the tests marked `manual`, which `//...` skips. A change to one of upstream's folders goes in only after all of them passed on its exact commit, so nothing repeats them at night.
-3. Get a native compiler for Macs by reproducing [`xymoxy/rattle`'s source bootstrap](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) from pinned commits, and compile our front end with it. Import #83 and #317, which make the proof checker's cache and memory limit work on macOS. All of this is only a development aid for now, but it lets `./dev check` test an edited compiler within minutes.
+3. Import #83 and #317, which make the proof checker's cache and memory limit work on macOS. A native compiler for Macs waits for [Phase 6](#phase-6-the-two-adapters-with-arm64-plugged-in-release-03). In a trial on GitHub's Macs, the port that [`xymoxy/rattle` bootstraps from source](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) rebuilt our edited compiler in 22 minutes, and 1,323 of the 1,471 tests that need only the compiler passed. But that port is a second code base to keep up to date, and GitHub builds an edited compiler in 75 seconds.
 4. Add `./dev test`, `./dev diff`, `rattle explain`, the compiler's map, and a rule that no promise is taken back unless a judge says why.
 5. Run upstream's random program generator (`rattle/tests/random`) every night in both of its modes. Compare with Rust wherever both languages define the result, and keep the seeds that fail. Count the comparisons that finish, and set the nightly minimum from the first week. The generator writes no contracts or threads, so those depend on the tests from Phase 3.
 6. Build the compiler of an edited commit with the last published one, in minutes, and publish one after each merge that changes it.
 
-**Exit test:** every upstream test and proof has a recorded result. A planted compiler bug, a false contract, an unreviewed contract change and a stale cache each turn the check red. Three fresh agents each get one planted bug: in the front end, in a proof and in the backend. Each one finds it, fixes it and shows the fix with the edited compiler. We record the time, the waiting and the wrong attempts. The aim is an answer within 5 minutes on a Mac and 30 on GitHub.
+**Exit test:** every upstream test and proof has a recorded result. A planted compiler bug, a false contract, an unreviewed contract change and a stale cache each turn the check red. Three fresh agents each get one planted bug: in the front end, in a proof and in the backend. Each one finds it, fixes it and shows the fix with the edited compiler. We record the time, the waiting and the wrong attempts. The aim is an answer within 30 minutes on GitHub.
 
 ### Phase 3: No silent failures, and memory safe by default
 
@@ -141,7 +141,7 @@ This comes before the adapters, because starting a program adds a service that e
 3. Add three targets: `x86_64-linux`, `arm64-linux` and `arm64-macos`. The intermediate code has to use each target's real layouts, page size and calling convention, where the port still says `x86_64`. Make upstream's Bazel rules run natively on all three.
 4. Enforce the boundary with Bazel visibility and a rule in `./dev check`: no shared file imports a target.
 5. Re-check the imported proofs in our CI, and list every hole and axiom. Run the proof checker's own tests on ARM Linux and macOS too, where upstream has only had trial runs.
-6. Build both ARM compilers from our own x86-64 one, not from anyone's binary. Each has to rebuild itself to the same bytes.
+6. Build both ARM compilers from our own x86-64 one, not from anyone's binary. Each has to rebuild itself to the same bytes. From then on, `./dev check` runs the tests of an edited compiler on a Mac too.
 
 **Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled "tested; each function proved, whole programs not yet".
 
