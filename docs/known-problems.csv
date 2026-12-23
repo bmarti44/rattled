@@ -651,7 +651,7 @@ I93,[parser] ghost items in a function body are cut short by item_len/item_text 
 I94,[parser] Hinted macro items fail when the macro path does not start with an identifier (F11),issue #94; fix offered in #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I95,"[parser] Statement at_item misses safe fn/safe static and async extern ""C"" fn (F11)",issue #95; fix offered in #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I97,perf(antt-appendvec): avoid rebuilding tier boundaries on each index lookup (P4),issue #97; fix offered in #98,no,no,5,open,
-I99,[expand] derive(Debug) corrupts generic parameters with default types/consts containing commas or angle brackets (F4),issue #99; fix offered in #329,yes,yes,3,open,
+I99,[expand] derive(Debug) corrupts generic parameters with default types/consts containing commas or angle brackets (F4),issue #99; fix offered in #329,yes,yes,3,fixed,rattle/tests/language/derives/src/main.rt
 I100,[expand] has_contract rejects identifiers total_if/panics_only_if and any prove! inside macro arguments (F15),issue #100; fix offered in #1561,no,no,3,open,
 I101,[expand] Macro $name constants reject valid 0b/0o and 0x_... integer literals (F15),issue #101; fix offered in #117,no,no,3,open,
 I104,"antt-lsp: bound header lines, reject duplicate Content-Length (D14)",PR #104,no,no,3,open,
