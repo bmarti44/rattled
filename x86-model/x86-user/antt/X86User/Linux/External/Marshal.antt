@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: Linux looks at no pair if there are too many (`firstPair`).
 -- A world call as a stay in the kernel: pin the buffers, ask the world, store its reply.
 use X86.Base.Address.{pageBytes}
 use X86.Base.Bits
@@ -316,6 +317,15 @@ Param-readsLate (perhaps p) = Param-readsLate p
 Param-readsLate (checked _ p) = Param-readsLate p
 Param-readsLate _ = false
 
+-- The first of so many pairs. Linux counts them before it reads one, and refuses more than
+-- `UIO_MAXIOV` (`iovec_from_user` in `lib/iov_iter.c`, `__copy_msghdr` in `net/socket.c`).
+abbrev pub firstPair : (a : U64) (pairs : Nat) → Buffer
+firstPair a pairs = record {
+  start = a;
+  size = if pairs ≤ᵇ UIO_MAXIOV then 16 * min 1 pairs else 0;
+  kind = read;
+}
+
 -- The buffer of an argument, or the first word of a string or first pair. Empty for a length kept
 -- in memory. Lists of descriptors are read whole before they are written.
 unfoldable pub Param-buffer : (words : List U64) (a : U64) → Param → Buffer
@@ -366,26 +376,10 @@ Param-buffer words a (fdSet arg) = record {
   size = (argNat words arg + 63) / 64 * 8;
   kind = read;
 }
-Param-buffer words a (inIovec arg) = record {
-  start = a;
-  size = 16 * min 1 (argNat words arg);
-  kind = read;
-}
-Param-buffer words a (outIovec arg) = record {
-  start = a;
-  size = 16 * min 1 (argNat words arg);
-  kind = read;
-}
-Param-buffer words a (outIovecPartial arg) = record {
-  start = a;
-  size = 16 * min 1 (argNat words arg);
-  kind = read;
-}
-Param-buffer words a (iovcnt arg) = record {
-  start = List.getD words arg (0 # 64);
-  size = 16 * min 1 (Bits.toNat a);
-  kind = read;
-}
+Param-buffer words a (inIovec arg) = firstPair a (argNat words arg)
+Param-buffer words a (outIovec arg) = firstPair a (argNat words arg)
+Param-buffer words a (outIovecPartial arg) = firstPair a (argNat words arg)
+Param-buffer words a (iovcnt arg) = firstPair (List.getD words arg (0 # 64)) (Bits.toNat a)
 Param-buffer words a (optional p) = Param-buffer words a p
 Param-buffer words a (perhaps p) = Param-buffer words a p
 Param-buffer words a (checked _ p) = Param-buffer words a p

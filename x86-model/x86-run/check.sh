@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: test.c tests the host shim.
+# Changed by the Rattled project: test.c tests the host shim, and a program tries bad arguments.
 # Builds the runner, tests its host shim, boots a tiny kernel and compares the output and status of a few programs with native runs.
 # BUILD_ONLY skips the runs, and BOOT_ONLY all but the boots.
 set -e
@@ -36,6 +36,20 @@ boots --amd
 boots --interpreter
 [ -z "$BOOT_ONLY" ] || exit 0  # the runs below need Landlock
 "$runner" "$examples/hello" > /dev/null  # says why, if this computer cannot run processes
+
+# Linux refuses the first of these calls, and does not look at the bad pointer.
+cc -w -o .lake/errors -x c - << 'END'
+#include <errno.h>
+#include <stdio.h>
+#include <sys/uio.h>
+#define TRY(call) (errno = 0, call, printf(#call ": %d\n", errno))
+int main(void) {
+  void *bad = (void *)8;
+  TRY(readv(0, bad, 1025));
+  TRY(readv(0, bad, 1024));
+}
+END
+same "$PWD/.lake/errors"
 
 for example in hello echo threads; do same "$examples/$example"; done
 same "$(command -v ls)" -l /usr

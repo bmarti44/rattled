@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: Linux looks at no pair if there are too many (`firstPair`).
 module
 
 public import X86User.Linux.External.AttrUses
@@ -175,6 +176,11 @@ def Param.readsLate : Param → Bool
   | .optional p | .perhaps p | .checked _ p => p.readsLate
   | _ => false
 
+/-- The first of so many pairs. Linux counts them before it reads one, and refuses more than
+`UIO_MAXIOV` (`iovec_from_user` in `lib/iov_iter.c`, `__copy_msghdr` in `net/socket.c`). -/
+abbrev firstPair (a : U64) (pairs : Nat) : Buffer :=
+  ⟨a, if pairs ≤ᵇ UIO_MAXIOV then 16 * min 1 pairs else 0, .read⟩
+
 /-- The buffer of an argument, or the first word of a string or first pair. Empty for a length kept
 in memory. Lists of descriptors are read whole before they are written. -/
 def Param.buffer (words : List U64) (a : U64) : Param → Buffer
@@ -191,9 +197,8 @@ def Param.buffer (words : List U64) (a : U64) : Param → Buffer
   | .inout extent => ⟨a, extent.bytes words, .write⟩
   | .pollfds arg => ⟨a, 8 * argNat words arg, .read⟩
   | .fdSet arg => ⟨a, (argNat words arg + 63) / 64 * 8, .read⟩
-  | .inIovec arg | .outIovec arg | .outIovecPartial arg =>
-    ⟨a, 16 * min 1 (argNat words arg), .read⟩
-  | .iovcnt arg => ⟨words.getD arg 0#64, 16 * min 1 a.toNat, .read⟩
+  | .inIovec arg | .outIovec arg | .outIovecPartial arg => firstPair a (argNat words arg)
+  | .iovcnt arg => firstPair (words.getD arg 0#64) a.toNat
   | .optional p | .perhaps p | .checked _ p => p.buffer words a
   | _ => ⟨a, 0, .read⟩
 
