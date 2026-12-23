@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `gen` is a keyword in every file.
 
 //! A macro, as an interface holds it.
 
@@ -116,7 +117,7 @@ impl SavedToken {
 fn is_name_in_rs(spelling: &str) -> bool {
     syntax::first_token(spelling.as_bytes())
         .0
-        .is_name_in_rs(spelling)
+        .is_contract_word()
 }
 
 fn bracket_numbered(number: u8) -> Option<Bracket> {

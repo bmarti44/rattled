@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `gen` is a keyword in every file.
 
 //! `stringify!`
 
@@ -62,7 +63,7 @@ fn is_tight(before: &str, after: &str) -> bool {
         (_, "." | "," | ";") => !is_punctuation(before),
         (_, "(") => {
             let kind = kind_of(before);
-            kind == TokenKind::Identifier || kind.is_name_in_rs(before)
+            kind == TokenKind::Identifier || kind.is_contract_word()
         }
         ("$", _) => starts_word(first_byte(after)) && kind_of(after) != TokenKind::Quoted,
         _ => false,

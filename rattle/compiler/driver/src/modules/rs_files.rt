@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `gen` is a keyword in every file.
 
 //! What a `.rs` file may not have: a contract, ghost code or a dialect.
 
@@ -32,7 +33,7 @@ fn after_shebang(text: &str) -> Option<&str> {
     }
 }
 
-/// Its `ensures`, `gen`, `ghost` and `requires` are names.
+/// Its `ensures`, `ghost` and `requires` are names.
 pub(crate) fn parse(source: SourceFile) -> ParsedFile {
     if let Some(tokens) = expansion::rs_tokens(source.as_str())
         && let Ok(file) = syntax::parse_expansion(tokens)

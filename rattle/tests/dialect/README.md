@@ -13,7 +13,7 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 - **It covers that file alone.** A `.rt` submodule of it is plain Rattle, unless that has the attribute.
 - **You can't write a contract, ghost code or `#![dialect(..)]` in it,** and nor can a macro. Marks such as `#[total]` count as contracts. To add one, rename the file to `.rt` and give it the attribute. Its crate's marks and its traits' clauses still apply.
 - **As a root, it makes its crate unconfined.** Below a confined root it can't print, since it can't say `#[unconfined]`.
-- **`ghost`, `requires`, `ensures` and `gen` are ordinary names there.** A `.rt` file can't spell such a name. `r#gen` is read as `gen`, even by `stringify!` and by a macro's rules, where another rule can then match. So it isn't a `.rt` file's `r#gen`, and a `{gen}` in that file's macro doesn't find its `r#gen` when the call is here. The rest of Rattle's syntax is still accepted.
+- **`ghost`, `requires` and `ensures` are ordinary names there.** A `.rt` file can't spell such a name. The rest of Rattle's syntax is still accepted.
 - **Its comments and literals may hold invisible characters,** apart from those that override the text's direction. Only a comment that isn't a doc comment may hold a lone carriage return.
 - **It may start with a byte order mark or a `#!` line,** which are ignored.
 - **As a root, it makes `core` and `alloc` both name `std`,** if the crate depends on that. The build decides this, so `#![no_std]` changes nothing.
@@ -43,6 +43,7 @@ In 2021, `into_iter()` on a boxed slice is refused, since it gives references th
 
 - **An `$e:expr` matches `_` and `const { .. }`,** so a macro can take an earlier rule. `$e:expr_2021` is refused.
 - **`Future` and `IntoFuture` are in the prelude,** so their methods can run in place of your trait's, or be ambiguous.
+- **`gen` is a keyword.** Write `r#gen` for the name.
 
 ## Settings
 

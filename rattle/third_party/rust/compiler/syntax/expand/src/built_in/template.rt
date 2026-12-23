@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `gen` is a keyword in every file.
 
 //! Reads a format string, such as `"{name}: {:>8.2}"`.
 
@@ -82,10 +83,9 @@ fn name_in(count: &Option<Count>) -> Option<&str> {
     }
 }
 
-pub(super) fn read(text: &str, is_in_rs: bool) -> Result<Template, Error> {
+pub(super) fn read(text: &str) -> Result<Template, Error> {
     let mut reader = Reader {
         rest: text,
-        is_in_rs,
         next_position: 0,
     };
     let (start, mut holes) = (reader.text()?, Vec::new());
@@ -98,7 +98,6 @@ pub(super) fn read(text: &str, is_in_rs: bool) -> Result<Template, Error> {
 #[derive(Clone, Copy)]
 struct Reader<'a> {
     rest: &'a str,
-    is_in_rs: bool,
     /// The argument of the next `{}`.
     next_position: usize,
 }
@@ -174,7 +173,7 @@ impl<'a> Reader<'a> {
         match self.word() {
             "" => Ok(None),
             "_" => Err(Error::MalformedFormat),
-            name => Ok(Some(Argument::Name(spelled(name, self.is_in_rs)))),
+            name => Ok(Some(Argument::Name(spelled(name)))),
         }
     }
 
@@ -282,10 +281,9 @@ impl<'a> Reader<'a> {
 }
 
 /// `{type}` stands for `r#type`.
-fn spelled(name: &str, is_in_rs: bool) -> String {
+fn spelled(name: &str) -> String {
     let raw = format!("r#{name}");
-    let is_name = is_in_rs && syntax::first_token(name.as_bytes()).0.is_name_in_rs(name);
-    if !is_name && syntax::first_token(raw.as_bytes()).1 == raw.len() {
+    if syntax::first_token(raw.as_bytes()).1 == raw.len() {
         raw
     } else {
         String::from(name)

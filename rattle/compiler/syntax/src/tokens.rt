@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `gen` is a keyword in every file.
 
 //! Tokens, which are what a macro takes and writes.
 
@@ -230,11 +231,11 @@ impl Token {
         }
     }
 
-    /// Makes a name of an `ensures`, a `gen`, a `ghost` or a `requires`. Any other token stays as it is.
+    /// Makes a name of an `ensures`, a `ghost` or a `requires`. Any other token stays as it is.
     pub fn into_name(self) -> Token {
         let Token { facts, spelling } = self;
         match facts.kind {
-            Kind::Plain(kind) if kind.is_name_in_rs(spelling.as_str()) => Token {
+            Kind::Plain(kind) if kind.is_contract_word() => Token {
                 facts: Facts {
                     kind: Kind::Plain(TokenKind::Identifier),
                     ..facts

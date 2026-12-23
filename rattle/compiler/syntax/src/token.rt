@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `gen` is a keyword in every file.
 
 //! Tokens.
 
@@ -130,17 +131,12 @@ pub enum TokenKind {
 impl TokenKind {
     ghost { from Rattle.syntax.specs.Input use closes, opens };
 
-    /// Whether it is a keyword only in a `.rt` file.
+    /// Whether it is a keyword only in a `.rt` file. In a `.rs` file it is a name.
     pub fn is_contract_word(self) -> bool {
         matches!(
             self,
             TokenKind::Ensures | TokenKind::Ghost | TokenKind::Requires
         )
-    }
-
-    /// Whether a token of this kind and spelling is a name in a `.rs` file, and not in a `.rt` file.
-    pub fn is_name_in_rs(self, spelling: &str) -> bool {
-        self.is_contract_word() || (self == TokenKind::Reserved && spelling == "gen")
     }
 
     pub(crate) fn opens(self) -> bool

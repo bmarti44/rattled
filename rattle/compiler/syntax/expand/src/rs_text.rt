@@ -1,20 +1,18 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a plain comment such as `////` may hold a carriage return.
+// Changed by the Rattled project: a plain comment such as `////` may hold a carriage return, and `gen` is a keyword in every file.
 
 //! How a `.rs` file is read. It can't hold a contract, so two rules that protect contracts are eased.
 
 use crate::docs;
 use syntax::{Input, Token, TokenBuf, TokenKind};
 
-/// The same text, in which each `ensures`, `gen`, `ghost` and `requires` is a token that counts as a name.
-/// A name has one spelling, so `r#gen` becomes `gen` and two spaces. It is `None` if the text has none of
-/// them and no invisible character, and so is read as a `.rt` file's is.
+/// The same text, in which each `ensures`, `ghost` and `requires` is a token that counts as a name. It is
+/// `None` if the text has none of them and no invisible character, and so is read as a `.rt` file's is.
 pub fn rs_tokens(text: &str) -> Option<TokenBuf> {
     let may_change = has_around(text, "ens", 'u', "res")
         || has_around(text, "g", 'h', "ost")
         || has_around(text, "re", 'q', "uires")
-        || has_gen(text)
         || syntax::find_forbidden(text.as_bytes()).is_some();
     if !may_change {
         return None;
@@ -31,21 +29,16 @@ pub fn rs_tokens(text: &str) -> Option<TokenBuf> {
 
         // A word just before a quote or a `#` would be a prefix, and no name.
         let end = start.saturating_add(len);
-        let spelling = text.get(start..end).unwrap_or("");
-        let is_raw = spelling == "r#gen";
-        let is_name = kind.is_name_in_rs(spelling)
+        let is_name = kind.is_contract_word()
             && !matches!(byte_at(text.as_bytes(), end), b'"' | b'#' | b'\'');
-        if (is_raw || is_name)
-            && let Some(word) = Token::after(text, start.saturating_add(2 * is_raw as usize)).1
+        if is_name
+            && let Some(word) = Token::after(text, start).1
         {
             // No token looks past its stretch of source, so one that ended in `1.` would end in a float.
             let cut = position.saturating_sub((previous == TokenKind::Dot) as usize);
             append(text, copied, cut, &mut out);
             append(text, cut, start, &mut out);
             out.push(&word.into_name());
-            if is_raw {
-                out.append(Input::source("  "));
-            }
             copied = end;
         }
         (position, previous) = (end, kind);
@@ -73,22 +66,6 @@ fn has_around(text: &str, start: &str, letter: char, end: &str) -> bool {
             };
             rest = next_line;
         }
-    }
-    false
-}
-
-/// Whether it has `gen` as a whole word. Many longer words have those letters.
-fn has_gen(text: &str) -> bool {
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once('g') {
-        let previous = before.as_bytes().last().copied().unwrap_or(0);
-        if after.starts_with("en")
-            && !syntax::is_word(byte_at(after.as_bytes(), 2))
-            && !syntax::is_word(previous)
-        {
-            return true;
-        }
-        rest = after;
     }
     false
 }

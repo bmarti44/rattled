@@ -1,0 +1,13 @@
+error: this keyword isn't supported yet; if it is a name, write `r#` before it
+  --> reserved_gen.rs:13:9
+   |
+13 |     let gen = 1;
+   |         ^^^
+
+error: this keyword isn't supported yet; if it is a name, write `r#` before it
+  --> reserved_gen.rs:17:12
+   |
+17 |     source.gen();
+   |            ^^^
+
+found 2 errors
