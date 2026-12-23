@@ -40,6 +40,10 @@ class PlantedFaults(unittest.TestCase):
         command = [sys.executable, "-B", str(HERE / "check.py"), str(self.copy), *([] if crates else ["--rules"])]
         return subprocess.run(command, capture_output=True, text=True).stdout.splitlines()[0]
 
+    def commit(self, message, *options, address="x@users.noreply.github.com"):
+        person = ["-c", "user.name=x", "-c", f"user.email={address}", "-c", "commit.gpgsign=false"]
+        git(self.copy, *person, "commit", "--allow-empty", "--message", message, *options)
+
     def append(self, file, text):
         with open(self.copy / file, "a", encoding="utf-8") as opened:
             opened.write(text)
@@ -93,6 +97,13 @@ class PlantedFaults(unittest.TestCase):
         self.append("INTENT.md", "x\n")
         self.assertEqual(self.check(), "FAIL owner")
 
+    def test_intent_that_the_owner_asked_for(self):
+        self.append("INTENT.md", "x\n")
+        self.commit("Add x", "--all")
+        self.assertEqual(self.check(), "FAIL owner")
+        self.commit('Add x\n\nOwner: "please add x"', "--amend")
+        self.assertRegex(self.check(), "^PASS")
+
     def test_intent_that_moved(self):
         git(self.copy, "mv", "INTENT.md", "docs/INTENT.md")
         self.assertIn("owner", self.check())
@@ -130,16 +141,14 @@ class PlantedFaults(unittest.TestCase):
         self.assertEqual(self.check(), "FAIL private")
 
     def test_address_in_a_commit(self):
-        person = ["-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false"]
-        git(self.copy, *person, "commit", "--allow-empty", "--message", "x")
+        self.commit("x", address="x@example.com")
         self.assertEqual(self.check(), "FAIL private")
 
     def test_link_to_a_page_of_others_in_a_commit(self):
-        person = ["-c", "user.name=x", "-c", "user.email=x@users.noreply.github.com", "-c", "commit.gpgsign=false"]
         pages = ["https://github.com/anthropics/rattle/pull/171", "anthropics/rattle#171", "bmarti44/rattled#1, and #2"]
         for page, says in zip(pages, ["FAIL quiet", "FAIL quiet", "PASS"], strict=True):
             git(self.copy, "reset", "--hard", self.start)
-            git(self.copy, *person, "commit", "--allow-empty", "--message", f"From {page}")
+            self.commit(f"From {page}")
             self.assertTrue(self.check().startswith(says), page)
 
     def test_broken_crate(self):

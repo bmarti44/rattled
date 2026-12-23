@@ -37,7 +37,7 @@ Where only agents work, the main risk is one that gets a pass by weakening the g
 
 - **Tools find the change** *(Phase 2)*. `./dev check` lists every contract, definition, axiom, proof exclusion and expected result that differs from `main`. It uses [`rattle-audit`](https://github.com/dhruvildarji/rattle-audit) (Apache-2.0, pinned), which can also ask Rattle whether an edited contract still covers the old one, and every line that `antt-core --show NAME --hashes` prints.
 - **Astra judges it.** The tools can't always tell whether an edited contract got weaker. So such a change is a branch of its own, and Astra reviews it before it goes in. The phase's Astra session starts with the first of these.
-- **A change can't rewrite its own judge.** `./dev merge BRANCH` moves `main` to one exact commit. That has to contain the newest `main`, pass on GitHub, and pass `main`'s copy of the rules. A comment on the commit has to give the line on its intent and, if it edits the checks or a workflow, a judge's word. A change that touches `INTENT.md` is refused.
+- **A change can't rewrite its own judge.** `./dev merge BRANCH` moves `main` to one exact commit. That has to contain the newest `main`, pass on GitHub, and pass `main`'s copy of the rules. A comment on the commit has to give the line on its intent and, if it edits the checks or a workflow, a judge's word. A change to `INTENT.md` has to quote the owner asking for it.
 - **Contracts are tested too** *(Phase 2)*. `rattle-mutate`, from the same project, plants small bugs in a function. Where the proof still passes, an agent finds out whether the contract is too weak.
 
 ### Fast

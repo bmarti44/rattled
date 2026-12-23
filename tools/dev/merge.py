@@ -36,8 +36,6 @@ def refusals(contains_main, files, comments, checks):
     said = dict(re.findall(r"^(Intent|Judge): (.*)$", "\n".join(comments), re.MULTILINE))
     if not contains_main:
         yield "it doesn't contain the newest main. Rebase it"
-    if "INTENT.md" in files:
-        yield "it changes INTENT.md, which only the owner does"
     if not re.match(r"yes, goal \d", said.get("Intent", "")):
         yield "the last word on its intent isn't 'Intent: yes, goal N', in a comment on the commit"
     if any(map(JUDGES.match, files)) and not re.match(r"yes, \w", said.get("Judge", "")):

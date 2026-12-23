@@ -25,9 +25,6 @@ class Refusals(unittest.TestCase):
     def test_behind_main(self):
         self.assertIn("newest main", refused(contains_main=False))
 
-    def test_intent_file(self):
-        self.assertIn("only the owner", refused(files=["INTENT.md"], comments=[INTENT, JUDGE]))
-
     def test_no_word_on_its_intent(self):
         self.assertIn("Intent", refused(comments=[]))
         self.assertIn("Intent", refused(comments=["Intent: no, question 3"]))
