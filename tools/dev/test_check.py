@@ -7,6 +7,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+
+import check
 
 HERE = Path(__file__).resolve().parent
 
@@ -159,6 +162,40 @@ class PlantedFaults(unittest.TestCase):
         self.append("SECURITY.md", "[x](nowhere.md)\n")
         self.assertEqual(self.check(), "FAIL links")
         self.assertEqual(victim.read_text(), "mine")
+
+
+class Selection(unittest.TestCase):
+    """Which tests a changed file asks for."""
+
+    def selected(self, *files, path=None):
+        return check.crates(SimpleNamespace(root=check.pinned.ROOT, changed=files), path)
+
+    def test_a_program_that_cargo_calls_by_another_name(self):
+        self.assertEqual(self.selected("antt/crates/antt/tests/report.rs"), {"antt": ["--test=antt_report"]})
+
+    def test_a_program_that_is_a_folder(self):
+        self.assertEqual(
+            self.selected("antt/crates/antt-core/tests/core/main.rs"), self.selected("antt/crates/antt-core/tests/core/x.rs")
+        )
+        self.assertEqual(self.selected("antt/crates/antt-core/tests/core/x.rs"), {"antt-core": ["--test=antt_core_alone"]})
+
+    def test_a_file_that_many_programs_share(self):
+        self.assertEqual(self.selected("antt/crates/antt/tests/common/mod.rs"), {"antt": ["--bins"]})
+        self.assertEqual(self.selected("antt/crates/antt-elab/tests/common/mod.rs"), {"antt-elab": ["--all-targets"]})
+
+    def test_crates_in_other_places(self):
+        self.assertEqual(self.selected("antt/tools/agda2antt/src/main.rs"), {"agda2antt": ["--all-targets"]})
+        self.assertEqual(len(self.selected("antt/kernels/proved/src/lib.rs", "antt/kernels/proved/store/src/lib.rs")), 2)
+
+    def test_only_what_the_path_names(self):
+        files = ["antt/crates/antt-bytes/src/lib.rs", "antt/crates/antt-text/src/lib.rs"]
+        self.assertEqual(list(self.selected(*files, path="antt/crates/antt-text")), ["antt-text"])
+        self.assertEqual(self.selected("README.md"), {})
+
+    def test_what_is_left_out_is_said(self):
+        tree = SimpleNamespace(changed=["antt/crates/antt/tests/common/mod.rs", "antt/lib/Prim.antt", "docs/x.md"])
+        self.assertEqual(check.not_run(tree, {"antt": ["--bins"]}), ["antt/lib", "the test programs of the crate antt"])
+        self.assertEqual(check.not_run(tree, {}), ["antt/lib"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Whether a change is right so far: the repository's rules, and the tests of the AnTT crates that it touches."""
 
 import csv
+import json
 import re
 import subprocess
 import sys
@@ -182,19 +183,23 @@ RULES = [python, shell, workflows, links, problems, notices, owner, short, priva
 
 def crates(tree, path):
     """The AnTT crates that the change touches, each with the tests to run, as cargo's options."""
+    files = [tree.root / file for file in tree.changed if file.startswith("antt/")]
+    files = [file for file in files if not path or tree.root / path in [file, *file.parents]]
+    if not files:
+        return {}
+    ask = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
+    done = subprocess.run(ask, cwd=tree.root / "antt", env=pinned.environment(), check=True, capture_output=True, text=True)
+    packages = {Path(package["manifest_path"]).parent: package for package in json.loads(done.stdout)["packages"]}
     found = {}
-    for file in tree.changed:
-        within = not path or file == path or file.startswith(path + "/")
-        match = re.match(r"antt/((?:crates|kernels)/[^/]+)/(?:tests/([^/.]+))?", file)
-        if within and match and (tree.root / "antt" / match[1] / "Cargo.toml").exists():
-            folder, program = tree.root / "antt" / match[1], match[2]
-            name = re.search(r'^name = "(.+)"', (folder / "Cargo.toml").read_text(encoding="utf-8"), re.MULTILINE)[1]
-            tests = found.setdefault(name, set())
-            if program and ((folder / f"tests/{program}.rs").exists() or (folder / f"tests/{program}/main.rs").exists()):
-                tests.add(f"--test={program}")
-            else:
-                # The crate antt has some 200 test programs, which take 25 GB to build.
-                tests.add("--bins" if name == "antt" else "--all-targets")
+    for file in files:
+        # The nearest folder, since a crate can lie in another's.
+        if package := next((packages[folder] for folder in file.parents if folder in packages), None):
+            starts = {Path(target["src_path"]): target["name"] for target in package["targets"] if target["kind"] == ["test"]}
+            # A test program is one file, or a folder with a main.rs.
+            program = starts.get(file) or next((starts[f / "main.rs"] for f in file.parents if f / "main.rs" in starts), None)
+            # All 204 test programs of the crate antt would take 25 GB to build.
+            others = "--bins" if package["name"] == "antt" else "--all-targets"
+            found.setdefault(package["name"], set()).add(f"--test={program}" if program else others)
     # --all-targets has each test program, and doesn't go with naming one.
     return {name: ["--all-targets"] if "--all-targets" in tests else sorted(tests) for name, tests in found.items()}
 
@@ -215,10 +220,11 @@ def test_crates(tree, tests):
     return []
 
 
-def not_run(tree):
+def not_run(tree, touched):
     """What the change touches and nothing here tests yet."""
-    untested = re.compile(r"(rattle/[^/]+|x86-model/[^/]+|antt/(?!crates/|kernels/)[^/]+)")
-    return sorted({match[1] for match in map(untested.match, tree.changed) if match})
+    untested = re.compile(r"(rattle/[^/]+|x86-model/[^/]+|antt/(?!crates/|kernels/|tools/agda2antt/)[^/]+)")
+    parts = sorted({match[1] for match in map(untested.match, tree.changed) if match})
+    return parts + (["the test programs of the crate antt"] if "--bins" in touched.get("antt", []) else [])
 
 
 def main(path=None, root=pinned.ROOT, tests=True):
@@ -249,7 +255,7 @@ def main(path=None, root=pinned.ROOT, tests=True):
     checked = "the rules" + (f" and the tests of {', '.join(names)}" if names else "")
     commit = tree.git("rev-parse", "--short", "HEAD").strip()
     print(f"PASS {checked}, at {commit}{' with uncommitted changes' if tree.git('status', '--porcelain') else ''}")
-    if tests and (parts := not_run(tree)):
+    if tests and (parts := not_run(tree, touched)):
         print(f"  Not tested, since Phase 2 brings those tests: {', '.join(parts)}")
     return 0
 
