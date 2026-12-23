@@ -4,6 +4,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,6 +32,23 @@ class Scripts(unittest.TestCase):
             ).stdout
 
         self.assertEqual(printed("true"), printed("false"))
+
+    def test_an_edit_behind_a_link_makes_another_image(self):
+        hashes = set()
+        with tempfile.TemporaryDirectory() as folder:
+            link, file = Path(folder, "rattle/bootstrap/image/memory.rs"), Path(folder, "rattle/third_party/x/memory.rs")
+            for path in (link, file):
+                path.parent.mkdir(parents=True)
+            link.symlink_to("../../third_party/x/memory.rs")
+            git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+            subprocess.run([*git, "init", "--quiet"], cwd=folder, check=True)
+            for text in ("old", "new"):
+                file.write_text(text)
+                subprocess.run([*git, "add", "."], cwd=folder, check=True)
+                subprocess.run([*git, "commit", "--quiet", "--message", text], cwd=folder, check=True)
+                command = [CI / "compiler-inputs", "image"]
+                hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
+        self.assertEqual(len(hashes), 2)
 
 
 if __name__ == "__main__":

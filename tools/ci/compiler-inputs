@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # Adapted from docker/toolchain/inputs-hash in https://github.com/sujayakar/rattle (Apache-2.0).
 #
-# compiler-inputs [REVISION]: prints a hash of what the compiler is built from, at REVISION (by default HEAD).
-# The same inputs give the same compiler, byte for byte, so a compiler with this hash serves every such commit.
-# It reads only git's objects, so uncommitted changes don't count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read. Some of AnTT's own
-# sources name files in its tests folders, so those count.
+# compiler-inputs [image]: prints a hash of what the compiler is built from, in the last commit, or only its image, which
+# is what Cargo links into it. The same inputs give the same compiler, byte for byte, so one serves every such commit.
+# It reads only git's objects, so uncommitted changes don't count, and neither do the user's settings of git. It leaves
+# out what the bootstrap doesn't read. Some of AnTT's own sources name files in its tests folders, so those count, and
+# so does what a link leads to, wherever that is.
 
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-git -c core.quotePath=true ls-tree -r "${1:-HEAD}" -- antt x86-model rattle |
-  { grep -vE $'\t''(rattle/(docs|examples|bootstrap/recheck)/|rattle/(.*/)?tests/|.*\.md$)' || true; } |
-  git hash-object --stdin | cut -c 1-16
+paths=(antt x86-model rattle)
+[ "${1:-}" != image ] || paths=(antt rattle/bazel/rust.bzl rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
+files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" |
+  grep -vE $'\t''(rattle/(docs|examples|bootstrap/recheck)/|rattle/(.*/)?tests/|.*\.md$)')
+{
+  echo "$files"
+  sed -n $'s/^120000 [^\t]*\t/HEAD:/p' <<< "$files" | git cat-file --batch-check --follow-symlinks
+} | git hash-object --stdin | cut -c 1-16

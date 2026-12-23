@@ -1,7 +1,8 @@
 # Builds the compiler and publishes it as a file of the prerelease "toolchain".
 #
-# "source" starts from AnTT's source and trusts no earlier compiler. "last compiler" starts from the
-# newest published one. Both end with two builds that have to be equal, byte for byte.
+# "source" starts from AnTT's source and trusts no earlier compiler. It takes about 5 hours. "last
+# compiler" starts from the newest published one and takes about 10 minutes, or 35 if AnTT changed. Both
+# end with two builds that have to be equal, byte for byte.
 #
 # Adapted from .github/workflows/toolchain-image.yml in https://github.com/sujayakar/rattle (Apache-2.0).
 
@@ -21,6 +22,9 @@ on:
       expect:
         description: The SHA-256 that the compiler has to have, if it is known
         default: ""
+  push: # with the last compiler, so that there is always one for the newest sources
+    branches: [main]
+    paths: ["antt/**", "x86-model/**", "rattle/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/tests/**", "!**.md"]
   schedule:
     - cron: "23 9 1 * *" # each month from source, so that the compiler doesn't only descend from earlier ones
 
@@ -28,7 +32,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: compiler-${{ inputs.ref || 'main' }}-${{ inputs.start || 'source' }}
+  group: compiler-${{ github.event_name }}-${{ inputs.ref }}-${{ inputs.start }}
+
+defaults:
+  run:
+    shell: bash # which also fails if a command before a pipe does
+
+env:
+  START: ${{ inputs.start || (github.event_name == 'schedule' && 'source' || 'last compiler') }}
 
 jobs:
   build:
@@ -48,7 +59,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ inputs.ref || github.sha }}
           path: src
 
       - name: Name its inputs
@@ -61,47 +72,40 @@ jobs:
 
       - run: tools/ci/make-room 16
 
-      - name: Get the Rust that AnTT names
-        working-directory: src/antt
+      - name: Build it from source
+        if: env.START == 'source'
         run: |
-          rustup toolchain install
-          rustup target add x86_64-unknown-linux-musl
-          rustc --version
+          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          tools/ci/measure.py bootstrap src/rattle/bootstrap.sh
 
-      - name: Get the last compiler
-        if: inputs.start == 'last compiler'
+      - name: Build it with the last compiler
+        if: env.START != 'source'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          newest=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '[.assets[] | select(.name | endswith(".sha256"))] | sort_by(.createdAt) | last | .name | rtrimstr(".sha256")')
-          gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$newest.*"
-          zstd -d "$newest.zst" -o last-compiler
-          echo "$(cut -d ' ' -f 1 "$newest.sha256")  last-compiler" | sha256sum --check
-          chmod +x last-compiler
-          echo "Starting from $newest: $(sha256sum last-compiler)"
-          echo "LAST_COMPILER=$PWD/last-compiler" >> "$GITHUB_ENV"
+        run: tools/ci/measure.py bootstrap tools/ci/get-compiler src release
 
-      - name: Bootstrap
-        run: tools/ci/measure.py bootstrap src/rattle/bootstrap.sh ${LAST_COMPILER:+"$LAST_COMPILER"}
-
-      - name: Check the compiler
+      - name: Check and pack the compiler
         env:
           EXPECT: ${{ inputs.expect }}
           INPUTS: ${{ steps.inputs.outputs.hash }}
           COMMIT: ${{ steps.inputs.outputs.commit }}
         run: |
           mkdir out
-          cp src/rattle/build/rattle out/rattle
-          sum=$(sha256sum out/rattle | cut -d ' ' -f 1)
+          cd src/rattle/build
+          sum=$(sha256sum rattle | cut -d ' ' -f 1)
           echo "The compiler for commit $COMMIT, with inputs $INPUTS, has SHA-256 \`$sum\`." | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -n "$EXPECT" ] && [ "$sum" != "$EXPECT" ]; then
             echo "::error::The compiler has another SHA-256 than expected: $EXPECT"
             exit 1
           fi
-          zstd -19 -T0 --rm out/rattle -o "out/rattle-$INPUTS.zst"
-          echo "$sum  rattle  $COMMIT" > "out/rattle-$INPUTS.sha256"
-          ls -l out
+          pack=$GITHUB_WORKSPACE/out/rattle-$INPUTS
+          zstd -19 -T0 rattle -o "$pack.zst"
+          echo "$sum  rattle  $COMMIT" > "$pack.sha256"
+          # What get-compiler can use again.
+          "$GITHUB_WORKSPACE/tools/ci/compiler-inputs" image > inputs
+          tar --transform 's|.*/||' -c inputs stage2/{antt.shims,rattle.imports} cargo/release/antt \
+            cargo/x86_64-unknown-linux-musl/release/image | zstd -19 -T0 > "$pack.kept.tar.zst"
+          ls -l "$GITHUB_WORKSPACE/out"
 
       - name: Keep the compiler
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -160,6 +164,6 @@ jobs:
             echo "The same compiler is published already."
           else
             # The checksum comes last, so where there is one, the compiler is complete.
-            gh release upload toolchain "out/rattle-$INPUTS.zst" --clobber
+            gh release upload toolchain "out/rattle-$INPUTS.zst" "out/rattle-$INPUTS.kept.tar.zst" --clobber
             gh release upload toolchain "out/rattle-$INPUTS.sha256"
           fi

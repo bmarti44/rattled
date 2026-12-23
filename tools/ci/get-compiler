@@ -1,15 +1,109 @@
 #!/usr/bin/env bash
-# Puts the published compiler for a checkout's sources where its Bazel rules look for it.
+# get-compiler CHECKOUT [release]: puts the compiler for a checkout's sources where its Bazel rules look for it, in
+# rattle/build/rattle. It needs GH_TOKEN and GITHUB_REPOSITORY.
 #
-#     GH_TOKEN=... tools/ci/get-compiler CHECKOUT
+# If the workflow Compiler has published one for the same sources, this downloads it. If not, the newest published one
+# builds it, by stages 2 and 3 of rattle/bootstrap.sh. They end with a dev build, which is enough to test a change.
+# A release is always built. It has stages 4 and 5 too, which are O3 builds and have to be equal, byte for byte.
+#
+# What Cargo builds, the proof checker and the image that has it for the linker, takes 20 minutes and all else about 2.
+# So both are published with each compiler, and serve again as long as nothing that they are made of has changed.
+
+# shellcheck disable=SC2154 # steps.sh sets image and musl
 
 set -euo pipefail
 
-name=rattle-$(cd "$1" && "$OLDPWD/tools/ci/compiler-inputs")
-mkdir -p "$1/rattle/build"
-cd "$1/rattle/build"
-gh release download toolchain --repo "$GITHUB_REPOSITORY" --pattern "$name.*" --clobber ||
-  { echo "::error::There is no compiler $name yet. Run the workflow Compiler on this commit first."; exit 1; }
-zstd -d --rm "$name.zst" -o rattle
-chmod +x rattle
-echo "$(cut -d ' ' -f 1 "$name.sha256")  rattle" | sha256sum --check
+tools=$(dirname "$(realpath "$0")")
+cd "$1/rattle"
+mkdir -p build/{kept,published,stage2,stage3,stage4,stage5}
+
+# download NAME
+download() {
+  gh release download toolchain --repo "$GITHUB_REPOSITORY" --dir build/published --pattern "$1"
+}
+
+# fetch NAME FILE
+fetch() {
+  download "$1.zst"
+  download "$1.sha256"
+  zstd -qdf "build/published/$1.zst" -o "$2"
+  echo "$(cut -d ' ' -f 1 "build/published/$1.sha256")  $2" | sha256sum --check
+  chmod +x "$2"
+}
+
+# The checksum is uploaded last, so a compiler that has one is complete.
+published=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
+  --jq '.assets | sort_by(.createdAt)[].name | select(endswith(".sha256")) | rtrimstr(".sha256")')
+wanted=rattle-$("$tools/compiler-inputs")
+if [ "${2:-}" != release ] && grep -qx "$wanted" <<< "$published"; then
+  fetch "$wanted" build/rattle
+  exit
+fi
+
+last=$(tail -n 1 <<< "$published")
+echo "Building $wanted with $last"
+fetch "$last" build/last
+if download "$last.kept.tar.zst"; then
+  tar -C build/kept --zstd -xf "build/published/$last.kept.tar.zst"
+fi
+
+# shellcheck source=/dev/null # the checkout has it
+source bootstrap/steps.sh
+export ANTT_CACHE_DIR=$PWD/build/antt-cache
+
+same() {
+  cmp "build/kept/$(basename "$1")" "$1"
+}
+
+cargo_builds_antt() {
+  (cd ../antt && rustup toolchain install && rustup target add "$musl")
+  build_antt --config profile.release.lto=false --config profile.release.codegen-units=16
+}
+
+# The image for the two files that a compiler has just written to build/stage2. Cargo builds it, unless what is kept
+# was made from the same.
+make_image() {
+  if ! { same build/inputs && same build/stage2/antt.shims && same build/stage2/rattle.imports; }; then
+    cargo_builds_antt
+    build_image
+    cp build/inputs build/stage2/{antt.shims,rattle.imports} "$image" build/kept
+  fi
+  install -D build/kept/image "$image"
+}
+
+echo "== the proof checker"
+"$tools/compiler-inputs" image > build/inputs
+if same build/inputs; then
+  install -D build/kept/antt build/cargo/release/antt
+else
+  cargo_builds_antt
+fi
+generate_sources
+bootstrap/mounts/generate.sh
+
+echo "Stage 2"
+compile_with_prover build/last build/stage2
+
+echo "== the image"
+make_image
+
+# stage NUMBER BUILDER OPTION...
+stage() {
+  echo "Stage $1"
+  optimize "$2" "build/stage$1" "${@:3}"
+  link "$2" "build/stage$1" rattle --image "$image"
+  cp "build/stage$1/rattle" build/rattle
+}
+
+stage 3 build/last
+if [ "${2:-}" = release ]; then
+  # From here on this compiler builds itself, and it may write the image's two files in another way than the last did.
+  echo "== the image for a release"
+  compile_with_prover build/stage3/rattle build/stage2
+  make_image
+  o3=(-O3 --profile compiler/cli/rattle/profile.txt)
+  stage 4 build/stage3/rattle "${o3[@]}"
+  stage 5 build/stage4/rattle "${o3[@]}"
+  diff --recursive --brief build/stage4 build/stage5
+fi
+sha256sum build/rattle
