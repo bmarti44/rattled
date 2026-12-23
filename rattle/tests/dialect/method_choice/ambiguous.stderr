@@ -1,0 +1,7 @@
+error: this needs a type annotation
+  --> ambiguous.rs:10:5
+   |
+10 |     i32::make(Default::default())
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 1 error

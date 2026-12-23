@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows.
 
 //! Finding the modules and items that another crate could come to use.
 //!
-//! An impl goes with its outermost type or its trait, if its crate defines either. So a crate that
-//! knows both has the impl, even if each came through a different dependency.
+//! An impl goes with its outermost type or its trait, if its crate defines either, and otherwise it goes
+//! everywhere. So a crate that knows both has the impl, even if each came through a different dependency.
 
 ghost { from Rattle.base.specs.ItemIndex use positions };
 ghost { from Rattle.types.types use item-ItemKind as ItemKind };
@@ -12,8 +13,8 @@ ghost { from RattleLemmas.Quantifiers use All };
 
 use super::markers::{HiddenMarker, HiddenMarkers};
 use super::{
-    Interface, List, MadeItems, homes_of_impl, public_part, push_anchors, push_header_mentions,
-    push_mentions,
+    Interface, List, MadeItems, everywhere, homes_of_impl, public_part, push_anchors,
+    push_header_mentions, push_mentions,
 };
 use crate::Definitions;
 use crate::definitions::paths::{id_of, parent_of};
@@ -237,7 +238,7 @@ impl<'a> Search<'a> {
             Reached::with_capacity(definitions.items().added().len()),
             Vec::new(),
         );
-        ids.add(&[definitions.names().root()], &mut level);
+        ids.add(&[definitions.names().root(), everywhere()], &mut level);
         Search {
             definitions,
             given,
@@ -319,6 +320,12 @@ impl<'a> Search<'a> {
 
     fn visit(&self, id: ItemId, found: &mut Found) {
         let definitions = self.definitions;
+        if id == everywhere() {
+            definitions.push_shared_impls(id, &mut found.next);
+            found.next.extend_from_slice(self.attached.get(id));
+            found.next.retain(|it| !is_given(self.given, *it));
+            return;
+        }
         let is_own = definitions.is_local(id);
         if !is_own && is_given(self.given, id) {
             found.reaches_std = found.reaches_std || is_in_std(self.given, id);

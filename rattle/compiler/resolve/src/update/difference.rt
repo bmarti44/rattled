@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows.
 
 //! Replacing some of the definitions, where no other header can depend on what differs.
 //!
@@ -11,7 +12,7 @@ ghost { from RattleLemmas.Options use OnSome };
 
 use crate::definitions::Home;
 use crate::inferred::find_endless;
-use crate::interface::{homes_of_impl, public_part, push_mentions};
+use crate::interface::{everywhere, homes_of_impl, public_part, push_mentions};
 use crate::macros::known::KnownMacro;
 use crate::names::{Binding, NAMESPACES, Names, Namespace, Target};
 use crate::terms::trait_of;
@@ -490,7 +491,11 @@ fn show_impl(items: &Items, item: &Item, changes: &mut Changes) {
         changes.show_with(item.id());
     }
     for home in homes {
-        changes.show_with(home);
+        changes.show_with(if home == everywhere() {
+            ItemId::root(item.krate())
+        } else {
+            home
+        });
     }
 }
 

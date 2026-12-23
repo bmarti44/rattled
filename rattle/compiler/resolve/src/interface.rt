@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows.
 
 //! What a crate shows to the crates that depend on it.
 
@@ -535,9 +536,9 @@ pub(crate) fn public_part(items: &Items, item: &Item) -> Option<Item> {
     Some(shown)
 }
 
-/// An impl's outermost type or else its trait, if its own crate defines that, and otherwise all in its
-/// header that the crate does. It shows with any of them, as its users may infer the others. A named
-/// impl has no home, and shows only where something names it.
+/// An impl's outermost type or else its trait, if its own crate defines that, and otherwise [`everywhere`].
+/// It shows with that, as its users may infer the rest. A named impl has no home, and shows only where
+/// something names it.
 pub(crate) fn homes_of_impl(items: &Items, item: &Item) -> Vec<ItemId> {
     let mut homes = Vec::new();
     if item.is_named_impl() {
@@ -548,10 +549,15 @@ pub(crate) fn homes_of_impl(items: &Items, item: &Item) -> Vec<ItemId> {
     homes.retain(is_own);
     homes.truncate(1);
     if homes.is_empty() {
-        push_header_mentions(item, &mut homes);
-        homes.retain(is_own);
+        homes.push(everywhere());
     }
     homes
+}
+
+/// The home of another crate's trait's impl for another crate's type. It always shows, or a call that it
+/// makes ambiguous would silently take another impl.
+pub(crate) fn everywhere() -> ItemId {
+    ItemId::root("*")
 }
 
 /// If it is an impl, adds its outermost type and its trait. Its users may infer the rest of its header.

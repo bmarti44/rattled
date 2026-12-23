@@ -1,13 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows.
 
 //! What each dependent would otherwise work out from an interface's items.
 
-use super::{List, push_anchors, push_header_mentions};
+use super::{List, everywhere, push_anchors};
 use crate::definitions::index::{inherent_members, listing_of, member_key};
 use base::{ItemId, Name};
 use traits::Impls;
-use types::{Item, LangItem, Listings, StoredLists};
+use types::{Item, ItemKind, LangItem, Listings, StoredLists};
 
 /// The entries that some of the items give each table.
 #[derive(Drop)]
@@ -54,9 +55,8 @@ impl<'a> Sorted<'a> {
         push_anchors(item, &mut homes);
         homes.retain(is_own);
         homes.truncate(1);
-        if homes.is_empty() {
-            push_header_mentions(item, &mut homes);
-            homes.retain(is_own);
+        if homes.is_empty() && !item.is_named_impl() && matches!(item.kind(), ItemKind::Impl(_)) {
+            homes.push(everywhere());
         }
         homes
     }

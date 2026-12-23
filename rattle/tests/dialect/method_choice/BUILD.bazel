@@ -1,11 +1,24 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-load("//tests:defs.bzl", "program_test")
+load("//tests:defs.bzl", "errors_test", "program_test")
 
 program_test(
     name = "method_choice",
     output = "expected.txt",
     proved = False,
     deps = ["//library/std"],
+)
+
+errors_test(
+    name = "ambiguous_test",
+    size = "small",
+    src = "ambiguous.rs",
+    expected = "ambiguous.stderr",
+    deps = [
+        "//library/core",
+        "//library/std",
+        "//tests/dialect/method_choice/high",
+        "//tests/dialect/method_choice/low",
+    ],
 )
