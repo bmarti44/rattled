@@ -12,8 +12,8 @@ from pathlib import Path
 import pinned
 
 UPSTREAM = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
-# Kinds of file that can't hold a comment. NOTICE speaks for them.
-NO_COMMENTS = {".json", ".lock", ".svg", ".png", ".txt", ".csv"}
+# Files that end in one of these words, such as `a.json` and a test's `stdout`, can't hold a comment. NOTICE speaks for them.
+NO_COMMENTS = {"json", "lock", "svg", "png", "txt", "csv", "stdin", "stdout", "stderr", "status", "output"}
 
 
 class Tree:
@@ -137,7 +137,7 @@ def notices(tree):
     return [
         f"{file}: we changed it, so it needs a line such as 'Changed by the Rattled project'"
         for file in [change[-1] for change in changes if change[0] != "R100"]
-        if Path(file).suffix not in NO_COMMENTS and not re.search(r"[Cc]hanged .*\bRattled\b", tree.read(file))
+        if re.split("[./]", file)[-1] not in NO_COMMENTS and not re.search(r"[Cc]hanged .*\bRattled\b", tree.read(file))
     ]
 
 

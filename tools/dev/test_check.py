@@ -116,6 +116,11 @@ class PlantedFaults(unittest.TestCase):
         self.append("antt/lib/src/Algebra.antt", "-- x\n")
         self.assertEqual(self.check(), "FAIL notices")
 
+    def test_changed_result_of_a_test(self):
+        for name in ["rattle/tests/errors/bindings/async_clauses.stderr", "rattle/tests/language/patterns/keys/stdout"]:
+            self.append(name, "x\n")
+        self.assertRegex(self.check(), "^PASS")
+
     def test_intent(self):
         self.append("INTENT.md", "x\n")
         self.assertEqual(self.check(), "FAIL owner")
