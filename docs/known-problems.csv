@@ -512,7 +512,7 @@ K27,"Lean translation can change a proposition's meaning, refuses some legal Lea
 K28,Public Mathlib cache contents differ from the source-build path. Python versions and module discovery have separate reproducibility problems.,inventory; reports #136 #141 #238 #385 #1429 #1537 #1542 #1554,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 B1,"The shipped compiler is built without its own proofs, uses Rust AnTT and musl, and is trusted to check its own backend. Its own conditional verdict depends on roughly 140 foreign assumptions.","inventory; Compiler's own proofs, bootstrap",no,yes,4,open,
 B2,"Independent reconstruction is available only for a smaller compiler and restricted programs. It excludes async, assembly, foreign code and higher-level claims and does not cover ordinary bootstrap stages 2–5.",inventory; Independent recheck,no,no,4,open,
-B3,The supplied independent recheck helper misses caches needed for many ordinary programs.,inventory; reports #133 #327,no,no,3,open,
+B3,The supplied independent recheck helper misses caches needed for many ordinary programs.,inventory; reports #133 #327,no,no,3,fixed,tools/dev/test_recheck_caches.py
 B4,The reference bootstrap compiler assumes valid MIR and omits ordinary checks. Its small backend deliberately traps on unsupported operations and can fail to terminate while specializing.,"inventory; Stage 0, bootstrap backend; reports #250 #328 #1428",no,no,3,open,
 B5,"MIR semantics, statement definitions, platform tables, loaders, claim translation and portions of the driver and output-writing path remain trusted.","inventory; Trusted components, guarantees, compiler's proofs",no,yes,-,limit,"What programs mean, the statements and the platform tables are what a theorem is about, so they are read and tested, not proved"
 B6,The compiler's interface to AnTT uses foreign assumptions stronger than the actual implementation in some respects. Other compiler claims rely on opacity or copied constants.,inventory; Compiler's own proofs,yes,yes,3,open,
@@ -664,7 +664,7 @@ I124,x86-examples: fail the unpack when ar fails (B14),PR #124,no,yes,2,open,
 I127,avoid per-node allocation in term walk and cache counts.py (P4),PR #127,no,no,5,open,
 I128,Rust dialect: overflow checks keep a matmul loop scalar (10–11×); with wrapping arithmetic it vectorizes and beats rustc (P5),issue #128,no,no,5,open,
 I131,refuse a tenth varint byte past bit 63 in two readers (K18),PR #131,yes,yes,3,open,
-I133,"`bootstrap/recheck/caches.sh` lists too few caches for most programs, so `recheck.sh` can't recheck them (B3)",issue #133; fix offered in #327,no,no,3,open,
+I133,"`bootstrap/recheck/caches.sh` lists too few caches for most programs, so `recheck.sh` can't recheck them (B3)",issue #133; fix offered in #327,no,no,3,fixed,tools/dev/test_recheck_caches.py
 I134,fix platform assumptions in nine tests (B15),PR #134,no,no,3,open,
 I136,"mathlib: `tools/check.py` can hang forever on Python 3.10, the minimum the README gives (CPython gh-105829) (K28)",issue #136; fix offered in #141 #238,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I138,"std: the DNS resolver silently drops a nameserver with an IPv6 zone, such as fe80::1%eth0 (L10)",issue #138; fix offered in #330,yes,yes,3,open,

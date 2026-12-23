@@ -10,5 +10,5 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 git ls-tree -r "${1:-HEAD}" -- antt x86-model rattle |
-  { grep -vE $'\t''(rattle/(docs|examples)/|rattle/(.*/)?tests/|.*\.md$)' || true; } |
+  { grep -vE $'\t''(rattle/(docs|examples|bootstrap/recheck)/|rattle/(.*/)?tests/|.*\.md$)' || true; } |
   git hash-object --stdin | cut -c 1-16
