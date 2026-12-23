@@ -4,7 +4,8 @@
     tools/ci/measure.py NAME COMMAND ARGUMENT...
 
 A line of output such as "Stage 3" starts a new part. Memory is what the whole machine uses, swap
-included, so it is an upper bound. The result goes to NAME.json and, on GitHub, to the run's summary.
+included. It looks every 5 seconds and at the end of each part, so a shorter peak can be missed. The
+result goes to NAME.json and, on GitHub, to the run's summary.
 """
 
 import json
@@ -41,11 +42,10 @@ class Meter:
         self.start("before the first part")
 
     def start(self, name):
+        if self.parts:
+            self.sample()
         with self.lock:
-            now = time.time()
-            if self.parts:
-                self.parts[-1]["minutes"] = round((now - self.began) / 60, 1)
-            self.began = now
+            self.began = time.time()
             self.parts.append({"part": name, "minutes": 0.0, "memory_gib": 0.0, "disk_gib": 0.0})
 
     def sample(self):
@@ -82,14 +82,14 @@ def main():
     watcher.join()
     meter.sample()
 
-    parts = [part for part in meter.parts if part["minutes"] or part["memory_gib"]]
+    parts = meter.parts
     result = {
         "name": name,
         "exit_status": status,
         "processors": os.cpu_count(),
         "minutes": round(sum(part["minutes"] for part in parts), 1),
-        "memory_gib": max((part["memory_gib"] for part in parts), default=0),
-        "disk_gib": max((part["disk_gib"] for part in parts), default=0),
+        "memory_gib": max(part["memory_gib"] for part in parts),
+        "disk_gib": max(part["disk_gib"] for part in parts),
         "parts": parts,
     }
     with open(f"{name}.json", "w", encoding="utf-8") as file:
