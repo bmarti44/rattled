@@ -173,6 +173,15 @@ class OnGithub(unittest.TestCase):
         log = LOG + "\nmodel\tBuild\t2027-01-01T00:00:00.1Z error: another"
         self.assertEqual(on_github.first_error(log), ["== the job test (1)", "error: no such name", " --> a.rt:3"])
 
+    def test_a_machine_that_was_lost(self):
+        page = "X test (1) in 3h\n\nANNOTATIONS\nX The hosted runner lost communication.\ntest (1): .github#1\n"
+        for log, page_says, said in (
+            ("", page, page.splitlines()[3:]),
+            (LOG, "", ["== the job test (1)", "error: no such name", " --> a.rt:3"]),
+        ):
+            with mock.patch.object(on_github, "tried", side_effect=[log, page_says]):
+                self.assertEqual(on_github.first_error(on_github.failure("7")), said)
+
     def test_no_part_may_be_missing(self):
         found = {"//a:x_test": {"status": "PASSED"}}
         one, both = ["1-of-1"], ["2-of-2", "1-of-2"]

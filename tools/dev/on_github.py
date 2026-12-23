@@ -40,9 +40,11 @@ def verdict(passed, whole, found, about, log):
 def first_error(log):
     """The first error in a log of GitHub's, which has the job, the step and the time before each line, and that job."""
     lines = [line.split("\t", 2) for line in log.splitlines() if line.count("\t") > 1]
+    if not lines:
+        return [line for line in log.partition("\nANNOTATIONS\n")[2].splitlines() if line][:25]
     start = next((number for number, line in enumerate(lines) if re.search(r"\berror\b|\bTraceback\b", line[2], re.IGNORECASE)), 0)
     shown = [line for line in lines[start : start + 25] if line[0] == lines[start][0]]
-    return [f"== the job {shown[0][0]}", *(line[2].partition(" ")[2] for line in shown)] if shown else []
+    return [f"== the job {shown[0][0]}", *(line[2].partition(" ")[2] for line in shown)]
 
 
 def tried(*command):
@@ -95,8 +97,8 @@ def started(workflow, field):
 
 
 def failure(number):
-    """GitHub's own log of the steps that failed."""
-    return tried("gh", "run", "view", number, "--log-failed")
+    """GitHub's own log of the steps that failed. Of a machine that was lost it has none, only a note on its page."""
+    return tried("gh", "run", "view", number, "--log-failed") or tried("gh", "run", "view", number)
 
 
 def is_there(target):
