@@ -176,6 +176,18 @@ fn asm_is_a_keyword_only_before_fn() {
     assert!(!items.get(2).expect("it is there").is_asm());
 }
 
+#[test]
+fn a_function_may_say_its_processor_after_a_bound() {
+    check(
+        "fn f() -> impl Copy for \"x86-64-v3\" { x } { 1 }",
+        "Function [f] [ x ] [{ 1 }];",
+    );
+    check(
+        "fn f<T>() where T: Copy for \"x86-64-v3\" { x } { 1 }",
+        "Function [f] [ x ] [{ 1 }];",
+    );
+}
+
 fn check_error(text: &str, expected: Error) {
     let file = syntax::parse_file(text);
     assert_eq!(file.errors().len(), 1, "{text}");
