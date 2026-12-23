@@ -47,6 +47,15 @@ class Tools(unittest.TestCase):
                     status, said = self.run_tool(f"tools/{tool}", *arguments)
                     self.assertEqual((status, "Run from the antt folder" in said), (1, True), said)
 
+    def test_a_relative_work_folder_is_the_callers(self):
+        self.write("library/Cubical/A.agda")
+        library = self.write("library/cubical.agda-lib")
+        for program in ("cargo", "release/agda2antt", "release/antt"):
+            self.write(f"bin/{program}", "#!/bin/sh\n", 0o755)
+        variables = {"PATH": f"{self.at}/bin:{os.environ['PATH']}", "CARGO_TARGET_DIR": str(self.at / "bin")}
+        status, said = self.run_tool("port/cubical/regen.sh", "work", CUBICAL_AGDA_LIB=str(library), **variables)
+        self.assertEqual((status, (self.at / "work/tree").is_dir(), (ANTT / "work").exists()), (0, True, False), said)
+
 
 if __name__ == "__main__":
     unittest.main()
