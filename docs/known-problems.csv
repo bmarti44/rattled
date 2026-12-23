@@ -660,7 +660,7 @@ I106,AnTT LSP returns definition URIs with .. segments for a relatively mounted 
 I107,AnTT LSP cuts a position's line and character to 32 bits (D15),issue #107; fix offered in #109,no,no,3,open,
 I118,"A spawned thread can't prove that it created, opened, renamed or deleted a file (L5)",issue #118,no,no,5,open,
 I123,keep the old build/rattle until the new one is installed (B13),PR #123,no,no,3,open,
-I124,x86-examples: fail the unpack when ar fails (B14),PR #124,no,yes,2,open,
+I124,x86-examples: fail the unpack when ar fails (B14),PR #124,no,yes,2,fixed,"x86-model/x86-examples/common.sh (no test, since it takes a damaged package)"
 I127,avoid per-node allocation in term walk and cache counts.py (P4),PR #127,no,no,5,open,
 I128,Rust dialect: overflow checks keep a matmul loop scalar (10–11×); with wrapping arithmetic it vectorizes and beats rustc (P5),issue #128,no,no,5,open,
 I131,refuse a tenth varint byte past bit 63 in two readers (K18),PR #131,yes,yes,3,fixed,"antt/crates/antt-bytes/src/bytes.rs (a_number_past_u64_max_is_refused, and a_number_past_u64_max_is_no_value in antt-tree's bytes.rs)"

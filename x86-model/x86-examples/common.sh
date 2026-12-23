@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a package that can't be read stops the example.
 # shellcheck shell=sh
 # Shared by the examples. Each run.sh changes to its own folder and then reads this file.
 set -eu
@@ -45,7 +46,11 @@ unpack() {
       exit 1
     }
     case $file in
-      *.deb) ar p "$file" data.tar.zst | tar -xo --zstd -C "$root" ;;
+      *.deb)
+        ar p "$file" data.tar.zst > "$root/data" # not into a pipe, which would hide that it failed
+        tar -xof "$root/data" --zstd -C "$root"
+        rm "$root/data"
+        ;;
       *) tar -xof "$file" -C "$root" ;;
     esac
   done < packages
