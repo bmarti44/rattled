@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it tells what a contract asks for.
+// Changed by the Rattled project: it tells what a contract asks for, and exports `impl_name`.
 
 //! Name resolution: modules, headers, interfaces, and the names in bodies.
 //!
@@ -42,7 +42,7 @@ pub use crate::update::changes::Changes;
 pub use asking::{KEPT_BY_ALL, asks_for_proof};
 pub use attributes::{Expectation, test_expectation};
 pub use body::{BodyScope, Outside, Value};
-pub use collect::{Source, Unread};
+pub use collect::{Source, Unread, impl_name};
 pub use constant::integer_bits;
 pub use definitions::Definitions;
 pub use error::{Error, Feature, ForeignError, ImplError, LevelError};

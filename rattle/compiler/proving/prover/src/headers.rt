@@ -128,6 +128,7 @@ pub fn state(
         below,
         &uses,
     )?;
+    summaries.counted_impls = counted_impls(&own);
     let by_author = written_by_author(&own);
     for it in &own {
         if let Some(declared) = it.item.get().defines() {
@@ -472,6 +473,23 @@ fn check_allowance(
         allowed.trim()
     );
     Err(vec![Error::NoRule(at, text)])
+}
+
+/// The crate's impls whose paths add a count to the name that their header gives, with that name.
+#[never_panics]
+fn counted_impls(own: &[Located<'_>]) -> BTreeMap<ItemId, Name> {
+    let mut counted = BTreeMap::new();
+    for it in own {
+        if matches!(it.item.kind(), KindRef::Impl(_))
+            && let syntax::ItemKind::Impl(header) = it.syntax.kind()
+        {
+            let name = resolve::impl_name(header);
+            if it.item.path().last() != name.as_str() {
+                counted.insert(it.item.id(), Name::new(&name));
+            }
+        }
+    }
+    counted
 }
 
 /// All items, but for the allocator that `std` writes into a program that sets none.

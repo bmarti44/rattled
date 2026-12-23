@@ -297,11 +297,41 @@ freeing() {
 # A line with no limit may be for another build's code.
 freeing tests
 
-# A line for one impl doesn't stand for another of that name, and a method with no body has no limit.
+# A line for an impl is for each impl with its name, and has no count. A method with no body has no limit.
 echo 'pub struct It(pub u8); impl It { pub fn f(&self) {} } impl It { pub fn g(&self) {} } pub trait Can { fn h(&self); }' > "$work/app.rt"
-refused '`impl-It` misses `impl-It-2::g`' listing impl-It
-refused '`impl-It-2` misses `impl-It::f`' listing impl-It-2
+listing impl-It
+listing impl-It::g
+refused '`impl-It-2` has the count that tells impls with one name apart; write `impl-It`' listing impl-It-2
+refused 'write `impl-It::g`' listing impl-It-2::g
+refused 'write `impl-It`' freeing impl-It-2
+refused '`impl-It-3` has no function' listing impl-It-3
 refused '`Can` has no function' listing Can
+can='pub fn loud() {} pub trait Can { fn f(&self); } pub struct S;'
+for both in 'impl Can for S { fn f(&self) {} } impl Can for &S { fn f(&self) { loud() } }' \
+  'impl Can for S { fn f(&self) { loud() } } impl Can for &S { fn f(&self) {} }'; do
+  echo "$can $both" > "$work/app.rt"
+  whole
+  refused 'effects' listing impl-Can-for-S
+done
+
+# Nor does a line have the count of a block, which changes when the blocks are swapped.
+echo 'pub fn loud() {} pub fn run() { { fn g() { loud() } g() } { fn g() {} g() } }' > "$work/app.rt"
+refused '`run::block-2::g` has the count that tells the blocks of one function apart; write `run`' listing run::block-2::g
+refused 'write `run`' freeing run::block-1::g
+refused 'effects' listing run
+echo 'pub fn run() { { fn g() {} g() } { fn g() {} g() } }' > "$work/app.rt"
+listing run
+echo 'pub fn run() { trait Can { fn both<T>(&self, _it: &T) {} } }' > "$work/app.rt"
+refused 'move it out of `run` and give it a line of its own, or give `run` the line `("run", unrestricted)`' listing run
+
+# A header may end in a number itself.
+echo 'pub trait Can { fn f(&self); } pub struct Word<const N: usize>; impl Can for Word<8> { fn f(&self) {} }' > "$work/app.rt"
+listing impl-Can-for-Word-8
+refused '`impl-Can-for-Word` has no function' listing impl-Can-for-Word
+echo 'pub trait Can { fn f(&self); } pub struct Word<const N: usize>;
+  impl Can for Word<8> { fn f(&self) {} } impl Can for &Word<8> { fn f(&self) {} }' > "$work/app.rt"
+listing impl-Can-for-Word-8
+refused 'write `impl-Can-for-Word-8`' listing impl-Can-for-Word-8-2
 echo 'pub trait Can { fn h<T>(&self, it: &T); }' > "$work/app.rt"
 refused '`Can` has no function' listing Can
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a line for an impl is for each with its name, so none has a count.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -25,10 +26,11 @@ allowances = [
   ("diagnostics::impl-crate-fmt-Debug-for-Diagnostics-E::fmt", allocations),
   ("id::impl-Clone-for-IdVec-K-V::clone", allocations),
   ("id::impl-Drop-for-IdVec-K-V::drop", fallible_allocations),
+  ("id::impl-IdVec-K-V::clear", fallible_allocations),
+  ("id::impl-IdVec-K-V::from_vec", allocations),
+  ("id::impl-IdVec-K-V::push", allocations),
+  ("id::impl-IdVec-K-V::truncate", fallible_allocations),
   ("id::impl-IdVec-K-V::with_capacity", allocations),
-  ("id::impl-IdVec-K-V-2", fallible_allocations),
-  ("id::impl-IdVec-K-V-2::from_vec", allocations),
-  ("id::impl-IdVec-K-V-2::push", allocations),
   ("id::impl-PartialEq-for-IdVec-K-V::eq", fallible_allocations),
   ("id::impl-std-fmt-Debug-for-Id-K::fmt", allocations),
   ("id::table_is_full", allocations),

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a line for an impl is for each with its name, so none has a count.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -60,7 +61,6 @@ allowances = [
   ("path", no_more),
   ("path::Paths::impl-Drop::drop", fallible_allocations),
   ("path::impl-Paths", allocations),
-  ("path::impl-Paths-2", allocations),
   ("path::impl-crate-fmt-Debug-for-Path::fmt", allocations),
   ("path::impl-crate-fmt-Debug-for-Projection::fmt", allocations),
   ("set::impl-Drop-for-Set-T::drop", fallible_allocations),

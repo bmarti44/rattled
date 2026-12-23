@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: it checks for unsafe code where a lint refuses that.
+// Changed by the Rattled project: it checks for unsafe code where a lint refuses that, and exports `impl_name`.
 
 //! Finding a crate's items and giving them their names.
 
@@ -35,7 +35,7 @@ use crate::{Definitions, Diagnostic, Error, Feature};
 use base::{ItemId, Name, checked};
 pub(crate) use checks::check_attributes;
 use expansion::{Home as MacroHome, Macro, Writers};
-use impl_name::impl_name;
+pub use impl_name::impl_name;
 pub(crate) use source::FileId;
 pub use source::{Source, Unread};
 use std::collections::{BTreeMap, HashMap};

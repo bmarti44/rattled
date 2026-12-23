@@ -16,10 +16,13 @@ use crate::traits::generic_methods::{counted_methods, is_generic_method};
 use crate::traits::{plain_methods, summary_name};
 use crate::{Error, Summaries, Summary, is_among, opaque_type_of, unassumed_methods};
 use antt::Term;
-use base::ItemId;
-use types::{FunctionRef, KindRef, OwnerRef, TraitRef};
+use base::{ItemId, Name};
+use types::{FullName, FunctionRef, KindRef, OwnerRef, TraitRef};
 
 const CALLING: &str = "calling ";
+
+/// What a path has before the count of a block, which no name can hold.
+const BLOCK: &str = "::block-";
 
 /// The logic's `Allowance`. Each includes those before it, but `FallibleAllocations` has no abort.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -273,17 +276,33 @@ pub fn find_misleading(
     // A line with no limit promises nothing, and may be for another build's code, such as the tests.
     let mut unused: Vec<&Wording> = table.wordings.iter().collect();
     unused.retain(|it| !it.part.as_str().is_empty() && in_text(it.text.as_str()).restricts());
-    let mut uncounted = Vec::new();
+    let mut counted = all.to_vec();
+    counted.retain(|it| summaries.counted_impls.contains_key(&it.item.id()));
     for line in &table.wordings {
-        uncounted.push((without_counts(line.part.as_str()), line));
+        let listed = line.part.as_str();
+        if let Some((outer, _)) = listed.split_once(BLOCK) {
+            return Some(format!(
+                "`{listed}` has the count that tells the blocks of one function apart; write `{outer}`, which is for all of them, or limit the function in the block with `limited_to`"
+            ));
+        }
+        if let Some(plain) = without_count(summaries, &counted, listed)
+            && !all
+                .iter()
+                .any(|it| is_within(path_below(summaries, it.item.path()).as_str(), listed))
+        {
+            return Some(format!(
+                "`{listed}` has the count that tells impls with one name apart; write `{plain}`, which is for all of them"
+            ));
+        }
     }
-    let functions = lines_of_functions(table, all);
+    let functions = lines_of_functions(table, all, summaries);
 
     for located in all {
-        let path = located.item.path().uncounted();
-        let Some((_, below)) = path.as_str().split_once("::") else {
+        let path = path_below(summaries, located.item.path());
+        let below = path.as_str();
+        if below.is_empty() {
             continue;
-        };
+        }
         for listed in &functions {
             if is_of_namesake(located, below, listed) {
                 return Some(format!(
@@ -293,16 +312,19 @@ pub fn find_misleading(
         }
         match located.item.kind() {
             KindRef::Function(function) if is_only_declared(function) => {}
-            KindRef::Function(_) if let Some(listed) = missed_by(table, &uncounted, below) => {
-                return Some(format!(
-                    "`{listed}` misses `{below}`, whose impl has the same name but for a count, and which may do more; give that impl a line of its own"
-                ));
-            }
             KindRef::Function(function) if let Some(line) = limiting(table, below) => {
                 let (listed, limit) = (line.part.as_str(), line.text.as_str());
                 if is_passed_over(summaries, located, function) {
+                    let way_out = match below.split_once(BLOCK) {
+                        Some((outer, _)) => format!(
+                            "move it out of `{outer}` and give it a line of its own, or give `{outer}` the line `(\"{outer}\", unrestricted)`"
+                        ),
+                        None => format!(
+                            "give it the line `(\"{below}\", unrestricted)`, or `main` a `limited_to`"
+                        ),
+                    };
                     return Some(format!(
-                        "the table can't limit `{below}`, as it is `main`, an `async fn` or a generic default method with no mark; give it the line `(\"{below}\", unrestricted)`, or `main` a `limited_to`"
+                        "the table can't limit `{below}`, as it is `main`, an `async fn` or a generic default method with no mark; {way_out}"
                     ));
                 }
                 let inherited = named_default(summaries, function, below, listed);
@@ -370,15 +392,18 @@ fn holds_for(
 }
 
 /// The paths in the table that are a function's own.
-fn lines_of_functions<'t>(table: &'t Summary, all: &[Located<'_>]) -> Vec<&'t str> {
+fn lines_of_functions<'t>(
+    table: &'t Summary,
+    all: &[Located<'_>],
+    summaries: &Summaries,
+) -> Vec<&'t str> {
     let mut listed = Vec::new();
     for located in all {
-        let path = located.item.path().uncounted();
-        if matches!(located.item.kind(), KindRef::Function(_))
-            && let Some((_, below)) = path.as_str().split_once("::")
-            && let Some(line) = table.wordings.iter().find(|it| it.part.as_str() == below)
-        {
-            listed.push(line.part.as_str());
+        if matches!(located.item.kind(), KindRef::Function(_)) {
+            let path = path_below(summaries, located.item.path());
+            if let Some(line) = table.wordings.iter().find(|it| it.part.as_str() == path.as_str()) {
+                listed.push(line.part.as_str());
+            }
         }
     }
     listed
@@ -394,7 +419,7 @@ fn is_of_namesake(located: &Located<'_>, path: &str, listed: &str) -> bool {
         return matches!(located.item.kind(), KindRef::Type(_) | KindRef::Trait(_));
     }
     rest.starts_with("::")
-        && !rest.starts_with("::block-")
+        && !rest.starts_with(BLOCK)
         && async_function_of(located.item).is_none()
 }
 
@@ -402,47 +427,49 @@ fn is_only_declared(function: FunctionRef<'_>) -> bool {
     matches!(function.owner(), OwnerRef::Trait(..)) && !function.get().has_body()
 }
 
-/// A line that allows less than the function has, and that names its impl but for the count. Each line comes with
-/// its path without counts.
-fn missed_by<'t>(
-    table: &'t Summary,
-    uncounted: &[(String, &'t Wording)],
-    path: &str,
-) -> Option<&'t str> {
-    let (own, allowed) = match deciding(table, path) {
-        Some(line) => (without_counts(line.part.as_str()), line.text.as_str()),
-        None => (String::new(), Allowance::Unrestricted.word()),
-    };
-    let plain = without_counts(path);
-    for (listed, line) in uncounted {
-        if is_within(plain.as_str(), listed.as_str())
-            && !is_within(own.as_str(), listed.as_str())
-            && !is_within(path, line.part.as_str())
-            && !allows_as_much(line.text.as_str(), allowed)
+/// An item's path below its crate, as a line of the table names it. That has no counts.
+fn path_below(summaries: &Summaries, path: &FullName) -> String {
+    let (mut below, mut outer) = (String::new(), None::<ItemId>);
+    for part in path.as_str().split("::") {
+        let Some(parent) = outer else {
+            outer = Some(ItemId::root(part));
+            continue;
+        };
+        let id = parent.child(part);
+        outer = Some(id);
+        if FullName::is_count(part) {
+            continue;
+        }
+        if !below.is_empty() {
+            below.push_str("::");
+        }
+        match summaries.counted_impls.get(&id) {
+            Some(name) => below.push_str(name.as_str()),
+            None => below.push_str(part),
+        }
+    }
+    below
+}
+
+/// If a line's path has the count of one of these impls, the path without it. An impl's own name may end in a number
+/// too, so that alone doesn't make it a count.
+fn without_count(
+    summaries: &Summaries,
+    counted: &[Located<'_>],
+    listed: &str,
+) -> Option<String> {
+    for located in counted {
+        let path = located.item.path().uncounted();
+        if let Some((_, below)) = path.as_str().split_once("::")
+            && let Some(rest) = listed.strip_prefix(below)
+            && is_within(listed, below)
+            && let Some(parent) = below.strip_suffix(located.item.path().last())
+            && let Some(name) = summaries.counted_impls.get(&located.item.id())
         {
-            return Some(line.part.as_str());
+            return Some(format!("{parent}{}{rest}", name.as_str()));
         }
     }
     None
-}
-
-/// Impls with one name get a count, as in `impl-Name-2`, which goes by their order.
-fn without_counts(path: &str) -> String {
-    let (mut plain, mut rest) = (String::new(), path);
-    while let Some((part, later)) = rest.split_once("::") {
-        plain.push_str(without_count(part));
-        plain.push_str("::");
-        rest = later;
-    }
-    plain.push_str(without_count(rest));
-    plain
-}
-
-fn without_count(part: &str) -> &str {
-    match part.rsplit_once("-") {
-        Some((name, count)) if part.starts_with("impl-") && count.parse::<u32>().is_ok() => name,
-        _ => part,
-    }
 }
 
 fn limit_on<'t>(table: &'t Summary, path: &str) -> Option<&'t str> {
@@ -463,10 +490,10 @@ fn is_within(path: &str, listed: &str) -> bool {
 
 /// That of the longest path in the table that the function is in, or is.
 pub fn listed_text<'s>(summaries: &'s Summaries, function: FunctionRef<'_>) -> &'s str {
-    let path = function.item().path().uncounted();
-    if let Some((krate, below)) = path.as_str().split_once("::")
+    let path = function.item().path();
+    if let Some((krate, _)) = path.as_str().split_once("::")
         && let Some(table) = summaries.find(ItemId::root(krate))
-        && let Some(line) = deciding(table, below)
+        && let Some(line) = deciding(table, path_below(summaries, path).as_str())
     {
         line.text.as_str()
     } else {

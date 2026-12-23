@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `is_count`.
 
 //! An item's path, in one allocation.
 
@@ -48,6 +49,11 @@ impl FullName {
     /// The parent of a module's second item of each name, or its third, as in `app::item-2::name`.
     pub fn counted(&self, count: u32) -> Self {
         self.child(&format!("{COUNT}-{count}"))
+    }
+
+    /// Whether a part of a path is such a count.
+    pub fn is_count(name: &str) -> bool {
+        is_numbered(name, COUNT)
     }
 
     /// Its text without such counts.

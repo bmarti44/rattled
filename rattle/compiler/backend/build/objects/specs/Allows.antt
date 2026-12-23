@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a line for an impl is for each with its name, so none has a count.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -34,8 +35,8 @@ allowances = [
   ("emitter::Needs::impl-Clone::clone", no_more),
   ("emitter::impl-Items-a-for-Noted-a::limits", no_more),
   ("kept::Settings::impl-Clone::clone", no_more),
-  ("kept::impl-Kept-2::patch", unrestricted),
-  ("kept::impl-Kept-2::renew", unrestricted),
+  ("kept::impl-Kept::patch", unrestricted),
+  ("kept::impl-Kept::renew", unrestricted),
   ("kept::impl-Kept::add", unrestricted),
   ("kept::make", unrestricted),
   ("kept::make_all", unrestricted),

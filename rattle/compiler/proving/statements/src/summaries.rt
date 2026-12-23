@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: which impls have a count.
 
 //! The summaries that a crate's statements read.
 
@@ -81,6 +82,8 @@ pub struct Summaries {
     failures: BTreeMap<ItemId, Error>,
     /// The ghost members that the crate's `specs/Impls.antt` gives, like `impl-Not-for-Flags-gives`.
     pub specified: BTreeSet<Name>,
+    /// The names of those of the crate's impls whose paths add a count, as another impl has the same name.
+    pub counted_impls: BTreeMap<ItemId, Name>,
 }
 
 impl Summaries {
@@ -108,6 +111,7 @@ impl Summaries {
             impls: BTreeMap::new(),
             failures: BTreeMap::new(),
             specified: BTreeSet::new(),
+            counted_impls: BTreeMap::new(),
         }
     }
 
