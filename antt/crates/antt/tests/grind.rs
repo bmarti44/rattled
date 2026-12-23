@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: two literals that differ are apart, and rules on equations and denials are taken where they are asked for.
+// Changed by the Rattled project: tests of literals, rules on equations and denials, powers and quotients.
 
 //! `grind` (spec §4.13, "`grind L`"), through the built binary, over the real libraries: what it proves, what it refutes, and what it says where it does neither.
 
@@ -13597,4 +13597,31 @@ fn a_rule_with_a_denied_premise_is_found_by_its_end() {
     let (is, _, why) = &said["by_its_end"];
     assert_eq!(is, "admitted", "{why}");
     assert_eq!(said["unfounded"].0, "rejected");
+}
+
+/// Powers of one base at numerals that are too large to be written out as factors.
+#[test]
+fn powers_at_large_numerals_are_related() {
+    let said = report(
+        "powers-at-large-numerals",
+        "one_more : (a : ℕ) → a ^ 40 * a ≡ a ^ 41
+one_more a = grind
+
+a_sum : (a : ℕ) → a ^ 40 * a ^ 13 ≡ a ^ 53
+a_sum a = grind
+
+twice : (a : ℕ) → (a + 1) ^ 8 ≡ (a + 1) ^ 4 * (a + 1) ^ 4
+twice a = grind
+
+under_a_premise : (a b c : ℕ) → a ^ 40 * b ≡ c → a ^ 41 * b ≡ a * c
+under_a_premise a b c h = grind
+
+another_sum : (a : ℕ) → a ^ 40 * a ^ 13 ≡ a ^ 54
+another_sum a = grind
+",
+    );
+    for name in ["one_more", "a_sum", "twice", "under_a_premise"] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["another_sum"].0, "rejected");
 }

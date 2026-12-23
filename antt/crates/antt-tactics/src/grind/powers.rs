@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: powers at large numerals are related.
 
 //! Powers, opened to products by the form of their exponents.
 
@@ -65,23 +66,28 @@ impl Search<'_, '_, '_> {
         self.by(k, &at, Of::Path(a, b))
     }
 
+    /// The path from `c ^ e` to `c ^ a * c ^ b`, where `a + b` is `e` or computes to it.
+    fn by_a_sum(&mut self, c: N, e: N, [a, b]: [N; 2]) -> Option<P> {
+        let power = |s: &mut Self, k| s.operate(K::Pow, &[c, k]);
+        let bits = (self.numeral(c)).map_or(0, |it| i128::from(it.bits().div_ceil(8) * 8));
+        let cheap = |it| {
+            self.small(it)
+                .is_some_and(|k| k <= BITS && bits * k <= BITS)
+        };
+        ([a, b]
+            .iter()
+            .all(|&it| self.numeral(it).is_none() || cheap(it)))
+        .then_some(())?;
+        let (whole, both) = (power(self, e), [power(self, a), power(self, b)]);
+        let to = self.operate(K::Mul, &both);
+        Some(self.by_path(K::PowSum, &[c, a, b], [whole, to]))
+    }
+
     /// The path from `c ^ e` to what it is by the form of `e`.
     fn by_its_exponent(&mut self, c: N, e: N) -> Option<P> {
         let power = |s: &mut Self, k| s.operate(K::Pow, &[c, k]);
         if self.operation(e) == Some(K::Add) {
-            let (a, b) = (self.kid(e, 0), self.kid(e, 1));
-            let bits = (self.numeral(c)).map_or(0, |it| i128::from(it.bits().div_ceil(8) * 8));
-            let cheap = |it| {
-                self.small(it)
-                    .is_some_and(|k| k <= BITS && bits * k <= BITS)
-            };
-            ([a, b]
-                .iter()
-                .all(|&it| self.numeral(it).is_none() || cheap(it)))
-            .then_some(())?;
-            let (whole, both) = (power(self, e), [power(self, a), power(self, b)]);
-            let to = self.operate(K::Mul, &both);
-            return Some(self.by_path(K::PowSum, &[c, a, b], [whole, to]));
+            return self.by_a_sum(c, e, [self.kid(e, 0), self.kid(e, 1)]);
         }
         // (the exponent and those below it, as far as successors show)
         let mut down = vec![e];
@@ -148,14 +154,15 @@ impl Search<'_, '_, '_> {
     pub fn late_powers(&mut self) -> Try<bool> {
         let all = self.products.powers.so_far();
         let added = all.iter().filter(|&&n| self.by_its_own_form(n)).count() > 0;
-        if added || !self.how.means.widest {
+        let widest = self.how.means.widest;
+        if added || !(widest || self.how.means.exponents) {
             return Ok(added);
         }
         let by_the_class = |&n: &N| {
             let form = (self.form(self.kid(n, 1))).filter(|&it| self.head(it) == Head::Suc);
             form.is_some_and(|it| self.opened(n, it))
         };
-        Ok(all.iter().any(by_the_class) || self.exponents_apart(&all)?)
+        Ok(widest && all.iter().any(by_the_class) || self.exponents_apart(&all)?)
     }
 
     /// The next case for which `exponents_apart` asks. Else, for a numeral's power with a wrong value: its exponent is proved to be a
@@ -192,8 +199,8 @@ impl Search<'_, '_, '_> {
         Ok(None)
     }
 
-    /// Relates two powers of one base whose exponents differ by a small number. If they only may, a case is asked for, once for each
-    /// exponent.
+    /// Relates two powers of one base whose exponents differ by a small number, or by the exponent of a third. If they only may, a case is
+    /// asked for, once for each exponent. All but numerals wait for `Means::widest`.
     fn exponents_apart(&mut self, all: &[N]) -> Try<bool> {
         for &n in all {
             for &m in all {
@@ -206,14 +213,28 @@ impl Search<'_, '_, '_> {
                 if n == m || !self.same(c, base) || self.products.held_apart.contains(&key) {
                     continue;
                 }
+                let numerals = self.numeral(k).is_some() && self.numeral(j).is_some();
+                if !(numerals || self.how.means.widest) {
+                    continue;
+                }
                 let apart = &self.value(k) - &self.value(j);
-                if !matches!(apart.to_i128(), Some(1..=APART)) {
+                let is_apart = |&it: &N| {
+                    let (its, e) = self.base_and_exponent(it);
+                    self.same(c, its) && self.numeral(e) == Some(&apart)
+                };
+                let small = matches!(apart.to_i128(), Some(1..=APART));
+                if !(small || numerals && apart.is_pos() && all.iter().any(is_apart)) {
                     continue;
                 }
                 self.products.held_apart.insert(key);
                 let apart = self.numeral_term(&apart);
                 let sum = self.operate(K::Add, &[j, apart]);
-                if let Some(by) = self.follows_eq(k, sum)?
+                if k == sum {
+                    if let Some(path) = self.by_a_sum(c, sum, [j, apart]) {
+                        self.open_by(n, path);
+                        return Ok(true);
+                    }
+                } else if let Some(by) = self.follows_eq(k, sum)?
                     && let Some(then) = self.by_its_exponent(c, sum)
                 {
                     let path = self.at_the_exponent(n, by, then);
