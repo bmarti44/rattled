@@ -104,7 +104,7 @@ The main session re-verifies each issue before fixing it. A phase closes when it
 
 1. **Notice.** At each session start and phase end, the script reads the local Claude Code and Codex logs for this repository. For each kind of failure it counts the tasks that had it, out of the tasks that could have. It also lists the runs that failed on `main`, which nothing counts, so look into each.
 2. **Fix.** The same failure in two tasks opens a lesson. First choice: change the tool, script or error message so that it can't happen again. Only if that is impossible, add one line of advice to `AGENTS.md` or a skill.
-3. **Measure.** The original failure is replayed as a test that failed before and passes now. Advice that can't be tested that way is tried by fresh agents with and without it, and stays only if more of them succeed.
+3. **Measure.** The original failure is replayed as a test that failed before and passes now. The script goes on counting, and calls the lesson solved after 20 tasks that could have had the failure and didn't. Advice that can't be tested that way is tried by fresh agents with and without it, and stays only if more of them succeed.
 4. **Adjust.** If the failure comes back, the lesson reopens and the next fix has to be a stronger kind. Advice that no longer helps is deleted.
 
 Only the failure pattern, counts, status and fixing commit are committed, so later agents can see what has worked and what hasn't. Whoever judges a change also judges whether a lesson that it closes as harmless is. The logs never leave the machine, and the script runs only where it has been switched on, so cloning the repository never reads anyone else's logs.

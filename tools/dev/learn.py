@@ -11,10 +11,10 @@ text of theirs. An agent writes there:
     since     when the fix went in, as `git log --format=%cI` prints it
     test      what fails without the fix
 
-This script adds `measured`: how many tasks had the failure, of those that could have, before the
-fix and after it. By that a lesson is `open` with no fix, `measuring` while too few tasks have tried
-it, `solved`, or `back`. One that is back needs a stronger kind of fix, with its own `since`, and
-advice that didn't help is deleted.
+This script adds `measured`: how many tasks have had the failure since the fix, of those that could
+have. By that a lesson is `open` with no fix, `measuring` while too few tasks have tried it, `solved`,
+or `back`. A solved one stays here, so it is back as soon as the failure is. Then it needs a stronger
+kind of fix, with its own `since`, and advice that didn't help is deleted.
 """
 
 import json
@@ -27,8 +27,7 @@ from pathlib import Path
 import pinned
 
 LESSONS = Path(__file__).with_name("lessons.json")
-ENOUGH = 5  # tasks that could have failed and didn't, before a fix counts as working
-EXPECTED = 3  # and so many should have failed without it, so that luck is no likely reason
+ENOUGH = 20  # tasks that could have failed and didn't, before a fix counts as working
 OWN = re.compile(r"\blearn\b|lessons\.json")  # commands whose output shows failures that didn't happen
 FAILURE = re.compile(
     r"^(?:FAIL .+|(?:\w+\.)*\w*(?:Error|Exception): .+|(?:error|fatal)(?:\[\w+\])?: .+|\S*sh: .+|.+: command not found)$",
@@ -108,35 +107,25 @@ def kind(line):
 
 
 def measure(lesson, done):
-    """How many tasks had the failure, of those that could have, before the fix and after it."""
-    failure, could = re.compile(lesson["failure"], re.MULTILINE), re.compile(lesson["could"])
-    since = moment(lesson["since"]) if "since" in lesson else None
-    result = {"since": lesson.get("since")}
-    # Old logs get deleted, so what was counted once stays counted. All of it was before a fix that is new since then.
-    counted = lesson.get("measured", {"since": result["since"], "before": [0, 0], "after": [0, 0]})
-    if counted["since"] != result["since"]:
-        counted = {"before": [before + after for before, after in zip(counted["before"], counted["after"])], "after": [0, 0]}
-    for when in ("before", "after"):
-        steps = [
-            [s for s in task if could.search(s[0]) and (when == "after") == bool(since and s[2] >= since)] for task in done.values()
-        ]
-        counts = [sum(any(failure.search(output) for _, output, _ in task) for task in steps), sum(map(bool, steps))]
-        result[when] = list(map(max, counts, counted[when]))
-    result["status"] = status(lesson, result)
-    return result
+    """How many tasks have had the failure, of those that could have, since the fix if there is one."""
+    failure, could, since = re.compile(lesson["failure"], re.MULTILINE), re.compile(lesson["could"]), lesson.get("since")
+    steps = [[s for s in task if could.search(s[0]) and (not since or s[2] >= moment(since))] for task in done.values()]
+    failed, tried = sum(any(failure.search(output) for _, output, _ in task) for task in steps), sum(map(bool, steps))
+    # Old logs get deleted, so what was counted once stays counted.
+    before = lesson.get("measured", {})
+    if before.get("since") == since:
+        failed, tried = max(failed, before.get("failed", 0)), max(tried, before.get("tried", 0))
+    return {"since": since, "failed": failed, "tried": tried, "status": status(lesson, failed, tried)}
 
 
-def status(lesson, measured):
+def status(lesson, failed, tried):
     if lesson.get("fix", {}).get("kind") == "none":
         return "solved"
     if "since" not in lesson:
         return "open"
-    (failed_before, tried_before), (failed, tried) = measured["before"], measured["after"]
     if failed:
         return "back"
-    # With no failure on record from before the fix, nothing shows that there would have been one after it.
-    likely = failed_before and tried * failed_before >= EXPECTED * tried_before
-    return "solved" if tried >= ENOUGH and likely else "measuring"
+    return "solved" if tried >= ENOUGH else "measuring"
 
 
 def new_failures(lessons, done):
@@ -164,8 +153,7 @@ def main(home=None):
         changed = changed or now != lesson.get("measured")
         lesson["measured"] = now
         if now["status"] != "solved":
-            failed, tried = now["after" if now["since"] else "before"]
-            print(f"{now['status']:10} {lesson['id']}: {failed} of {tried} tasks")
+            print(f"{now['status']:10} {lesson['id']}: {now['failed']} of {now['tried']} tasks")
     if changed:
         LESSONS.write_text(json.dumps(lessons, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for number, line in new_failures(lessons, done)[:10]:

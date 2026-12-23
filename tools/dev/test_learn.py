@@ -99,59 +99,37 @@ class Learn(unittest.TestCase):
         self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "measuring")
         self.fine(1)
         measured = self.lesson(**FIXED)[0]["measured"]
-        self.assertEqual((measured["status"], measured["before"], measured["after"]), ("solved", [1, 1], [0, learn.ENOUGH]))
-
-    def test_a_rare_failure_takes_more_tasks(self):
-        self.claude(FAILURE)
-        for _ in range(3):
-            self.claude("fine")
-        self.fine(learn.ENOUGH)
-        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "measuring")
-        self.fine(4 * learn.EXPECTED - learn.ENOUGH)
-        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "solved")
+        self.assertEqual((measured["status"], measured["failed"], measured["tried"]), ("solved", 0, learn.ENOUGH))
 
     def test_a_fix_that_doesnt(self):
         self.fine(9)
         self.claude(FAILURE, day=20)
         lesson, out = self.lesson(**FIXED)
-        self.assertEqual((lesson["measured"]["status"], lesson["measured"]["after"]), ("back", [1, 10]))
+        self.assertEqual(lesson["measured"]["status"], "back")
         self.assertIn("back       fast: 1 of 10 tasks", out)
 
     def test_a_failure_whose_log_is_gone(self):
-        self.claude(FAILURE, day=20)
+        self.claude(FAILURE, day=12)
         lesson, _ = self.lesson(**FIXED)
         (self.home / ".claude/projects/p/1.jsonl").unlink()
+        self.fine(learn.ENOUGH)
         lesson, _ = self.lesson(**lesson)
         self.assertEqual(lesson["measured"]["status"], "back")
-        for _ in range(learn.ENOUGH):
-            self.claude("fine", day=22)
-        lesson, _ = self.lesson(**{**lesson, "since": "2027-01-21T00:00:00Z"})
-        self.assertEqual((lesson["measured"]["status"], lesson["measured"]["before"]), ("solved", [1, 1]))
-
-    def test_a_failure_whose_log_is_gone_before_the_fix(self):
-        self.claude(FAILURE)
-        self.fine(9)
-        lesson, _ = self.lesson()
-        self.assertEqual(lesson["measured"]["before"], [1, 10])
-        for log in (self.home / ".claude/projects/p").iterdir():
-            log.unlink()
-        self.fine(learn.ENOUGH)
-        self.assertEqual(self.lesson(**{**lesson, **FIXED})[0]["measured"]["status"], "measuring")
+        # The next fix starts from zero.
+        lesson, _ = self.lesson(**{**lesson, "since": "2027-01-15T00:00:00Z"})
+        self.assertEqual(lesson["measured"]["status"], "solved")
 
     def test_counts_are_kept_before_their_logs_go(self):
-        self.claude(FAILURE)
-        self.claude(FAILURE)
-        lesson, _ = self.lesson()
-        self.assertEqual(lesson["measured"]["before"], [2, 2])
-        for _ in range(98):
-            self.claude("fine")
-        lesson, _ = self.lesson(**lesson)
-        self.assertEqual(lesson["measured"]["before"], [2, 100])
+        self.fine(5)
+        lesson, _ = self.lesson(**FIXED)
+        for log in (self.home / ".claude/projects/p").iterdir():
+            log.unlink()
+        self.assertEqual(self.lesson(**lesson)[0]["measured"]["tried"], 5)
 
-    def test_no_failure_before_the_fix_proves_nothing(self):
-        self.claude("fine")
-        self.fine(9)
-        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["status"], "measuring")
+    def test_a_pattern_that_misses_its_failure(self):
+        self.claude(FAILURE)
+        self.claude(FAILURE)
+        self.assertIn("new        2 of 2 tasks", self.lesson(**{**FIXED, "failure": "no such optoin"})[1])
 
     def test_a_lesson_is_only_about_its_commands(self):
         for _ in range(2):
@@ -168,13 +146,12 @@ class Learn(unittest.TestCase):
 
     def test_times_of_another_zone(self):
         self.claude(FAILURE, day=10)  # at midnight in UTC, an hour before the fix
-        lesson, _ = self.lesson(since="2027-01-09T19:00:00-06:00")
-        self.assertEqual((lesson["measured"]["before"], lesson["measured"]["after"]), ([1, 1], [0, 0]))
+        self.assertEqual(self.lesson(since="2027-01-09T19:00:00-06:00")[0]["measured"]["tried"], 0)
 
     def test_only_tasks_that_could_have_failed_count(self):
         self.claude(FAILURE, day=20, command="ls")
         self.claude(FAILURE, day=20, command="cat ./dev tools/dev/lessons.json")
-        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["after"], [0, 0])
+        self.assertEqual(self.lesson(**FIXED)[0]["measured"]["tried"], 0)
 
 
 if __name__ == "__main__":

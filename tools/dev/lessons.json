@@ -9,14 +9,8 @@
     },
     "measured": {
       "since": null,
-      "before": [
-        2,
-        2
-      ],
-      "after": [
-        0,
-        0
-      ],
+      "failed": 2,
+      "tried": 2,
       "status": "solved"
     }
   }
