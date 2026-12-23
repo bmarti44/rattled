@@ -365,6 +365,19 @@ fn a_reference_to_a_type_named_pin_may_come_before_a_word_clause() {
 }
 
 #[test]
+fn hints_of_a_block_need_no_statement() {
+    for block in [
+        "{ #![allow(a)] }",
+        "{ #![allow(a)] #![warn(b)] }",
+        "{ { #![allow(a)] } }",
+        "{ #![allow(a)] let x = 1; }",
+    ] {
+        assert!(syntax::parse_body(block).is_ok(), "{block}");
+    }
+    assert!(syntax::parse_body("{ #[allow(a)] }").is_err());
+}
+
+#[test]
 fn a_hint_is_left_out_and_no_other_attribute_is() {
     let hinted =
         "{ #[allow(a)] #[clippy::b] let x = S { #[warn(c)] y: #[inline] |#[deny(d)] z| z }; }";

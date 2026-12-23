@@ -178,8 +178,11 @@ statement =
           ∣ ended_by ";")
       · flag ";"
 
+-- Hints such as `#![allow(..)]` belong to the block, so it needs no statement after them.
 abbrev pub statements : Rule (Ast (Sort.many Sort.statement))
-statements = just <· token at_block · until (at_list_end CloseBrace) (hinted statement)
+statements =
+    let each = until (at_list_end CloseBrace) (hinted statement) in
+    just <· token at_block · (when (next "#" and second "!") (hints false >>= λ _. each) ∣ each)
 
 unfoldable pub block : Rule (Ast (Sort.many Sort.statement))
 block = statements ~ "}"
