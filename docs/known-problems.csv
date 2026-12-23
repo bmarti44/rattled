@@ -634,7 +634,7 @@ I25,index core declarations alongside their uses (P4),PR #25,no,no,5,open,
 I42,Repo can't be checked out on Windows: `con.rs` / `Con.antt` (reserved name CON) and `pushout_iso*.antt` (`*`) (S20),issue #42; fix offered in #49 #57,no,no,-,limit,Three targets for 1.0. Others can plug in as adapters
 I45,Fix AnTT LSP positions at CR and CRLF line breaks (D15),PR #45,no,no,3,open,
 I52,check prebuilt crate files once per poll (P2),PR #52,no,no,5,open,
-I53,[parser] Three unexpected parses. (F11/F12),issue #53; fix offered in #233,no,no,3,open,
+I53,"[parser] `trait Shown: spec {}` and `fn f() -> impl Copy for ""x86-64-v3"" { .. } { 1 }` are refused (F11/F12)",issue #53; fix offered in #233,no,no,3,open,
 I61,skip dependency walks for prebuilt crates (P2),PR #61,no,no,5,open,
 I68,[Bug] Stack overflow ends with SIGTRAP and prints nothing (R2),issue #68,no,no,4,open,
 I69,[Bug] Index-out-of-bounds panic omits the index and length (R6),issue #69; fix offered in #91,no,no,5,open,

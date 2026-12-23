@@ -153,6 +153,7 @@ fn at_prefix(tokens: &Lexer<'_>) -> bool
         && !(is_at(tokens, Eq)
             || is_at(tokens, OpenParen)
             || is_at(tokens, Comma)
+            || is_at(tokens, CloseBracket)
             || is_at(tokens, OpenExpression))
 }
 
