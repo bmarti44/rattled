@@ -732,7 +732,7 @@ I285,"antt --version --help exits 2: ""`--version` is not a command"" (D8)",issu
 I289,"[parser] A path takes a `::` followed by `{` or `*`, so `m!(k :: { x })` fails instead of trying the macro's next arm (F11)",issue #289; fix offered in #310,no,no,3,open,
 I290,"call-twins/tree.py: refuse a DST that is, holds, or stands inside SRC (D11)",PR #290,no,yes,3,fixed,antt/tools/test_tools.py (test_a_copy_does_not_delete_its_source)
 I291,carry-text: a mistyped --check must not become a write (D11),PR #291,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
-I292,chained must not rewrite list syntax inside strings and comments (D12),PR #292,yes,yes,3,open,
+I292,chained must not rewrite list syntax inside strings and comments (D12),PR #292,yes,yes,3,fixed,"antt/tools/antt_lines.py (SAME, which tools/unbroken/unbroken.py --cases checks)"
 I293,bench copies.py: a comment after 'where' hid the constructors from renaming (P6),PR #293,no,no,3,open,
 I295,front-page counts: a #[cfg(test)] braced use left its ';' to be counted (P6),PR #295,no,no,3,open,
 I296,devloop/miri: the recorded key could never match the gate's key (B15),PR #296,yes,yes,3,open,

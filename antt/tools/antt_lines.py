@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: what is quoted or a comment stays as it is when lists are rewritten and words compared.
 
 """For the programs that write antt text by rules on lines (tools/carry-nat, tools/carry-text).
 
@@ -110,12 +111,15 @@ def turned(text: str) -> str:
 
 
 def chained(text: str) -> str:
-    """The text with `[ a, b ]` written `(a ∷ b ∷ [])`. It knows lists whose elements hold no operator, comma or list."""
-    return re.sub(
+    """The text with `[ a, b ]` written `(a ∷ b ∷ [])`, but not in what is OPAQUE. It knows lists whose elements hold no
+    operator, comma or list."""
+    opaque = iter(OPAQUE.findall(text))
+    text = re.sub(
         r"\[\s([^\[\]↦=|]+)\s\]",
         lambda it: "(" + " ∷ ".join(re.split(r",\s+", it[1]) + ["[]"]) + ")",
-        text,
+        OPAQUE.sub("\0", text),
     )
+    return re.sub("\0", lambda _: next(opaque), text)
 
 
 def same_words(a: str, b: str) -> bool:
@@ -132,9 +136,11 @@ def same_words(a: str, b: str) -> bool:
             if name.strip() or module
         }
 
-    def words(text: str) -> list:
-        spaced = re.sub(r"[(){}⦃⦄,;]", r" \g<0> ", chained(text)).replace(";", " ")
-        return re.sub(
+    def words(text: str) -> tuple:
+        text = chained(text)
+        opaque, text = OPAQUE.findall(text), OPAQUE.sub("\0", text)
+        spaced = re.sub(r"[(){}⦃⦄,;]", r" \g<0> ", text).replace(";", " ")
+        return opaque, re.sub(
             r",\s*([)}])", r"\1", re.sub(r"(\s\[)\s+\|\s", r"\1 ", spaced)
         ).split()
 
@@ -213,6 +219,11 @@ SAME = [
         "mod _ where\n  open r use\n      a, b",
         "mod _ where\n  open r use a",
     ),
+    ("f = [ a, b ]", "f = (a ∷ b ∷ [])", "f = [ a, c ]"),
+    ('f = [ "a, b", c ]', 'f = ("a, b" ∷ c ∷ [])', 'f = ("a ∷ b" ∷ c ∷ [])'),
+    ('f = "[ a, b ]"', 'f =\n  "[ a, b ]"', 'f = "(a ∷ b ∷ [])"'),
+    ('f = "a;b"', 'f =\n  "a;b"', 'f = "a b"'),
+    ("f = g -- [ a, b ]", "f = g  -- [ a, b ]", "f = g -- (a ∷ b ∷ [])"),
 ]
 
 
