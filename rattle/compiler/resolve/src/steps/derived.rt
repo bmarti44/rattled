@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a derive's path can lead to a trait that the compiler derives itself.
+// Changed by the Rattled project: a derive's path can lead to a trait that the compiler derives itself, and
+// `Clone` and `PartialOrd` aren't derived in an earlier attribute than `Copy` and `Ord`.
 
 //! The steps that make derived impls.
 
@@ -11,7 +12,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 ghost { from RattleLemmas.Results use IfOk };
 
-use crate::attributes::{default_variant, paths};
+use crate::attributes::{default_variant, numbered_paths};
 use crate::collect::Declared;
 use crate::definitions::Home;
 use crate::error::{Outcome, at};
@@ -266,20 +267,61 @@ fn push_derives<'s>(
     push_written(definitions, entry, item, batch)
 }
 
-fn has_copy<'s>(
+/// The trait that a derive's path names, if it isn't a macro's.
+fn derived_trait<'a>(
+    definitions: &'a Definitions,
+    entry: &Declared<'_>,
+    path: syntax::Path<'a>,
+) -> Outcome<&'a Item>
+    requires { HasTraits definitions.now.items }
+{
+    match built_in_trait(definitions, entry.home.module, path) {
+        Some(found) => Ok(found),
+        None => Scope::new(definitions, entry.home.module).trait_named(path),
+    }
+}
+
+/// Where this trait is derived first, with the attribute's index.
+fn first_derive<'s>(
     definitions: &Definitions,
     entry: &Declared<'s>,
-    derived: &[syntax::Path<'s>],
-) -> bool {
-    for &path in derived {
-        if let Some(found) = built_in_trait(definitions, entry.home.module, path)
-            && found.lang() == Some(LangItem::Copy)
-            && macro_of_derive(definitions, entry, path).is_none()
+    derived: &[(usize, syntax::Path<'s>)],
+    lang: LangItem,
+) -> Option<(usize, syntax::Path<'s>)>
+    requires { HasTraits definitions.now.items }
+{
+    for &(attribute, path) in derived {
+        if macro_of_derive(definitions, entry, path).is_none()
+            && let Ok(found) = derived_trait(definitions, entry, path)
+            && matches!(found.lang(), Some(it) if it.lawful() == lang)
         {
-            return true;
+            return Some((attribute, path));
         }
     }
-    false
+    None
+}
+
+/// Rust's derives see only their own attribute and those before it. So where `Copy` or `Ord` comes later,
+/// `clone` or `partial_cmp` calls that of each field.
+fn check_order<'s>(
+    definitions: &Definitions,
+    entry: &Declared<'s>,
+    derived: &[(usize, syntax::Path<'s>)],
+) -> Outcome<()>
+    requires { HasTraits definitions.now.items }
+{
+    for (lang, stronger) in [
+        (LangItem::Clone, LangItem::Copy),
+        (LangItem::PartialOrd, LangItem::Ord),
+    ] {
+        if let Some((own, path)) = first_derive(definitions, entry, derived, lang)
+            && let Some((other, _)) = first_derive(definitions, entry, derived, stronger)
+            && own < other
+        {
+            return Err((path.span(), Error::EarlyDerive));
+        }
+    }
+    Ok(())
 }
 
 fn push_written<'s>(
@@ -296,19 +338,20 @@ fn push_written<'s>(
     let mut has_drop = false;
 
     // `#[derive_where(Trait)]` asks nothing of the type's parameters.
-    let bounded = paths(entry.item.attributes(), "derive")?;
-    let unbounded = paths(entry.item.attributes(), "derive_where")?;
+    let bounded = numbered_paths(entry.item.attributes(), "derive")?;
+    let unbounded = numbered_paths(entry.item.attributes(), "derive_where")?;
+    if definitions.names().is_loose(entry.home.module) {
+        check_order(definitions, entry, &bounded)?;
+    }
     let is_copy = item.generics().parameters().is_empty()
-        && (has_copy(definitions, entry, &bounded) || has_copy(definitions, entry, &unbounded));
-    for (position, &path) in bounded.iter().chain(unbounded.iter()).enumerate() {
+        && (first_derive(definitions, entry, &bounded, LangItem::Copy).is_some()
+            || first_derive(definitions, entry, &unbounded, LangItem::Copy).is_some());
+    for (position, &(_, path)) in bounded.iter().chain(unbounded.iter()).enumerate() {
         if position < bounded.len() && macro_of_derive(definitions, entry, path).is_some() {
             continue;
         }
 
-        let derived = match built_in_trait(definitions, entry.home.module, path) {
-            Some(found) => found,
-            None => Scope::new(definitions, entry.home.module).trait_named(path)?,
-        };
+        let derived = derived_trait(definitions, entry, path)?;
         if !is_derivable(derived.lang()) {
             return Err((path.span(), Error::NotDerivable));
         }

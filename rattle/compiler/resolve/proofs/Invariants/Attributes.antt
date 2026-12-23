@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a function of `attributes` has a new name.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Attributes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,7 +9,7 @@ use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.resolve.crate.given {𝓁} use
     attributes-check_absent-given, attributes-check_on_parameter-given,
     attributes-default_variant-given, attributes-find-given, attributes-find_only-given,
-    attributes-has_io_clause-given, attributes-is_plain-given, attributes-paths-given,
+    attributes-has_io_clause-given, attributes-is_plain-given, attributes-numbered_paths-given,
     attributes-reprs-given, attributes-used_locals-given
 
 abbrev pub attributes-check_absent : attributes-check_absent-given {0}
@@ -67,8 +68,8 @@ attributes-is_plain = record {
         now.index λ index-2-at. Unit;
 }
 
-abbrev pub attributes-paths : attributes-paths-given {0}
-attributes-paths = record {
+abbrev pub attributes-numbered_paths : attributes-numbered_paths-given {0}
+attributes-numbered_paths = record {
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. Unit;

@@ -107,6 +107,7 @@ pub enum Error {
     NotTransparent,
     BadAlignment,
     NotDerivable,
+    EarlyDerive,
     DefaultVariant,
     UnknownLangItem,
     DuplicateLangItem,
@@ -382,6 +383,8 @@ impl Error {
                 "`transparent` has to be the only `repr`, and all fields but one have to be `()` or `PhantomData`",
             Error::BadAlignment => "an alignment is a power of two, up to 4096",
             Error::NotDerivable => "this trait can't be derived",
+            Error::EarlyDerive =>
+                "`Clone` can't be derived in an earlier attribute than `Copy`, or `PartialOrd` than `Ord`; derive both in one",
             Error::DefaultVariant =>
                 "`derive(Default)` on an enum goes with `#[default]` on one unit variant",
             Error::UnknownLangItem => "unknown lang item",

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: raw strings in attributes, which are malformed, and the lint `unsafe_code`.
+// Changed by the Rattled project: raw strings in attributes, which are malformed, and the lint
+// `unsafe_code`, and the index of each path.
 
 //! Reading attributes. Each `cfg`, and those with no meaning, were erased by `expansion`.
 
@@ -277,6 +278,18 @@ fn check_has_no_value(attribute: Attribute<'_>) -> Outcome<()> {
 /// The paths in each `#[name(..)]`.
 pub(crate) fn paths<'s>(attributes: Attributes<'s>, name: &str) -> Outcome<Vec<Path<'s>>> {
     let mut paths = Vec::new();
+    for (_, path) in numbered_paths(attributes, name)? {
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+/// The same, with the index of each one's attribute.
+pub(crate) fn numbered_paths<'s>(
+    attributes: Attributes<'s>,
+    name: &str,
+) -> Outcome<Vec<(usize, Path<'s>)>> {
+    let mut paths = Vec::new();
     for index in 0..attributes.len() {
         let attribute = attributes.element(index);
         if attribute.name().as_str() != name {
@@ -286,7 +299,7 @@ pub(crate) fn paths<'s>(attributes: Attributes<'s>, name: &str) -> Outcome<Vec<P
         check_has_no_value(attribute)?;
         for position in 0..attribute.arguments().len() {
             match attribute.arguments().element(position).kind() {
-                ExprKind::Path(path) => paths.push(path),
+                ExprKind::Path(path) => paths.push((index, path)),
                 _ => return Err((attribute.name().span(), Error::MalformedAttribute)),
             }
         }

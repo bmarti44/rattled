@@ -1,0 +1,13 @@
+error: `Clone` can't be derived in an earlier attribute than `Copy`, or `PartialOrd` than `Ord`; derive both in one
+ --> early_derives.rs:6:10
+  |
+6 | #[derive(Clone)]
+  |          ^^^^^
+
+error: `Clone` can't be derived in an earlier attribute than `Copy`, or `PartialOrd` than `Ord`; derive both in one
+  --> early_derives.rs:11:10
+   |
+11 | #[derive(std::cmp::PartialOrd)]
+   |          ^^^^^^^^^^^^^^^^^^^^
+
+found 2 errors

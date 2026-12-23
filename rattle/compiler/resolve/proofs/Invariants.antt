@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the loops of `check_markers`, and an impl with a name is used
--- only where the name is written.
+-- only where the name is written, and a function of `attributes` has a new name.
 
 mod invariants {𝓁} where
 pub mod Update
@@ -21,7 +21,7 @@ pub mod Attributes
 pub from Rattle.resolve.crate.invariants.Attributes {𝓁} use
     attributes-check_absent, attributes-check_on_parameter, attributes-default_variant,
     attributes-find, attributes-find_only, attributes-has_io_clause, attributes-is_plain,
-    attributes-paths, attributes-reprs, attributes-used_locals
+    attributes-numbered_paths, attributes-reprs, attributes-used_locals
 pub from Rattle.resolve.crate.invariants.Body.Decimal {𝓁} use
     body-decimal-fraction, body-decimal-impl-Natural-is_below,
     body-decimal-impl-Natural-multiply_add, body-decimal-impl-Natural-subtract,
