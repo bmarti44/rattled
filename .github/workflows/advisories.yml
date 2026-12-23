@@ -20,8 +20,6 @@ jobs:
     env:
       VERSION: 0.23.0
       SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
-      # Known problem S2: we don't use what these are about. Phase 3 updates the crate.
-      KNOWN: --ignore RUSTSEC-2026-0649 --ignore RUSTSEC-2026-0650 --ignore RUSTSEC-2026-0659
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,5 +33,4 @@ jobs:
           curl -fsSL -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$VERSION/$name.tgz"
           echo "$SHA256  audit.tgz" | sha256sum --check
           tar -xzf audit.tgz
-          # shellcheck disable=SC2086 # KNOWN is several words
-          "$name/cargo-audit" audit --file antt/Cargo.lock $KNOWN
+          "$name/cargo-audit" audit --file antt/Cargo.lock
