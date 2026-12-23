@@ -181,10 +181,10 @@ class Selection(unittest.TestCase):
 
     def test_a_file_that_many_programs_share(self):
         self.assertEqual(self.selected("antt/crates/antt/tests/common/mod.rs"), {"antt": ["--bins"]})
-        self.assertEqual(self.selected("antt/crates/antt-elab/tests/common/mod.rs"), {"antt-elab": ["--all-targets"]})
+        self.assertEqual(self.selected("antt/crates/antt-elab/tests/common/mod.rs"), {"antt-elab": []})
 
     def test_crates_in_other_places(self):
-        self.assertEqual(self.selected("antt/tools/agda2antt/src/main.rs"), {"agda2antt": ["--all-targets"]})
+        self.assertEqual(self.selected("antt/tools/agda2antt/src/main.rs"), {"agda2antt": []})
         self.assertEqual(len(self.selected("antt/kernels/proved/src/lib.rs", "antt/kernels/proved/store/src/lib.rs")), 2)
 
     def test_only_what_the_path_names(self):

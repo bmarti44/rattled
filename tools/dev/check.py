@@ -198,22 +198,21 @@ def crates(tree, path):
             # A test program is one file, or a folder with a main.rs.
             program = starts.get(file) or next((starts[f / "main.rs"] for f in file.parents if f / "main.rs" in starts), None)
             # All 204 test programs of the crate antt would take 25 GB to build.
-            others = "--bins" if package["name"] == "antt" else "--all-targets"
+            others = "--bins" if package["name"] == "antt" else ""
             found.setdefault(package["name"], set()).add(f"--test={program}" if program else others)
-    # --all-targets has each test program, and doesn't go with naming one.
-    return {name: ["--all-targets"] if "--all-targets" in tests else sorted(tests) for name, tests in found.items()}
+    # With no options, Cargo runs all of a crate's tests and the examples in its documentation.
+    return {name: [] if "" in tests else sorted(tests) for name, tests in found.items()}
 
 
 def test_crates(tree, tests):
     if tests and (found := tree.run(["cargo", "check", "--quiet", "--workspace"], "antt")):
         return found  # a crate that uses a touched one may not compile any more
     for name, options in tests.items():
+        lint = ["cargo", "clippy", "--quiet", "--package", name, *(options or ["--all-targets"]), "--", "-D", "warnings"]
         found = (
             tree.run(["cargo", "fmt", "--check", "--package", name], "antt")
-            or tree.run(["cargo", "clippy", "--quiet", "--package", name, *options, "--", "-D", "warnings"], "antt")
+            or tree.run(lint, "antt")
             or tree.run(["cargo", "test", "--quiet", "--package", name, *options], "antt")
-            # Cargo leaves these out of --all-targets. The crate antt has no library, so none.
-            or (name != "antt" and tree.run(["cargo", "test", "--quiet", "--package", name, "--doc"], "antt"))
         )
         if found:
             return found
@@ -251,7 +250,7 @@ def main(path=None, root=pinned.ROOT, tests=True):
         print("\n".join("\n".join(next(iter(failures.values()))).splitlines()[:30]))
         print(f"  Again: ./dev check{f' {path}' if path else ''}\n  All of it: {log}")
         return 1
-    names = [name if options == ["--all-targets"] else f"{name} ({' '.join(options)})" for name, options in touched.items()]
+    names = [f"{name} ({' '.join(options)})" if options else name for name, options in touched.items()]
     checked = "the rules" + (f" and the tests of {', '.join(names)}" if names else "")
     commit = tree.git("rev-parse", "--short", "HEAD").strip()
     print(f"PASS {checked}, at {commit}{' with uncommitted changes' if tree.git('status', '--porcelain') else ''}")
