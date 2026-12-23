@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a scope knows where in the output each call is.
+// Changed by the Rattled project: a scope knows where in the output each call is, and a `.rs` file's
+// fragments have only Rust's grammar.
 
 //! Replaces the calls in an item, and then those in what they write.
 
@@ -568,6 +569,10 @@ impl Expander {
             if rule.is_derive == is_derive
                 && let Some(matched) = match_rule(called, rule, &input, &mut self.fuel)?
             {
+                // In Rust, another rule could match.
+                if conditions.allows_any && matched.has_only_rattles() {
+                    return Err(Error::OnlyRattles);
+                }
                 if let Some(built_in) = BuiltIn::of(tokens, rule.body, call) {
                     self.last_mark = self.last_mark.checked_add(1).ok_or(Error::TooLarge)?;
                     let written = built_in.write(

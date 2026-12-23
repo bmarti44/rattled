@@ -160,6 +160,8 @@ What a macro writes has the settings of the module that calls it. So a macro's a
 
 Macros don't record their edition, so what one writes follows its caller's. But a macro with a `|` after a `$p:pat` is taken to predate or-patterns, so each of its patterns stops at a `|`.
 
+`stringify!` spaces a few tokens in its own way, and breaks no long line. Rust promises nothing about either.
+
 ## What still needs a proof
 
 - **A call to a function with a `requires`,** unless that asks only for a closure's precondition, as `spawn`'s does.

@@ -1,0 +1,13 @@
+error: in a `.rs` file, a macro can take `pin x` only as tokens, since it is Rattle's own syntax
+  --> rattles_syntax.rs:15:22
+   |
+15 | const PINNED: bool = is_pattern!(pin x);
+   |                      ^^^^^^^^^^^^^^^^^^
+
+error: in a `.rs` file, a macro can take `pin x` only as tokens, since it is Rattle's own syntax
+  --> rattles_syntax.rs:16:21
+   |
+16 | const LATER: bool = is_pattern!(a | pin x);
+   |                     ^^^^^^^^^^^^^^^^^^^^^^
+
+found 2 errors

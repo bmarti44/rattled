@@ -101,6 +101,7 @@ pub enum Error {
     MalformedAttribute,
     RepeatedDialect,
     MisplacedAttribute,
+    WrittenLocalInner,
     TotalAndPartial,
     TestSignature,
     PanicWithResult,
@@ -375,6 +376,8 @@ impl Error {
             Error::MalformedAttribute => "this attribute has the wrong form",
             Error::RepeatedDialect => "this module already has a dialect",
             Error::MisplacedAttribute => "this attribute can't go here",
+            Error::WrittenLocalInner =>
+                "a macro can't write `local_inner_macros`; write `$crate::` before each macro that the new one calls",
             Error::TotalAndPartial => "an item can't be both `total` and `partial`",
             Error::TestSignature =>
                 "a test is a plain function with no parameters, bounds, `ghost` or `spec`, and no `requires` but `requires io`",

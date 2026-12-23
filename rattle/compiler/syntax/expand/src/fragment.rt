@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: fixes to how macros are expanded.
+// Changed by the Rattled project: fixes to how macros are expanded, and a `.rs` file's fragments have only
+// Rust's grammar.
 
 //! Finds where a fragment such as `$x:expr` ends, mostly by asking the parser.
 
@@ -62,6 +63,28 @@ impl Value<'_> {
             token = self.tokens.at(token.after);
         }
         true
+    }
+
+    /// Whether it has a `pin x`, whose `pin` alone is a pattern in Rust.
+    pub(crate) fn is_only_rattles(self, fragment: Fragment) -> bool {
+        let mut token = self.first;
+        while matches!(fragment, Pat | PatParam | Stmt)
+            && token.index < self.tokens.len()
+            && token.start < self.end
+        {
+            let next = self.tokens.at(token.after);
+            if self.tokens.spelling(token.index) == "pin"
+                && next.start < self.end
+                && matches!(
+                    next.kind,
+                    Plain(TokenKind::Const | TokenKind::Identifier | TokenKind::Mut)
+                )
+            {
+                return true;
+            }
+            token = next;
+        }
+        false
     }
 
     /// A trace that stands for all of it.

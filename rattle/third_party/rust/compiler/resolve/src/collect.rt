@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: it checks for unsafe code where a lint refuses that, and exports `impl_name`.
+// Changed by the Rattled project: it checks for unsafe code where a lint refuses that, and exports
+// `impl_name`, and a macro can't write `local_inner_macros`.
 
 //! Finding a crate's items and giving them their names.
 
@@ -735,6 +736,10 @@ fn is_rooted(item: Item<'_>) -> Outcome<bool> {
         && crate::attributes::is_word(arguments.element(0), "local_inner_macros");
     if export.value().is_some() || !(is_rooted || arguments.is_empty()) {
         return Err((export.name().span(), Error::MalformedAttribute));
+    }
+    // In Rust, the names in the new macro would be of the crate whose macro this is.
+    if is_rooted && export.name().origin() != Origin::Source {
+        return Err((export.name().span(), Error::WrittenLocalInner));
     }
     Ok(is_rooted)
 }

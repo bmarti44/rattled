@@ -1,0 +1,11 @@
+error: a macro can't write `local_inner_macros`; write `$crate::` before each macro that the new one calls
+ --> written_local_inner.rs:8:11
+  |
+8 |         #[macro_export(local_inner_macros)]
+  |           ^^^^^^^^^^^^
+note: in the macro call at written_local_inner.rs:17:1
+   |
+17 | define!();
+   | ^^^^^^^^^^
+
+found 1 error

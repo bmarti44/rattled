@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it finds unsafe code.
+// Changed by the Rattled project: it finds unsafe code, and an error for Rattle's own syntax in a
+// fragment.
 
 //! Expands `macro_rules!` and `cfg`. This crate is proved safe. It has no spec but
 //! `SavedToken`'s format, and is tested on programs.
@@ -64,6 +65,7 @@ pub enum Error {
     /// Going on could misread the tokens.
     UnsupportedInput,
     NoRuleMatches,
+    OnlyRattles,
     AmbiguousMatch,
     MismatchedRepetition,
     /// In a fragment of the arguments, or in the expansion.
@@ -102,6 +104,8 @@ impl Error {
             Error::UnbalancedBrackets => "a macro's brackets have to match",
             Error::UnsupportedInput => "a macro can't handle these tokens yet",
             Error::NoRuleMatches => "no rule of the macro matches these arguments",
+            Error::OnlyRattles =>
+                "in a `.rs` file, a macro can take `pin x` only as tokens, since it is Rattle's own syntax",
             Error::AmbiguousMatch => "a rule of the macro matches in more than one way",
             Error::MismatchedRepetition => "the macro's variables don't repeat as its body needs",
             Error::Syntax(_) => "this macro's arguments or its expansion have a syntax error",

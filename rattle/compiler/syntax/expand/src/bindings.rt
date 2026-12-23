@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `.rs` file's fragments have only Rust's grammar.
 
 //! What a rule matched, as a tree in one flat list.
 
@@ -76,6 +77,13 @@ impl<'a> Matched<'a> {
             start: 0,
             end: self.nodes.len(),
         }
+    }
+
+    /// Whether some variable matched what only Rattle's grammar has.
+    pub(crate) fn has_only_rattles(&self) -> bool {
+        self.nodes.iter().any(
+            |it| matches!(it.event, Event::Bind(bound, value) if value.is_only_rattles(bound.fragment)),
+        )
     }
 
     /// All that a variable matched, in any iteration.
