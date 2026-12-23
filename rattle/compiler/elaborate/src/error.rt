@@ -17,6 +17,8 @@ pub enum Error {
     NotExhaustive,
     /// The same, where the value is one of these variants, or a part of it is.
     MissingVariants { missing: Missing, is_nested: bool },
+    /// A constant in a pattern whose type may hold a function pointer.
+    FunctionInPattern,
     /// The arms before this one match all that it does.
     UnreachableArm,
     /// A parameter's or a `let`'s pattern may not match.

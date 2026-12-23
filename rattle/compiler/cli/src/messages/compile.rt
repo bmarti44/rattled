@@ -314,6 +314,8 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
         Error::AddressOfTemporary => "`&raw` needs a place, and this is a temporary",
         Error::UnmatchableConstant =>
             "a constant in a pattern needs a type that derives `PartialEq`",
+        Error::FunctionInPattern =>
+            "a constant whose type can hold a function pointer can't be a pattern, since a function may have several addresses; compare in a guard, or match an enum",
         Error::PointerWithCaptures =>
             "only a closure that captures nothing can be a function pointer",
         Error::EmptiesAddressedBox =>

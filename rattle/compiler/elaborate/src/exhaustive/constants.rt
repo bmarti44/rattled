@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its search for an `==` is used elsewhere too.
 
 //! Which variant a constant is. A pattern compares it by `==`, so only exhaustiveness needs to know.
 
@@ -93,7 +94,7 @@ fn derives_equality(cx: &mut Context<'_>, span: Span, ty: Ty) -> bool
 }
 
 /// The witness of its lawful `==`, or else of its loose one.
-fn equality_of(cx: &mut Context<'_>, span: Span, ty: Ty) -> Option<Ty>
+pub(crate) fn equality_of(cx: &mut Context<'_>, span: Span, ty: Ty) -> Option<Ty>
     requires known { HasTy cx.old.types ty }
     ensures typed { Extends cx.old.types cx.new.types × HasAnyTy cx.new.types result }
 {

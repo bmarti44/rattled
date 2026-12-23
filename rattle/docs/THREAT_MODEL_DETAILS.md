@@ -295,7 +295,7 @@ Such a program can get a verdict, which is about the code that runs.
 - A derived `partial_cmp` calls `cmp`, and a derived `clone` copies, even where `Ord` or `Copy` is derived in another attribute.
 - A derive doesn't ask its trait of a `T::Of<X>` whose `X` needs a derived impl, as `<K as ToOwned>::Owned` can, or of one that a bound fixes, as in `T: Iterator<Item = U>`. So its impl applies more widely, and `(&s).clone()` can clone `s` in place of the reference.
 - A function's name takes a pointer's space in a constant, behind a `dyn`, and if the function is `async` or `unsafe`. A `#[track_caller]` function that is called through a variable, a field or a macro's argument can be given the line that named it.
-- Two pointers to one function can be unequal, as for a constructor, a `#[track_caller]` function, or a generic one whose bounds are met in different ways. A constant that holds one under a derived `PartialEq` is accepted as a pattern, and so may not match.
+- Two pointers to one function can be unequal, as for a constructor, a `#[track_caller]` function, or a generic one whose bounds are met in different ways. Rust promises nothing about that either.
 - A `repr(transparent)` struct, or an `Option` of a reference, isn't passed as its field or a pointer is, so a call through a function pointer that was transmuted between such types passes garbage.
 - If nothing decides the type of `f()?`, it is `()` and not `!`.
 - A built-in derive that is imported under a derive macro's name, as by `use std::clone::Clone as Debug`, runs that macro.
@@ -311,7 +311,6 @@ Such a program can get a verdict, which is about the code that runs.
 - A parameter's default, such as `O = <T as Widen>::Wide`, takes a blanket impl's type even if `T` is given a named impl.
 - A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
 - In a generic function, a call through a borrowed table of functions, as in `&[block_on]`, can trap if one is used at a closure's or an async block's type. No case that we tried gets a theorem.
-- A `|` that binds a variable in a very long pattern is tested twice. If a constant's `==` changes its answer, that can trap, or silently bind another alternative.
 - On a `Box<F>` or a `&mut F`, `Future::poll` runs in place of `F`'s own `poll`.
 - A constant may read a writable static through a raw pointer, and one that isn't a scalar can then see later writes.
 - If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.

@@ -1,14 +1,41 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a constant whose type holds a written `==` or a function pointer is no
+-- pattern.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Constants {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌-◌
-from Rattle.elaborate.crate.given {𝓁} use walk-patterns-constants-impl-Walk-a-has_written_impl-given
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.elaborate.crate.given {𝓁} use
+    walk-patterns-constants-impl-Walk-a-has_written_impl-given,
+    walk-patterns-constants-impl-Walk-a-is_among-given,
+    walk-patterns-constants-impl-Walk-a-unmatchable_part-given
 from Rattle.elaborate.specs.Internal.Typing use HasTys
+from Rattle.elaborate.specs.Internal.Walking use Keeps
+use Rattle.goal_lemmas.specs.Loops as loops
 
 abbrev pub walk-patterns-constants-impl-Walk-a-has_written_impl :
     walk-patterns-constants-impl-Walk-a-has_written_impl-given {0}
 walk-patterns-constants-impl-Walk-a-has_written_impl = record {
   loop-walk = λ now. HasTys now.self.now.cx.types now.walk;
+}
+
+abbrev pub walk-patterns-constants-impl-Walk-a-is_among :
+    walk-patterns-constants-impl-Walk-a-is_among-given {0}
+walk-patterns-constants-impl-Walk-a-is_among = record {
+  loop-other =
+      λ now. loops.Counted now.other-iterator-initial now.other-iterator λ other-index. Unit;
+}
+
+abbrev pub walk-patterns-constants-impl-Walk-a-unmatchable_part :
+    walk-patterns-constants-impl-Walk-a-unmatchable_part-given {0}
+walk-patterns-constants-impl-Walk-a-unmatchable_part = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index
+        λ index-at.
+          Keeps now.self-initial.old now.self.old × HasTys now.self.old.cx.types now.found;
+  loop-part = λ now.
+      loops.Counted now.part-iterator-initial now.part-iterator
+        λ part-index. HasTys now.self.old.cx.types now.found;
 }

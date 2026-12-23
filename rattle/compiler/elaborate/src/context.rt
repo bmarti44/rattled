@@ -381,6 +381,20 @@ impl<'a> Context<'a> {
         false
     }
 
+    /// The types that one holds directly or refers to, but for a raw pointer's target.
+    pub fn parts_past_references(&mut self, ty: Ty) -> Vec<Ty>
+        requires known { HasTy self.old.types ty }
+        ensures typed { Extends self.old.types self.new.types × HasTys self.new.types result }
+    {
+        if self.access(ty).is_some() || self.lang_of(ty) == Some(LangItem::RefSlice) {
+            return self.types.children(ty).to_vec();
+        }
+        match self.parts_but_pointers(ty) {
+            Some(parts) => parts,
+            None => Vec::new(),
+        }
+    }
+
     /// The types that one holds directly, unless it is taken for a raw pointer.
     fn parts_but_pointers(&mut self, ty: Ty) -> Option<Vec<Ty>>
         requires known { HasTy self.old.types ty }

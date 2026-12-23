@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a constant whose type holds a written `==` or a function
+// pointer is no pattern.
 
 //! Comparing a place with a pattern's constant.
 
@@ -12,6 +14,7 @@ ghost { from RattleLemmas.Options use IfSome };
 
 use crate::Error;
 use crate::draft::Depth;
+use crate::exhaustive::equality_of;
 use crate::op::{Callee, Name, Rvalue, Value};
 use crate::place::Place;
 use crate::walk::Walk;
@@ -49,7 +52,7 @@ impl<'a> Walk<'a> {
         self.go_on_if(todo, span, Name::None, Value::Move(holds), target);
     }
 
-    /// An `==` that compares field by field, as a pattern does. This doesn't look inside a derived impl.
+    /// An `==` that compares field by field, as a pattern does.
     fn structural_equality(&mut self, span: Span, ty: Ty) -> Option<Callee>
         requires known { IsReady self.old × HasTy self.old ty }
         ensures keeps { Keeps self.old self.new }
@@ -58,14 +61,14 @@ impl<'a> Walk<'a> {
         let boolean = self.cx.types.boolean();
         if self.cx.witness(LangItem::PartialEq, ty).is_some() {
             let (_, lawful) = self.find_method(span, LangItem::PartialEq, ty, None, boolean)?;
-            return self.unless_written(span, lawful);
+            return self.unless_written(span, ty, lawful);
         }
         let (_, loose) = self.find_method(span, LangItem::LoosePartialEq, ty, Some(ty), boolean)?;
-        self.unless_written(span, loose)
+        self.unless_written(span, ty, loose)
     }
 
-    fn unless_written(&mut self, span: Span, equals: Callee) -> Option<Callee>
-        requires known { IsReady self.old × HasCallee self.old equals }
+    fn unless_written(&mut self, span: Span, ty: Ty, equals: Callee) -> Option<Callee>
+        requires known { IsReady self.old × HasTy self.old ty × HasCallee self.old equals }
         ensures keeps { Keeps self.old self.new }
         ensures has { IfSome result (HasCallee self.new) }
     {
@@ -75,7 +78,51 @@ impl<'a> Walk<'a> {
             self.cx.report(span, Error::UnmatchableConstant);
             return None;
         }
+        if let Some(error) = self.unmatchable_part(span, ty) {
+            self.cx.report(span, error);
+            return None;
+        }
         Some(equals)
+    }
+
+    /// Looks inside the derived impls, for a written `==`, whose answer may change, and for a function pointer,
+    /// since a function may have several addresses.
+    fn unmatchable_part(&mut self, span: Span, whole: Ty) -> Option<Error>
+        requires known { IsReady self.old × HasTy self.old whole }
+        ensures { Keeps self.old self.new }
+    {
+        let mut found = vec![whole];
+        for index in 0..self.cx.types.limits().max_type_size() {
+            let &ty = found.get(index as usize)?;
+            if matches!(self.cx.types.head(ty), Head::Function { .. }) {
+                return Some(Error::FunctionInPattern);
+            }
+            if matches!(self.cx.types.head(ty), Head::Named(_))
+                && let Some(witness) = equality_of(&mut self.cx, span, ty)
+                && self.is_written_equality(witness)
+            {
+                return Some(Error::UnmatchableConstant);
+            }
+            for &part in &self.cx.parts_past_references(ty) {
+                if self.is_among(part, &found) {
+                    continue;
+                }
+                found.push(part);
+            }
+        }
+        self.cx.types.give_up();
+        None
+    }
+
+    fn is_among(&self, ty: Ty, others: &[Ty]) -> bool
+        requires known { HasTy self.now ty × HasTys self.now others.now }
+    {
+        for &other in others {
+            if self.cx.types.may_unify(ty, other) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Of `core`'s, only the one for function pointers counts, since a function may have several addresses.

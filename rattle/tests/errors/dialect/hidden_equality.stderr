@@ -1,0 +1,25 @@
+error: a constant whose type can hold a function pointer can't be a pattern, since a function may have several addresses; compare in a guard, or match an enum
+  --> hidden_equality.rs:27:20
+   |
+27 |     matches!(step, FIRST)
+   |                    ^^^^^
+
+error: a constant whose type can hold a function pointer can't be a pattern, since a function may have several addresses; compare in a guard, or match an enum
+  --> hidden_equality.rs:32:9
+   |
+32 |         ALL => true,
+   |         ^^^
+
+error: a constant in a pattern needs a type that derives `PartialEq`
+  --> hidden_equality.rs:38:12
+   |
+38 |     if let DIRECT = function { true } else { false }
+   |            ^^^^^^
+
+error: a constant in a pattern needs a type that derives `PartialEq`
+  --> hidden_equality.rs:60:22
+   |
+60 |     matches!(holder, HELD)
+   |                      ^^^^
+
+found 4 errors
