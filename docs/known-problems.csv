@@ -619,7 +619,7 @@ P7,"Some examples demonstrate mathematical or functional limitations despite ver
 P8,"Public applications demonstrate useful functionality but often verify only selected components, use custom runtimes or rely on unsupported workarounds.","inventory; ts-rattle, RattleWire, QEDB, rattle-png, rattle-http",no,yes,11,open,
 P9,"No demonstrated maintained release history, incident response, independent repair cycle or longitudinal compatibility record.","inventory; Release history, root README; reports #33 #122 #1574",no,yes,11,open,
 I4,Hardware evidence for IntelFunctions beyond the measured Xeon families (S10),issue #4,no,no,-,limit,"Each target lists its operating conditions (Phase 4), and these are outside them"
-I6,antt: cache is always off on macOS (build id read only from /proc/self/exe and ELF) (K25),issue #6; fix offered in #83 #189 #190 #200 #216 #217 #1666,no,yes,6,open,
+I6,antt: cache is always off on macOS (build id read only from /proc/self/exe and ELF) (K25),issue #6; fix offered in #83 #189 #190 #200 #216 #217 #1666,no,yes,6,fixed,antt/crates/antt/tests/report.rs (a_report_names_its_build_and_the_cache_files_carry_that_stamp)
 I7,antt README: the Bag example fails antt fmt --check (D16),issue #7; fix offered in #103,no,no,4,open,
 I8,"antt primer: Snippets.antt has 3 unused imports, so the sample project prints warnings (D16)",issue #8; fix offered in #51,no,no,4,open,
 I9,Concurrency bugs in host.c (S17),issue #9; fix offered in #102,no,no,3,open,

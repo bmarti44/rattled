@@ -1,6 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
+# Changed by the Rattled project: antt-elab's stamp covers antt-process-sys.
+
 """antt's crates, as the one package of @antt_src. Adapted from the earlier Rattle's build."""
 
 load("%{rust.bzl}", "RUSTC_FLAGS")
@@ -164,6 +166,7 @@ cargo_build_script(
                 "ide",
                 "judge",
                 "matches",
+                "process-sys",
                 "refiner",
                 "tactics",
                 "terms",

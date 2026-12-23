@@ -1,6 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
+# Changed by the Rattled project: on macOS it depends on antt-process-sys.
+
 # antt's surface language: lexer, layout, parser, formatter, scope checking and elaboration into kernel terms — outside the trusted base.
 [package]
 name = "antt-elab"
@@ -29,6 +31,10 @@ antt-values = { path = "../antt-values" }
 # the project file (docs/packaging.md §3.3) is JSON — the same dependency the language server
 # already carries for its wire format
 serde_json.workspace = true
+
+# the header of the running executable, which holds its UUID
+[target.'cfg(target_os = "macos")'.dependencies]
+antt-process-sys = { path = "../antt-process-sys" }
 
 # the second opinion of tools/cfg/recheck.toml
 [target.'cfg(antt_recheck)'.dependencies]
