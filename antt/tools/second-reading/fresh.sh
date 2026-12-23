@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a check that fails is no pass.
 
 # fresh.sh ANTT WORK DIR… : what a check leaves in the cache does not turn on what was kept from group to group. ANTT is built with
 # tools/cfg/second-reading.toml. Each DIR is checked twice, the second time under the flip `fresh`; the files must be equal byte for byte.
@@ -13,7 +14,8 @@ A=$(realpath "$1"); mkdir -p "$2"; W=$(realpath "$2"); shift 2; bad=0
 for d in "$@"; do
   rm -rf "$W/kept" "$W/fresh"
   for how in kept fresh; do
-    (cd "$d" && ANTT_FLIP=${how#kept} ANTT_CACHE_DIR="$W/$how" "$A" check -j "${J:-8}" --allow-holes ${FLAGS:-} . > "$W/$how.log" 2>&1)
+    (cd "$d" && ANTT_FLIP=${how#kept} ANTT_CACHE_DIR="$W/$how" "$A" check -j "${J:-8}" --allow-holes ${FLAGS:-} . > "$W/$how.log" 2>&1) \
+      || { echo "$d: the check under '$how' failed"; tail -n 20 "$W/$how.log"; bad=1; }
   done
   files=$(find "$W/kept" -name '*.oantt' | wc -l)
   apart=$(diff -rq -x 'judged*' "$W/kept" "$W/fresh" | awk '{print $2 ($1 == "Only" ? " " $3 $4 : "")}')

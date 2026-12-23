@@ -56,6 +56,18 @@ class Tools(unittest.TestCase):
         status, said = self.run_tool("port/cubical/regen.sh", "work", CUBICAL_AGDA_LIB=str(library), **variables)
         self.assertEqual((status, (self.at / "work/tree").is_dir(), (ANTT / "work").exists()), (0, True, False), said)
 
+    def test_two_failed_checks_that_leave_the_same_files_are_no_pass(self):
+        antt = """#!/bin/sh
+[ "$ANTT_FLIP" != none-such ] || { echo "no flip is called none-such"; exit 2; }
+mkdir -p "$ANTT_CACHE_DIR"
+touch "$ANTT_CACHE_DIR/A.oantt" "$ANTT_CACHE_DIR/B.oantt"
+exit $STATUS
+"""
+        antt = self.write("antt", antt, 0o755)
+        for expected in (0, 1):
+            status, said = self.run_tool("tools/second-reading/fresh.sh", antt, "work", ".", STATUS=str(expected))
+            self.assertEqual(status, expected, said)
+
 
 if __name__ == "__main__":
     unittest.main()
