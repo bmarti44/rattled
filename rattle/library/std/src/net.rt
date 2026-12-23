@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an address can have a zone.
 
 //! Internet addresses, TCP and UDP. Only an unconfined function can use a socket, or drop one.
 
@@ -18,6 +19,7 @@ mod socket_addr;
 mod tcp;
 mod udp;
 mod unaligned;
+mod zones;
 
 pub use ip::IpAddr;
 pub use ipv4::Ipv4Addr;

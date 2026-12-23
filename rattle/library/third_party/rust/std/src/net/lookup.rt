@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: an address can have a zone.
 
 //! What can be passed as an address. A host's name is looked up in `/etc/hosts`, and then by DNS.
 
@@ -6,7 +7,7 @@ use core::iter::{Once, once};
 use crate::fs;
 use crate::io::{self, Error, ErrorKind, message};
 use crate::net::dns::Resolver;
-use crate::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, parse};
+use crate::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, parse, zones};
 use crate::slice::ToVec;
 use crate::string::String;
 use crate::vec::{IntoIter, Vec};
@@ -151,18 +152,21 @@ fn look_up_with_port(text: &str) -> io::Result<IntoIter<SocketAddr>> {
 #[never_panics]
 #[unconfined]
 fn look_up(host: &str, port: u16) -> io::Result<IntoIter<SocketAddr>> {
-    let mut found = Vec::new();
-    if let Some(ip) = parse::ip(host) {
-        found.push(SocketAddr::new(ip, port));
-    } else {
-        let hosts = read_hosts(host)?;
-        for line in hosts.as_slice().split(|byte| *byte == b'\n') {
-            if let Some(ip) = listed_ip(line, host.as_bytes()) {
-                found.push(SocketAddr::new(ip, port));
-            }
-        }
+    let interfaces = zones::interfaces_for(host.as_bytes())?;
+    if let Some(address) = zones::address(host.as_bytes(), port, interfaces.as_slice()) {
+        return Ok(crate::vec![address].into_iter());
+    }
+    if let Some((address, _)) = host.split_once('%') && parse::ipv6(address).is_some() {
+        return Err(unknown_zone());
     }
 
+    let hosts = read_hosts(host)?;
+    let interfaces = zones::interfaces_for(hosts.as_slice())?;
+    let mut found = match listed(hosts.as_slice(), host, port, interfaces.as_slice()) {
+        Some(found) => found,
+        None if is_localhost(host) => Vec::new(),
+        None => return Err(Error::with_message(message!(InvalidData, "/etc/hosts has no valid address for this name"))),
+    };
     if found.is_empty() {
         if is_localhost(host) {
             found.push(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
@@ -191,19 +195,41 @@ fn is_localhost(host: &str) -> bool {
     host.eq_ignore_ascii_case("localhost")
 }
 
+/// The host's addresses in the text of `/etc/hosts`. It is `None` if lines name the host and none of them has a valid
+/// address, so that no other source is asked in silence. The last text is that of `/proc/net/if_inet6`, which has the
+/// number of each interface that an address can name, as in `fe80::1%eth0`.
+#[partial]
+#[never_panics]
+pub fn listed(hosts: &[u8], host: &str, port: u16, interfaces: &[u8]) -> Option<Vec<SocketAddr>> {
+    let (mut found, mut is_unclear) = (Vec::new(), false);
+    for line in hosts.split(|byte| *byte == b'\n') {
+        if let Some(word) = address_for(line, host.as_bytes()) {
+            match zones::address(word, port, interfaces) {
+                Some(address) => found.push(address),
+                None => is_unclear = true,
+            }
+        }
+    }
+    if found.is_empty() && is_unclear { None } else { Some(found) }
+}
+
 /// A line of `/etc/hosts` is an address, its names, and perhaps a comment.
 #[partial]
 #[never_panics]
-fn listed_ip(line: &[u8], host: &[u8]) -> Option<IpAddr> {
+fn address_for<'a>(line: &'a [u8], host: &[u8]) -> Option<&'a [u8]> {
     let entry = line.split(|byte| *byte == b'#').next()?;
     let mut words = entry.split(|byte| byte.is_ascii_whitespace()).filter(|word| !word.is_empty());
     let ip = words.next()?;
     for name in words {
         if name.eq_ignore_ascii_case(host) {
-            return parse::ip(core::str::from_utf8(ip).ok()?);
+            return Some(ip);
         }
     }
     None
+}
+
+fn unknown_zone() -> Error {
+    Error::with_message(message!(InvalidInput, "no interface has the zone of this IPv6 address"))
 }
 
 pub(super) fn unresolved() -> Error {

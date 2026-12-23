@@ -1,0 +1,57 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! An IPv6 address that only one link knows has a zone, as in `fe80::1%eth0`. The zone says by its name or number
+//! through which interface to go.
+
+use core::str;
+use crate::fs;
+use crate::io::{self, ErrorKind};
+use crate::net::{SocketAddr, SocketAddrV6, parse};
+use crate::vec::Vec;
+
+/// The text of `/proc/net/if_inet6`, which has the number of each interface, if a zone in this text may need one.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(super) fn interfaces_for(text: &[u8]) -> io::Result<Vec<u8>> {
+    if text.contains(&b'%') { read_if_there("/proc/net/if_inet6") } else { Ok(Vec::new()) }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(super) fn read_if_there(path: &str) -> io::Result<Vec<u8>> {
+    match fs::read(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        answer => answer,
+    }
+}
+
+/// An address of either kind, perhaps with a zone. The last text is that of [`interfaces_for`].
+#[partial]
+#[never_panics]
+pub(super) fn address(word: &[u8], port: u16, interfaces: &[u8]) -> Option<SocketAddr> {
+    let text = str::from_utf8(word).ok()?;
+    let Some((address, zone)) = text.split_once('%') else {
+        return Some(SocketAddr::new(parse::ip(text)?, port));
+    };
+    let scope = match number_of(zone.as_bytes(), interfaces) {
+        Some(number) => number,
+        None => zone.parse().ok()?,
+    };
+    Some(SocketAddr::V6(SocketAddrV6::new(parse::ipv6(address)?, port, 0, scope)))
+}
+
+/// A line has an address, its interface's number in hex, three more numbers and the interface's name.
+#[partial]
+#[never_panics]
+fn number_of(interface: &[u8], interfaces: &[u8]) -> Option<u32> {
+    for line in interfaces.split(|byte| *byte == b'\n') {
+        let mut words = line.split(|byte| *byte == b' ').filter(|word| !word.is_empty());
+        if let Some(number) = words.nth(1) && let Some(name) = words.nth(3) && name == interface {
+            return u32::from_str_radix(str::from_utf8(number).ok()?, 16).ok();
+        }
+    }
+    None
+}

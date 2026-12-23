@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program can read a list of hosts itself.
 
 //! Asks name servers for a host's addresses, as RFC 1035 has a stub resolver do.
 
@@ -7,6 +8,7 @@ mod exchange;
 pub mod message;
 mod settings;
 
+pub use crate::net::lookup::listed;
 pub use settings::Resolver;
 
 use crate::io::{self, Error};

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a test of zones, and more malformed replies.
+// Changed by the Rattled project: tests of zones and of a list of hosts, and more malformed replies.
 
 //! Each reply, each of its starts, and each with one byte changed.
 
@@ -9,7 +9,8 @@
 mod replies;
 
 use replies::replies;
-use std::net::dns::Resolver;
+use std::net::ToSocketAddrs;
+use std::net::dns::{Resolver, listed};
 use std::net::dns::message::{Answer, IPV4, IPV6, Name, answer_to};
 
 fn describe(answer: Option<Answer>) -> String {
@@ -37,6 +38,15 @@ fn main() {
     for text in [&zones[..], &others[..]] {
         println!("{:?}", Resolver::parse(text).servers);
         println!("{:?}", Resolver::parse_with_interfaces(text, interfaces).servers);
+    }
+
+    let hosts = b"127.0.0.1 localhost\nfe80::1%eth0 router a.example # b\n10.0.0.1 Router\n\
+        fe80::1%eth1 gone partly\n::1%7 partly\nx broken\n::2";
+    for host in ["localhost", "router", "a.example", "b", "gone", "partly", "broken", "::2"] {
+        println!("{host}: {:?}", listed(hosts, host, 80, interfaces));
+    }
+    for address in ["fe80::1%7", "fe80::1%no-such-link", "fe80::1%"] {
+        println!("{address}: {:?}", (address, 80).to_socket_addrs().map(|found| found.collect::<Vec<_>>()).ok());
     }
 
     println!("{:?}", Name::new(b"a.bc", b"d.").unwrap().question(0x102, IPV6));
