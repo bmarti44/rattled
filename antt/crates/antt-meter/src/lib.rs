@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: it watches the process on macOS too.
+// Changed by the Rattled project: it watches the process on macOS too, and the tests' memory is there in a
+// release build.
 
 //! One limit on what the PROCESS holds. antt's own limits count what a task
 //! counts for itself: steps, the bytes of its values. What the elaborator's tables, the scope checker,
@@ -405,7 +406,7 @@ mod tests {
         let _alone = alone_with_what_is_resident();
         let before = resident().expect("the system says");
         // (more than other tests gave back, which macOS's allocator keeps for a while)
-        let held = vec![1u8; 256 << 20];
+        let held = std::hint::black_box(vec![1u8; 256 << 20]);
         let after = resident().expect("the system says");
         assert!(after >= before + (48 << 20), "{before} {after}");
         drop(held);
@@ -467,7 +468,7 @@ mod tests {
         let done = run(Builder::new(), limit, over, move |hold: Hold| {
             hold.during(|| {
                 writes.store(WRITING, SeqCst);
-                let held = vec![1u8; 64 << 20];
+                let held = std::hint::black_box(vec![1u8; 64 << 20]);
                 // (the work's own call of `during` is the first)
                 let seen = || hold.1.load(SeqCst) > 1 || asks.load(SeqCst) != NOT_CALLED;
                 let slept = (0..TURNS)
