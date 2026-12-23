@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 use crate::fixture::{accepted, core, resolve};
 use limits::Limit;
-use resolve::{BuildTarget, Error, ImplError, Interface};
+use resolve::{BuildTarget, Error, Expectation, ImplError, Interface, test_expectation};
 
 fn assert_refused(text: &str, expected: Error) {
     let (_definitions, errors) = resolve("app", text, &[core()]);
@@ -268,6 +269,40 @@ fn cyclic_constants() {
         Error::CyclicConstant,
     );
     assert_accepted("const A: u8 = B + B; const B: u8 = C; const C: u8 = 1;");
+}
+
+#[test]
+fn an_attribute_or_an_abi_may_be_a_raw_string() {
+    for text in [
+        "unsafe extern r\"C\" { #[link_name = r\"puts\"] fn write(text: *const u8) -> i32; }",
+        "#[unsafe(export_name = r\"b\")] extern r\"C\" fn a() {}",
+        "#[rust_path = r\"a\"] extern r\"Rust\" { #[rust_name = r\"c\"] fn b(); }",
+        "#![edition = r\"2026\"]",
+    ] {
+        assert_accepted(text);
+    }
+    assert_refused(
+        "extern r\"system\" fn f() {}",
+        Error::Unsupported(resolve::Feature::FunctionAbi),
+    );
+    assert_refused(
+        "unsafe extern \"C\" { #[link_name = r\"a b\"] fn f(); }",
+        Error::MalformedAttribute,
+    );
+}
+
+/// Only the string that isn't raw has an escape.
+#[test]
+fn a_raw_string_may_say_how_a_test_panics() {
+    for (text, expected) in [("\"a\\n\"", "a\n"), ("r\"a\\n\"", "a\\n")] {
+        let file = crate::fixture::parsed(&format!("#[test] #[should_panic = {text}] fn f() {{}}"));
+        match test_expectation(file.file().items().get(0).expect("it is there")) {
+            Ok(Some(Expectation::Panics(message))) => {
+                assert_eq!(message.as_slice(), expected.as_bytes());
+            }
+            _ => panic!("{text} is a message"),
+        }
+    }
 }
 
 #[test]

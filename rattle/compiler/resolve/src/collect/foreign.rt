@@ -1,9 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: raw strings in attributes.
 
 //! The items of an `extern` block, which belong to the module around it.
 
-use crate::attributes::{Attributes, check_marks_agree, check_on_item, find, refuse, string};
+use crate::attributes::{
+    Attributes, check_marks_agree, check_on_item, find, refuse, string, string_text,
+};
 use crate::collect::{Collector, Declared, Kind, bind, visibility};
 use crate::definitions::Home;
 use crate::error::Outcome;
@@ -11,8 +14,7 @@ use crate::names::{Namespace, Target};
 use crate::{Diagnostic, Error, Feature, ForeignError};
 use base::Name;
 use syntax::{
-    Function, GenericKind, Ident, Item, ItemKind, Literal, LiteralToken, Parameter, PatternKind,
-    Predicate,
+    Function, GenericKind, Ident, Item, ItemKind, LiteralToken, Parameter, PatternKind, Predicate,
 };
 use types::{FullName, Implementation};
 
@@ -146,13 +148,14 @@ impl<'s> Block<'s> {
         }
 
         let (attributes, is_unsafe) = (item.attributes(), item.is_unsafe());
-        let is_linked = matches!(abi.value(), Ok(Literal::String("Rattle")));
-        let rust_path = match abi.value() {
-            Ok(Literal::String("C" | "Rattle")) if is_unsafe => None,
-            Ok(Literal::String("C" | "Rattle")) => {
+        let abi = string_text(abi);
+        let is_linked = matches!(abi, Some("Rattle"));
+        let rust_path = match abi {
+            Some("C" | "Rattle") if is_unsafe => None,
+            Some("C" | "Rattle") => {
                 return Err((span, Error::Foreign(ForeignError::SafeExtern)));
             }
-            Ok(Literal::String("Rust")) => Some(path_in(attributes, "rust_path")?.ok_or((
+            Some("Rust") => Some(path_in(attributes, "rust_path")?.ok_or((
                 span,
                 Error::Foreign(ForeignError::MissingRustPath),
             ))?),

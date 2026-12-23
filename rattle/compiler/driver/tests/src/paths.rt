@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 //! What a `#[path]` may not lead to.
 
@@ -52,6 +53,13 @@ fn a_path_stays_in_the_crate() {
         assert_eq!(load_error(&files), "PathOutside");
     }
     assert_eq!(load_error(&[(ROOT, "#[path] mod a;")]), "PathOutside");
+}
+
+#[test]
+fn a_path_may_be_a_raw_string() {
+    let load = |it: &str| load_error(&[(ROOT, it), ("src/b/a.rs", "")]);
+    assert_eq!(load("#[path = r\"b/a.rs\"] mod a;"), "");
+    assert_eq!(load("#[path = r\"b\\a.rs\"] mod a;"), "PathOutside");
 }
 
 #[test]

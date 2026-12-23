@@ -1,16 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: raw strings in attributes.
 
 //! `extern "C" fn`, and the attribute that exports one.
 
 ghost { from RattleLemmas.Results use IfOk };
 
-use crate::attributes::{defined_path, find_only, is_word, string_in};
+use crate::attributes::{defined_path, find_only, is_word, string_in, string_text};
 use crate::collect::{Declared, is_identifier};
 use crate::error::Outcome;
 use crate::{Error, Feature, ForeignError};
 use base::Name;
-use syntax::{Attribute, ExprKind, Function, Literal, LiteralToken};
+use syntax::{Attribute, ExprKind, Function, LiteralToken};
 use types::{Implementation, Signature};
 
 /// `is_plain` says that it is neither `main` nor a trait's method, which only Rattle calls.
@@ -59,8 +60,8 @@ pub(super) fn with_abi<'s>(
 }
 
 pub(crate) fn check_abi(abi: LiteralToken<'_>) -> Outcome<()> {
-    match abi.value() {
-        Ok(Literal::String("C")) => Ok(()),
+    match string_text(abi) {
+        Some("C") => Ok(()),
         _ => Err((abi.span(), Error::Unsupported(Feature::FunctionAbi))),
     }
 }
