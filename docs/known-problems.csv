@@ -785,7 +785,7 @@ I1452,[antt-formats] Interface JSON numbers past u32 wrap instead of being rejec
 I1453,[antt-appendvec] AppendVec::with_capacity panics for over-aligned (align > page) and zero-sized T instead of returning ReserveError (K22),issue #1453; fix offered in #1641,no,no,3,open,
 I1454,[antt-terms] Error::as_found breaks Trace deduplication and first-read order (K20),issue #1454; fix offered in #1538,no,no,3,open,
 I1455,[antt-core] Archive reader rejects GNU ar symbol table members (/ and /SYM64/) (K21),issue #1455,no,no,3,open,
-I1456,"antt-values: a char literal with a multi-char payload is silently truncated on load, and an empty/invalid payload panics instead of being refused (K18)",issue #1456; fix offered in #1631,yes,yes,3,open,
+I1456,"antt-values: a char literal with a multi-char payload is silently truncated on load, and an empty/invalid payload panics instead of being refused (K18)",issue #1456; fix offered in #1631,yes,yes,3,fixed,antt/crates/antt-values/src/globals/load.rs (a_literal_that_is_not_canonical_is_refused)
 I1457,antt-tactics cc: a pair compared at the SMALL step budget is never retried at the larger last-try budget (K16),issue #1457; fix offered in #1622,no,no,3,open,
 I1458,"antt: omega caches a lemma-instance failure caused only by an expired costly-match clock, so later steps never retry it (K16)",issue #1458; fix offered in #1607,no,no,3,fixed,antt/crates/antt/tests/omega.rs (a_lemma_that_a_clock_left_out_is_read_again)
 I1462,refuse a number past u128::MAX in two readers (K18),PR #1462,yes,yes,3,fixed,"antt/crates/antt-bytes/src/wire.rs (a_number_past_u128_max_is_refused, also in antt-values' globals/load.rs, and a_damaged_file_is_not_passed_over in antt-core)"

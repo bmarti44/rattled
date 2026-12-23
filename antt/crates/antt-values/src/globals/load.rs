@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a number past u128::MAX is refused, not cut short.
+// Changed by the Rattled project: a number past u128::MAX is refused, not cut short, and so is a literal
+// that is not canonical.
 
 //! From the bytes of a part to terms, on trust: one pass reads the nodes, and one builds them when what they name is there.
 
@@ -189,6 +190,7 @@ impl Nodes {
                 }
                 LIT => {
                     let (of, payload) = (extension(r.bytes()?).ok_or(CUT)?, r.bytes()?);
+                    want(canonical(of, payload), CUT.0)?;
                     (it.id, it.k, it.n) = (of as u32, narrow(bytes.len()), narrow(payload.len()));
                     bytes.extend(payload);
                     named.push(i);
@@ -585,6 +587,16 @@ pub fn extension(name: &[u8]) -> Option<Extension> {
     }
 }
 
+/// Whether these are the bytes of a literal: the same test as in both kernels.
+fn canonical(x: Extension, payload: &[u8]) -> bool {
+    let text = || str::from_utf8(payload);
+    match x {
+        Extension::Nat => payload.last() != Some(&0),
+        Extension::Char => text().is_ok_and(|it| it.chars().count() == 1),
+        Extension::String => text().is_ok(),
+    }
+}
+
 fn literal(b: &mut Builder, x: Extension, payload: &[u8]) -> Option<Tm> {
     Some(match x {
         Extension::Nat => {
@@ -605,7 +617,7 @@ fn literal(b: &mut Builder, x: Extension, payload: &[u8]) -> Option<Tm> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CUT, Reader};
+    use super::*;
 
     /// Nineteen bytes whose last holds more than bits 126 and 127 are a number past `u128::MAX`: they are refused, as the judge refuses them, not read as what is left of it.
     #[test]
@@ -624,5 +636,39 @@ mod tests {
         // (the largest number of eighteen bytes ends in 7f: a nineteenth byte alone is held to 3)
         let eighteen = [&[0xff; 17][..], &[0x7f]].concat();
         assert_eq!(Reader(&eighteen).wide(), Ok((1 << 126) - 1));
+    }
+
+    /// Neither is "ab" read as the character `a`, nor do two terms stand for one number.
+    #[test]
+    fn a_literal_that_is_not_canonical_is_refused() {
+        let (g, mut pen) = (Globals::new(1 << 22), Pen::default());
+        let mut read = |of: &[u8], payload: &[u8]| {
+            let (b, mut nodes) = (&mut g.terms.build(&mut pen), Nodes::default());
+            // (a part's nodes: one, a literal)
+            let head = [&[1, LIT, of.len() as u8][..], of, &[payload.len() as u8]].concat();
+            nodes.read(b, &mut Reader(&[&head[..], payload].concat()))?;
+            nodes.build(&g, b, None);
+            Res::Ok(g.terms.node(nodes.term(b, 0)))
+        };
+        for c in ['\0', 'a', '\u{7ff}', '\u{ffff}', '\u{10ffff}'] {
+            let it = read(b"char", c.to_string().as_bytes());
+            assert!(matches!(it, Ok(Node::Char(it)) if it == c), "{c:?}: {it:?}");
+        }
+        assert!(matches!(read(b"nat", b""), Ok(Node::Nat(0))));
+        assert!(matches!(read(b"nat", &[0, 1]), Ok(Node::Nat(256))));
+        assert!(matches!(read(b"string", b"ab"), Ok(Node::Str(_))));
+        let refused: [(&[u8], &[u8]); 8] = [
+            (b"char", b"ab"),
+            (b"char", b""),
+            (b"char", b"\xff"),
+            (b"char", b"a\xff"),
+            (b"nat", &[0]),
+            (b"nat", &[1, 0]),
+            (b"nat", &[1, 0, 0, 0, 0, 0, 0, 0, 0]),
+            (b"string", b"a\xff"),
+        ];
+        for (of, payload) in refused {
+            assert_eq!(read(of, payload).err(), Some(CUT), "{payload:?}");
+        }
     }
 }
