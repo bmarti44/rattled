@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names the supertrait that an impl for `str` or `[T]` lacks.
 
 //! Turns each pass's errors into an item's failure.
 
@@ -254,7 +255,10 @@ fn part_name(items: &Items, impl_id: ItemId, index: u32) -> Option<Name> {
     let ItemKind::Impl(it) = item.kind() else {
         return None;
     };
-    let implemented = trait_of(items, item, it.implements()?)?;
+    let implemented = match it.unsized_trait() {
+        Some(id) => items.find(id)?,
+        None => trait_of(items, item, it.implements()?)?,
+    };
     let ItemKind::Trait(declared) = implemented.kind() else {
         return None;
     };

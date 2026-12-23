@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl for `str` or `[T]` needs those of the supertraits.
 
 from RattleGenerated.Prelude use ThisTarget
 mod UnsizedImpls {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -19,6 +20,18 @@ abbrev pub check-unsized_impls-check_members : goal.check-unsized_impls-check_me
 check-unsized_impls-check_members = record {
   loop-member =
       λ now. loops.Counted now.member-iterator-initial now.member-iterator λ member-index. Unit;
+}
+
+abbrev pub check-unsized_impls-check_unsized_impl :
+    goal.check-unsized_impls-check_unsized_impl-given {0}
+check-unsized_impls-check_unsized_impl = record {
+  loop-part =
+      λ now. loops.Counted now.part-iterator-initial now.part-iterator λ part-index. Unit;
+}
+
+abbrev pub check-unsized_impls-has_impl_for : goal.check-unsized_impls-has_impl_for-given {0}
+check-unsized_impls-has_impl_for = record {
+  loop-id = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
 }
 
 abbrev pub check-unsized_impls-first_missing : goal.check-unsized_impls-first_missing-given {0}

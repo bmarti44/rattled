@@ -34,7 +34,7 @@ error: this member's type isn't that of `app::Alike::with`
 36 | impl Alike for str { fn with(&self, _other: u8) {} }
    |                      ^
 
-error: this impl has no value, or a circular one, for its associated type
+error: this impl has no value, or a circular one, for its associated type `Out`
   --> unsized_impls.rt:40:1
    |
 40 | impl Typed for str {}

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: in checked code, an impl that owes a proof has to be `unsafe`.
+// Changed by the Rattled project: in checked code, an impl that owes a proof has to be `unsafe`,
+// and an impl for `str` or `[T]` needs those of the supertraits.
 
 //! Checking traits, impls and thread locals.
 
@@ -74,7 +75,7 @@ pub fn check_item(
     if let Some(limit) = inference.limit_reached() {
         return Err((id, Error::Reached(limit)));
     }
-    check_unsized_impl(items, item)?;
+    check_unsized_impl(items, impls, item)?;
 
     // This comes last, since `unsafe` mends none of the others.
     if matches!(item.kind(), ItemKind::Impl(it) if it.owes_proof()) {

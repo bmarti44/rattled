@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl for `str` or `[T]` needs those of the supertraits.
 
 //! An index of the impls that a crate knows.
 
@@ -293,9 +294,14 @@ impl Impls {
         }
     }
 
+    /// The trait's impls for `str` and for slices. Another trait's may be among them.
+    pub(crate) fn for_unsized(&self, trait_id: ItemId) -> &[ItemId] {
+        self.get(key_of(trait_id, UNSIZED))
+    }
+
     /// Whether the trait has an impl for `str` or for slices.
     pub(crate) fn has_for_unsized(&self, items: &Items, trait_id: ItemId) -> bool {
-        for &id in self.get(key_of(trait_id, UNSIZED)) {
+        for &id in self.for_unsized(trait_id) {
             if let Some(item) = items.find(id)
                 && matches!(item.kind(), ItemKind::Impl(it) if it.unsized_trait() == Some(trait_id))
             {

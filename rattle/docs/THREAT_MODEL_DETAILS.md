@@ -132,7 +132,7 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - A `λ`, a `let` or a quantifier may bind a parameter's name again.
 - A trait's clauses use the trait's names for the parameters, even if an impl swaps them.
 - `min` and the prelude's other names are never the crate's own functions or types. A mistaken name can also be the prelude's in a closure's clause, a `spec`, or an impl's `total_if` or `panics_only_if`.
-- An impl for `str` or `[T]` needn't meet its trait's supertraits, the bounds on its parameters, or those of a returned `impl Trait`.
+- An impl for `str` or `[T]` needn't meet its trait's supertraits from the library, the bounds on its parameters, or those of a returned `impl Trait`. Only its own members can be used.
 - A mark on a trait's default body doesn't bind an impl that overrides it.
 - A tactic, an instance or an `unfold` in a spec's definition may choose otherwise in a build than over the texts together, or when specs are split into crates differently, so read what the build states.
 - If a type parameter is named `bounds`, and has an associated type `panic` or `end`, then `bounds-panic` or `bounds-end` in a clause can mean that type.

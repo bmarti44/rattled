@@ -1,22 +1,29 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl for `str` or `[T]` needs those of the supertraits.
 
-//! An impl for `str` or `[T]`. It meets no bound, so only its members are held to its trait's.
+//! An impl for `str` or `[T]`. It meets no bound, so only its members are held to its trait's. A supertrait
+//! outside the library has to have such an impl too, or a blanket one.
 
-ghost { from Rattle.types.specs.Closure.Closed use AreKnown, HasItsTypes };
+ghost { from Rattle.types.specs.Closure.Closed use AreKnown, HasItsTypes, IsClosed };
 ghost { from Rattle.types.specs.Known use IsIn, IsTrait };
 ghost { from Rattle.types.specs.Table use Has, HasAny };
 
 use super::methods::{member_named, members};
-use crate::Error;
+use crate::assumed::bounds_on;
 use crate::bounds::are_alike;
+use crate::{Error, Impls};
 use base::{ItemId, checked};
 use types::{
     Access, Head, Implementation, Initializer, Item, ItemKind, Items, Parameter, Part, Table, Ty,
 };
 use walk::Preorder;
 
-pub(super) fn check_unsized_impl(items: &Items, item: &Item) -> Result<(), (ItemId, Error)>
+pub(super) fn check_unsized_impl(
+    items: &Items,
+    impls: &Impls,
+    item: &Item,
+) -> Result<(), (ItemId, Error)>
     requires { IsIn items.now item.now }
 {
     if let ItemKind::Impl(it) = item.kind()
@@ -26,9 +33,33 @@ pub(super) fn check_unsized_impl(items: &Items, item: &Item) -> Result<(), (Item
         && let ItemKind::Trait(_) = declared.kind()
     {
         let shared = item.own_table().head_at(it.self_ty());
+        for &(part, parent) in bounds_on(items, trait_id, 0).as_slice() {
+            if !items.known(parent).is_in_library() && !has_impl_for(items, impls, parent, shared) {
+                return Err((item.id(), Error::UnmetBound(part)));
+            }
+        }
         return check_members(items, item, trait_id, shared);
     }
     Ok(())
+}
+
+/// Whether a trait has an impl for the same `str` or `[T]`, or a blanket one, whose bounds aren't checked.
+fn has_impl_for(items: &Items, impls: &Impls, trait_id: ItemId, shared: Head) -> bool
+    requires { IsClosed items.now }
+{
+    if !impls.blanket(trait_id).is_empty() {
+        return true;
+    }
+    for &id in impls.for_unsized(trait_id) {
+        if let Some(item) = items.find_known(id)
+            && let ItemKind::Impl(it) = item.kind()
+            && it.unsized_trait() == Some(trait_id)
+            && item.own_table().head_at(it.self_ty()) == shared
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Such an impl can't give an associated type. The first part is `Self`.

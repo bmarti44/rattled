@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an impl for `str` or `[T]` needs those of the supertraits.
 
 mod invariants {𝓁} where
 pub mod Unclosed
@@ -82,7 +83,8 @@ pub from Rattle.traits.crate.invariants.Check.Unmixed {𝓁} use
     check-unmixed-check_unmixed, check-unmixed-has_named_impl
 pub from Rattle.traits.crate.invariants.Check.UnsizedImpls {𝓁} use
     check-unsized_impls-bounds_self, check-unsized_impls-check_members,
-    check-unsized_impls-first_missing, check-unsized_impls-first_type, check-unsized_impls-fits,
+    check-unsized_impls-check_unsized_impl, check-unsized_impls-first_missing,
+    check-unsized_impls-first_type, check-unsized_impls-fits, check-unsized_impls-has_impl_for,
     check-unsized_impls-may_take_a_form
 pub from Rattle.traits.crate.invariants.Families {𝓁} use
     families-binding_for, families-binding_value, families-check_clauses, families-check_families,
