@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no raw tab or line break in a `char` or byte.
 
 use crate::show::first_expr;
 use syntax::{ExprKind, Literal, LiteralError, escapes};
@@ -98,4 +99,18 @@ fn underscores_can_follow_a_code_points_digits() {
     assert_eq!(escapes::character(br"\u{1_F6_00__}"), Some('\u{1f600}'));
     assert_eq!(escapes::character(br"\u{_1}"), None);
     assert_eq!(escapes::character(br"\u{000_0001}"), None);
+}
+
+#[test]
+fn tabs_and_line_breaks_must_be_escaped() {
+    for raw in ["'\t'", "'\n'"] {
+        check(raw, &raw[1..raw.len() - 1]);
+        assert_eq!(escapes::character(raw[1..raw.len() - 1].as_bytes()), None, "{raw:?}");
+    }
+    assert_eq!(escapes::character(br"\t"), Some('\t'));
+    assert_eq!(escapes::character(br"\n"), Some('\n'));
+    check("b'\t'", "InvalidByte");
+    check("b'\n'", "InvalidByte");
+    check(r"b'\t'", "9");
+    check(r"b'\n'", "10");
 }

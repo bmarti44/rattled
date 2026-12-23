@@ -713,7 +713,7 @@ I248,"[antt-text] With a variable named `Path` in scope, `Copier` + `show::layou
 I249,evaluate cold 1 MiB packed byte-array statics 45.57× faster with 81.2% lower peak RSS (P4),PR #249,no,no,5,open,
 I250,stage0: every call of `core::mem::discriminant` runs core's `abort()` body (status 132 on x86-64 Linux) (B4),issue #250; fix offered in #328,no,no,3,open,
 I253,"[parser] Unicode identifiers are rejected with ""no token starts with this character"" (F14)",issue #253; fix offered in #331,no,no,-,limit,The compiler refuses such a name with a clear error
-I254,[lexer] Unescaped tab/newline accepted in char and byte-char literals (invalid Rust) (F13),issue #254; fix offered in #261,no,no,3,open,
+I254,[lexer] Unescaped tab/newline accepted in char and byte-char literals (invalid Rust) (F13),issue #254; fix offered in #261,no,no,3,fixed,rattle/compiler/syntax/tests/src/literals.rt
 I257,Feature request: native x86-64-v2 output for pre-AVX2 Linux CPUs (S7/S8),issue #257,no,yes,4,open,
 I259,"rattle/driver: emit both interfaces at 161% of stock speed on a 4,097-file crate (P2)",PR #259,no,no,5,open,
 I262,[dialect(Rust)] Calling a proved library function with a `requires` clause fails without boilerplate `proofs/Lib.antt` (V22),issue #262; docs offered in #313,no,no,5,open,

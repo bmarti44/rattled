@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no raw tab or line break in a `char` or byte.
 
 //! What a literal token means.
 
@@ -45,7 +46,8 @@ pub enum LiteralError {
     NoDigits,
     /// `0b1f32`
     FloatNotDecimal,
-    /// A byte literal that isn't one ASCII character or one escape.
+    /// A byte literal that isn't one ASCII character or one escape. A tab, line feed or carriage
+    /// return has to be escaped.
     InvalidByte,
 }
 
@@ -194,6 +196,7 @@ fn byte(text: &[u8]) -> Option<u8>
     ensures { result ≡ byte_value text.now }
 {
     match (text.len(), byte_at(text, 0), byte_at(text, 1)) {
+        (1, b'\t' | b'\n' | b'\r', _) => None,
         (1, only, _) => Some(only),
         (2, b'\\', b'0') => Some(0),
         (2, b'\\', b'n') => Some(b'\n'),
