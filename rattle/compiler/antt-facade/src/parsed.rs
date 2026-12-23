@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: application.rs has what positions.rs needs too.
 
 //! A term's outer forms, from antt's parser alone. Layout, comments, parentheses, level arguments and
 //! the names of binders leave no trace.
@@ -19,6 +20,8 @@ use antt_elab::token::Tokens;
 use antt_elab::token::lex;
 use antt_terms::StackBudget;
 
+use crate::application::atoms;
+use crate::application::may_be_operator;
 use crate::product::as_file;
 use crate::stacks::on_large_stack;
 
@@ -217,25 +220,18 @@ impl<'a> Reader<'a> {
         self.read_expr(part, case.body)
     }
 
-    /// Only the scope says which names are operators, so any symbol but these constants may be one.
     fn may_be_operator(&self, item: &Item) -> bool {
-        let (Item::Name(name) | Item::QName(name)) = item else {
-            return matches!(item, Item::SigmaBinder { .. } | Item::Sys(_));
-        };
-        let last = self.spelling(*name).rsplit('.').next().unwrap_or("");
-        !last.starts_with(|it: char| it.is_alphanumeric() || matches!(it, '_' | '$'))
-            && !["⊤", "⊥", "[]"].contains(&last)
+        may_be_operator(self.file, self.tokens, item)
     }
 
     /// The name at the head, with its fields, and each argument. It reads `((m).f a) b` as `m.f a b`.
     fn application(&self, mut items: &'a [Item]) -> Option<(String, Vec<&'a [Item]>)> {
         let (mut fields, mut arguments) = (String::new(), Vec::new());
         loop {
-            let mut atoms = items.chunk_by(|_, next| matches!(next, Item::Proj(_)));
+            let mut atoms = atoms(items);
             let (head, projections) = atoms.next()?.split_first()?;
             for atom in atoms.rev() {
                 match atom {
-                    [Item::Levels { .. }] => {}
                     [Item::Times(_) | Item::NamedArg { .. }, ..] => return None,
                     [first, ..] if fields.is_empty() && !self.may_be_operator(first) => {
                         arguments.push(atom)

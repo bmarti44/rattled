@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of how a contract's text is read.
 
 //! A build in three steps: the first states a claim, the second proves it, and the last uses it.
 
@@ -582,6 +583,33 @@ fn lists_an_argument_at_each_use() {
 }
 
 #[test]
+fn an_application_ends_at_an_operator() {
+    let second = |text| strings(antt_facade::arguments(text, "m.f", 1));
+
+    assert_eq!(second("m.f a × m.f b c"), ["", "c"]);
+    assert_eq!(second("m.f × g"), [""]);
+    assert_eq!(second("m.f a (b × c)"), ["(b × c)"]);
+    assert_eq!(second("m.f a + m.f b c"), ["", "c"]);
+    assert_eq!(second("m.f + g"), [""]);
+    assert_eq!(second("m.f a ∙ b"), [""]);
+    assert_eq!(second("m.f a ⊤"), ["⊤"]);
+
+    // Only the scope could tell that this one is an operator.
+    assert_eq!(second("m.f a and b"), ["and"]);
+}
+
+#[test]
+fn an_argument_has_its_projections() {
+    let second = |text| strings(antt_facade::arguments(text, "f", 1));
+
+    assert_eq!(second("f (p).0 y"), ["y"]);
+    assert_eq!(second("f x (g w).edges.entered l"), ["(g w).edges.entered"]);
+
+    // It keeps its column.
+    assert_eq!(antt_facade::arguments("f (p).0", "f", 0).get(0), "   (p).0");
+}
+
+#[test]
 fn lists_each_name_that_ends_in_a_part() {
     let first = |text| strings(antt_facade::arguments(text, ".f", 0));
 
@@ -610,6 +638,7 @@ fn marks_a_use_that_ends_a_pattern() {
     assert_eq!(mark("elim x [ ((f a)) c ↦ b ]"), "");
     assert_eq!(mark("elim x [ a ↦ f b ]"), "");
     assert_eq!(mark("elim (f x) [ a ↦ b ]"), "");
+    assert_eq!(mark("elim x [ f a ∷ c ↦ b ]"), "");
 }
 
 #[test]

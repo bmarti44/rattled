@@ -623,7 +623,7 @@ I6,antt: cache is always off on macOS (build id read only from /proc/self/exe an
 I7,antt README: the Bag example fails antt fmt --check (D16),issue #7; fix offered in #103,no,no,4,open,
 I8,"antt primer: Snippets.antt has 3 unused imports, so the sample project prints warnings (D16)",issue #8; fix offered in #51,no,no,4,open,
 I9,"Concurrency bugs in host.c. Two of three are fixed (`x86-model/x86-run/test.c`). Left: the runner and its stand-in call fork while other threads run, and go on without execve, which only glibc makes safe (S17)",issue #9; fix offered in #102,no,no,3,open,
-I17,stop argument lookup at the product sign (V2),PR #17,yes,yes,3,open,
+I17,stop argument lookup at the product sign (V2),PR #17,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I18,"rattle/logic/floats: project file misses the char and string extensions, so antt check . fails on 354 modules (B15)",issue #18; fix offered in #39,no,no,3,open,
 I19,"antt: no .gitattributes, so a CRLF checkout (Git for Windows default) can't check any file (M10)",issue #19; fix offered in #40 #57,no,no,3,open,
 I20,antt help NAME exits 0 and prints the full usage when NAME is no command (D8),issue #20; fix offered in #41,no,no,3,open,
@@ -639,7 +639,7 @@ I61,skip dependency walks for prebuilt crates (P2),PR #61,no,no,5,open,
 I68,[Bug] Stack overflow ends with SIGTRAP and prints nothing (R2),issue #68,no,no,4,open,
 I69,[Bug] Index-out-of-bounds panic omits the index and length (R6),issue #69; fix offered in #91,no,no,5,fixed,rattle/tests/dialect/messages/messages.txt
 I78,AnTT LSP resolves equivalent local file URIs to different paths (D15),issue #78; fix offered in #79,no,no,3,open,
-I82,stop argument lookup at any operator (V2),PR #82,yes,yes,3,open,
+I82,stop argument lookup at any operator (V2),PR #82,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I84,[resolve] Raw string literals are rejected in attribute and ABI string positions (F13),issue #84; fix offered in #329,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 I85,[cli] Repeated --env values make the input checksum depend on argument order and multiplicity (B11),issue #85; fix offered in #114,no,no,3,open,
 I86,[resolve] #[inline(always::junk)] is accepted and duplicate #[inline] silently takes the last (F17),issue #86; fix offered in #96,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
@@ -761,7 +761,7 @@ I353,x86-run: prefer checked-parameter EINVAL over forced EFAULT on non-required
 I361,nesting-floor: let floor.py --cases pass in an Ubuntu 26.04 desktop session (B15),PR #361,no,no,3,fixed,antt/tools/nesting-floor/floor.py (its own --cases)
 I363,x86-run: handle pidfd_open failure in fork_child and close /dev/null FD in host_yield (S17),PR #363,no,no,3,fixed,"x86-model/x86-run/host.c (no test, since the child has to die at one exact moment)"
 I364,x86-run: validate cmsghdr bounds directly in confine.c stays() (S16),PR #364,no,yes,3,fixed,x86-model/x86-run/test.c
-I375,antt-facade counts postfix field projections as extra arguments in `f (p).0 y` (V2),issue #375; fix offered in #396,yes,yes,3,open,
+I375,antt-facade counts postfix field projections as extra arguments in `f (p).0 y` (V2),issue #375; fix offered in #396,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I376,"antt-facade refuses a macro's `$name` in `elim` cases, but accepts it in tuple and record patterns of `let`, `λ`, and `do` (V2)",issue #376; fix offered in #1666,no,yes,3,fixed,rattle/compiler/antt-facade/tests/terms.rs (a_macros_variable_is_refused_where_a_value_is_taken_apart)
 I377,AnTT hover reports a component's type on the parentheses of a tuple or nested action (D15),issue #377; fix offered in #1156,no,no,3,open,
 I378,"`antt lsp` ignores `contentFormat: [""plaintext""]` and always returns Markdown hover responses (D15)",issue #378; fix offered in #1028,no,no,3,open,

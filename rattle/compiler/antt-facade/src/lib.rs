@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: application.rs is new.
 
 //! antt for a host in another language: plain functions over opaque types, numbers and slices.
 //!
@@ -9,6 +10,7 @@
 //! The host gives each file, snippet and definition a *location id*, a number of its choice that
 //! comes back in each [`Error`].
 
+mod application;
 mod axioms;
 mod check;
 mod compute;

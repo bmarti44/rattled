@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a macro's $name in a tuple or record pattern is refused.
+// Changed by the Rattled project: a macro's $name in a tuple or record pattern is refused, and an
+// application ends at an operator, and an argument has its projections.
 
 //! What a term has at each position of a λ or an application, from antt's parser alone.
 
@@ -22,6 +23,8 @@ use antt_elab::token::TokIx;
 use antt_elab::token::lex;
 use antt_terms::StackBudget;
 
+use crate::application::atoms;
+use crate::application::may_be_operator;
 use crate::outline::Names;
 use crate::product::as_file;
 use crate::product::may_spell;
@@ -39,6 +42,7 @@ pub fn binders(text: &str) -> Names {
 
 /// For each use of the name `head`, the text of its argument at `index`, which is empty if it has none.
 /// `a.m.f` counts as a use of `m.f`, but not of `f`. A term that doesn't parse has no uses.
+/// An operator that is a word counts as an argument.
 /// The head `.f` stands for each name whose last part is `f`, wherever it is, and a term that doesn't
 /// parse has one. A use then gives that name first, then `↦` if it ends a case's pattern or an item of
 /// a tuple there. The head `f.` likewise stands for `f` and each name like `f.a` or `f-a`.
@@ -117,11 +121,12 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
     let span = |token: TokIx| Some(tokens.toks.get(token.0 as usize)?.span);
 
     // Anything but a name keeps its column, so that its lines still line up.
-    let text_of = |item: &Item| {
-        if let Item::Name(name) | Item::Underscore(name) = item {
+    let text_of = |atom: &[Item]| {
+        if let [Item::Name(name) | Item::Underscore(name)] = atom {
             return Some(tokens.text(file, *name).to_string());
         }
-        let (first, last) = tree.item_toks(item);
+        let first = tree.item_toks(atom.first()?).0;
+        let last = tree.item_toks(atom.last()?).1;
         let (before, text) = file
             .get(..span(last)?.end as usize)?
             .split_at_checked(span(first)?.start as usize)?;
@@ -146,18 +151,20 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
     };
 
     let (mut found, mut heads) = (Vec::new(), BTreeSet::new());
-    for expr in tree.exprs() {
-        let Expr::Seq(items) = expr else { continue };
-        let Some(end) = items.last().map(|it| tree.item_toks(it).1) else {
+    let ends = |it: &Item| matches!(it, Item::Times(_)) || may_be_operator(file, &tokens, it);
+    let sequences = tree.exprs().iter().filter_map(|expr| match expr {
+        Expr::Seq(items) => Some(items),
+        _ => None,
+    });
+    for application in sequences.flat_map(|items| items.split(ends)) {
+        let Some(end) = application.last().map(|it| tree.item_toks(it).1) else {
             continue;
         };
 
-        // `f {l}` gives a level, and no argument.
-        let mut rest = items
-            .iter()
-            .filter(|item| !matches!(item, Item::Levels { .. }));
-        while let Some(item) = rest.next() {
-            if let Item::Name(name) | Item::QName(name) = item
+        // Any of its names counts as a head, since an operator that is a word may stand before it.
+        let atoms = Vec::from_iter(atoms(application));
+        for (position, atom) in atoms.iter().enumerate() {
+            if let [Item::Name(name) | Item::QName(name)] = atom
                 && is_head(tokens.text(file, *name))
             {
                 heads.insert(name.0);
@@ -165,12 +172,8 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
                     let mark = if ends_a_pattern(*name, end) { "↦" } else { "" };
                     found.extend([tokens.text(file, *name), mark].map(String::from));
                 }
-                found.push(
-                    rest.clone()
-                        .nth(index)
-                        .and_then(text_of)
-                        .unwrap_or_default(),
-                );
+                let argument = atoms.get(position + 1 + index);
+                found.push(argument.and_then(|it| text_of(it)).unwrap_or_default());
             }
         }
     }
