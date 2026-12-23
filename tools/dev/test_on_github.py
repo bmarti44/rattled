@@ -70,12 +70,32 @@ class OnGithub(unittest.TestCase):
 
     def test_a_test_that_needs_another_processor(self):
         kinds = [rule("_library"), rule("_run_test"), rule("_run_test", "manual", "needs_processor")]
-        self.assertEqual([upstream.hoped(kind, "avx2 avx512_vpopcntdq") for kind in kinds], ["BUILT", "PASSED", "PASSED"])
-        hoped = [upstream.hoped(kind, "avx2") for kind in kinds]
+        self.assertEqual([upstream.hoped(kind, upstream.AVX512 | {"avx2"}) for kind in kinds], ["BUILT", "PASSED", "PASSED"])
+        hoped = [upstream.hoped(kind, upstream.AVX512 - {"avx512_vnni"}) for kind in kinds]
         self.assertEqual(hoped[:2], ["BUILT", "PASSED"])
         found = self.found(summary("//a:x_test"), summary("//a:y_test"), completed("//a:wide", success=True), wide=hoped[2])
         lines = "PASS 3 targets: 2 PASSED, 1 BUILT (no AVX-512 to run it), at abc, development check"
         self.assertEqual(self.shown(found), lines)
+
+    def test_what_the_parts_left_for_another_processor(self):
+        run = {"//a:x_test": {"status": "PASSED"}}
+        left, failed = {**run, "//a:wide": {"status": upstream.NOT_RUN}}, {"//a:wide": {"status": "FAILED"}}
+        some, every = upstream.AVX512 - {"avx512_vnni"}, upstream.AVX512
+        lacks = "error: this machine has no AVX-512 either\n  Try another: gh run rerun 7 --failed"
+        for parts, processor, said, ran in (
+            ({}, every, "error: no part has results", []),
+            ({"part-1": run}, some, 0, []),
+            ({"part-1": run, "part-2": left}, some, lacks, []),
+            ({"part-1": run, "part-2": left}, every, "its word", [mock.call(1, 1, "//a:wide")]),
+            # A job that is started again finds what it said the first time.
+            ({"part-1": run, "part-2": left, "part-rest": failed}, every, "its word", [mock.call(1, 1, "//a:wide")]),
+        ):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.dict(upstream.os.environ, GITHUB_RUN_ID="7"):
+                for part, found in parts.items():
+                    (Path(folder) / part).mkdir()
+                    (Path(folder) / part / "results-1-of-2.json").write_text(json.dumps(found))
+                with mock.patch.multiple(upstream, features=lambda has=processor: has, main=mock.Mock(return_value="its word")):
+                    self.assertEqual((upstream.rest(folder), upstream.main.mock_calls), (said, ran))
 
     def test_bazel_that_fails_though_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"), ended=1)
@@ -133,13 +153,16 @@ class OnGithub(unittest.TestCase):
                     self.assertFalse(on_github.gathered(folder)[1])
 
     def test_the_worst_that_a_part_says_counts(self):
-        passed, failed, shown = {"status": "PASSED"}, {"status": "FAILED", "log": []}, {"status": "FAILED", "log": ["error"]}
-        for said in permutations([passed, failed, shown]):
-            with tempfile.TemporaryDirectory() as folder:
-                for part, result in enumerate(said, 1):
-                    (Path(folder) / str(part)).mkdir()
-                    (Path(folder) / str(part) / f"results-{part}-of-3.json").write_text(json.dumps({"//a:x_test": result}))
-                self.assertEqual(on_github.gathered(folder), ({"//a:x_test": shown}, True))
+        words = ((upstream.NOT_RUN, []), ("PASSED", []), ("FAILED", []), ("FAILED", ["error"]))
+        results = [{"status": status, "log": log} for status, log in words]
+        for count in (2, 3, 4):
+            for said in permutations(results[:count]):
+                with tempfile.TemporaryDirectory() as folder:
+                    for part, result in enumerate(said, 1):
+                        (Path(folder) / str(part)).mkdir()
+                        file = Path(folder) / str(part) / f"results-{part}-of-{count}.json"
+                        file.write_text(json.dumps({"//a:x_test": result}))
+                    self.assertEqual(on_github.gathered(folder), ({"//a:x_test": results[count - 1]}, True))
 
 
 def answer(status, conclusion="", commit="mine", code=0):

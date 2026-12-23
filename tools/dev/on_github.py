@@ -48,9 +48,9 @@ def gathered(folder):
     files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).glob("*/results-*-of-*.json")}
     parts = int(max(files, default="0").rpartition("-")[2])
     whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
-    # The last word counts: a failure before a pass, and one with a log before one without.
+    # The last word counts: a failure before a pass, one with a log before one without, and either before no run.
     found = [each for part in files.values() for each in part.items()]
-    found.sort(key=lambda each: (not tests.is_good(each[1]), bool(each[1].get("log"))))
+    found.sort(key=lambda each: (each[1]["status"] != tests.NOT_RUN, not tests.is_good(each[1]), bool(each[1].get("log"))))
     return dict(found), whole
 
 

@@ -1,8 +1,9 @@
 # Runs upstream's Bazel tests with the commit's own compiler, and builds all else that `bazel test`
 # would, since that checks proofs too: everything on twelve machines, or the named targets on one. It
 # records a result for each. All use one build of the compiler. With everything, AnTT's own gate and the
-# build of the processor's model run too. ./dev test starts it, and ./dev merge asks for the last job if
-# a change touches one of upstream's folders.
+# build of the processor's model run too. The last job passes if all of that has, and runs the tests that
+# a part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a change touches
+# one of upstream's folders.
 
 name: Tests
 
@@ -143,5 +144,36 @@ jobs:
     if: ${{ !inputs.targets }}
     needs: [test, antt, model] # and it is skipped if one of them fails
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
-      - run: echo "Every test of upstream's passed at $GITHUB_SHA"
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get its compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+
+      - name: Get the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-*
+          path: found
+
+      - name: Run the tests that a part left, for lack of AVX-512
+        run: |
+          chmod +x rattle/build/rattle # an artifact doesn't keep that
+          tools/ci/tests.py rest found
+          echo "Every test of upstream's passed at $GITHUB_SHA"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: part-rest
+          path: results-*.json
+          if-no-files-found: ignore
+          overwrite: true # if this job is started again

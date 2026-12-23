@@ -2,6 +2,7 @@
 """Runs upstream's Bazel tests, or one part of them, and records a result for each.
 
     tests.py PART PARTS [TARGET...]    writes results-PART-of-PARTS.json
+    tests.py rest FOLDER               runs the tests that all these parts left, for lack of AVX-512
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
 those marked `manual`, which `//...` skips. It also finds all else that upstream's two commands for
@@ -21,7 +22,8 @@ from urllib.parse import unquote, urlparse
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
 WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
-# A few tests need a processor with AVX-512, which not all of GitHub's machines have.
+# A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
+AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
 
 
@@ -46,10 +48,10 @@ def value(rule, name):
 
 
 def hoped(rule, processor):
-    """A target's status if all goes well. It starts with PASSED for a test, or else with BUILT."""
+    """A target's status if all goes well on a processor with these features. It is PASSED for a test that can run."""
     if not rule["ruleClass"].endswith("_test"):  # as Bazel wants the name of each kind of test to end
         return "BUILT"
-    return NOT_RUN if "needs_processor" in value(rule, "tags") and "avx512_vpopcntdq" not in processor else "PASSED"
+    return NOT_RUN if "needs_processor" in value(rule, "tags") and not processor >= AVX512 else "PASSED"
 
 
 def part_of(weights, part, parts):
@@ -117,8 +119,24 @@ def report(found):
     return [summary(found)] + [f"- {found[label]['status']}: `{label}`" for label in sorted(found) if not is_good(found[label])]
 
 
+def rest(folder):
+    """Runs the tests that the parts of a run left for lack of AVX-512, and fails if this machine lacks it too."""
+    parts = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).glob("part-[0-9]*/results-*.json")]
+    left = [label for part in parts for label, result in part.items() if result["status"] == NOT_RUN]
+    if not parts:
+        return "error: no part has results"
+    if left and not features() >= AVX512:
+        return f"error: this machine has no AVX-512 either\n  Try another: gh run rerun {os.environ['GITHUB_RUN_ID']} --failed"
+    return main(1, 1, *left) if left else 0
+
+
+def features():
+    """What this machine's processor can do, and other words."""
+    return set(Path("/proc/cpuinfo").read_text(encoding="utf-8").split())
+
+
 def main(part, parts, *named):
-    rules, processor = all_targets(named), Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    rules, processor = all_targets(named), features()
     weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     targets = {label: hoped(rules[label], processor) for label in part_of(weights, int(part), int(parts))}
     names, events = Path("targets").resolve(), Path("events.json").resolve()
@@ -141,4 +159,4 @@ def main(part, parts, *named):
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]) if len(sys.argv) > 2 else __doc__)
+    sys.exit(__doc__ if len(sys.argv) < 3 else rest(sys.argv[2]) if sys.argv[1] == "rest" else main(*sys.argv[1:]))
