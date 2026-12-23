@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: positions.rs sees the prefix.
+// Changed by the Rattled project: positions.rs sees the prefix, and a λ in a λ goes on from its positions.
 
 //! The form of a term, from antt's parser alone.
 
@@ -80,9 +80,10 @@ impl Product {
     }
 }
 
-/// Whether some λ in a term has this name at any other position among its binders. It skips tuple,
-/// record and implicit binders. It reads the text as a snippet at column 0, and finds no binders if
-/// that doesn't parse.
+/// Whether some λ in a term has this name at any other position among its binders. A λ that is what
+/// another gives goes on from its positions, since `λ a. λ b. t` is `λ a b. t`. It skips tuple, record
+/// and implicit binders. It reads the text as a snippet at column 0, and finds no binders if that
+/// doesn't parse.
 pub fn binds_elsewhere(text: &str, name: &str, position: usize) -> bool {
     // This only saves parsing. A pattern counts as `_`.
     if name != "_" && !may_spell(text, name) {
@@ -106,15 +107,36 @@ fn lambda_binders(file: &str, stack: StackBudget) -> Option<Vec<(usize, String)>
     let tree = parse(file, &tokens, stack).ok()?;
     let spelling = |token: &TokIx| tokens.text(file, *token);
 
+    // How many binders are outside of an expression that is what they give. A parent comes after its
+    // children, so in reverse order this is known when it is needed.
+    let mut outside = vec![0; tree.exprs().len()];
     let mut found = Vec::new();
-    for expr in tree.exprs() {
-        if let Expr::Lam { binders, .. } = expr {
-            let names = binders.iter().flat_map(|binder| match binder {
-                LamBinder::Name(name) => vec![spelling(name)],
-                LamBinder::Typed(typed) => typed.names.iter().map(spelling).collect(),
-                _ => vec!["_"],
-            });
-            found.extend(names.map(String::from).enumerate());
+    for (index, expr) in tree.exprs().iter().enumerate().rev() {
+        let mut count = outside[index];
+        match expr {
+            Expr::Lam { binders, body, .. } => {
+                let names = binders.iter().flat_map(|binder| match binder {
+                    LamBinder::Name(name) => vec![spelling(name)],
+                    LamBinder::Typed(typed) => typed.names.iter().map(spelling).collect(),
+                    _ => vec!["_"],
+                });
+                for name in names {
+                    found.push((count, name.to_string()));
+                    count += 1;
+                }
+                outside[body.0 as usize] = count;
+            }
+            Expr::Let { body, .. } | Expr::Unfold { body, .. } => outside[body.0 as usize] = count,
+            Expr::Seq(items) => match &items[..] {
+                [Item::Paren { inner, .. } | Item::Tail(inner)] => outside[inner.0 as usize] = count,
+                [Item::Elim { cases, .. }] => {
+                    for case in &cases.cases {
+                        outside[case.body.0 as usize] = count;
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
         }
     }
     Some(found)

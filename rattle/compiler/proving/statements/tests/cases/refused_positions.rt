@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a λ in another λ.
 
 //! Sections as in `refused.rt`, about parameters and fields that antt takes by position.
 
@@ -48,6 +49,30 @@ pub fn f(pair: (u8, u8)) -> u8
 
 pub fn f(x: u8, y: u8) -> u8
     spec { λ run. total (λ _ _ _. panics_only_if ⊥) (λ _ _ _. ⊤) run (λ _. λ _ x r. r ≡ x) }
+{
+    y
+}
+
+// ---- It promises `y`, and reads as if it promised `x`: MisplacedBinder
+
+pub fn f(x: u8, y: u8) -> u8
+    spec {
+        λ run.
+            let promise = λ (_ : ℕ). λ (_ x r : ℕ). r ≡ x in
+            total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) run (λ _ x y result. promise 0 x y result)
+    }
+{
+    y
+}
+
+// ---- The same promise with each name in its place: accepted
+
+pub fn f(x: u8, y: u8) -> u8
+    spec {
+        λ run.
+            let promise = λ (_ : ℕ). λ (_ y r : ℕ). r ≡ y in
+            total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) run (λ _ x y result. promise 0 x y result)
+    }
 {
     y
 }
