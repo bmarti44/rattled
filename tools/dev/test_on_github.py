@@ -176,7 +176,7 @@ class OnGithub(unittest.TestCase):
     def test_a_machine_that_was_lost(self):
         page = "X test (1) in 3h\n\nANNOTATIONS\nX The hosted runner lost communication.\ntest (1): .github#1\n"
         for log, page_says, said in (
-            ("", page, page.splitlines()[3:]),
+            ("", page, ["== GitHub's notes on the run", *page.splitlines()[3:]]),
             (LOG, "", ["== the job test (1)", "error: no such name", " --> a.rt:3"]),
         ):
             with mock.patch.object(on_github, "tried", side_effect=[log, page_says]):
