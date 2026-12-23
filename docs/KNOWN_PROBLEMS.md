@@ -24,34 +24,34 @@ A new problem gets a row before anyone works on it.
 
 ## In short
 
-| Gap or complaint | Today | Phase |
-|---|---|---|
-| **Safety and correctness** | | |
-| Builds without proofs aren't memory safe | No check on an index or an overflow, 13 listed memory bugs, and `as u16` may [not cut a number off](https://github.com/anthropics/rattle/issues/281) | 3 |
-| The front end silently changes programs | 56 more listed bugs. The same file can print [1 with Rust and 2 with Rattle](https://github.com/anthropics/rattle/issues/335), even when proved | 3 |
-| Contracts can say less than they seem to | 78 listed traps | 3 |
-| The proof checker can accept something false | 8 open cases, and 246 lesser ones, such as 65 where a text means something other than it says. About 1,950 more are on unpublished lists, "mostly right programs refused" | 3, searched again in 11 |
-| A library's contract can be false until a whole program is proved | Most of the 18 listed holes | 3 |
-| Unsafe defaults | `HashMap` has a fixed public seed, so an attacker can make keys collide. `#[forbid(unsafe_code)]` is ignored | 3 |
-| Foreign code can break a safe program | An enum from C isn't checked, a large stack frame can jump over the guard, and an exported `close` silently replaces the system's | 3 |
-| The compiler can hang, crash or run out of memory | A listed hole, "even on a valid program" | 3 |
-| Nothing is checked at start-up | A missing processor feature or a closed output goes unnoticed | 4 |
-| **Trust** | | |
-| "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | 2, 3, 4 |
-| The guarantees are hard to find | Spread over long lists of special cases | 4 |
-| Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | 1, 11 |
-| Nobody maintains it | No releases, no fixes, no way to report a security bug, not even a `--version` | 1, 4 |
-| It ties users to Anthropic | It is Apache-2.0 and never calls home, but proofs are hard to write without an AI | 4, 5 |
-| **Use** | | |
-| It takes hours to build | No downloads | 1, 4 |
-| It runs only on x86-64 Linux | | 6–9 |
-| Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | 5 |
-| It is hard to debug | No line numbers or backtraces, and a stack overflow prints nothing | 4, 5 |
-| Slow spots | For example, overflow checks can make a loop [11 times slower](https://github.com/anthropics/rattle/issues/128) | 5 |
-| Words such as `spec` are keywords only in some places | [Valid code is refused](https://modulovalue.com/blog/bugs-in-a-verified-parser/) | 3 |
-| Errors are only text, and there are no warnings | A `match` arm that can never run goes unnoticed | 3 |
-| It is hard to use other people's code | No package manager, and only 11 of the [100 most downloaded Rust libraries](https://github.com/Se9uencer/does-it-work-on-rattle) work | 4, 5 |
-| It is hard to learn | Contracts and proofs use a second language, AnTT | 3, 4 |
+| Gap or complaint | Today | Rows | Phase |
+|---|---|---|---|
+| **Safety and correctness** | | | |
+| Builds without proofs aren't memory safe | No check on an index or an overflow, 13 listed memory bugs, and `as u16` may [not cut a number off](https://github.com/anthropics/rattle/issues/281) | `F8`, `F9`, `R11`, `I281` | 3 |
+| The front end silently changes programs | 56 more listed bugs. The same file can print [1 with Rust and 2 with Rattle](https://github.com/anthropics/rattle/issues/335), even when proved | `FE1`–`FE69`, `F22`, `I335` | 3 |
+| Contracts can say less than they seem to | 78 listed traps | `CT1`–`CT78` | 3 |
+| The proof checker can accept something false | 8 open cases, and 246 lesser ones, such as 65 where a text means something other than it says. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
+| A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
+| Unsafe defaults | `HashMap` has a fixed public seed, so an attacker can make keys collide. `#[forbid(unsafe_code)]` is ignored | `L15`, `F23` | 3 |
+| Foreign code can break a safe program | An enum from C isn't checked, a large stack frame can jump over the guard, and an exported `close` silently replaces the system's | `C6`, `C7`, `S15` | 3 |
+| The compiler can hang, crash or run out of memory | A listed hole, "even on a valid program" | `HO18`, `D5` | 3 |
+| Nothing is checked at start-up | A missing processor feature or a closed output goes unnoticed | `S7`, `S12` | 4 |
+| **Trust** | | | |
+| "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | `V8`, `V14`–`V17` | 2, 3, 4 |
+| The guarantees are hard to find | Spread over long lists of special cases | `M11` | 4 |
+| Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | `K1`, `K3`, `K5` | 1, 11 |
+| Nobody maintains it | No releases, no fixes, no way to report a security bug, not even a `--version` | `M1`–`M5`, `M7`, `P9` | 1, 4 |
+| It ties users to Anthropic | It is Apache-2.0 and never calls home, but proofs are hard to write without an AI | `M12`, `V18`–`V20` | 4, 5 |
+| **Use** | | | |
+| It takes hours to build | No downloads | `D1`, `M3` | 1, 4 |
+| It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
+| Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L1`, `L2`, `L6`, `V18` | 5 |
+| It is hard to debug | No line numbers or backtraces, and a stack overflow prints nothing | `D9`, `R2`, `R6`, `R7` | 4, 5 |
+| Slow spots | For example, overflow checks can make a loop [11 times slower](https://github.com/anthropics/rattle/issues/128) | `P2`–`P5`, `R10`, `I128` | 5 |
+| Words such as `spec` are keywords only in some places | [Valid code is refused](https://modulovalue.com/blog/bugs-in-a-verified-parser/) | `F15`, `I100`, `I283` | 3 |
+| Errors are only text, and there are no warnings | A `match` arm that can never run goes unnoticed | `D6`, `D7`, `F19` | 3 |
+| It is hard to use other people's code | No package manager, and only 11 of the [100 most downloaded Rust libraries](https://github.com/Se9uencer/does-it-work-on-rattle) work | `M8`, `M9`, `L27` | 4, 5 |
+| It is hard to learn | Contracts and proofs use a second language, AnTT | `M13`, `D16` | 3, 4 |
 
 These limits stay. Each is stated with its reason, and in every verdict that it affects:
 
