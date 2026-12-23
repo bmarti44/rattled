@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has the part `BeforeBound`.
 
 -- Written by generate.sh.
 
@@ -18,6 +19,7 @@ pub data parser-item_text-Part : Type 0 where
   Header : parser-item_text-Part
   Signature : parser-item_text-Part
   BeforeType : parser-item_text-Part
+  BeforeBound : parser-item_text-Part
   Clause : parser-item_text-Part
   ToSemicolon : parser-item_text-Part
 
