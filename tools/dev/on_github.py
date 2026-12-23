@@ -14,24 +14,29 @@ EVERY = 10  # seconds between two questions to GitHub
 PATIENCE = 60  # questions in a row that GitHub may leave without an answer
 
 
-def verdict(passed, found, about, log):
-    """What to say of these results: which tests failed, and the most useful log. `log` gets GitHub's own."""
+def verdict(passed, whole, found, about, log):
+    """What to say of a run: which tests failed, and the most useful log.
+
+    `passed` is GitHub's word on the run, `whole` says whether every part has results, and `log` gets GitHub's log.
+    """
     # What didn't build comes first, since tests fail because of it.
     failed = sorted((name for name in found if found[name]["status"] != "PASSED"), key=lambda name: name.startswith("//"))
     tests, bad = (sum(name.startswith("//") for name in names) for names in (found, failed))
-    if passed and not failed:
+    if passed and whole and not failed:
         return [f"PASS {tests} tests, {about}, development check"]
-    lines = [f"FAIL {bad} of {tests} tests, {about}" if failed else f"FAIL without the results of all tests, {about}"]
+    without = f"FAIL, though all {tests} tests passed" if whole else "FAIL without the results of all tests"
+    lines = [f"FAIL {bad} of {tests} tests, {about}" if failed else f"{without}, {about}"]
     lines += [f"  {found[name]['status']}: {name}" for name in failed[:8]]
     shown = next((name for name in failed if found[name].get("log")), "")
     return lines + ([f"== {shown}", *found[shown]["log"][:25]] if shown else first_error(log()))
 
 
 def first_error(log):
-    """The first error in a log of GitHub's, which has the job, the step and the time before each line."""
-    lines = [re.sub(r"^.*?\t.*?\t\S+ ", "", line) for line in log.splitlines()]
-    start = next((number for number, line in enumerate(lines) if re.search(r"\berror\b", line, re.IGNORECASE)), 0)
-    return lines[start : start + 25]
+    """The first error in a log of GitHub's, which has the job, the step and the time before each line, and that job."""
+    lines = [line.split("\t", 2) for line in log.splitlines() if line.count("\t") > 1]
+    start = next((number for number, line in enumerate(lines) if re.search(r"\berror\b", line[2], re.IGNORECASE)), 0)
+    shown = [line for line in lines[start : start + 25] if line[0] == lines[start][0]]
+    return [f"== the job {shown[0][0]}", *(line[2].partition(" ")[2] for line in shown)] if shown else []
 
 
 def gathered(folder):
@@ -96,6 +101,6 @@ def main(*targets):
             tried(*download)
         found, whole = gathered(folder)
     about = f"at {commit[:9]}, in {(time.monotonic() - started) / 60:.0f} minutes"
-    lines = verdict(passed and whole, found, about, lambda: tried("gh", "run", "view", number, "--log-failed"))
+    lines = verdict(passed, whole, found, about, lambda: tried("gh", "run", "view", number, "--log-failed"))
     print("\n".join(lines) + f"\n  Again: {' '.join(['./dev test', *targets])}\n  All of it: {url}")
     return not lines[0].startswith("PASS")

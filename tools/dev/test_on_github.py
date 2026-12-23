@@ -37,8 +37,8 @@ class OnGithub(unittest.TestCase):
         self.events.write_bytes(b"\n".join(lines))
         return upstream.results(self.events, labels, ended)
 
-    def shown(self, found, passed=True, log=LOG):
-        return "\n".join(on_github.verdict(passed, found, "at abc", lambda: log))
+    def shown(self, found, passed=True, whole=True, log=LOG):
+        return "\n".join(on_github.verdict(passed, whole, found, "at abc", lambda: log))
 
     def test_each_test_is_in_one_part(self):
         for parts in (1, 2, 3, 5, 40):
@@ -56,7 +56,8 @@ class OnGithub(unittest.TestCase):
     def test_bazel_that_fails_though_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"), ended=1)
         self.assertEqual(upstream.report(found), ["FAIL 2 tests: 2 PASSED", "- EXIT CODE 1: `bazelisk test`"])
-        self.assertIn("FAIL 0 of 2 tests, at abc\n  EXIT CODE 1: bazelisk test\nerror: no such name\n", self.shown(found))
+        lines = "FAIL 0 of 2 tests, at abc\n  EXIT CODE 1: bazelisk test\n== the job test (1)\nerror: no such name\n"
+        self.assertIn(lines, self.shown(found))
 
     def test_bazel_that_was_killed(self):
         cut = '{"progress": "≡"}'.encode()[:-3]  # inside of the symbol
@@ -85,9 +86,14 @@ class OnGithub(unittest.TestCase):
     def test_a_machine_that_ran_no_test(self):
         self.assertTrue(upstream.report({})[0].startswith("FAIL"))
         found = self.found(summary("//a:x_test"), summary("//a:y_test"))
-        for some in ({}, found):
-            lines = "FAIL without the results of all tests, at abc\nerror: no such name\n --> a.rt:3"
-            self.assertEqual(self.shown(some, passed=False), lines)
+        lines = "at abc\n== the job test (1)\nerror: no such name\n --> a.rt:3"
+        for passed, some in ((False, {}), (False, found), (True, found)):
+            self.assertEqual(self.shown(some, passed, whole=False), f"FAIL without the results of all tests, {lines}")
+        self.assertEqual(self.shown(found, passed=False), f"FAIL, though all 2 tests passed, {lines}")
+
+    def test_an_error_stays_with_its_job(self):
+        log = LOG + "\nmodel\tBuild\t2027-01-01T00:00:00.1Z error: another"
+        self.assertEqual(on_github.first_error(log), ["== the job test (1)", "error: no such name", " --> a.rt:3"])
 
     def test_no_part_may_be_missing(self):
         found = {"//a:x_test": {"status": "PASSED"}}
