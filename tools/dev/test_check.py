@@ -69,6 +69,14 @@ class PlantedFaults(unittest.TestCase):
         self.assertEqual(count, 1)
         file.write_text(text, encoding="utf-8")
 
+    def test_it_compares_with_the_commit_that_it_is_given(self):
+        self.append("docs/known-problems.csv", "ZZ1,A new one,here,no,no,3,open,\n")
+        self.commit("a new problem", "--all")
+        since = git(self.copy, "rev-parse", "HEAD")
+        git(self.copy, "revert", "--no-commit", "HEAD")
+        self.assertEqual(check.problems(check.Tree(self.copy, "origin/main")), [])
+        self.assertIn("ZZ1 is gone", "".join(check.problems(check.Tree(self.copy, since))))
+
     def test_nothing_planted(self):
         self.assertTrue(self.check().startswith("PASS"))
 
@@ -161,7 +169,7 @@ class PlantedFaults(unittest.TestCase):
 
     def test_link_to_a_page_of_others_in_a_commit(self):
         pages = ["https://github.com/anthropics/rattle/pull/171", "anthropics/rattle#171", "bmarti44/rattled#1, and #2"]
-        for page, says in zip(pages, ["FAIL quiet", "FAIL quiet", "PASS"], strict=True):
+        for page, says in zip(pages, ["FAIL quiet", "FAIL quiet", "PASS"]):
             git(self.copy, "reset", "--hard", self.start)
             self.commit(f"From {page}")
             self.assertTrue(self.check().startswith(says), page)

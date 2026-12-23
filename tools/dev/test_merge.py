@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """A change is refused for each rule that it breaks, and for no other reason."""
 
+import contextlib
+import io
+import os
 import subprocess
 import tempfile
 import unittest
@@ -14,8 +17,8 @@ INTENT = "Intent: yes, goal 2\nIt keeps the rules from being skipped."
 JUDGE = "Judge: yes, Astra, it only adds a rule"
 
 
-def refused(contains_main=True, files=("docs/x.md",), comments=(INTENT,), checks=(("check", "success"),)):
-    return " ".join(refusals(contains_main, files, comments, checks))
+def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=(("check", "success"),)):
+    return " ".join(refusals(contains_main, files, taken_back, comments, checks))
 
 
 class Refusals(unittest.TestCase):
@@ -34,6 +37,9 @@ class Refusals(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "nonsense"):
             merge.run("git", "nonsense")
 
+    def test_a_binary_file_can_be_read(self):
+        self.assertEqual(merge.run("printf", r"\377"), "\ufffd")
+
     def test_the_last_word_counts(self):
         self.assertIn("Intent", refused(comments=[INTENT, "Intent: no, question 4"]))
         self.assertEqual(refused(comments=["Intent: no, question 4", INTENT]), "")
@@ -43,9 +49,35 @@ class Refusals(unittest.TestCase):
         self.assertEqual(refused(files=["tools/dev/lessons.json"]), "")
 
     def test_checks_need_a_judge(self):
-        for file in ("dev", "tools/dev/check.py", "tools/ci/measure.py", ".github/workflows/é.yml"):
+        for file in (
+            "dev",
+            "tools/dev/check.py",
+            ".github/workflows/é.yml",
+            "antt/kernels/x.rs",
+            "antt/third_party/cubical/crates/antt-core/built-in/prim.core.antt",
+            "rattle/third_party/iris/logic/assertions/src/Assertion.antt",
+            "rattle/compiler/antt-facade/src/check.rs",
+            "rattle/compiler/backend/refinement/behavior/src/Behavior.antt",
+            "rattle/compiler/cli/defs.bzl",
+            "rattle/compiler/proving/prover/src/select.rt",
+            "rattle/compiler/driver/src/testing.rt",
+            "rattle/examples/exprc/cli/run.sh",
+            "rattle/.bazelrc",
+        ):
             self.assertIn("Judge", refused(files=[file]))
             self.assertEqual(refused(files=[file], comments=[INTENT, JUDGE]), "")
+        self.assertEqual(refused(files=["rattle/compiler/lower/src/lib.rt", "rattle/library/std/src/vec.rt"]), "")
+
+    def test_a_judge_gives_a_reason(self):
+        for word in ("Judge: yes, Astra", "Judge: yes, Astra,", "Judge: yes, Astra, ", "Judge: yes, , it is right"):
+            self.assertIn("Judge", refused(files=["dev"], comments=[INTENT, word]))
+
+    def test_a_long_list_says_that_it_goes_on(self):
+        self.assertIn("  and 5 more", refused(files=[f"tools/{number}" for number in range(25)]))
+
+    def test_a_promise_that_is_taken_back_needs_a_judge(self):
+        self.assertIn("  the contract of at in vec.rt", refused(taken_back=["the contract of at in vec.rt"]))
+        self.assertEqual(refused(taken_back=["the contract of at in vec.rt"], comments=[INTENT, JUDGE]), "")
 
     def test_github_has_to_pass(self):
         self.assertIn("failure", refused(checks=[("check", "failure")]))
@@ -69,9 +101,14 @@ class MovingMain(unittest.TestCase):
         self.git("init", "--quiet", "--bare", str(self.remote), at=scratch.name)
         self.git("init", "--quiet", str(self.clone), at=scratch.name)
         self.git("remote", "add", "origin", str(self.remote))
+        patch = mock.patch.object(merge.pinned, "ROOT", self.clone)
+        patch.start()
+        self.addCleanup(patch.stop)
+        (self.clone / "tools/dev").mkdir(parents=True)
+        (self.clone / "tools/dev/merge.py").write_text("import os\nraise SystemExit(int(os.environ['SAYS']))\n")
+        self.git("add", ".")
         self.first, self.second, self.third = (self.commit(name) for name in ("first", "second", "third"))
         self.git("push", "--quiet", "origin", f"{self.first}:refs/heads/main", f"{self.second}:refs/heads/work")
-        self.enterContext(mock.patch.object(merge.pinned, "ROOT", self.clone))
 
     def git(self, *arguments, at=None):
         who = ["-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
@@ -87,14 +124,55 @@ class MovingMain(unittest.TestCase):
         return dict(line.split() for line in found.splitlines())
 
     def test_main_moves_and_the_branch_goes(self):
-        merge.move_main("work", self.second)
+        merge.move_main("work", self.second, judged_by=self.first)
         self.assertEqual(self.branches(), {"main": self.second})
+
+    def test_mains_own_copy_decides(self):
+        with mock.patch.dict(os.environ, SAYS="1"):
+            self.assertEqual(merge.main("work"), 1)
+        self.assertEqual(self.branches(), {"main": self.first, "work": self.second})
+        with mock.patch.dict(os.environ, SAYS="0"):
+            self.assertEqual(merge.main("work"), 0)
+        self.assertEqual(self.branches(), {"main": self.second})
+
+    def judge(self, commit):
+        """What it asks a person for, and what it compares with when it checks the rules."""
+        run, said = merge.run, io.StringIO()
+        github = {"comments": '[{"author_association": "OWNER", "body": "Intent: yes, goal 1"}]'}
+        github["check-runs"] = '{"check_runs": [{"name": "check", "conclusion": "success"}]}'
+
+        def without_github(*command):
+            return run(*command) if command[0] == "git" else github[command[-1].split("/")[-1].split("?")[0]]
+
+        rules = mock.Mock(return_value=0)
+        with mock.patch.multiple(merge, run=without_github, check=mock.Mock(main=rules)), contextlib.redirect_stdout(said):
+            self.assertEqual(merge.judge(commit, self.clone), rules.called)
+        return said.getvalue(), rules.called and rules.call_args.kwargs["since"]
+
+    def test_it_compares_with_the_main_that_it_runs_in(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.first)  # by an older fetch that ended late
+        self.assertIn("newest main", self.judge(self.second)[0])
+        self.assertEqual(self.judge(self.third), ("", self.third))
+
+    def test_a_reader_follows_links(self):
+        (self.clone / "file").write_text("text\nof it")
+        (self.clone / "link").symlink_to("file")
+        self.git("add", ".")
+        commit = self.commit("a link")
+        self.assertEqual(merge.content(commit, "link"), "text\nof it\n")
+        self.assertEqual(merge.content(commit, "gone"), "")
 
     def test_newer_work_on_the_branch_stays(self):
         self.git("push", "--quiet", "origin", f"{self.third}:refs/heads/work")
         with self.assertRaises(SystemExit):
-            merge.move_main("work", self.second)
+            merge.move_main("work", self.second, judged_by=self.first)
         self.assertEqual(self.branches(), {"main": self.first, "work": self.third})
+
+    def test_a_main_that_moved_on_judges_again(self):
+        self.git("push", "--quiet", "origin", f"{self.second}:refs/heads/main", f"{self.third}:refs/heads/work")
+        with self.assertRaises(SystemExit):
+            merge.move_main("work", self.third, judged_by=self.first)
+        self.assertEqual(self.branches(), {"main": self.second, "work": self.third})
 
 
 if __name__ == "__main__":

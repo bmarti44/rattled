@@ -6,7 +6,7 @@ carry the account's private address.
 Someone other than its author reads the change against INTENT.md, and comments on the commit:
 
     Intent: yes, goal 2
-    Judge: yes, Astra, REASON      only if it changes what judges changes
+    Judge: yes, Astra, REASON      only if it changes what judges changes, or takes a promise back
 
 The last such line counts, so a later no stops it.
 """
@@ -14,32 +14,50 @@ The last such line counts, so a later no stops it.
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
+import check
 import pinned
+import promises
 
 REPOSITORY = "bmarti44/rattled"
-# What decides whether a change passes. A change to it needs a judge's word.
-JUDGES = re.compile(r"dev$|tools/(?!dev/lessons\.json$)|\.github/")
+# What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
+# processors mean, how the compiler is built, and how it asks for proofs and runs tests.
+JUDGES = re.compile(
+    r"dev$|tools/(?!dev/lessons\.json$)|\.github/|antt/|x86-model/|.*\.(bazelrc|bzl|sh)$|rattle/(MODULE|REPO)\.bazel$"
+    r"|rattle/(bazel|bootstrap|logic|reference|compiler/(antt|backend/refinement|cli|driver/src/testing|proving|test-harness))\b"
+)
 
 
 def run(*command):
-    done = subprocess.run(command, cwd=pinned.ROOT, capture_output=True, text=True)
+    done = subprocess.run(command, cwd=pinned.ROOT, capture_output=True, text=True, errors="replace")
     if done.returncode:
         raise SystemExit(f"FAIL {' '.join(command)}\n{done.stderr.strip()}")
     return done.stdout
 
 
-def refusals(contains_main, files, comments, checks):
+def content(commit, file):
+    """What a reader of the file would see, so it follows links. It is empty if the file isn't there."""
+    command = ["git", "cat-file", "--batch", "--follow-symlinks"]
+    asked = {"input": f"{commit}:{file}\n", "capture_output": True, "text": True, "errors": "replace"}
+    return subprocess.run(command, cwd=pinned.ROOT, check=True, **asked).stdout.partition("\n")[2]
+
+
+def refusals(contains_main, files, taken_back, comments, checks):
     """Why the commit can't go in, if anything. `checks` has the name and GitHub's conclusion of each check."""
     said = dict(re.findall(r"^(Intent|Judge): (.*)$", "\n".join(comments), re.MULTILINE))
     if not contains_main:
         yield "it doesn't contain the newest main. Rebase it"
     if not re.match(r"yes, goal \d", said.get("Intent", "")):
         yield "the last word on its intent isn't 'Intent: yes, goal N', in a comment on the commit"
-    if any(map(JUDGES.match, files)) and not re.match(r"yes, \w", said.get("Judge", "")):
-        yield "it changes what judges changes, and the last judge's word on it isn't 'Judge: yes, WHO, REASON'"
+    judges = [*(file for file in files if JUDGES.match(file) or JUDGES.match(promises.home(file))), *taken_back]
+    if judges and not re.match(r"yes, \w[^,]*, \S", said.get("Judge", "")):
+        yield "the last judge's word isn't 'Judge: yes, WHO, REASON'. It has to be, because this changes:"
+        yield from (f"  {each}" for each in judges[:20])
+        if judges[20:]:
+            yield f"  and {len(judges) - 20} more"
     if "check" not in [name for name, _ in checks]:
         yield "GitHub hasn't checked it. Push the branch"
     for name, conclusion in checks:
@@ -48,17 +66,23 @@ def refusals(contains_main, files, comments, checks):
             yield f"on GitHub, {name} says {conclusion or 'nothing yet'}"
 
 
-def move_main(branch, commit):
-    """Moves main to the commit and deletes the branch. If the branch has moved on, it does neither, or that work would be lost."""
-    lease = f"--force-with-lease=refs/heads/{branch}:{commit}"
-    run("git", "push", "--quiet", "--atomic", lease, "origin", f"{commit}:refs/heads/main", f":refs/heads/{branch}")
+def move_main(branch, commit, judged_by):
+    """Moves main to the commit and deletes the branch. It does neither if one of them has moved on since: that work would be
+    lost, or main would take back what nobody saw."""
+    leases = [f"--force-with-lease=refs/heads/{name}:{at}" for name, at in (("main", judged_by), (branch, commit))]
+    run("git", "push", "--quiet", "--atomic", *leases, "origin", f"{commit}:refs/heads/main", f":refs/heads/{branch}")
 
 
-def main(branch):
-    run("git", "fetch", "--quiet", "origin", "main", branch)
-    commit = run("git", "rev-parse", f"origin/{branch}").strip()
-    contains_main = not subprocess.run(["git", "merge-base", "--is-ancestor", "origin/main", commit], cwd=pinned.ROOT).returncode
-    files = run("git", "diff", "-z", "--name-only", "--no-renames", f"origin/main...{commit}").split("\0")
+def judge(commit, change):
+    """Whether a commit may go in, which is checked out at `change`. It says why if not. This runs in a checkout of main, and
+    compares only with that, since another fetch can move origin/main at any time."""
+    main = run("git", "rev-parse", "HEAD").strip()
+    contains_main = not subprocess.run(["git", "merge-base", "--is-ancestor", main, commit], cwd=pinned.ROOT).returncode
+    changed = run("git", "diff", "-z", "--name-status", "--no-renames", f"{main}...{commit}").split("\0")
+    files, taken_back = dict(zip(changed[1::2], changed[::2])), []
+    for file, how in files.items():
+        if how != "A":
+            taken_back += promises.taken_back(file, content(main, file), content(commit, file))
     about = f"repos/{REPOSITORY}/commits/{commit}"
     # Only the owner's account and its agents can speak for a change.
     comments = [
@@ -66,20 +90,31 @@ def main(branch):
     ]
     # As pairs, since jobs of two workflows can share a name.
     checks = [(c["name"], c["conclusion"]) for c in json.loads(run("gh", "api", f"{about}/check-runs?per_page=100"))["check_runs"]]
-    if found := list(refusals(contains_main, files, comments, checks)):
-        print(f"FAIL merge of {branch}, at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
-        return 1
-    # main's copy of the rules. Its tests ran on GitHub, where a stranger's code can do no harm.
+    found = list(refusals(contains_main, files, taken_back, comments, checks))
+    if found:
+        print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
+    return not found and check.main(root=change, tests=False, since=main) == 0
+
+
+def main(branch):
+    run("git", "fetch", "--quiet", "origin", "main", branch)
+    judged_by, commit = (run("git", "rev-parse", f"origin/{name}").strip() for name in ("main", branch))
+    # main's copy of this file and of the rules decides, so neither the change nor an old checkout has a say. The
+    # change's tests ran on GitHub, where a stranger's code can do no harm.
     with tempfile.TemporaryDirectory() as scratch:
-        judge, judged = Path(scratch) / "main", Path(scratch) / "change"
+        rules, change = Path(scratch) / "main", Path(scratch) / "change"
         try:
-            run("git", "worktree", "add", "--detach", str(judge), "origin/main")
-            run("git", "worktree", "add", "--detach", str(judged), commit)
-            if subprocess.run(["python3", "-B", str(judge / "tools/dev/check.py"), str(judged), "--rules"]).returncode:
+            run("git", "worktree", "add", "--detach", str(rules), judged_by)
+            run("git", "worktree", "add", "--detach", str(change), commit)
+            if subprocess.run(["python3", "-B", str(rules / "tools/dev/merge.py"), commit, str(change)]).returncode:
                 return 1
         finally:
-            for folder in (judge, judged):
+            for folder in (rules, change):
                 subprocess.run(["git", "worktree", "remove", "--force", str(folder)], cwd=pinned.ROOT, capture_output=True)
-    move_main(branch, commit)
+    move_main(branch, commit, judged_by)
     print(f"PASS merge of {branch}, at {commit[:9]}")
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(not judge(*sys.argv[1:]))

@@ -35,10 +35,10 @@ A pass says what was checked, such as `PASS the rules and the tests of antt-byte
 
 Where only agents work, the main risk is one that gets a pass by weakening the goal. Upstream's guide forbids that, but nothing enforces it.
 
-- **Tools find the change** *(Phase 2)*. `./dev check` lists every contract, definition, axiom, proof exclusion and expected result that differs from `main`. It uses [`rattle-audit`](https://github.com/dhruvildarji/rattle-audit) (Apache-2.0, pinned), which can also ask Rattle whether an edited contract still covers the old one, and every line that `antt-core --show NAME --hashes` prints.
-- **Astra judges it.** The tools can't always tell whether an edited contract got weaker. So such a change is a branch of its own, and Astra reviews it before it goes in. The phase's Astra session starts with the first of these.
-- **A change can't rewrite its own judge.** `./dev merge BRANCH` moves `main` to one exact commit. That has to contain the newest `main`, pass on GitHub, and pass `main`'s copy of the rules. A comment on the commit has to give the line on its intent and, if it edits the checks or a workflow, a judge's word. A change to `INTENT.md` has to quote the owner asking for it.
-- **Contracts are tested too** *(Phase 2)*. `rattle-mutate`, from the same project, plants small bugs in a function. Where the proof still passes, an agent finds out whether the contract is too weak.
+- **Taking a promise back needs a reason.** `./dev merge` lists the existing contracts, specifications, theorems and expected results that a change edits, the build targets that it changes in more than what they depend on, and what it touches in the proof checker, the logic, the model of the machine or the way that the compiler proves and tests. It finds the usual ways and not every way, so whoever reads the change still looks for others.
+- **Astra judges it.** The tool can't tell whether an edited contract got weaker. So such a change is a branch of its own, and Astra reviews it before it goes in and says why it is right. The phase's Astra session starts with the first of these.
+- **A change can't rewrite its own judge.** `./dev merge BRANCH` moves `main` to one exact commit. That has to contain the newest `main`, pass on GitHub, and pass `main`'s copy of the rules and of this command. A comment on the commit has to give the line on its intent and, if it edits the checks, a workflow or anything on that list, a judge's word with the reason. A change to `INTENT.md` has to quote the owner asking for it.
+- **Contracts are tested too** *(Phase 5)*. `rattle-mutate`, from [`rattle-audit`](https://github.com/dhruvildarji/rattle-audit) (Apache-2.0), plants small bugs in a function. Where the proof still passes, an agent finds out whether the contract is too weak.
 
 ### Fast
 

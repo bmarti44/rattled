@@ -19,9 +19,9 @@ NO_COMMENTS = {".json", ".lock", ".svg", ".png", ".txt", ".csv"}
 class Tree:
     """The files to check, which needn't be the ones that this script lies among."""
 
-    def __init__(self, root):
+    def __init__(self, root, since):
         self.root = Path(root).resolve()
-        self.base = self.git("merge-base", "HEAD", "origin/main").strip()
+        self.base = self.git("merge-base", "HEAD", since).strip()
         self.files = self.names("ls-files", "--cached", "--others", "--exclude-standard")
         self.files = [file for file in self.files if (self.root / file).is_file()]
         upstream = set(self.names("ls-tree", "-r", "--name-only", UPSTREAM))
@@ -233,11 +233,11 @@ def not_run(tree, touched):
     return parts + (["the test programs of the crate antt"] if "--bins" in touched.get("antt", []) else [])
 
 
-def main(path=None, root=pinned.ROOT, tests=True):
+def main(path=None, root=pinned.ROOT, tests=True, since="origin/main"):
     if pinned.missing():
         print(f"FAIL check: {', '.join(pinned.missing())} isn't installed\n  Try: ./dev setup")
         return 1
-    tree = Tree(root)
+    tree = Tree(root, since)
     if path:
         target = Path(path).resolve()
         if not target.exists() or tree.root not in [target, *target.parents]:
