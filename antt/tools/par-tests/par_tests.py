@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: `--pool ²` is called incorrectly, and no crash.
 
 """Runs the workspace's test programs side by side instead of one after another.
 
@@ -300,7 +301,7 @@ def run(argv):
     ):
         stop(usage)
     if (
-        not options.get("--pool", "16").isdigit()
+        not options.get("--pool", "16").isdecimal()
         or int(options.get("--pool", "16")) < 1
     ):
         stop(usage)
@@ -569,6 +570,9 @@ def cases():
         expect(
             "an option given twice: status 2",
             outcome([ok], "--pool", "2", "--pool", "3")[0] == 2,
+        )
+        expect(
+            "a digit that is no number: status 2", outcome([ok], "--pool", "²")[0] == 2
         )
         gone = dict(ok, program=str(pathlib.Path(d) / "not-there"))
         s, o = outcome([gone, ok])

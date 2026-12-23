@@ -668,7 +668,7 @@ I133,"`bootstrap/recheck/caches.sh` lists too few caches for most programs, so `
 I134,fix platform assumptions in nine tests (B15),PR #134,no,no,3,fixed,antt/crates/antt/tests/cli_streams_that_cannot_be_written.rs (and five more test programs in the same commit)
 I136,"mathlib: `tools/check.py` can hang forever on Python 3.10, the minimum the README gives (CPython gh-105829) (K28)",issue #136; fix offered in #141 #238,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I138,"std: the DNS resolver silently drops a nameserver with an IPv6 zone, such as fe80::1%eth0 (L10)",issue #138; fix offered in #330,yes,yes,3,open,
-I139,par-tests: reject non-ASCII digits in --pool and leading-dash LIST (B15),PR #139,no,no,3,open,
+I139,par-tests: reject non-ASCII digits in --pool and leading-dash LIST (B15),PR #139,no,no,3,fixed,antt/tools/par-tests/par_tests.py (its own --cases)
 I140,front-page/counts: match cfg(test) with word boundary and either any() order (P6),PR #140,no,no,3,open,
 I142,AnTT sketch sweep misses an exact 10% increase in steps (P6),issue #142; fix offered in #198 #208,no,no,3,open,
 I143,antt interface DIR FILE replaces any existing FILE that is not *.antt / antt-project.json (no overwrite check) (D11),issue #143; fix offered in #210,no,yes,3,open,
