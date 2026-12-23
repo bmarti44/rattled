@@ -1,0 +1,19 @@
+error: names that start with `__test_` are the compiler's, for a crate's tests
+ --> second_names.rs:8:25
+  |
+8 | pub use self::passes as __test_1;
+  |                         ^^^^^^^^
+
+error: names that start with `__test_` are the compiler's, for a crate's tests
+ --> second_names.rs:9:25
+  |
+9 | pub use self::passes as __test_io_1;
+  |                         ^^^^^^^^^^^
+
+error: names that start with `__test_` are the compiler's, for a crate's tests
+  --> second_names.rs:14:16
+   |
+14 | pub use inner::__test_2;
+   |                ^^^^^^^^
+
+found 3 errors

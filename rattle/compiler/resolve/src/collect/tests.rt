@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: imports see the prefix, which they can't use.
 
 //! The harness is another crate, so each test is public, and has a second name in its crate's root.
 //! That name also says which harness calls it.
@@ -33,7 +34,7 @@ pub(super) fn export(names: &mut Names, test: ItemId, item: Item<'_>) -> Result<
     }
 }
 
-const PREFIX: &str = "__test_";
+pub(crate) const PREFIX: &str = "__test_";
 
 fn exported_name(test: ItemId, has_io: bool) -> Name {
     let kind = if has_io { "io_" } else { "" };
