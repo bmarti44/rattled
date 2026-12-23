@@ -88,6 +88,7 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 - **Collecting into a `BTreeMap` or a `BTreeSet` drops duplicates by `cmp`,** and never asks `==`.
 - **A derived `partial_cmp` calls `cmp`,** if the type derives both and has no type parameter. That holds even if `PartialOrd` is in an earlier `#[derive]` than `Ord`.
 - **A derived `Hash` tells variants apart by their position, as a `usize`,** whatever the enum's `repr` and discriminants.
+- **`==` of two `Arc`s or `Rc`s with one target compares the target with itself.** Rust gives `true` without that if the target is `Eq`. So here it panics if the target has a `RefCell` that is mutably borrowed, runs out of stack if the target leads back to itself, and can take exponential time if its parts share theirs, as when both halves of each level are one `Rc`. A written `==` that does more than compare shows it too.
 - **A `Discriminant` prints as an `i64`,** so one of 2^63 or more shows as negative.
 - **Function pointers compare by address,** and so are only loose. Two mentions of one constructor, such as `Some`, have different addresses. A constant whose type can hold a function pointer is refused as a pattern, and so is one whose type can hold another with a `==` that you wrote.
 - **To tighten a type,** import the traits from `std::lang::rust::native`. Its derives and impls are then the lawful ones. An operator still goes through the loose trait, so call `Ord::cmp` where a proof needs the answer.
@@ -287,6 +288,8 @@ A derived `clone` copies, and calls no field's `clone`, if the type derives `Cop
 Moving a field out of a `Box` moves the others to the stack and frees the box, so a raw pointer to one of them dangles, if another function made it or it came from a named reference. So does any raw pointer into an array, once a pattern moves one of its elements. A borrowed constant whose type names a closure, such as `&None`, lasts only for its scope if any closure in that function uses a generic parameter, so a raw pointer to it dangles after that.
 
 A `Display` impl's `fmt` is gathered whole before your own `fmt::Write` sees it, as one piece. So a writer that caps its output can't stop that impl, and endless or huge text fills memory. One that acts on each write, as an indenter does, gives other output. An impl that writes nothing hands it one empty text.
+
+A function's name takes 8 bytes, and not 0, in a constant, behind a `dyn`, and if the function is `async` or `unsafe`. Only `size_of_val`, a type's name and its `TypeId` show that.
 
 A struct or an enum isn't always passed as its only field is, even with `repr(transparent)`, or as a pointer, for an `Option` of a reference. So a `transmute` between two function pointers that differ in that is refused, also inside an `Option`, a tuple, an array or a reference. It isn't refused between two other types that hold such pointers, such as two structs or two `Vec`s, from a `&mut` to a `&`, or if only one of the pointers is in an `Option`. Nor is one that goes through another pointer, such as a `*const ()`, or that a generic function does. Then a call of the result passes garbage.
 

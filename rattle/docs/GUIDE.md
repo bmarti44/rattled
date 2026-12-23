@@ -1,6 +1,6 @@
 # A guide to Rattle
 
-<!-- Changed by the Rattled project: a program without proofs has checks, only verdict.sh gives a verdict that counts, and `--explain` shows a contract. -->
+<!-- Changed by the Rattled project in many places. The history says what and why. -->
 
 Rattle should feel familiar if you know Rust. Each value has a single owner, who can lend it to many readers with `&` or to one writer with `&mut`, and the language has structs, enums, pattern matching, generics, traits, closures and `async`.
 
@@ -252,7 +252,7 @@ Since generic code may lay out its types at run time, it can abort if a type is 
 
 ### Threads
 
-A plain `Mutex` doesn't need any proofs, but it may deadlock. To rule this out, use a `Mutex<T, Leveled>`, which gives each lock a numeric level. You then prove that your code takes locks from the highest level to the lowest and releases every guard. Rattle only proves a program free of deadlocks if its `main` is `#[total]`, which means that it can't read or write. Unlike in Rust, `lock()` and `join()` don't need an `unwrap()`.
+A plain `Mutex` doesn't need any proofs, but it may deadlock. To rule this out, use a `Mutex<T, Leveled>`, which gives each lock a numeric level. You then prove that your code takes locks from the highest level to the lowest and releases every guard. Rattle only proves a program free of deadlocks if its `main` is `#[total]`, which means that it can't read or write. Unlike in Rust, and in Rattle's Rust dialect, `lock()` and `join()` don't need an `unwrap()`.
 
 Dropping a `JoinHandle` detaches its thread, and `Relaxed` atomics behave like acquires or releases.
 

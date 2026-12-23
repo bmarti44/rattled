@@ -1,0 +1,6 @@
+Some(Greater)
+Some(Greater)
+Some(Greater)
+Some(Less)
+Some(Less)
+Greater
