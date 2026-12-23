@@ -78,6 +78,22 @@ jobs:
           name: random-${{ matrix.machine }}
           path: random
 
+  methods:
+    if: ${{ !inputs.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ask Rust which methods it lacks
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0 # a stable one, since AnTT's is older and lacks methods that are stable by now
+        run: |
+          rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+          tools/ci/library_methods.py | tee -a "$GITHUB_STEP_SUMMARY"
+
   sum:
     needs: machine
     if: always() && !inputs.seed

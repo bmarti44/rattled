@@ -127,7 +127,7 @@ No contract rules out a waker that does nothing.
 | `specs/Lemmas/` | Lemmas that other crates' proofs use |
 | `proofs/` | The proofs, in a folder for each group of modules |
 
-A new method of a type or a trait that Rust's library lacks also goes into the list in `compiler/typeck/src/checker/methods/extras.rt`, for any crate of the library. Otherwise it silently hides a program's own method of that name.
+A new method of a type or a trait that Rust's library lacks also goes into the list in `compiler/typeck/src/checker/methods/extras.rt`, for any crate of the library. Otherwise it silently hides a program's own method of that name. `tools/ci/library_methods.py` checks this each night.
 
 A crate's `default_tactic` is `auto` or one of the sets that add to it.
 

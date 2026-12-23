@@ -4,8 +4,7 @@
 //! The library's methods that Rust's library lacks. Each new one belongs here too, or it can silently hide a
 //! method that Rust would find.
 //!
-//! To make the list, each public method of the library that takes `self` was tried as `Type::name` or
-//! `Trait::name` with `rustc`. Those that it doesn't know, or calls unstable, are here.
+//! `tools/ci/library_methods.py` asks Rust about each method each night, and says which lines to add.
 
 /// Types and traits that Rust's library lacks, or has only in unstable Rust. All of their methods count.
 const OURS: &[&str] = &[
