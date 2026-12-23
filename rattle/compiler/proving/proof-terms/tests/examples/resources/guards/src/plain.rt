@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! `unlock()` also takes a guard that has no debt.
 
-use std::sync::{Leveled, Mutex, MutexGuard};
+use std::sync::{Leveled, LeveledGuard, Mutex};
 
 pub fn at_once(mutex: &Mutex<u8>) {
     mutex.lock().unlock()
@@ -27,12 +28,12 @@ pub fn under_another(mutex: &Mutex<u8>, other: &Mutex<u8, Leveled>) {
     second.unlock()
 }
 
-pub fn received<T>(guard: MutexGuard<'_, T>) {
+pub fn received<T>(guard: LeveledGuard<'_, T>) {
     guard.unlock()
 }
 
 #[total]
-pub fn received_when_total(guard: MutexGuard<'_, u8>)
+pub fn received_when_total(guard: LeveledGuard<'_, u8>)
     requires { guard.debt.is_owed ≡ false }
 {
     guard.unlock()

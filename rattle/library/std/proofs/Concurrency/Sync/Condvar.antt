@@ -1,21 +1,21 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 -- Waiting with a mutex unlocked.
 from RattleGenerated.Prelude use ThisTarget
 mod Condvar {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use covers_listed, implementing_listed, may_allocate
 from Rattle.core.specs.Threads.Guarded use guarded
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
     callee_floor, calls_down, passing_in, with_plain, the_partial
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
-from Rattle.core.specs.Lemmas.Written use fact_of, implies, impossible, vacuous, with_clause
+from Rattle.core.specs.Lemmas.Written use fact_of, implies, impossible, vacuous
 use Rattle.os.contracts {𝓁} as os_contracts
 from Rattle.os.specs.Guarded use lock_at
 from Rattle.os.specs.Lemmas.Lock.Sharing {𝓁} use is_lock_twice
-from Rattle.os.specs.Lock.Whole use holding, is_lock, lock_field
+from Rattle.os.specs.Lock.Whole use lock_field
 from Rattle.os.specs.Locking {𝓁} use acquires, to_acquire, to_drop
 use Rattle.std.contracts {𝓁} as contracts
 use Rattle.std.crate.contracts {𝓁} as private_contracts
@@ -24,14 +24,13 @@ from Rattle.std.crate.proofs.Concurrency.Sync.Mutex {𝓁} use callee_needs, may
 from Rattle.std.crate.proofs.Concurrency.Sync.Types {𝓁} use guard_type, is_guard
 use Rattle.std.crate.src
 use Rattle.std.mir
-from Rattle.std.specs.Concurrency.Mutex use Held, debt_for, guard_value, held_in, raw_level
+from Rattle.std.specs.Concurrency.Mutex use guard_value, held_in
 from RattleAssertions.Assertion {𝓁} use Resources
 from RattleContracts.Steps {𝓁, 𝓁} use by_spec, frees, leaving
 from RattleContracts.Witness {𝓁} use offers_enter
 from RattleDescriptions.Rows {𝓁} use calls_rows
 from RattleDescriptions.Use {𝓁} use partial_only
 from RattleLanguage.Value use ptr
-from RattleOwnership.Formula {𝓁} use ◌⋆◌
 from RattleOwnership.Meaning {𝓁} use mean
 from RattleOwnership.Model use left_of, listed, number, pair, right_of
 from RattleOwnership.Name {𝓁} use concrete_of
@@ -46,7 +45,7 @@ from RattleSep.Statements.Symbolic use directly
 from RattleSpecs.Contract {𝓁} use the_logic
 use RattleSpecs.Forms.Picking {0, 𝓁} as small
 from RattleSpecs.Owing use owing_spec
-from RattleSpecs.Proofs.SepAssertion {𝓁} use along, first, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepAssertion {𝓁} use first, itself, mono, same, second, ◌⨾◌
 from RattleSpecs.Proofs.SepObtaining use obtain
 from RattleSpecs.Proofs.SepQuantifiers use choosing, give
 from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
@@ -58,17 +57,9 @@ from RattleTypes.Lifetime use meet_right
 from RattleTypes.Observing use observed_possible
 from RattleTypes.Rules.Inclusion {𝓁} use included_twice
 from RattleTyping.Givens {𝓁} use use_among
-from std.Bool use false, true
 from std.List use [], ◌∷◌
 from std.Option use none
-from std.Path use refl, sym, ◌≡◌
-
-has_no_level : (it : Held) → (debt_for it).is_owed ≡ false → it.mutex ≡ 0
-has_no_level it = by_cases it.mutex
-  where
-    by_cases : (mutex : ℕ) → (debt_for (record it { mutex = mutex })).is_owed ≡ false → mutex ≡ 0
-    by_cases zero _ = refl
-    by_cases (suc _) e = let clash : true ≡ false = e in absurd (cc only clash)
+from std.Path use refl, sym
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   pub sync-mutex-impl-MutexGuard-T-wait-by_hand : goals.sync-mutex-impl-MutexGuard-T-wait
@@ -94,19 +85,16 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           let held = held_in (right_of m)
           let rest = other_values a.values
           facts ← learn [ "pre" ] (second _ ⨾ observed_possible _)
-          let (is_unowed, is_partial, _, _) = facts.1
+          let (_, is_partial, _, _) = facts.1
           let not_total = never_true B.wanted.is_total (implies is_partial)
           have [ "pre" ] [ "guard", "arguments" ] (first _)
           z ← obtain "guard" ((is_guard defines κ T).unpacks m (first_value a.values))
           rewriting 0 refl (sym z.4)
           have [ "guard" ] [ "included", "value", "lock" ] itself
           y ← obtain "lock" itself
-          let at_level = λ (mutex : ℕ). lock_at (raw_level mutex) z.0 z.2 y.0
-          let l = at_level 0
+          let l = lock_at none z.0 z.2 y.0
           let P = guarded T z.0 z.1 z.3
-          have [ "lock" ] [ "lock", "holding" ] (
-              along (λ n. mean (is_lock (at_level n) P ⋆ holding (at_level n) P held.hold))
-                (has_no_level held is_unowed.lower))
+          have [ "lock" ] [ "lock", "holding" ] itself
           have [ "value" ] [ "value" ] (choosing _ (left_of m) itself ⨾ same (mean P))
           assigning refl
           past_copies refl
@@ -170,4 +158,4 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           past_copies refl
           returning refl
           leaving [ "guard" ] refl
-              (choosing _ (pair x numbers) (with_clause λ _. refl))
+              (choosing _ (pair x numbers) (with_plain λ _. tt))

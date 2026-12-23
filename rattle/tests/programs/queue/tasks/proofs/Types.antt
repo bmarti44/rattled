@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 -- `Queue.antt`'s lemmas, at the types as the compiler names them.
 from RattleGenerated.Prelude use ThisTarget
@@ -171,7 +172,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
 
     abbrev pub guard_name : Names → Lifetime → Name
     guard_name q κ =
-        (std_contracts.sync-mutex-MutexGuard-source S.declarations κ (pending_source q)).name
+        (std_contracts.sync-mutex-LeveledGuard-source S.declarations κ (pending_source q)).name
 
     mod _ (G : Basics) where
       pub the_pending :

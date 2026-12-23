@@ -1,0 +1,540 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: taken from `Mutex.antt` and `Types.antt`, for the guard's own type.
+
+-- `lock` of a `Mutex<T, Leveled>`, and its guard.
+from RattleGenerated.Prelude use ThisTarget
+mod Leveled {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use callee_floor, calls_down, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use implementing_listed, may_allocate
+from Rattle.core.specs.Lemmas.Written use fact_among, fact_of, to_clause, with_clause
+from Rattle.core.specs.Threads.Guarded use guarded
+use Rattle.os.contracts {𝓁} as os_contracts
+from Rattle.os.specs.Guarded use lock_at, lock_of, value_of
+from Rattle.os.specs.Lemmas.Lock.Basics {𝓁} use not_both
+from Rattle.os.specs.Lemmas.Lock.Sharing {𝓁} use is_lock_twice
+from Rattle.os.specs.Lock.Whole use lock_field
+from Rattle.os.specs.Locking {𝓁} use acquires, to_acquire, to_drop, to_release
+use Rattle.std.contracts {𝓁} as contracts
+use Rattle.std.crate.goals {𝓁} as goals
+from Rattle.std.crate.proofs.Concurrency.Allocating {𝓁} use allocating_by
+from Rattle.std.crate.proofs.Concurrency.Sync.Guards {𝓁} use
+    IsGuard, guard_shares, guard_shorter, guard_view, lend_value
+from Rattle.std.crate.proofs.Concurrency.Sync.Mutex {𝓁} use
+    MayLockAt, callee_needs, calls_acquire, calls_release, is_lowest, may_acquire, same_debt,
+    the_mutex, the_row, usual_row
+from Rattle.std.crate.proofs.Concurrency.Sync.Releasing {𝓁} use after_paying, releasing_lock
+from Rattle.std.crate.proofs.Concurrency.Sync.Types {𝓁} use
+    Leveled, Mutex, applied_to, look_mutex, value_is_reference
+use Rattle.std.crate.src
+use Rattle.std.mir
+from Rattle.std.specs.Concurrency.Mutex use
+    debt_for, decode_guard, guard_definition, guard_owned, guard_value, held_in, mutex_holds,
+    raw_level
+use Rattle.std.types {𝓁} as types
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌-∗◌, ◌∗◌, ◌⊢◌
+from RattleAssertions.Shares use Share, whole
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use by_spec, frees, implementing_spec, leaving
+from RattleContracts.Witness {𝓁} use offers_enter, unpinned
+from RattleDescriptions.DataType {𝓁} use fixed_in, parameters_in, type_arguments
+from RattleDescriptions.Heads use TypeHead
+from RattleDescriptions.Linking.HostFacts {𝓁} use Supports, SupportsAtomicPointers
+from RattleDescriptions.Locking use Acquires, EndsWithin, owed_with, owing_only, paying
+from RattleDescriptions.Use {𝓁} use lower_rank, of_the_host
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Types use Concrete, next_arg, no_args
+from RattleLanguage.Value use Pointer, Value, ptr, unit
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Formula {𝓁} use Definition, Row, fpoints
+from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
+from RattleOwnership.Meaning {𝓁} use mean, shared
+from RattleOwnership.Model use Model, left_of, listed, number, number_of, pair, right_of
+from RattleOwnership.Name {𝓁} use
+    Name, Subtype, concrete_of, item, region, sub_args, sub_fixed, sub_nothing, sub_region
+from RattleOwnership.Place {𝓁} use points
+from RattleOwnership.Proofs.Lifetime use ⊑_trans
+from RattleOwnership.References use mut, mut_now, scalar_model
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Stored.World {𝓁} use ◌⇛◌
+from RattleOwnership.Tokens use Token
+from RattleOwnership.Values use
+    field_pointer, first_value, non_null_type, pointer_of, raw_pointer_type
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Fields {𝓁} use points_field
+from RattleSep.Places.Laws {𝓁} use points_place, points_room, points_typed
+from RattleSep.Places.Typing use declared_variants, the_variant
+from RattleSep.Script {𝓁} use resuming
+from RattleSep.Statements.Accesses {𝓁} use loading_from
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use addressing, addressing_part
+from RattleSep.Statements.Rules {𝓁} use argument
+from RattleSep.Statements.Steps {𝓁} use assigning, calling, finishing, returning, rewriting
+from RattleSep.Statements.Symbolic use directly
+from RattleSpecs.Accounts use account_of
+from RattleSpecs.Contract {𝓁} use the_logic
+use RattleSpecs.Forms.Picking {0, 𝓁} as small
+from RattleSpecs.Owing use owing_spec
+from RattleSpecs.Proofs.SepAssertion {𝓁} use
+    add_emp, alone, along, first, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give, picking
+from RattleSpecs.Proofs.SepScript {𝓁} use have, update, ◌>>=◌, ◌>>◌
+from RattleSpecs.Steps {𝓁, 𝓁} use on_thread
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleTypes.Builtin.Owned {𝓁} use scalar_in
+from RattleTypes.Builtin.Shared {𝓁} use read_close, read_open, ref_in, ref_out
+from RattleTypes.Lifetime use meet_left, meet_right
+from RattleTypes.Observing use observed_possible
+from RattleTypes.Rules.Inclusion {𝓁} use included_twice
+from RattleTypes.Rules.Ownership {𝓁} use Shares, look, pack, unpack
+from RattleTyping.Givens {𝓁} use use_among
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev leveled_head : TypeHead
+leveled_head = types.sync-mutex-LeveledGuard-head
+
+abbrev leveled_arguments : Lifetime → Name → Name
+leveled_arguments κ T = type_arguments leveled_head [ concrete_of T ] [] [ region κ, T ]
+
+abbrev leveled_type : Name → Concrete
+leveled_type T = applied_to leveled_head (concrete_of T)
+
+abbrev LeveledGuard : Lifetime → Name → Name
+LeveledGuard κ T = item (leveled_type T) leveled_head.id (leveled_arguments κ T)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  abbrev pub leveled_meaning : Name → Definition
+  leveled_meaning a =
+      let it = parameters_in leveled_head a in
+      guard_definition (fixed_in a).self (it.type 1) (it.lifetime 0)
+
+  mod _ (it : Defines leveled_head.id leveled_meaning) where
+    leveled_varies : (κ : Lifetime) (T : Name) (m : Model) (v : Value) (b : Name)
+        → Subtype b (leveled_arguments κ T)
+        → mean ((leveled_meaning b).owned m v) ⊢ mean (guard_owned (mutex_holds T) (leveled_type T) T κ m v)
+    leveled_varies κ T m v _
+          (sub_args sub_fixed (sub_args (sub_region longer) (sub_args sub_fixed sub_nothing))) =
+        guard_shorter (mutex_holds T) (leveled_type T) T m v longer
+
+    pub is_leveled : (κ : Lifetime) (T : Name) → IsGuard (mutex_holds T) (LeveledGuard κ T) T κ
+    is_leveled κ T = record {
+      unpacks = λ m v. unpack _ _ _ it _ (leveled_varies κ T m v);
+      packs = λ m v. pack m v it _ (leveled_arguments κ T);
+    }
+
+    each_leveled_shares : {ϝ α κ : Lifetime} (T : Name) (m : Model) (p : Pointer)
+        → ϝ ⊑ α
+        → α ⊑ κ
+        → (b : Name) (γ : Lifetime) → Subtype b (leveled_arguments κ T)
+        → let c = leveled_type T in
+          Shares (item c leveled_head.id b) (leveled_meaning b) ϝ α γ m p (guard_view c T α m p)
+    each_leveled_shares T m p lasts implied _ γ
+          (sub_args sub_fixed
+            (sub_args (sub_region {α = ν} longer) (sub_args sub_fixed sub_nothing))) =
+        guard_shares (is_leveled ν T) lasts (⊑_trans implied longer) γ m p
+
+    pub look_leveled : {α κ : Lifetime} (T : Name) (τ : Token) (m : Model) (p : Pointer)
+        → τ.lifetime ⊑ α
+        → α ⊑ κ
+        → shared (LeveledGuard κ T) α m p ∗ alive τ ⇛ guard_view (leveled_type T) T α m p ∗ alive τ
+    look_leveled T τ m p lasts implied =
+        look _ _ _ _ _ it _ lasts (each_leveled_shares T m p lasts implied)
+
+  mod _ (is_declared : S.declarations.types leveled_head.id ≡ some mir.sync-mutex-LeveledGuard)
+      (T : Name) (q : Share) (p lock value : Pointer) where
+    abbrev pub guard_at : Assertion
+    guard_at = points (leveled_type T) q p (guard_value (leveled_type T) lock value)
+
+    pub lock_of_leveled :
+        let field = points raw_pointer_type q (field_pointer (leveled_type T) 0 0 p) (ptr lock) in
+        guard_at ⊢ field ∗ (field -∗ guard_at)
+    lock_of_leveled =
+        points_field _ _
+          (the_variant (declared_variants is_declared (next_arg (concrete_of T) no_args) refl) 0
+            refl)
+          (ptr lock, (ptr value, tt)) 0 refl
+        ⨾ mono itself (picking _ (ptr lock))
+
+    pub value_of_leveled :
+        let field = points non_null_type q (field_pointer (leveled_type T) 0 1 p) (ptr value) in
+        guard_at ⊢ field ∗ (field -∗ guard_at)
+    value_of_leveled =
+        points_field _ _
+          (the_variant (declared_variants is_declared (next_arg (concrete_of T) no_args) refl) 0
+            refl)
+          (ptr lock, (ptr value, tt)) 1 refl
+        ⨾ mono itself (picking _ (ptr value))
+
+  -- ---- `Mutex::lock`, where the level counts
+
+  pub sync-mutex-impl-Mutex-T-Leveled-lock-by_hand : goals.sync-mutex-impl-Mutex-T-Leveled-lock
+  sync-mutex-impl-Mutex-T-Leveled-lock-by_hand _ _ _ _ _ _ true =
+      λ caller. absurd (not_both refl caller.suits.3)
+  sync-mutex-impl-Mutex-T-Leveled-lock-by_hand G B g uses _ _ false =
+      let all = goals.sync-mutex-impl-Mutex-T-Leveled-lock-uses in
+      let has = use_among G B.callees all uses in
+      let fact = fact_among G B.callees all uses in
+      let K = known_by G B.callees all uses in
+      let it = the_mutex K (has contracts.sync-mutex-Mutex-ownership refl) refl in
+      let defines = has contracts.sync-mutex-LeveledGuard-ownership refl in
+      implementing_spec src.sync-mutex-impl-Mutex-T-Leveled-lock [ concrete_of g.T.name ]
+        (usual_row contracts.sync-mutex-impl-Mutex-T-Leveled-lock-locking B g) K refl refl
+        λ caller arguments. do
+          let T = g.T.name
+          let L = Leveled
+          let a = caller.picked.0
+          let κ = a.ghost.0 0
+          let mutex = number_of (left_of a.models)
+          let p = pointer_of (first_value a.values)
+          let lasts = ⊑_trans caller.lasts (meet_left κ B.witnesses.during)
+          let offers = passed_on B caller.thread (callee_floor B 1).measure caller.suits.0
+          let pointers = fact (of_the_host 1 SupportsAtomicPointers) refl
+          are_given ← obtain "pre" itself
+          rewriting 0 refl (ap (λ values. argument values 0) (sym are_given))
+          have [ "pre" ] [ "alive", "thread", "mutex", "clauses", "_" ] itself
+          facts ← learn [ "clauses" ] (observed_possible _)
+          let instance allocating = allocating_by B.wanted (facts.1).2
+          have [ "mutex" ] [ "mutex" ] (
+              first _
+              ⨾ ref_out ⦃B = G.runtime.builtins⦄ κ (Mutex T L) (left_of a.models)
+                  (first_value a.values))
+          update [ "mutex", "alive" ] [ "lock", "alive" ] (
+              look_mutex it T L
+                ⦃A = record { aligned = (fact (of_the_host 0 Supports) refl).aligns_atomics }⦄
+                ⦃W = record { aligned = pointers.aligned; wide = pointers.wide }⦄ κ caller.token
+                (left_of a.models) p lasts)
+          β ← obtain "lock" itself
+          have [ "lock" ] [ "included", "lock" ] itself
+          z ← obtain "lock" itself
+          let l = lock_at (raw_level mutex) β (lock_of (concrete_of (Mutex T L)) p) z.1
+          let value = value_of (concrete_of (Mutex T L)) p
+          let P = guarded T β z.0 value
+          have [ "included" ] [ "included", "longer" ] (included_twice _ _)
+          have [ "lock" ] [ "lock", "copy" ] (is_lock_twice l P)
+          addressing refl z.2
+          past_copies refl
+          let spec = acquires κ l P (callee_needs B).fold
+          let callee =
+              the_row G B os_contracts.lock-acquire-contract os_contracts.lock-acquire-rows
+                (record {}) (has (calls_acquire lower_rank) refl) (tt, tt) (to_acquire κ l P)
+          let may = may_acquire B.wanted (callee_floor B 1) caller.thread mutex offers λ is_total.
+              subst (λ before. EndsWithin before (MayLockAt mutex)) (sym caller.suits.2)
+                (facts.1.1 is_total)
+          let me : small.Caller spec.contract = record {
+            picked = tt;
+            token = caller.token;
+            thread = caller.thread;
+            lasts = lasts;
+            suits = may;
+          }
+          _ ←
+              calling (λ v. mean ((owing_spec spec).post me v))
+                [ "alive", "thread", "longer", "copy" ] "post" refl directly
+                (by_spec [ (raw_pointer_type, ptr l.pointer) ] callee me
+                  ⦃calm = frees (callee_needs B).fold caller.thread _ _
+                    (offers_enter (callee_needs B) caller.thread offers)⦄
+                  refl (calls_down B 1) (give refl))
+          have [ "post" ] [ "alive", "post" ] itself
+          hold ← obtain "post" itself
+          have [ "post" ] [ "thread", "value", "holding" ] itself
+          x ← obtain "value" itself
+          let numbers =
+              listed [ number mutex, number (lock_field {𝓁} l 0).address, number hold.0, number hold.1 ]
+          let held = held_in numbers
+          let m = pair x numbers
+          have [ "thread" ] [ "thread" ] (
+              along (λ debts. on_thread (record caller.thread { owes = debts }))
+                (same_debt β l.pointer z.1 caller.thread.owes held refl))
+          have [ "included", "value", "lock", "holding" ] [ "guard" ] (
+              choosing _ (β, z.0, l.pointer, value, refl)
+                (mono itself (mono itself (choosing _ (z.1, refl) itself)))
+              ⨾ (is_leveled defines κ T).packs m (guard_value (leveled_type T) l.pointer value))
+          addressing refl z.2
+          past_copies refl
+          addressing_part refl refl (value_is_reference it T L p z.2)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          returning refl
+          let after =
+              owing_only (owed_with (debt_for held) caller.thread.owes) (account_of caller.thread)
+          let acquired : Acquires (debt_for held) caller.picked.1 after =
+              subst (λ before. Acquires (debt_for held) before after) caller.suits.2
+                (record { is_lowest = is_lowest caller.thread mutex may.1; owes_it = refl })
+          finishing [ "alive", "thread", "guard" ] (
+              mono itself (
+                choosing _ after (
+                  mono itself (
+                    add_emp
+                    ⨾ mono itself (
+                        choosing _ m (
+                          with_plain (λ _.
+                            (record { lower = record { is_owed = refl; level = refl } }, acquired))
+                          ⨾ mono itself alone))))))
+
+  -- ---- The guard
+
+  pub sync-mutex-impl-LeveledGuard-T-unlock-by_hand : goals.sync-mutex-impl-LeveledGuard-T-unlock
+  sync-mutex-impl-LeveledGuard-T-unlock-by_hand _ _ _ _ _ _ true =
+      λ caller. absurd (not_both refl caller.suits.3)
+  sync-mutex-impl-LeveledGuard-T-unlock-by_hand G B g uses met _ false =
+      let all = goals.sync-mutex-impl-LeveledGuard-T-unlock-uses in
+      let has = use_among G B.callees all uses in
+      let K = known_by G B.callees all uses in
+      let defines = has contracts.sync-mutex-LeveledGuard-ownership refl in
+      implementing_spec src.sync-mutex-impl-LeveledGuard-T-unlock [ concrete_of g.T.name ]
+        (usual_row contracts.sync-mutex-impl-LeveledGuard-T-unlock-locking B g) K refl refl
+        λ caller arguments. do
+          let a = caller.picked.0
+          let κ = g.lifetime-0
+          let m = left_of a.models
+          let held = held_in (right_of m)
+          are_given ← obtain "pre" itself
+          have [ "pre" ] [ "alive", "thread", "guard", "clauses", "_" ] itself
+          facts ← learn [ "clauses" ] (observed_possible _)
+          let instance allocating = allocating_by B.wanted (facts.1).2
+          z ←
+              obtain "guard"
+                (first _ ⨾ (is_leveled defines κ g.T.name).unpacks m (first_value a.values))
+          rewriting 0 refl (ap (λ values. argument values 0) (sym are_given) ∙ sym z.4)
+          have [ "guard" ] [ "included", "value", "lock" ] itself
+          y ← obtain "lock" itself
+          let l = lock_at (raw_level held.mutex) z.0 z.2 y.0
+          let P = guarded g.T.name z.0 z.1 z.3
+          have [ "lock" ] [ "lock", "holding" ] itself
+          have [ "value" ] [ "value" ] (choosing _ (left_of m) itself ⨾ same (mean P))
+          past_copies refl
+          assigning refl
+          past_copies refl
+          let declared = λ (row : Row).
+              the_row {row = row} G B os_contracts.lock-release-contract
+                os_contracts.lock-release-rows (record {}) (has calls_release refl)
+                (tt, tt)
+          _ ←
+              calling (λ _. after_paying caller.token caller.thread (debt_for held))
+                [ "alive", "thread", "included", "lock", "value", "holding" ] "post" refl directly
+                (releasing_lock B κ l P held.hold caller.token caller.thread (debt_for held)
+                  (declared _ (to_release κ l P)) (declared _ (to_drop κ l P))
+                  (λ others. same_debt z.0 z.2 y.0 others held y.1)
+                  (⊑_trans caller.lasts (fact_of met.0.satisfied)) caller.suits.0)
+          returning refl
+          have [ "post" ] [ "alive", "thread" ] itself
+          have [] [ "result" ] (scalar_in ⦃B = G.runtime.builtins⦄ Ty.unit unit)
+          finishing [ "alive", "thread", "result" ] (
+              mono itself (
+                choosing _ (paying (debt_for held) (account_of caller.thread)) (
+                  mono itself (
+                    add_emp
+                    ⨾ mono itself (
+                        choosing _ (scalar_model unit) (
+                          with_clause (λ _.
+                            ap (paying (debt_for held)) (sym caller.suits.2))
+                          ⨾ mono itself alone))))))
+
+  pub sync-mutex-impl-Drop-for-LeveledGuard-T-drop-by_hand :
+      goals.sync-mutex-impl-Drop-for-LeveledGuard-T-drop
+  sync-mutex-impl-Drop-for-LeveledGuard-T-drop-by_hand G B g uses met _ =
+      let all = goals.sync-mutex-impl-Drop-for-LeveledGuard-T-drop-uses in
+      let has = use_among G B.callees all uses in
+      let K = known_by G B.callees all uses in
+      let defines = has contracts.sync-mutex-LeveledGuard-ownership refl in
+      implementing_listed src.sync-mutex-impl-Drop-for-LeveledGuard-T-drop [ concrete_of g.T.name ]
+        contracts.sync-mutex-impl-Drop-for-LeveledGuard-T-drop-contract none B g K
+        refl refl
+        λ permitted (a, _) τ t during suits. do
+          let instance allocating = may_allocate B.wanted permitted refl
+          let instance calm = entered B t suits
+          let T = g.T.name
+          let κ = g.lifetime-0
+          let lasts =
+              ⊑_trans during (⊑_trans (meet_right (a.ghost.0 0) _) (fact_of met.0.satisfied))
+          let m = left_of a.models
+          let held = held_in (right_of m)
+          let p = pointer_of (first_value a.values)
+          v ← obtain "pre" (
+              first _
+              ⨾ first _
+              ⨾ unpinned (leveled_type T) (leveled_arguments κ T) m p defines λ _. refl)
+          have [ "pre" ] [ "bytes", "guard" ] itself
+          z ← obtain "guard" ((is_leveled defines κ T).unpacks m v)
+          have [ "guard" ] [ "included", "value", "lock" ] itself
+          y ← obtain "lock" itself
+          let l = lock_at (raw_level held.mutex) z.0 z.2 y.0
+          let P = guarded T z.0 z.1 z.3
+          have [ "lock" ] [ "lock", "holding" ] itself
+          have [ "value" ] [ "value" ] (choosing _ (left_of m) itself ⨾ same (mean P))
+          is_place ← learn [ "bytes" ] (points_place _ _ _ _)
+          addressing refl is_place
+          loading_from _ _ _ "bytes" refl (
+              along (points (leveled_type T) whole p) (sym z.4)
+              ⨾ lock_of_leveled (K.has_types leveled_head.id _ refl) T whole p z.2 z.3)
+          past_copies refl
+          let callee =
+              the_row G B os_contracts.lock-release-contract os_contracts.lock-release-rows
+                (record {}) (has calls_release refl) (tt, tt) (to_drop κ l P)
+          _ ←
+              invoking τ t callee held.hold [ "included", "lock", "value", "holding" ] "_" refl
+                lasts tt (calls_down B 1) itself
+          returning refl
+          leaving [ "bytes" ] refl (
+              choosing _ (scalar_model unit) (
+                alone
+                ⨾ mono (points_room _ _ _) (scalar_in ⦃B = G.runtime.builtins⦄ Ty.unit unit)
+                ⨾ with_clause λ _. tt))
+
+  pub sync-mutex-impl-Drop-for-LeveledGuard-T-drop-releasing-by_hand :
+      goals.sync-mutex-impl-Drop-for-LeveledGuard-T-drop-releasing
+  sync-mutex-impl-Drop-for-LeveledGuard-T-drop-releasing-by_hand _ _ _ _ _ _ true =
+      λ caller. absurd (not_both refl caller.suits.3)
+  sync-mutex-impl-Drop-for-LeveledGuard-T-drop-releasing-by_hand G B g uses met _ false =
+      let all = goals.sync-mutex-impl-Drop-for-LeveledGuard-T-drop-uses in
+      let has = use_among G B.callees all uses in
+      let K = known_by G B.callees all uses in
+      let defines = has contracts.sync-mutex-LeveledGuard-ownership refl in
+      implementing_spec src.sync-mutex-impl-Drop-for-LeveledGuard-T-drop [ concrete_of g.T.name ]
+        (usual_row contracts.sync-mutex-impl-Drop-for-LeveledGuard-T-drop-locking B g) K refl refl
+        λ caller arguments. do
+          let a = caller.picked.0
+          let T = g.T.name
+          let κ = g.lifetime-0
+          let m = left_of a.models
+          let held = held_in (right_of m)
+          let p = pointer_of (first_value a.values)
+          are_given ← obtain "pre" itself
+          have [ "pre" ] [ "alive", "thread", "place", "clauses", "_" ] itself
+          rewriting 0 refl (ap (λ values. argument values 0) (sym are_given))
+          v ←
+              obtain "place"
+                (first _ ⨾ unpinned (leveled_type T) (leveled_arguments κ T) m p defines λ _. refl)
+          have [ "place" ] [ "bytes", "guard" ] itself
+          z ← obtain "guard" ((is_leveled defines κ T).unpacks m v)
+          have [ "guard" ] [ "included", "value", "lock" ] itself
+          y ← obtain "lock" itself
+          let l = lock_at (raw_level held.mutex) z.0 z.2 y.0
+          let P = guarded T z.0 z.1 z.3
+          have [ "lock" ] [ "lock", "holding" ] itself
+          have [ "value" ] [ "value" ] (choosing _ (left_of m) itself ⨾ same (mean P))
+          is_place ← learn [ "bytes" ] (points_place _ _ _ _)
+          addressing refl is_place
+          loading_from _ _ _ "bytes" refl (
+              along (points (leveled_type T) whole p) (sym z.4)
+              ⨾ lock_of_leveled (K.has_types leveled_head.id _ refl) T whole p z.2 z.3)
+          past_copies refl
+          let declared = λ (row : Row).
+              the_row {row = row} G B os_contracts.lock-release-contract
+                os_contracts.lock-release-rows (record {}) (has calls_release refl)
+                (tt, tt)
+          facts ← learn [ "clauses" ] (observed_possible _)
+          let instance allocating = allocating_by B.wanted (facts.1).2
+          _ ←
+              calling (λ _. after_paying caller.token caller.thread (debt_for held))
+                [ "alive", "thread", "included", "lock", "value", "holding" ] "post" refl directly
+                (releasing_lock B κ l P held.hold caller.token caller.thread (debt_for held)
+                  (declared _ (to_release κ l P)) (declared _ (to_drop κ l P))
+                  (λ others. same_debt z.0 z.2 y.0 others held y.1)
+                  (⊑_trans caller.lasts
+                    (⊑_trans (meet_right (a.ghost.0 0) _) (fact_of met.0.satisfied)))
+                  caller.suits.0)
+          returning refl
+          have [ "post" ] [ "alive", "thread" ] itself
+          have [] [ "result" ] (scalar_in ⦃B = G.runtime.builtins⦄ Ty.unit unit)
+          finishing [ "alive", "thread", "bytes", "result" ] (
+              mono itself (
+                choosing _ (paying (debt_for held) (account_of caller.thread)) (
+                  mono itself (
+                    add_emp
+                    ⨾ mono itself (
+                        choosing _ (scalar_model unit) (
+                          mono (points_room _ _ _) itself
+                          ⨾ with_clause (λ _.
+                            ap (paying (debt_for held)) (sym caller.suits.2))
+                          ⨾ mono itself alone))))))
+
+  pub sync-mutex-impl-Deref-for-LeveledGuard-T-deref-by_hand :
+      goals.sync-mutex-impl-Deref-for-LeveledGuard-T-deref
+  sync-mutex-impl-Deref-for-LeveledGuard-T-deref-by_hand G B g uses _ _ =
+      let f = contracts.sync-mutex-impl-Deref-for-LeveledGuard-T-deref-contract in
+      let all = goals.sync-mutex-impl-Deref-for-LeveledGuard-T-deref-uses in
+      let K = known_by G B.callees all uses in
+      let defines = use_among G B.callees all uses contracts.sync-mutex-LeveledGuard-ownership refl in
+      implementing src.sync-mutex-impl-Deref-for-LeveledGuard-T-deref
+        (f.at_generics S.declarations g).generic_args (goal_contract f none B g) K refl refl
+        λ (a, _) τ _ during _. do
+          let α = a.ghost.0 0
+          let lasts = ⊑_trans during (meet_left α B.witnesses.during)
+          let c = leveled_type g.T.name
+          let m = left_of a.models
+          let p = pointer_of (first_value a.values)
+          facts ← learn [ "pre" ] (second _ ⨾ observed_possible _)
+          have [ "pre" ] [ "guard" ] (
+              first _
+              ⨾ first _
+              ⨾ ref_out ⦃B = G.runtime.builtins⦄ α (LeveledGuard g.lifetime-0 g.T.name) m
+                  (first_value a.values))
+          update [ "guard", "alive" ] [ "guard", "alive" ]
+              (look_leveled defines g.T.name τ m p lasts facts.1.3.0)
+          z ← obtain "guard" itself
+          have [ "guard" ] [ "bytes", "value" ] itself
+          update [ "bytes", "alive" ] [ "bytes" ] (read_open _ τ c p (guard_value c z.0 z.1) lasts)
+          q ← obtain "bytes" itself
+          have [ "bytes" ] [ "opened", "bytes" ] itself
+          let field = value_of_leveled (K.has_types leveled_head.id _ refl) g.T.name q p z.0 z.1
+          is_reference ← learn [ "bytes" ] (field ⨾ first _ ⨾ points_typed _ _ _ _)
+          past_copies refl
+          loading_from _ _ _ "bytes" refl field
+          past_copies refl
+          addressing_part refl refl is_reference
+          past_copies refl
+          update [ "opened", "bytes" ] [ "alive" ]
+              (read_close emp α τ (fpoints c q p (guard_value c z.0 z.1)))
+          returning refl
+          leaving [ "value" ] refl (
+              choosing _ (left_of m) (
+                ref_in ⦃B = G.runtime.builtins⦄ α g.T.name (left_of m) (ptr z.1)
+                ⨾ with_clause λ _. refl))
+
+  pub sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut-by_hand :
+      goals.sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut
+  sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut-by_hand G B g uses _ _ =
+      let f = contracts.sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut-contract in
+      let all = goals.sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut-uses in
+      let K = known_by G B.callees all uses in
+      let defines = use_among G B.callees all uses contracts.sync-mutex-LeveledGuard-ownership refl in
+      implementing src.sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut
+        (f.at_generics S.declarations g).generic_args (goal_contract f none B g) K refl refl
+        λ (a, _) τ _ during _. do
+          let lasts = ⊑_trans during (meet_left (a.ghost.0 0) B.witnesses.during)
+          let self = left_of a.models
+          facts ← learn [ "pre" ] (second _ ⨾ observed_possible _)
+          have [ "pre" ] [ "guard" ] (first _ ⨾ first _)
+          update [ "guard", "alive" ] [ "guard" ] (
+              lend_value ⦃B = G.runtime.builtins⦄ (is_leveled defines g.lifetime-0 g.T.name) τ lasts
+                facts.1.3.0 self (first_value a.values))
+          z ← obtain "guard" itself
+          have [ "guard" ] [ "bytes", "later" ] itself
+          let field =
+              value_of_leveled (K.has_types leveled_head.id _ refl) g.T.name whole
+                (pointer_of (first_value a.values)) z.0 z.1
+          is_reference ← learn [ "bytes" ] (field ⨾ first _ ⨾ points_typed _ _ _ _)
+          past_copies refl
+          loading_from _ _ _ "bytes" refl field
+          past_copies refl
+          addressing_part refl refl is_reference
+          past_copies refl
+          update [ "later", "bytes" ] [ "value", "alive" ] (resuming _)
+          returning refl
+          leaving [ "value" ] refl (
+              for_each λ ε. choosing _ (mut ε (left_of (mut_now self))) (
+                mono itself (
+                  to_clause λ π ends_so. record {
+                    value = refl;
+                    unnamed-2 = ap (decode_guard g.T.decode π) ends_so;
+                  })))

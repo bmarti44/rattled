@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 -- The laws of the mutex and its guard: their variance, their fields, and how each is shared.
 mod Types {𝓁} where
@@ -17,7 +18,7 @@ from Rattle.std.crate.proofs.Concurrency.Sync.Guards {𝓁} use
     IsGuard, guard_shares, guard_shorter, guard_view
 use Rattle.std.mir
 from Rattle.std.specs.Concurrency.Mutex use
-    definition, guard_definition, guard_owned, mutex_holds, guard_value, number_in, raw_level
+    definition, guard_owned, guard_value, number_in, plain_guard_definition, plain_holds, raw_level
 use Rattle.std.types {𝓁} as types
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, ◌-∗◌, ◌∗◌, ◌⊢◌
 from RattleAssertions.Quantifiers use exists
@@ -99,17 +100,17 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   abbrev pub guard_meaning : Name → Definition
   guard_meaning a =
       let it = parameters_in guard_head a in
-      guard_definition (fixed_in a).self (it.type 1) (it.lifetime 0)
+      plain_guard_definition (fixed_in a).self (it.type 1) (it.lifetime 0)
 
   mod _ (it : Defines guard_head.id guard_meaning) where
     guard_varies : (κ : Lifetime) (T : Name) (m : Model) (v : Value) (b : Name)
         → Subtype b (guard_arguments κ T)
-        → mean ((guard_meaning b).owned m v) ⊢ mean (guard_owned (mutex_holds T) (guard_type T) T κ m v)
+        → mean ((guard_meaning b).owned m v) ⊢ mean (guard_owned (plain_holds T) (guard_type T) T κ m v)
     guard_varies κ T m v _
           (sub_args sub_fixed (sub_args (sub_region longer) (sub_args sub_fixed sub_nothing))) =
-        guard_shorter (mutex_holds T) (guard_type T) T m v longer
+        guard_shorter (plain_holds T) (guard_type T) T m v longer
 
-    pub is_guard : (κ : Lifetime) (T : Name) → IsGuard (mutex_holds T) (MutexGuard κ T) T κ
+    pub is_guard : (κ : Lifetime) (T : Name) → IsGuard (plain_holds T) (MutexGuard κ T) T κ
     is_guard κ T = record {
       unpacks = λ m v. unpack _ _ _ it _ (guard_varies κ T m v);
       packs = λ m v. pack m v it _ (guard_arguments κ T);

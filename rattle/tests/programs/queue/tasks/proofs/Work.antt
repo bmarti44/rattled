@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 -- `Queue::work`
 from RattleGenerated.Prelude use ThisTarget
@@ -199,7 +200,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               inner ←
                   invoking σ t
                     (callee
-                      std_contracts.sync-mutex-impl-DerefMut-for-MutexGuard-T-deref_mut-contract
+                      std_contracts.sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut-contract
                       (record { lifetime-0 = κ; T = P; T-lives = it.a }) σ.lifetime refl
                       (tt, guard_lasts it G q κ (record floor { during = σ.lifetime })
                         (⊑_trans ⊑_parent live) in_queue))
@@ -275,7 +276,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                 addressing refl is_slot
                 _ ←
                     invoking own_half t
-                      (callee std_contracts.sync-mutex-impl-Drop-for-MutexGuard-T-drop-contract
+                      (callee std_contracts.sync-mutex-impl-Drop-for-LeveledGuard-T-drop-contract
                         (record { lifetime-0 = κ; T = P; T-lives = it.a }) κ refl
                         (tt, guard_lasts it G q κ (record floor { during = κ }) ⊑_refl in_queue))
                       (passing κ tt [ last ] [ ptr slot ]) [ "guard" ] "slot" refl (in_each 1 live)
@@ -369,7 +370,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               addressing refl is_slot
               _ ←
                   invoking own_half t
-                    (callee std_contracts.sync-mutex-impl-Drop-for-MutexGuard-T-drop-contract
+                    (callee std_contracts.sync-mutex-impl-Drop-for-LeveledGuard-T-drop-contract
                       (record { lifetime-0 = κ; T = P; T-lives = it.a }) κ refl
                       (tt, guard_lasts it G q κ (record floor { during = κ }) ⊑_refl in_queue))
                     (passing κ tt [ last ] [ ptr slot ]) [ "guard" ] "slot" refl (in_each 1 live)

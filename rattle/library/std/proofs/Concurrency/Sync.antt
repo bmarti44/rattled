@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 -- The mutex, and sleeping on a word.
 
 pub mod Guards
 pub mod Types
 pub mod Mutex
+pub mod Leveled
 pub mod Relocking
 pub mod MutexDrop
 pub mod Keyed

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! Function pointers.
 
@@ -134,9 +135,9 @@ pub mod with_io {
 // Limit: A pointer to a function with ghost parameters, starred clauses, or clauses about IO or locks.
 // Error: a pointer to a function with ghosts
 pub mod locking {
-    use std::sync::{Leveled, Mutex, MutexGuard};
+    use std::sync::{Leveled, LeveledGuard, Mutex};
 
-    pub fn case() -> fn(&Mutex<u8, Leveled>) -> MutexGuard<'_, u8> {
+    pub fn case() -> fn(&Mutex<u8, Leveled>) -> LeveledGuard<'_, u8> {
         Mutex::<u8, Leveled>::lock
     }
 }

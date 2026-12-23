@@ -1,0 +1,16 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Waiting takes the guard of a plain mutex. That of a mutex with a level owes a release, so it can't be passed.
+
+use std::sync::{Condvar, Leveled, Mutex};
+
+fn plain(mutex: &Mutex<u8>, changed: &Condvar) {
+    let guard = changed.wait(mutex.lock());
+    let guard = changed.wait_while(guard, |value| *value == 0);
+    guard.unlock();
+}
+
+fn leveled(mutex: &Mutex<u8, Leveled>, changed: &Condvar) {
+    let guard = changed.wait(mutex.lock());
+}

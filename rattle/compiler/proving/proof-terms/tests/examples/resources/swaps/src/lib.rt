@@ -1,20 +1,21 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! Specs that change their thread's account. Their callers are in `callers`.
 
 mod callers;
 mod closures;
 
-use std::sync::{Leveled, Mutex, MutexGuard};
+use std::sync::{Leveled, LeveledGuard, Mutex};
 
-pub fn unlock(guard: MutexGuard<'_, u8>)
+pub fn unlock(guard: LeveledGuard<'_, u8>)
     spec { λ run. releasing (λ _ _. panics_only_if (Lift ⊥)) (λ _ guard. guard.debt) run }
 {
     guard.unlock()
 }
 
-pub fn set_and_drop(mut guard: MutexGuard<'_, u8>, by_name: bool)
+pub fn set_and_drop(mut guard: LeveledGuard<'_, u8>, by_name: bool)
     spec { λ run. releasing (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ guard _. guard.debt) run }
 {
     *guard = 1;
@@ -24,7 +25,7 @@ pub fn set_and_drop(mut guard: MutexGuard<'_, u8>, by_name: bool)
 }
 
 /// It pays its caller's debt under a lock of its own.
-pub fn pay_under(guard: MutexGuard<'_, u8>, inner: &Mutex<u8, Leveled>) -> u8
+pub fn pay_under(guard: LeveledGuard<'_, u8>, inner: &Mutex<u8, Leveled>) -> u8
     spec {
         λ run. total_triple (λ _ _ _ _. panics_only_if (Lift ⊥))
           (λ account _ _ inner. (inner.now ≡ Some 0) × specs.MayWaitFor 0 account) run
@@ -38,7 +39,7 @@ pub fn pay_under(guard: MutexGuard<'_, u8>, inner: &Mutex<u8, Leveled>) -> u8
 }
 
 /// It may sleep at level 2, which is above the lock that it is given.
-pub fn wait<'a>(guard: MutexGuard<'a, u8>, mutex: &'a Mutex<u8, Leveled>) -> MutexGuard<'a, u8>
+pub fn wait<'a>(guard: LeveledGuard<'a, u8>, mutex: &'a Mutex<u8, Leveled>) -> LeveledGuard<'a, u8>
     spec {
         λ run. total_triple (λ _ _ _ _. panics_only_if (Lift ⊥))
           (λ account _ guard mutex. (mutex.now ≡ Some 1)
@@ -52,7 +53,7 @@ pub fn wait<'a>(guard: MutexGuard<'a, u8>, mutex: &'a Mutex<u8, Leveled>) -> Mut
     mutex.lock()
 }
 
-pub fn pay_after<F: FnOnce() + Drop>(guard: MutexGuard<'_, u8>, work: F) -> F
+pub fn pay_after<F: FnOnce() + Drop>(guard: LeveledGuard<'_, u8>, work: F) -> F
     spec {
         λ run. total_triple (λ _ _ _ _. panics_only_if (Lift ⊥))
           (λ account _ guard work. F-FnOnce.pre work tt
@@ -64,7 +65,7 @@ pub fn pay_after<F: FnOnce() + Drop>(guard: MutexGuard<'_, u8>, work: F) -> F
     work
 }
 
-pub fn set_and_pay<T>(guard: MutexGuard<'_, T>, flag: &mut u8)
+pub fn set_and_pay<T>(guard: LeveledGuard<'_, T>, flag: &mut u8)
     spec {
         λ run. total_triple (λ _ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _ _. ⊤) run
           λ account _ guard flag _ after. (flag.new ≡ 1) × (specs.paying guard.debt account ≡ after)
@@ -90,7 +91,7 @@ pub fn in_turns(mutex: &Mutex<u8, Leveled>, mut left: u8)
 pub struct Task;
 
 impl Task {
-    pub fn finish(pin self, guard: MutexGuard<'_, u8>)
+    pub fn finish(pin self, guard: LeveledGuard<'_, u8>)
         spec {
             λ run. total_triple (λ _ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _ _. ⊤) run
               λ account _ _ guard _ after. specs.paying guard.debt account ≡ after

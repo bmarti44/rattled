@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! A promised notification, which gives a `Condvar` a level and makes waiting for it total.
 //!
@@ -9,7 +10,7 @@
 use core::marker::{OnAccount, Owns, PhantomData};
 use crate::alloc::allocate_one;
 use crate::intrinsics;
-use crate::sync::{Condvar, Leveled, Mutex, MutexGuard};
+use crate::sync::{Condvar, Leveled, LeveledGuard, Mutex};
 use crate::thread::{Errand, make_room, note_spawn, run_owing};
 
 /// The right to make one promise. A contract sees the level that it will have.
@@ -232,8 +233,8 @@ impl<B> Waiter<'_, B> {
     pub fn wait<'m, T>(
         &mut self,
         mutex: &'m Mutex<T, Leveled>,
-        guard: MutexGuard<'m, T>,
-    ) -> MutexGuard<'m, T>
+        guard: LeveledGuard<'m, T>,
+    ) -> LeveledGuard<'m, T>
         spec {
             λ run. total_triple (λ _ _ _ _ _. panics_only_if (Lift ⊥))
                 (λ account _ self mutex guard.

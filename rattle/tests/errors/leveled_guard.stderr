@@ -1,0 +1,7 @@
+error: expected `MutexGuard<_>`, found `LeveledGuard<u8>`
+  --> leveled_guard.rt:15:30
+   |
+15 |     let guard = changed.wait(mutex.lock());
+   |                              ^^^^^^^^^^^^
+
+found 1 error

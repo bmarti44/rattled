@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! A pointer is shown as what it points to.
 
@@ -9,7 +10,7 @@ use crate::boxed::Box;
 use crate::fmt::{Binary, Debug, Display, Formatter, LowerExp, LowerHex, Octal, Result, UpperExp, UpperHex, Write};
 use crate::pin::PinBox;
 use crate::rc::Rc;
-use crate::sync::{Arc, MutexGuard, RwLockReadGuard, RwLockWriteGuard};
+use crate::sync::{Arc, LeveledGuard, MutexGuard, RwLockReadGuard, RwLockWriteGuard};
 
 impl<T: Display> Display for &T {
     ghost shows = { λ it. T-Display.shows it.now };
@@ -190,5 +191,5 @@ macro_rules! shown_as_target {
     )*};
 }
 
-shown_as_target!(Arc<T>, MutexGuard<'_, T>, Rc<T>, Ref<'_, T>, RefMut<'_, T>);
+shown_as_target!(Arc<T>, LeveledGuard<'_, T>, MutexGuard<'_, T>, Rc<T>, Ref<'_, T>, RefMut<'_, T>);
 shown_as_target!(RwLockReadGuard<'_, T>, RwLockWriteGuard<'_, T>);

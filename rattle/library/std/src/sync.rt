@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! Sharing between threads.
 
@@ -24,7 +25,7 @@ pub(crate) use arc::{Block, counted_pointers, field, from_boxed_dyn, pointers_to
 pub(crate) use arc::{ArcInner, with_one_owner};
 pub use keyed_mutex::KeyedMutex;
 pub use lazy_lock::LazyLock;
-pub use mutex::{Condvar, Leveled, Listener, Mutex, MutexGuard, MutexGuardDyn, RefMutex, Unleveled};
+pub use mutex::{Condvar, Leveled, LeveledGuard, Listener, Mutex, MutexGuard, MutexGuardDyn, RefMutex, Unleveled};
 pub use once::Once;
 pub use once_lock::OnceLock;
 pub use rw_lock::{

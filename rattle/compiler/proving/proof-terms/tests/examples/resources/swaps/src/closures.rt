@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! Closures for a bound that is `OnAccount`.
 
 use core::marker::OnAccount;
-use std::sync::MutexGuard;
+use std::sync::LeveledGuard;
 
-type Guard = MutexGuard<'static, u8>;
+type Guard = LeveledGuard<'static, u8>;
 
 fn either<F: FnOnce(u8) + OnAccount>(work: F) -> F {
     work

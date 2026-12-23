@@ -1,16 +1,17 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 # The cases of variants.sh that are about a lock's guard.
 
 # A guard's drop has its plain contract even if it keeps the lock, but then it can't pay the debt.
 check_guard() {
-    local drops='/MutexGuard-T-drop-by_hand/,/deref-by_hand/'
+    local drops='/LeveledGuard-T-drop-by_hand/,/deref-by_hand/'
 
-    sed -i '/Drop for MutexGuard/,/^}/s/unsafe { lock::release(self.lock) }/let _lock = self.lock;/' "$here/std/src/sync/mutex.rt"
+    sed -i '/Drop for LeveledGuard/,/^}/s/unsafe { lock::release(self.lock) }/let _lock = self.lock;/' "$here/std/src/sync/mutex.rt"
     sed -i -e "$drops{/let \(callee\|declared\) =/,/returning refl/{/returning refl/!d}}" \
-        -e "$drops{/have \[ .post. \]/d}" "$here/std/proofs/Concurrency/Sync/Mutex.antt"
-    fails std "a guard's drop that keeps the lock" Sync/Mutex.antt caller.thread.owes paying debt_for
+        -e "$drops{/have \[ .post. \]/d}" "$here/std/proofs/Concurrency/Sync/Leveled.antt"
+    fails std "a guard's drop that keeps the lock" Sync/Leveled.antt caller.thread.owes paying debt_for
 }
 
 # hold LEVEL REST adds a partial function that takes a mutex at that level, and leaves its goals to the tactic.
@@ -85,7 +86,7 @@ END
 
 # give_back BODY adds a function that claims to pay a guard's debt.
 give_back() {
-    local function="fn give_back(guard: std::sync::MutexGuard<'_, u8>)
+    local function="fn give_back(guard: std::sync::LeveledGuard<'_, u8>)
 spec { λ run. releasing (λ _ _. any_effects) (λ _ guard. guard.debt) run } { $1 }"
 
     edit counter/src/main.rt 'fn count<' "$function"$'\n''fn count<'
@@ -94,9 +95,9 @@ spec { λ run. releasing (λ _ _. any_effects) (λ _ guard. guard.debt) run } { 
 
 # pass_closure BOUND BODY adds a closure that claims to pay a guard's debt, and a function that takes it.
 pass_closure() {
-    local functions="fn keep<F: FnOnce(std::sync::MutexGuard<'static, u8>) + $1>(work: F) -> F { work }
+    local functions="fn keep<F: FnOnce(std::sync::LeveledGuard<'static, u8>) + $1>(work: F) -> F { work }
 fn pass_closure() {
-    let _work = keep(|guard: std::sync::MutexGuard<'static, u8>| spec {
+    let _work = keep(|guard: std::sync::LeveledGuard<'static, u8>| spec {
         λ run. total_triple (λ _ _ _. panics_only_if ⊥) (λ _ _ _. ⊤) run
           λ account _ guard _ account_after. specs.paying guard.debt account ≡ account_after
     } { $2 });

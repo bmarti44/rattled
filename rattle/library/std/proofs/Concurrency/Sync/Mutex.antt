@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 -- `sync/mutex.rt`.
 from RattleGenerated.Prelude use ThisTarget
@@ -20,17 +21,14 @@ use Rattle.core.types {𝓁} as core_types
 use Rattle.os.contracts {𝓁} as os_contracts
 use Rattle.os.mir as os_mir
 from Rattle.os.specs.Guarded use lock_at, lock_of, value_of
-from Rattle.os.specs.Lemmas.Lock.Basics {𝓁} use not_both
 from Rattle.os.specs.Lemmas.Lock.Sharing {𝓁} use is_lock_twice
 from Rattle.os.specs.Lock.Promising use MayBlock, MayTake, owing
 from Rattle.os.specs.Lock.Whole use LockNames, debt, lock_field, raw_lock_type
-from Rattle.os.specs.Locking {𝓁} use acquires, to_acquire, to_drop, to_release
+from Rattle.os.specs.Locking {𝓁} use acquires, to_acquire, to_drop
 use Rattle.os.types {𝓁} as os_types
 use Rattle.std.contracts {𝓁} as contracts
 use Rattle.std.crate.goals {𝓁} as goals
-from Rattle.std.crate.proofs.Concurrency.Allocating {𝓁} use allocating_by
 from Rattle.std.crate.proofs.Concurrency.Sync.Guards {𝓁} use lend_value
-from Rattle.std.crate.proofs.Concurrency.Sync.Releasing {𝓁} use after_paying, releasing_lock
 from Rattle.std.crate.proofs.Concurrency.Sync.Types {𝓁} use
     HasMutex, Leveled, Mutex, MutexGuard, Unleveled, guard_arguments, guard_head, guard_type,
     is_guard, lock_of_guard, look_guard, look_mutex, made, mutex_head, mutex_meaning, taken_apart,
@@ -38,19 +36,19 @@ from Rattle.std.crate.proofs.Concurrency.Sync.Types {𝓁} use
 use Rattle.std.crate.src
 use Rattle.std.mir
 from Rattle.std.specs.Concurrency.Mutex use
-    Held, MayLock, MaybeLevel, debt_for, decode_guard, guard_value, held_in, level_by,
+    Held, MayLock, MaybeLevel, debt_for, decode_plain_guard, guard_value, held_in, level_by,
     level_or_zero, raw_level
 from RattleAssertions.Assertion {𝓁} use Resources, emp, ◌⊢◌
 from RattleAssertions.Shares use whole
 from RattleContracts.Forms.Facts use by_fact
 from RattleContracts.Steps use implementing
-from RattleContracts.Steps {𝓁, 𝓁} use by_spec, frees, implementing_spec, leaving
+from RattleContracts.Steps {𝓁, 𝓁} use by_spec, frees, leaving
 from RattleContracts.Witness {𝓁} use offers_enter, unpinned
 from RattleDescriptions.Calls use Floor, Wanted, asked_at, needs_for
 from RattleDescriptions.Changing {𝓁} use ChangingContract, changing_at
 from RattleDescriptions.Function {𝓁} use FunctionContract, callee_at
 from RattleDescriptions.Linking.HostFacts {𝓁} use Supports, SupportsAtomicPointers
-from RattleDescriptions.Locking use Acquires, EndsWithin, MayWaitFor, owed_with, owing_only, paying
+from RattleDescriptions.Locking use EndsWithin, MayWaitFor, owed_with
 from RattleDescriptions.Rows {𝓁} use GenericRows, calls_rows, row_for_index
 from RattleDescriptions.Use {𝓁} use
     Basics, Reach, Use, UseHolds, lower_rank, of_the_host, partial_only
@@ -59,7 +57,7 @@ from RattleLanguage.Value use Pointer, ptr, unit
 from RattleOwnership.Formula {𝓁} use Row, fpoints
 from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
 from RattleOwnership.Meaning {𝓁} use mean
-from RattleOwnership.Model use left_of, listed, number, number_of, pair, right_of
+from RattleOwnership.Model use left_of, listed, number, pair, right_of
 from RattleOwnership.Name {𝓁} use concrete_of, life_in
 from RattleOwnership.Needs use Needs
 from RattleOwnership.Place {𝓁} use points
@@ -78,8 +76,7 @@ from RattleSep.Statements.Accesses {𝓁} use loading_from
 from RattleSep.Statements.Copies {𝓁} use past_copies
 from RattleSep.Statements.Effects {𝓁} use addressing, addressing_part
 from RattleSep.Statements.Known use Known
-from RattleSep.Statements.Rules {𝓁} use argument
-from RattleSep.Statements.Steps {𝓁} use assigning, calling, finishing, returning, rewriting, typing
+from RattleSep.Statements.Steps {𝓁} use assigning, calling, returning, rewriting, typing
 from RattleSep.Statements.Symbolic use directly
 from RattleSpecs.Accounts use Thread, account_of
 from RattleSpecs.Contract {𝓁} use the_logic
@@ -88,11 +85,10 @@ use RattleSpecs.Forms.Picking {0, 𝓁} as small
 from RattleSpecs.Owing use owing_spec
 from RattleSpecs.Owing {𝓁, 𝓁} use changing_spec
 from RattleSpecs.Proofs.SepAssertion {𝓁} use
-    add_emp, alone, along, first, forget, itself, mono, same, second, ◌⨾◌
+    alone, along, first, forget, itself, mono, same, second, ◌⨾◌
 from RattleSpecs.Proofs.SepObtaining use obtain
 from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give
 from RattleSpecs.Proofs.SepScript {𝓁} use have, update, ◌>>=◌, ◌>>◌
-from RattleSpecs.Steps {𝓁, 𝓁} use on_thread
 from RattleStatements.Goal {𝓁} use AreMet, Budget, MayRoam, own_floor
 from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
 from RattleStatements.Proofs.Floors {𝓁} use same_floor
@@ -395,7 +391,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           assigning refl
           past_copies refl
           returning refl
-          leaving [ "guard" ] refl (choosing _ m (with_clause λ _. refl))
+          leaving [ "guard" ] refl (choosing _ m (with_plain λ _. tt))
 
   -- ---- With a level
 
@@ -447,169 +443,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                 ⨾ made it g.T.name Leveled m (left_of a.models) (first_value a.values)
                 ⨾ with_clause λ _. level_back (ghost_of a).level))
 
-  pub sync-mutex-impl-Mutex-T-Leveled-lock-by_hand : goals.sync-mutex-impl-Mutex-T-Leveled-lock
-  sync-mutex-impl-Mutex-T-Leveled-lock-by_hand _ _ _ _ _ _ true =
-      λ caller. absurd (not_both refl caller.suits.3)
-  sync-mutex-impl-Mutex-T-Leveled-lock-by_hand G B g uses _ _ false =
-      let all = goals.sync-mutex-impl-Mutex-T-Leveled-lock-uses in
-      let has = use_among G B.callees all uses in
-      let fact = fact_among G B.callees all uses in
-      let K = known_by G B.callees all uses in
-      let it = the_mutex K (has contracts.sync-mutex-Mutex-ownership refl) refl in
-      let defines = has contracts.sync-mutex-MutexGuard-ownership refl in
-      implementing_spec src.sync-mutex-impl-Mutex-T-Leveled-lock [ concrete_of g.T.name ]
-        (usual_row contracts.sync-mutex-impl-Mutex-T-Leveled-lock-locking B g) K refl refl
-        λ caller arguments. do
-          let T = g.T.name
-          let L = Leveled
-          let a = caller.picked.0
-          let κ = a.ghost.0 0
-          let mutex = number_of (left_of a.models)
-          let p = pointer_of (first_value a.values)
-          let lasts = ⊑_trans caller.lasts (meet_left κ B.witnesses.during)
-          let offers = passed_on B caller.thread (callee_floor B 1).measure caller.suits.0
-          let pointers = fact (of_the_host 1 SupportsAtomicPointers) refl
-          are_given ← obtain "pre" itself
-          rewriting 0 refl (ap (λ values. argument values 0) (sym are_given))
-          have [ "pre" ] [ "alive", "thread", "mutex", "clauses", "_" ] itself
-          facts ← learn [ "clauses" ] (observed_possible _)
-          let instance allocating = allocating_by B.wanted (facts.1).2
-          have [ "mutex" ] [ "mutex" ] (
-              first _
-              ⨾ ref_out ⦃B = G.runtime.builtins⦄ κ (Mutex T L) (left_of a.models)
-                  (first_value a.values))
-          update [ "mutex", "alive" ] [ "lock", "alive" ] (
-              look_mutex it T L
-                ⦃A = record { aligned = (fact (of_the_host 0 Supports) refl).aligns_atomics }⦄
-                ⦃W = record { aligned = pointers.aligned; wide = pointers.wide }⦄ κ caller.token
-                (left_of a.models) p lasts)
-          β ← obtain "lock" itself
-          have [ "lock" ] [ "included", "lock" ] itself
-          z ← obtain "lock" itself
-          let l = lock_at (raw_level mutex) β (lock_of (concrete_of (Mutex T L)) p) z.1
-          let value = value_of (concrete_of (Mutex T L)) p
-          let P = guarded T β z.0 value
-          have [ "included" ] [ "included", "longer" ] (included_twice _ _)
-          have [ "lock" ] [ "lock", "copy" ] (is_lock_twice l P)
-          addressing refl z.2
-          past_copies refl
-          let spec = acquires κ l P (callee_needs B).fold
-          let callee =
-              the_row G B os_contracts.lock-acquire-contract os_contracts.lock-acquire-rows
-                (record {}) (has (calls_acquire lower_rank) refl) (tt, tt) (to_acquire κ l P)
-          let may = may_acquire B.wanted (callee_floor B 1) caller.thread mutex offers λ is_total.
-              subst (λ before. EndsWithin before (MayLockAt mutex)) (sym caller.suits.2)
-                (facts.1.1 is_total)
-          let me : small.Caller spec.contract = record {
-            picked = tt;
-            token = caller.token;
-            thread = caller.thread;
-            lasts = lasts;
-            suits = may;
-          }
-          _ ←
-              calling (λ v. mean ((owing_spec spec).post me v))
-                [ "alive", "thread", "longer", "copy" ] "post" refl directly
-                (by_spec [ (raw_pointer_type, ptr l.pointer) ] callee me
-                  ⦃calm = frees (callee_needs B).fold caller.thread _ _
-                    (offers_enter (callee_needs B) caller.thread offers)⦄
-                  refl (calls_down B 1) (give refl))
-          have [ "post" ] [ "alive", "post" ] itself
-          hold ← obtain "post" itself
-          have [ "post" ] [ "thread", "value", "holding" ] itself
-          x ← obtain "value" itself
-          let numbers =
-              listed [ number mutex, number (lock_field {𝓁} l 0).address, number hold.0, number hold.1 ]
-          let held = held_in numbers
-          let m = pair x numbers
-          have [ "thread" ] [ "thread" ] (
-              along (λ debts. on_thread (record caller.thread { owes = debts }))
-                (same_debt β l.pointer z.1 caller.thread.owes held refl))
-          have [ "included", "value", "lock", "holding" ] [ "guard" ] (
-              choosing _ (β, z.0, l.pointer, value, refl)
-                (mono itself (mono itself (choosing _ (z.1, refl) itself)))
-              ⨾ (is_guard defines κ T).packs m (guard_value (guard_type T) l.pointer value))
-          addressing refl z.2
-          past_copies refl
-          addressing_part refl refl (value_is_reference it T L p z.2)
-          past_copies refl
-          assigning refl
-          past_copies refl
-          returning refl
-          let after =
-              owing_only (owed_with (debt_for held) caller.thread.owes) (account_of caller.thread)
-          let acquired : Acquires (debt_for held) caller.picked.1 after =
-              subst (λ before. Acquires (debt_for held) before after) caller.suits.2
-                (record { is_lowest = is_lowest caller.thread mutex may.1; owes_it = refl })
-          finishing [ "alive", "thread", "guard" ] (
-              mono itself (
-                choosing _ after (
-                  mono itself (
-                    add_emp
-                    ⨾ mono itself (
-                        choosing _ m (
-                          with_plain (λ _.
-                            (record { lower = record { is_owed = refl; level = refl } }, acquired))
-                          ⨾ mono itself alone))))))
-
-  -- ---- The guard
-
-  pub sync-mutex-impl-MutexGuard-T-unlock-by_hand : goals.sync-mutex-impl-MutexGuard-T-unlock
-  sync-mutex-impl-MutexGuard-T-unlock-by_hand _ _ _ _ _ _ true =
-      λ caller. absurd (not_both refl caller.suits.3)
-  sync-mutex-impl-MutexGuard-T-unlock-by_hand G B g uses met _ false =
-      let all = goals.sync-mutex-impl-MutexGuard-T-unlock-uses in
-      let has = use_among G B.callees all uses in
-      let K = known_by G B.callees all uses in
-      let defines = has contracts.sync-mutex-MutexGuard-ownership refl in
-      implementing_spec src.sync-mutex-impl-MutexGuard-T-unlock [ concrete_of g.T.name ]
-        (usual_row contracts.sync-mutex-impl-MutexGuard-T-unlock-locking B g) K refl refl
-        λ caller arguments. do
-          let a = caller.picked.0
-          let κ = g.lifetime-0
-          let m = left_of a.models
-          let held = held_in (right_of m)
-          are_given ← obtain "pre" itself
-          have [ "pre" ] [ "alive", "thread", "guard", "clauses", "_" ] itself
-          facts ← learn [ "clauses" ] (observed_possible _)
-          let instance allocating = allocating_by B.wanted (facts.1).2
-          z ←
-              obtain "guard"
-                (first _ ⨾ (is_guard defines κ g.T.name).unpacks m (first_value a.values))
-          rewriting 0 refl (ap (λ values. argument values 0) (sym are_given) ∙ sym z.4)
-          have [ "guard" ] [ "included", "value", "lock" ] itself
-          y ← obtain "lock" itself
-          let l = lock_at (raw_level held.mutex) z.0 z.2 y.0
-          let P = guarded g.T.name z.0 z.1 z.3
-          have [ "lock" ] [ "lock", "holding" ] itself
-          have [ "value" ] [ "value" ] (choosing _ (left_of m) itself ⨾ same (mean P))
-          past_copies refl
-          assigning refl
-          past_copies refl
-          let declared = λ (row : Row).
-              the_row {row = row} G B os_contracts.lock-release-contract
-                os_contracts.lock-release-rows (record {}) (has calls_release refl)
-                (tt, tt)
-          _ ←
-              calling (λ _. after_paying caller.token caller.thread (debt_for held))
-                [ "alive", "thread", "included", "lock", "value", "holding" ] "post" refl directly
-                (releasing_lock B κ l P held.hold caller.token caller.thread (debt_for held)
-                  (declared _ (to_release κ l P)) (declared _ (to_drop κ l P))
-                  (λ others. same_debt z.0 z.2 y.0 others held y.1)
-                  (⊑_trans caller.lasts (fact_of met.0.satisfied)) caller.suits.0)
-          returning refl
-          have [ "post" ] [ "alive", "thread" ] itself
-          have [] [ "result" ] (scalar_in ⦃B = G.runtime.builtins⦄ Ty.unit unit)
-          finishing [ "alive", "thread", "result" ] (
-              mono itself (
-                choosing _ (paying (debt_for held) (account_of caller.thread)) (
-                  mono itself (
-                    add_emp
-                    ⨾ mono itself (
-                        choosing _ (scalar_model unit) (
-                          with_clause (λ _.
-                            ap (paying (debt_for held)) (sym caller.suits.2))
-                          ⨾ mono itself alone))))))
+  -- ---- The guard of a mutex with no level
 
   pub sync-mutex-impl-Drop-for-MutexGuard-T-drop-by_hand :
       goals.sync-mutex-impl-Drop-for-MutexGuard-T-drop
@@ -639,7 +473,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           z ← obtain "guard" ((is_guard defines κ T).unpacks m v)
           have [ "guard" ] [ "included", "value", "lock" ] itself
           y ← obtain "lock" itself
-          let l = lock_at (raw_level held.mutex) z.0 z.2 y.0
+          let l = lock_at none z.0 z.2 y.0
           let P = guarded T z.0 z.1 z.3
           have [ "lock" ] [ "lock", "holding" ] itself
           have [ "value" ] [ "value" ] (choosing _ (left_of m) itself ⨾ same (mean P))
@@ -661,74 +495,6 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                 alone
                 ⨾ mono (points_room _ _ _) (scalar_in ⦃B = G.runtime.builtins⦄ Ty.unit unit)
                 ⨾ with_clause λ _. tt))
-
-  pub sync-mutex-impl-Drop-for-MutexGuard-T-drop-releasing-by_hand :
-      goals.sync-mutex-impl-Drop-for-MutexGuard-T-drop-releasing
-  sync-mutex-impl-Drop-for-MutexGuard-T-drop-releasing-by_hand _ _ _ _ _ _ true =
-      λ caller. absurd (not_both refl caller.suits.3)
-  sync-mutex-impl-Drop-for-MutexGuard-T-drop-releasing-by_hand G B g uses met _ false =
-      let all = goals.sync-mutex-impl-Drop-for-MutexGuard-T-drop-uses in
-      let has = use_among G B.callees all uses in
-      let K = known_by G B.callees all uses in
-      let defines = has contracts.sync-mutex-MutexGuard-ownership refl in
-      implementing_spec src.sync-mutex-impl-Drop-for-MutexGuard-T-drop [ concrete_of g.T.name ]
-        (usual_row contracts.sync-mutex-impl-Drop-for-MutexGuard-T-drop-locking B g) K refl refl
-        λ caller arguments. do
-          let a = caller.picked.0
-          let T = g.T.name
-          let κ = g.lifetime-0
-          let m = left_of a.models
-          let held = held_in (right_of m)
-          let p = pointer_of (first_value a.values)
-          are_given ← obtain "pre" itself
-          have [ "pre" ] [ "alive", "thread", "place", "clauses", "_" ] itself
-          rewriting 0 refl (ap (λ values. argument values 0) (sym are_given))
-          v ←
-              obtain "place"
-                (first _ ⨾ unpinned (guard_type T) (guard_arguments κ T) m p defines λ _. refl)
-          have [ "place" ] [ "bytes", "guard" ] itself
-          z ← obtain "guard" ((is_guard defines κ T).unpacks m v)
-          have [ "guard" ] [ "included", "value", "lock" ] itself
-          y ← obtain "lock" itself
-          let l = lock_at (raw_level held.mutex) z.0 z.2 y.0
-          let P = guarded T z.0 z.1 z.3
-          have [ "lock" ] [ "lock", "holding" ] itself
-          have [ "value" ] [ "value" ] (choosing _ (left_of m) itself ⨾ same (mean P))
-          is_place ← learn [ "bytes" ] (points_place _ _ _ _)
-          addressing refl is_place
-          loading_from _ _ _ "bytes" refl (
-              along (points (guard_type T) whole p) (sym z.4)
-              ⨾ lock_of_guard (K.has_types guard_head.id _ refl) T whole p z.2 z.3)
-          past_copies refl
-          let declared = λ (row : Row).
-              the_row {row = row} G B os_contracts.lock-release-contract
-                os_contracts.lock-release-rows (record {}) (has calls_release refl)
-                (tt, tt)
-          facts ← learn [ "clauses" ] (observed_possible _)
-          let instance allocating = allocating_by B.wanted (facts.1).2
-          _ ←
-              calling (λ _. after_paying caller.token caller.thread (debt_for held))
-                [ "alive", "thread", "included", "lock", "value", "holding" ] "post" refl directly
-                (releasing_lock B κ l P held.hold caller.token caller.thread (debt_for held)
-                  (declared _ (to_release κ l P)) (declared _ (to_drop κ l P))
-                  (λ others. same_debt z.0 z.2 y.0 others held y.1)
-                  (⊑_trans caller.lasts
-                    (⊑_trans (meet_right (a.ghost.0 0) _) (fact_of met.0.satisfied)))
-                  caller.suits.0)
-          returning refl
-          have [ "post" ] [ "alive", "thread" ] itself
-          have [] [ "result" ] (scalar_in ⦃B = G.runtime.builtins⦄ Ty.unit unit)
-          finishing [ "alive", "thread", "bytes", "result" ] (
-              mono itself (
-                choosing _ (paying (debt_for held) (account_of caller.thread)) (
-                  mono itself (
-                    add_emp
-                    ⨾ mono itself (
-                        choosing _ (scalar_model unit) (
-                          mono (points_room _ _ _) itself
-                          ⨾ with_clause (λ _.
-                            ap (paying (debt_for held)) (sym caller.suits.2))
-                          ⨾ mono itself alone))))))
 
   pub sync-mutex-impl-Deref-for-MutexGuard-T-deref-by_hand :
       goals.sync-mutex-impl-Deref-for-MutexGuard-T-deref
@@ -808,5 +574,5 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                 mono itself (
                   to_clause λ π ends_so. record {
                     value = refl;
-                    unnamed-2 = ap (decode_guard g.T.decode π) ends_so;
+                    unnamed-2 = ap (decode_plain_guard g.T.decode π) ends_so;
                   })))

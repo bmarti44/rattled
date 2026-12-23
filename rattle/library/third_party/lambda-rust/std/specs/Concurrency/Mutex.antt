@@ -1,4 +1,5 @@
 -- Modified by Anthropic, 2026-12-14
+-- Changed by the Rattled project: only the guard of a mutex with a level has a debt.
 
 -- What a `Mutex<T>` and its guard mean.
 from Prim.Native.Nat use suc, zero, ℕ
@@ -104,6 +105,13 @@ decode_guard decode_value π m = record {
   debt = debt_for (held_in (right_of m));
 }
 
+-- What a contract sees of the guard of a mutex with no level.
+pub record PlainGuard (A : Type 0) : Type 0 where
+  pub value : A
+
+abbrev pub decode_plain_guard : {A : Type 0} → (Ends → Model → A) → Ends → Model → PlainGuard A
+decode_plain_guard decode_value π m = record { value = decode_value π (left_of m) }
+
 abbrev pub guard_value : Concrete → (lock value : Pointer) → Value
 guard_value c lock value = aggregate c 0 (to_values [ ptr lock, ptr value ])
 
@@ -141,6 +149,12 @@ mod _ {𝓁} ⦃D : Declarations⦄ where
 
   abbrev pub guard_definition : Concrete → Name {𝓁} → Lifetime → Definition {𝓁}
   guard_definition c T = definition_with (mutex_holds T) c T
+
+  abbrev pub plain_holds : Name {𝓁} → Holding {𝓁}
+  plain_holds T it β δ lock value = held_by (record it { mutex = 0 }) β lock (guarded T β δ value)
+
+  abbrev pub plain_guard_definition : Concrete → Name {𝓁} → Lifetime → Definition {𝓁}
+  plain_guard_definition c T = definition_with (plain_holds T) c T
 
   -- ---- The guard of a `dyn`. Its mutex has no level, so there is no debt.
 

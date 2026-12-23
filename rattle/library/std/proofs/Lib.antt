@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 mod proofs {𝓁} where
 pub mod Agreeing
@@ -43,7 +44,8 @@ pub from Rattle.std.crate.proofs.Concurrency.Threads {𝓁} use
     sync-arc-Arc-threads-by_hand, sync-arc-object-counts-Owner-threads-by_hand,
     sync-arc-object-counts-Observer-threads-by_hand, sync-arc-weak-Weak-threads-by_hand,
     sync-arc-counts-Observer-threads-by_hand, sync-mutex-Mutex-threads-by_hand,
-    sync-mutex-MutexGuard-threads-by_hand, thread-JoinHandle-threads-by_hand,
+    sync-mutex-LeveledGuard-threads-by_hand, sync-mutex-MutexGuard-threads-by_hand,
+    thread-JoinHandle-threads-by_hand,
     thread-Joiner-threads-by_hand, thread-scoped-Scope-threads-by_hand,
     thread-scoped-deferred-Deferred-threads-by_hand
 pub from Rattle.std.crate.proofs.System.CStrings {𝓁} use
@@ -492,10 +494,15 @@ pub from Rattle.std.crate.proofs.Concurrency.Sync.Mutex {𝓁} use
     sync-mutex-impl-Deref-for-MutexGuard-T-deref-by_hand,
     sync-mutex-impl-DerefMut-for-MutexGuard-T-deref_mut-by_hand,
     sync-mutex-impl-Drop-for-MutexGuard-T-drop-by_hand,
-    sync-mutex-impl-Drop-for-MutexGuard-T-drop-releasing-by_hand,
-    sync-mutex-impl-Mutex-T-L-into_inner-by_hand, sync-mutex-impl-Mutex-T-Leveled-lock-by_hand,
+    sync-mutex-impl-Mutex-T-L-into_inner-by_hand,
     sync-mutex-impl-Mutex-T-Leveled-with_level-by_hand, sync-mutex-impl-Mutex-T-lock-by_hand,
-    sync-mutex-impl-Mutex-T-new-by_hand, sync-mutex-impl-MutexGuard-T-unlock-by_hand
+    sync-mutex-impl-Mutex-T-new-by_hand
+pub from Rattle.std.crate.proofs.Concurrency.Sync.Leveled {𝓁} use
+    sync-mutex-impl-Deref-for-LeveledGuard-T-deref-by_hand,
+    sync-mutex-impl-DerefMut-for-LeveledGuard-T-deref_mut-by_hand,
+    sync-mutex-impl-Drop-for-LeveledGuard-T-drop-by_hand,
+    sync-mutex-impl-Drop-for-LeveledGuard-T-drop-releasing-by_hand,
+    sync-mutex-impl-LeveledGuard-T-unlock-by_hand, sync-mutex-impl-Mutex-T-Leveled-lock-by_hand
 pub from Rattle.std.crate.proofs.Concurrency.Sync.Relocking {𝓁} use
     sync-mutex-impl-Mutex-T-relock-by_hand
 pub from Rattle.std.crate.proofs.Concurrency.Sync.Object {𝓁} use

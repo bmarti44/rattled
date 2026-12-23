@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the guard of a plain mutex has no debt.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -7,7 +8,6 @@ from Rattle.deferred.crate.needs use next-needs
 
 pub next {𝓁} : next-needs {𝓁}
 next = record {
-  loop-inbox-init = λ it. it.lock-inbox.ensures.value;
-  wait-inbox-requires = λ it. it.loop-inbox.invariant;
-  loop-inbox-preserved = λ it. it.wait-inbox.ensures.value;
+  loop-inbox-init = λ _. tt;
+  loop-inbox-preserved = λ _. tt;
 }

@@ -1,14 +1,15 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 -- `relock`, whose proof follows `lock`'s.
 from RattleGenerated.Prelude use ThisTarget
 mod Relocking {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use implementing_listed, may_allocate
 from Rattle.core.specs.Threads.Guarded use guarded
-from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use callee_floor, calls_down
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use callee_floor, calls_down, with_plain
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use passed_on
-from Rattle.core.specs.Lemmas.Written use fact_among, implies, vacuous, with_clause
+from Rattle.core.specs.Lemmas.Written use fact_among, implies, vacuous
 use Rattle.os.contracts {𝓁} as os_contracts
 from Rattle.os.specs.Guarded use lock_at, lock_of, value_of
 from Rattle.os.specs.Lemmas.Lock.Sharing {𝓁} use is_lock_twice
@@ -144,4 +145,4 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           assigning refl
           past_copies refl
           returning refl
-          leaving [ "guard" ] refl (choosing _ m (with_clause λ _. refl))
+          leaving [ "guard" ] refl (choosing _ m (with_plain λ _. tt))

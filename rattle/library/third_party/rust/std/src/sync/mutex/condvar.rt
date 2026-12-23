@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a wait takes any `MutexGuard`.
 
 //! Sleeping until a mutex's value may have changed.
 
@@ -23,11 +24,9 @@ impl Condvar {
 
     /// Unlocks the mutex until the next notice. It may return sooner, so call it in a loop.
     ///
-    /// The mutex must have no level, since locking it again would be a new debt. With a level, use `listen`.
+    /// A mutex with a level has another guard, since locking it again would be a new debt. There, use `listen`.
     #[partial]
     pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> MutexGuard<'a, T>
-        requires { guard.debt.is_owed ≡ false }
-        ensures { result.debt.is_owed ≡ false }
         panics_only_if { ⊥ }
     {
         // A notice that follows the unlock changes the count, so the wait can't miss it.
@@ -44,8 +43,6 @@ impl Condvar {
     ) -> MutexGuard<'a, T>
     where
         F: FnMut(&mut T) -> bool + Unconditional + Drop,
-        requires { guard.debt.is_owed ≡ false }
-        ensures { result.debt.is_owed ≡ false }
     {
         while condition(&mut *guard) {
             guard = self.wait(guard);

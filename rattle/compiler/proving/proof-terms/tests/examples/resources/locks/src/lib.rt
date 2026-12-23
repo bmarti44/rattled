@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! Locks with a level, taken one inside another, in a loop and around one, and locks with none.
 
-use std::sync::{Leveled, Mutex, MutexGuard};
+use std::sync::{Leveled, LeveledGuard, Mutex};
 
 pub fn touch(mutex: &Mutex<bool, Leveled>)
     total_if { specs.MayLock mutex.now this-call.lock_limit }
@@ -80,7 +81,7 @@ pub fn endless<F: Fn()>(mutex: &Mutex<bool, Leveled>, work: &F)
     }
 }
 
-pub fn kept<'a>(mutex: &'a Mutex<bool, Leveled>) -> MutexGuard<'a, bool>
+pub fn kept<'a>(mutex: &'a Mutex<bool, Leveled>) -> LeveledGuard<'a, bool>
     requires { mutex.now ≡ None }
 {
     mutex.lock()

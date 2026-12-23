@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a mutex with a level has a guard of its own.
 
 //! Locks.
 
@@ -7,7 +8,7 @@
 // Error: unlock-owes_nothing
 pub mod given_guard {
     #[total]
-    pub fn case(guard: std::sync::MutexGuard<'_, u8>) {
+    pub fn case(guard: std::sync::LeveledGuard<'_, u8>) {
         guard.unlock()
     }
 }
@@ -136,9 +137,9 @@ pub mod opposite_orders {
 // Limit: The body of a function whose spec is `acquiring`.
 // Error: a function with no plain contract
 pub mod acquires {
-    use std::sync::{Leveled, Mutex, MutexGuard};
+    use std::sync::{Leveled, LeveledGuard, Mutex};
 
-    pub fn case(mutex: &Mutex<u8, Leveled>) -> MutexGuard<'_, u8>
+    pub fn case(mutex: &Mutex<u8, Leveled>) -> LeveledGuard<'_, u8>
         spec { λ run. acquiring (λ _ _. any_effects) (λ guard. guard.debt) (λ _ _. ⊥) run λ _ _ _. ⊤ }
     {
         mutex.lock()
@@ -148,9 +149,9 @@ pub mod acquires {
 // Limit: Under a plain contract, a call by a triple that takes on a debt and is given no guard, or that pays two.
 // Error: has goals that its tactic doesn't prove
 pub mod new_debt {
-    use std::sync::{Leveled, Mutex, MutexGuard};
+    use std::sync::{Leveled, LeveledGuard, Mutex};
 
-    fn take(mutex: &Mutex<u8, Leveled>) -> MutexGuard<'_, u8>
+    fn take(mutex: &Mutex<u8, Leveled>) -> LeveledGuard<'_, u8>
         spec {
             λ run. partial_triple (λ _ _ _. any_effects) (λ account _ _. account.owes ≡ []) run
               λ account _ _ result after. specs.Acquires result.debt account after
@@ -167,9 +168,9 @@ pub mod new_debt {
 // Limit: Under a plain contract, a call by a triple that takes on a debt and is given no guard, or that pays two.
 // Error: has goals that its tactic doesn't prove
 pub mod two_debts {
-    use std::sync::{Leveled, Mutex, MutexGuard};
+    use std::sync::{Leveled, LeveledGuard, Mutex};
 
-    fn pay(first: MutexGuard<'_, u8>, second: MutexGuard<'_, u8>)
+    fn pay(first: LeveledGuard<'_, u8>, second: LeveledGuard<'_, u8>)
         spec {
             λ run. total_triple (λ _ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _ _. ⊤) run
               λ account _ first second _ after.
