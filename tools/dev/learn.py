@@ -17,6 +17,7 @@ or `back`. A solved one stays here, so it is back as soon as the failure is. The
 kind of fix, with its own `since`, and advice that didn't help is deleted.
 """
 
+import contextlib
 import json
 import re
 import subprocess
@@ -86,7 +87,19 @@ def codex(log, root):
         if payload.get("type") in ("function_call", "custom_tool_call"):
             commands[payload.get("call_id")] = str(payload.get("arguments") or payload.get("input") or "")
         elif payload.get("type") in ("function_call_output", "custom_tool_call_output"):
-            yield commands.get(payload.get("call_id"), ""), text(payload.get("output")), moment(entry["timestamp"])
+            yield commands.get(payload.get("call_id"), ""), plain(text(payload.get("output"))), moment(entry["timestamp"])
+
+
+def plain(output):
+    """The output of the commands. Codex can print that as JSON, for one or more commands in a line."""
+    return "\n".join(each for line in output.splitlines() for each in given(line))
+
+
+def given(line):
+    found = []
+    with contextlib.suppress(ValueError):
+        json.loads(line, object_hook=lambda it: found.append(it.get("output")))
+    return [output for output in found if isinstance(output, str)] or [line]
 
 
 def tasks(home, root):
@@ -158,11 +171,15 @@ def main(home=None):
         LESSONS.write_text(json.dumps(lessons, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for number, line in new_failures(lessons, done)[:10]:
         print(f"new        {number} of {len(done)} tasks: {line}")
-    failed = ["gh", "run", "list", "--status", "failure", "--branch", "main", "--limit", "5", "--json", "workflowName,url"]
-    asked = subprocess.run(failed, cwd=folder.parent, capture_output=True, text=True)
+    runs = ["gh", "run", "list", "--branch", "main", "--status", "completed", "--limit", "100"]
+    asked = subprocess.run([*runs, "--json", "workflowName,conclusion,url"], cwd=folder.parent, capture_output=True, text=True)
     if asked.returncode:
         print(f"unknown    whether a run on main failed, since GitHub didn't say: {asked.stderr.strip()[:200]}")
+    last = {}
     for run in json.loads(asked.stdout) if asked.returncode == 0 else []:
-        print(f"failed     {run['workflowName']} on main: {run['url']}")
+        last.setdefault(run["workflowName"], run)  # the newest comes first
+    for name, run in last.items():
+        if run["conclusion"] == "failure":
+            print(f"failed     the last {name} on main: {run['url']}")
     print(f"PASS learn: {len(done)} tasks read, {len(lessons)} lessons{', lessons.json has changed' if changed else ''}")
     return 0

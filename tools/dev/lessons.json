@@ -9,9 +9,26 @@
     },
     "measured": {
       "since": null,
-      "failed": 2,
-      "tried": 2,
+      "failed": 7,
+      "tried": 37,
       "status": "solved"
+    }
+  },
+  {
+    "id": "a-reviewers-scratch-folder",
+    "failure": "^\\S+: line \\d+: cannot create temp file for here document: Operation not permitted$",
+    "could": "\\btools\\.exec_command\\b|\\beval\\(load\\(",
+    "fix": {
+      "kind": "tool",
+      "what": "In a sandbox with no folder to write to, each command of Homebrew's printed this for a reviewer. ./dev review gives them a scratch folder."
+    },
+    "since": "2026-12-23T00:07:26-05:00",
+    "test": "tools/dev/test_review.py",
+    "measured": {
+      "since": "2026-12-23T00:07:26-05:00",
+      "failed": 0,
+      "tried": 7,
+      "status": "measuring"
     }
   }
 ]

@@ -4,6 +4,7 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,8 +76,10 @@ class Learn(unittest.TestCase):
     def test_twice_is_a_pattern(self):
         self.claude(FAILURE)
         self.assertNotIn("new", self.run_it())
-        self.codex(FAILURE)
-        self.assertIn("2 of 2 tasks: Error: no such option --fast", self.run_it())
+        result = {"exit_code": 1, "output": f"Building\n{FAILURE}\n"}
+        for output in (FAILURE, json.dumps(result), json.dumps([{"value": {"output": "fine"}}, {"value": result}])):
+            self.codex(output)
+            self.assertIn("2 of 2 tasks: Error: no such option --fast", self.run_it())
 
     def test_what_differs_from_case_to_case(self):
         self.claude("FAIL links in /a/b.md at line 12")
@@ -138,6 +141,19 @@ class Learn(unittest.TestCase):
         harmless = {"id": "own", "failure": "^AssertionError", "could": "dev check", "fix": {"kind": "none"}}
         self.lessons.write_text(json.dumps([harmless]))
         self.assertIn("2 of 4 tasks: AssertionError: output changed", self.run_it())
+
+    def test_a_lesson_that_is_only_shown(self):
+        lessons = learn.LESSONS.read_text(encoding="utf-8")
+        shown = lessons + "\n".join(f"+{line}" for line in lessons.splitlines())
+        for lesson in json.loads(lessons):
+            self.assertIsNone(re.search(lesson["failure"], shown, re.MULTILINE), lesson["id"])
+
+    def test_only_the_last_run_of_a_workflow_counts(self):
+        ended = [("Check", "success"), ("Proofs", "failure"), ("Check", "failure"), ("Proofs", "success")]  # the newest first
+        self.github.stdout = json.dumps([{"workflowName": name, "conclusion": how, "url": name} for name, how in ended])
+        out = self.run_it()
+        self.assertIn("failed     the last Proofs on main: Proofs\n", out)
+        self.assertNotIn("Check", out)
 
     def test_github_that_does_not_answer(self):
         self.assertNotIn("unknown", self.run_it())

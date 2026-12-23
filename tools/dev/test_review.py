@@ -24,6 +24,7 @@ class Review(unittest.TestCase):
             files = next(word for word in words if word.startswith("permissions.review.filesystem="))
             self.assertIn('default_permissions="review"', words)
             self.assertIn(f'"{pinned.state().parent / ".git"}"="read"', files)
+            self.assertIn('":tmpdir"="write"', files)  # or each of their commands fails
             for private in (Path.home(), pinned.state(), "/", ":root"):
                 self.assertNotIn(f'"{private}"', files)
 
