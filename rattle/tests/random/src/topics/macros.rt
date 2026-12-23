@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: names that a macro defines over older ones, and Rattle's own syntax.
 
 //! `macro_rules!`: which rule matches, what a fragment means where it lands, hygiene and scope.
 
@@ -36,8 +37,9 @@ input: $sample_@favorite_fragment $sample_@favorite_fragment $sample_@fragment $
     $input $separator $input
     $token $input
     $input $token
+    $sample_ident $token
 sample_tt: $token (a) [a,b] {} () ... -> <- <<= 1.0.1 a.0.1
-sample_ident: a b self Self crate fn async union dyn ghost spec pin own requires ensures final finally
+sample_ident: a b self Self crate fn async union dyn ghost spec pin gen own requires ensures final finally
 sample_literal: 1 -1 1u8 1.5 -1.5 1e3 true 'c' b'c' \"s\" b\"s\" r\"s\" 0x1f 1. 1_f32
 sample_lifetime: 'a 'static '_
 sample_path: a a::b ::a a<b> a::<b> a::b<c<d>> Fn(a)->b self::a
@@ -46,6 +48,7 @@ sample_ty: $sample_path &a &&a [a;1] [a] (a) (a,b) () _ ! fn(a)->b <a>::b a!() a
     *const a
     &'a mut a
     impl a
+    a<b>(c)
 sample_expr: a $sample_literal a+b a<b a|b -a !a &a *a (a) a.b a(b) a[b] a? a..b .. ||a a=b [a;1] _ a::b a!() a{b} {a} break <a>::b
     a as b
     const { 1 }
@@ -216,6 +219,9 @@ scoped_definition:
     macro_rules! $macro { () => { $prefix$function() + 1000 }; }
     macro_rules! $standard { (`(`x:tt)*) => { $N }; }
     macro_rules! define { (`x:ident) => { macro_rules! $defined { () => { $N }; } }; } define!($macro);
+    macro_rules! define { () => { macro_rules! $standard { (`(`x:tt)*) => { $N }; } }; } define!();
+    macro_rules! define { () => { macro_rules! $macro { () => { $N }; } }; } define!();
+    macro_rules! define { () => { pub(crate) use $macro as $alias; }; } define!();
 defined: `x m
 standard: vec format matches
 prefix: $nothing $nothing self:: inner::
