@@ -566,7 +566,7 @@ L6,"No supported subprocess creation API, including the equivalent of `Command`,
 L7,Environment mutation and some OS facilities are unavailable. User and home-directory lookup has limited platform integration.,inventory; Standard library,no,no,-,limit,A missing convenience that gives a clear error
 L8,"Public syscall coverage omits `mmap`, `mprotect`, `sigaltstack`, `io_uring` and related OS integration.","inventory; Reference, missing features, RattleWire",no,no,-,limit,Not offered. Memory-mapped files and `io_uring` give a clear error
 L9,"TCP, UDP and DNS exist, but high-level socket operations require unconfined code and offer considerably weaker behavioral claims than many applications need.","inventory; Network exports, std, socket examples, rattle-http",no,no,5,open,
-L10,"DNS lookup bypasses ordinary NSS integration. Reported defects also concern IPv6 scope IDs, configuration comments and malformed DNS responses.",inventory; std DNS behavior; reports #138 #330 #1610 #1611 #1624 #1626,yes,yes,3,open,
+L10,"DNS lookup bypasses ordinary NSS integration. Reported defects also concern IPv6 zones in `/etc/hosts` and in an address to look up, configuration comments and malformed DNS responses.",inventory; std DNS behavior; reports #138 #330 #1610 #1611 #1624 #1626,yes,yes,3,open,
 L11,TCP listen backlog is fixed at 128 through the ordinary interface.,inventory; reports #1439,no,no,5,open,
 L12,No bundled supported HTTP/TLS client or TLS server integration in the public standard-library surface.,"inventory; Network exports, rattle-http limits; reports #1601",no,no,-,limit,Left to community projects
 L13,"Clock and sleep APIs exist, including fallible alternatives. Their convenient forms can panic and their execution depends on vDSO and OS assumptions.","inventory; std, backend assumptions",no,no,5,open,
@@ -667,7 +667,7 @@ I131,refuse a tenth varint byte past bit 63 in two readers (K18),PR #131,yes,yes
 I133,"`bootstrap/recheck/caches.sh` lists too few caches for most programs, so `recheck.sh` can't recheck them (B3)",issue #133; fix offered in #327,no,no,3,fixed,tools/dev/test_recheck_caches.py
 I134,fix platform assumptions in nine tests (B15),PR #134,no,no,3,fixed,antt/crates/antt/tests/cli_streams_that_cannot_be_written.rs (and five more test programs in the same commit)
 I136,"mathlib: `tools/check.py` can hang forever on Python 3.10, the minimum the README gives (CPython gh-105829) (K28)",issue #136; fix offered in #141 #238,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
-I138,"std: the DNS resolver silently drops a nameserver with an IPv6 zone, such as fe80::1%eth0 (L10)",issue #138; fix offered in #330,yes,yes,3,open,
+I138,"std: the DNS resolver silently drops a nameserver with an IPv6 zone, such as fe80::1%eth0 (L10)",issue #138; fix offered in #330,yes,yes,3,fixed,rattle/library/std/tests/system/dns/messages.rt
 I139,par-tests: reject non-ASCII digits in --pool and leading-dash LIST (B15),PR #139,no,no,3,fixed,antt/tools/par-tests/par_tests.py (its own --cases)
 I140,front-page/counts: match cfg(test) with word boundary and either any() order (P6),PR #140,no,no,3,fixed,antt/tools/test_tools.py (test_what_only_tests_use_is_not_counted)
 I142,AnTT sketch sweep misses an exact 10% increase in steps (P6),issue #142; fix offered in #198 #208,no,no,3,fixed,antt/tools/sketch-sweep/sweep.py (its own --cases)

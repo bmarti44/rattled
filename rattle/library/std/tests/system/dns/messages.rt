@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of zones.
 
 //! Each reply, each of its starts, and each with one byte changed.
 
@@ -28,6 +29,16 @@ fn main() {
     print!("{:?} {} ", resolver.servers, resolver.search.len());
     println!("{} {:?} {}", resolver.dots, resolver.timeout, resolver.attempts);
     println!("{:?}", Resolver::parse(b"nameserver ::1\nnameserver x\n nameserver\t10.0.0.2\r\n").servers);
+
+    let zones = b"nameserver fe80::1%eth0\nnameserver fe80::2%7\nnameserver fe80::3%0\n";
+    let others = b"nameserver fe80::1%eth1\nnameserver fe80::1%\nnameserver 10.0.0.2%lo\nnameserver fe80::1%lo\n";
+    let interfaces = b"00000000000000000000000000000001 01 80 10 80       lo\n\
+        fe80000000000000021122fffe334455 1f 40 20 80     eth0\n";
+    for text in [&zones[..], &others[..]] {
+        println!("{:?}", Resolver::parse(text).servers);
+        println!("{:?}", Resolver::parse_with_interfaces(text, interfaces).servers);
+    }
+
     println!("{:?}", Name::new(b"a.bc", b"d.").unwrap().question(0x102, IPV6));
     for host in ["", "a..b", ".a", &"a".repeat(64), &"a.".repeat(127)] {
         println!("{}", Name::new(host.as_bytes(), b"b").is_some());
