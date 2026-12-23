@@ -1,0 +1,23 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Recasts {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.elaborate.crate.given {𝓁} use walk-calls-recasts-impl-Walk-are_called_alike-given
+from Rattle.elaborate.specs.Internal.Walking use HasTy
+use Rattle.goal_lemmas.specs.Loops as loops
+from RattleLemmas.Quantifiers use All
+
+abbrev pub walk-calls-recasts-impl-Walk-are_called_alike :
+    walk-calls-recasts-impl-Walk-are_called_alike-given {0}
+walk-calls-recasts-impl-Walk-are_called_alike = record {
+  loop-pending = λ now.
+      loops.Ranged now.for-counter-initial
+        (λ at. now.for-counter-initial ≤ now.for-end → at ≤ now.for-end) now.for-counter
+        λ pending-at. All (λ it. HasTy now.self.now it.0 × HasTy now.self.now it.1) now.pending;
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index
+        λ index-at. All (λ it. HasTy now.self.now it.0 × HasTy now.self.now it.1) now.pending;
+}

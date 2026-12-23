@@ -316,6 +316,8 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
             "a constant in a pattern needs a type that derives `PartialEq`",
         Error::FunctionInPattern =>
             "a constant whose type can hold a function pointer can't be a pattern, since a function may have several addresses; compare in a guard, or match an enum",
+        Error::RecastFunction =>
+            "one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead",
         Error::PointerWithCaptures =>
             "only a closure that captures nothing can be a function pointer",
         Error::EmptiesAddressedBox =>

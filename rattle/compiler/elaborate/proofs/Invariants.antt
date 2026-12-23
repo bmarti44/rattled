@@ -226,6 +226,8 @@ pub from Rattle.elaborate.crate.invariants.Walk.Boxes {𝓁} use
     walk-boxes-impl-Walk-a-box_place, walk-boxes-impl-Walk-a-content_of,
     walk-boxes-impl-Walk-a-plain_steps_to, walk-boxes-impl-Walk-a-steps_to
 pub from Rattle.elaborate.crate.invariants.Walk.Calls {𝓁} use walk-calls-impl-Walk-a-tuple_of
+pub from Rattle.elaborate.crate.invariants.Walk.Calls.Recasts {𝓁} use
+    walk-calls-recasts-impl-Walk-are_called_alike
 pub from Rattle.elaborate.crate.invariants.Walk.Control {𝓁} use
     walk-control-impl-Walk-a-has_exits, walk-control-impl-Walk-a-subject_of
 pub from Rattle.elaborate.crate.invariants.Walk.Effects {𝓁} use

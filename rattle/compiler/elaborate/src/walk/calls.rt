@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `transmute` between functions that are called in different ways is
+// refused.
 
 //! Calls, and `await`, which calls `poll`.
 
@@ -14,6 +16,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 
 mod opening;
+mod recasts;
 
 use crate::Error;
 use crate::context::lang::TraitMethod;
@@ -103,6 +106,7 @@ impl<'a> Walk<'a> {
         ensures { Keeps self.old self.new }
     {
         let span = self.tree.span(to.expr);
+        self.check_recast(span, callee);
         let mut operands = self.use_arguments(to.expr, values);
         if !self.cx.openings.is_empty()
             && let Some(opened) = self.open_receiver(span, callee, operands)

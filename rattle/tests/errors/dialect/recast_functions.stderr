@@ -1,0 +1,55 @@
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:26:26
+   |
+26 |     let first = unsafe { transmute::<fn(Id) -> u64, fn(u64) -> u64>(number) };
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:27:43
+   |
+27 |     let second: fn(u64) -> u64 = unsafe { transmute(make as fn(u64) -> Id) };
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:28:26
+   |
+28 |     let third = unsafe { transmute::<fn(Option<&u8>) -> bool, fn(*const u8) -> bool>(is_there) };
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:29:43
+   |
+29 |     let fourth: fn(u64) -> u64 = unsafe { transmute_copy(&(number as fn(Id) -> u64)) };
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:32:26
+   |
+32 |     let fifth = unsafe { transmute::<Option<fn(Id) -> u64>, Option<fn(u64) -> u64>>(maybe) };
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:34:54
+   |
+34 |     let sixth: (u64, [fn(u64) -> u64; 1]) = unsafe { transmute(pair) };
+   |                                                      ^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:35:45
+   |
+35 |     let seventh: &fn(u64) -> u64 = unsafe { transmute(&pair.1[0]) };
+   |                                             ^^^^^^^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:36:46
+   |
+36 |     let eighth: &[fn(u64) -> u64] = unsafe { transmute(&pair.1[..]) };
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^
+
+error: one of these function pointers takes or returns a struct or an enum where the other has another type, and those are passed in different ways, even with `repr(transparent)`; call the function in a closure instead
+  --> recast_functions.rs:38:49
+   |
+38 |     let ninth: &mut [fn(u64) -> u64] = unsafe { transmute(&mut list[..]) };
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 9 errors

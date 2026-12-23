@@ -19,6 +19,8 @@ pub enum Error {
     MissingVariants { missing: Missing, is_nested: bool },
     /// A constant in a pattern whose type may hold a function pointer.
     FunctionInPattern,
+    /// A `transmute` between function pointers that are called in different ways.
+    RecastFunction,
     /// The arms before this one match all that it does.
     UnreachableArm,
     /// A parameter's or a `let`'s pattern may not match.

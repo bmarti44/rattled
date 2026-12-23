@@ -1,0 +1,109 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A `transmute` between function pointers. A struct or an enum isn't passed as its only field or a pointer
+//! is, even if Rust promises that.
+
+ghost { from Rattle.elaborate.specs.Internal.Walking use HasCallee, HasTy, IsReady, Keeps };
+
+use crate::Error;
+use crate::op::Callee;
+use crate::walk::Walk;
+use crate::walk::splits::module_at;
+use base::{ItemId, SmallVec, Span};
+use types::{Head, LangItem, Ty};
+
+impl Walk<'_> {
+    pub(super) fn check_recast(&mut self, span: Span, callee: Callee)
+        requires callee { HasCallee self.old callee }
+        requires known { IsReady self.old }
+        ensures { Keeps self.old self.new }
+    {
+        let (id, types) = match callee {
+            Callee::Item(id, list) => (id, SmallVec::from_slice(self.open.draft.types(list))),
+            Callee::Written(id, instance) => {
+                (id, SmallVec::from_slice(self.cx.types.children(instance)))
+            }
+            _ => return,
+        };
+        if let &[from, to] = types.as_slice()
+            && !self.are_called_alike(from, to)
+            && self.is_transmute(id)
+        {
+            self.cx.report(span, Error::RecastFunction);
+        }
+    }
+
+    fn is_transmute(&self, id: ItemId) -> bool {
+        let Some(core) = self.cx.crate_of(LangItem::RefSlice) else {
+            return false;
+        };
+        let module = module_at(ItemId::root(core), &["mem", "bytes"]);
+        id == module.child("transmute") || id == module.child("transmute_copy")
+    }
+
+    /// It compares function pointers, and those that an `Option`, a tuple, an array or a reference holds in the
+    /// same position. It is true of all other types.
+    fn are_called_alike(&self, from: Ty, to: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now from × HasTy self.now to }
+    {
+        let mut pending = vec![(from, to)];
+        for _ in 0..self.cx.types.limits().max_type_size() {
+            let Some((from, to)) = pending.pop() else {
+                return true;
+            };
+            let (head, other_head) = (self.cx.types.head(from), self.cx.types.head(to));
+            let are_functions = matches!(
+                (head, other_head),
+                (Head::Function { .. }, Head::Function { .. })
+            );
+            if !are_functions && (head != other_head || !self.holds_children(from)) {
+                continue;
+            }
+
+            let (parts, others) = (self.cx.types.children(from), self.cx.types.children(to));
+            for index in 0..parts.len().min(others.len()) {
+                let (part, other) = (parts[index], others[index]);
+                if are_functions && self.is_passed_apart(part, other) {
+                    return false;
+                }
+                pending.push((part, other));
+            }
+        }
+        true
+    }
+
+    fn holds_children(&self, ty: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now ty }
+    {
+        matches!(self.cx.types.head(ty), Head::Tuple | Head::Array | Head::Reference(_))
+            || matches!(
+                self.cx.lang_of(ty),
+                Some(LangItem::Option | LangItem::RefSlice | LangItem::MutSlice)
+            )
+    }
+
+    /// Whether only one of two arguments, or of two results, may be passed as a struct is.
+    fn is_passed_apart(&self, part: Ty, other: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now part × HasTy self.now other }
+    {
+        self.cx.types.head(part) != self.cx.types.head(other)
+            && (self.is_aggregate(part) || self.is_aggregate(other))
+    }
+
+    fn is_aggregate(&self, ty: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now ty }
+    {
+        let is_pointer = matches!(
+            self.cx.lang_of(ty),
+            Some(
+                LangItem::RefSlice
+                    | LangItem::MutSlice
+                    | LangItem::RefStr
+                    | LangItem::RefDyn
+                    | LangItem::MutDyn
+            )
+        );
+        matches!(self.cx.types.head(ty), Head::Named(_) | Head::Tuple | Head::Array) && !is_pointer
+    }
+}

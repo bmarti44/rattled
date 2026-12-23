@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `transmute` between functions that are called in different ways is
+// refused.
 
 //! The parts of a slice that no place can name: a pattern's rest, and elements that are lent at once.
 //!
@@ -439,7 +441,7 @@ impl<'a> Walk<'a> {
     }
 }
 
-fn module_at(root: ItemId, path: &[&str]) -> ItemId {
+pub(super) fn module_at(root: ItemId, path: &[&str]) -> ItemId {
     let mut module = root;
     for &name in path {
         module = module.child(name);
