@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a constant has to fit.
 
 -- The bytes of a list of instructions.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
 from RattleAssembly.Bytes use bytes_of, low_bytes
-from RattleAssembly.Forms use condition_code, exists, form_of, needs_avx512
+from RattleAssembly.Forms use condition_code, exists, form_of, keeps_constant, needs_avx512
 from RattleAssembly.Machine use Instruction, after_label, jump, jump_if, label, perform, ret
 from native.Bool use eqb, ltb
 from native.List use length
@@ -53,15 +54,16 @@ mod _ (has_avx512 : Bool) (code : List Instruction) where
   can_encode (label name) = not (has_label name (after_label name code))
   can_encode (jump name) = has_label name code
   can_encode (jump_if _ name) = has_label name code
-  can_encode (perform it) = exists it && (has_avx512 || not (needs_avx512 it))
+  can_encode (perform it) =
+      exists it && (keeps_constant it && (has_avx512 || not (needs_avx512 it)))
   can_encode ret = true
 
   abbrev pub can_encode_all : List Instruction → Bool
   can_encode_all [] = true
   can_encode_all (it ∷ rest) = can_encode it && can_encode_all rest
 
-  -- There are none if a label is missing or repeated, a jump might not reach, or the processor lacks
-  -- a form.
+  -- There are none if a label is missing or repeated, a jump might not reach, a constant doesn't fit,
+  -- or the processor lacks a form.
   abbrev pub assemble : Option (List ℕ)
   assemble =
       let all = encode_all code code 0 in

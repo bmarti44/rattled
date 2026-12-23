@@ -1,5 +1,7 @@
 # Assembly
 
+<!-- Changed by the Rattled project: a constant has to fit. -->
+
 An `asm fn` is an ordinary function with machine code that is proved to give the same answer. It is for kernels that the compiler doesn't write well. It is no way out of the language: the code can only compute on its arguments.
 
 ```rattle
@@ -70,7 +72,7 @@ The code has to restore `rbx`, `rbp`, `rsp` and `r12` to `r15`. Its frame is the
 - It calls nothing, and can't read past the end of a slice.
 - There is no `push`, `pop` or integer division. Floats have no estimates such as `vrcpps`, and only `add`, `sub`, `mul`, `div` and `fmadd231` work on a single one. There is no AES, SHA or ADX.
 - The machine leaves some flags unknown that x86-64 defines, and code that tests one gets the goal `⊥`. Only `cmp` sets the signed conditions, such as `jg`'s, and it doesn't set the sign for `js`. No flag is known after `shr`, `imul`, `tzcnt` and their like, or after arithmetic that writes to memory.
-- In `mov`, `cmp`, `test` and scalar arithmetic, a constant that is wider than the other operand is cut, with no error. The proof sees the cut value.
+- In `mov`, `cmp`, `test` and scalar arithmetic, a constant has to fit the size of the other operand, as it is or as a negative number that `minus` gives. The code doesn't assemble otherwise.
 - An instruction may lack some forms, mostly on 8, 16 or 32 bits, such as `cmp al (imm 10)`, `test al al`, `mov al (at rdi 0)`, `movsx eax al` and `lea eax (at rdi 1)`. The error says which instruction has none.
 - AVX-512 works on 512 bits only. A mask can select lanes of a register, but not of memory.
 - `../reordering` assumes that every function has MIR, so its corollary doesn't apply to a verdict with an `asm fn`.

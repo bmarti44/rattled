@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: says which constants fit.
 
 -- Each operation's form, if the processor has one.
 
@@ -680,6 +681,20 @@ exists (scalar it) = scalar_exists it
 exists (vector it) = vector_exists it
 exists (wide it) = wide_exists it
 exists clear_high_halves = true
+
+-- Whether it is a number of that size, or a negative one as `minus` gives it.
+abbrev pub is_number : Size → ℕ → Bool
+is_number size n = ltb n (2 ^ bits size) || (fits (bits size) 64 n && ltb n (2 ^ 64))
+
+-- An operation cuts its constant to its size, so a constant that doesn't fit isn't what was meant.
+abbrev pub keeps_constant : Operation → Bool
+keeps_constant (scalar (S.move size _ (imm n))) = is_number size n
+keeps_constant (scalar (S.binary _ w _ (imm n))) = is_number (size_of w) n
+keeps_constant (scalar (S.test_constant size _ n)) = is_number size n
+keeps_constant (scalar (S.multiply_constant w _ _ n)) = is_number (size_of w) n
+keeps_constant (scalar (S.put_constant size _ n)) = is_number size n
+keeps_constant (scalar (S.update _ size _ (imm n))) = is_number size n
+keeps_constant _ = true
 
 abbrev pub needs_avx512 : Operation → Bool
 needs_avx512 (wide _) = true

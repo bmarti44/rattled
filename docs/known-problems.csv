@@ -458,7 +458,7 @@ F18,"Malformed test attributes are accepted, potentially ignoring tests or weake
 F19,"No useful warning for catch-all variable patterns, unreachable match arms or accidental shadowing. Rust lint attributes are discarded.",inventory; dialect conditions; reports #335 #1655,yes,yes,3,open,
 F20,The constant interpreter's lazy-static address bookkeeping is reported inconsistent with ordinary allocations.,inventory; reports #88 #235 #1524,yes,yes,3,fixed,rattle/compiler/interpreter/tests/src/computed.rt
 F21,The compiler encoding helper `Keys::finds_all` rejects the maximum unsigned key despite successful lookup.,inventory; reports #332,yes,yes,3,open,
-F22,Some assembly immediates are narrowed silently. The proof sees the narrowed value.,inventory; Assembly limits,yes,yes,3,open,
+F22,Some assembly immediates are narrowed silently. The proof sees the narrowed value.,inventory; Assembly limits,yes,yes,3,fixed,rattle/logic/assembly/tests/src/Mnemonics.antt and rattle/tests/prover/assembly.sh
 F23,"`#[forbid(unsafe_code)]` and `#[deny(..)]` are erased, so code that asks for no unsafe code can have some.",rattle/tests/dialect/README.md:29,yes,yes,3,open,
 V1,"Patterns can introduce fresh variables where the author intended constants, variants, literals or parameters.",inventory; Misleading contracts; reports #1666,no,yes,3,split,CT1-CT78
 V2,"Contract names, operators, imports, aliases, generated names, local scopes and implicit arguments can resolve unexpectedly.",inventory; Misleading contracts; 15 reports,no,yes,3,split,CT1-CT78

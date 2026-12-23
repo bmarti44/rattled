@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: tests constants that don't fit.
 
 -- A register's name picks the form, and a wrong one picks none.
 
@@ -39,6 +40,37 @@ lengths_differ = refl
 
 no_size_is_given : assemble true [ M.mov (M.at M.rdi 0) (M.imm 1) ] ≡ none
 no_size_is_given = refl
+
+keeps_the_largest :
+    assemble true [ M.mov M.eax (M.imm 0xffff_ffff) ] ≡ some [ 0xb8, 0xff, 0xff, 0xff, 0xff ]
+keeps_the_largest = refl
+
+keeps_a_negative : assemble true [ M.and M.eax (M.imm (M.minus 128)) ] ≡ some [ 0x83, 0xe0, 0x80 ]
+keeps_a_negative = refl
+
+too_large_to_move : assemble true [ M.mov M.eax (M.imm 0x1_0000_0000) ] ≡ none
+too_large_to_move = refl
+
+too_large_for_any : assemble true [ M.mov M.rax (M.imm 0x1_0000_0000_0000_0000) ] ≡ none
+too_large_for_any = refl
+
+too_large_to_add : assemble true [ M.add M.eax (M.imm 0x1_0000_0001) ] ≡ none
+too_large_to_add = refl
+
+too_negative : assemble true [ M.add M.eax (M.imm (M.minus 0x8000_0001)) ] ≡ none
+too_negative = refl
+
+too_large_to_test : assemble true [ M.test M.al (M.imm 256) ] ≡ none
+too_large_to_test = refl
+
+too_large_to_multiply : assemble true [ M.imul3 M.eax M.ecx 0x1_0000_0003 ] ≡ none
+too_large_to_multiply = refl
+
+too_large_to_store : assemble true [ M.mov (M.byte (M.at M.rdi 0)) (M.imm 256) ] ≡ none
+too_large_to_store = refl
+
+too_large_to_compare : assemble true [ M.cmp (M.word (M.at M.rdi 0)) (M.imm 0x1_0000) ] ≡ none
+too_large_to_compare = refl
 
 no_such_scale : assemble true [ M.lea M.rax (M.indexed M.rdi M.rsi 3 0) ] ≡ none
 no_such_scale = refl

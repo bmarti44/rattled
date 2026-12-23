@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: tests a constant that doesn't fit.
 
 # Checks that an `asm fn` has a theorem only if its machine code is proved, and what its author is told.
 source "$(dirname "$0")/steps.sh"
@@ -76,6 +77,7 @@ refused 'has to be an .abbrev' 'mov rax (reg rdi), ret, hidden' Unit proof.antt
 
 # It would do nothing in the goal, so its author is told before there is a proof.
 refused 'instruction 2 has no form' 'mov rax (reg rdi), M.test M.al M.al, ret' Unit none.antt
+refused 'instruction 2 has a constant' 'mov rax (reg rdi), M.mov M.eax (M.imm 0x1_0000_0000), ret' Unit none.antt
 
 # Only a function for a processor with AVX-512 may have it, and that one has to.
 refused 'instruction 3 needs AVX-512' 'mov rax (reg rdi), ret, vpdpbusd 0 1 (vreg 2)' Unit proof.antt

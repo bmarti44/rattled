@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: names a constant that doesn't fit.
 
 //! Says which instruction of an `asm fn` doesn't assemble, and why.
 //!
@@ -20,7 +21,8 @@ const NO_FORM: u64 = 0;
 const NEEDS_AVX512: u64 = 1;
 const MISSING_LABEL: u64 = 2;
 const REPEATED_LABEL: u64 = 3;
-const CAUSES: u64 = 4;
+const CUTS_CONSTANT: u64 = 4;
+const CAUSES: u64 = 5;
 
 pub(super) const DOES_NOT_COMPUTE: &str = "this function's machine code doesn't assemble, since antt can't compute it
 all that computes the code has to be an `abbrev`";
@@ -56,7 +58,13 @@ pub(super) fn checks(krate: &str, functions: &[AsmFunction]) -> Module {
 #[never_panics]
 fn define_cause(checks: &mut Module) {
     let exists = cite("RattleAssembly", "Forms", "exists").apply(Term::Innermost(0));
-    let of_operation = cond(exists, Term::Number(NEEDS_AVX512), Term::Number(NO_FORM));
+    let keeps = cite("RattleAssembly", "Forms", "keeps_constant").apply(Term::Innermost(0));
+    let of_form = cond(
+        keeps,
+        Term::Number(NEEDS_AVX512),
+        Term::Number(CUTS_CONSTANT),
+    );
+    let of_operation = cond(exists, of_form, Term::Number(NO_FORM));
     let cases = Named::new()
         .with("label", Term::lambda("_", Term::Number(REPEATED_LABEL)))
         .with("jump", Term::lambda("_", Term::Number(MISSING_LABEL)))
@@ -166,6 +174,7 @@ fn describe(refusal: u64) -> String {
         NEEDS_AVX512 => "needs AVX-512, which the processor after `for` lacks",
         MISSING_LABEL => "jumps to a label that isn't placed",
         REPEATED_LABEL => "is a label that is placed again later",
+        CUTS_CONSTANT => "has a constant that doesn't fit the size of its other operand",
         _ => "has no form with these operands",
     };
     let position = refusal / CAUSES;
