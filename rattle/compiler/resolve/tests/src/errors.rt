@@ -329,6 +329,39 @@ fn a_raw_string_may_say_how_a_test_panics() {
 }
 
 #[test]
+fn some_attributes_have_to_be_well_formed() {
+    for text in [
+        "#[cold()]",
+        "#[cold = \"path\"]",
+        "#[must_use()]",
+        "#[test()]",
+        "#[ignore()]",
+        "#[ignore = 123]",
+        "#[ignore = true]",
+        "#[ignore(\"slow\")]",
+        "#[should_panic()]",
+        "#[should_panic = 1]",
+        "#[should_panic(\"text\")]",
+        "#[should_panic(expected)]",
+        "#[should_panic(expected = 1)]",
+        "#[should_panic(expected = \"a\", expected = \"b\")]",
+    ] {
+        assert_refused(&format!("{text} fn f() {{}}"), Error::MalformedAttribute);
+    }
+    for text in [
+        "#[cold]",
+        "#[must_use = \"why\"]",
+        "#[ignore]",
+        "#[ignore = \"slow\"]",
+        "#[should_panic]",
+        "#[should_panic = \"text\"]",
+        "#[should_panic(expected = \"text\")]",
+    ] {
+        assert_accepted(&format!("#[test] {text} fn f() {{}}"));
+    }
+}
+
+#[test]
 fn repeated_members() {
     assert_refused(
         "struct S; impl S { fn m(&self) {} } impl S { fn m(self) {} }",

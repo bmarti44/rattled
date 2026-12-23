@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: raw strings in attributes.
+// Changed by the Rattled project: raw strings in attributes, and which are malformed.
 
 //! Reading attributes. Each `cfg`, and those with no meaning, were erased by `expansion`.
 
@@ -50,13 +50,14 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
         "dialect" => Err((attribute.name().span(), Error::OnlyInModule)),
         "tactic" => Err((attribute.name().span(), Error::TacticAttribute)),
         // Nothing reads `must_use` yet.
-        "cold" | "must_use" if attribute.arguments().is_empty() => Ok(()),
-        "non_exhaustive" | "test" if is_bare(attribute) => Ok(()),
-        "cold" | "must_use" | "non_exhaustive" | "test" | "uses" => Err((
+        "must_use" if !attribute.has_arguments() => Ok(()),
+        "cold" | "ignore" | "non_exhaustive" | "test" if is_bare(attribute) => Ok(()),
+        "ignore" if matches!(attribute.value(), Some(it) if string_in(it).is_some()) => Ok(()),
+        "should_panic" if expected_message(attribute).is_some() => Ok(()),
+        "cold" | "ignore" | "must_use" | "non_exhaustive" | "should_panic" | "test" | "uses" => Err((
             attribute.name().span(),
             Error::MalformedAttribute,
         )),
-        "ignore" | "should_panic" => Ok(()),
         _ if attribute.changes_contracts() || declares_form(attribute) => Ok(()),
         _ => Err((
             attribute.name().span(),
@@ -74,7 +75,7 @@ pub(crate) fn is_unknown(attribute: Attribute<'_>) -> bool {
 }
 
 fn is_bare(attribute: Attribute<'_>) -> bool {
-    attribute.value().is_none() && attribute.arguments().is_empty()
+    attribute.value().is_none() && !attribute.has_arguments()
 }
 
 /// A mark that nothing reads would silently claim nothing.
@@ -494,7 +495,7 @@ pub(crate) fn has_io_clause(item: Item<'_>) -> bool {
 fn expected_message(attribute: Attribute<'_>) -> Option<Vec<u8>> {
     let arguments = attribute.arguments();
     let literal = match (attribute.value(), arguments.len()) {
-        (None, 0) => return Some(Vec::new()),
+        (None, 0) if is_bare(attribute) => return Some(Vec::new()),
         (Some(value), 0) => value,
         (None, 1) => match arguments.get(0)?.kind() {
             ExprKind::Assign {

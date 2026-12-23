@@ -454,7 +454,7 @@ F14,Unicode identifiers are unavailable.,inventory; reports #253 #331,no,no,-,li
 F15,"Macro matching and contract substitution reject valid statements, integer spellings and ordinary identifiers that resemble contract markers.",inventory; reports #100 #101 #117 #282 #312 #1561,no,no,3,open,
 F16,Constant-cycle detection misses expression positions.,inventory; reports #87 #329,no,no,3,open,
 F17,Malformed or duplicate inline attributes are accepted.,inventory; reports #86 #96,no,no,3,open,
-F18,"Malformed test attributes are accepted, potentially ignoring tests or weakening expected-panic checks.",inventory; attribute resolver; reports #1535,yes,yes,3,open,
+F18,"Malformed test attributes are accepted, potentially ignoring tests or weakening expected-panic checks.",inventory; attribute resolver; reports #1535,yes,yes,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 F19,"No useful warning for catch-all variable patterns, unreachable match arms or accidental shadowing. Rust lint attributes are discarded.",inventory; dialect conditions; reports #335 #1655,yes,yes,3,open,
 F20,The constant interpreter's lazy-static address bookkeeping is reported inconsistent with ordinary allocations.,inventory; reports #88 #235 #1524,yes,yes,3,fixed,rattle/compiler/interpreter/tests/src/computed.rt
 F21,The compiler encoding helper `Keys::finds_all` rejects the maximum unsigned key despite successful lookup.,inventory; reports #332,yes,yes,3,open,
@@ -793,7 +793,7 @@ I1511,Validate bootstrap arguments before touching build outputs (B13),PR #1511,
 I1517,"antt check and antt report quote text from the file a module's symbolic link leads to, including whole private keys (D14)",issue #1517; fix offered in #1540,no,no,3,open,
 I1519,name missing --contracts instead of split-function hint on PartPasses failure (D6),PR #1519,no,no,3,open,
 I1531,"Lean translator: a project's own `VAdd`, or a root over `Sort u`, can make AnTT accept a theorem that is false in Lean (K27)",issue #1531,yes,yes,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
-I1535,[resolve] Malformed #[ignore] and #[should_panic()] attributes are accepted (F18),issue #1535,yes,yes,3,open,
+I1535,[resolve] Malformed #[ignore] and #[should_panic()] attributes are accepted (F18),issue #1535,yes,yes,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 I1537,keep submodules referenced by package-qualified imports (K28),PR #1537,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1542,"antt/mathlib/tools/check.py: on Python 3.14 (forkserver), workers get LIB=""ml"" and write self-imports; `held` ends with no verdict (K28)",issue #1542; fix offered in #1554,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1547,104.63% faster on capped adjacent-word loads in simplify (P3),PR #1547,no,no,5,open,
