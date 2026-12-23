@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a number past u64::MAX is refused, not cut short.
 
 //! Numbers, texts and runs of bytes, as the sections of a checked file have them.
 
@@ -58,7 +59,7 @@ impl<'a> Reader<'a> {
         let mut shift = 0;
         loop {
             let b = self.take(1)?[0];
-            if shift >= 64 {
+            if shift >= 64 || (shift == 63 && b > 1) {
                 return Err(format!("an integer too long at byte {}", self.pos));
             }
             v |= u64::from(b & 0x7f) << shift;
@@ -94,5 +95,24 @@ pub fn fit<T>(list: &mut Vec<T>) {
         let mut fitted = Vec::with_capacity(list.len());
         fitted.append(list);
         *list = fitted;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reader, put_uint};
+
+    /// The tenth byte of a number holds bit 63 alone.
+    #[test]
+    fn a_number_past_u64_max_is_refused() {
+        let read = |bytes: &[u8]| Reader { bytes, pos: 0 }.uint();
+        for n in [0, 127, 128, u64::MAX >> 1, u64::MAX] {
+            let mut bytes = Vec::new();
+            put_uint(&mut bytes, n);
+            assert_eq!(read(&bytes), Ok(n));
+        }
+        for last in 2..=u8::MAX {
+            assert!(read(&[&[0x80; 9][..], &[last]].concat()).is_err(), "{last}");
+        }
     }
 }

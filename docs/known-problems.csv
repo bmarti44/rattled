@@ -775,7 +775,7 @@ I1428,check alloc's intrinsics too (B4),PR #1428,yes,yes,3,open,
 I1429,let find.py -w and -S run on macOS (K28),PR #1429,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1439,allow TcpListener to request a backlog larger than 128 (L11),PR #1439,no,no,5,open,
 I1440,antt-elab: refuse check when old carried parts cannot be removed (C125) (K12),PR #1440,no,yes,3,open,
-I1446,[antt] Four LEB128 decoders wrap values past the integer width instead of rejecting them (2^64 reads as 0) (K18),issue #1446; fix offered in #1467,yes,yes,3,open,
+I1446,[antt] Four LEB128 decoders wrap values past the integer width instead of rejecting them (2^64 reads as 0) (K18),issue #1446; fix offered in #1467,yes,yes,3,fixed,"antt/crates/antt-bytes/src/bytes.rs (a_number_past_u64_max_is_refused, and tests like it in antt-bytes' wire.rs, antt-text's wire.rs, antt-tree's bytes.rs and antt-values' globals/load.rs)"
 I1447,"O3 x86-64: `borrowing_sub` by a constant is lowered without `sbb`, and carries are re-derived with `cmp`/`setb` (modular add 1.7–1.9x rustc) (P5)",issue #1447,no,no,5,open,
 I1448,"O3 x86-64: no loop head is aligned, and the same loop runs about 10% slower or faster depending on where it lands (P5)",issue #1448,no,no,5,open,
 I1449,"`std::thread::join` starts a new thread on every call: about 20 µs per join, about 50 µs when libc starts the program (R10)",issue #1449,no,no,5,open,

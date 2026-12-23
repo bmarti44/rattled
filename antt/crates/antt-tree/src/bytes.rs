@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a number past u64::MAX is no value, and isn't cut short.
 
 //! Values as bytes and back. Numbers are written seven bits a byte, lowest first.
 
@@ -49,6 +50,9 @@ impl Bytes for u64 {
         let (mut n, mut shift) = (0u64, 0u32);
         loop {
             let byte = u8::take(r)?;
+            if shift == 63 && byte > 1 {
+                return None;
+            }
             n |= u64::from(byte & 0x7f).checked_shl(shift)?;
             if byte < 0x80 {
                 return Some(n);
@@ -283,3 +287,22 @@ macro_rules! bytes_enum {
 }
 
 pub use {bytes_enum, bytes_struct};
+
+#[cfg(test)]
+mod tests {
+    use super::Bytes;
+
+    /// The tenth byte of a number holds bit 63 alone.
+    #[test]
+    fn a_number_past_u64_max_is_no_value() {
+        let read = |bytes: &[u8]| u64::take(&mut &bytes[..]);
+        for n in [0, 127, 128, u64::MAX >> 1, u64::MAX] {
+            let mut bytes = Vec::new();
+            n.put(&mut bytes);
+            assert_eq!(read(&bytes), Some(n));
+        }
+        for last in 2..=u8::MAX {
+            assert_eq!(read(&[&[0x80; 9][..], &[last]].concat()), None, "{last}");
+        }
+    }
+}
