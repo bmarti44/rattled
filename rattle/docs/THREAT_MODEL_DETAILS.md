@@ -133,7 +133,7 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - A trait's clauses use the trait's names for the parameters, even if an impl swaps them.
 - `min` and the prelude's other names are never the crate's own functions or types. A mistaken name can also be the prelude's in a closure's clause, a `spec`, or an impl's `total_if` or `panics_only_if`.
 - An impl for `str` or `[T]` needn't meet its trait's supertraits from the library, the bounds on its parameters, or those of a returned `impl Trait`. Only its own members can be used.
-- A mark on a trait's default body doesn't bind an impl that overrides it.
+- A mark on a trait's default body is about that body, as an attribute is in Rust. An impl that writes the method has marks of its own. A `#[total]` or `#[never_panics]` caller needs those of the impl that it calls, also through a bound. Under `#![total]` or `#![never_panics]`, an impl may also inherit another crate's default that has no such mark, without a word. A caller with the mark has an open goal.
 - A tactic, an instance or an `unfold` in a spec's definition may choose otherwise in a build than over the texts together, or when specs are split into crates differently, so read what the build states.
 - If a type parameter is named `bounds`, and has an associated type `panic` or `end`, then `bounds-panic` or `bounds-end` in a clause can mean that type.
 - A spec with operators can be read another way than it looks, where one of them is hidden, shadowed or refused at that place, or where levels clash inside a longer one.
@@ -143,7 +143,7 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - Reordering two impls whose names differ only by a count swaps their members in `specs/Impls.antt`.
 - `specs/Allows.antt` doesn't limit an `async` block, a closure in a static or the methods of a `dyn`. A call of one counts as doing anything, so [a limited function](../compiler/proving/statements/README.md#a-modules-limit) can't make it.
 - Nor does any line limit a function in its path whose own contract says what it may do, such as an IO contract or a whole `spec`, or a closure with a `spec`. A line that is only for such functions is refused. And only a line that names an impl or its method is compared with the defaults that the impl inherits, so one for a module, a crate or a function with the impl in its body isn't. Each may do more than the line says, without a word. Its callers do see what it may do.
-- A closure's `spec` may allow a panic, even in a crate with `#![total]` or `#![never_panics]`, and with no `#[partial]` on the function around it.
+- A closure's `spec` may allow a panic, even in a crate with `#![total]` or `#![never_panics]`, and with no `#[partial]` on the function around it. A function with either mark still can't call it.
 
 Equality can say less than it does in code:
 

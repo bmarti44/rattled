@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: marks on a default body and on a closure.
 
 # Only a generated proof checks a prove!, so one that it doesn't reach is refused.
 source "$(dirname "$0")/steps.sh"
@@ -191,6 +192,12 @@ refused '#![never_panics] pub struct Bomb; #[derive(Drop)] pub struct Holder(Bom
 impl Drop for Bomb { fn drop(&mut self) panics_only_if {
   ⊤ -- by itself
 } { panic!() } }' '`Holder-impl-Drop-drop` has goals' 1 Lib.antt
+
+# A mark on a default body says nothing of the impl behind a `dyn`, and a closure's spec hides no panic from its caller.
+refused 'pub trait Tr { #[total] fn f(&self) {} } #[total] pub fn held(it: &dyn Tr) { it.f() }' '`held` has goals' 1 Lib.antt
+refused '#![never_panics] pub fn held() -> u8 {
+  let it = |x: u8| -> u8 spec { λ run. total (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤) } { panic!() }; it(1) }' \
+  '`held` has goals' 1 Lib.antt
 
 # A linked type has no fields, but it may own anything.
 for it in 'impl Clone for T { fn clone(&self) -> T { loop {} } } impl Copy for T {}' \

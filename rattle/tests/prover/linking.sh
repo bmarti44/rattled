@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a definition under its crate's mark, and an allocator's under its table.
+# Changed by the Rattled project: a definition under its crate's mark, an allocator's under its table, and a mark on a
+# default body.
 
 # Links crates that define what a crate below them declares, and checks what the verdict refuses.
 source "$(dirname "$0")/steps.sh"
@@ -111,7 +112,7 @@ proofs='--unproved-module m' unprovable other-m-extern-zero "$defines { 1 } $wro
 unprovable 'marked `total`' "$defines { 1 } #[unsafe(defines(other::endless))] fn endless() { loop {} }" low user other
 
 # One that may panic or run forever by its declaration says so too.
-prove loose '#![total] unsafe extern "Rattle" { pub safe fn ends(n: u8) total_if { n ≡ 0 };
+prove loose 'unsafe extern "Rattle" { pub safe fn ends(n: u8) total_if { n ≡ 0 };
 pub safe fn calm(n: u8) panics_only_if { n ≡ 0 }; }'
 ends='#[unsafe(defines(loose::ends))] fn ends(n: u8) {}'
 calm='#[unsafe(defines(loose::calm))] fn calm(n: u8) {}'
@@ -128,6 +129,24 @@ prove claims "unsafe extern \"Rattle\" { #[partial] pub safe fn less() spec { λ
 mark= prove app '#[unsafe(defines(claims::less))] fn f() { loop {} }' claims
 mark= unprovable claims-extern-more-spec-by_hand '#[unsafe(defines(claims::more))] fn f() { loop {} }' claims
 unprovable 'takes the place of' "unsafe extern \"Rattle\" { pub safe fn f() spec { λ run. $triple }; }"
+
+# A mark on a default body is about that body. A total caller needs it of the impl that it calls, also through a
+# bound or a later default.
+for sign in 'fn f(&self, n: &u8) -> u8' 'fn f<U>(&self, n: &U) -> u8'; do
+  for claim in total never_panics; do
+    trait="trait Tr { #[$claim] $sign { 0 } #[$claim] fn later(&self) -> u8 { self.f(&1u8) } } struct S;
+#[$claim] fn through<T: Tr>(it: &T) -> u8 { it.f(&1u8) }"
+    for call in 'through(&S)' 'S.f(&1u8)' 'S.later()'; do
+      mark= prove app "$trait impl Tr for S { #[$claim] $sign { 1 } } #[$claim] fn held() -> u8 { $call }"
+      mark= prove app "$trait impl Tr for S { $sign { loop {} } } fn held() -> u8 { $call }"
+      mark= unprovable '`held`' "$trait impl Tr for S { $sign { let all = [255u8]; all[0] + 1 } }
+#[$claim] fn held() -> u8 { $call }"
+    done
+  done
+done
+ends='trait Tr { #[total] fn f(&self) {} } struct S; impl Tr for S { #[never_panics] fn f(&self) { loop {} } }'
+mark= unprovable '`held`' "$ends #[total] fn through<T: Tr>(it: &T) { it.f() } #[total] fn held() { through(&S) }"
+mark= prove app "$ends #[never_panics] fn through<T: Tr>(it: &T) { it.f() } #[never_panics] fn held() { through(&S) }"
 
 # The defining crate's table of allowances covers its definitions, but for those of `std`'s own allocator.
 prove quiet 'unsafe extern "Rattle" { pub safe fn f() spec { λ run. limited_to (λ _. no_effects) this-clauses run }; }'
