@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- A hint is an attribute that says nothing of what a program means, such as `#[allow(unused)]`.
 -- Where no other attribute may stand, the grammar reads hints and leaves them out of the tree.
@@ -84,7 +85,14 @@ unfoldable pub hints_len : (is_closure : Bool) → Input → ℕ
 hints_len is_closure input = size input - size (after_hints MAX_FILE_BYTES is_closure input)
 
 abbrev pub at_call : Test
-at_call = at Identifier and (second "!" or second "::") and non (at_word (codes "macro_rules"))
+at_call =
+    at Identifier and (second "!" or second "::") and non (at_word (codes "macro_rules"))
+    or next "self"
+    or next "Self"
+    or next "crate"
+    or next "super"
+    or next "::"
+    or at OpenPath
 
 unfoldable pub at_hinted_call : Test
 at_hinted_call input = at_call (after_hints MAX_FILE_BYTES false input)

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: fixes to what the parser accepts.
 
 //! Skips the attributes that say nothing of what a program means.
 
@@ -173,9 +174,15 @@ fn at_mark(tokens: &Lexer<'_>) -> bool
 fn at_call(tokens: &Lexer<'_>) -> bool
     ensures { result ≡ at_call tokens.now.rest }
 {
-    is_at(tokens, Identifier)
+    (is_at(tokens, Identifier)
         && (is_second(tokens, Bang) || is_second(tokens, ColonColon))
-        && !is_word(tokens, "macro_rules")
+        && !is_word(tokens, "macro_rules"))
+        || is_at(tokens, SelfValue)
+        || is_at(tokens, SelfType)
+        || is_at(tokens, Crate)
+        || is_at(tokens, Super)
+        || is_at(tokens, ColonColon)
+        || is_at(tokens, OpenPath)
 }
 
 #[inline(always)]

@@ -367,6 +367,16 @@ fn a_reference_to_a_type_named_pin_may_come_before_a_word_clause() {
 }
 
 #[test]
+fn a_hint_may_come_before_any_macro_item() {
+    for path in ["m", "crate::m", "self::m", "super::m", "::a::m"] {
+        let text = format!("#[allow(unused)] {path}! {{}}");
+        let file = syntax::parse_file(&text);
+        assert!(file.errors().is_empty(), "{text}");
+        assert_eq!(file.items().len(), 1, "{text}");
+    }
+}
+
+#[test]
 fn hints_of_a_block_need_no_statement() {
     for block in [
         "{ #![allow(a)] }",

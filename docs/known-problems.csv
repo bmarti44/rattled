@@ -648,7 +648,7 @@ I88,"[interpreter] Lazy static blocks never enter Memory::by_address, so allocat
 I89,[cli] Overwrite check misses --spec/--antt/--logic/--checked-logic/--axiom inputs (D11),issue #89; fix offered in #115,no,yes,3,open,
 I92,[parser] A block ending in an inner hint attribute (#![allow(...)]) fails to parse (F11),issue #92; fix offered in #321,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I93,[parser] ghost items in a function body are cut short by item_len/item_text (F11),issue #93; fix offered in #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
-I94,[parser] Hinted macro items fail when the macro path does not start with an identifier (F11),issue #94; fix offered in #331,no,no,3,open,
+I94,[parser] Hinted macro items fail when the macro path does not start with an identifier (F11),issue #94; fix offered in #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I95,"[parser] Statement at_item misses safe fn/safe static and async extern ""C"" fn (F11)",issue #95; fix offered in #331,no,no,3,open,
 I97,perf(antt-appendvec): avoid rebuilding tier boundaries on each index lookup (P4),issue #97; fix offered in #98,no,no,5,open,
 I99,[expand] derive(Debug) corrupts generic parameters with default types/consts containing commas or angle brackets (F4),issue #99; fix offered in #329,yes,yes,3,open,
