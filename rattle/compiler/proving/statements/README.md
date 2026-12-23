@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: where a spec or a variant needs parentheses, and `ExactClone` is gone. -->
+<!-- Changed by the Rattled project: where a spec or a variant needs parentheses, what a table or a mark may say, and `ExactClone` is gone. -->
 # Contracts
 
 A function's contract is one `spec`, which is any predicate on its run. The other clauses are sugar for one.
@@ -105,13 +105,14 @@ A function then does only what its bounds' methods do, at any arguments, and wha
 - A trait's generic method does what its impl's allowance and its own bounds do. Through a bound, it may do anything if no mark counts it.
 - A closure has its function's or its constant's allowance, unless it has a spec or is a function's path. An inherited default has the least that includes the default's and those that it rests on, with all their calls. Its impl's entry doesn't count.
 - The table passes over `main`, and any function that is foreign or `async`, or has an IO contract (even beside plain clauses), only rows, or a whole `spec` of its own or its trait's. It also passes over a generic default body with no mark, a closure in a static, the methods of a `dyn`, and an `async` block. So a limited function may return a block, but can't poll or drop it.
-- Each path with a limit needs a function in it, and a type's own path can't have a limit, unless a function has that path too.
+- Each path with a limit needs a function in it, and a type's own path can't have a limit.
+- A path in the table names one thing. If a function shares its path with a module, a type or a trait, rename one, or give the function a `limited_to` and no line, if a wider one doesn't allow less. What is in the function's own body doesn't count.
 - Impls with one name differ by a count, as `impl-Name` and `impl-Name-2` do. If a line limits one of them, another that may do more needs a line of its own.
 - A default body with an allowance can use only its trait's required methods and earlier defaults, as a total one can.
 - A guard's `drop` has its allowance where it pays no debt. A leveled lock's triples state their own limits.
 - A function marked `defines` has the limit that its declaration's crate gives it. Its own crate's table has to give it as much, even if it does IO, unless the declaration is in `global` or is limited to `no_effects`.
 - No limit covers the destructor of a thread local that the call uses, which runs when its thread ends.
-- Paths are as in a contract's name, with `::`. So a type's own methods are under `vec::impl-Vec-T-A`, and `vec::Vec` has only its derived ones. To limit those, name their impl, as in `vec::Vec::impl-Drop`. A function shares its path with a module, a type or a trait of its name, so a line is for both.
+- Paths are as in a contract's name, with `::`. So a type's own methods are under `vec::impl-Vec-T-A`, and `vec::Vec` has only its derived ones. To limit those, name their impl, as in `vec::Vec::impl-Drop`.
 
 ## The spec that each word means
 

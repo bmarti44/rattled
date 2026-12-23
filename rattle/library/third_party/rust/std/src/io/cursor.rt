@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: the module `read` is `reading`.
 
 use core::convert::AsSlice;
 use core::marker::Model;
@@ -7,7 +8,7 @@ use crate::fmt::Debug;
 use crate::io::adapters::{at_most, wide_sum, widen};
 use crate::io::buf_read::through;
 use crate::io::output::if_whole;
-use crate::io::read::{append_text, copy_start, ended_early};
+use crate::io::reading::{append_text, copy_start, ended_early};
 use crate::io::{BufRead, Error, IoSlice, IoSliceMut, Read, Result, Seek, SeekFrom, Write, lists, message};
 use crate::string::String;
 use crate::vec::Vec;

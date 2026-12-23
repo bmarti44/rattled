@@ -1,8 +1,9 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: the module `read` is `reading`.
 
 use crate::boxed::Box;
 use crate::collections::VecDeque;
-use crate::io::read::{append_text, discard_front, front_of};
+use crate::io::reading::{append_text, discard_front, front_of};
 use crate::io::{Lines, Read, Result, Split};
 use crate::object::MutDyn;
 use crate::string::String;

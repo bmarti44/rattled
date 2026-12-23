@@ -1,10 +1,11 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: the module `read` is `reading`.
 
 use core::marker::Model;
 use crate::fmt::{self, Debug, Formatter};
 use crate::io::adapters::{excess, widen};
 use crate::io::buf_read::{append_line, append_until, skip_past};
-use crate::io::read::{copy_start, fill_by_reading};
+use crate::io::reading::{copy_start, fill_by_reading};
 use crate::io::text::append_owned_text;
 use crate::io::{BufRead, DEFAULT_CAPACITY, IoSliceMut, Read, Result, Seek, SeekFrom, lists};
 use crate::string::String;

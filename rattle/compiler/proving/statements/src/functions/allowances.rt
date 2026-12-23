@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is refused in a table, and what each error says.
 
 //! What a function may do beyond its bounds' methods, by the table in its crate's `specs/Allows.antt`.
 
 use super::specs::spec_of;
 use crate::callable::{has_traits_spec, parameter_count};
 use crate::names::{Library, list, logic};
+use crate::opaque::async_function_of;
 use crate::stating::{Located, Stated, Written};
 use crate::summary::Wording;
 use crate::terms::{Selection, Terms};
@@ -260,9 +262,8 @@ fn without_comments(text: &str) -> String {
     code
 }
 
-/// A path in the table that doesn't limit what it seems to. No function is in it, it is a type's, which has
-/// only the derived methods, or it misses another impl of the same name.
-pub fn find_misleading<'t>(table: &'t Summary, all: &[Located<'_>]) -> Option<&'t str> {
+/// What is wrong with a line of the table that doesn't limit just what it seems to, and what to write instead.
+pub fn find_misleading(table: &Summary, all: &[Located<'_>]) -> Option<String> {
     // A line with no limit promises nothing, and may be for another build's code, such as the tests.
     let mut unused: Vec<&Wording> = table.wordings.iter().collect();
     unused.retain(|it| !it.part.as_str().is_empty() && in_text(it.text.as_str()).restricts());
@@ -270,38 +271,67 @@ pub fn find_misleading<'t>(table: &'t Summary, all: &[Located<'_>]) -> Option<&'
     for line in &table.wordings {
         uncounted.push((without_counts(line.part.as_str()), line));
     }
+    let functions = lines_of_functions(table, all);
 
     for located in all {
         let path = located.item.path().uncounted();
         let Some((_, below)) = path.as_str().split_once("::") else {
             continue;
         };
+        for listed in &functions {
+            if is_of_namesake(located, below, listed) {
+                return Some(format!(
+                    "`{listed}` is a function and also a module, a type or a trait, so its line would be for both; rename one of them, or remove the line and limit the function with `limited_to`"
+                ));
+            }
+        }
         match located.item.kind() {
             KindRef::Function(function) if is_only_declared(function) => {}
             KindRef::Function(_) if let Some(listed) = missed_by(table, &uncounted, below) => {
-                return Some(listed);
+                return Some(format!(
+                    "`{listed}` misses `{below}`, whose impl has the same name but for a count, and which may do more; give that impl a line of its own"
+                ));
             }
             KindRef::Function(_) => unused.retain(|it| !is_within(below, it.part.as_str())),
             KindRef::Type(_) if let Some(listed) = limit_on(table, below) => {
-                if !has_function_at(all, &path) {
-                    return Some(listed);
-                }
+                return Some(format!(
+                    "`{listed}` is a type; its methods are under paths like `impl-Name` and `Name::impl-Drop`, so name those"
+                ));
             }
             _ => {}
         }
     }
-    unused.first().map(|it| it.part.as_str())
+    let listed = unused.first()?.part.as_str();
+    Some(format!("`{listed}` has no function to limit; correct the path, or remove the line"))
 }
 
-fn has_function_at(all: &[Located<'_>], path: &str) -> bool {
+/// The paths in the table that are a function's own.
+fn lines_of_functions<'t>(table: &'t Summary, all: &[Located<'_>]) -> Vec<&'t str> {
+    let mut listed = Vec::new();
     for located in all {
+        let path = located.item.path().uncounted();
         if matches!(located.item.kind(), KindRef::Function(_))
-            && located.item.path().uncounted().as_str() == path
+            && let Some((_, below)) = path.as_str().split_once("::")
+            && let Some(line) = table.wordings.iter().find(|it| it.part.as_str() == below)
         {
-            return true;
+            listed.push(line.part.as_str());
         }
     }
-    false
+    listed
+}
+
+/// Whether an item with this path is, or is in, a module, a type or a trait with the path of a listed function.
+/// What is in the function's own body doesn't count, nor does its future.
+fn is_of_namesake(located: &Located<'_>, path: &str, listed: &str) -> bool {
+    let Some(rest) = path.strip_prefix(listed) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return matches!(located.item.kind(), KindRef::Type(_) | KindRef::Trait(_));
+    }
+    rest.starts_with("::")
+        && !rest.starts_with("::block-")
+        && async_function_of(located.item).is_none()
 }
 
 fn is_only_declared(function: FunctionRef<'_>) -> bool {

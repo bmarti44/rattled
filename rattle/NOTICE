@@ -2,6 +2,8 @@ This notice credits the outside work that this folder adapts or follows. RELATED
 papers. AnTT and the model of x86 have their own notices. Our license is in LICENSE. Each project's license
 and notices are in the folder that its entry names.
 
+Changed by the Rattled project: one file's new name.
+
 "The earlier Rattle" is a toolchain of ours that isn't released.
 
 
@@ -413,7 +415,7 @@ See third_party/rust.
   collections/hash_map/entry.rt, collections/hash_map/methods.rt, collections/vec_deque.rt,
   collections/vec_deque/capacity.rt, collections/vec_deque/ring.rt, fmt/formatter.rt, fmt/pointers.rt,
   fs/attributes.rt, fs/control.rt, fs/file/offsets.rt, fs/links.rt, io.rt, io/adapters.rt, io/buf_read.rt,
-  io/buf_reader.rt, io/buf_writer.rt, io/error.rt, io/error_kind.rt, io/output.rt, io/read.rt,
+  io/buf_reader.rt, io/buf_writer.rt, io/error.rt, io/error_kind.rt, io/output.rt, io/reading.rt,
   io/vectored/lists.rt, lang/rust/collections/hash_map.rt, lang/rust/sync/condvar.rt, lang/rust/sync/mpsc.rt,
   lang/rust/sync/mutex.rt, lang/rust/sync/mutex/object.rt, lang/rust/sync/rw_lock.rt,
   lang/rust/sync/rw_lock/object.rt, macros.rt, net/lookup.rt, net/show.rt, net/tcp.rt, net/udp.rt,

@@ -1,11 +1,12 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: the module `read` is `reading`.
 
 //! What `Read`'s and `BufRead`'s methods wrap a reader in.
 
 use core::marker::Model;
 use crate::fmt::Debug;
 use crate::io::buf_read::{append_line, append_until, skip_past};
-use crate::io::read::{append_rest, append_rest_as_text, fill_by_reading};
+use crate::io::reading::{append_rest, append_rest_as_text, fill_by_reading};
 use crate::io::{BufRead, IoSliceMut, Read, Result, lists};
 use crate::string::String;
 use crate::vec::Vec;

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clause named `Value` or `Members` is no declaration.
+// Changed by the Rattled project: a clause named `Value` or `Members` is no declaration, and an error of the
+// table comes with its own text.
 
 //! `specs/Impls.antt` and `proofs/Impls.antt`, which give the ghost members that impls leave out.
 //!
@@ -101,11 +102,8 @@ fn check_is_no_table(file: &File) -> Result<(), Vec<Error>> {
 pub fn check_listed_paths(specs: &[File], own: &[Located<'_>]) -> Result<(), Vec<Error>> {
     if let Some(file) = specs.iter().find(|it| it.path() == TABLE)
         && let Some(table) = statements::read_allowances(file.text())
-        && let Some(path) = statements::find_misleading(&table, own)
+        && let Some(text) = statements::find_misleading(&table, own)
     {
-        let text = format!(
-            "`{path}` has no function to limit, or is a type, or misses an impl of the same name such as `impl-Name-2`, which needs its own line; a type's methods are under paths like `impl-Name` and `Name::impl-Drop`"
-        );
         return Err(vec![Error::NoRule(file.location(), text)]);
     }
     Ok(())

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the module `read` is `reading`.
 
 # The cases of variants.sh that break the library's own bodies.
 
@@ -473,9 +474,9 @@ check_system() {
 check_streams() {
     local io=std/src/io
 
-    edit $io/read.rt '*self = bytes.split_at(count).1;' ''
-    edit $io/read.rt 'rest = rest.split_at_mut(count).1' '{}'
-    edit $io/read.rt $'unwrap()),\n            Err(error) => error.unless_interrupted()?,' $'unwrap()),\n            Err(_) => {}'
+    edit $io/reading.rt '*self = bytes.split_at(count).1;' ''
+    edit $io/reading.rt 'rest = rest.split_at_mut(count).1' '{}'
+    edit $io/reading.rt $'unwrap()),\n            Err(error) => error.unless_interrupted()?,' $'unwrap()),\n            Err(_) => {}'
     edit $io/output.rt '*rest = bytes.split_at(count).1' '*rest = bytes.split_at(bytes.len()).1'
     edit $io/output.rt 'if written < bytes.len()' 'if written > bytes.len()'
     edit $io/buf_read.rt 'bytes.split_at(index + 1).0' 'bytes.split_at(index).0'
@@ -496,14 +497,14 @@ check_streams() {
     edit std/src/fmt.rt 'f.write_str("\\t")' 'f.write_str("\\n")'
     edit std/src/net/socket.rt 'Instant::try_now()?;' 'Instant::now();'
     refuses std \
-        io-read-{impl-Read-for-u8-read,fill_by_reading-loop-rest-preserved,append_rest-loop-reader-preserved} \
+        io-reading-{impl-Read-for-u8-read,fill_by_reading-loop-rest-preserved,append_rest-loop-reader-preserved} \
         io-output-{write_from-loop-rest-preserved,if_whole} \
         io-buf_read-through-{overflow_add-result,returns-clause-is} \
         io-buf_reader-impl-Seek-for-BufReader-R-seek \
         io-buf_writer-impl-BufWriter-W-write_pending-returns \
         io-cursor-impl-Cursor-T-2-go_from io-adapters-impl-Read-for-Chain-A-B-read \
         io-util-copy-loop-reader-{preserved,2-init,2-preserved} \
-        io-output-impl-fmt-Write-for-AsText-W-write_str io-read-fill_by_reading \
+        io-output-impl-fmt-Write-for-AsText-W-write_str io-reading-fill_by_reading \
         io-to_end-read_to_end{,-io-returns-in_0,-io-returns-in_default} \
         fmt-formatter-impl-Formatter-{a-W-debug_radix,W-pad_number-returns} fmt-{quoted-is_plain,escape-returns} \
         fmt-builders-impl-Entries-a-b-start-returns-clause-adds fmt-derived-separate-returns \

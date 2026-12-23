@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the module `read` is `reading`.
 
 -- What the tactic leaves of the loops that read and write.
 from RattleGenerated.Prelude use ThisTarget
@@ -47,11 +48,11 @@ io-output-write_from-returns _ it =
 
 -- ---- Reading
 
-pub io-read-append_rest-loop-reader-init : needs.io-read-append_rest-loop-reader-init-goal
-io-read-append_rest-loop-reader-init _ _ = ([], no_step, grind bytes)
+pub io-reading-append_rest-loop-reader-init : needs.io-reading-append_rest-loop-reader-init-goal
+io-reading-append_rest-loop-reader-init _ _ = ([], no_step, grind bytes)
 
-pub io-read-append_rest-loop-reader-preserved : needs.io-read-append_rest-loop-reader-preserved-goal
-io-read-append_rest-loop-reader-preserved _ it =
+pub io-reading-append_rest-loop-reader-preserved : needs.io-reading-append_rest-loop-reader-preserved-goal
+io-reading-append_rest-loop-reader-preserved _ it =
     let (got, steps, is) = it.loop-reader.invariant in
     let new = it.borrow-read.new in
     let result = it.read.result in
@@ -59,12 +60,12 @@ io-read-append_rest-loop-reader-preserved _ it =
     (got ++ more, one_more got more _ steps (_, new, result, it.read.ensures.value, grind, refl) refl,
       grind bytes)
 
-pub io-read-fill_by_reading-loop-rest-init : needs.io-read-fill_by_reading-loop-rest-init-goal
-io-read-fill_by_reading-loop-rest-init _ _ = ([], no_step, refl, omega)
+pub io-reading-fill_by_reading-loop-rest-init : needs.io-reading-fill_by_reading-loop-rest-init-goal
+io-reading-fill_by_reading-loop-rest-init _ _ = ([], no_step, refl, omega)
 
-pub io-read-fill_by_reading-loop-rest-preserved :
-    needs.io-read-fill_by_reading-loop-rest-preserved-goal
-io-read-fill_by_reading-loop-rest-preserved _ it =
+pub io-reading-fill_by_reading-loop-rest-preserved :
+    needs.io-reading-fill_by_reading-loop-rest-preserved-goal
+io-reading-fill_by_reading-loop-rest-preserved _ it =
     let (got, steps, is, fits) = it.loop-rest.invariant in
     let new = it.borrow-read.new in
     let result = it.read.result in
@@ -72,8 +73,8 @@ io-read-fill_by_reading-loop-rest-preserved _ it =
     (got ++ more, one_more got more _ steps (_, new, result, it.read.ensures.value, grind, refl) refl,
       grind bytes, grind bytes)
 
-pub io-read-fill_by_reading-returns : needs.io-read-fill_by_reading-returns-goal
-io-read-fill_by_reading-returns _ it =
+pub io-reading-fill_by_reading-returns : needs.io-reading-fill_by_reading-returns-goal
+io-reading-fill_by_reading-returns _ it =
     let (got, _, is, _) = it.loop-rest.invariant in
     let is_all : it.args.buffer.new ≡ got = grind bytes in grind
 
@@ -197,9 +198,9 @@ io-buf_read-append_line-returns g it =
 
 -- ---- In memory
 
-pub io-read-impl-Read-for-VecDeque-u8-read_exact-returns :
-    needs.io-read-impl-Read-for-VecDeque-u8-read_exact-returns-goal
-io-read-impl-Read-for-VecDeque-u8-read_exact-returns it =
+pub io-reading-impl-Read-for-VecDeque-u8-read_exact-returns :
+    needs.io-reading-impl-Read-for-VecDeque-u8-read_exact-returns-goal
+io-reading-impl-Read-for-VecDeque-u8-read_exact-returns it =
     let front = it.as_slices.result.0.now in
     let back = it.as_slices.result.1.now in
     let count = length it.args.buffer.old in

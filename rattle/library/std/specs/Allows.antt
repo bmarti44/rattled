@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: functions that read the DNS settings and the numbers of interfaces.
+-- Changed by the Rattled project: functions that read the DNS settings and the numbers of interfaces, and lines that name one thing each.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 mod Allows {𝓁} where
@@ -378,22 +378,22 @@ allowances = [
   ("io::pipe::impl-Write-for-PipeWriter-2::write_vectored", calls_named [ "writev" ]),
   ("io::pipe::pipe", calls_named [ "pipe2" ]),
   ("io::read", calls_named [ "read" ]),
-  ("io::read::Read", allocations),
-  ("io::read::Read::read_exact", unrestricted),
-  ("io::read::Read::read_to_end", unrestricted),
-  ("io::read::append_rest", allocations),
-  ("io::read::append_rest_as_text", allocations),
-  ("io::read::append_text", allocations),
-  ("io::read::copy_start", allocations),
-  ("io::read::discard_front", allocations),
-  ("io::read::ended_early", allocations),
-  ("io::read::fill_by_reading", allocations),
-  ("io::read::front_of", allocations),
-  ("io::read::impl-Read-for-Box-R", allocations),
-  ("io::read::impl-Read-for-VecDeque-u8", allocations),
-  ("io::read::impl-Read-for-mut-R", allocations),
-  ("io::read::impl-Read-for-u8", allocations),
-  ("io::read::take_all", allocations),
+  ("io::reading::Read", allocations),
+  ("io::reading::Read::read_exact", unrestricted),
+  ("io::reading::Read::read_to_end", unrestricted),
+  ("io::reading::append_rest", allocations),
+  ("io::reading::append_rest_as_text", allocations),
+  ("io::reading::append_text", allocations),
+  ("io::reading::copy_start", allocations),
+  ("io::reading::discard_front", allocations),
+  ("io::reading::ended_early", allocations),
+  ("io::reading::fill_by_reading", allocations),
+  ("io::reading::front_of", allocations),
+  ("io::reading::impl-Read-for-Box-R", allocations),
+  ("io::reading::impl-Read-for-VecDeque-u8", allocations),
+  ("io::reading::impl-Read-for-mut-R", allocations),
+  ("io::reading::impl-Read-for-u8", allocations),
+  ("io::reading::take_all", allocations),
   ("io::seek::seek_descriptor", calls_named [ "lseek" ]),
   ("io::session::impl-StdinSession", calls_named [ "read" ]),
   ("io::session::impl-StdinSession::end", no_more),

@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the module `read` is `reading`.
 
 //! Giving a `String` the bytes that were read for it.
 
-use crate::io::read::append_text;
+use crate::io::reading::append_text;
 use crate::io::{Error, Result, message};
 use crate::string::String;
 use crate::vec::Vec;

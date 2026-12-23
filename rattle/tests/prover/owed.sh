@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the interface step says that a proof follows.
+# Changed by the Rattled project: the interface step says that a proof follows, and a table of limits that misleads.
 
 # A ghost member that an impl leaves out comes from specs/Impls.antt or from proofs/Impls.antt.
 source "$(dirname "$0")/steps.sh"
@@ -286,16 +286,31 @@ listing quiet
 listing impl-It
 refused '`quite` has no function' listing quite
 refused '`qui` has no function' listing qui
-refused '`It` has no function to limit, or is a type' listing It
+refused '`It` is a type; its methods are under paths like' listing It
+
+# freeing PATH
+freeing() {
+  sed "s/\"quiet\"/\"$1\"/" "$work/lifted.antt" > "$work/freeing.antt"
+  table=$work/freeing.antt limited Allows.antt
+}
 
 # A line with no limit may be for another build's code.
-sed 's/"quiet"/"tests"/' "$work/lifted.antt" > "$work/absent.antt"
-table=$work/absent.antt limited Allows.antt
+freeing tests
 
 # A line for one impl doesn't stand for another of that name, and a method with no body has no limit.
 echo 'pub struct It(pub u8); impl It { pub fn f(&self) {} } impl It { pub fn g(&self) {} } pub trait Can { fn h(&self); }' > "$work/app.rt"
-refused '`impl-It` has no function to limit, or is a type, or misses' listing impl-It
-refused '`impl-It-2` has no function to limit, or is a type, or misses' listing impl-It-2
+refused '`impl-It` misses `impl-It-2::g`' listing impl-It
+refused '`impl-It-2` misses `impl-It::f`' listing impl-It-2
 refused '`Can` has no function' listing Can
 echo 'pub trait Can { fn h<T>(&self, it: &T); }' > "$work/app.rt"
 refused '`Can` has no function' listing Can
+
+# A line is for one thing. What is in a function's own body doesn't count.
+for other in 'pub mod run { pub fn f() {} }' 'pub struct run { pub it: u8 }' 'pub trait run { fn f(&self) {} }'; do
+  echo "pub fn run() {} $other" > "$work/app.rt"
+  refused '`run` is a function and also' listing run
+  refused '`run` is a function and also' freeing run
+done
+echo 'pub fn run() { struct It; impl It { fn f(&self) {} } fn g() {} It.f(); g() }
+  pub mod other { pub fn run() {} }' > "$work/app.rt"
+listing run

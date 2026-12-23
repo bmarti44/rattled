@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
+// Changed by the Rattled project: the module `read` is `reading`, and Rust's non-exhaustive types are so here too.
 
 //! Copying a stream, and the streams that hold nothing.
 
@@ -8,7 +8,7 @@ use core::slice::fill_bytes;
 use crate::fmt::Debug;
 use crate::io::{BufRead, DEFAULT_CAPACITY, IoSlice, IoSliceMut, Read, Result, Seek, SeekFrom, Write, lists};
 use crate::io::adapters::wide_sum;
-use crate::io::read::ended_early;
+use crate::io::reading::ended_early;
 use crate::string::String;
 use crate::vec::Vec;
 

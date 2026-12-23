@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: the module `read` is `reading`, as `read` is a function.
 
 //! Streams of bytes, and reading and writing files by their descriptors. A system call may wait forever.
 //!
@@ -16,7 +17,7 @@ mod input;
 mod messages;
 mod output;
 mod pipe;
-mod read;
+mod reading;
 mod seek;
 mod session;
 pub(crate) mod shared_stream;
@@ -33,7 +34,7 @@ use crate::os::linux;
 use vectored::lists;
 pub(crate) use error::{Message, described, message};
 pub(crate) use output::write_whole;
-pub(crate) use read::{append_rest, append_rest_as_text, append_text, fill_by_reading};
+pub(crate) use reading::{append_rest, append_rest_as_text, append_text, fill_by_reading};
 pub(crate) use seek::seek_descriptor;
 pub(crate) use to_end::read_to_end;
 pub(crate) use vectored::lists::first_filled;
@@ -49,7 +50,7 @@ pub use input::{Stdin, StdinLock, stdin};
 pub use messages::{Received, receive_message, send_message};
 pub use output::{DynWrite, Write};
 pub use pipe::{PipeReader, PipeWriter, pipe};
-pub use read::{DynRead, Read};
+pub use reading::{DynRead, Read};
 pub use seek::{DynSeek, Seek, SeekFrom};
 pub use session::{StdinSession, StdoutSession, stdin_session, stdout_session};
 pub use streams::{Stderr, StderrLock, Stdout, StdoutLock, stderr, stdout};

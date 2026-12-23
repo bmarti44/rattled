@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the module `read` is `reading`.
 
 -- The loops of `io`'s streams.
 from RattleGenerated.Prelude use ThisTarget
@@ -20,8 +21,8 @@ io-write_all-io = record {
   loop-rest = λ now. WritesOn now.args.file now.args.bytes.now now.io.old now.io.now now.rest.now;
 }
 
-abbrev pub io-read-append_rest : (g : _) → asked_for.io-read-append_rest-given g
-io-read-append_rest g = record {
+abbrev pub io-reading-append_rest : (g : _) → asked_for.io-reading-append_rest-given g
+io-reading-append_rest g = record {
   loop-reader = λ now.
       (got : List ℕ) × Received g.R-Read.read_gives now.args.reader.old got now.reader.old
       × (now.bytes.old ≡ now.args.bytes.old ++ got);
@@ -39,8 +40,8 @@ io-to_end-read_to_end-io = record {
       × (now.bytes.old ≡ now.args.bytes.old ++ got);
 }
 
-abbrev pub io-read-fill_by_reading : (g : _) → asked_for.io-read-fill_by_reading-given g
-io-read-fill_by_reading g = record {
+abbrev pub io-reading-fill_by_reading : (g : _) → asked_for.io-reading-fill_by_reading-given g
+io-reading-fill_by_reading g = record {
   loop-rest = λ now.
       (got : List ℕ) × Received g.R-Read.read_gives now.args.reader.old got now.reader.old
       × (now.args.buffer.new ≡ got ++ now.rest.new)

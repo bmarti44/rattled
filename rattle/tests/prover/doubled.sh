@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a line of the table for two things is refused.
 
 # A function or a constant may have a type's or a trait's name. These check the clauses and the limit of
 # whichever comes second.
@@ -76,7 +77,7 @@ refused 'has this name in' prove 'pub enum Mode { A, B } trait A {} const A: u8 
 refused 'has this name in' prove 'struct SAFE {} const SAFE: bool = false; pub fn f() ensures { types.SAFE } {}'
 prove 'pub struct ONLY {} pub const ONLY: ONLY = ONLY {};'
 
-# A line of the table limits both.
+# A line of the table can't be for both.
 echo 'pub mod Allows' > "$work/specs.antt"
 cat > "$work/table.antt" << 'END'
 from Prim.Native.String use String
@@ -92,7 +93,7 @@ limited() {
   prove "fn loud() {} $1" --spec "Lib.antt=$work/specs.antt" --spec "Allows.antt=$work/table.antt"
 }
 
-limited 'pub trait run { fn one() {} } pub fn run() {}'
-refused 'goal loud-effects' limited 'pub trait run { fn one() {} } pub fn run() { loud() }'
-refused 'goal loud-effects' limited 'pub struct run { pub a: u8 } pub fn run() { loud() }'
-refused 'goal loud-effects' limited 'pub fn run() {} pub trait run { fn one() { loud() } }'
+refused '`run` is a function and also' limited 'pub trait run { fn one() {} } pub fn run() {}'
+refused '`run` is a function and also' limited 'pub trait run { fn one() {} } pub fn run() { loud() }'
+refused '`run` is a function and also' limited 'pub struct run { pub a: u8 } pub fn run() { loud() }'
+refused '`run` is a function and also' limited 'pub fn run() {} pub trait run { fn one() { loud() } }'

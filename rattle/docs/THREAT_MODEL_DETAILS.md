@@ -142,12 +142,10 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - Files of `specs/`, closures' clauses, another crate's variants, a variant that is imported from `specs/` and an `impl Owns` take parameters and fields by position. Reread them after reordering any.
 - Reordering two impls whose names differ only by a count swaps their members in `specs/Impls.antt`.
 - An entry of `specs/Allows.antt` doesn't limit `main`, an `async` function or block, or [some other functions](../compiler/proving/statements/README.md#a-modules-limit), even if it names one. Give `main` a `limited_to`.
-- An entry is for every item of its name. So one that frees `fn run` also frees the default methods of a `trait run`, and one for a type `Pool` is accepted if any function has that name, though it doesn't limit `impl Pool`.
 - A `spec` that ends in `requires run ensures` replaces the crate's `#![total]` or `#![never_panics]`, with no `#[partial]` on the function. So does any `spec` on a closure. On `main` it can replace only `#![total]`, and the program may then panic or run forever.
 - On an impl of a generic method, such a `spec` is read as a mark by its text, and AnTT doesn't check that reading directly.
 - Impls for `S` and `&S` are numbered together, as are those for `u8` and `(u8,)`, so entries for `impl-S` and `impl-S-2` may each limit the wrong one.
 - An entry for a trait doesn't limit its methods that have no body.
-- An entry for a function also covers a module with the same path.
 
 Equality can say less than it does in code:
 
