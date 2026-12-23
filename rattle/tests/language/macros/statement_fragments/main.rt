@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 //! `$s:stmt`
 
@@ -50,5 +51,6 @@ fn main() {
     println!("{} {}", passed_on!(let _y = 1), side_by_side!(fn _f() {}, loop { break }));
     println!("{}", hidden!(let _x = 2));
     println!("{} {}", one_or_more!(let a), one_or_more!({} + 1));
+    assert_eq!(one_or_more!(let ..=1 = 2), 1);
     println!("{}", spelled!(let a = 1));
 }

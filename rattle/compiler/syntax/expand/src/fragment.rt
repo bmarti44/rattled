@@ -188,6 +188,10 @@ pub(crate) fn fragment_end(
     ensures { IfOk result (λ end. IfSome end (CanCut arguments.now)) }
 {
     if fragment != Stmt {
+        // As in Rust, no `$p:pat` starts with a `..=`, though the pattern of a `$s:stmt`'s `let` can.
+        if matches!(fragment, Pat | PatParam) && token.kind == Plain(TokenKind::DotDotEq) {
+            return Ok(None);
+        }
         return other_end(fragment, arguments, token, fuel);
     }
     match token.kind {
@@ -361,7 +365,6 @@ fn other_end(fragment: Fragment, arguments: &Arguments<'_>, token: Cursor, fuel:
         (Path | Meta, Plain(TokenKind::Le | TokenKind::Lt | TokenKind::Shl | TokenKind::ShlEq)) => {
             return Ok(None);
         }
-        (Pat | PatParam, Plain(TokenKind::DotDotEq)) => return Ok(None),
         (Expr, Plain(_) | Open(Expr | Literal | Block | Path)) => Nonterminal::Expression,
         (Pat, Plain(_) | Open(Pat | PatParam | Expr | Literal | Path)) => Nonterminal::Pattern,
         (PatParam, Plain(_) | Open(Pat | PatParam | Expr | Literal | Path)) =>
