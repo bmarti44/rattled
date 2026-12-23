@@ -1,0 +1,38 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Methods that would hide one of yours, where Rust would find that one.
+
+ghost { from Rattle.typeck.specs.Ids use HasPick };
+
+use super::Pick;
+use crate::checker::Checker;
+use crate::ExprKind;
+use types::{Access, LangItem};
+
+/// What a second look passes over, after the first has found such a method.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Passing {
+    Nothing,
+    /// Methods that take a pinned `self`, for a place that isn't pinned. Rust never pins one, so any
+    /// other method comes first.
+    Pinned,
+}
+
+impl<'src> Checker<'src> {
+    /// What to pass over in a second look, if this pick may hide a method that Rust would find.
+    pub(super) fn gives_way(&self, pick: Pick<'src>) -> Option<Passing>
+        requires { HasPick self.now.cx pick }
+    {
+        let is_pinned = match self.cx.kind(pick.receiver) {
+            ExprKind::Borrow(Access::Pinned, _) => true,
+            ExprKind::Borrow(Access::Shared, _) =>
+                self.lang_of(self.cx.ty(pick.receiver)) == Some(LangItem::PinRef),
+            _ => false,
+        };
+        if is_pinned {
+            return Some(Passing::Pinned);
+        }
+        None
+    }
+}

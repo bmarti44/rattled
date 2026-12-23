@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a boxed slice's `into_iter()` is refused in edition 2021.
+// Changed by the Rattled project: a boxed slice's `into_iter()` is refused in edition 2021, and a
+// method that Rust finds later gives way.
 
 //! Method calls.
 
@@ -9,6 +10,7 @@ mod boxing;
 mod missing;
 mod objects;
 mod opening;
+mod passing;
 mod pinned;
 mod pointers;
 mod probing;
@@ -33,6 +35,7 @@ use super::steps::{Rest, Step, done};
 use crate::context::Context;
 use crate::{Callee, Error, Expr, ExprKind, Feature};
 use base::{SmallVec, Span};
+pub(super) use passing::Passing;
 pub(super) use pointers::dyn_form;
 use pointers::holder_of;
 use resolve::Method;
@@ -92,6 +95,9 @@ impl<'src> Checker<'src> {
         let mut in_scope = self.methods_if(!is_crowded, name);
         self.lookup_result = self.telling_head(site.expected);
         let mut derefs = Derefs::new();
+        // The first method that fits, while the walk looks for one that it hides.
+        let mut first: Option<(Pick<'src>, bool)> = None;
+        let mut passing = Passing::Nothing;
         loop {
             let ty = self.cx.ty(place);
             if self.head(ty) == Head::Error
@@ -103,8 +109,11 @@ impl<'src> Checker<'src> {
             if is_crowded {
                 in_scope = self.methods_for(ty, is_unsized, name);
             }
+            self.passing = passing;
             let search = self.look_up(place, is_unsized, name, in_scope.as_slice());
-            if let Some(own) = self.pin_method(ty, name)
+            self.passing = Passing::Nothing;
+            if first.is_none()
+                && let Some(own) = self.pin_method(ty, name)
                 && !matches!(search, Ok(Some((pick, _))) if self.comes_before(pick, own))
             {
                 return done(self.call_pin_method(site, own, place));
@@ -117,17 +126,14 @@ impl<'src> Checker<'src> {
                 Ok(Some((pick, _))) if self.turns_on_a_reading(pick, in_scope.as_slice()) => {
                     return done(self.reject(name_span, Error::Unsupported(Feature::TwoWitnesses)));
                 }
-                Ok(Some((found, is_in_doubt))) => {
-                    let pick = self.on_pointer(found);
-                    return self.call_picked(
-                        Site {
-                            is_in_doubt,
-                            ..site
-                        },
-                        pick,
-                        method,
-                    );
-                }
+                Ok(Some(found)) => match (first, self.gives_way(found.0)) {
+                    (None, Some(passed)) => {
+                        first = Some(found);
+                        passing = passed;
+                        continue;
+                    }
+                    _ => return self.call_found(site, found, method),
+                },
                 Ok(None) => {}
                 Err(error) => return done(self.reject_type(name_span, ty, error)),
             }
@@ -143,6 +149,9 @@ impl<'src> Checker<'src> {
                 break;
             }
         }
+        if let Some(found) = first {
+            return self.call_found(site, found, method);
+        }
         if is_crowded {
             in_scope = self.cx.trait_methods(name);
         }
@@ -153,6 +162,28 @@ impl<'src> Checker<'src> {
             self.cx.ty(place),
             in_scope.as_slice(),
         ))
+    }
+
+    #[inline]
+    fn call_found(
+        &mut self,
+        site: Site<'src>,
+        found: (Pick<'src>, bool),
+        method: syntax::Segment<'src>,
+    ) -> Step
+        requires { HasSite self.old.cx site × HasPick self.old.cx found.0 }
+        ensures { Continues self.old.cx self.new.cx result }
+    {
+        let (pick, is_in_doubt) = found;
+        let pick = self.on_pointer(pick);
+        self.call_picked(
+            Site {
+                is_in_doubt,
+                ..site
+            },
+            pick,
+            method,
+        )
     }
 
     #[inline]

@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on.
+// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures
+// in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; and method
+// lookup can pass over some methods.
 
 //! The walk over a body. Each submodule has one family of forms.
 
@@ -48,6 +50,7 @@ use crate::{Closure, Computing, Error, Expr, ExprKind, Feature, Promoting, Varia
 use base::{Diagnostics, ItemId, Span};
 use calls::Site;
 use constants::Purpose;
+use methods::Passing;
 pub(crate) use patterns::Waiting as WaitingPattern;
 use resolve::{BodyScope, Value};
 use slices::Unsized;
@@ -184,6 +187,7 @@ struct Checker<'src> {
     lookup_result: Option<Head>,
     /// Whether the method that it finds is called.
     lookup_calls: bool,
+    passing: Passing,
 
     /// Each function's name that got its own type: a value of that, and the name as a pointer.
     named_functions: Vec<(Expr, Expr)>,
@@ -227,6 +231,7 @@ impl<'src> Checker<'src> {
             lookup_doubt: None,
             lookup_result: None,
             lookup_calls: false,
+            passing: Passing::Nothing,
             named_functions: Vec::new(),
             replaced_names: Vec::new(),
             has_bare_let: false,

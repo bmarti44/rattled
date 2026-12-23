@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a future with a `poll` of its own.
 
 //! What an async function or block evaluates and drops, when it finishes and when it is canceled.
 //!
@@ -11,7 +12,7 @@ part:
 run:
     for polls in [0, 1, 2, 3, 4, 5, 7, 40] { for flag in [true, false] { run_for(polls, scenario(flag, (loud(1), loud(2)), loud(3))); } }
 items:
-    use std::{future::Future, pin::Pin, task::{Context, Poll, Waker}}; $nothing*0 struct Pause(Option<Loud>, bool); fn pause(value: Loud) -> Pause { Pause(Some(value), false) } $nothing*0 impl Future for Pause { type Output = Loud; fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Loud> { if std::mem::replace(&mut self.1, true) { Poll::Ready(self.0.take().unwrap()) } else { Poll::Pending } } } $nothing*0 impl Drop for Pause { fn drop(&mut self) { say(11) } } $nothing*0 pub fn run_for<F: Future>(polls: u32, future: F) where F::Output: Show { let mut future = Box::pin(future); say(12); for _ in 0..polls { if let Poll::Ready(value) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) { show(&value); break; } } say(13); } $nothing*0 struct R { x: Loud, y: Loud, z: Loud } fn record() -> R { R { x: loud(1), y: loud(2), z: loud(3) } } $nothing*0 fn second<A, B>(_: A, b: B) -> B { b }
+    use std::{future::Future, pin::Pin, task::{Context, Poll, Waker}}; $nothing*0 struct Pause(Option<Loud>, bool); fn pause(value: Loud) -> Pause { Pause(Some(value), false) } $nothing*0 impl Future for Pause { type Output = Loud; fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Loud> { if std::mem::replace(&mut self.1, true) { Poll::Ready(self.0.take().unwrap()) } else { Poll::Pending } } } $nothing*0 impl Drop for Pause { fn drop(&mut self) { say(11) } } $nothing*0 pub fn run_for<F: Future>(polls: u32, future: F) where F::Output: Show { let mut future = Box::pin(future); say(12); for _ in 0..polls { if let Poll::Ready(value) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) { show(&value); break; } } say(13); } $nothing*0 impl Pause { fn poll(&self, _: &mut Context<'_>) -> u32 { $N } } $nothing*0 struct R { x: Loud, y: Loud, z: Loud } fn record() -> R { R { x: loud(1), y: loud(2), z: loud(3) } } $nothing*0 fn second<A, B>(_: A, b: B) -> B { b }
 callee:
     async fn callee($parameter, mut l: Loud, flag: bool, $pattern: Loud) -> Result<Loud, Loud> { $variables*1 $statement*1 $tail }
     fn callee($parameter, mut l: Loud, flag: bool, $pattern: Loud) -> impl Future<Output = Result<Loud, Loud>> { $variables*1 async move { $statement*1 $tail } }
@@ -67,6 +68,7 @@ simple: $l; show(&$operand); $place=$l; $place+=$l; n[$k]^=$i; i^=$i; late=$l; d
     let _v = vec![$l, $l];
     let _v = (&$l, $l);
     let _v = R { z: $l, x: $l, y: $l };
+    show(&Box::new(pause($l)).poll(&mut Context::from_waker(Waker::noop())));
     let ($pattern, $pattern) = t;
     let ($pattern, $pattern) = ($l, $l);
     let _v = $future;

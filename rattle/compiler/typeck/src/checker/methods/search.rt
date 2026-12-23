@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: lookup can pass over the methods that take a pin.
 
 //! The ways of taking a receiver that one step of lookup tries, in order.
 
@@ -8,7 +9,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 ghost { from RattleLemmas.Results use IfOk };
 
-use super::{Pick, Probe, Search, is_of_trait};
+use super::{Passing, Pick, Probe, Search, is_of_trait};
 use crate::checker::Checker;
 use crate::checker::coercions::lent_as;
 use crate::{Expr, ExprKind};
@@ -138,6 +139,9 @@ impl<'src> Checker<'src> {
             Access::Owning,
             Access::OwningPinned,
         ] {
+            if access == Access::Pinned && self.passing == Passing::Pinned {
+                continue;
+            }
             if let Some((method, self_ty)) = self.probe(
                 ty,
                 Receiver::Reference(access),

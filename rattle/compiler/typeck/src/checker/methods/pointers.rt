@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: lookup can pass over the methods that take a pin.
 
 //! Methods that take `self` in a pointer, as in `self: Box<Self>` and `self: &Arc<Self>`.
 
@@ -8,7 +9,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 ghost { from RattleLemmas.Results use IfOk };
 
-use super::{Pick, Probe, Search};
+use super::{Passing, Pick, Probe, Search};
 use crate::Expr;
 use crate::checker::Checker;
 use crate::context::Context;
@@ -178,6 +179,9 @@ impl<'src> Checker<'src> {
             × IfOk result (λ found. IfSome found (HasPick self.new.cx))
         }
     {
+        if self.passing == Passing::Pinned {
+            return Ok(None);
+        }
         let Some(pointer) = self.cx.lang(LangItem::PinRef) else {
             return Ok(None);
         };

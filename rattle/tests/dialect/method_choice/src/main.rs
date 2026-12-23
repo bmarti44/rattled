@@ -5,7 +5,9 @@
 //! prints the same.
 
 mod paths;
+mod polls;
 
 fn main() {
     paths::show();
+    polls::show();
 }
