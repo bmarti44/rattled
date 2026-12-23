@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a new process starts with no timers, and `signal` is atomic.
+// Changed by the Rattled project: a new process starts with no timers, `signal` is atomic,
+// and a child that is gone before it can be watched counts as killed.
 // Routes the guest's system calls to a stand-in process, which owns the guest's files, directory
 // and process number. It shares with the runner only struct shared and descriptor 2.
 #define _GNU_SOURCE
@@ -368,8 +369,12 @@ static void fork_child(struct line *line) {
   int number = line->result;
   sem_post(&line->answered);
   if (number < 0) return (void)shmdt(fresh);
-  children[NEW_CHILD] = (struct child){fresh, number, syscall(SYS_pidfd_open, number, 0)};
-  await_lines(fresh, children[NEW_CHILD].end);
+  int end = syscall(SYS_pidfd_open, number, 0);
+  // A child that is gone already leaves nothing to watch. This looks like one that has ended.
+  if (end < 0 && errno == ESRCH) end = open("/dev/null", O_RDONLY);
+  must(end >= 0, "pidfd_open");
+  children[NEW_CHILD] = (struct child){fresh, number, end};
+  await_lines(fresh, end);
 }
 
 static void forget(struct child *child) {
@@ -470,8 +475,10 @@ uint64_t host_lines(void) { return lines; }
 
 lean_obj_res host_yield(void) {
   int null = open("/dev/null", O_RDWR);
+  must(null >= 0, "/dev/null");
   for (size_t i = 0; i < sizeof inherited; i++)
     if (inherited[i] && i != 2) dup2(null, i);
+  close(null);
   return lean_box(0);
 }
 
