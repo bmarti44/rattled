@@ -311,7 +311,7 @@ Such a program can get a verdict, which is about the code that runs.
 - In a closure, `let _ = *a.0` through a reference or a raw pointer counts as a use of `a`, so its captures can drop in another order.
 - A `.rs` file that was written for edition 2021 gets [some of the rules of 2024](../tests/dialect/README.md#older-editions), such as what an `$e:expr` matches and what the prelude has, and those for when temporaries are dropped unless the build names its edition. A macro's temporaries follow its caller's edition.
 - A closure that is passed inside `Some(..)`, `Box::new(..)`, an array or a struct is only `FnOnce` if the callee's bound, or a supertrait of it, says so. If the callee gives it back, calling it drops its captures early.
-- A derive macro can miss its type's own doc, so another of its rules can match.
+- A derive macro sees its type's own doc only as a comment below the derive, so elsewhere another of its rules can match. Rust has no stable `macro_rules!` derive.
 - A `where` clause can decide a number differently: one about a type with no parameter, as `P: Into<u64>`, is taken as a hint, and one about `<W<T> as A>::Out` isn't, if an impl gave a callee's result that type. Write the number's type.
 
 The library has a few more. Some collections drop in an unusual order, forgetting a `drain` also loses the items before its range, and `zip` may take an extra item. An impossible atomic ordering from a variable doesn't panic. An exit can lose an unfinished line that another thread is slow to write out.
