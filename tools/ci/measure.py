@@ -4,13 +4,15 @@
     tools/ci/measure.py NAME COMMAND ARGUMENT...
 
 A line of output such as "Stage 3" starts a new part. Memory is what the whole machine uses, swap
-included. It looks every 5 seconds and at the end of each part, so a shorter peak can be missed. The
-result goes to NAME.json and, on GitHub, to the run's summary.
+included, and with each peak comes the process that had the most. It looks every 5 seconds and at the
+end of each part, so a shorter peak can be missed. The result goes to NAME.json and, on GitHub, to the
+run's summary.
 
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
 log and all results, if a command leaves GitHub's own agent too little to answer.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -19,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 LEFT_GIB = 1.5  # for GitHub's agent
 EVERY = 5  # seconds between two samples
@@ -35,6 +38,18 @@ def used_gib():
     """Memory and swap in use on this machine."""
     kib = memory_kib()
     return (kib["MemTotal"] - kib["MemAvailable"] + kib["SwapTotal"] - kib["SwapFree"]) / 2**20
+
+
+def largest(proc="/proc"):
+    """What the process with the most memory and swap has, and how it was called."""
+    found = [(0.0, "")]
+    for folder in Path(proc).glob("[0-9]*"):
+        with contextlib.suppress(OSError):  # it has ended
+            kib = re.findall(r"^(?:VmRSS|VmSwap):\s+(\d+)", (folder / "status").read_text(errors="replace"), re.MULTILINE)
+            words = (folder / "cmdline").read_text(errors="replace").replace("\0", " ").replace("|", "/")
+            found.append((sum(map(int, kib)) / 2**20, words.strip()))
+    gib, words = max(found)
+    return f"{gib:.1f} GiB: {words[:200]}"
 
 
 def fenced(command):
@@ -60,12 +75,13 @@ class Meter:
             self.sample()
         with self.lock:
             self.began = time.monotonic()
-            self.parts.append({"part": name, "minutes": 0.0, "memory_gib": 0.0, "disk_gib": 0.0})
+            self.parts.append({"part": name, "minutes": 0.0, "memory_gib": 0.0, "disk_gib": 0.0, "largest": ""})
 
     def sample(self):
         with self.lock:
             part = self.parts[-1]
-            part["memory_gib"] = max(part["memory_gib"], round(used_gib(), 1))
+            if (used := round(used_gib(), 1)) > part["memory_gib"]:
+                part.update(memory_gib=used, largest=largest())
             part["disk_gib"] = max(part["disk_gib"], round(disk_gib() - self.disk_before, 1))
             part["minutes"] = round((time.monotonic() - self.began) / 60, 1)
             return dict(part)
@@ -108,14 +124,14 @@ def main():
     }
     with open(f"{name}.json", "w", encoding="utf-8") as file:
         json.dump(result, file, indent=2)
-    rows = [f"| {p['part']} | {p['minutes']} | {p['memory_gib']} | {p['disk_gib']} |" for p in parts]
-    rows.append(f"| **All** | {result['minutes']} | {result['memory_gib']} | {result['disk_gib']} |")
+    rows = [f"| {p['part']} | {p['minutes']} | {p['memory_gib']} | {p['disk_gib']} | {p['largest']} |" for p in parts]
+    rows.append(f"| **All** | {result['minutes']} | {result['memory_gib']} | {result['disk_gib']} | |")
     table = "\n".join(
         [
             f"### {name}: exit status {status}, {result['processors']} processors",
             "",
-            "| Part | Minutes | Memory and swap, GiB | Disk, GiB |",
-            "|---|---|---|---|",
+            "| Part | Minutes | Memory and swap, GiB | Disk, GiB | The largest process then |",
+            "|---|---|---|---|---|",
             *rows,
             "",
         ]

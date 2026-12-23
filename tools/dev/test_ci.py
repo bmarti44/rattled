@@ -24,6 +24,16 @@ class Scripts(unittest.TestCase):
         seen = [(part["part"], part["memory_gib"]) for part in meter.parts]
         self.assertEqual(seen, [("before the first part", 3.0), ("short", 5.0), ("last", 4.0)])
 
+    def test_the_largest_process(self):
+        with tempfile.TemporaryDirectory() as proc:
+            for number, (kept, swapped, words) in enumerate([(2, 0, "a"), (1, 4, "rattle\0build\0"), (3, 1, "b")], 1):
+                Path(proc, str(number)).mkdir()
+                status = f"Name:\tx\nVmPeak:\t99999999 kB\nVmRSS:\t{kept << 20} kB\nVmSwap:\t{swapped << 20} kB\n"
+                Path(proc, str(number), "status").write_text(status)
+                Path(proc, str(number), "cmdline").write_text(words)
+            Path(proc, "4").mkdir()  # it ends while we look
+            self.assertEqual(measure.largest(proc), "5.0 GiB: rattle build")
+
     def test_one_hash_under_any_settings_of_git(self):
         def printed(quoting):
             settings = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.quotePath", "GIT_CONFIG_VALUE_0": quoting}
