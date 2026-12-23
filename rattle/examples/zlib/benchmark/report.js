@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it refuses timings that lack a repeat.
 
 // Turns results/timings.csv into results/report.md and plots.
 import { ok } from "assert";
@@ -47,6 +48,8 @@ for (const line of fs.readFileSync("results/timings.csv", "utf8").trimEnd().spli
 
 function summarize(inputs) {
   const list = Object.values(inputs);
+  const { length } = list[0].times;
+  ok(list.every(it => it.times.length == length && !it.times.includes(undefined)), "timings.csv lacks a repeat of some files");
   for (const input of list) {
     input.speeds = input.times.map(times => input.size / 2 ** 20 / (median(times) / 1e9));
     input.speed = median(input.speeds);

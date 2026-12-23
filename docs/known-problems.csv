@@ -744,7 +744,7 @@ I301,x86-run confine: a guest could forge the internal AIMED siginfo code (S16),
 I302,zlib benchmark corpus: short files gave empty/wrong-sized pieces (P6),PR #302,no,no,3,fixed,"rattle/examples/zlib/benchmark/corpus.js (no test, since no run of ours uses this benchmark)"
 I303,antt-formats: items_named omitted sealed definitions (K19),PR #303,yes,yes,3,fixed,antt/crates/antt-formats/tests/rows.rs (a_row_of_each_kind_names_its_item)
 I304,antt-bytes: encode_reads was not a function of the set (K20),PR #304,no,no,3,fixed,antt/crates/antt-bytes/src/reads.rs (a_set_of_reads_has_one_encoding)
-I305,zlib benchmark report: uneven repeats printed NaN or hid a repeat (P6),PR #305,no,no,3,open,
+I305,zlib benchmark report: uneven repeats printed NaN or hid a repeat (P6),PR #305,no,no,3,fixed,"rattle/examples/zlib/benchmark/report.js (no test, since no run of ours uses this benchmark)"
 I306,zlib benchmark driver: inputs over 64 MiB were silently truncated (P6),PR #306,no,no,3,open,
 I307,antt-formats: a duplicate interface part was silently dropped (K18),PR #307,yes,yes,3,fixed,antt/crates/antt-formats/tests/archive.rs
 I314,"[parser] `<=` and `<<=` are read as the start of a qualified path, so `m!(<=)` fails when a `ty`, `pat` or `expr` arm comes first (F11)",issue #314; fix offered in #1667,no,no,3,open,
