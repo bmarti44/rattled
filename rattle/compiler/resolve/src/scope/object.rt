@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `is_send_or_sync` is used by headers too.
 
 //! What a `dyn` asks of its traits and their supertraits.
 //!
@@ -76,7 +77,7 @@ impl Scope<'_> {
         Ok(())
     }
 
-    fn is_send_or_sync(&self, trait_id: ItemId) -> bool {
+    pub(crate) fn is_send_or_sync(&self, trait_id: ItemId) -> bool {
         let items = self.items();
         items.lang(LangItem::Send) == Some(trait_id) || items.lang(LangItem::Sync) == Some(trait_id)
     }

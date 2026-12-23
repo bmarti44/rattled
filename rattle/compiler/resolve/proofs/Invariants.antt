@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loops of `check_markers`.
 
 mod invariants {𝓁} where
 pub mod Update
@@ -96,8 +97,9 @@ pub from Rattle.resolve.crate.invariants.Headers.Function {𝓁} use
     headers-function-assume_in_inputs, headers-function-binds_only_a_level,
     headers-function-declare_parameters, headers-function-parameters
 pub from Rattle.resolve.crate.invariants.Headers.Impls {𝓁} use
-    headers-impls-are_alike, headers-impls-are_parameters, headers-impls-has_dangling_parameter,
-    headers-impls-is_same_type, headers-impls-mentions_item_of,
+    headers-impls-are_alike, headers-impls-are_parameters, headers-impls-check_markers,
+    headers-impls-has_dangling_parameter, headers-impls-is_same_type,
+    headers-impls-mentions_item_of,
     headers-impls-associated-given_types, headers-impls-associated-with_associated_types
 pub from Rattle.resolve.crate.invariants.Headers.Intrinsic {𝓁} use headers-intrinsic-classify_all
 pub from Rattle.resolve.crate.invariants.Headers.Lang {𝓁} use headers-lang-takes

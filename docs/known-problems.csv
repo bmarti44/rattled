@@ -118,7 +118,7 @@ FE20,"In a generic function, a call through a borrowed table of functions, as in
 FE21,"A `|` that binds a variable in a very long pattern is tested twice. If a constant's `==` changes its answer, that can trap, or silently bind another alternative.",rattle/docs/THREAT_MODEL_DETAILS.md:311,yes,yes,3,fixed,rattle/tests/errors/dialect/hidden_equality.rs
 FE22,"On a `Box<F>` or a `&mut F`, `Future::poll` runs in place of `F`'s own `poll`.",rattle/docs/THREAT_MODEL_DETAILS.md:312,yes,yes,3,open,
 FE23,"A constant may read a writable static through a raw pointer, and one that isn't a scalar can then see later writes.",rattle/docs/THREAT_MODEL_DETAILS.md:313,yes,yes,3,fixed,rattle/tests/errors/constants/reads_possible_cell.rs
-FE24,"If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.",rattle/docs/THREAT_MODEL_DETAILS.md:314,yes,yes,3,open,
+FE24,"If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.",rattle/docs/THREAT_MODEL_DETAILS.md:314,yes,yes,3,refused,rattle/tests/errors/dialect/implied_markers.rs
 FE25,"A tuple of 13 or more fields has `Default`, so lookup can take an impl that needs it in place of a later method.",rattle/docs/THREAT_MODEL_DETAILS.md:315,yes,yes,3,fixed,rattle/tests/errors/tuple_default.rs
 FE26,"Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.",rattle/docs/THREAT_MODEL_DETAILS.md:316,yes,yes,3,open,
 FE27,`needs_drop` is false of a `?Sized` parameter's stand-in.,rattle/docs/THREAT_MODEL_DETAILS.md:317,yes,yes,3,fixed,rattle/tests/errors/dialect/sized_parameters.rs

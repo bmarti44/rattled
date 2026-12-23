@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it notes which impls owe a proof, and lets those be `unsafe`.
+// Changed by the Rattled project: it notes which impls owe a proof, and lets those be `unsafe`, and it refuses an impl for
+// `dyn A + Send` if `A` asks for `Send` itself.
 
 //! Impls.
 
@@ -33,7 +34,7 @@ use crate::{Definitions, Error, Feature, ImplError, LevelError};
 use associated::with_associated_types;
 use base::{ItemId, Name};
 use limits::TUPLE_WIDTH;
-use syntax::{Ident, ItemKind as Written, Polarity};
+use syntax::{Bound, Ident, ItemKind as Written, List, Polarity};
 use types::proved::Inference;
 use types::{
     Generics, Head, Impl, Interner, Item, ItemKind, Items, LangItem, Origin, Parameter, Table, Ty,
@@ -259,7 +260,8 @@ fn resolve_self<'a>(
     entry: &Declared<'a>,
     written: syntax::Impl<'a>,
 ) -> Outcome<Ty>
-    requires { IsReady scope.old types.old }
+    requires ready { IsReady scope.old types.old }
+    requires traits { HasTraits (items_of scope.old) }
     ensures keeps { Declares scope.old scope.new types.old types.new }
     ensures has { IfOk result (Has types.new.table) }
 {
@@ -313,7 +315,8 @@ fn declare_self<'a>(
     written: syntax::Impl<'a>,
     is_self_first: bool,
 ) -> Outcome<Ty>
-    requires { IsReady scope.old types.old }
+    requires ready { IsReady scope.old types.old }
+    requires traits { HasTraits (items_of scope.old) }
     ensures keeps { Declares scope.old scope.new types.old types.new }
     ensures has { IfOk result (Has types.new.table) }
 {
@@ -434,13 +437,39 @@ fn is_of_auto_trait<'a>(scope: &mut Scope<'a>, written: syntax::Impl<'a>) -> boo
     }
 }
 
+/// If `A: Send`, then `dyn A + Send` is `dyn A`, so its methods would silently be that one's too.
+fn check_markers<'a>(scope: &mut Scope<'a>, bounds: List<'a, Bound<'a>>) -> Outcome<()>
+    requires { HasTraits (items_of scope.old) }
+    ensures { Stays scope.old scope.new }
+{
+    for index in 0..bounds.len() {
+        let Bound::Trait { path, .. } = bounds.element(index) else {
+            continue;
+        };
+        let marker = scope.trait_named(path)?.id();
+        if !scope.is_send_or_sync(marker) {
+            continue;
+        }
+        for other in 0..bounds.len() {
+            if let Bound::Trait { path: by, .. } = bounds.element(other) {
+                let declared = scope.trait_named(by)?.id();
+                if declared != marker && scope.definitions().implies(declared, marker) {
+                    return Err((path.span(), Error::ImpliedMarker));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// For `str`, `[T]` or a `dyn`, this gives the shared reference.
 fn subject<'a>(
     scope: &mut Scope<'a>,
     types: &mut Inference,
     written: syntax::Impl<'a>,
 ) -> Outcome<Ty>
-    requires { IsReady scope.old types.old }
+    requires ready { IsReady scope.old types.old }
+    requires traits { HasTraits (items_of scope.old) }
     ensures keeps { Declares scope.old scope.new types.old types.new }
     ensures has { IfOk result (Has types.new.table) }
 {
@@ -449,6 +478,7 @@ fn subject<'a>(
             let span = written.self_type().span();
             return Err((span, Error::Unsupported(Feature::TraitForDyn)));
         }
+        check_markers(scope, bounds)?;
         (scope.has_unsized_self, scope.has_dyn_self) = (true, true);
         return scope.shared_dyn(types, written.self_type().span(), bounds);
     }

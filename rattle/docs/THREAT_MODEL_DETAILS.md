@@ -301,7 +301,6 @@ Such a program can get a verdict, which is about the code that runs.
 - A parameter's default, such as `O = <T as Widen>::Wide`, takes a blanket impl's type even if `T` is given a named impl.
 - A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
 - On a `Box<F>` or a `&mut F`, `Future::poll` runs in place of `F`'s own `poll`.
-- If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.
 - Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.
 - A `Copy` closure that is `FnOnce` only by the supertrait of a `for<'a>` bound is taken for `FnMut`, so it keeps its state between calls.
 - An array pattern's variables are dropped from last to first, even after a `..`.

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: errors of the lint `unsafe_code`, and for a foreign `char`, and a
-// definition may have `#[partial]`.
+// definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies.
 
 //! Errors in names and headers.
 
@@ -75,6 +75,7 @@ pub enum Error {
     MisplacedSelf,
     MisplacedFinal,
     MisplacedUnconditional,
+    ImpliedMarker,
     MisplacedBound,
     MissingBound,
     MisplacedDefault,
@@ -342,6 +343,8 @@ impl Error {
             Error::MisplacedSelf => "only a method's first parameter can be `self`",
             Error::MisplacedUnconditional =>
                 "an `Unconditional` `dyn` needs an `Fn` trait, and no other with ghost members",
+            Error::ImpliedMarker =>
+                "the trait of this `dyn` implies this marker, so both are one type here, and the marker has to be left out",
             Error::MissingAssociatedType => "an associated type of this trait isn't given",
             Error::UnusedParameter => "this type doesn't use one of its parameters",
             Error::EndlessType => "this type contains itself",

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loops that look for a marker which another trait implies.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Impls {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -7,10 +8,11 @@ from Prim.Native.Nat use ◌-◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.resolve.crate.given {𝓁} use
     headers-impls-are_alike-given, headers-impls-are_parameters-given,
-    headers-impls-has_dangling_parameter-given, headers-impls-is_same_type-given,
+    headers-impls-check_markers-given, headers-impls-has_dangling_parameter-given,
+    headers-impls-is_same_type-given,
     headers-impls-mentions_item_of-given, headers-impls-associated-given_types-given,
     headers-impls-associated-with_associated_types-given
-from Rattle.resolve.specs.Scopes use IsOver, items_of
+from Rattle.resolve.specs.Scopes use IsOver, Stays, items_of
 from Rattle.resolve.specs.Terms use HasFirsts, HasSeconds
 from Rattle.types.specs.Ranges use Grows, HasAll
 from Rattle.types.specs.Table use Has
@@ -21,6 +23,16 @@ headers-impls-are_alike = record { loop-left = λ now. Unit }
 abbrev pub headers-impls-are_parameters : headers-impls-are_parameters-given {0}
 headers-impls-are_parameters = record {
   loop-ty = λ now. loops.Counted now.ty-iterator-initial now.ty-iterator λ ty-index. Unit;
+}
+
+abbrev pub headers-impls-check_markers : headers-impls-check_markers-given {0}
+headers-impls-check_markers = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Stays now.scope-initial.old now.scope.old;
+  loop-other = λ now.
+      loops.Ranged now.other-initial (λ at. now.other-initial ≤ now.other-end → at ≤ now.other-end)
+        now.other λ other-at. Stays now.scope-initial.old now.scope.old;
 }
 
 abbrev pub headers-impls-has_dangling_parameter : headers-impls-has_dangling_parameter-given {0}

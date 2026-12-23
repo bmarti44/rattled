@@ -1,0 +1,13 @@
+error: the trait of this `dyn` implies this marker, so both are one type here, and the marker has to be left out
+  --> implied_markers.rs:12:18
+   |
+12 | impl dyn Moves + Send {}
+   |                  ^^^^
+
+error: the trait of this `dyn` implies this marker, so both are one type here, and the marker has to be left out
+  --> implied_markers.rs:14:10
+   |
+14 | impl dyn Send + Sync + Moved {}
+   |          ^^^^
+
+found 2 errors
