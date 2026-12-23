@@ -32,8 +32,9 @@ class PlantedFaults(unittest.TestCase):
         git(self.copy, "reset", "--hard", self.start)
         git(self.copy, "clean", "-fd")
 
-    def check(self, *options):
-        command = [sys.executable, "-B", str(HERE / "check.py"), str(self.copy), *options]
+    def check(self, crates=False):
+        """The first line that the check prints. Only with `crates` does it also build and test the crates that differ."""
+        command = [sys.executable, "-B", str(HERE / "check.py"), str(self.copy), *([] if crates else ["--rules"])]
         return subprocess.run(command, capture_output=True, text=True).stdout.splitlines()[0]
 
     def append(self, file, text):
@@ -136,18 +137,18 @@ class PlantedFaults(unittest.TestCase):
         for page, says in zip(pages, ["FAIL quiet", "FAIL quiet", "PASS"], strict=True):
             git(self.copy, "reset", "--hard", self.start)
             git(self.copy, *person, "commit", "--allow-empty", "--message", f"From {page}")
-            self.assertTrue(self.check("--rules").startswith(says), page)
+            self.assertTrue(self.check().startswith(says), page)
 
     def test_broken_crate(self):
         # Changed, with a notice, and no longer what rustfmt writes.
         self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn  spaces() {}\n")
-        self.assertEqual(self.check(), "FAIL crates")
+        self.assertEqual(self.check(crates=True), "FAIL crates")
 
     def test_crate_that_others_use(self):
         file = self.copy / "antt/crates/antt-bytes/src/span.rs"
         text = file.read_text(encoding="utf-8").replace("fn in_words", "fn in_other_words")
         file.write_text(text + "// Changed by the Rattled project.\n", encoding="utf-8")
-        self.assertEqual(self.check(), "FAIL crates")
+        self.assertEqual(self.check(crates=True), "FAIL crates")
 
     def test_log_that_a_link_leads_elsewhere(self):
         victim = Path(self.scratch.name) / "victim"
@@ -156,7 +157,7 @@ class PlantedFaults(unittest.TestCase):
         (self.copy / ".agent/check.log").symlink_to(victim)
         (self.copy / f".agent/check-{self.copy.name}.log").symlink_to(victim)
         self.append("SECURITY.md", "[x](nowhere.md)\n")
-        self.assertEqual(self.check("--rules"), "FAIL links")
+        self.assertEqual(self.check(), "FAIL links")
         self.assertEqual(victim.read_text(), "mine")
 
 
