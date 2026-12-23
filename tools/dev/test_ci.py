@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The scripts that only GitHub's machines run, as far as they can be tested without one."""
 
+import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,6 +45,38 @@ class Scripts(unittest.TestCase):
             ).stdout
 
         self.assertEqual(printed("true"), printed("false"))
+
+    @unittest.skipUnless(shutil.which("zstd") and shutil.which("sha256sum"), "GitHub's machines have both")
+    def test_another_compiler_under_a_commits_name_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout, release, gh = Path(folder, "checkout"), Path(folder, "release"), Path(folder, "gh")
+            for path in (checkout / "rattle", release):
+                path.mkdir(parents=True)
+            (checkout / "rattle/a.rt").write_text("fn main() {}")
+            git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+            for words in (["init", "--quiet"], ["add", "."], ["commit", "--quiet", "--message", "first"]):
+                subprocess.run([*git, *words], cwd=checkout, check=True)
+            name = (
+                "rattle-"
+                + subprocess.run([CI / "compiler-inputs"], cwd=checkout, check=True, capture_output=True, text=True).stdout.strip()
+            )
+            gh.write_text(f"""#!/bin/bash
+cd "{checkout}/rattle"
+case $2 in
+  view) echo {name} ;;
+  download) cp "{release}/${{@: -1}}" "${{@: -3:1}}" ;;
+esac
+""")
+            gh.chmod(0o755)
+            command = ["bash", CI / "get-compiler", checkout]
+            settings = {**os.environ, "PATH": f"{folder}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "a/b"}
+            (release / f"{name}.sha256").write_text(f"{hashlib.sha256(b'right').hexdigest()}  rattle  first\n")
+            for text, passes in ((b"right", True), (b"stale", False)):
+                packed = subprocess.run(["zstd", "-c"], input=text, check=True, capture_output=True).stdout
+                (release / f"{name}.zst").write_bytes(packed)
+                done = subprocess.run(command, env=settings, capture_output=True, text=True)
+                self.assertEqual(done.returncode == 0, passes, done.stdout + done.stderr)
+            self.assertIn("build/rattle: FAILED", done.stdout)
 
     def test_an_edit_behind_a_link_makes_another_image(self):
         hashes = set()
