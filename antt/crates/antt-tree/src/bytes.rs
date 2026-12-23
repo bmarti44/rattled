@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a number past u64::MAX is no value, and isn't cut short.
+// Changed by the Rattled project: a number past u64::MAX is no value, and isn't cut short, and a bool is 0 or 1.
 
 //! Values as bytes and back. Numbers are written seven bits a byte, lowest first.
 
@@ -85,7 +85,11 @@ impl Bytes for bool {
         w.push(u8::from(*self))
     }
     fn take(r: &mut &[u8]) -> Option<bool> {
-        Some(u8::take(r)? != 0)
+        match u8::take(r)? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
     }
 }
 
@@ -303,6 +307,20 @@ mod tests {
         }
         for last in 2..=u8::MAX {
             assert_eq!(read(&[&[0x80; 9][..], &[last]].concat()), None, "{last}");
+        }
+    }
+
+    #[test]
+    fn a_bool_is_zero_or_one() {
+        let read = |byte: u8| bool::take(&mut &[byte][..]);
+        assert_eq!([read(0), read(1)], [Some(false), Some(true)]);
+        for other in 2..=u8::MAX {
+            assert_eq!(read(other), None, "{other}");
+            assert_eq!(
+                <Option<u8> as Bytes>::take(&mut &[other, 0][..]),
+                None,
+                "{other}"
+            );
         }
     }
 }

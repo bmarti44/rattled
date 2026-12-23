@@ -663,7 +663,7 @@ I123,keep the old build/rattle until the new one is installed (B13),PR #123,no,n
 I124,x86-examples: fail the unpack when ar fails (B14),PR #124,no,yes,2,open,
 I127,avoid per-node allocation in term walk and cache counts.py (P4),PR #127,no,no,5,open,
 I128,Rust dialect: overflow checks keep a matmul loop scalar (10–11×); with wrapping arithmetic it vectorizes and beats rustc (P5),issue #128,no,no,5,open,
-I131,refuse a tenth varint byte past bit 63 in two readers (K18),PR #131,yes,yes,3,open,
+I131,refuse a tenth varint byte past bit 63 in two readers (K18),PR #131,yes,yes,3,fixed,"antt/crates/antt-bytes/src/bytes.rs (a_number_past_u64_max_is_refused, and a_number_past_u64_max_is_no_value in antt-tree's bytes.rs)"
 I133,"`bootstrap/recheck/caches.sh` lists too few caches for most programs, so `recheck.sh` can't recheck them (B3)",issue #133; fix offered in #327,no,no,3,fixed,tools/dev/test_recheck_caches.py
 I134,fix platform assumptions in nine tests (B15),PR #134,no,no,3,fixed,antt/crates/antt/tests/cli_streams_that_cannot_be_written.rs (and five more test programs in the same commit)
 I136,"mathlib: `tools/check.py` can hang forever on Python 3.10, the minimum the README gives (CPython gh-105829) (K28)",issue #136; fix offered in #141 #238,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
@@ -804,7 +804,7 @@ I1592,carry-nat: a mistyped --check after the root must not become a write (D11)
 I1595,"Docs vs observed behaviour: derived partial_cmp, local Box-move guard, lock()/join() in the Rust dialect, stage0 memory note (D16/F4/F9)",issue #1595; fix offered in #1605,no,yes,3,open,
 I1611,Fix/dns cname rdata boundary - reject malformed CNAME records with trailing RDATA bytes (L10),PR #1611,no,no,3,open,
 I1616,antt-elab: no interface stands for a text that can't be looked at (E291) (K6),PR #1616,no,yes,3,fixed,antt/crates/antt/tests/cli_interface.rs (no_interface_stands_for_a_text_that_cannot_be_looked_at)
-I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,open,
+I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,fixed,antt/crates/antt-tree/src/bytes.rs (a_bool_is_zero_or_one)
 I1624,ignore trailing comments on options lines in resolv.conf (L10),PR #1624,no,no,3,open,
 I1626,reject reserved DNS label prefixes in after_name (L10),PR #1626,no,no,3,open,
 I1627,"antt-tactics: power monotonicity, affine E-matching on listed lemmas, and native Nat.compare reading in omega (K17)",PR #1627,no,no,3,open,
