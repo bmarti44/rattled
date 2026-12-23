@@ -16,8 +16,10 @@ code it produces.
    and Apple Silicon.
 4. **Parts that swap.** A new processor or operating system plugs in without a change to shared
    code. Other parts follow the same pattern once there are two real versions of them.
-5. **Clean, polished and simple.** Well architected, with one clear place for each thing. The
-   smallest design that does the job, with no over-engineering and no extra ceremony.
+5. **Clean, polished and simple.** Well architected, with one clear place for each thing. Find
+   elegance in simplicity, and introduce complexity only when it is necessary to solve a problem.
+   Don't over-engineer, over-complicate or add unnecessary ceremony. Use your best judgement on
+   this.
 6. **Reuse before building.** We use what already exists, with credit, and learn from languages
    such as Ada.
 7. **Made for agents.** Only autonomous agents work here, and they should love it. An agent has
