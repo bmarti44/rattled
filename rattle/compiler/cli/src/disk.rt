@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `is_same_file`.
 
 //! Reading inputs and writing outputs.
 
@@ -19,7 +20,7 @@ use resolve::Interface;
 use sparse_file::write_rope;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::sync::Arc;
 
 const BUFFER_BYTES: usize = 64 << 10;
@@ -492,6 +493,34 @@ fn too_large(path: &str) -> String {
 #[unconfined]
 pub fn is_file(path: &str) -> bool {
     fs::metadata(path).is_ok_and(|it| it.is_file())
+}
+
+/// Whether the paths lead to one file, or would once a step has written it.
+#[unconfined]
+pub fn is_same_file(one: &str, other: &str) -> bool {
+    match (identity(one), identity(other)) {
+        (None, None) => {
+            let ((folder, name), (its_folder, its_name)) = (split(one), split(other));
+            name == its_name && identity(folder) == identity(its_folder)
+        }
+        (found, its_own) => found == its_own,
+    }
+}
+
+/// What tells a file or a folder from all others, if it is there.
+#[unconfined]
+fn identity(path: &str) -> Option<(u64, u64)> {
+    let found = fs::metadata(path).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+/// A path's folder and the name in it.
+fn split(path: &str) -> (&str, &str) {
+    match path.rsplit_once('/') {
+        Some(("", name)) => ("/", name),
+        Some(parts) => parts,
+        None => (".", path),
+    }
 }
 
 pub fn damaged(path: &str) -> String {

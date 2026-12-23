@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no output overwrites an input, whichever option names it.
+// Changed by the Rattled project: no output overwrites an input, whichever option names it and however it is spelled.
 
 //! The command line.
 
+use crate::disk;
 use driver::Tests;
 use limits::{CompilationConfig, EffortConfig};
 use runtime::RuntimeConfig;
@@ -236,6 +237,7 @@ pub struct Arguments<'a> {
 }
 
 impl<'a> Arguments<'a> {
+    #[unconfined]
     pub fn parse(words: &'a [String]) -> Result<Self, String> {
         let mut words = words.iter();
         let mut arguments = Arguments {
@@ -425,14 +427,26 @@ impl<'a> Arguments<'a> {
         ))
     }
 
+    #[unconfined]
     fn check_outputs(&self) -> Result<(), String> {
-        let overwrites = |path: &str| format!("error: writing {path} would overwrite an input");
-        match self.codegen_output.or(self.export_output) {
-            _ if self.may_read(self.output) => Err(overwrites(self.output)),
-            Some(path) if self.may_read(path) => Err(overwrites(path)),
-            Some(path) if path == self.output => Err(format!("error: both outputs are {path}")),
-            _ => Ok(()),
+        let (axioms, partial) = (disk::axioms_beside(self.output), disk::partial_path(self.output));
+        let mut written = vec![self.output, axioms.as_str()];
+        if self.is_incremental {
+            written.push(partial.as_str());
         }
+        if let Some(path) = self.codegen_output.or(self.export_output) {
+            if disk::is_same_file(path, self.output) {
+                return Err(format!("error: both outputs are {path}"));
+            }
+            written.push(path);
+        }
+
+        for &path in &written {
+            if self.may_read(path) {
+                return Err(format!("error: writing {path} would overwrite an input"));
+            }
+        }
+        Ok(())
     }
 
     fn check_incremental(&self) -> Result<(), String> {
@@ -502,26 +516,27 @@ impl<'a> Arguments<'a> {
     }
 
     /// A step also reads source files that no argument names.
+    #[unconfined]
     fn may_read(&self, path: &str) -> bool {
         path.ends_with(".rt")
             || (path.ends_with(".rs") && !matches!(self.step, Step::Shims))
             || path.ends_with(".antt")
             || (matches!(self.step, Step::Build)
                 && (is_of_a_built_crate(path) || has_file_of(&self.inputs, path)))
-            || has_name(&self.inputs, path)
-            || has_name(&self.interfaces, path)
-            || has_name(&self.codegen_interfaces, path)
-            || has_name(&self.if_io_tests, path)
-            || has_name(&self.contracts, path)
-            || has_name(&self.records, path)
-            || has_name(&self.bodies, path)
+            || has_file(&self.inputs, path)
+            || has_file(&self.interfaces, path)
+            || has_file(&self.codegen_interfaces, path)
+            || has_file(&self.if_io_tests, path)
+            || has_file(&self.contracts, path)
+            || has_file(&self.records, path)
+            || has_file(&self.bodies, path)
             || has_file_of(&self.antt_files, path)
             || has_file_of(&self.spec_files, path)
             || has_file_of(&self.logic, path)
-            || matches!(self.checked_logic, Some(it) if it == path)
-            || matches!(self.image, Some(it) if it == path)
-            || matches!(self.logic_hashes, Some(it) if it == path)
-            || matches!(self.profile, Some(it) if it == path)
+            || matches!(self.checked_logic, Some(it) if disk::is_same_file(it, path))
+            || matches!(self.image, Some(it) if disk::is_same_file(it, path))
+            || matches!(self.logic_hashes, Some(it) if disk::is_same_file(it, path))
+            || matches!(self.profile, Some(it) if disk::is_same_file(it, path))
     }
 
     pub fn level(&self) -> Level {
@@ -759,11 +774,23 @@ pub fn has_name(names: &[&str], name: &str) -> bool {
     false
 }
 
-/// Whether one of the words is `NAME=PATH` with this path. A build's word goes on with dependencies.
+#[unconfined]
+fn has_file(files: &[&str], path: &str) -> bool {
+    for &it in files {
+        if disk::is_same_file(it, path) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether one of the words is `NAME=PATH` with this file. A build's word goes on with dependencies.
+#[unconfined]
 fn has_file_of(words: &[&str], path: &str) -> bool {
     for &word in words {
         if let Some((_, file)) = word.split_once('=')
-            && (file == path || matches!(file.split_once(','), Some((root, _)) if root == path))
+            && (disk::is_same_file(file, path)
+                || matches!(file.split_once(','), Some((root, _)) if disk::is_same_file(root, path)))
         {
             return true;
         }

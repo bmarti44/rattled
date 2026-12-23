@@ -676,7 +676,7 @@ I144,[parser] A hint before an `async` closure fails to parse (F11),issue #144; 
 I145,[expand] `#[diagnostic::foo = true]` and `#[doc = true]` are refused: a boolean is not taken as an attribute value (F13),issue #145; fix offered in #244,no,no,3,fixed,rattle/compiler/syntax/expand/tests/src/attributes.rt
 I146,[parser] `impl <T as Trait>::Assoc {}` with no generics reads the `<` as generic parameters (F11),issue #146; fix offered in #205 #236,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I149,antt/Cargo.lock pins serde_json 1.0.151 — three open RUSTSEC advisories (cargo audit fails) (S2/S4),issue #149; fix offered in #153,no,yes,3,fixed,antt/Cargo.lock (.github/workflows/advisories.yml looks for advisories about it)
-I150,"rattle CLI: overwrite protection is a string compare and skips derived names ({output}.axioms, {output}.partial) (D11)",issue #150; fix offered in #330,no,yes,3,open,
+I150,"rattle CLI: overwrite protection is a string compare and skips derived names ({output}.axioms, {output}.partial) (D11)",issue #150; fix offered in #330,no,yes,3,fixed,rattle/tests/unproved/refusals.sh
 I151,"x86-examples: guest-controlled data reaches the host shell — kill ""$(cat work/out/pid)"" and unquoted mv of guest-created names (S16)",issue #151; fix offered in #211,no,yes,3,fixed,x86-model/x86-examples/check.sh
 I152,x86-run/confine.c: TIOCSTI is not in barred[] and the stand-in never calls setsid() — keystroke injection from a confined guest (kernel-config dependent) (S16),issue #152; fix offered in #274,no,yes,3,fixed,x86-model/x86-run/test.c
 I158,Rattle: large inline return values cost ~2.5–2.7x in a router hot path; HTTP router benchmarks vs Go/Rust and Go master SIMD (P5),issue #158,no,no,5,open,

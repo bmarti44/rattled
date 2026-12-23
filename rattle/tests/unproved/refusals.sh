@@ -105,6 +105,21 @@ refuses 'would overwrite' logic --logic-hashes hashes --logic App=input --output
 refuses 'would overwrite' build --unproved "core=$core" app=input,core --output input
 [[ $(cat input) == kept ]]
 
+# A file can have several names, and a step writes some beside its output.
+ln -s input link
+ln input hard
+for name in ./input "$PWD/input" link hard; do
+    refuses 'would overwrite' object -O3 --profile "$name" --output input app.rt
+    refuses 'would overwrite' object -O3 --profile input --output "$name" app.rt
+done
+refuses 'would overwrite' verdict --image ./input --output input app.rt
+refuses 'both outputs' bodies --export-output ./app.rtg --output app.rtg app.rt
+cp input app.verdict.axioms
+refuses 'would overwrite' verdict --image app.verdict.axioms app.rt
+cp input app.partial
+refuses 'would overwrite' build --unproved --incremental --output app "core=$core" app=./app.partial,core
+[[ $(cat input link hard app.verdict.axioms app.partial | sort -u) == kept ]]
+
 # The first crate with an error is the one that is reported, on any number of threads.
 echo 'pub fn f() -> u8 { in_a_body }' > a.rt
 echo 'pub fn g() -> InAnInterface { 2 }' > b.rt

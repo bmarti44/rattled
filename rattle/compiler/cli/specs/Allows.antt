@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: reading the arguments looks at the files that they name.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -16,6 +17,11 @@ allowances = [
   ("arguments::Arguments::impl-Drop::drop", fallible_allocations),
   ("arguments::Level::impl-Clone::clone", no_more),
   ("arguments::Step::impl-Clone::clone", no_more),
+  ("arguments::has_file", calls_named [ "newfstatat", "statx" ]),
+  ("arguments::has_file_of", calls_named [ "newfstatat", "statx" ]),
+  ("arguments::impl-Arguments-a::check_outputs", calls_named [ "newfstatat", "statx" ]),
+  ("arguments::impl-Arguments-a::may_read", calls_named [ "newfstatat", "statx" ]),
+  ("arguments::impl-Arguments-a::parse", calls_named [ "newfstatat", "statx" ]),
   ("compile", unrestricted),
   ("disk::Opened::impl-Drop::drop", calls_named [ "close" ]),
   ("disk::append_from", calls_named [ "close", "fstat", "lseek", "openat", "read" ]),
@@ -26,6 +32,7 @@ allowances = [
   ("disk::end_executable",
       calls_named
         [ "close", "fstat", "newfstatat", "openat", "read", "renameat2", "statx", "unlinkat" ]),
+  ("disk::identity", calls_named [ "newfstatat", "statx" ]),
   ("disk::impl-Opened::len", calls_named [ "fstat", "statx" ]),
   ("disk::impl-Opened::new", calls_named [ "openat" ]),
   ("disk::impl-Opened::read_at", calls_named [ "pread64" ]),
@@ -38,6 +45,7 @@ allowances = [
   ("disk::read_head", calls_named [ "close", "fstat", "openat", "pread64", "statx" ]),
   ("disk::read_interface", calls_named [ "close", "fstat", "openat", "read" ]),
   ("disk::is_file", calls_named [ "close", "fstat", "newfstatat", "openat", "statx" ]),
+  ("disk::is_same_file", calls_named [ "newfstatat", "statx" ]),
   ("disk::read_object", unrestricted),
   ("disk::read_run", calls_named [ "pread64" ]),
   ("disk::read_with_limits", calls_named [ "close", "fstat", "openat", "read" ]),
