@@ -3,6 +3,7 @@ name: rattle
 description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
+<!-- Changed by the Rattled project: where a goal's facts are listed. -->
 
 # Writing and proving Rattle
 
@@ -169,7 +170,7 @@ The guide's `pub from .. use auto as default_tactic` is the same as a rule set o
 ## Answering goals
 
 - Answer only what the tactic leaves, one `f-GOAL` at a time. A record for `f-needs` has to fill every field.
-- Facts are `known.STEP.FIELD`, as printed: `known.requires` (with several clauses, `.NAME` or `.unnamed-2`), `known.loop-i.invariant`, `known.push.ensures.value` (or the clause's name), `known.element-xs.is`, `known.i.is`.
+- Facts are `known.STEP.FIELD`, as printed: `known.requires` (with several clauses, `.NAME` or `.unnamed-2`), `known.loop-i.invariant`, `known.push.ensures.value` (or the clause's name), `known.element-xs.is`, `known.i.is`, and `known.borrow-xs.length`, that a slice keeps its length while it is lent as `&mut`. The table under "What a goal knows" in `rattle/compiler/proving/derivation/README.md` has them all.
 - In the output, a goal may use the facts that are printed above it. A wrong field, such as `known.zzz`, lists them all.
 - The modules `needs`, `given`, `goals`, `contracts` and `types` are generated, and no file has their text, so don't search for it. Errors show their names: `record { zzz = tt }` lists a record's fields, and importing `f-zzz` lists names that begin alike.
 - A `pub` lemma with a function's name counts as its answer, so name lemmas apart.

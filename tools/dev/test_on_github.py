@@ -252,6 +252,15 @@ class Pushing(unittest.TestCase):
         on_github.push("work")
         self.assertEqual(self.pushed(), ["first, edited"])
 
+    def test_a_clone_of_one_branch_can_push_twice(self):
+        self.git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main", at="mine")
+        self.git("update-ref", "-d", "refs/remotes/origin/work", at="mine")
+        self.git("push", "--quiet", "origin", "--delete", "work", at="mine")
+        for message in ("one", "two"):
+            self.commit(message, "mine", "--amend")
+            on_github.push("work")
+        self.assertEqual(self.pushed(), ["two"])
+
     def test_work_that_this_branch_never_had_stays(self):
         self.git("pull", "--quiet", "origin", "work", at="theirs")
         self.commit("theirs", "theirs")

@@ -15,8 +15,8 @@ sys.path.insert(0, str(pinned.ROOT / "tools/ci"))
 import tests
 
 # GitHub answers 5,000 questions an hour for all agents of an account together, and then none until the hour is over.
-EVERY = 30  # seconds between two questions
-PATIENCE = 130  # questions in a row that it may leave without an answer
+EVERY = 60  # seconds between two questions
+PATIENCE = 65  # questions in a row that it may leave without an answer
 
 
 def verdict(passed, whole, found, about, log):
@@ -52,7 +52,10 @@ def tried(*command):
 
 def push(branch):
     """Pushes the last commit to its branch. That may replace what was there, unless this branch never had it."""
-    run("git", "push", "--quiet", "--force-with-lease", "--force-if-includes", "origin", f"HEAD:refs/heads/{branch}")
+    # A clone of one branch, as `git clone --depth 1` makes, wouldn't remember what it pushed.
+    remember = "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*"
+    lease = ("--force-with-lease", "--force-if-includes")
+    run("git", "-c", remember, "push", "--quiet", *lease, "origin", f"HEAD:refs/heads/{branch}")
 
 
 def conclusion(number, commit):
