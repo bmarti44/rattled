@@ -839,7 +839,7 @@ fn main()
 {
 }
 
-// ---- Such a spec says more than a mark, on an impl of a generic method: NotSpecOfMark
+// ---- Such a spec says more than a mark, on an impl of a generic method: SpecOnGenericImpl
 
 pub trait Take {
     fn take<T>(&self, it: &T);
@@ -852,7 +852,7 @@ impl Take for u8 {
     }
 }
 
-// ---- An operator follows a mark's limit there: NotSpecOfMark
+// ---- An operator follows a mark's limit there: SpecOnGenericImpl
 
 pub trait Take {
     fn take<T>(&self, it: &T);
@@ -866,6 +866,33 @@ impl Take for u8 {
         }
     {
     }
+}
+
+// ---- There, even one that says what a mark does would be read by its text alone: SpecOnGenericImpl
+
+pub trait Take {
+    fn take<T>(&self, it: &T);
+}
+
+impl Take for u8 {
+    fn take<T>(&self, it: &T)
+        spec {
+            λ run. total_if (λ call _ _. bounds-end call)
+                (λ call _ _. panics_only_if (bounds-panic call)) requires run ensures
+        }
+    {
+    }
+}
+
+// ---- The mark itself may stand there: accepted
+
+pub trait Take {
+    fn take<T>(&self, it: &T);
+}
+
+impl Take for u8 {
+    #[total]
+    fn take<T>(&self, it: &T) {}
 }
 
 // ---- Such a spec starts from its ensures: NotOneTripleOfClauses

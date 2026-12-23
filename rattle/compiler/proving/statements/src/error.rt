@@ -51,6 +51,7 @@ pub enum Error {
     SpecUnderAllowance,
     AliveInSpec,
     NotSpecOfMark,
+    SpecOnGenericImpl,
     MixedTriples,
     MoreThanTriple,
     ClauseOnImplMethod,
@@ -199,7 +200,9 @@ impl Error {
             Error::AliveInSpec =>
                 "this `spec` can't have `AreAlive` or `MayLockAtExit` yet, so use a `total_if` clause in its place",
             Error::NotSpecOfMark =>
-                "on `main` or an impl of a generic method, this `spec` can only be the one that `#[total]`, `#[never_panics]` or `#[partial]` stands for, and `main`'s can't cancel `#![never_panics]`",
+                "on `main`, this `spec` can only be the one that `#[total]`, `#[never_panics]` or `#[partial]` stands for, and it can't cancel `#![never_panics]`",
+            Error::SpecOnGenericImpl =>
+                "an impl of a generic method takes only the mark itself; in place of this `spec`, write `#[total]` for `total_if` with `bounds-end` and `bounds-panic`, `#[never_panics]` for `partial` with `bounds-panic`, or `#[partial]` for `partial` with `any_effects`",
             Error::MoreThanTriple =>
                 "on `main`, a closure or a trait's method, a triple has only its λs and the run for arguments, and no operator around it",
             Error::MixedTriples =>

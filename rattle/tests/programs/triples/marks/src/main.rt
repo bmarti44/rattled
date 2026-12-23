@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl of a generic method takes only a mark.
 
-//! Each `spec` here names its function's other clauses. `marked` has seven of them again, with marks.
+//! Each `spec` here names its function's other clauses. `marked` has six of them again, with marks. An impl of a
+//! generic method takes only the mark.
 
 mod marked;
 
@@ -55,12 +57,8 @@ trait Measure {
 struct Scale;
 
 impl Measure for Scale {
-    fn measure<W: Weigh>(&self, it: &W) -> u8
-        spec {
-            λ run. total_if (λ call _ _. bounds-end call)
-                (λ call _ _. panics_only_if (bounds-panic call)) requires run ensures
-        }
-    {
+    #[total]
+    fn measure<W: Weigh>(&self, it: &W) -> u8 {
         weigh(it)
     }
 }

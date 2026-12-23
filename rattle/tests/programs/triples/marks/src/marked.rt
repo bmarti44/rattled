@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Measure` is only in `main.rt`.
 
-use crate::{Measure, Weigh};
+use crate::Weigh;
 
 struct Sack<T: Drop>(T);
 
@@ -15,15 +16,6 @@ struct Load<T: Drop + Weigh>(T);
 impl<T: Drop + Weigh> Drop for Load<T> {
     #[total]
     fn drop(&mut self) {}
-}
-
-struct Scale;
-
-impl Measure for Scale {
-    #[total]
-    fn measure<W: Weigh>(&self, it: &W) -> u8 {
-        it.weight()
-    }
 }
 
 #[total]

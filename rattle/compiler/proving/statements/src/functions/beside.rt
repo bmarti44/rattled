@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: where it takes the place of its crate's mark, `#[partial]` has to say so.
+// Changed by the Rattled project: where it takes the place of its crate's mark, `#[partial]` has to say so, and
+// an impl of a generic method can't have one.
 
 //! A spec that names its function's other clauses, as in `λ run. total_if T L requires run ensures`.
 //! It says only when the function ends and what it may do.
@@ -200,9 +201,10 @@ pub(super) fn check(
     {
         return Err(Error::MarkBesideSpec);
     }
-    let takes_only_marks = is_main(item)
-        || matches!(role, Role::ImplMethod(..)) && is_generic_method(function);
-    if summary.has_guarantees && takes_only_marks {
+    if matches!(role, Role::ImplMethod(..)) && is_generic_method(function) {
+        return Err(Error::SpecOnGenericImpl);
+    }
+    if summary.has_guarantees && is_main(item) {
         return Err(Error::NotSpecOfMark);
     }
     if (of_crate.is_total || of_crate.never_panics) && !has_attribute(written.syntax, "partial") {

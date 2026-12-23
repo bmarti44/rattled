@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `#[partial]` says that such a spec takes the place of its crate's mark.
+// Changed by the Rattled project: `#[partial]` says that such a spec takes the place of its crate's mark, and an
+// impl of a generic method can't have one.
 
 //! A `spec` of one triple that names a function's other clauses. It says when the function ends, and what it does.
 
@@ -8,10 +9,11 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 use crate::Error;
 use crate::clauses::{Clauses, LIMIT};
+use crate::generics::picked::is_generic_method;
 use crate::terms::{call, lambdas, variable, word};
 use antt::{Form, Part, Term};
 use base::ItemPath;
-use types::Implementation;
+use types::{Implementation, OwnerRef};
 
 /// The kind of `spec { λ run. partial allows requires run ensures }`, and of the same with `total` or `total_if ends`.
 pub const BESIDE: &str = "spec beside clauses";
@@ -99,14 +101,16 @@ pub fn may_stand_beside(clauses: &Clauses<'_>) -> bool {
         || clauses.signature.is_asm()
         || clauses.is_async()
         || clauses.is_of_trait()
+        || matches!(clauses.function.owner(), OwnerRef::Impl(owner) if owner.trait_of().is_some())
+            && is_generic_method(written.item)
         || clauses.is_of_drop() && !is_written_drop;
     let replaces_silently = (written.crate_is_total || written.crate_never_panics)
         && !written.has_mark("partial");
     !is_said_twice && !is_special && !replaces_silently
 }
 
-/// Whether `main` or an impl of a generic method is total, and whether it never panics.
-/// A spec that no mark stands for is an error.
+/// Whether `main` or an impl of a generic method is total, and whether it never panics. Only `main` may have such
+/// a spec, and one that no mark stands for is an error.
 pub fn marks_of(clauses: &Clauses<'_>) -> Result<(bool, bool), Error>
     panics_only_if { AnttMayPanic }
 {

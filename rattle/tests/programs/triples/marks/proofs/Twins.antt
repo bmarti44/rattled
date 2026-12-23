@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `measure` has no twin, as it has only a mark.
 
 -- Each spec says just what its mark does.
 from RattleGenerated.Prelude use ThisTarget
@@ -39,10 +40,3 @@ unused_bound {𝓁} : (T : _) (drops : _) (weighs : _) (call : _) (one : _) (oth
     → impls.impl-Drop-for-Load-T-drop-total_if {𝓁} T drops weighs call one
       ≡ impls.marked-impl-Drop-for-Load-T-drop-total_if {𝓁} T drops weighs call other
 unused_bound _ _ _ _ _ _ = refl
-
-measure {𝓁} :
-    ((impls.impl-Measure-for-Scale-members {𝓁}).measure-total_if
-        ≡ (impls.marked-impl-Measure-for-Scale-members {𝓁}).measure-total_if)
-    × ((impls.impl-Measure-for-Scale-members {𝓁}).measure-allows
-        ≡ (impls.marked-impl-Measure-for-Scale-members {𝓁}).measure-allows)
-measure = (refl, refl)
