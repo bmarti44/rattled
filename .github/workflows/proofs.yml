@@ -60,11 +60,9 @@ jobs:
       - name: Prove
         env:
           TARGETS: ${{ inputs.targets }}
-          COMMIT: ${{ steps.commit.outputs.commit }}
         run: |
           read -rd '' -a targets <<< "$TARGETS" || true
           tools/ci/measure.py proofs timeout --kill-after=2m 340m tools/ci/prove src "${targets[@]}"
-          echo "Proved at $COMMIT: $TARGETS" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Pack what the recheck reads
         if: inputs.recheck

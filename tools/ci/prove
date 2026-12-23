@@ -2,7 +2,7 @@
 # prove CHECKOUT TARGET...: checks the proofs of Bazel targets, one after another.
 #
 # It refuses any whose build could pass with nothing proved. These prove: a logic, a program with a verdict, and a
-# library unless it leaves that to a test.
+# library unless it leaves that to a test. The harness for tests with io is an empty file if there are none.
 
 set -euo pipefail
 
@@ -11,7 +11,7 @@ shift
 [ "${1:-}" ] || { echo "::error::Name a target."; exit 1; }
 unproved=$(bazelisk query --noshow_progress "let all = set($*) in \$all
   - kind('^(checked_logic|_conditional_binary) rule$', \$all)
-  - attr(proved, 1, kind('^_binary rule$', \$all))
+  - (attr(proved, 1, kind('^_binary rule$', \$all)) except attr(root, 'harness:with_io', \$all))
   - attr(proved, 1, attr(proves_on_build, 1, kind('^_library rule$', \$all)))")
 if [ "$unproved" ]; then
   echo "::error::A build of this could pass with nothing proved: ${unproved//$'\n'/ }"
@@ -22,3 +22,7 @@ for target; do
   echo "== $target"
   bazelisk build --noshow_progress --profile="${RUNNER_TEMP:-/tmp}/$(tr -c 'a-z\n' - <<< "$target").profile.gz" "$target"
 done
+echo "Proved at $(git rev-parse HEAD): $*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+foreign=$(bazelisk query --noshow_progress "kind('^_conditional_binary rule$', set($*))")
+[ -z "$foreign" ] || echo "With foreign code, a proof ends at the MIR and doesn't cover the executable: ${foreign//$'\n'/ }" |
+  tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
