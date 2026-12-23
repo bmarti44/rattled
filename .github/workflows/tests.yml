@@ -1,6 +1,6 @@
 # Runs upstream's Bazel tests with the commit's own compiler, and records a result for each: all of
 # them on twelve machines, or those of the named targets on one. All use one build of the compiler.
-# ./dev test starts it.
+# With all of them, AnTT's own gate and the build of the processor's model run too. ./dev test starts it.
 
 name: Tests
 
@@ -83,3 +83,55 @@ jobs:
           path: |
             results-*.json
             part-*.json
+
+  antt:
+    if: ${{ !inputs.targets }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 40
+
+      - name: Run AnTT's own gate
+        env:
+          FMT_CHECK: 1
+        run: |
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
+          (cd antt && rustup toolchain install)
+          tools/ci/measure.py antt antt/devloop.sh
+
+  model:
+    if: ${{ !inputs.targets }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ELAN: https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+      ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get Lean's installer
+        run: |
+          curl -fsSL --retry 3 "$ELAN" -o elan.tar.gz
+          echo "$ELAN_SHA256  elan.tar.gz" | sha256sum --check
+          tar -xzf elan.tar.gz
+          ./elan-init -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build AnTT
+        run: |
+          cd antt
+          rustup toolchain install
+          cargo build --release --locked --bin antt
+
+      - name: Build and check the model
+        env:
+          ANTT_HOME: ${{ github.workspace }}/antt
+        run: tools/ci/measure.py model x86-model/env.sh x86-model/build_all.sh
