@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a warm process always warms up.
 
 // time-batch.js CORE JOB times every codec on a batch of files, and prints rows of timings.csv.
 import { ok } from "assert";
@@ -14,8 +15,10 @@ const inflate = format == "zlib" ? zlib.inflateSync : zlib.inflateRawSync;
 const originals = {};
 for (const file of batch) originals[file] = fs.readFileSync(file);
 
-// A warm process first codes another batch's files, except the long ones.
-const warmUp = kind == "warm" ? other.filter(file => size(file) < 12 << 20) : [];
+// A warm process first codes another batch's files, except the long ones, or its shortest if all are long.
+const short = other.filter(file => size(file) < 12 << 20);
+if (!short.length) short.push(other.toSorted((a, b) => size(a) - size(b))[0]);
+const warmUp = kind == "warm" ? short : [];
 
 const tasks = [];
 for (const [codec, { builds, first, last }] of Object.entries(CODECS)) {
