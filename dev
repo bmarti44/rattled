@@ -4,6 +4,7 @@
 ./dev setup           get this machine ready: pinned tools in your own cache folder, no sudo
 ./dev check [PATH]    is the change right so far? PATH limits which crates are tested
 ./dev test [TARGET]   run Bazel tests, by default all, on GitHub with the compiler of your last commit
+./dev diff [TARGET]   which functions of TARGET does that compiler make other MIR for than main's? By default //library/std
 ./dev review FILE     have Astra review this checkout by the prompt in FILE. A session's ID after it goes on with that one
 ./dev merge BRANCH    move main to the branch's last commit, if it keeps every rule
 ./dev learn           what goes wrong for agents again and again, and whether its fixes work
@@ -33,7 +34,11 @@ def main():
     if command == "test":
         import on_github
 
-        return on_github.main(*arguments)
+        return on_github.test(*arguments)
+    if command == "diff" and len(arguments) <= 1:
+        import on_github
+
+        return on_github.diff(*arguments)
     if command == "review" and 1 <= len(arguments) <= 2:
         import review
 

@@ -11,6 +11,7 @@ from unittest import mock
 
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
+import diff  # noqa: E402
 import measure  # noqa: E402
 
 
@@ -59,6 +60,17 @@ class Scripts(unittest.TestCase):
                 command = [CI / "compiler-inputs", "image"]
                 hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 2)
+
+    def test_what_differs(self):
+        old = "fn a::f\n  body:\n    Exit(0)\nfn a::g\n  body:\nfn main\n  1\nfn main\n  2\nfn same\n  body:\n"
+        new = old.replace("Exit(0)", "Exit(1)").replace("fn a::g", "fn a::h").replace("  2\n", "  3\n")
+        lines = diff.summary("//a", *diff.differences(old, new))
+        self.assertEqual(lines[:5], ["4 of 5 functions differ in //a and all below it", "  a::f", "  a::h", "  main", "  a::g"])
+        self.assertEqual(lines[5:8], ["== a::f", "--- main", "+++ edited"])
+        self.assertEqual(lines[8:], ["@@ -1,2 +1,2 @@", "   body:", "-    Exit(0)", "+    Exit(1)"])
+        long = "".join(f"fn f{number}\n" + "  x\n" * 50 for number in range(20))
+        self.assertEqual(len(diff.summary("//a", *diff.differences("", long))), 36)
+        self.assertIn("Something else", diff.summary("//a", *diff.differences(old, old))[1])
 
 
 if __name__ == "__main__":

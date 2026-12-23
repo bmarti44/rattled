@@ -1,7 +1,8 @@
-"""Runs Bazel tests on GitHub with the compiler of your last commit, and says what failed first."""
+"""Has GitHub test the compiler of your last commit, or compare what it does with main's, and says the result."""
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,7 +40,7 @@ def verdict(passed, whole, found, about, log):
 def first_error(log):
     """The first error in a log of GitHub's, which has the job, the step and the time before each line, and that job."""
     lines = [line.split("\t", 2) for line in log.splitlines() if line.count("\t") > 1]
-    start = next((number for number, line in enumerate(lines) if re.search(r"\berror\b", line[2], re.IGNORECASE)), 0)
+    start = next((number for number, line in enumerate(lines) if re.search(r"\berror\b|\bTraceback\b", line[2], re.IGNORECASE)), 0)
     shown = [line for line in lines[start : start + 25] if line[0] == lines[start][0]]
     return [f"== the job {shown[0][0]}", *(line[2].partition(" ")[2] for line in shown)] if shown else []
 
@@ -62,31 +63,41 @@ def conclusion(number, commit):
         if answer.returncode:
             unanswered += 1
             if unanswered == PATIENCE:
-                raise SystemExit(f"FAIL test: GitHub no longer answers\n{answer.stderr.strip()}\n  Later: gh run view {number}")
+                raise SystemExit(f"FAIL: GitHub no longer answers\n{answer.stderr.strip()}\n  Later: gh run view {number}")
         else:
             now, unanswered = json.loads(answer.stdout), 0
             if now["headSha"] != commit:
                 run("gh", "run", "cancel", number)
-                raise SystemExit(f"FAIL test: the branch on GitHub is at {now['headSha'][:9]}, and yours at {commit[:9]}")
+                raise SystemExit(f"FAIL: the branch on GitHub is at {now['headSha'][:9]}, and yours at {commit[:9]}")
             if now["status"] == "completed":
                 return now["conclusion"]
         time.sleep(EVERY)
 
 
-def main(*targets):
+def started(workflow, field):
+    """Has GitHub run the workflow on the last commit. Returns whether it passed, its number, its address, and what ran."""
     if run("git", "status", "--porcelain"):
-        print("FAIL test: GitHub wouldn't see your uncommitted changes\n  Try: git commit")
-        return 1
+        raise SystemExit("FAIL: GitHub wouldn't see your uncommitted changes\n  Try: git commit")
     branch, commit = run("git", "symbolic-ref", "--short", "HEAD").strip(), run("git", "rev-parse", "HEAD").strip()
-    started = time.monotonic()
+    began = time.monotonic()
     if branch != "main":  # which only ./dev merge moves
         push(branch)
-    url = run("gh", "workflow", "run", "tests.yml", "--ref", branch, "--raw-field", f"targets={' '.join(targets)}").strip()
+    url = run("gh", "workflow", "run", workflow, "--ref", branch, "--raw-field", field).strip()
     number = url.rpartition("/")[2]
     if not number.isdigit():
-        raise SystemExit("FAIL test: GitHub didn't say which run it started\n  Look: gh run list --workflow tests.yml")
+        raise SystemExit(f"FAIL: GitHub didn't say which run it started\n  Look: gh run list --workflow {workflow}")
     print(f"Running: {url}", flush=True)
     passed = conclusion(number, commit) == "success"
+    return passed, number, url, f"at {commit[:9]}, in {(time.monotonic() - began) / 60:.0f} minutes"
+
+
+def failure(number):
+    """GitHub's own log of the steps that failed."""
+    return tried("gh", "run", "view", number, "--log-failed")
+
+
+def test(*targets):
+    passed, number, url, about = started("tests.yml", f"targets={' '.join(targets)}")
     with tempfile.TemporaryDirectory() as folder:
         download = ["gh", "run", "download", number, "--pattern", "part-*", "--dir", folder]
         if passed:
@@ -94,7 +105,20 @@ def main(*targets):
         else:  # it may have no results
             tried(*download)
         found, whole = tests.gathered(folder)
-    about = f"at {commit[:9]}, in {(time.monotonic() - started) / 60:.0f} minutes"
-    lines = verdict(passed, whole, found, about, lambda: tried("gh", "run", "view", number, "--log-failed"))
+    lines = verdict(passed, whole, found, about, lambda: failure(number))
     print("\n".join(lines) + f"\n  Again: {' '.join(['./dev test', *targets])}\n  All of it: {url}")
     return not lines[0].startswith("PASS")
+
+
+def diff(target="//library/std"):
+    """Says what the last commit's compiler makes of the target that main's doesn't. A difference is no failure."""
+    passed, number, url, about = started("diff.yml", f"target={target}")
+    if not passed:
+        lines = [f"FAIL diff, {about}", *first_error(failure(number))]
+        print("\n".join(lines) + f"\n  Again: ./dev diff {target}\n  All of it: {url}")
+        return 1
+    folder = pinned.state() / f"diff-{pinned.ROOT.name}"
+    shutil.rmtree(folder, ignore_errors=True)
+    run("gh", "run", "download", number, "--name", "difference", "--dir", str(folder))
+    print((folder / "summary.txt").read_text(encoding="utf-8") + f"  All of it, {about}: {folder}")
+    return 0

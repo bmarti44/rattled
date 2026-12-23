@@ -19,7 +19,7 @@
 | `./dev setup` | Is this machine ready? It installs pinned tools in the user's own folder, on a Mac or Linux, without sudo, and runs one small test. |
 | `./dev check [PATH]` | Is my change right so far? That is formatting, the repository's rules, and the tests of the AnTT crates that it touches. |
 | `./dev test [TARGET]` | Does the compiler of my last commit still do everything right? GitHub builds it, and tests or builds `TARGET`, such as `//tests/language/...`, or all 8,750 targets. It refuses if there are uncommitted changes. |
-| `./dev diff [TARGET]` | *Phase 2.* What did my compiler change really do? It lists the functions whose intermediate code changed. |
+| `./dev diff [TARGET]` | What did my compiler change really do? GitHub builds `TARGET`, by default `//library/std`, with the compiler of the last commit and with `main`'s. It lists the functions whose intermediate code (MIR) differs, and shows the first difference. It doesn't see what comes after MIR, such as optimizations. |
 | `./dev review FILE [ID]` | What does Astra say about it? It reads the repository and nothing else. [More below](#review-at-the-end-of-each-phase). |
 | `./dev merge BRANCH` | May this change go in? If it keeps every rule, `main` moves to it. |
 | `./dev learn` | What goes wrong for agents again and again, and did the fixes work? |
