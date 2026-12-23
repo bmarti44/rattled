@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: this test is for Linux only.
 
-//! A running `antt` has transparent huge pages turned off, however its allocator was built.
+//! A running `antt` has transparent huge pages turned off, however its allocator was built. Linux only: other systems have none.
+#![cfg(target_os = "linux")]
 
 mod common;
 

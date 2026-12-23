@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two tests are for Linux only.
 
 //! The command itself, started as a program (`docs/export-format.md`, section 7): what it writes, what
 //! it leaves alone, and its exit statuses.
@@ -281,6 +282,8 @@ fn the_exit_statuses_are_as_the_page_says() {
 ///
 /// This fails if the command stops sizing its arena as the `antt` command does, or stops catching what
 /// the kernel raises when the arena is full.
+/// Linux only: macOS does not honor the shell's `ulimit -v`.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_full_arena_is_said_in_words() {
     let dir = directory("arena");
@@ -313,6 +316,8 @@ fn a_full_arena_is_said_in_words() {
 
 /// Under an address-space limit with no room for the working thread's 1 GiB stack, the command says so and ends with
 /// status 3, and an older OUT stays. (The input is named otherwise under the limit, so that a new OUT would have other bytes.)
+/// Linux only: macOS does not honor the shell's `ulimit -v`.
+#[cfg(target_os = "linux")]
 #[test]
 fn no_room_for_the_working_thread_is_said_in_words() {
     let dir = directory("stack");

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: one test is for Linux only.
 
 //! What `--show` prints, whole.
 
@@ -196,6 +197,8 @@ fn a_constructor_whose_name_another_shares_is_shown_with_its_sort() {
     );
 }
 
+/// Linux only: macOS has no `/dev/full`.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_print_that_cannot_be_written_is_no_yes() {
     let dir = Scratch::new("full");

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no /dev/full is asked for on macOS.
 
 //! What a command does where standard output or standard error cannot be written. It does not panic.
 //!
@@ -14,13 +15,19 @@ mod common;
 use std::process::{Command, Stdio};
 
 /// Where a stream of the command goes, if not to a pipe that is read to its end.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum To {
     /// a pipe whose reader has gone before the first byte
     NoReader,
     /// a device with no room
     NoRoom,
 }
+
+/// Those that this system has: `/dev/full` is Linux's.
+const HERE: &[To] = match cfg!(target_os = "linux") {
+    true => &[To::NoReader, To::NoRoom],
+    false => &[To::NoReader],
+};
 
 impl To {
     fn stdio(self) -> Stdio {
@@ -178,16 +185,17 @@ fn no_command_panics_where_standard_output_cannot_be_written() {
         let (gone, _, err) = ended(laid.antt(&args).stdout(To::NoReader.stdio()));
         assert!(!err.contains("panicked"), "{args:?}: {err}");
         assert_eq!(gone, status, "{args:?}: {err}");
+        printed += usize::from(!out.is_empty());
+        if !HERE.contains(&To::NoRoom) {
+            continue;
+        }
         let (full, _, err) = ended(laid.antt(&args).stdout(To::NoRoom.stdio()));
         assert!(!err.contains("panicked"), "{args:?}: {err}");
         let said = says_that_it_could_not_be_written(&err);
         match out.is_empty() {
             // (nothing to write: nothing fails)
             true => assert_eq!((full, said), (status, false), "{args:?}: {err}"),
-            false => {
-                printed += 1;
-                assert_eq!((full, said), (Some(2), true), "{args:?}: {err}");
-            }
+            false => assert_eq!((full, said), (Some(2), true), "{args:?}: {err}"),
         }
     }
     // (most of these commands do print)
@@ -204,7 +212,7 @@ fn no_command_panics_where_standard_error_cannot_be_written() {
     for args in laid.commands() {
         let (status, out, _) = ended(&mut laid.antt(&args));
         assert_ne!(status, Some(101), "{args:?}");
-        for to in [To::NoReader, To::NoRoom] {
+        for &to in HERE {
             let (ends, written, _) = ended(laid.antt(&args).stderr(to.stdio()));
             assert_eq!(ends, status, "{args:?}, standard error to {to:?}");
             if steady(&args) {
@@ -307,7 +315,7 @@ fn the_language_server_goes_on_where_its_log_cannot_be_written() {
     // (PREMISE: the session writes a line of its log)
     assert!(log.contains("antt lsp: "), "{log}");
     assert_eq!(status, Some(0), "{log}");
-    for to in [To::NoReader, To::NoRoom] {
+    for &to in HERE {
         let (ends, answered, _) = session(to.stdio());
         assert_eq!((ends, answered), (status, answers.clone()), "{to:?}");
     }
