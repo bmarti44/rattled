@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/kd.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -34,7 +35,19 @@ static void test_terminal(void) {
   expect("changing a key's text", -EPERM, ANSWER(SYS_ioctl, terminal, KDSKBSENT, (long)"\0x"));
 }
 
+static void test_signals(void) {
+  int self = getpid();
+  siginfo_t info = {.si_code = AIMED};
+  expect("a forged code", -EPERM, ANSWER(SYS_rt_sigqueueinfo, self, 0, (long)&info));
+  expect("one for a thread", -EPERM, ANSWER(SYS_rt_tgsigqueueinfo, self, self, 0, (long)&info));
+  info.si_code = SI_QUEUE;
+  expect("an honest code", 0, ANSWER(SYS_rt_sigqueueinfo, self, 0, (long)&info));
+  expect("one for a thread", 0, ANSWER(SYS_rt_tgsigqueueinfo, self, self, 0, (long)&info));
+  expect("tgkill", 0, ANSWER(SYS_tgkill, self, self, 0));
+}
+
 int main(void) {
   test_terminal();
+  test_signals();
   return failed;
 }

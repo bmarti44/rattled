@@ -469,12 +469,20 @@ static long impersonate(unsigned wanted) {
   return old;
 }
 
+static long queue(int process, int number, const siginfo_t *info) {
+  if (number == SIGSTOP) return -EPERM;
+  return stranger(process) ?: perform(SYS_rt_sigqueueinfo, (long[6]){process, number, (long)info});
+}
+
+// Only `aim` may use this code. Linux doesn't let a process send SI_TKILL, which it stands for.
+static int forged(const siginfo_t *info) { return info->si_code == AIMED; }
+
 static long aim(int process, int thread, int number, const void *given) {
   siginfo_t info = {.si_code = AIMED, .si_pid = getpid(), .si_uid = getuid()};
   if (process <= 0 || thread <= 0) return -EINVAL;
   if (given) memcpy(&info, given, 48);
   info.si_errno = thread;
-  return answer(SYS_rt_sigqueueinfo, (long[6]){process, number, (long)&info});
+  return queue(process, number, &info);
 }
 
 // A thread that is named is taken to be the caller. Groups and users may only be asked about.
@@ -663,13 +671,14 @@ long answer(long number, const long *a) {
   // Linux hangs up a process group that is orphaned while a member is stopped.
   case SYS_kill: return (int)a[1] == SIGSTOP ? -EPERM : signal_guests(a[0], a[1]);
   case SYS_rt_sigqueueinfo:
-    return (int)a[1] == SIGSTOP ? -EPERM : stranger(a[0]) ?: perform(number, a);
+    return forged((void *)a[2]) ? -EPERM : queue(a[0], a[1], (void *)a[2]);
   case SYS_pidfd_send_signal:
     if ((int)a[1] == SIGSTOP || a[2]) return -EPERM;
     return version >= SCOPES ? perform(number, a) : apart(signal_by_descriptor, a);
   case SYS_tkill: return aim(a[0], a[0], a[1], NULL);
   case SYS_tgkill: return aim(a[0], a[1], a[2], NULL);
-  case SYS_rt_tgsigqueueinfo: return aim(a[0], a[1], a[2], (void *)a[3]);
+  case SYS_rt_tgsigqueueinfo:
+    return forged((void *)a[3]) ? -EPERM : aim(a[0], a[1], a[2], (void *)a[3]);
   case SYS_getrlimit: return limits(0, a[0], NULL, (void *)a[1]) ?: a[1] ? 0 : -EFAULT;
   case SYS_setrlimit: return a[1] ? limits(0, a[0], (void *)a[1], NULL) : -EFAULT;
   case SYS_prlimit64: return limits(a[0], a[1], (void *)a[2], (void *)a[3]);
