@@ -7,9 +7,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/kd.h>
+#include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 static int failed;
@@ -46,8 +49,24 @@ static void test_signals(void) {
   expect("tgkill", 0, ANSWER(SYS_tgkill, self, self, 0));
 }
 
+// Without --net a guest may use the sockets it has, but not name a peer or set a protocol option.
+static void test_offline(void) {
+  int ends[2];
+  must(socketpair(AF_UNIX, SOCK_DGRAM, 0, ends) == 0, "socketpair");
+  // Two options of 16 and 20 bytes: the length, the level with the type, and a value.
+  long types[] = {(long)SCM_RIGHTS << 32, (long)IP_TTL << 32};
+  long options[] = {16, types[0] | SOL_SOCKET, 20, types[1] | IPPROTO_IP, 1};
+  struct iovec data = {"x", 1};
+  struct msghdr message = {.msg_iov = &data, .msg_iovlen = 1, .msg_control = options};
+  message.msg_controllen = 16;
+  expect("an option of the socket", 1, ANSWER(SYS_sendmsg, ends[0], (long)&message));
+  message.msg_controllen = 36;
+  expect("an option of a protocol", -EACCES, ANSWER(SYS_sendmsg, ends[0], (long)&message));
+}
+
 int main(void) {
   test_terminal();
   test_signals();
+  test_offline();
   return failed;
 }

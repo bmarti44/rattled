@@ -513,11 +513,19 @@ static long first_processor(int *processor, int *node) {
   return 0;
 }
 
-// The message names no peer and sets no protocol option.
-static int stays(struct msghdr *m) {
-  struct cmsghdr *c = m->msg_control ? CMSG_FIRSTHDR(m) : NULL;
-  while (c != NULL && c->cmsg_level == SOL_SOCKET) c = CMSG_NXTHDR(m, c);
-  return m->msg_name == NULL && c == NULL;
+// The message names no peer and sets no protocol option. This walks the options as Linux does.
+// CMSG_NXTHDR before glibc 2.37 misses a last one whose length is no multiple of eight.
+static int stays(const struct msghdr *m) {
+  const char *next = m->msg_control;
+  size_t left = next ? m->msg_controllen : 0;
+  while (left >= sizeof(struct cmsghdr)) {
+    const struct cmsghdr *c = (const void *)next;
+    if (c->cmsg_level != SOL_SOCKET) return 0;
+    if (c->cmsg_len < sizeof *c || c->cmsg_len > left) break;  // Linux refuses the message
+    size_t size = MIN(CMSG_ALIGN(c->cmsg_len), left);
+    next += size, left -= size;
+  }
+  return m->msg_name == NULL;
 }
 
 // During the call, this word of the request at a[3] points to a[2], the copy of the buffer.
