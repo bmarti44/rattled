@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it refuses a file that is too short for its pieces.
 
 // Makes corpus/SET/FILE from sources, and checks it against corpus.sha256.
 import { ok } from "assert";
@@ -83,6 +84,7 @@ const heldOut = {
 async function writeWithPieces(set, name, data) {
   await Bun.write(`${set}/${name}`, data);
   for (const [suffix, size, count] of [["4k", 4096, 4], ["32k", 32768, 2]]) {
+    ok(data.length >= size * count, `${name} is too short for ${count} pieces of ${size} bytes`);
     for (let piece = 0; piece < count; piece++) {
       const start = Math.floor(((piece + 0.5) * data.length) / count - size / 2);
       await Bun.write(`${set}-${suffix}/${name}@${piece}`, data.subarray(start, start + size));
