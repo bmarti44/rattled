@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a derive's path can lead to a trait that the compiler derives itself.
 
 //! Once every name is bound, each macro's path has to mean what it did when its call was expanded.
 
@@ -44,6 +45,11 @@ pub(super) fn first_mistaken(
 ) -> Option<(FileId, Span)> {
     for index in 0..sites.len() {
         let ((site, all), blocks) = (&sites[index], by_site.remove(&index).unwrap_or(Vec::new()));
+        if let SiteKind::Derive(path) = site.kind
+            && finder_at(definitions, site, site.module.id()).is_built_in_trait(path)
+        {
+            return Some((site.file, path.span()));
+        }
         for found in all {
             if !is_right(definitions, site, &blocks, found) {
                 return Some((site.file, site.item.span()));
@@ -77,8 +83,11 @@ fn is_right(
 }
 
 fn leads_there(definitions: &Definitions, site: &Site<'_>, module: ItemId, found: &Found) -> bool {
-    Finder::new(definitions, module, Some(site.place()), &[], &[]).follow(&found.path)
-        == Ok(found.id)
+    finder_at(definitions, site, module).follow(&found.path, Namespace::Macros) == Ok(found.id)
+}
+
+fn finder_at<'d>(definitions: &'d Definitions, site: &Site<'_>, module: ItemId) -> Finder<'d> {
+    Finder::new(definitions, module, Some(site.place()), &[], &[])
 }
 
 fn has_first(names: &Names, block: ItemId, found: &Found) -> bool {

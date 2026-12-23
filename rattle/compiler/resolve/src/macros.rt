@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a macro can't write unsafe code where that is refused.
+// Changed by the Rattled project: a macro can't write unsafe code where that is refused, and a
+// derive's path can lead to a trait that the compiler derives itself.
 
 //! Expanding the calls outside bodies.
 //!
@@ -286,18 +287,19 @@ fn is_built_in_derive(path: Path<'_>) -> bool {
     is_built_in(crate::scope::last_segment(path).name().as_str())
 }
 
-/// Any other derive has to name a trait.
-pub(crate) fn is_macro_derive(
-    definitions: &Definitions,
+/// The macro that a path in a `derive` names. Any other path has to name a trait.
+pub(crate) fn macro_of_derive<'d>(
+    definitions: &'d Definitions,
     entry: &Declared<'_>,
     path: Path<'_>,
-) -> bool {
-    if is_built_in_derive(path) {
-        return false;
-    }
+) -> Option<&'d Macro> {
     let place = Position::new(entry.file, entry.item.span());
     let mut finder = Finder::new(definitions, entry.home.module, Some(place), &[], &[]);
-    finder.find(names_in(path)).is_some()
+    if is_built_in_derive(path) || finder.is_built_in_trait(path) {
+        None
+    } else {
+        finder.find(names_in(path))
+    }
 }
 
 /// The derives that may name a macro.
@@ -745,7 +747,11 @@ fn expand_site(
     let outcome = match site.kind {
         SiteKind::Derive(path) => {
             finder.move_to(path.span());
-            Expander::derive(&mut finder, input, start, path, limits)
+            if finder.is_built_in_trait(path) {
+                Err((path.span(), expansion::Error::UnknownMacro))
+            } else {
+                Expander::derive(&mut finder, input, start, path, limits)
+            }
         }
         SiteKind::Allocator => finder.beside("global_allocator", input, site.span),
         SiteKind::Program => finder.beside("default_allocator", Input::source(""), site.span),

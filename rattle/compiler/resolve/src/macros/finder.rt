@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it notes a macro that writes unsafe code where that is refused.
+// Changed by the Rattled project: it notes a macro that writes unsafe code where that is refused,
+// and a derive's path can lead to a trait that the compiler derives itself.
 
 //! Finding the macro that a path names.
 
@@ -10,10 +11,11 @@ use super::imports::{BlockImport, through_blocks};
 use super::whereabouts::{Whereabouts, module_path};
 use crate::collect::blocks::Blocks;
 use crate::names::{Namespace, Position, Target, dollar_crate};
+use crate::steps::is_derivable;
 use crate::{Definitions, Error};
 use base::{ItemId, Name, Span};
-use expansion::{Conditions, Expander, Macro, Origins, Question, Scope};
-use syntax::{Input, Origin, ParsedFile};
+use expansion::{Conditions, Expander, Macro, Origins, Question, Scope, names_in};
+use syntax::{Input, Origin, ParsedFile, Path};
 
 /// Finds macros from one module.
 #[derive(Drop)]
@@ -94,12 +96,26 @@ impl<'d> Finder<'d> {
         }
     }
 
-    pub(super) fn follow(&mut self, path: &[(Name, Origin)]) -> Result<ItemId, Error> {
+    /// Whether a derive's path names a trait that the compiler derives itself. That comes before a macro
+    /// of the same name.
+    pub(super) fn is_built_in_trait(&mut self, path: Path<'_>) -> bool {
+        let Ok(id) = self.follow(&names_in(path), Namespace::Types) else {
+            return false;
+        };
+        matches!(self.definitions.items().find(id), Some(it) if is_derivable(it.lang()))
+    }
+
+    /// Its last name is in the namespace `last`, and the others are those of modules.
+    pub(super) fn follow(
+        &mut self,
+        path: &[(Name, Origin)],
+        last: Namespace,
+    ) -> Result<ItemId, Error> {
         let (names, mut reached) = (self.definitions.names(), self.module);
         for index in 0..path.len() {
             let (name, origin) = (path[index].0.as_str(), path[index].1);
             let namespace = if index + 1 == path.len() {
-                Namespace::Macros
+                last
             } else {
                 Namespace::Types
             };
@@ -156,11 +172,11 @@ impl<'d> Finder<'d> {
     /// It tries the item's own imports first.
     fn guess(&mut self, path: &[(Name, Origin)]) -> Result<ItemId, Error> {
         for outer in &through_blocks(self.imports, self.position, path) {
-            if let Ok(id) = self.follow(outer) {
+            if let Ok(id) = self.follow(outer, Namespace::Macros) {
                 return Ok(id);
             }
         }
-        self.follow(path)
+        self.follow(path, Namespace::Macros)
     }
 
     /// A name alone is looked for in the outer modules too, and any name around a block.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a derive's path can lead to a trait that the compiler derives itself.
 
 //! The steps that make derived impls.
 
@@ -15,7 +16,7 @@ use crate::collect::Declared;
 use crate::definitions::Home;
 use crate::error::{Outcome, at};
 use crate::headers::WrittenType;
-use crate::macros::is_macro_derive;
+use crate::macros::macro_of_derive;
 use crate::names::{Namespace, Target};
 use crate::resolver::Place;
 use crate::scope::Scope;
@@ -273,7 +274,7 @@ fn has_copy<'s>(
     for &path in derived {
         if let Some(found) = built_in_trait(definitions, entry.home.module, path)
             && found.lang() == Some(LangItem::Copy)
-            && !is_macro_derive(definitions, entry, path)
+            && macro_of_derive(definitions, entry, path).is_none()
         {
             return true;
         }
@@ -300,7 +301,7 @@ fn push_written<'s>(
     let is_copy = item.generics().parameters().is_empty()
         && (has_copy(definitions, entry, &bounded) || has_copy(definitions, entry, &unbounded));
     for (position, &path) in bounded.iter().chain(unbounded.iter()).enumerate() {
-        if position < bounded.len() && is_macro_derive(definitions, entry, path) {
+        if position < bounded.len() && macro_of_derive(definitions, entry, path).is_some() {
             continue;
         }
 
