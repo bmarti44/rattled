@@ -10,3 +10,25 @@ impl Make<u8> for i32 {
         from as i32
     }
 }
+
+pub mod first {
+    pub fn name() -> &'static str {
+        "first"
+    }
+
+    pub fn only_first() -> &'static str {
+        "only first"
+    }
+}
+
+pub mod second {
+    pub fn name() -> &'static str {
+        "second"
+    }
+}
+
+/// `name` is ambiguous here.
+pub mod both {
+    pub use crate::first::*;
+    pub use crate::second::*;
+}

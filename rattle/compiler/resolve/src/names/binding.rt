@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a name that globs make ambiguous is exported as that.
 
 //! What one name means.
 
@@ -139,10 +140,21 @@ impl Binding {
         self.parent == other.parent && self.namespace == other.namespace && self.name == other.name
     }
 
+    /// Whether an interface has it.
+    pub(crate) fn is_exported(&self) -> bool {
+        self.visibility == Visibility::Public || self.visibility == ambiguous()
+    }
+
     pub(super) fn is_module_or_macro(&self) -> bool {
         matches!(self.target, Target::Module(_))
             || matches!(self.namespace, Namespace::Macros | Namespace::Rules)
     }
+}
+
+/// The visibility of a name that a module's public globs make ambiguous. No module has this id, so any use
+/// of the name is an error.
+pub(crate) fn ambiguous() -> Visibility {
+    Visibility::Within(ItemId::root("*"))
 }
 
 impl Encode for Binding {

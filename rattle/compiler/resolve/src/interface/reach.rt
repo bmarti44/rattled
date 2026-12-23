@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows.
+// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows,
+// and so does a name that globs make ambiguous.
 
 //! Finding the modules and items that another crate could come to use.
 //!
@@ -189,7 +190,7 @@ fn public_runs(bindings: &[Binding]) -> Vec<(ItemId, &[Binding])> {
     let (mut runs, mut start, mut is_public) = (Vec::new(), 0usize, false);
     for index in 0..bindings.len() {
         let parent = bindings[index].parent;
-        is_public |= bindings[index].visibility == Visibility::Public;
+        is_public |= bindings[index].is_exported();
         if !matches!(bindings.get(index + 1), Some(next) if next.parent == parent) {
             if is_public {
                 runs.push((parent, &bindings[start..index + 1]));
@@ -415,19 +416,18 @@ impl<'a> Search<'a> {
         for (_, binding) in &offered.bindings {
             let exported = match &self.rivals {
                 Some(rivals) if names.passes_freely(rivals, binding) => {
-                    let passes = binding.parent != module && opened.get(binding.parent).is_some();
-                    passes.then_some(binding.target)
+                    if binding.parent != module && opened.get(binding.parent).is_some() {
+                        let mut copy = binding.clone();
+                        copy.parent = module;
+                        Some(copy)
+                    } else {
+                        None
+                    }
                 }
-                _ => match names.namesake_in(module, binding) {
-                    Ok(Some((target, Visibility::Public))) => Some(target),
-                    _ => None,
-                },
+                _ => names.exported_from(module, binding),
             };
-            if let Some(target) = exported {
-                let mut copy = binding.clone();
-                copy.parent = module;
-                copy.target = target;
-                found.show(&copy);
+            if let Some(binding) = exported {
+                found.show(&binding);
             }
         }
     }
@@ -568,7 +568,7 @@ fn is_in_std(given: &[Interface], id: ItemId) -> bool {
 
 fn show_public(bindings: &[Binding], found: &mut Found) {
     for binding in bindings {
-        if binding.visibility == Visibility::Public {
+        if binding.is_exported() {
             found.show(binding);
         }
     }

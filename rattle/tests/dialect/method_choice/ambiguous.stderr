@@ -1,7 +1,25 @@
-error: this needs a type annotation
-  --> ambiguous.rs:10:5
+error: `name` could mean more than one thing
+  --> ambiguous.rs:14:5
    |
-10 |     i32::make(Default::default())
+14 |     name()
+   |     ^^^^
+
+error: `name` could mean more than one thing
+  --> ambiguous.rs:19:5
+   |
+19 |     name()
+   |     ^^^^
+
+error: `name` could mean more than one thing
+  --> ambiguous.rs:23:16
+   |
+23 |     low::both::name()
+   |                ^^^^
+
+error: this needs a type annotation
+  --> ambiguous.rs:33:5
+   |
+33 |     i32::make(Default::default())
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 1 error
+found 4 errors

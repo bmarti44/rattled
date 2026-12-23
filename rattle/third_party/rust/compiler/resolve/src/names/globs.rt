@@ -1,11 +1,12 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a name that globs make ambiguous is exported as that.
 
 //! The names that globs bring.
 //!
 //! A glob brings each name that its module can see, and makes it no more visible than itself.
 
 use super::common::Binders;
-use super::{Binding, Names, Namespace, Target};
+use super::{Binding, Names, Namespace, Target, ambiguous};
 use crate::Error;
 use crate::definitions::index::{Ids, or_empty, push};
 use base::ItemId;
@@ -203,24 +204,45 @@ impl Names {
 
     /// What a module's globs give the name of another's binding, if nothing hides it. That may be the
     /// dialect's replacement for it.
-    pub(crate) fn namesake_in(
+    fn namesake_in(
         &self,
         module: ItemId,
         binding: &Binding,
     ) -> Result<Option<(Target, Visibility)>, Error> {
+        let Some(meaning) = self.meaning_in(module, binding) else {
+            return Ok(None);
+        };
+        let target = meaning.target.ok_or(Error::AmbiguousName)?;
+        Ok(Some((target, meaning.visibility)))
+    }
+
+    /// The same, as an interface has it, if it is public.
+    pub(crate) fn exported_from(&self, module: ItemId, binding: &Binding) -> Option<Binding> {
+        let meaning = self.meaning_in(module, binding)?;
+        if meaning.visibility != Visibility::Public {
+            return None;
+        }
+        let (target, visibility) = match meaning.target {
+            Some(it) => (it, Visibility::Public),
+            None => (Target::Module(module), ambiguous()),
+        };
+        Some(Binding {
+            parent: module,
+            target,
+            visibility,
+            ..binding.clone()
+        })
+    }
+
+    fn meaning_in(&self, module: ItemId, binding: &Binding) -> Option<Meaning> {
         let sought = match binding.name.as_str() {
             "_" => Sought::Unnamed(binding),
             name => Sought::Name(name, binding.namespace),
         };
         if self.own_meaning(module, sought).is_some() {
-            return Ok(None);
+            return None;
         }
-
-        let Some(meaning) = self.brought(module, sought) else {
-            return Ok(None);
-        };
-        let target = meaning.target.ok_or(Error::AmbiguousName)?;
-        Ok(Some((target, meaning.visibility)))
+        self.brought(module, sought)
     }
 
     /// Adds each glob that could bring a name into the module, directly or through others.
@@ -353,6 +375,12 @@ impl Names {
 }
 
 fn meaning_of(binding: &Binding) -> Meaning {
+    if binding.visibility == ambiguous() {
+        return Meaning {
+            target: None,
+            visibility: Visibility::Public,
+        };
+    }
     Meaning {
         target: Some(binding.target),
         visibility: binding.visibility,

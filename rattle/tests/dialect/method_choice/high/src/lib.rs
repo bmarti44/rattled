@@ -3,6 +3,8 @@
 
 use low::Make;
 
+pub use low::both;
+
 struct Hidden;
 
 impl Make<Hidden> for i32 {

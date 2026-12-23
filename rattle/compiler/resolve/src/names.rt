@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `blocks_of`.
+// Changed by the Rattled project: `blocks_of`, and `ambiguous` is a visibility that no module has.
 
 //! The names in each module.
 
@@ -23,7 +23,7 @@ mod loose;
 use crate::Error;
 use crate::collect::blocks::PARAMETER_MODULE;
 use base::{IdVec, ItemId, Name, hash_with};
-pub(crate) use binding::{Binding, Namespace, Target};
+pub(crate) use binding::{Binding, Namespace, Target, ambiguous};
 use common::Common;
 pub(crate) use crates::ExternCrate;
 use encoding::{Encode, compact};
