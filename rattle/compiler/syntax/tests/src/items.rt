@@ -359,6 +359,33 @@ fn an_item_in_a_body_ends_where_it_would_in_a_file() {
 }
 
 #[test]
+fn an_impl_may_start_with_a_qualified_path() {
+    for (text, count) in [
+        ("impl <() as X>::V {}", 0),
+        ("impl <T as X>::V {}", 0),
+        ("impl <<T as A>::B as C>::D {}", 0),
+        ("impl <a::T as X>::V {}", 0),
+        ("impl <Vec<u8> as X>::V {}", 0),
+        ("impl <&'a T as X>::V {}", 0),
+        ("impl<T> <T as X>::V {}", 1),
+        ("impl<> <T as X>::V {}", 0),
+        ("impl<T> ::V {}", 1),
+        ("impl<T: A, U = u8> A<T, U> {}", 2),
+        ("impl<'a, T> A<'a, T> {}", 2),
+        ("impl<const N: usize> A<N> {}", 1),
+        ("impl<#[cfg(a)] T> A {}", 1),
+        ("impl<level l> A {}", 1),
+    ] {
+        let file = syntax::parse_file(text);
+        assert!(file.errors().is_empty(), "{text}: {:?}", file.errors());
+        let ItemKind::Impl(it) = file.items().get(0).expect("it is there").kind() else {
+            panic!("{text}");
+        };
+        assert_eq!(it.generics().len(), count, "{text}");
+    }
+}
+
+#[test]
 fn a_name_in_an_item_in_a_body_starts_no_clause() {
     check_in_body("macro_rules! spec {}");
     check_in_body("impl<T> always {}");
