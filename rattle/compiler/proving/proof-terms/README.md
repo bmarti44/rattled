@@ -382,3 +382,22 @@ Some valid code has no generated proof, and the compiler doesn't name the reason
 - A closure that captures an `async` block, in a function with a type parameter. Write the block inside the closure.
 - Passing a `W<u8>` as an `S: Src`, if `impl<L: Lock> Src for W<L>` has an `async` method, and `Lock`'s `type Guard<'a>` has a bound that lends from `&self`. Make the call in a generic function.
 - Copying another crate's generic struct by an impl like `impl Copy for W<P>`, if `P` is a struct or a tuple and a private field has that type. Write `impl<T: Copy> Copy for W<T>`, or make the field public.
+- Calling a trait's generic method through a bound, if the method's own bound is a trait with a law about its supertrait `Clone`'s `is_clone`. The call then needs the law at `Clone`'s default `is_clone`, and not at the impl's. This is the smallest program that we know:
+
+  ```rattle
+  pub trait Exact: Clone {
+      ghost law: { (original clone : Self) → Self-Clone.is_clone original clone → clone ≡ original };
+  }
+
+  impl Exact for u8 {
+      ghost law = { λ _ _ same. same };
+  }
+
+  pub trait Take {
+      fn take<K: Exact>(&self, key: &K);
+  }
+
+  pub fn through<T: Take>(taker: &T, key: &u8) {
+      taker.take(key)
+  }
+  ```
