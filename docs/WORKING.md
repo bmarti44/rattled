@@ -17,13 +17,13 @@
 | Command | The question it answers |
 |---|---|
 | `./dev setup` | Is this machine ready? It installs pinned tools in the user's own folder, on a Mac or Linux, without sudo, and runs one small test. |
-| `./dev check [PATH]` | Is my change right so far? Formatting, repository rules, and the affected crates and tests, run with the edited compiler. |
-| `./dev test [TARGET]` | Is it right everywhere it can matter? What this machine can't run goes to GitHub, for one exact commit. It refuses if there are uncommitted changes. |
-| `./dev diff [TARGET]` | What did my compiler change really do? It lists the functions whose intermediate code changed. |
+| `./dev check [PATH]` | Is my change right so far? Today that is formatting, the repository's rules, and the tests of the AnTT crates that it touches. Phase 2 adds what it does to contracts, and the affected tests, run with the edited compiler. |
+| `./dev test [TARGET]` | *Phase 2.* Is it right everywhere it can matter? What this machine can't run goes to GitHub, for one exact commit. It refuses if there are uncommitted changes. |
+| `./dev diff [TARGET]` | *Phase 2.* What did my compiler change really do? It lists the functions whose intermediate code changed. |
 | `./dev merge BRANCH` | May this change go in? If it keeps every rule, `main` moves to it. |
 | `./dev learn` | What goes wrong for agents again and again, and did the fixes work? |
 
-A pass prints one line that says what was checked, such as `PASS parser tests, arm64-macos, compiler 8bc419a, 14 s, development check`. A failure prints the first real error, what to try, the exact command to run again and where the full log is, in 40 lines at most.
+A pass says what was checked, such as `PASS the rules and the tests of antt-bytes, at 9a5abaf16`, and then what the change touches and wasn't tested. A failure prints the first real error, the exact command to run again and where the full log is, in 40 lines at most.
 
 ### Seeing what the code does
 
@@ -35,12 +35,14 @@ A pass prints one line that says what was checked, such as `PASS parser tests, a
 
 Where only agents work, the main risk is one that gets a pass by weakening the goal. Upstream's guide forbids that, but nothing enforces it.
 
-- **Tools find the change.** `./dev check` lists every contract, definition, axiom, proof exclusion and expected result that differs from `main`. It uses [`rattle-audit`](https://github.com/dhruvildarji/rattle-audit) (Apache-2.0, pinned), which can also ask Rattle whether an edited contract still covers the old one, and every line that `antt-core --show NAME --hashes` prints.
+- **Tools find the change** *(Phase 2)*. `./dev check` lists every contract, definition, axiom, proof exclusion and expected result that differs from `main`. It uses [`rattle-audit`](https://github.com/dhruvildarji/rattle-audit) (Apache-2.0, pinned), which can also ask Rattle whether an edited contract still covers the old one, and every line that `antt-core --show NAME --hashes` prints.
 - **Astra judges it.** The tools can't always tell whether an edited contract got weaker. So such a change is a branch of its own, and Astra reviews it before it goes in. The phase's Astra session starts with the first of these.
 - **A change can't rewrite its own judge.** `./dev merge BRANCH` moves `main` to one exact commit. That has to contain the newest `main`, pass on GitHub, and pass `main`'s copy of the rules. A comment on the commit has to give the line on its intent and, if it edits the checks or a workflow, a judge's word. A change that touches `INTENT.md` is refused.
-- **Contracts are tested too.** `rattle-mutate`, from the same project, plants small bugs in a function. Where the proof still passes, an agent finds out whether the contract is too weak.
+- **Contracts are tested too** *(Phase 2)*. `rattle-mutate`, from the same project, plants small bugs in a function. Where the proof still passes, an agent finds out whether the contract is too weak.
 
 ### Fast
+
+All but the first point come with Phase 2. Until then, GitHub builds the compiler with the workflow Compiler and checks proofs with the workflow Proofs.
 
 - **Bazel stays.** Its rules already limit an edit to its own crate and the final program. Another build system wouldn't help, because the time goes into rebuilding the compiler and proving again with it.
 - **The last compiler from `main` does the proving** on a branch. Upstream's rules already work with such a prebuilt compiler, so Bazel reuses every proof that the change doesn't touch.
@@ -100,7 +102,7 @@ The main session re-verifies each issue before fixing it. A phase closes when it
 
 `./dev learn` is one script (`tools/dev/learn.py`) with one data file (`tools/dev/lessons.json`):
 
-1. **Notice.** At each session start and phase end, the script reads the local Claude Code and Codex logs for this repository, and failed CI runs. For each kind of failure it counts the tasks that had it, out of the tasks that could have.
+1. **Notice.** At each session start and phase end, the script reads the local Claude Code and Codex logs for this repository. For each kind of failure it counts the tasks that had it, out of the tasks that could have. It also lists the runs that failed on `main`, which nothing counts, so look into each.
 2. **Fix.** The same failure in two tasks opens a lesson. First choice: change the tool, script or error message so that it can't happen again. Only if that is impossible, add one line of advice to `AGENTS.md` or a skill.
 3. **Measure.** The original failure is replayed as a test that failed before and passes now. Advice that can't be tested that way is tried by fresh agents with and without it, and stays only if more of them succeed.
 4. **Adjust.** If the failure comes back, the lesson reopens and the next fix has to be a stronger kind. Advice that no longer helps is deleted.
