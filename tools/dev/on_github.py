@@ -14,8 +14,9 @@ from merge import run
 sys.path.insert(0, str(pinned.ROOT / "tools/ci"))
 import tests
 
-EVERY = 10  # seconds between two questions to GitHub
-PATIENCE = 60  # questions in a row that GitHub may leave without an answer
+# GitHub answers 5,000 questions an hour for all agents of an account together, and then none until the hour is over.
+EVERY = 30  # seconds between two questions
+PATIENCE = 130  # questions in a row that it may leave without an answer
 
 
 def verdict(passed, whole, found, about, log):
