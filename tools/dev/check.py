@@ -139,6 +139,8 @@ def problems(tree):
             wrong.append(f"{file}: {id} is open and has no phase")
         elif status in ("limit", "split") and not closed_by:
             wrong.append(f"{file}: {id} is a {status} and closed_by is empty")
+        elif status == "limit" and (row["silent"], row["phase"]) != ("no", "-"):
+            wrong.append(f"{file}: {id} is a limit, which we state, so silent is 'no' and its phase is '-'")
         elif status in ("fixed", "refused") and not (closed_by and (tree.root / closed_by.split()[0]).exists()):
             wrong.append(f"{file}: {id} is {status}, so closed_by has to start with the path of what shows it")
         if (row["silent"], row["blocks_1.0"]) == ("yes", "no"):

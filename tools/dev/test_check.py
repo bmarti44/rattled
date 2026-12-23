@@ -152,6 +152,10 @@ class PlantedFaults(unittest.TestCase):
         self.problem("CT1", "yes,yes,3,open,", "yes,no,3,open,")
         self.assertEqual(self.check(), "FAIL problems")
 
+    def test_limit_that_has_a_phase(self):
+        self.problem("CT21", "yes,yes,3,open,", "no,yes,3,limit,A reason")
+        self.assertEqual(self.check(), "FAIL problems")
+
     def test_changed_file_that_moved(self):
         for number in range(100):
             self.append(f"docs/{number}.md", f"{number}\n")

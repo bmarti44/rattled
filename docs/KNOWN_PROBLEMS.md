@@ -19,7 +19,7 @@ What is wrong with Rattle and Rattled, as far as we know, and the phase of [the 
 - `source` gives the evidence. Line numbers are those of upstream's commit `3237c1496`.
 - `silent` means that the compiler, the checker or the library gives a wrong result with no error. That always blocks 1.0.
 - `status` is `open`, `fixed`, `refused` (the build stops with a clear error), `limit` (it stays), or `split` (it sums up other rows and closes with them).
-- `closed_by` names the test for `fixed` and `refused`, the reason for `limit`, and the other rows for `split`.
+- `closed_by` names the test for `fixed` and `refused`, the reason for `limit` (which is stated, so it isn't silent and has no phase), and the other rows for `split`.
 
 A new problem gets a row before anyone works on it.
 
