@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: more outputs that would overwrite an input.
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
@@ -94,6 +95,15 @@ refuses 'would overwrite' bodies --interface app.rtg --export-output app.rtg app
 rm app.object
 refuses 'would overwrite' object -O3 --profile core.rtc --output core.rtc app.rt
 cmp core.rtc core.codegen-interface
+
+# So are the files that an option gives a name, and a build's roots, whatever they end in.
+echo kept > input
+refuses 'would overwrite' theorem --spec Lib.antt=input --output input app.rt
+refuses 'would overwrite' theorem --antt Lib.antt=input --output input app.rt
+refuses 'would overwrite' theorem --checked-logic input --output input app.rt
+refuses 'would overwrite' logic --logic-hashes hashes --logic App=input --output input
+refuses 'would overwrite' build --unproved "core=$core" app=input,core --output input
+[[ $(cat input) == kept ]]
 
 # The first crate with an error is the one that is reported, on any number of threads.
 echo 'pub fn f() -> u8 { in_a_body }' > a.rt

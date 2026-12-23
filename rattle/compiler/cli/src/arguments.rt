@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no output overwrites an input, whichever option names it.
 
 //! The command line.
 
@@ -363,6 +364,9 @@ impl<'a> Arguments<'a> {
         if !arguments.records.is_empty() && arguments.contracts.is_empty() {
             return Err(String::from("error: `--records` needs `--contracts`"));
         }
+        if arguments.checked_logic.is_some() && matches!(arguments.step, Step::Logic) {
+            return Err(String::from("error: `logic` doesn't take `--checked-logic`"));
+        }
         if matches!(arguments.step, Step::Build) {
             arguments.check_build()?;
         }
@@ -502,7 +506,8 @@ impl<'a> Arguments<'a> {
         path.ends_with(".rt")
             || (path.ends_with(".rs") && !matches!(self.step, Step::Shims))
             || path.ends_with(".antt")
-            || (matches!(self.step, Step::Build) && is_of_a_built_crate(path))
+            || (matches!(self.step, Step::Build)
+                && (is_of_a_built_crate(path) || has_file_of(&self.inputs, path)))
             || has_name(&self.inputs, path)
             || has_name(&self.interfaces, path)
             || has_name(&self.codegen_interfaces, path)
@@ -510,6 +515,10 @@ impl<'a> Arguments<'a> {
             || has_name(&self.contracts, path)
             || has_name(&self.records, path)
             || has_name(&self.bodies, path)
+            || has_file_of(&self.antt_files, path)
+            || has_file_of(&self.spec_files, path)
+            || has_file_of(&self.logic, path)
+            || matches!(self.checked_logic, Some(it) if it == path)
             || matches!(self.image, Some(it) if it == path)
             || matches!(self.logic_hashes, Some(it) if it == path)
             || matches!(self.profile, Some(it) if it == path)
@@ -744,6 +753,18 @@ fn parse_names(word: &str) -> Result<Vec<&str>, String> {
 pub fn has_name(names: &[&str], name: &str) -> bool {
     for &it in names {
         if it == name {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether one of the words is `NAME=PATH` with this path. A build's word goes on with dependencies.
+fn has_file_of(words: &[&str], path: &str) -> bool {
+    for &word in words {
+        if let Some((_, file)) = word.split_once('=')
+            && (file == path || matches!(file.split_once(','), Some((root, _)) if root == path))
+        {
             return true;
         }
     }

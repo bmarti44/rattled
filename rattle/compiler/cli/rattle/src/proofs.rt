@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
 
 //! What each proving step reads and writes.
 
@@ -39,9 +40,6 @@ const CHECKSUM_BYTES: usize = 16;
 pub fn logic(arguments: &Arguments<'_>) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
-    if arguments.checked_logic.is_some() {
-        return Err(String::from("error: this step doesn't take `--checked-logic`"));
-    }
     let ((known, files), list) = (known_logic_of(arguments)?, list_in(arguments.output));
     begin_logic(&known, arguments.output)?;
     disk::remove_old(&list)?;
