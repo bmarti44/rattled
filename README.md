@@ -10,7 +10,7 @@
 | | Today |
 |---|---|
 | Compiler | Upstream's, with many [known problems](docs/KNOWN_PROBLEMS.md) fixed. Some of the fixes [refuse programs](docs/CHANGES.md) that it accepted. It runs on x86-64 Linux only |
-| Proofs | Upstream's. We haven't checked them on our own machines yet |
+| Proofs | Upstream's. All of them [pass on GitHub's machines](https://github.com/bmarti44/rattled/actions/workflows/tests.yml), and no change to them goes in otherwise. The compiler's own end at its intermediate code and assume what its proof checker does, so the compiler that you run isn't verified. Only [one small program](rattle/tests/programs/cat) has been rechecked independently, with both of the checker's kernels |
 | Builds without proofs | Not memory safe yet. Phase 3 changes that |
 | Downloads | None yet. The first release comes with Phase 4 |
 

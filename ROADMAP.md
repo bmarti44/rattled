@@ -4,17 +4,18 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 
 ## Now
 
-**Phase 1: a public repository that runs itself.**
+**Phase 2: fast answers that agents can trust.**
 
-- [x] 1. The repository, with upstream's commit first and ours on top
-- [x] 2. `INTENT.md`, `ROADMAP.md`, `AGENTS.md` and the skills
-- [x] 3. `docs/KNOWN_PROBLEMS.md` with one row for each problem
-- [ ] 4. The build workflow. It is there, and its first run is going on
-- [ ] 5. Measurements of the bootstrap, the largest proofs and the recheck
-- [ ] 6. `antt/mathlib` removed. It is out, and the compiler is being built without it to compare
-- [ ] 7. `./dev`, the rules that protect `main`, the launch agent and the learning loop. Only the rules are left
+- [x] 1. A failing test script no longer counts as a pass
+- [x] 2. All of upstream's tests and proofs run on free machines, and have to pass before a change to its folders goes in
+- [x] 3. The proof checker's cache and memory limit work on macOS
+- [x] 4. `./dev test`, `./dev diff`, `rattle explain`, the compiler's map, and no promise taken back without a judge
+- [ ] 5. Random programs each night: they run, and the first week's results will set how many a night needs
+- [x] 6. The compiler of an edited commit within minutes
 
-**Next step:** build upstream's commit from source on a GitHub machine.
+**Next step:** the exit test, in which three fresh agents each get one planted bug. Meanwhile, [Phase 3](#phase-3-no-silent-failures-and-memory-safe-by-default) has begun: most of the community's fixes are in, and work on the checks for builds without proofs is under way.
+
+[Phase 1](#phase-1-a-public-repository-that-runs-itself) is done. Built from source on a clean machine, upstream's commit gave the expected hash `f33002fb…`, with `antt/mathlib` and without it. [What the main steps take](docs/WORKING.md#fast) is measured. Astra reviewed the phase in three rounds and gave it 96 of 100, with no medium, high or critical issue open.
 
 ## What 1.0 means
 
@@ -79,8 +80,9 @@ A phase is a series of small changes, and `main` moves to each one only once it 
 1. Import [#171](https://github.com/anthropics/rattle/pull/171), since today a failing test script counts as a pass.
 2. Run all of upstream's tests and proofs on free machines. List every Bazel target for that, with the tests marked `manual`, which `//...` skips. A change to one of upstream's folders goes in only after all of them passed on its exact commit, so nothing repeats them at night.
 3. Get a native compiler for Macs by reproducing [`xymoxy/rattle`'s source bootstrap](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) from pinned commits, and compile our front end with it. Import #83 and #317, which make the proof checker's cache and memory limit work on macOS. All of this is only a development aid for now, but it lets `./dev check` test an edited compiler within minutes.
-4. Add `./dev test`, `./dev diff`, the compiler's map, the shared caches, and a rule that no promise is taken back unless a judge says why.
+4. Add `./dev test`, `./dev diff`, `rattle explain`, the compiler's map, and a rule that no promise is taken back unless a judge says why.
 5. Run upstream's random program generator (`rattle/tests/random`) every night in both of its modes. Compare with Rust wherever both languages define the result, and keep the seeds that fail. Count the comparisons that finish, and set the nightly minimum from the first week. The generator writes no contracts or threads, so those depend on the tests from Phase 3.
+6. Build the compiler of an edited commit with the last published one, in minutes, and publish one after each merge that changes it.
 
 **Exit test:** every upstream test and proof has a recorded result. A planted compiler bug, a false contract, an unreviewed contract change and a stale cache each turn the check red. Three fresh agents each get one planted bug: in the front end, in a proof and in the backend. Each one finds it, fixes it and shows the fix with the edited compiler. We record the time, the waiting and the wrong attempts. The aim is an answer within 5 minutes on a Mac and 30 on GitHub.
 

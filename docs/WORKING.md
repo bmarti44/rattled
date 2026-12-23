@@ -43,13 +43,25 @@ Where only agents work, the main risk is one that gets a pass by weakening the g
 
 ### Fast
 
-All but the first point come with Phase 2. Until then, GitHub builds the compiler with the workflow Compiler and checks proofs with the workflow Proofs.
-
+- **An edited compiler is ready in minutes.** `tools/ci/get-compiler` gives each commit its compiler. It downloads the published one if the sources are the same. Otherwise the last published one builds it, together with the parts of it that come from Cargo and haven't changed.
+- **GitHub runs the tests,** always with the commit's own compiler. `./dev test TARGET` tests on one machine. `./dev test` runs all of upstream's tests and proofs on sixteen, and takes about two and a half hours. If AnTT or what runs its own gate has changed, and always on `main`, that gate runs too, and it takes three and a half. A change to `rattle/`, `antt/` or `x86-model/` goes in only after all of that has passed on its exact commit, so nothing repeats it at night.
 - **Bazel stays.** Its rules already limit an edit to its own crate and the final program. Another build system wouldn't help, because the time goes into rebuilding the compiler and proving again with it.
-- **The last compiler from `main` does the proving** on a branch. Upstream's rules already work with such a prebuilt compiler, so Bazel reuses every proof that the change doesn't touch.
-- **The edited compiler runs the tests,** in a second Bazel run with upstream's `--//bazel:rattle` setting. It also proves again the crates whose intermediate code it changed. If the change touches the logic or the proof steps, it does all the proving, because a compiler refuses any other text of the logic than its own. Each night the new compiler proves as much as fits, and before a release everything, with nothing reused.
-- **An edited compiler is ready in minutes on a Mac.** [The port](https://github.com/xymoxy/rattle/blob/main/rattle/bootstrap/macos/README.md) that Phase 2 builds on says that it rebuilds the whole compiler twice in about 2 minutes on a 10-core Mac. With its proof library it took 24 minutes on GitHub's small Macs, so Phase 2 measures it. Upstream's rebuild takes about 45.
-- **Caches are shared** between worktrees on one machine. On GitHub, branches read a cache that only `main` writes, as in [an existing workflow](https://github.com/hvckfy/Rattle-Fang/blob/master/.github/workflows/proof-cache.yml). For the standard library's proofs alone, that saves [about 10 minutes](https://github.com/CS21B043/setup-rattle) a run.
+- **Bazel has no shared cache.** The compiler is an input of every step, so a change to it leaves nothing to reuse. A cache would only help the other changes, and GitHub's holds 10 GB, while each of [the sixteen machines](https://github.com/bmarti44/rattled/actions/runs/51278133689) writes 12 to 85.
+
+This is what the main steps took on GitHub's free machines, which have 4 processors and 16 GB. The memory includes swap, and the disk is the most that a step added. Each step leads to its run.
+
+| Step | Minutes | Memory, GiB | Disk, GiB |
+|---|---|---|---|
+| [Build the compiler from AnTT's source](https://github.com/bmarti44/rattled/actions/runs/51175732670) | 283 | 8.1 | 7.4 |
+| [Build it with the last one](https://github.com/bmarti44/rattled/actions/runs/51252871146), twice at O3 to compare | 11 | 1.9 | 1.8 |
+| [The same if AnTT has changed](https://github.com/bmarti44/rattled/actions/runs/51243075719) | 30 | 7.3 | 3.7 |
+| [Build an edited compiler for tests](https://github.com/bmarti44/rattled/actions/runs/51252871146), up to that run's stage 3 | 1.3 | 1.4 | 1.1 |
+| [Prove the standard library](https://github.com/bmarti44/rattled/actions/runs/51245706642), `//library/std` | 11 | 9.7 | 8.7 |
+| [Prove a small program](https://github.com/bmarti44/rattled/actions/runs/51229795526), `//tests/programs/cat` | 11 | 9.8 | 9.2 |
+| [Recheck its verdict with both kernels](https://github.com/bmarti44/rattled/actions/runs/51229795526) | 11 | 6.4 | 0.5 |
+| [Prove the part of the compiler that upstream's recheck builds](https://github.com/bmarti44/rattled/actions/runs/51245709532), `//compiler/cli/verified` | 108 | 14.2 | 56.3 |
+| [Prove the whole compiler's Rattle code](https://github.com/bmarti44/rattled/actions/runs/51278133689), down to its intermediate code, and nine smaller targets | 138 | 16.3 | 71.5 |
+| [Run AnTT's own gate](https://github.com/bmarti44/rattled/actions/runs/51278133689) | 206 | 35.9 | 21.3 |
 
 ### Clean
 

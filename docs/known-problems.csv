@@ -688,7 +688,7 @@ I164,AnTT LSP: quadratic position conversion (LineIndex rebuilt per request + O(
 I167,"antt fmt: rewriting a file drops its owner and group, splits hard links, and fails on long names (D12)",issue #167; fix offered in #182 #231,no,no,3,open,
 I169,"x86-run: without --net, sendto/sendmsg with a zero-length address get EACCES, though they name no peer (S18)",issue #169; fix offered in #180 #183 #230,no,no,3,fixed,x86-model/x86-run/test.c
 I170,"x86-run: timers.c's table grows with every timer ever created, and each execve deletes every id ever issued (S17)",issue #170; fix offered in #184 #232,no,no,3,fixed,x86-model/x86-run/test.c
-I171,Fix unsupported-test harness silently ignoring failing case scripts (B14),PR #171,yes,yes,2,open,
+I171,Fix unsupported-test harness silently ignoring failing case scripts (B14),PR #171,yes,yes,2,fixed,rattle/compiler/proving/proof-terms/tests/unsupported/check_status_test.sh
 I172,antt-export: refuse whole-file export of withheld definitions instead of panicking (K19),PR #172,no,no,3,fixed,antt/crates/antt-export/tests/parts.rs (a_withheld_body_can_only_be_named)
 I174,antt-proved: refuse grammar count overflows instead of wrapping (K18),PR #174,yes,yes,3,fixed,antt/kernels/proved/src/grammar.rs (a_count_past_u32_max_is_a_limit)
 I175,antt-native: make ScalarLiterals::reduce fallible and validate payloads (K18),PR #175,yes,yes,3,limit,"No caller gives reduce a payload that isn't canonical. Each literal is tested where it comes in: antt-terms' scope.rs, both kernels, and antt-values' load.rs since I1456. The pull request would make len and char_at read the whole text."
