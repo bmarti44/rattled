@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `spec` beside clauses is checked against its crate's marks.
 
 //! A function's clauses and its contract.
 
@@ -101,7 +102,7 @@ pub(crate) fn state_function<'a>(
         check_spec(written, header, summary, &role, text)?;
     }
     if let Some(text) = clauses::spec_beside(written.syntax) {
-        beside::check(written, header, summary, &role, text)?;
+        beside::check(written, header, summary, &role, text, stated.marks)?;
     }
     if let Some(text) = clauses::limit_of(written.syntax) {
         if !conflicts::is_just_a_limit(text.as_str()) {

@@ -143,7 +143,7 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - Reordering two impls whose names differ only by a count swaps their members in `specs/Impls.antt`.
 - `specs/Allows.antt` doesn't limit an `async` block, a closure in a static or the methods of a `dyn`. A call of one counts as doing anything, so [a limited function](../compiler/proving/statements/README.md#a-modules-limit) can't make it.
 - Nor does any line limit a function in its path whose own contract says what it may do, such as an IO contract or a whole `spec`, or a closure with a `spec`. A line that is only for such functions is refused. And only a line that names an impl or its method is compared with the defaults that the impl inherits, so one for a module, a crate or a function with the impl in its body isn't. Each may do more than the line says, without a word. Its callers do see what it may do.
-- A `spec` that ends in `requires run ensures` replaces the crate's `#![total]` or `#![never_panics]`, with no `#[partial]` on the function. So does any `spec` on a closure. On `main` it can replace only `#![total]`, and the program may then panic or run forever.
+- A closure's `spec` may allow a panic, even in a crate with `#![total]` or `#![never_panics]`, and with no `#[partial]` on the function around it.
 - On an impl of a generic method, such a `spec` is read as a mark by its text, and AnTT doesn't check that reading directly.
 - Impls for `S` and `&S` are numbered together, as are those for `u8` and `(u8,)`, so entries for `impl-S` and `impl-S-2` may each limit the wrong one.
 

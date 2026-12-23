@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure.
 
 //! Sections as in `refused.rt`, about marks, `main` and a function's `spec`.
 
@@ -684,6 +685,92 @@ pub fn f()
     panics_only_if { ⊥ }
     spec { λ run. partial (λ _. any_effects) requires run ensures }
 {
+}
+
+// ---- Such a spec would cancel its crate's termination: SpecUnderCratesMark
+
+#![total]
+
+pub fn f()
+    spec { λ run. partial (λ _. any_effects) requires run ensures }
+{
+    loop {}
+}
+
+// ---- Such a spec would cancel its crate's freedom from panics: SpecUnderCratesMark
+
+#![never_panics]
+
+pub fn f()
+    spec { λ run. partial (λ _. any_effects) requires run ensures }
+{
+}
+
+// ---- Such a spec would let main run forever in a total crate: SpecUnderCratesMark
+
+#![total]
+
+fn main()
+    spec { λ run. partial (λ _. any_effects) requires run ensures }
+{
+}
+
+// ---- Such a spec says that it leaves its crate's mark: accepted
+
+#![total]
+
+#[partial]
+pub fn f()
+    spec { λ run. partial (λ _. any_effects) requires run ensures }
+{
+    loop {}
+}
+
+// ---- It says so in a crate that never panics: accepted
+
+#![never_panics]
+
+#[partial]
+pub fn f()
+    spec { λ run. partial (λ _. any_effects) requires run ensures }
+{
+}
+
+// ---- A closure's spec would cancel its crate's termination: ClosureSpecNotTotal
+// Described: a closure has no description to lack.
+
+#![total]
+
+pub fn f() -> u8 {
+    let g = |x: u8| -> u8
+        spec { λ run. partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤) }
+    {
+        x
+    };
+    g(1)
+}
+
+// ---- A closure's spec in a function that isn't total, and a total one: accepted
+
+#![total]
+
+#[partial]
+pub fn f() -> u8 {
+    let g = |x: u8| -> u8
+        spec { λ run. partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤) }
+    {
+        x
+    };
+    g(1)
+}
+
+pub fn h() -> u8 {
+    let g = |x: u8| -> u8
+        spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤) }
+    {
+        x
+    };
+    g(1)
 }
 
 // ---- Such a spec swaps two parameters: MisplacedBinder

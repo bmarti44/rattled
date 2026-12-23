@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a closure's spec under `#![total]`.
 
 //! Goes through a crate's items.
 
@@ -379,6 +380,16 @@ pub fn summarize_closures(
             .push((function.id(), location, Error::NoSummary));
         return None;
     };
+    if stated.marks.is_total && is_held_to_mark(function, summaries) {
+        for closure in closures {
+            if closure.spec().is_some() && !closure.has_total_spec() && !closure.binds_account() {
+                let location = Location::new(file, Span::new(closure.origin, 0));
+                stated
+                    .errors
+                    .push((closure.ty.id(), location, Error::ClosureSpecNotTotal));
+            }
+        }
+    }
     // A returned closure is called after its function has returned.
     if made.iter().any(|it| it.is_public()) {
         outer_ghosts.clear();
@@ -439,6 +450,16 @@ pub fn summarize_closures(
 
     data::rules::find_rules(made, &[], summaries);
     Some(outer_ghosts)
+}
+
+/// Whether `#![total]` holds of an item, so that no `#[partial]` cancels it.
+fn is_held_to_mark(item: ItemRef<'_>, summaries: &Summaries) -> bool {
+    match item.kind() {
+        KindRef::Function(_) => {
+            matches!(summary_for_body(item, summaries), Some(it) if it.is_marked_total)
+        }
+        _ => true,
+    }
 }
 
 /// States them after that.

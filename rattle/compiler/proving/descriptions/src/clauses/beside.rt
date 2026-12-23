@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `#[partial]` says that such a spec takes the place of its crate's mark.
 
 //! A `spec` of one triple that names a function's other clauses. It says when the function ends, and what it does.
 
@@ -77,7 +78,8 @@ fn at_any_arguments(parameters: &[&str], mut claim: Term) -> Term {
     Term::lambda("this-call", claim)
 }
 
-/// Whether the function may have such a spec. It needs an ordinary body, and no mark or clause that says the same.
+/// Whether the function may have such a spec. It needs an ordinary body, no mark or clause that says the same,
+/// and `#[partial]` if it takes the place of its crate's mark.
 pub fn may_stand_beside(clauses: &Clauses<'_>) -> bool {
     let written = clauses.written;
     let is_written_drop = written.item.name() == "drop"
@@ -85,7 +87,6 @@ pub fn may_stand_beside(clauses: &Clauses<'_>) -> bool {
 
     let is_said_twice = written.has_mark("total")
         || written.has_mark("never_panics")
-        || written.has_mark("partial")
         || clauses.has(&[
             "total_if",
             "panics_only_if",
@@ -99,7 +100,9 @@ pub fn may_stand_beside(clauses: &Clauses<'_>) -> bool {
         || clauses.is_async()
         || clauses.is_of_trait()
         || clauses.is_of_drop() && !is_written_drop;
-    !is_said_twice && !is_special
+    let replaces_silently = (written.crate_is_total || written.crate_never_panics)
+        && !written.has_mark("partial");
+    !is_said_twice && !is_special && !replaces_silently
 }
 
 /// Whether `main` or an impl of a generic method is total, and whether it never panics.

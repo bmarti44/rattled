@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of a misplaced binder.
+// Changed by the Rattled project: what is said of a misplaced binder, and of a spec under a mark.
 
 //! Why an item has no statement.
 
@@ -46,6 +46,8 @@ pub enum Error {
     NotOneTripleOfClauses,
     MisplacedSpecOfClauses,
     MarkBesideSpec,
+    SpecUnderCratesMark,
+    ClosureSpecNotTotal,
     SpecUnderAllowance,
     AliveInSpec,
     NotSpecOfMark,
@@ -187,7 +189,11 @@ impl Error {
             Error::MisplacedSpecOfClauses =>
                 "a `spec` can't name the other clauses yet on an unconfined `main`, an `async fn`, a trait's method, `drops_nothing`, or a function with no Rattle body",
             Error::MarkBesideSpec =>
-                "this `spec` says when the function ends and what it may do, so remove its mark, `total_if`, `panics_only_if`, `spec rows` or `spec defaults`",
+                "this `spec` says when the function ends and what it may do, so remove its `#[total]`, `#[never_panics]`, `total_if`, `panics_only_if`, `spec rows` or `spec defaults`",
+            Error::SpecUnderCratesMark =>
+                "this `spec` takes the place of its crate's `#![total]` or `#![never_panics]`, so add `#[partial]`, which says so",
+            Error::ClosureSpecNotTotal =>
+                "in a `#![total]` crate a closure's `spec` has to be `total`, unless the function around it is `#[partial]`",
             Error::SpecUnderAllowance =>
                 "`Allows.antt` limits this function, so this `spec` can limit only its panics; use `limited_to`, or list it as `unrestricted`",
             Error::AliveInSpec =>

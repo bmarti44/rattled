@@ -1,17 +1,18 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: where it takes the place of its crate's mark, `#[partial]` has to say so.
 
 //! A spec that names its function's other clauses, as in `λ run. total_if T L requires run ensures`.
 //! It says only when the function ends and what it may do.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
-use crate::clauses::{has_attribute, is_marked, on_one_line, plain_clauses, spec_beside};
+use crate::clauses::{has_attribute, on_one_line, plain_clauses, spec_beside};
 use crate::entry::is_main;
 use crate::functions::{Function, Role};
 use crate::names::{Named, logic};
 use crate::stating::{Stated, Written};
-use crate::summary::Wording;
+use crate::summary::{Marks, Wording};
 use crate::terms::Selection;
 use crate::traits::generic_methods::is_generic_method;
 use crate::{Error, Summary};
@@ -161,6 +162,7 @@ pub(super) fn check(
     summary: &Summary,
     role: &Role<'_>,
     text: syntax::Term<'_>,
+    of_crate: Marks,
 ) -> Result<(), Error>
     panics_only_if { AnttMayPanic }
 {
@@ -189,7 +191,7 @@ pub(super) fn check(
         return Err(Error::MisplacedSpecOfClauses);
     }
 
-    if is_marked(written.syntax)
+    if has_attribute(written.syntax, "total")
         || has_attribute(written.syntax, "never_panics")
         || !plain_clauses(written.syntax, "total_if").is_empty()
         || !plain_clauses(written.syntax, "panics_only_if").is_empty()
@@ -202,6 +204,9 @@ pub(super) fn check(
         || matches!(role, Role::ImplMethod(..)) && is_generic_method(function);
     if summary.has_guarantees && takes_only_marks {
         return Err(Error::NotSpecOfMark);
+    }
+    if (of_crate.is_total || of_crate.never_panics) && !has_attribute(written.syntax, "partial") {
+        return Err(Error::SpecUnderCratesMark);
     }
     if summary.has_limit && crate::allowance_of(summary).restricts() {
         return Err(Error::SpecUnderAllowance);
