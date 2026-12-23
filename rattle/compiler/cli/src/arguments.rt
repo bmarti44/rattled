@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
-// however it is spelled, a step that shows MIR, checks in code that no theorem covers, and `--explain`.
+// however it is spelled, a step that shows MIR, checks in code that no theorem covers, `--explain`, and
+// no edition before 2021.
 
 //! The command line.
 
@@ -58,8 +59,8 @@ options:
   --no-debug-assertions CRATE
                             make `cfg(debug_assertions)` fail in that crate's `.rs` files, and
                             skip their `debug_assert!`s
-  --edition CRATE/YEAR      the edition of that crate's `.rs` files; before 2024, some temporaries
-                            end later, and nothing else changes
+  --edition CRATE/YEAR      the edition of that crate's `.rs` files, 2021 or 2024; in 2021, some
+                            temporaries end later
   --env CRATE/NAME=VALUE    what `env!(\"NAME\")` gives in that crate
   --interface FILE          the interface of a dependency
   --codegen-interface FILE  the codegen interface of a dependency
@@ -867,10 +868,15 @@ fn parse_edition(word: &str) -> Result<(&str, u16), String> {
     if let Some((krate, year)) = word.split_once('/')
         && let Ok(year @ (2015 | 2018 | 2021 | 2024)) = year.parse::<u16>()
     {
+        if year < 2021 {
+            return Err(format!(
+                "error: code of edition {year} can mean something else here, so run `cargo fix --edition` on `{krate}` until it fits both that edition and 2021, and name 2021"
+            ));
+        }
         return Ok((parse_name(krate)?, year));
     }
     Err(format!(
-        "error: expected CRATE/YEAR with 2015, 2018, 2021 or 2024, and found `{word}`"
+        "error: expected CRATE/YEAR with 2021 or 2024, and found `{word}`"
     ))
 }
 

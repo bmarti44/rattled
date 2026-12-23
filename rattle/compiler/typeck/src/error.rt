@@ -67,6 +67,9 @@ pub enum Error {
         bound: Ty,
     },
 
+    /// A boxed slice's `into_iter()`, in a file of an edition where it gives references.
+    OldIntoIter,
+
     NoSuchField(Ty),
     PrivateField,
     /// A value's type has this type in it, or a `dyn` of this trait.

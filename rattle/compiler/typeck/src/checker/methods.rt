@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a boxed slice's `into_iter()` is refused in edition 2021.
 
 //! Method calls.
 
@@ -374,6 +375,13 @@ impl<'src> Checker<'src> {
             return self.call_through_dyn(site, pick, trait_id, written);
         }
 
+        if self.cx.settings().late_temporaries
+            && method.name() == "into_iter"
+            && self.is_boxed_slice(pick.receiver)
+        {
+            self.report(self.at(written.name().span()), Error::OldIntoIter);
+        }
+
         let mut types = SmallVec::new();
         let matched = self
             .cx
@@ -411,6 +419,16 @@ impl<'src> Checker<'src> {
         }
         let callee = Callee::Item(method.id(), self.add_instance(method, types.as_slice()));
         self.apply(site, callee, signature.as_slice(), Some(pick.receiver))
+    }
+
+    fn is_boxed_slice(&self, value: Expr) -> bool
+        requires { HasExpr self.now.cx value }
+    {
+        let Head::Named(id) = self.cx.head(self.cx.ty(value)) else {
+            return false;
+        };
+        let item = self.cx.item(id);
+        item.is_in_library() && item.name() == "BoxSlice"
     }
 
     fn expect_own_impl(&mut self, span: Span, pick: Pick<'src>, types: &[Ty])

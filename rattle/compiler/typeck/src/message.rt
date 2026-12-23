@@ -131,6 +131,8 @@ impl Error {
                 "every alternative has to bind the same names, and agree on which are `mut`".to_string(),
             Error::RepeatedBinding => "this name is bound twice".to_string(),
             Error::NotAVariableName => "a variable can't have this name".to_string(),
+            Error::OldIntoIter =>
+                "before edition 2024 this gives references to a boxed slice's elements, and since then the elements; write `.iter()` or `.into_vec().into_iter()`, which mean the same in both".to_string(),
             Error::CapitalVariable =>
                 "no constant or variant of this name is in scope, so this pattern would match anything; import it, or start a variable's name with a small letter".to_string(),
             Error::ModifierBehindReference =>

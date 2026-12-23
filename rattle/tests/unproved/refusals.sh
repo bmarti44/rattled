@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: more outputs that would overwrite an input.
+# Changed by the Rattled project: more outputs that would overwrite an input, and no edition before 2021 is
+# taken.
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
@@ -66,6 +67,9 @@ for option in '--feature ap/x' '--env ap/X=1' '--no-debug-assertions ap' '--edit
     refuses "isn't a crate of this build" build --unproved $option "core=$core" app=app.rt,core
 done
 refuses "expected CRATE/YEAR" build --unproved --edition app/2016 "core=$core" app=app.rt,core
+for year in 2015 2018; do
+    refuses 'run `cargo fix --edition` on `app`' build --unproved --edition app/$year "core=$core" app=app.rt,core
+done
 
 # Before 2024 the guard outlasts the variable that it borrows.
 cat > late.rs << 'END'

@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
-# program has checks, and ../verdict.sh finds what it needs.
+# program has checks, ../verdict.sh finds what it needs, and no edition before 2021 is taken.
 
 """Rules for the crates that this compiler builds.
 
@@ -368,7 +368,7 @@ _LINK_ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | _LEVEL | {"crate": attr.label(prov
 
 _ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | FOREIGN_ATTRIBUTES | PROOF_ATTRIBUTES | {
     "const_eval": attr.bool(doc = "Its constants run another crate's `const fn`, or need the layout of another crate's type."),
-    "crate_edition": attr.string(doc = "The edition that its `.rs` files were written for. Before 2024, some temporaries end later.", values = ["", "2015", "2018", "2021", "2024"]),
+    "crate_edition": attr.string(doc = "The edition that its `.rs` files were written for. In 2021, some temporaries end later. For an older one, run `cargo fix --edition` first.", values = ["", "2021", "2024"]),
     "crate_env": attr.string_dict(doc = "What `env!` and `option_env!` find."),
     "crate_features": attr.string_list(doc = "The features for `cfg` in its `.rs` files."),
     "debug_assertions": attr.bool(doc = "Whether its `.rs` files have them.", default = True),

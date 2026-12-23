@@ -1,0 +1,7 @@
+error: before edition 2024 this gives references to a boxed slice's elements, and since then the elements; write `.iter()` or `.into_vec().into_iter()`, which mean the same in both
+ --> boxed_slices.rs:8:27
+  |
+8 |     for number in numbers.into_iter() {
+  |                           ^^^^^^^^^
+
+found 1 error

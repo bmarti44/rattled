@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: an interpreter_test can try many seeds.
+# Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name its edition.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -219,6 +219,7 @@ def _errors_test_impl(ctx):
     words += [] if interfaces else ["--library-crates app"]
     words += ["--interface $root/" + interface.short_path for interface in interfaces]
     words += ["--codegen-interface $root/" + file.short_path for file in layouts]
+    words += ["--edition app/" + ctx.attr.crate_edition] if ctx.attr.crate_edition else []
     text = """
 root=$PWD
 cd "$(dirname {source})"
@@ -231,6 +232,7 @@ _errors_test = rule(
     implementation = _errors_test_impl,
     attrs = {
         "const_eval": attr.bool(default = True),
+        "crate_edition": attr.string(),
         "deps": attr.label_list(providers = [CrateInfo]),
         "expected": attr.label(allow_single_file = True),
         "src": attr.label(allow_single_file = [".rs", ".rt"]),
