@@ -86,6 +86,17 @@ exit $STATUS
         declared = runpy.run_path(str(ANTT / "bench/workload/gen/copies.py"))["declared"]
         self.assertEqual(declared("data D : Type where -- a note\n  c : D\nf : D\n"), {"D", "c", "f"})
 
+    def test_a_benchmark_whose_rows_would_be_lost_does_not_start(self):
+        rows = self.at / "not-there/rows.tsv"
+        for script, *arguments in (
+            ("real.sh", "/bin/true", rows, "1"),
+            ("run.sh", self.at, rows, "1", "base"),
+            ("run_negpath.sh", self.at, self.at, rows, "1", "1000"),
+        ):
+            with self.subTest(script):
+                status, said = self.run_tool(f"bench/cross/{script}", *arguments)
+                self.assertEqual((status, "wrote" in said), (2, False), said)
+
 
 if __name__ == "__main__":
     unittest.main()

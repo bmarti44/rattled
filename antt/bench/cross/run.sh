@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it stops at once if OUT_TSV can't be written.
 
 # Run the cross-system benchmarks (bench/cross/README.md): the conversion/evaluation cases (gen.py)
 # and the elaboration files (gen_elab.py).
@@ -49,6 +50,7 @@ fi
 ulimit -s unlimited 2>/dev/null || true
 trap 'exit 130' INT   # ^C stops the loop after the current run (timeout shields the run itself)
 tmp=$(mktemp)
+: >> "$OUT" || exit 2  # before hours of runs whose rows would be lost
 [[ -s "$OUT" ]] || printf 'system\tcase\trep\twall_s\tuser_s\tsys_s\tmaxrss_kb\texit\tload1\tdetail\n' > "$OUT"
 
 one() { # system case rep -- cmd…

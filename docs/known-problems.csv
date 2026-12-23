@@ -739,7 +739,7 @@ I296,devloop/miri: the recorded key could never match the gate's key (B15),PR #2
 I297,second-reading fresh.sh: two failed checks could pass the gate (B14),PR #297,yes,yes,2,fixed,antt/tools/test_tools.py (test_two_failed_checks_that_leave_the_same_files_are_no_pass)
 I298,port/cubical regen.sh: a relative WORKDIR was resolved (and rm -rf'd) in the tree (D11),PR #298,no,yes,3,fixed,antt/tools/test_tools.py (test_a_relative_work_folder_is_the_callers)
 I299,bazel run_tests.sh: the last test was dropped without a trailing newline (B14),PR #299,yes,yes,2,fixed,rattle/tests/runner/check.sh
-I300,bench/cross: an unwritable OUT silently discarded the whole run (P6),PR #300,no,no,3,open,
+I300,bench/cross: an unwritable OUT silently discarded the whole run (P6),PR #300,no,no,3,fixed,antt/tools/test_tools.py (test_a_benchmark_whose_rows_would_be_lost_does_not_start)
 I301,x86-run confine: a guest could forge the internal AIMED siginfo code (S16),PR #301,no,yes,3,open,
 I302,zlib benchmark corpus: short files gave empty/wrong-sized pieces (P6),PR #302,no,no,3,open,
 I303,antt-formats: items_named omitted sealed definitions (K19),PR #303,yes,yes,3,fixed,antt/crates/antt-formats/tests/rows.rs (a_row_of_each_kind_names_its_item)

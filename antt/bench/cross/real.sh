@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it stops at once if OUT_TSV can't be written.
 
 # The cross table's antt-over-time rows (bench/cross/README.md, the `real.sh` entry): antt alone on
 # three pieces of real code in this tree — the surface library lib/, the cubical port's
@@ -39,6 +40,7 @@ for c in "${cases[@]}"; do [[ -e "${target[$c]}" ]] || { echo "missing: ${target
 ulimit -s unlimited 2>/dev/null || true
 trap 'exit 130' INT
 tmp=$(mktemp)
+: >> "$OUT" || exit 2  # before hours of runs whose rows would be lost
 [[ -s "$OUT" ]] || printf 'system\tcase\trep\twall_s\tuser_s\tsys_s\tmaxrss_kb\texit\tload1\tdetail\n' > "$OUT"
 for rep in $(seq 1 "$REPS"); do
   for c in "${cases[@]}"; do

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it stops at once if OUT_TSV can't be written.
 
 # Run the negPath benchmark (bench/cross/README.md) on antt, cctt and cubical Agda.
 #
@@ -27,6 +28,7 @@ sizes=("$@"); [[ ${#sizes[@]} -eq 0 ]] && sizes=(1000 10000 100000 1000000)
 ulimit -s unlimited 2>/dev/null || true   # as run.sh: the same main-thread stack for every system
 trap 'exit 130' INT
 tmp=$(mktemp)
+: >> "$OUT" || exit 2  # before hours of runs whose rows would be lost
 [[ -s "$OUT" ]] || printf 'system\tcase\trep\twall_s\tuser_s\tsys_s\tmaxrss_kb\texit\tload1\tdetail\n' > "$OUT"
 
 one() { # system case rep -- cmd…
