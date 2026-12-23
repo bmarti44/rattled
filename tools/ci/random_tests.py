@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Makes random programs, runs each in every way that has to agree, and compares what they print.
+
+    tools/ci/random_tests.py night TOOLS SEED MINUTES   every topic, with seeds from this one on, for so long
+    tools/ci/random_tests.py one TOOLS SEED TOPIC       one program again
+    tools/ci/random_tests.py sum MACHINES FOLDER        adds up what so many machines found in a night
+
+TOOLS has the compiler, the generator and the built library. What is found goes to the folder "random".
+
+Most lines of a new program are wrong. Those that a compiler refuses are blanked until it accepts the rest. A
+topic's program has 100 small cases, and each runs in a process of its own. A comparison is one case, or one
+program without a topic, that ran to its end both without optimization and in one other way.
+
+Where Rust disagrees, KNOWN may explain it by rows of docs/known-problems.csv that are open or a limit. All else is
+new, and fails.
+"""
+
+import csv
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RANDOM = ROOT / "rattle/tests/random"
+LIBRARY = ["core", "os", "access", "heap", "global", "alloc", "std"]
+NAMED = ["core", "std", "access"]  # those that a program may name
+PLAIN = "plain"  # the programs of two crates, which have no topic
+# Not foreign: its functions need Rust's linker, and the interpreter runs no foreign code.
+TOPICS = re.findall(r"^mod (?!foreign;)(\w+);", (RANDOM / "src/topics.rt").read_text(encoding="utf-8"), re.MULTILINE)
+DIALECT = "#![dialect(Rust)]"
+
+BUILDS = {"unoptimized": ["--baseline"], "dev": [], "O3": ["-O3"]}
+WAYS = ["dev", "O3", "interpreter", "Rust"]  # each is compared with "unoptimized"
+# How a run ends that got to its end. Any other ending, such as "ran out of time", allows no comparison.
+FINISHED = ("returned ", "panicked", "died ", "faulted: ", "deadlocked")
+# Plain Rattle demands a proof that these can't happen. Without one, no way to run a program that does them is right.
+UNDEFINED = re.compile(r"faulted: (Overflow|DivisionByZero|ShiftOutOfRange|LossyCast|NanResult|IndexOutOfRange)$")
+
+with (ROOT / "docs/known-problems.csv").open(encoding="utf-8") as rows:
+    STANDING = {row["id"] for row in csv.DictReader(rows) if row["status"] in ("open", "limit")}
+DROPS = r"(?:^drop #\d+\n)+", lambda drops: "".join(sorted(drops[0].splitlines(keepends=True)))
+# For each known problem, what a program has to have for it to show, and what it changes in the output: the text that
+# this finds, and what to put there so that both sides are the same.
+KNOWN = {
+    "FE29": (r"\[\.\., [^\]\n]+, [^\]\n]+\]", *DROPS),
+    "FE40": (r"(^|\{ )\[.*\].*=>|\blet \[", *DROPS),
+    "RT1": (r"\.strip_(prefix|suffix)\(", r"^eq (#\d+) (#\d+)$", lambda eq: "eq " + " ".join(sorted(eq.groups()))),
+    "RT2": (r"\bArc::new[^\0]*\w==\w", r"^eq (#\d+) \1\n", ""),
+    "RT3": (r"\bBinaryHeap::", r"^(partial_)?cmp #\d+ #\d+\n", ""),
+    "RT4": (r"\{x:#?\?\}", r'^".*\b(Once|FlattenCompat) \{.*": String$|^".*\bItem \{ opt: .*": String$', "an iterator"),
+    "RT5": (r"\.split_inclusive\(.*\)\.rev\(\)", r"^'.+': char\n", ""),
+    "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
+    "RT7": (r"\bx\.eq\(", r"^(clone|eq|drop) #.*\n", ""),
+}
+
+COMPILING = 120  # seconds for one step of a compiler
+RUNNING = 10  # seconds for one run
+
+
+class Stuck(Exception):
+    """A compiler crashed, ran out of time, or refused a program without blaming a line of it. Has that and a report."""
+
+
+# ---- Programs
+
+
+class Program:
+    """The lines of each crate. A blanked line stays as an empty one, so the others keep their numbers."""
+
+    def __init__(self, seed, topic, crates):
+        self.seed, self.topic, self.crates = seed, topic, crates
+
+    @classmethod
+    def parse(cls, seed, topic, text):
+        if topic == PLAIN:
+            library, start, app = text.partition("use library::{a, base};")
+            return cls(seed, topic, {"library": library.split("\n"), "app": (start + app).split("\n")})
+        # A case's part lies in either crate, and is `pub` in the lower one.
+        library, cases = [DIALECT], [DIALECT, "use library::*;"]
+        for piece in re.split(r"^(?=(?:pub )?mod (?:part|case)\d+ \{)", text, flags=re.MULTILINE):
+            (library if piece.startswith("pub ") else cases).extend(piece.split("\n"))
+        arms = [f"{number} => case{number}::run()," for number in re.findall(r"^mod case(\d+)", text, re.MULTILINE)]
+        cases += ["pub fn run(case: u32) { match case {", *arms, "_ => {}", "} }"]
+        return cls(seed, topic, {"library": library, "cases": cases})
+
+    def cases(self):
+        """The numbers of the cases that are left. A program without a topic is one case."""
+        if self.topic == PLAIN:
+            return [0]
+        return [int(match[1]) for match in (re.match(r"(\d+) => case", line) for line in self.crates["cases"]) if match]
+
+    def only(self, cases):
+        """A copy without the other cases."""
+        copy = Program(self.seed, self.topic, {name: list(lines) for name, lines in self.crates.items()})
+        for name, lines in copy.crates.items():
+            for index, line in enumerate(lines):
+                match = re.match(r"(?:(?:pub )?mod (?:part|case))?(\d+) (?:\{|=> case)", line)
+                if match and int(match[1]) not in cases:
+                    copy.blank(name, index)
+        return copy
+
+    def blank(self, name, index):
+        """Blanks a line, with the rest of a block that it opens or closes."""
+        lines, first, last = self.crates[name], index, index
+        pairs = brackets(lines)
+        while cut := [pair for pair in pairs if (first <= pair[0] <= last) != (first <= pair[1] <= last)]:
+            first, last = min(first, *(pair[0] for pair in cut)), max(last, *(pair[1] for pair in cut))
+        lines[first : last + 1] = [""] * (last + 1 - first)
+
+    def main(self, case="support::start()"):
+        """The crate with `main`. The interpreter gives a program no arguments, so there it names the case."""
+        if self.topic == PLAIN:
+            return "\n".join(self.crates["app"])
+        return f"{DIALECT} fn main() {{ cases::run({case}); support::finish() }}\n"
+
+    def write(self, folder):
+        """Writes it for both compilers."""
+        texts = {name: "\n".join(lines) for name, lines in self.crates.items()} | {"app": self.main()}
+        if self.topic == PLAIN:
+            shutil.copy(RANDOM / "sample/base.rt", folder)
+        else:
+            texts["support"] = (RANDOM / "support.rt").read_text(encoding="utf-8")
+        for name, text in texts.items():
+            (folder / f"{name}.rt").write_text(text, encoding="utf-8")
+            (folder / f"{name}.rs").write_text("\n".join(map(in_rust, text.split("\n"))), encoding="utf-8")
+
+
+def in_rust(line):
+    """A line's twin, if it has one. Rust has no named impls, so a name's impls there are those of a type."""
+    line = line.partition("// twin: ")[2] or line.replace(DIALECT, "")
+    line = re.sub(r"\bpub (impl(?:<[^{]*?>)? [^{]*? for) P as (\w+)", r"\1 \2", line)
+    return re.sub(r"\bpub (impl<[^{]*?> [^{]*? for) T as (\w+)", r"\1 \2<T>", line)
+
+
+def brackets(lines):
+    """The first and last line of each pair of brackets that spans several."""
+    pairs, opened = [], []
+    for index, line in enumerate(lines):
+        code = re.sub(r"""b?"(?:\\.|[^"\\])*"|'(?:\\.[^']*|[^'\\])'|//.*""", "", line)
+        for letter in re.findall(r"[(){}\[\]]", code):
+            if letter in "({[":
+                opened.append(index)
+            elif opened and (first := opened.pop()) != index:
+                pairs.append((first, index))
+    return pairs
+
+
+# ---- Compiling
+
+
+def crates(topic):
+    """Each crate of a program, with those of the others that it names."""
+    if topic == PLAIN:
+        return {"library": [], "app": ["library"]}
+    return {"support": [], "library": ["support"], "cases": ["support", "library"], "app": ["support", "cases"]}
+
+
+def refused_lines(report):
+    """The file and line of each error, in either compiler's report. In a macro's text, its outermost call counts."""
+    places = set()
+    for error in re.split(r"^error: ", report, flags=re.MULTILINE)[1:]:
+        if at := re.findall(r"^(?: *-->|note: in the macro call at) ([^/\n]+):(\d+):\d+$", error, re.MULTILINE):
+            places.add((at[-1][0], int(at[-1][1])))
+    for error in [json.loads(line) for line in report.splitlines() if line.startswith("{")]:
+        for span in error["spans"] if error["level"] == "error" else []:
+            while span["is_primary"] and span["expansion"]:
+                span = span["expansion"]["span"] | {"is_primary": True}
+            if span["is_primary"]:
+                places.add((span["file_name"], span["line_start"]))
+    return places
+
+
+def blank_refused(program, report):
+    blamed = {(Path(file).stem, line - 1) for file, line in refused_lines(report)}
+    lines = {(name, index) for name, text in program.crates.items() for index, line in enumerate(text) if line not in ("", DIALECT)}
+    if not blamed & lines:
+        raise Stuck("refused", report)
+    for name, index in blamed & lines:
+        program.blank(name, index)
+
+
+def step(command, folder):
+    """Runs one step of a compiler. Gives its report if it refuses the program, and nothing if it doesn't."""
+    compiler = "Rust" if command[0] == "rustc" else "Rattle"
+    try:
+        done = subprocess.run(command, cwd=folder, capture_output=True, text=True, errors="replace", timeout=COMPILING)
+    except subprocess.TimeoutExpired:
+        raise Stuck(f"{compiler} ran out of time", str(command)) from None
+    if done.returncode not in (0, 1):
+        raise Stuck(f"{compiler} crashed", f"{command}\nexit status {done.returncode}\n{done.stderr}")
+    return done.stderr + "\n" if done.returncode else ""
+
+
+class Compilers:
+    """The commands that make a program, each for a folder that has its sources."""
+
+    def __init__(self, tools):
+        self.tools = Path(tools).resolve()
+        self.rattle = str(self.tools / "rattle")
+
+    def generate(self, seed, topic):
+        words = [self.tools / "random_program", str(seed), *([] if topic == PLAIN else [topic])]
+        return Program.parse(seed, topic, subprocess.run(words, capture_output=True, text=True, check=True).stdout)
+
+    def build(self, topic, way):
+        """All of a program in one step."""
+        built = [f"{name}={self.tools}/library/{name}/{name}.rti" for name in LIBRARY]
+        own = [f"{name}={name}.rt,{','.join(NAMED + others)}" for name, others in crates(topic).items()]
+        words = ["--unproved", "--threads", "1", "--library-crates", ",".join(LIBRARY), "--crate-name", "app"]
+        return [self.rattle, "build", *words, *BUILDS[way], "--output", way, *built, *own]
+
+    def one_crate(self, what, name, others, *outputs, source=None):
+        """One crate, for the interpreter."""
+        below = [f"{self.tools}/library/{other}/{other}" for other in NAMED] + others
+        words = [word for it in below for word in ("--interface", f"{it}.rti", "--codegen-interface", f"{it}.rtc")]
+        return [self.rattle, what, "--crate-name", name, *words, "--output", *outputs, source or f"{name}.rt"]
+
+    def interpret(self, topic):
+        built = [f"{self.tools}/library/{name}/{name}.rtm" for name in LIBRARY]
+        own = [f"{name}.rtm" for name in crates(topic) if name != "app"]
+        return [self.rattle, "interpret", "--crate-name", "app", "--output", "ending", *built, *own, "main.rtm"]
+
+    def rust(self, name, others):
+        kind = "bin" if name == "app" else "lib"
+        words = ["--edition=2024", "--cap-lints=allow", "--error-format=json", "-Cpanic=abort", "-L.", f"--crate-type={kind}"]
+        return ["rustc", *words, "--crate-name", name, *[f"--extern={other}" for other in others], f"{name}.rs"]
+
+    def compile(self, program, folder):
+        """Blanks lines until both compilers accept the rest, and makes the program for each way to run it."""
+        topic, needs = program.topic, crates(program.topic)
+        refusable = [self.build(topic, "unoptimized")]
+        if topic != PLAIN:
+            refusable += [self.rust(name, others) for name, others in needs.items()]
+        while True:
+            program.write(folder)
+            report = next(filter(None, (step(command, folder) for command in refusable)), "")
+            if not report:
+                break
+            blank_refused(program, report)
+
+        rest = [self.build(topic, "dev"), self.build(topic, "O3")]
+        for name, others in needs.items():
+            if name != "app":
+                rest.append(self.one_crate("interface", name, others, f"{name}.rti", "--codegen-output", f"{name}.rtc"))
+                rest.append(self.one_crate("mir", name, others, f"{name}.rtm"))
+        for command in rest:
+            if report := step(command, folder):
+                raise Stuck("Rattle refused later what it had accepted", f"{command}\n{report}")
+
+
+# ---- Running
+
+
+def furnish(folder):
+    """The few files that each case of the topic `files` starts with."""
+    (folder / "text").write_text("abc\n", encoding="utf-8")
+    (folder / "binary").write_bytes(b"\xff\x00\xfe")
+    (folder / "folder").mkdir()
+    (folder / "folder/long").write_text("long\n" * 5000, encoding="utf-8")
+    (folder / "empty").mkdir()
+    for name, target in {"link": "text", "dangling": "nowhere", "loop": "loop"}.items():
+        (folder / name).symlink_to(target)
+
+
+def execute(command, cwd):
+    """How a program ended, and what it printed."""
+    limited = ["prlimit", "--nofile=32", *command]  # the topic `files` counts on this limit
+    try:
+        done = subprocess.run(limited, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=RUNNING)
+    except subprocess.TimeoutExpired:
+        return "ran out of time", ""
+    output, status = done.stdout.decode(errors="replace"), done.returncode
+    # Rattle's programs die of SIGTRAP if the stack is full, and of SIGILL if they panic. Rust's die of SIGABRT.
+    if status == -5 or b"has overflowed its stack" in done.stderr:
+        return "ran out of stack", output
+    if status in (-4, -6):
+        return "panicked", output
+    return f"returned {status}" if status >= 0 else f"died of signal {-status}", output
+
+
+def run_case(compilers, program, case, folder):
+    """How each way to run a case ended, and what it printed."""
+    results = {}
+    for way in (*BUILDS, *([] if program.topic == PLAIN else ["Rust"])):
+        with tempfile.TemporaryDirectory(dir=folder) as cwd:
+            if program.topic == "files":
+                furnish(Path(cwd))
+            results[way] = execute([folder / ("app" if way == "Rust" else way), str(case)], cwd)
+
+    (folder / "main.rt").write_text(program.main(case), encoding="utf-8")
+    if report := step(compilers.one_crate("mir", "app", crates(program.topic)["app"], "main.rtm", source="main.rt"), folder):
+        raise Stuck("Rattle refused later what it had accepted", report)
+    ending, output = execute(compilers.interpret(program.topic), folder)
+    if ending == "returned 0":
+        ending = (folder / "ending").read_text(encoding="utf-8").split("\n")[0]
+        ending = {"aborted: UserAbort": "panicked"}.get(ending, ending.replace("exited with status", "returned"))
+    else:
+        ending = f"the interpreter {ending}"
+    if program.topic == PLAIN and UNDEFINED.match(ending):
+        ending = "undefined without a proof"
+    results["interpreter"] = ending, output
+    return results
+
+
+# ---- Judging
+
+
+def judge(results):
+    """The ways that can be compared with the first, those that disagree with it, and why the others can't."""
+    first = results["unoptimized"]
+    if results["interpreter"][0] == "undefined without a proof":
+        return [], [], ["undefined without a proof"]
+    compared, wrong, others = [], [], []
+    for way in [way for way in WAYS if way in results]:
+        stopped = [ending for ending, _ in (first, results[way]) if not ending.startswith(FINISHED)]
+        if stopped:
+            others.append(f"{way}: {stopped[0]}")
+        elif results[way] == first and first[1] in ("", "0 live\n"):
+            others.append(f"{way}: printed nothing")  # as when neither could start
+        else:
+            compared.append(way)
+            wrong += [way] if results[way] != first else []
+    return compared, wrong, others
+
+
+def explain(source, first, second):
+    """The standing rows of known problems that explain all of the difference between two outputs, or nothing."""
+    rows = [row for row in KNOWN if row in STANDING and re.search(KNOWN[row][0], source, re.MULTILINE)]
+    for some in [*([row] for row in rows), rows]:  # one alone, if that is enough
+        alike = [first, second]
+        for row in some:
+            alike = [re.sub(*KNOWN[row][1:], text, flags=re.MULTILINE) for text in alike]
+        if alike[0] == alike[1]:
+            return " and ".join(some)
+    return ""
+
+
+def keep(program, what, case, texts):
+    """Keeps a finding: the program, with only this case, and every output."""
+    folder = Path("random") / f"{program.seed}-{program.topic}-{case}"
+    folder.mkdir(parents=True)
+    program = program.only([case])
+    program.write(folder)
+    for name, text in texts.items():
+        (folder / f"{name}.txt").write_text(text, encoding="utf-8")
+    source = "\n".join(line for lines in program.crates.values() for line in lines)
+    known = explain(source, texts["unoptimized"], texts["Rust"]) if what == "Rust disagreed" else ""
+    print(f"FOUND {folder.name}: {what}, {known or 'NEW'}", flush=True)
+    return {"seed": program.seed, "topic": program.topic, "case": case, "what": what, "known": known}
+
+
+def test(compilers, program):
+    """Tests every case. Gives how many were compared in each way, how many weren't and why, and the findings."""
+    compared, others, findings, tried, made = Counter(), Counter(), [], {}, len(program.cases())
+    try:
+        with tempfile.TemporaryDirectory() as scratch:
+            compilers.compile(program, Path(scratch))
+            tried = {case: run_case(compilers, program, case, Path(scratch)) for case in program.cases()}
+    except Stuck as stuck:
+        (what, report), cases = stuck.args, program.cases()
+        if len(cases) > 1:  # Which of them is to blame?
+            for half in (cases[: len(cases) // 2], cases[len(cases) // 2 :]):
+                for total, part in zip((compared, others, findings), test(compilers, program.only(half))):
+                    total += part
+        else:
+            others[what] += 1
+            if what.startswith("Rattle"):
+                findings.append(keep(program, what, cases[0], {"report": report}))
+    others["refused"] += made - len(program.cases())
+    for case, results in tried.items():
+        ways, wrong, reasons = judge(results)
+        compared.update(ways)
+        others.update(reasons)
+        if wrong:
+            texts = {way: f"{ending}\n{output}" for way, (ending, output) in results.items()}
+            findings.append(keep(program, f"{' and '.join(wrong)} disagreed", case, texts))
+    return compared, others, findings
+
+
+def night(tools, first, minutes):
+    """Tests programs until the time is over, on every processor."""
+    compilers, end, processors = Compilers(tools), time.monotonic() + minutes * 60, os.cpu_count()
+
+    def work(seed):
+        found = []
+        while True:
+            for topic in [PLAIN, *TOPICS]:
+                if time.monotonic() > end:
+                    return found
+                program = compilers.generate(seed, topic)
+                start = time.monotonic()
+                found.append([topic, *test(compilers, program)])
+                print(f"{seed} {topic}: {time.monotonic() - start:.0f} s", flush=True)
+            seed += processors
+
+    with ThreadPoolExecutor(processors) as pool:
+        found = [result for results in pool.map(work, range(first, first + processors)) for result in results]
+    Path("random").mkdir(exist_ok=True)
+    Path("random/result.json").write_text(json.dumps(found), encoding="utf-8")
+
+
+def add_up(machines, folder):
+    """Prints what these machines compared and found. Gives whether anything is wrong."""
+    files = list(Path(folder).rglob("result.json"))  # one artifact alone gets no folder of its own
+    compared, others, alike = {topic: Counter() for topic in [PLAIN, *TOPICS]}, Counter(), {}
+    for topic, ways, reasons, findings in [it for file in files for it in json.loads(file.read_text(encoding="utf-8"))]:
+        compared[topic].update(ways)
+        others.update(reasons)
+        for found in findings:
+            alike.setdefault((topic, found["what"], found["known"]), []).append((found["seed"], found["case"]))
+
+    print("| Compared with no optimization | " + " | ".join(WAYS) + " |\n|" + "---|" * (len(WAYS) + 1))
+    for topic, ways in [*compared.items(), ("**All**", sum(compared.values(), Counter()))]:
+        print(f"| {topic} | " + " | ".join(str(ways[way]) for way in WAYS) + " |")
+    print("\nNot compared: " + ", ".join(f"{reason} {count}" for reason, count in others.most_common()) + "\n")
+
+    wrong = [f"{len(files)} of {machines} machines gave a result"] if len(files) != machines else []
+    for topic, ways in compared.items():
+        missing = [way for way in WAYS if not ways[way] and (topic, way) != (PLAIN, "Rust")]
+        wrong += [f"{topic}: nothing was compared with {' or '.join(missing)}"] if missing else []
+    for (topic, what, known), places in sorted(alike.items()):
+        seed, case = min(places)
+        again = f"gh workflow run random-tests.yml -f seed={seed} -f topic={topic}"
+        line = f"{topic}: {what}, {len(places)} times. The first is seed {seed}, case {case}. Again: `{again}`"
+        if known:
+            print(f"Known, {known}. {line}\n")
+        else:
+            wrong.append(f"NEW. {line}")
+    print("\n".join(["FAIL", *(f"- {reason}" for reason in wrong)] if wrong else ["PASS"]))
+    return bool(wrong)
+
+
+def main():
+    if len(sys.argv) == 5 and sys.argv[1] == "night":
+        return night(sys.argv[2], int(sys.argv[3]), float(sys.argv[4]))
+    if len(sys.argv) == 5 and sys.argv[1] == "one":
+        compilers = Compilers(sys.argv[2])
+        compared, others, findings = test(compilers, compilers.generate(int(sys.argv[3]), sys.argv[4]))
+        print(f"Compared: {dict(compared)}. Not compared: {dict(others)}")
+        return any(not found["known"] for found in findings) or not compared
+    if len(sys.argv) == 4 and sys.argv[1] == "sum":
+        return add_up(int(sys.argv[2]), sys.argv[3])
+    sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

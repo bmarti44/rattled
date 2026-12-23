@@ -1,6 +1,6 @@
 # The Rust dialect
 
-<!-- Changed by the Rattled project: gotchas that are fixed here are taken out. -->
+<!-- Changed by the Rattled project: gotchas that are fixed here are taken out, and it states where the library differs from what Rust does and doesn't promise. -->
 
 In a module that has `#![dialect(Rust)]`, integer overflow, division by zero, a shift that is out of range and a bad index all panic, and a panic aborts. A cast between integers truncates, and one from a float to an integer saturates. A float may be a NaN, and types are dropped with no `derive`. The module's submodules are in the dialect too, unless one says `#![dialect(Rattle)]`.
 
@@ -284,6 +284,14 @@ Each use of a constant that isn't a scalar, and has no loop or call, runs its bo
 `#[track_caller]` does nothing on an `unsafe`, `async`, `asm` or `extern` function, or on a trait's or its impl's method outside the library. If a macro calls a function that has it by a name that it was passed, the location is that name's, and not the macro call's.
 
 An index that replaces a `Box` through a raw pointer can get an element of the old box, which is freed, for instance if the way to that box has a call, a cast or an earlier index, or after a mutable borrow of one of its fields.
+
+In a few places the library does something else than Rust's, whose documentation doesn't promise what that does:
+
+- **A `BinaryHeap` compares its elements in another order,** and sometimes more often.
+- **The `Debug` text of some iterators is another,** as of those from `iter::once`, `flat_map` and `flatten`.
+- **`split_inclusive(f).rev()` on text doesn't call `f` on the last character.**
+- **`take(n).rev()` drops the elements that it skips from last to first,** also those of an array.
+- **An iterator's `eq` compares elements until two differ,** even if both lengths are known and differ.
 
 The threat model lists the [known bugs in the front end](../../docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end).
 

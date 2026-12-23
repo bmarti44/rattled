@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""What could let the random tests take a wrong result for a right one."""
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import random_tests
+from random_tests import PLAIN, TOPICS, WAYS, Program
+
+CASES = """mod part101 { use support::*;
+fn a() {
+let x = '{';
+b("}");
+} }
+mod case101 { use support::*; use crate::part101::*; pub fn run() {
+a();
+} }
+pub mod part102 { use support::*;
+fn c() {} // twin: fn d() {}
+}
+mod case102 { use support::*; use crate::part102::*; pub fn run() {
+c();
+} }
+"""
+
+
+class Pruning(unittest.TestCase):
+    def setUp(self):
+        self.program = Program.parse(1, "order", CASES)
+        self.lines = self.program.crates["cases"]
+
+    def error(self, line):
+        number = self.lines.index(line) + 1
+        return f"error: no\n --> cases.rt:{number}:1\n  |\n{number} | {line}\n  | ^\n\nfound 1 error"
+
+    def test_only_what_is_refused_goes(self):
+        before = list(self.lines)
+        random_tests.blank_refused(self.program, self.error('b("}");'))
+        self.assertEqual([line for line in before if line not in self.lines], ['b("}");'])
+        self.assertEqual(len(self.lines), len(before))
+
+    def test_a_block_goes_whole(self):
+        random_tests.blank_refused(self.program, self.error("mod case101 { use support::*; use crate::part101::*; pub fn run() {"))
+        self.assertNotIn("a();", self.lines)
+        self.assertIn("c();", self.lines)
+
+    def test_an_error_in_a_macro_blames_the_call(self):
+        report = "error: no\n --> /core/macros.rt:9:1\nnote: in the macro call at library.rt:7:3\n"
+        self.assertEqual(random_tests.refused_lines(report), {("library.rt", 7)})
+        call = {"file_name": "cases.rs", "line_start": 4, "is_primary": True, "expansion": None}
+        report = json.dumps({"level": "error", "spans": [call | {"line_start": 9, "expansion": {"span": call}}]})
+        self.assertEqual(random_tests.refused_lines(report), {("cases.rs", 4)})
+
+    def test_an_error_that_blames_no_line(self):
+        with self.assertRaises(random_tests.Stuck):
+            random_tests.blank_refused(self.program, self.error(random_tests.DIALECT))
+
+    def test_other_cases_go(self):
+        self.assertEqual(self.program.cases(), [101, 102])
+        self.assertEqual(self.program.only([102]).cases(), [102])
+
+    def test_rust_gets_the_twin(self):
+        self.assertEqual(random_tests.in_rust("fn c() {} // twin: fn d() {}"), "fn d() {}")
+        self.assertEqual(random_tests.in_rust("pub impl Base for P as A { x }"), "impl Base for A { x }")
+        self.assertEqual(random_tests.in_rust("pub impl<T: Ord> Ord for T as R { x }"), "impl<T: Ord> Ord for R<T> { x }")
+
+
+class Judging(unittest.TestCase):
+    def judge(self, **changed):
+        same = ("returned 0", "1\n0 live\n")
+        return random_tests.judge({way: changed.get(way, same) for way in ["unoptimized", *WAYS]})
+
+    def test_a_planted_disagreement(self):
+        self.assertEqual(self.judge(), (WAYS, [], []))
+        for other in [("returned 0", "2\n0 live\n"), ("panicked", "1\n0 live\n"), ("died of signal 11", "1\n0 live\n")]:
+            for way in WAYS:
+                self.assertEqual(self.judge(**{way: other}), (WAYS, [way], []))
+
+    def test_what_did_not_end_is_not_compared(self):
+        for ending in ("ran out of time", "ran out of stack", "aborted: StackOverflow", "the interpreter returned 1", ""):
+            compared, wrong, others = self.judge(interpreter=(ending, "1\n0 live\n"))
+            self.assertEqual((compared, wrong), (["dev", "O3", "Rust"], []))
+            self.assertEqual(others, [f"interpreter: {ending}"])
+            self.assertEqual(self.judge(unoptimized=(ending, ""))[0], [])
+
+    def test_what_printed_nothing_is_not_compared(self):
+        silent = ("returned 0", "0 live\n")
+        self.assertEqual(self.judge(**dict.fromkeys(["unoptimized", *WAYS], silent))[0], [])
+        self.assertEqual(self.judge(**dict.fromkeys(["unoptimized", "dev", "O3", "interpreter"], silent))[1], ["Rust"])
+
+    def test_programs_that_could_not_start_are_not_compared(self):
+        failed = dict.fromkeys(["unoptimized", "dev", "O3", "Rust"], ("returned 1", ""))
+        self.assertEqual(self.judge(**failed, interpreter=("the interpreter returned 1", ""))[:2], ([], []))
+
+    def test_what_is_undefined_is_not_compared(self):
+        self.assertEqual(self.judge(interpreter=("undefined without a proof", "1\n"), O3=("returned 0", "2\n"))[:2], ([], []))
+        self.assertEqual(self.judge(interpreter=("faulted: Overflow", "1\n"))[1], ["interpreter"])
+
+
+class Explaining(unittest.TestCase):
+    ARRAY = "let [_, _a, _] = [loud(1), loud(2), loud(3)];"
+    RATTLE = "returned 0\ndrop #1\ndrop #3\ndrop #2\n"
+    RUST = "returned 0\ndrop #3\ndrop #1\ndrop #2\n"
+
+    def setUp(self):
+        self.addCleanup(setattr, random_tests, "STANDING", random_tests.STANDING)
+        random_tests.STANDING = set(random_tests.KNOWN)
+
+    def test_a_known_problem(self):
+        self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST), "FE40")
+        both = self.ARRAY + "\nx.strip_prefix(&y);"
+        self.assertEqual(random_tests.explain(both, self.RATTLE + "eq #2 #1\n", self.RUST + "eq #1 #2\n"), "FE40 and RT1")
+
+    def test_a_known_problem_hides_no_new_one(self):
+        self.assertEqual(random_tests.explain("let a = loud(1);", self.RATTLE, self.RUST), "")
+        for new in ("drop #1\n", "eq #1 #2\n", "1: u8\n"):
+            self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST + new), "")
+
+    def test_a_fixed_problem_explains_nothing(self):
+        random_tests.STANDING.remove("FE40")
+        self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST), "")
+
+
+class Adding(unittest.TestCase):
+    def reasons(self, machines, *findings, without=None):
+        """Why the night fails, if one machine compared everything but this, and found these."""
+        found = [[topic, {way: 5 for way in WAYS if (topic, way) != without}, {}, []] for topic in [PLAIN, *TOPICS]]
+        found.append(["order", {}, {}, findings])
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as out:
+            (Path(folder) / "random-0").mkdir()
+            (Path(folder) / "random-0/result.json").write_text(json.dumps(found), encoding="utf-8")
+            failed = random_tests.add_up(machines, folder)
+        self.said = out.getvalue()
+        verdict, *reasons = out.getvalue().split("\n\n")[-1].splitlines()
+        self.assertEqual((verdict, failed), ("FAIL", True) if reasons else ("PASS", False))
+        return reasons
+
+    def test_a_disagreement(self):
+        self.assertEqual(self.reasons(1), [])
+        found = {"seed": 7, "topic": "order", "case": 101, "what": "O3 disagreed", "known": ""}
+        self.assertIn("order: O3 disagreed, 2 times. The first is seed 7, case 101", self.reasons(1, found, found | {"seed": 8})[0])
+
+    def test_a_known_one_is_named_and_hides_no_new_one(self):
+        known = {"seed": 6, "topic": "order", "case": 101, "what": "Rust disagreed", "known": "FE40"}
+        self.assertEqual(self.reasons(1, known), [])
+        self.assertIn("Known, FE40. order: Rust disagreed, 1 times. The first is seed 6", self.said)
+        self.assertEqual(len(self.reasons(1, known, known | {"known": ""})), 1)
+
+    def test_what_did_not_happen(self):
+        self.assertEqual(self.reasons(2), ["- 1 of 2 machines gave a result"])
+        self.assertEqual(self.reasons(1, without=("order", "O3")), ["- order: nothing was compared with O3"])
+
+
+if __name__ == "__main__":
+    unittest.main()
