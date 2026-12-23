@@ -28,7 +28,7 @@ What a false `cfg` marks is [erased](../../compiler/syntax/expand/src/erase.rt) 
 
 A `cfg` can't leave out a tuple's element. In a fragment that a macro parses, such as an `$e:expr`, it goes only on an item, a field, a variant or a generic parameter. A macro's rule can't write both a contract and a `cfg`. A `cfg_attr` of several attributes shifts the columns after it on its line.
 
-There are no lints, so in any file `allow`, `deny`, `forbid` and the like are erased too.
+The only lint is [`unsafe_code`](../../docs/REFERENCE.md#lints). In any file, an `allow`, `deny`, `forbid` or the like of any other is erased too.
 
 ## Older editions
 

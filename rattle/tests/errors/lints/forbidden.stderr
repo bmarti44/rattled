@@ -1,0 +1,73 @@
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+ --> forbidden.rs:8:1
+  |
+8 | unsafe trait Plain {
+  | ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+ --> forbidden.rs:9:5
+  |
+9 |     unsafe fn first(bytes: &[u8]) -> u8;
+  |     ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:12:1
+   |
+12 | unsafe impl Plain for u8 {
+   | ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:13:5
+   |
+13 |     unsafe fn first(bytes: &[u8]) -> u8 {
+   |     ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:14:9
+   |
+14 |         unsafe { *bytes.as_ptr() }
+   |         ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:18:1
+   |
+18 | unsafe extern "C" {
+   | ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:22:3
+   |
+22 | #[unsafe(no_mangle)]
+   |   ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:26:22
+   |
+26 |     let doubled = || unsafe { function(1) } * 2;
+   |                      ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:34:13
+   |
+34 |             unsafe { *pointer }
+   |             ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:37:20
+   |
+37 |     println!("{}", unsafe { call(plain) });
+   |                    ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> forbidden.rs:47:27
+   |
+47 |     pub const FIRST: u8 = unsafe { *(&7 as *const u8) };
+   |                           ^^^^^^
+
+error: a `forbid(unsafe_code)` is around this; only a `deny` can be lifted
+  --> forbidden.rs:49:5
+   |
+49 |     #[allow(unsafe_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^
+
+found 12 errors

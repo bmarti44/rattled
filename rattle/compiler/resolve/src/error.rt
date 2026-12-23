@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an error for a foreign `char`.
+// Changed by the Rattled project: errors of the lint `unsafe_code`, and for a foreign `char`.
 
 //! Errors in names and headers.
 
@@ -85,6 +85,12 @@ pub enum Error {
     WrongIntrinsicSignature,
     CyclicConstant,
     CyclicMarker,
+
+    UnsafeCode,
+    MacroWritesUnsafeCode,
+    LevelInMacro,
+    LevelWithoutEffect,
+    AllowsForbidden,
 
     UnknownAttribute,
     ReservedHelper,
@@ -346,6 +352,15 @@ impl Error {
                 "a macro derives this, so the type's mark wouldn't cover it",
             Error::TypeTooLarge =>
                 "written out in full, this type is too large for `--search-depth`",
+            Error::UnsafeCode =>
+                "this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here",
+            Error::MacroWritesUnsafeCode =>
+                "this macro of the crate can write unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` in this module or around it refuses",
+            Error::LevelInMacro => "a macro can't write a `forbid` or `deny` of `unsafe_code`",
+            Error::LevelWithoutEffect =>
+                "a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this",
+            Error::AllowsForbidden =>
+                "a `forbid(unsafe_code)` is around this; only a `deny` can be lifted",
             Error::UnknownAttribute => "unknown attribute",
             Error::ReservedHelper =>
                 "a derive's helper can't have the name of a built-in attribute",

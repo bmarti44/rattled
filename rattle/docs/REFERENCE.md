@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: which `repr`s there are, a verdict can take whole crates, a program without proofs has checks, only verdict.sh gives a verdict that counts, and `--explain` shows a contract. -->
+<!-- Changed by the Rattled project in many places. The history says what and why. -->
 # Rattle reference
 
 In Rattle each value has one owner, who can lend it to many readers with `&`, or to one writer with `&mut`. It has structs, enums, pattern matching, generics, traits, closures and `async`.
@@ -507,6 +507,10 @@ A cast from or to floats works a lane at a time. `simd_swizzle!` calls `swizzle`
 An integer `/` or `%` works a lane at a time, and panics at a divisor of zero. `strict_add` and `strict_sub` panic where a lane overflows, and the `unchecked_` forms require that none does, so [their results are exact](../library/core/specs/Numbers/Lanes.antt).
 
 Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code that is generic in the lanes also needs `T: Lanes<N>`, and a bound for each operator.
+
+### Lints
+
+The only lint is `unsafe_code`. `#![forbid(unsafe_code)]` and `#![deny(unsafe_code)]` on a crate or a module, or without the `!` on an item, make an error of each `unsafe` in it, except for the type `unsafe fn()`. [As in Rust](../tests/dialect/unsafe_code/src/main.rs), `#[allow(unsafe_code)]` lifts a `deny` but not a `forbid`, and what another crate's macro writes doesn't count. A macro of the crate that can write unsafe code can't be called there, nor anywhere else in the module around such an item. In a function's body, a `deny` or `forbid` is an error, except on a member of an item there: put it on the whole function or its module. One that a macro's caller hands to it may have no effect: none in a body, and none on `unsafe` that the macro itself writes. An `allow` in a body has no effect either, and nor has any other lint, at any level. The lint reads only the code, so it says nothing of the build's `unproved`, `unchecked` and `axioms`.
 
 ### Other rules
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the lint `unsafe_code`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -25,6 +26,11 @@ allowances = [
   ("collect::blocks::Blocks::impl-Drop::drop", fallible_allocations),
   ("collect::foreign::Block::impl-Clone::clone", no_more),
   ("collect::foreign::Foreign::impl-Drop::drop", fallible_allocations),
+  ("collect::lints::Level::impl-Clone::clone", no_more),
+  ("collect::lints::Level::impl-PartialEq::eq", no_more),
+  ("collect::lints::Levels::impl-Drop::drop", fallible_allocations),
+  ("collect::lints::Part::impl-Clone::clone", no_more),
+  ("collect::lints::Search::impl-Drop::drop", fallible_allocations),
   ("collect::nested::Nested::impl-Drop::drop", fallible_allocations),
   ("collect::options::BuildTarget::impl-Clone::clone", no_more),
   ("collect::options::BuildTarget::impl-Ord::cmp", no_more),

@@ -1,0 +1,31 @@
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> denied.rt:12:5
+   |
+12 |     unsafe { *pointer }
+   |     ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> denied.rt:19:9
+   |
+19 |         unsafe { *pointer }
+   |         ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> denied.rt:41:9
+   |
+41 |         unsafe { *pointer }
+   |         ^^^^^^
+
+error: a `forbid(unsafe_code)` is around this; only a `deny` can be lifted
+  --> denied.rt:44:5
+   |
+44 |     #[allow(unsafe_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^
+
+error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+  --> denied.rt:51:5
+   |
+51 |     #[deny(unsafe_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+found 5 errors

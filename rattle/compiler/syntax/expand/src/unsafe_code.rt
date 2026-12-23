@@ -1,0 +1,57 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which tokens the lint `unsafe_code` is for.
+
+use crate::Macro;
+use crate::token::Tokens;
+use base::Span;
+use base::checked::to_u32;
+use syntax::Input;
+use syntax::TokenKind::{Extern, Fn, OpenParen, Quoted, Unsafe};
+
+/// Where a macro's arguments have unsafe code.
+pub fn unsafe_code_in(arguments: Input<'_>) -> Vec<Span> {
+    let mut found = Vec::new();
+    if let Ok(tokens) = &Tokens::of(arguments) {
+        for index in 0..tokens.len() {
+            if starts_unsafe_code(tokens, index) {
+                let start = tokens.at(index).start;
+                found.push(Span::new(to_u32(start), to_u32(tokens.spelling(index).len())));
+            }
+        }
+    }
+    found
+}
+
+impl Macro {
+    /// Whether it is of the crate that is compiled, and can write unsafe code of its own.
+    pub fn writes_unsafe_code(&self) -> bool {
+        if !self.is_local {
+            return false;
+        }
+        for rule in &self.rules {
+            for index in rule.body.open..rule.body.close {
+                if starts_unsafe_code(&self.tokens, index) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// The type `unsafe fn()` is none.
+fn starts_unsafe_code(tokens: &Tokens, index: usize) -> bool {
+    if !tokens.is(index, Unsafe) {
+        return false;
+    }
+    let mut next = index.saturating_add(1);
+    if tokens.is(next, Extern) {
+        next = next.saturating_add(1);
+        if tokens.is(next, Quoted) {
+            next = next.saturating_add(1);
+        }
+    }
+    !(tokens.is(next, Fn) && tokens.is(next.saturating_add(1), OpenParen))
+}

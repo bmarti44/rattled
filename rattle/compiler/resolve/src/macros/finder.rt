@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it notes a macro that writes unsafe code where that is refused.
 
 //! Finding the macro that a path names.
 
@@ -38,6 +39,9 @@ pub(super) struct Finder<'d> {
     pub(super) are_reads_kept: bool,
     /// Why the first path that led to none did.
     failure: Option<Error>,
+    call: Span,
+    /// The first call that led to a macro which may not be used here.
+    pub(super) refused: Option<Span>,
 }
 
 impl<'d> Finder<'d> {
@@ -63,6 +67,8 @@ impl<'d> Finder<'d> {
             reads: Vec::new(),
             are_reads_kept: false,
             failure: None,
+            call: Span::new(0, 0),
+            refused: None,
         }
     }
 
@@ -168,6 +174,15 @@ impl<'d> Finder<'d> {
         }
     }
 
+    fn note_unsafe_code(&mut self, found: &Macro) {
+        if self.refused.is_none()
+            && self.definitions.refuses_unsafe_macros(self.home)
+            && found.writes_unsafe_code()
+        {
+            self.refused = Some(self.call);
+        }
+    }
+
     fn note_read(&mut self, key: ItemId) {
         self.reads.push(key);
         if !self.are_reads_kept {
@@ -201,6 +216,7 @@ impl<'d> Scope<'d> for Finder<'d> {
 
     fn move_to(&mut self, call: Span) {
         self.position = call.start();
+        self.call = call;
         self.module = match self.blocks.at(call.start()) {
             Some(path) => path.id(),
             None => self.home,
@@ -211,6 +227,7 @@ impl<'d> Scope<'d> for Finder<'d> {
         if path.len() == 1
             && let Some(local) = local_at(self.locals, path[0].0.as_str(), self.position)
         {
+            self.note_unsafe_code(local);
             return Some(local);
         }
 
@@ -224,9 +241,12 @@ impl<'d> Scope<'d> for Finder<'d> {
                 });
                 let definitions = self.definitions;
                 let rules = definitions.macros.get(&id)?.rules();
-                if rules.is_none() {
-                    let error = Error::Macro(expansion::Error::MalformedRules);
-                    self.failure = self.failure.or(Some(error));
+                match rules {
+                    Some(it) => self.note_unsafe_code(it),
+                    None => {
+                        let error = Error::Macro(expansion::Error::MalformedRules);
+                        self.failure = self.failure.or(Some(error));
+                    }
                 }
                 rules
             }

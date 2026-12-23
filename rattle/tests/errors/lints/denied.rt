@@ -1,0 +1,54 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// Modules and items say it for themselves, and what is inside a `deny` can lift it.
+
+fn free(pointer: *const u8) -> u8 {
+    unsafe { *pointer }
+}
+
+#[deny(unsafe_code)]
+fn denied(pointer: *const u8) -> u8 {
+    unsafe { *pointer }
+}
+
+mod inner {
+    #![deny(missing_docs, unsafe_code)]
+
+    pub fn refused(pointer: *const u8) -> u8 {
+        unsafe { *pointer }
+    }
+
+    #[allow(unsafe_code)]
+    pub fn lifted(pointer: *const u8) -> u8 {
+        unsafe { *pointer }
+    }
+
+    #[warn(unsafe_code)]
+    pub mod lower {
+        pub fn lifted(pointer: *const u8) -> u8 {
+            unsafe { *pointer }
+        }
+    }
+}
+
+struct Cell(u8);
+
+#[forbid(unsafe_code)]
+impl Cell {
+    fn get(&self) -> u8 {
+        let pointer: *const u8 = &self.0;
+        unsafe { *pointer }
+    }
+
+    #[allow(unsafe_code)]
+    fn first(&self) -> u8 {
+        self.0
+    }
+}
+
+fn last(pointer: *const u8) -> u8 {
+    #[deny(unsafe_code)]
+    let it = unsafe { *pointer };
+    it
+}

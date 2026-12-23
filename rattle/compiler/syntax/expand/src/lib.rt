@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it finds unsafe code.
 
 //! Expands `macro_rules!` and `cfg`. This crate is proved safe. It has no spec but
 //! `SavedToken`'s format, and is tested on programs.
@@ -39,6 +40,7 @@ mod splice;
 mod token;
 mod trace;
 mod transcribe;
+mod unsafe_code;
 mod writers;
 
 pub use conditions::{Conditions, Configuration, TestBelow, Tests};
@@ -51,6 +53,7 @@ pub use rules::Macro;
 pub use saved::SavedMacro;
 pub use splice::{Expander, Macros, Origins, Question, Scope, names_in};
 pub use trace::{Home, Traced};
+pub use unsafe_code::unsafe_code_in;
 pub use writers::{Writers, taken_out};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

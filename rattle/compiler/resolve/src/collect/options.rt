@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: code that no theorem covers has the checks of the Rust dialect.
+// Changed by the Rattled project: code that no theorem covers has the checks of the Rust dialect, and a crate has levels of the lint `unsafe_code`.
 
 //! What a crate or a module says of itself, and the settings that follow from that.
 //!
@@ -16,6 +16,7 @@ ghost {
 
 use crate::attributes::{find, string_in};
 use crate::collect::Source;
+use crate::collect::lints::Levels;
 use crate::error::Outcome;
 use crate::names::Names;
 use crate::{Definitions, Error, Interface};
@@ -120,6 +121,7 @@ pub(crate) struct CrateSettings {
     /// That of each module that has a file.
     extensions: HashMap<ItemId, Extension>,
     pub(crate) configuration: Configuration,
+    pub(crate) levels: Levels,
 }
 
 impl CrateSettings {
@@ -129,6 +131,7 @@ impl CrateSettings {
             by_module: HashMap::new(),
             extensions: HashMap::new(),
             configuration: Configuration::without_features(Tests::Erased),
+            levels: Levels::new(),
         }
     }
 
@@ -171,6 +174,7 @@ impl CrateSettings {
         self.edition.settings() == other.edition.settings()
             && self.by_module == other.by_module
             && self.configuration.is_checked == other.configuration.is_checked
+            && self.levels.is_same(&other.levels)
     }
 }
 

@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: raw strings in attributes.
+// Changed by the Rattled project: raw strings in attributes, and a block can allow `unsafe_code`.
 
 //! The items of an `extern` block, which belong to the module around it.
 
 use crate::attributes::{
     Attributes, check_marks_agree, check_on_item, find, refuse, string, string_text,
 };
+use crate::collect::lints::is_level;
 use crate::collect::{Collector, Declared, Kind, bind, visibility};
 use crate::definitions::Home;
 use crate::error::Outcome;
@@ -281,7 +282,7 @@ fn check_only(attributes: Attributes<'_>, mut allowed: Option<&str>, kind: Kind)
             return refuse(attribute);
         } else if allowed == Some(attribute.name().as_str()) {
             allowed = None;
-        } else if attribute.changes_contracts() {
+        } else if attribute.changes_contracts() || is_level(attribute) {
             check_on_item(attribute, kind, false)?;
         } else {
             return refuse(attribute);

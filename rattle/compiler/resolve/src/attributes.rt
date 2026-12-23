@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: raw strings in attributes, and which are malformed.
+// Changed by the Rattled project: raw strings in attributes, which are malformed, and the lint `unsafe_code`.
 
 //! Reading attributes. Each `cfg`, and those with no meaning, were erased by `expansion`.
 
 use crate::collect::Kind;
+use crate::collect::lints::is_level;
 use crate::collect::options::is_option;
 use crate::error::Outcome;
 use crate::resolver::{declares_form, refuse_form};
@@ -38,6 +39,8 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
         | "system_call"
         | "unsafe" => Ok(()),
         "uses" if !attribute.arguments().is_empty() => Ok(()),
+        // `collect::lints` reads these.
+        _ if is_level(attribute) => Ok(()),
         "export_name" | "no_mangle" => Err((
             attribute.name().span(),
             Error::Foreign(ForeignError::ExportWithoutExtern),

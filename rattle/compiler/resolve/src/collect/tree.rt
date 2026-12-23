@@ -1,8 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it keeps the levels of the lint `unsafe_code`.
 
 //! Collecting a crate's files in parallel, one depth at a time.
 
+use crate::collect::lints::Levels;
 use crate::collect::options::Dialect;
 use crate::collect::{Collector, Declared, FileId, Kind, Source, Unread};
 use crate::definitions::paths::Paths;
@@ -42,6 +44,7 @@ pub(crate) struct Collected<'s> {
     pub(crate) unread: Vec<Unread>,
     /// Each module that picks its own dialect.
     pub(crate) dialects: Vec<(ItemId, Dialect)>,
+    pub(crate) levels: Levels,
     pub(crate) prelude: Option<(ItemId, Span)>,
     /// The outermost block of each impl's member that has items, with that impl.
     pub(crate) in_impls: Vec<(ItemId, ItemId)>,
@@ -71,6 +74,7 @@ impl<'s> Collected<'s> {
             submodules: Vec::new(),
             unread: Vec::new(),
             dialects: Vec::new(),
+            levels: Levels::new(),
             prelude: None,
             in_impls: Vec::new(),
             crates: Vec::new(),
@@ -327,6 +331,7 @@ impl<'s> Resolver<'s> {
         for &(module, dialect) in &file.dialects {
             self.definitions.pick_dialect(module, dialect);
         }
+        self.definitions.settings.levels.add(&file.levels);
         self.definitions
             .names_mut()
             .add_impls_around(&file.in_impls);

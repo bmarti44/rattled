@@ -1,0 +1,401 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! `forbid(unsafe_code)` and the other levels of that lint, which is the only one that we have.
+//!
+//! It is for what the crate itself writes. As in Rust, what another crate's macro writes doesn't count. A
+//! macro of the crate may not write unsafe code at all where a module, or an item in it, refuses that.
+
+use crate::collect::Source;
+use crate::names::Names;
+use crate::{Definitions, Error};
+use base::checked::to_u32;
+use base::{ItemId, Span};
+use std::collections::HashMap;
+use syntax::{
+    AnyNode, Attribute, Form, Input, Item, ItemKind, List, Nonterminal, Origin, Step, TokenKind,
+    Words,
+};
+
+type Errors = Vec<(Span, Error)>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Level {
+    Allowed,
+    Denied,
+    Forbidden,
+}
+
+/// Any other module has the level of the one around it.
+#[derive(Drop)]
+pub(crate) struct Levels {
+    by_module: HashMap<ItemId, Level>,
+    /// For each module with an item that refuses unsafe code, though the module doesn't, that item's.
+    of_items: HashMap<ItemId, Level>,
+}
+
+impl Levels {
+    pub(crate) fn new() -> Self {
+        Levels {
+            by_module: HashMap::new(),
+            of_items: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn set(&mut self, module: ItemId, level: Level) {
+        self.by_module.insert(module, level);
+    }
+
+    pub(crate) fn note_item(&mut self, module: ItemId, level: Level) {
+        self.of_items.insert(module, level);
+    }
+
+    pub(crate) fn add(&mut self, other: &Levels) {
+        for (&module, &level) in other.by_module.iter() {
+            self.by_module.insert(module, level);
+        }
+        for (&module, &level) in other.of_items.iter() {
+            self.of_items.insert(module, level);
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.by_module.is_empty() && self.of_items.is_empty()
+    }
+
+    pub(crate) fn is_same(&self, other: &Levels) -> bool {
+        self.by_module == other.by_module && self.of_items == other.of_items
+    }
+}
+
+/// The level that one of these gives to the module, where the first counts more.
+pub(crate) fn level_in(names: &Names, all: &[&Levels], module: ItemId) -> Level {
+    let mut next = Some(module);
+    while let Some(current) = next {
+        for levels in all {
+            if let Some(&own) = levels.by_module.get(&current) {
+                return own;
+            }
+        }
+        next = names.parent(current);
+    }
+    Level::Allowed
+}
+
+impl Definitions {
+    /// Whether a macro of this crate can't write unsafe code in the module.
+    pub(crate) fn refuses_unsafe_macros(&self, module: ItemId) -> bool {
+        let (levels, names) = (&self.settings.levels, self.names());
+        if levels.is_empty() {
+            return false;
+        }
+
+        // The items in a body are in its blocks' modules.
+        let mut next = Some(module);
+        while let Some(current) = next {
+            if levels.of_items.contains_key(&current) {
+                return true;
+            }
+            next = if names.is_block(current) {
+                names.parent(current)
+            } else {
+                None
+            };
+        }
+        level_in(names, &[levels], module) != Level::Allowed
+    }
+
+    /// An edit to such a crate is checked as a whole.
+    pub(crate) fn has_levels(&self, new: Source<'_>) -> bool {
+        !self.settings.levels.is_empty() || mentions_lint(new.text())
+    }
+}
+
+pub(crate) fn mentions_lint(text: &str) -> bool {
+    text.contains("unsafe_code")
+}
+
+/// The expander erases the attributes of any other lint.
+pub(crate) fn is_level(attribute: Attribute<'_>) -> bool {
+    matches!(
+        attribute.name().as_str(),
+        "allow" | "deny" | "expect" | "forbid" | "warn"
+    )
+}
+
+/// The level that the attribute sets for the lint. As `warn` has no effect, it allows the code.
+fn written_level(attribute: &str) -> Option<Level> {
+    let mut words = Words::of(attribute);
+    let level = match words.next()? {
+        "allow" | "expect" | "warn" => Level::Allowed,
+        "deny" => Level::Denied,
+        "forbid" => Level::Forbidden,
+        _ => return None,
+    };
+    while let Some(word) = words.next() {
+        if word == "unsafe_code" {
+            return Some(level);
+        }
+    }
+    None
+}
+
+/// Whether the text after a `#` starts such a `deny` or `forbid`, even in a macro's `cfg_attr`.
+fn is_refusal(attribute: &str) -> bool {
+    let Some((name, _)) = attribute.split_once("unsafe_code") else {
+        return false;
+    };
+    let name = name.trim_start().trim_start_matches('!').trim_start();
+    name.starts_with('[') && (name.contains("deny") || name.contains("forbid"))
+}
+
+/// The level after an attribute, where `outer` is the one before it. The spans count from `input`'s start.
+fn after(input: Input<'_>, attribute: Span, name: Span, outer: Level, errors: &mut Errors) -> Level {
+    let Some(written) = input.part(attribute) else {
+        return outer;
+    };
+    let Some(level) = written_level(written.as_str()) else {
+        return outer;
+    };
+    if input.origin_at(name.start()) != Origin::Source {
+        // A macro's `allow` is for what it writes itself.
+        if level != Level::Allowed {
+            errors.push((attribute, Error::LevelInMacro));
+        }
+        return outer;
+    }
+    if outer == Level::Forbidden {
+        if level == Level::Allowed {
+            errors.push((attribute, Error::AllowsForbidden));
+        }
+        return outer;
+    }
+    level
+}
+
+/// The level in a module with these attributes, and with these items if they are in the same file.
+pub(crate) fn level_of_module(
+    input: Input<'_>,
+    attributes: Option<List<'_, Attribute<'_>>>,
+    items: Option<List<'_, Item<'_>>>,
+    outer: Level,
+    errors: &mut Errors,
+) -> Level {
+    let mut level = outer;
+    if let Some(attributes) = attributes {
+        for index in 0..attributes.len() {
+            if let Some(it) = attributes.get(index) {
+                level = after(input, it.span(), it.name().span(), level, errors);
+            }
+        }
+    }
+    if let Some(items) = items {
+        for index in 0..items.len() {
+            if let Some(item) = items.get(index)
+                && let ItemKind::InnerAttribute(it) = item.kind()
+            {
+                level = after(input, it.span(), it.name().span(), level, errors);
+            }
+        }
+    }
+    level
+}
+
+/// Reports the unsafe code in an item, whose span counts from `input`'s start. It gives the level of an
+/// item in it, or of the item itself, that refuses such code where `outer` doesn't.
+pub(crate) fn check_item(
+    input: Input<'_>,
+    item: Span,
+    outer: Level,
+    errors: &mut Errors,
+) -> Option<Level> {
+    let mut search = Search {
+        input,
+        outer,
+        parts: vec![Part {
+            span: item,
+            nonterminal: Nonterminal::Item,
+            level: outer,
+        }],
+        stricter: None,
+        used: Vec::new(),
+        errors: Vec::new(),
+    };
+    while let Some(part) = search.parts.pop() {
+        search.read(part);
+    }
+    search.refuse_unused(item);
+    errors.append(&mut search.errors);
+    search.stricter
+}
+
+/// Some text that the parser reads on its own.
+#[derive(Clone, Copy)]
+struct Part {
+    span: Span,
+    nonterminal: Nonterminal,
+    level: Level,
+}
+
+#[derive(Drop)]
+struct Search<'a> {
+    input: Input<'a>,
+    outer: Level,
+    parts: Vec<Part>,
+    stricter: Option<Level>,
+    /// Where each attribute starts that could set a level.
+    used: Vec<u32>,
+    errors: Errors,
+}
+
+impl Search<'_> {
+    fn read(&mut self, part: Part) {
+        let Some(input) = self.input.part(part.span) else {
+            return;
+        };
+        // Whoever reads the text next reports a syntax error.
+        let parsed = syntax::parse_piece(part.nonterminal, input);
+        let Ok(piece) = &parsed else {
+            return;
+        };
+
+        let (mut reader, mut levels) = (piece.reader(), vec![part.level]);
+        while let Some(step) = reader.step() {
+            let Step::Enter { node, .. } = step else {
+                if matches!(step, Step::Leave(node) if node.form() == Form::Item) {
+                    levels.pop();
+                }
+                continue;
+            };
+
+            let level = levels.last().copied().unwrap_or(part.level);
+            let span = moved(node.span(), part.span);
+            let skipped = match node.form() {
+                _ if step.body().is_some() => Some(Nonterminal::Block),
+                Form::ItemStatement => Some(Nonterminal::Item),
+                Form::Item => {
+                    levels.push(self.enter_item(node, part.span, level));
+                    continue;
+                }
+                Form::Unsafe => {
+                    self.report(Span::new(span.start(), UNSAFE_BYTES), level);
+                    continue;
+                }
+                Form::Attribute => {
+                    if let Some(last) = levels.last_mut() {
+                        *last = self.enter_attribute(node, part.span, level);
+                    }
+                    None
+                }
+                Form::Macro | Form::MacroItem | Form::MacroPattern | Form::MacroType => {
+                    if let Some(call) = self.input.part(span) {
+                        for found in &expansion::unsafe_code_in(call) {
+                            self.report(moved(*found, span), level);
+                        }
+                    }
+                    None
+                }
+                // Only the block counts, and not its functions.
+                Form::Extern => None,
+                _ => continue,
+            };
+            if let Some(nonterminal) = skipped {
+                self.parts.push(Part {
+                    span,
+                    nonterminal,
+                    level,
+                });
+            }
+            reader.pass();
+        }
+    }
+
+    /// Gives the level in the item. Its attributes come first, so they count for its own `unsafe` too.
+    fn enter_item(&mut self, item: AnyNode<'_>, origin: Span, outer: Level) -> Level {
+        let (parts, mut level) = (item.children(), outer);
+        if let Some(attributes) = parts.get(0) {
+            let attributes = attributes.children();
+            for index in 0..attributes.len() {
+                if let Some(it) = attributes.get(index) {
+                    level = self.level_after(it, origin, level);
+                }
+            }
+        }
+        if level != Level::Allowed && self.outer == Level::Allowed {
+            self.stricter = Some(level);
+        }
+
+        if let Some(modifier) = parts.get(UNSAFE_MODIFIER)
+            && modifier.form() != Form::Absent
+        {
+            self.report(moved(modifier.span(), origin), level);
+        }
+        level
+    }
+
+    /// For `#[unsafe(..)]`, and for the `#![..]` of a module in a body.
+    fn enter_attribute(&mut self, attribute: AnyNode<'_>, origin: Span, level: Level) -> Level {
+        let parts = attribute.children();
+        if let Some(name) = parts.get(1) {
+            let name = moved(name.span(), origin);
+            if matches!(self.input.part(name), Some(it) if it.as_str() == "unsafe") {
+                self.report(name, level);
+            }
+        }
+        match parts.get(0) {
+            Some(bang) if bang.form() != Form::Absent => self.level_after(attribute, origin, level),
+            _ => level,
+        }
+    }
+
+    fn level_after(&mut self, attribute: AnyNode<'_>, origin: Span, outer: Level) -> Level {
+        let Some(name) = attribute.children().get(1) else {
+            return outer;
+        };
+        let (whole, name) = (moved(attribute.span(), origin), moved(name.span(), origin));
+        self.used.push(whole.start());
+        after(self.input, whole, name, outer, &mut self.errors)
+    }
+
+    /// The parser skips the attributes of statements and expressions, those of fields are for no item, and
+    /// a macro's text is only tokens. A `deny` or `forbid` there would have no effect, so it is an error.
+    fn refuse_unused(&mut self, item: Span) {
+        let Some(input) = self.input.part(item) else {
+            return;
+        };
+        let (text, mut position) = (input.as_str(), 0);
+        if !mentions_lint(text) {
+            return;
+        }
+        while position < text.len() {
+            let (start, found) = syntax::token_after(text, position);
+            position = start.saturating_add(found.map_or(1, |it| it.1.len()));
+            if !matches!(found, Some((TokenKind::Pound, _))) {
+                continue;
+            }
+
+            let rest = text.get(position..).unwrap_or("");
+            let (attribute, _) = rest.split_once(']').unwrap_or(("", ""));
+            let span = Span::new(to_u32(start), to_u32(attribute.len()).saturating_add(2));
+            let span = moved(span, item);
+            if is_refusal(attribute) && !self.used.contains(&span.start()) {
+                self.errors.push((span, Error::LevelWithoutEffect));
+            }
+        }
+    }
+
+    fn report(&mut self, span: Span, level: Level) {
+        if level != Level::Allowed && self.input.origin_at(span.start()) == Origin::Source {
+            self.errors.push((span, Error::UnsafeCode));
+        }
+    }
+}
+
+const UNSAFE_BYTES: u32 = 6;
+
+/// Which child of an item is its `unsafe`.
+const UNSAFE_MODIFIER: usize = 5;
+
+fn moved(span: Span, origin: Span) -> Span {
+    Span::new(origin.start().saturating_add(span.start()), span.len())
+}

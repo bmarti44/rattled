@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of the lint for unsafe code.
 
 //! What the expander erases from inert attributes and what a derive can still read.
 
@@ -38,6 +39,14 @@ fn only_quoted_field_docs_stay_for_a_derive() {
     let file = erase(source, true).unwrap().unwrap();
     assert!(file.text.contains("doc = \"kept\""));
     assert!(!file.text.contains("false"));
+}
+
+#[test]
+fn only_the_lint_for_unsafe_code_stays() {
+    let source = "#![deny(missing_docs)] #![cfg_attr(unix, forbid(unused, unsafe_code))] fn f() {}";
+    let file = erase(source, true).unwrap().unwrap();
+    assert!(file.text.contains("forbid(unused, unsafe_code)"));
+    assert!(!file.text.contains("missing_docs"));
 }
 
 #[test]

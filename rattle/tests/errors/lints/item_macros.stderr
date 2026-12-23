@@ -1,0 +1,17 @@
+error: a macro can't write a `forbid` or `deny` of `unsafe_code`
+  --> item_macros.rs:12:9
+   |
+12 |         #[deny($lint)]
+   |         ^^^^^^^^^^^^^^
+note: in the macro call at item_macros.rs:17:1
+   |
+17 | strict!(unsafe_code);
+   | ^^^^^^^^^^^^^^^^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> item_macros.rs:23:13
+   |
+23 |             unsafe { *pointer }
+   |             ^^^^^^
+
+found 2 errors

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a crate with levels of the lint `unsafe_code` is resolved again.
 
 //! Resolving one file again, against the rest of its crate as it stands.
 
@@ -32,6 +33,7 @@ impl Definitions {
         let is_leaf = before.is_leaf() && after.is_leaf();
         if self.is_core()
             || self.changes_claim(new)
+            || self.has_levels(new)
             || self.depends_on_reach
             || !self.places.is_empty()
             || self.depends_on_macros(old)

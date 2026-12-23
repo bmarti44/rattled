@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: it checks for unsafe code where a lint refuses that.
 
 //! Finding a crate's items and giving them their names.
 
@@ -7,6 +8,7 @@ mod checks;
 mod crates;
 mod foreign;
 mod impl_name;
+pub(crate) mod lints;
 pub(crate) mod nested;
 pub(crate) mod options;
 mod source;
@@ -17,6 +19,9 @@ pub(crate) use self::foreign::{Foreign, check_marks, is_identifier};
 use crate::attributes::{
     check_ghost_use, check_on_crate, check_on_module, defined_path, find, is_non_exhaustive,
     refuse_inner, string,
+};
+use crate::collect::lints::{
+    Level, Levels, check_item, is_level, level_in, level_of_module, mentions_lint,
 };
 use crate::collect::nested::Nested;
 use crate::collect::options::{Extension, is_option, written_dialect};
@@ -99,10 +104,15 @@ pub(crate) struct Collector<'a, 's> {
     is_rs: bool,
     is_rs_root: bool,
     is_expansion: bool,
+    /// Whether its items are a body's, which were checked with that.
+    is_hoisted: bool,
+    mentions_lint: bool,
     input: syntax::Input<'s>,
     /// The names of the files before it, and of the dependencies.
     outer: &'a Names,
     writers: &'a Writers,
+    /// Those of the files before it.
+    levels: &'a Levels,
     /// The items in constant expressions that are yet to be hoisted.
     in_constants: BTreeMap<u32, base::Span>,
     /// The file's own, and the modules around it.
@@ -132,14 +142,18 @@ impl<'a, 's> Collector<'a, 's> {
             is_rs: source.extension == Extension::Rs,
             is_rs_root: source.extension == Extension::Rs && source.module == outer.names().root(),
             is_expansion: source.is_expansion,
+            is_hoisted: outer.names().is_block(module.path.id()),
+            mentions_lint: mentions_lint(source.text()),
             input: source.file.input(),
             outer: outer.names(),
             writers: &outer.writers,
+            levels: &outer.settings.levels,
             in_constants: blocks::items_in_constants(source.file),
             names: outer.names().around(module.path.id()),
             path_counts,
             found: Collected::new(module.order.clone(), items.len()),
         };
+        collector.read_level_of_file(module.path.id(), source);
         collector.collect_items(&module.path, items);
 
         let Collector {
@@ -184,9 +198,13 @@ impl<'a, 's> Collector<'a, 's> {
         origin: syntax::ItemIn<'s>,
     ) -> Outcome<Option<Inline<'s>>> {
         let item = origin.item();
+        if matches!(item.kind(), ItemKind::InnerAttribute(it) if is_level(it)) {
+            return Ok(None);
+        }
         if self.add_sites(module, item)? {
             return Ok(None);
         }
+        self.check_unsafe_code(module.id(), item);
 
         if let ItemKind::Extern { abi, .. } = item.kind() {
             self.collect_extern(module, item, abi, &origin.members())?;
@@ -224,6 +242,50 @@ impl<'a, 's> Collector<'a, 's> {
                 at(name.span(), self.add_submodule(path, name.span().start()))?;
                 Ok(None)
             }
+        }
+    }
+
+    /// An expansion has no such attribute.
+    fn read_level_of_file(&mut self, module: ItemId, source: Source<'s>) {
+        let outer = level_in(&self.names, &[self.levels], module);
+        let mut errors = Vec::new();
+        let items = Some(source.file.items());
+        let level = level_of_module(self.input, None, items, outer, &mut errors);
+        if level != outer {
+            self.found.levels.set(module, level);
+        }
+        self.report_unsafe_code(errors);
+    }
+
+    /// For an item that no expansion takes the place of.
+    fn check_unsafe_code(&mut self, module: ItemId, item: Item<'s>) {
+        let outer = level_in(&self.names, &[&self.found.levels, self.levels], module);
+        if outer == Level::Allowed && !self.mentions_lint {
+            return;
+        }
+
+        let mut errors = Vec::new();
+        if let ItemKind::Module { name, items } = item.kind() {
+            let attributes = Some(item.attributes());
+            let level = level_of_module(self.input, attributes, items, outer, &mut errors);
+            if level != outer {
+                self.found
+                    .levels
+                    .set(module.child(name.as_str()), level);
+            }
+        } else if let Some(level) = check_item(self.input, item.span(), outer, &mut errors) {
+            self.found.levels.note_item(module, level);
+        }
+        if !self.is_hoisted {
+            self.report_unsafe_code(errors);
+        }
+    }
+
+    fn report_unsafe_code(&mut self, errors: Vec<(base::Span, Error)>) {
+        for (span, error) in errors {
+            self.found
+                .errors
+                .push(Diagnostic::new(self.file, span, error));
         }
     }
 

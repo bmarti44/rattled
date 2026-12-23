@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a boolean as an attribute's value.
+// Changed by the Rattled project: a boolean as an attribute's value, and the lint `unsafe_code`.
 
 //! What becomes of one attribute.
 
@@ -91,6 +91,9 @@ impl Sifted {
             tokens.spelling(third),
         ) {
             Role::Inert if !is_alone(tokens, part) => return Err(Error::MalformedAttribute),
+            Role::Inert if sets_unsafe_code(tokens, part) => {
+                self.kept.push(bytes_of(tokens, part));
+            }
             Role::Inert => {
                 let has_text = tokens.is(second, TokenKind::Eq)
                     && tokens.is(third, TokenKind::Quoted);
@@ -139,13 +142,30 @@ pub(super) fn role_of(name: &str, next: &str, third: &str) -> Role {
         "cfg" => Role::Condition,
         "cfg_attr" => Role::Conditional,
         "test" => Role::Test,
-        // There are no lints.
+        // There is one lint, whose attributes `sift` keeps.
         "allow" | "automatically_derived" | "deny" | "deprecated" | "expect" | "forbid" | "warn" =>
             Role::Inert,
         // The build sets the limits.
         "doc" | "recursion_limit" | "type_length_limit" => Role::Inert,
         _ => Role::Other,
     }
+}
+
+/// Whether it is an `allow`, a `deny` or the like, and names that lint.
+fn sets_unsafe_code(tokens: &Tokens, part: Stretch) -> bool {
+    let name = next_plain(tokens, part.start);
+    if !matches!(
+        tokens.spelling(name),
+        "allow" | "deny" | "expect" | "forbid" | "warn"
+    ) {
+        return false;
+    }
+    for index in part.start..part.end {
+        if tokens.spelling(index) == "unsafe_code" {
+            return true;
+        }
+    }
+    false
 }
 
 /// The attributes that a `cfg_attr` with these arguments stands for, from the last to the first.

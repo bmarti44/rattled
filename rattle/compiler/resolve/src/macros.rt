@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a macro can't write unsafe code where that is refused.
 
 //! Expanding the calls outside bodies.
 //!
@@ -774,6 +775,9 @@ fn explained(
 ) -> Rewritten
     ensures { IfOk result λ it. outcome ≡ Ok it }
 {
+    if let Some(call) = finder.refused {
+        return Err((call, Error::MacroWritesUnsafeCode));
+    }
     match outcome {
         Ok(rewritten) => Ok(rewritten),
         Err((span, error)) => Err((span, finder.explain(error))),
