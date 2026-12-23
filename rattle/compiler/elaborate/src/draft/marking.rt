@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts can be checked.
 
 //! Noting what each statement does with its places.
 
@@ -78,6 +79,7 @@ impl Draft {
             Rvalue::Value(value)
             | Rvalue::Unary(_, value)
             | Rvalue::Cast(value)
+            | Rvalue::CheckedCast(_, value)
             | Rvalue::Repeat(value, _)
             | Rvalue::ToSlice(value, _) => self.mark_value(value),
             Rvalue::Binary(_, left, right) | Rvalue::Checked(_, left, right) => {

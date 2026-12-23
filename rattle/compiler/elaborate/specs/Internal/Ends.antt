@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: casts can be checked.
 
 -- How long each of a draft's tables has to be, for the ids in a value. An `_end` is for its places,
 -- and a `_terms` is for the inference's types.
@@ -93,6 +94,7 @@ rvalue_end (Rvalue.Unary _ value) = value_end value
 rvalue_end (Rvalue.Binary _ left right) = max (value_end left) (value_end right)
 rvalue_end (Rvalue.Checked _ left right) = max (value_end left) (value_end right)
 rvalue_end (Rvalue.Cast value) = value_end value
+rvalue_end (Rvalue.CheckedCast _ value) = value_end value
 rvalue_end (Rvalue.Repeat value _) = value_end value
 rvalue_end (Rvalue.ToSlice value _) = value_end value
 rvalue_end (Rvalue.Function callee) = callee_end callee
@@ -163,6 +165,7 @@ rvalue_terms (Rvalue.Unary _ value) = value_terms value
 rvalue_terms (Rvalue.Binary _ left right) = max (value_terms left) (value_terms right)
 rvalue_terms (Rvalue.Checked _ left right) = max (value_terms left) (value_terms right)
 rvalue_terms (Rvalue.Cast value) = value_terms value
+rvalue_terms (Rvalue.CheckedCast ty value) = max (value_terms value) (ty_end ty)
 rvalue_terms (Rvalue.Repeat value ty) = max (value_terms value) (ty_end ty)
 rvalue_terms (Rvalue.ToSlice value ty) = max (value_terms value) (ty_end ty)
 rvalue_terms (Rvalue.Table ty _) = ty_end ty

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts can be checked.
 
 //! Operands, destinations and callees. One that isn't a local goes through a temporary.
 
@@ -190,7 +191,7 @@ impl Emitter {
             Rvalue::Unary(op, value) => body::Rvalue::Unary(op, self.operand(cx, value)),
             Rvalue::Binary(op, left, right) | Rvalue::Checked(Operator { op, .. }, left, right) =>
                 body::Rvalue::Binary(op, self.operand(cx, left), self.operand(cx, right)),
-            Rvalue::Cast(value) => self.cast(cx, value),
+            Rvalue::Cast(value) | Rvalue::CheckedCast(_, value) => self.cast(cx, value),
             Rvalue::Construct(variant, fields) => body::Rvalue::Construct(
                 variant,
                 self.operands(cx, None, fields, None),

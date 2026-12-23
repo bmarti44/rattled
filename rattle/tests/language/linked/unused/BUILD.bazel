@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the program has no checks.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -8,5 +9,7 @@ program_test(
     # A verdict needs a definition of the type that it names.
     proved = False,
     status = 7,
+    # It calls into crates that rest on their proofs.
+    unchecked = True,
     deps = ["//tests/language/linked/mid"],
 )

@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: explain_test is new.
+# Changed by the Rattled project: explain_test and checks_test are new.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -132,6 +132,17 @@ logic_test(
     data = [":core"],
     program = "swapped.sh",
     tags = ["manual"],
+)
+
+logic_test(
+    name = "checks_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = [":core"],
+    program = "checks.sh",
+    tags = [
+        "runs_program",
+    ],
 )
 
 logic_test(

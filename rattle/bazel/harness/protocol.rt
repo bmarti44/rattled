@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test may ask for something, even if the harness has no proof.
 
 //! What a harness and `run_tests.sh` agree on.
 
@@ -8,11 +9,12 @@ const PASSED: u8 = 50;
 const RETURNED_AN_ERROR: u8 = 51;
 pub const NO_SUCH_TEST: u8 = 52;
 
-/// Takes the id and the path of each test, and gives the exit status.
+/// Takes the id and the path of each test, and gives the exit status. `unsafe` is for a `requires io`, which nothing
+/// shows if this has no proof. A test's own code is checked all the same.
 macro_rules! run_requested {
     ($($id:literal => $test:path,)*) => {
         match protocol::requested() {
-            $(Some($id) => protocol::Outcome::status($test()),)*
+            $(Some($id) => protocol::Outcome::status(unsafe { $test() }),)*
             _ => protocol::NO_SUCH_TEST,
         }
     };

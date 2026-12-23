@@ -85,22 +85,29 @@ class Judging(unittest.TestCase):
     def test_what_did_not_end_is_not_compared(self):
         for ending in ("ran out of time", "ran out of stack", "aborted: StackOverflow", "the interpreter returned 1", ""):
             compared, wrong, others = self.judge(interpreter=(ending, "1\n0 live\n"))
-            self.assertEqual((compared, wrong), (["dev", "O3", "Rust"], []))
+            self.assertEqual((compared, wrong), (["dev", "O3", "unchecked", "Rust"], []))
             self.assertEqual(others, [f"interpreter: {ending}"])
             self.assertEqual(self.judge(unoptimized=(ending, ""))[0], [])
 
     def test_what_printed_nothing_is_not_compared(self):
         silent = ("returned 0", "0 live\n")
         self.assertEqual(self.judge(**dict.fromkeys(["unoptimized", *WAYS], silent))[0], [])
-        self.assertEqual(self.judge(**dict.fromkeys(["unoptimized", "dev", "O3", "interpreter"], silent))[1], ["Rust"])
+        self.assertEqual(self.judge(**dict.fromkeys(["unoptimized", *WAYS[:-1]], silent))[1], ["Rust"])
 
     def test_programs_that_could_not_start_are_not_compared(self):
-        failed = dict.fromkeys(["unoptimized", "dev", "O3", "Rust"], ("returned 1", ""))
+        failed = dict.fromkeys(["unoptimized", "dev", "O3", "unchecked", "Rust"], ("returned 1", ""))
         self.assertEqual(self.judge(**failed, interpreter=("the interpreter returned 1", ""))[:2], ([], []))
 
-    def test_what_is_undefined_is_not_compared(self):
-        self.assertEqual(self.judge(interpreter=("undefined without a proof", "1\n"), O3=("returned 0", "2\n"))[:2], ([], []))
-        self.assertEqual(self.judge(interpreter=("faulted: Overflow", "1\n"))[1], ["interpreter"])
+    def test_a_check_stops_only_what_has_checks(self):
+        others = [way for way in WAYS if way != "unchecked"]
+        stopped = dict.fromkeys(["unoptimized", *others], ("panicked", "1\n"))
+        self.assertEqual(self.judge(**stopped, unchecked=("died of signal 11", "2\n"))[:2], (others, []))
+
+    def test_an_undefined_step_always_counts(self):
+        fault = ("faulted: Overflow", "1\n")
+        for first in ("returned 0", "panicked", "ran out of time", "ran out of stack"):
+            self.assertIn("interpreter", self.judge(unoptimized=(first, "1\n"), interpreter=fault)[1])
+        self.assertEqual(self.judge(interpreter=fault), (WAYS, ["interpreter"], []))
 
 
 class Explaining(unittest.TestCase):
@@ -130,7 +137,8 @@ class Explaining(unittest.TestCase):
 class Adding(unittest.TestCase):
     def reasons(self, machines, *findings, without=None):
         """Why the night fails, if one machine compared everything but this, and found these."""
-        found = [[topic, {way: 5 for way in WAYS if (topic, way) != without}, {}, []] for topic in [PLAIN, *TOPICS]]
+        done = {topic: [way for way in random_tests.ways_to_run(topic) if (topic, way) != without] for topic in [PLAIN, *TOPICS]}
+        found = [[topic, dict.fromkeys(ways, 5), {}, []] for topic, ways in done.items()]
         found.append(["order", {}, {}, findings])
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as out:
             (Path(folder) / "random-0").mkdir()
@@ -154,7 +162,8 @@ class Adding(unittest.TestCase):
 
     def test_what_did_not_happen(self):
         self.assertEqual(self.reasons(2), ["- 1 of 2 machines gave a result"])
-        self.assertEqual(self.reasons(1, without=("order", "O3")), ["- order: nothing was compared with O3"])
+        for missing in (("order", "O3"), (PLAIN, "unchecked")):
+            self.assertEqual(self.reasons(1, without=missing), ["- {}: nothing was compared with {}".format(*missing)])
 
 
 if __name__ == "__main__":

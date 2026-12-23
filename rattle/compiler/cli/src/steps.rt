@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: code that no theorem covers has checks, or says that it has none.
 
 //! What each step reads and writes.
 
@@ -138,7 +139,7 @@ pub fn object(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let outcome = session.object(pool);
     check_layouts(arguments, &session)?;
     let object = outcome.map_err(|errors| render::errors(&session, &errors))?;
-    let outcome = with_own_versions(&mut session, used, pool);
+    let outcome = with_own_versions(arguments, &mut session, used, pool);
     check_layouts(arguments, &session)?;
     let versions = outcome?;
 
@@ -152,6 +153,7 @@ pub fn object(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 /// Adds those that the crate's two interfaces record.
 #[unconfined]
 fn with_own_versions(
+    arguments: &Arguments<'_>,
     session: &mut Session,
     mut versions: Versions,
     pool: &Pool,
@@ -162,13 +164,21 @@ fn with_own_versions(
     let layouts = session
         .codegen_interface(pool)
         .map_err(|errors| render::errors(session, &errors))?;
-    add_own_versions(&mut versions, &interface, &layouts);
+    add_own_versions(arguments, &mut versions, &interface, &layouts);
     Ok(versions)
 }
 
-pub fn add_own_versions(versions: &mut Versions, interface: &Interface, layouts: &Arc<Unit>) {
+pub fn add_own_versions(
+    arguments: &Arguments<'_>,
+    versions: &mut Versions,
+    interface: &Interface,
+    layouts: &Arc<Unit>,
+) {
     versions.add_interface(interface);
     add_layouts(versions, interface, layouts);
+    if arguments.lacks_checks() {
+        versions.set_unchecked(arguments.crate_name);
+    }
 }
 
 #[unconfined]
@@ -190,12 +200,12 @@ pub fn imports(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 #[unconfined]
 pub fn link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let (versions, inputs) = open_objects(arguments, pool)?;
-    check_versions(&versions)?;
+    check_versions(arguments, &versions)?;
     link_inputs(arguments, inputs, pool)
 }
 
-pub fn check_versions(objects: &[Versions]) -> Result<(), String> {
-    link_versions::check(objects).map_err(
+pub fn check_versions(arguments: &Arguments<'_>, objects: &[Versions]) -> Result<(), String> {
+    link_versions::check(objects, arguments.is_unchecked).map_err(
         |error| format!("error: {}", messages::version_error(&error)),
     )
 }
@@ -442,6 +452,7 @@ fn load(
     session.find_tests_below();
     session.set_features(arguments.features_of(arguments.crate_name));
     session.set_debug_assertions(arguments.has_debug_assertions(arguments.crate_name));
+    session.set_checked(arguments.is_checked(arguments.crate_name));
     session.set_edition(arguments.edition_of(arguments.crate_name));
     session.set_variables(arguments.variables_of(arguments.crate_name));
     session.set_may_be_library(has_name(&arguments.library_crates, arguments.crate_name));

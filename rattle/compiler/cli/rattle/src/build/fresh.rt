@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a build refuses crates that lack the checks of the others.
 
 //! Specializes a session's program as a fresh build does, which leaves out some code that nothing uses.
 //! So an error there mustn't fail the session either.
@@ -47,7 +48,7 @@ pub fn objects(
             own.extend(specialized.bodies());
         }
     }
-    steps::check_versions(&versions)?;
+    steps::check_versions(arguments, &versions)?;
 
     let below = [bodies::read_reached(&own, &exports, pool)?];
     match objects::compile_reached(

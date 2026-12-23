@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
-// however it is spelled, and a step that shows MIR.
+// however it is spelled, a step that shows MIR, and checks in code that no theorem covers.
 
 //! The command line.
 
@@ -39,6 +39,9 @@ steps:
 
 options:
   --unproved                allow an executable with no verdict; build and link require this
+  --unchecked               leave out the checks of indexes, overflow, division and casts that code
+                            has if no theorem covers it. Each step for a program needs this if one
+                            does, and a proof reads interfaces that were made with it
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
   --watch                   the same, but each time that one of its files changes
@@ -46,8 +49,9 @@ options:
   --if-io-tests INTERFACE   only write an empty file, unless one of the interfaces so given has a
                             test with `io` clauses; this is for those tests' harness
   --library-crates NAME,... the crates that are the standard library's, and so can declare
-                            intrinsics, system calls and lang items; a step needs the
-                            contracts of each that is below it, even indirectly
+                            intrinsics, system calls and lang items, and have none of the
+                            checks; a step needs the contracts of each that is below it,
+                            even indirectly
   --feature CRATE/NAME      make `cfg(feature = \"NAME\")` hold in that crate's `.rs` files
   --no-debug-assertions CRATE
                             make `cfg(debug_assertions)` fail in that crate's `.rs` files, and
@@ -189,6 +193,7 @@ pub enum Level {
 #[derive(Drop)]
 pub struct Arguments<'a> {
     pub step: Step,
+    pub is_unchecked: bool,
     pub crate_name: &'a str,
     pub library_crates: Vec<&'a str>,
     /// Each with its crate's name first.
@@ -249,6 +254,7 @@ impl<'a> Arguments<'a> {
         let mut words = words.iter();
         let mut arguments = Arguments {
             step: parse_step(words.next().map_or("", |word| word.as_str()))?,
+            is_unchecked: false,
             crate_name: "",
             library_crates: Vec::new(),
             features: Vec::new(),
@@ -311,6 +317,8 @@ impl<'a> Arguments<'a> {
                 return Err(String::from(USAGE));
             } else if word.as_str() == "--unproved" {
                 allows_unproved = true;
+            } else if word.as_str() == "--unchecked" {
+                arguments.is_unchecked = true;
             } else if word.as_str() == "--incremental" {
                 arguments.is_incremental = true;
             } else if word.as_str() == "--watch" {
@@ -591,6 +599,17 @@ impl<'a> Arguments<'a> {
         !has_name(&self.without_debug_assertions, krate)
     }
 
+    /// Whether this crate's code checks while it runs what a proof would show. The standard library's
+    /// is proved, and so is that of a step for a verdict.
+    pub fn is_checked(&self, krate: &str) -> bool {
+        writes_code(self.step) && !self.is_unchecked && !has_name(&self.library_crates, krate)
+    }
+
+    /// Whether the crate's code has to say that it has none of these checks.
+    pub fn lacks_checks(&self) -> bool {
+        self.is_unchecked && !has_name(&self.library_crates, self.crate_name)
+    }
+
     /// The last one that was given counts.
     pub fn edition_of(&self, krate: &str) -> Option<u16> {
         let given = self.editions.iter().rfind(|it| it.0 == krate)?;
@@ -695,6 +714,15 @@ fn check_unproved(step: Step, is_allowed: bool) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+/// Whether the step writes code that no theorem covers, or puts a program together from such code.
+fn writes_code(step: Step) -> bool {
+    writes_unproved(step)
+        || matches!(
+            step,
+            Step::Interface | Step::CodegenInterface | Step::Mir | Step::Object | Step::Bodies
+        )
 }
 
 /// Whether the step writes an executable with no verdict.

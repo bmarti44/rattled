@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a build says whether a crate's code has checks.
 
 //! The conditions of `cfg`. The target fixes all but `test`, `debug_assertions` and the features.
 
@@ -33,6 +34,8 @@ pub struct Configuration {
     /// Each value for which `feature = ".."` holds.
     pub features: Vec<String>,
     pub has_debug_assertions: bool,
+    /// Whether its code checks while it runs what a proof would show, since it has none.
+    pub is_checked: bool,
     /// The year of the edition that its `.rs` files are written for.
     pub edition: u16,
     /// What `env!` finds: each name, with its value.
@@ -48,6 +51,7 @@ impl Configuration {
             tests,
             features: Vec::new(),
             has_debug_assertions: true,
+            is_checked: false,
             edition: Configuration::NEWEST_EDITION,
             variables: Vec::new(),
             tests_below: Vec::new(),

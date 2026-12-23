@@ -54,7 +54,7 @@ fn bad_wrapped_variant(hand: Hand) {
 #[derive(Clone, Copy)]
 struct Unequal;
 
-impl PartialEq for Unequal {
+unsafe impl PartialEq for Unequal {
     fn eq(&self, _other: &Unequal) -> bool {
         false
     }
@@ -77,3 +77,5 @@ fn bad_unassigned() { let Some(_): Option<u8>; }
 fn all_chars(it: char) { match it { ..='\u{D7FF}' | '\u{E000}'.. => {} } }
 fn bad_before_surrogates(it: char) { match it { ..'\u{D7FF}' | '\u{E000}'.. => {} } }
 fn bad_after_surrogates(it: char) { match it { ..='\u{D7FF}' | '\u{E001}'.. => {} } }
+
+// Changed by the Rattled project: without a proof, such an impl is `unsafe`.

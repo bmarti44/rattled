@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts can be checked.
 
 //! A draft's statements.
 //!
@@ -95,6 +96,8 @@ pub(crate) enum Rvalue {
     /// Arithmetic that aborts, or gives a NaN, where `Binary` has a precondition.
     Checked(Operator, Value, Value),
     Cast(Value),
+    /// From this type. It aborts where `Cast` has a precondition, but keeps a NaN between floats.
+    CheckedCast(Ty, Value),
     Construct(u32, List),
     /// With the array's length, as is the next.
     Repeat(Value, Ty),

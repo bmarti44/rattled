@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error for a crate that lacks the checks of the others.
 
 //! The wording of errors.
 
@@ -55,6 +56,10 @@ pub fn version_error(error: &link_versions::Error) -> String {
         ),
         Error::SameName(krate) =>
             format!("two crates are named `{}`, so rename one", krate.as_str()),
+        Error::Unchecked(krate) => format!(
+            "`{}` was compiled with `--unchecked`, so compile it again without, or the whole program with it",
+            krate.as_str()
+        ),
     }
 }
 

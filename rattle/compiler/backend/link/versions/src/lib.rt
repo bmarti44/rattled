@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a file also says whether its code lacks checks.
 
 //! Checks that each object of an unproved link was compiled against the others' current interfaces.
 //!
@@ -10,6 +11,9 @@
 //!
 //! A version leaves out names, so a stale object still links if a `pub use` changed. A specialized object
 //! copies bodies from its dependencies, so those have a version too.
+//!
+//! Code that no theorem covers checks while it runs what a proof would show, unless the compiler was told
+//! `--unchecked`. An object says so, and then only a program that was told the same takes it.
 
 #![targets("x86_64-linux")]
 #![total(derives)]
@@ -32,6 +36,8 @@ type List = IdVec<(), Version>;
 pub struct Versions {
     own: List,
     used: List,
+    /// A crate whose code lacks its checks, if the file has any such code.
+    unchecked: Option<Name>,
 }
 
 #[derive(Drop)]
@@ -41,6 +47,8 @@ pub enum Error {
     Missing(Name, Name),
     /// Two objects are of crates with this name, so their items share ids.
     SameName(Name),
+    /// This crate lacks the checks of the others.
+    Unchecked(Name),
 }
 
 impl Versions {
@@ -48,7 +56,13 @@ impl Versions {
         Versions {
             own: List::new(),
             used: List::new(),
+            unchecked: None,
         }
+    }
+
+    /// Says that this crate's code was compiled with `--unchecked`.
+    pub fn set_unchecked(&mut self, krate: &str) {
+        self.unchecked = Some(Name::new(krate));
     }
 
     pub fn add_interface(&mut self, interface: &Interface) {
@@ -85,6 +99,7 @@ impl Versions {
 
         let mut versions = Versions::none();
         versions.own.push((krate, hasher.finish()));
+        versions.unchecked = self.unchecked.clone();
         versions
     }
 
@@ -112,17 +127,27 @@ impl Versions {
         let mut copy = Versions::none();
         append(&mut copy.own, &self.own);
         append(&mut copy.used, &self.used);
+        copy.unchecked = self.unchecked.clone();
         copy
     }
 
     pub fn into_bytes(self) -> Vec<u8> {
-        let Versions { own, used } = self;
-        encoding::to_bytes(&(own, used))
+        let Versions {
+            own,
+            used,
+            unchecked,
+        } = self;
+        encoding::to_bytes(&((own, used), unchecked))
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let (own, used) = encoding::from_bytes::<(List, List)>(bytes).ok()?;
-        Some(Versions { own, used })
+        let ((own, used), unchecked) =
+            encoding::from_bytes::<((List, List), Option<Name>)>(bytes).ok()?;
+        Some(Versions {
+            own,
+            used,
+            unchecked,
+        })
     }
 
     pub fn krate(&self) -> Name {
@@ -134,8 +159,13 @@ impl Versions {
 }
 
 /// Takes what each object of a link records.
-pub fn check(objects: &[Versions]) -> Result<(), Error> {
+pub fn check(objects: &[Versions], allows_unchecked: bool) -> Result<(), Error> {
     check_names(objects)?;
+    'modes: for object in objects {
+        if !allows_unchecked && let Some(krate) = &object.unchecked {
+            return Err(Error::Unchecked(krate.clone()));
+        }
+    }
 
     let current = hashes_of(objects);
     'objects: for object in objects {

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a build refuses crates that lack the checks of the others.
 
 //! A whole program's build in one process. It checks no proof, so it gives no verdict.
 //!
@@ -83,7 +84,7 @@ fn build_listed<'a>(
     } else {
         build.add_at_once(schedule, listed, pool, started, most_threads)?;
     }
-    steps::check_versions(&build.versions)?;
+    steps::check_versions(arguments, &build.versions)?;
 
     match config::of(arguments).generator() {
         Generator::Baseline => link(arguments, joined(&build.own), build, pool)?,

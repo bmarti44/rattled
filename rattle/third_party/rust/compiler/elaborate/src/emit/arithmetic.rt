@@ -1,6 +1,7 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: casts too can be checked.
 
-//! Checked arithmetic, which is written in place.
+//! Checked arithmetic and checked casts, which are written in place.
 //!
 //! An operator is a scope that is named for its method, and whose last statement sets the result. The
 //! proof generator takes it as one step, and relies on these exact statements.
@@ -15,6 +16,9 @@
 //! | `a / b`, `%` | Integers | `b == 0`, or `b` is -1 and `a` is the least value |
 //! | `a << b`, `>>` | Integers | `b` is at least the width of `a` |
 //! | `a + b` and so on | Floats | Never: it works on `MaybeNan`, and then chooses the bits |
+//! | `a as T` | Integers | Casting back doesn't give `a`, or the sign differs |
+//! | `a as T` | An integer and a float | One of them, as an `i64`, isn't `a`, or is beyond the float's digits |
+//! | `a as T` | Floats | Casting back gives less or more than `a` |
 //!
 //! A literal divisor or amount that passes its check gets none.
 
@@ -31,7 +35,7 @@ use crate::emit::Emitter;
 use crate::op::{Number, Operator};
 use base::{ItemId, SmallVec};
 use body::{BinaryOp, Callee, Operand, Rvalue, Site, Statement, Step, UnaryOp, Variable};
-use types::{Head, IntTy, LangItem, Scalar, Ty};
+use types::{FloatTy, Head, IntTy, LangItem, Scalar, Ty};
 
 /// The left one and the right one.
 type Operands = (Operand, Operand);
@@ -39,7 +43,9 @@ type Operands = (Operand, Operand);
 /// A word has this many bits on every target, and may have more.
 const LEAST_WORD_WIDTH: u64 = 32;
 
-/// In the order of `core::panicking::failed_operator`. All but the last two are overflows.
+const MOST_WORD_WIDTH: u64 = 64;
+
+/// In the order of `core::panicking::failed_operator`. All but the last three are overflows.
 #[derive(Clone, Copy)]
 enum Reason {
     Add,
@@ -52,6 +58,7 @@ enum Reason {
     Neg,
     DivByZero,
     RemByZero,
+    Cast,
 }
 
 impl Emitter {
@@ -97,6 +104,163 @@ impl Emitter {
             }
         }
         self.end_scope(start);
+    }
+
+    /// Casts a number, unless the type that it is cast to lacks it.
+    #[inline(never)]
+    pub(crate) fn assign_checked_cast(
+        &mut self,
+        cx: &mut Context<'_>,
+        site: Site,
+        destination: Variable,
+        from: Ty,
+        to: Ty,
+        number: Operand,
+    )
+        requires known {
+            CanEmit self.old cx.old.types × HasTy cx.old.types from × HasTy cx.old.types to
+        }
+        requires destination { WroteVariable self.old.builder destination }
+        requires wrote { WroteOperand self.old.builder number }
+        ensures continues { Continues self.old self.new }
+        ensures typed { Extends cx.old.types cx.new.types }
+    {
+        self.borrow_file_for_operation(cx);
+        let start = self.in_scope.len();
+        let scope = self.builder.named(self.span, "cast");
+        self.builder.begin_scope(scope);
+        let word = cx.types.leaf(Head::Scalar(Scalar::Int(IntTy::I64)));
+        let value = match (cx.types.head(from), cx.types.head(to)) {
+            (Head::Scalar(Scalar::Float(a)), Head::Scalar(Scalar::Float(b))) => {
+                let loose = cx.types.leaf(Head::Scalar(Scalar::MaybeNan(b)));
+                let cast = self.between_floats(cx, (a, from), (b, loose), number);
+                self.call_intrinsic(cx, site, destination, LangItem::ChooseBits, &[loose, to], &[cast]);
+                return self.end_scope(start);
+            }
+            (Head::Scalar(Scalar::Float(float)), Head::Scalar(Scalar::Int(int))) => {
+                let whole = self.whole(cx, from, word, number);
+                self.check_digits(cx, float, word, whole);
+                self.same_integer(cx, (IntTy::I64, word), (int, to), whole)
+            }
+            (Head::Scalar(Scalar::Int(int)), Head::Scalar(Scalar::Float(float))) => {
+                let whole = self.same_integer(cx, (int, from), (IntTy::I64, word), number);
+                self.check_digits(cx, float, word, whole);
+                whole
+            }
+            (Head::Scalar(Scalar::Int(a)), Head::Scalar(Scalar::Int(b))) => self.same_integer(
+                cx,
+                (a, from),
+                (b, to),
+                number,
+            ),
+            (Head::Scalar(Scalar::Char), Head::Scalar(Scalar::Int(int))) => {
+                let code = cx.types.leaf(Head::Scalar(Scalar::Int(IntTy::U32)));
+                let number = self.computed(cx, code, Rvalue::Cast(number));
+                self.same_integer(cx, (IntTy::U32, code), (int, to), number)
+            }
+            _ => number,
+        };
+        self.builder
+            .push(site, Statement::Assign(destination, Rvalue::Cast(value)));
+        self.end_scope(start);
+    }
+
+    /// Gives an operand of the second type, or the same one if that type has every number of the first.
+    fn same_integer(
+        &mut self,
+        cx: &mut Context<'_>,
+        from: (IntTy, Ty),
+        to: (IntTy, Ty),
+        number: Operand,
+    ) -> Operand
+        requires known {
+            CanEmit self.old cx.old.types × HasTy cx.old.types from.1 × HasTy cx.old.types to.1
+        }
+        requires wrote { WroteOperand self.old.builder number }
+        ensures continues { Continues self.old self.new }
+        ensures typed { Extends cx.old.types cx.new.types }
+        ensures wrote { WroteOperand self.new.builder result }
+    {
+        if holds(to.0, from.0) {
+            return self.computed(cx, to.1, Rvalue::Cast(number));
+        }
+        let lang = LangItem::TruncatingCast;
+        let cast = self.result_of(cx, to.1, lang, &[from.1, to.1], &[copied(number)]);
+        if widths_of(from.0).1 > widths_of(to.0).0 {
+            let back = self.result_of(cx, from.1, lang, &[to.1, from.1], &[copied(cast)]);
+            self.abort_if(cx, Reason::Cast, BinaryOp::Ne, copied(number), back);
+        }
+        if from.0.is_signed() != to.0.is_signed() {
+            let (ty, signed) = if from.0.is_signed() {
+                (from.1, number)
+            } else {
+                (to.1, copied(cast))
+            };
+            let zero = Operand::Constant(self.ty(cx, ty), 0);
+            self.abort_if(cx, Reason::Cast, BinaryOp::Lt, signed, zero);
+        }
+        cast
+    }
+
+    /// Gives a float as an `i64`, which is `word`. It aborts on a fraction, a NaN and most that don't fit.
+    fn whole(&mut self, cx: &mut Context<'_>, from: Ty, word: Ty, number: Operand) -> Operand
+        requires known {
+            CanEmit self.old cx.old.types × HasTy cx.old.types from × HasTy cx.old.types word
+        }
+        requires wrote { WroteOperand self.old.builder number }
+        ensures continues { Continues self.old self.new }
+        ensures typed { Extends cx.old.types cx.new.types }
+        ensures wrote { WroteOperand self.new.builder result }
+    {
+        let (there, again) = (LangItem::SaturatingCast, LangItem::RoundingCast);
+        let whole = self.result_of(cx, word, there, &[from, word], &[copied(number)]);
+        let back = self.result_of(cx, from, again, &[word, from], &[copied(whole)]);
+        self.abort_if(cx, Reason::Cast, BinaryOp::Ne, number, back);
+        whole
+    }
+
+    /// A float has every whole number up to a limit, and lacks some beyond it.
+    fn check_digits(&mut self, cx: &mut Context<'_>, float: FloatTy, word: Ty, whole: Operand)
+        requires known { CanEmit self.old cx.old.types × HasTy cx.old.types word }
+        requires wrote { WroteOperand self.old.builder whole }
+        ensures continues { Continues self.old self.new }
+        ensures typed { Extends cx.old.types cx.new.types }
+    {
+        let (term, limit) = (self.ty(cx, word), 1u64.wrapping_shl(digits_of(float)));
+        let (most, least) = (
+            Operand::Constant(term, limit),
+            Operand::Constant(term, 0u64.wrapping_sub(limit)),
+        );
+        self.abort_if(cx, Reason::Cast, BinaryOp::Gt, copied(whole), most);
+        self.abort_if(cx, Reason::Cast, BinaryOp::Lt, copied(whole), least);
+    }
+
+    /// Gives the float as a `to.1`, which may be a NaN. A NaN stays one.
+    fn between_floats(
+        &mut self,
+        cx: &mut Context<'_>,
+        from: (FloatTy, Ty),
+        to: (FloatTy, Ty),
+        number: Operand,
+    ) -> Operand
+        requires known {
+            CanEmit self.old cx.old.types × HasTy cx.old.types from.1 × HasTy cx.old.types to.1
+        }
+        requires wrote { WroteOperand self.old.builder number }
+        ensures continues { Continues self.old self.new }
+        ensures typed { Extends cx.old.types cx.new.types }
+        ensures wrote { WroteOperand self.new.builder result }
+    {
+        let lang = LangItem::RoundingCast;
+        let cast = self.result_of(cx, to.1, lang, &[from.1, to.1], &[copied(number)]);
+        if from.0 == FloatTy::Binary64 && to.0 == FloatTy::Binary32 {
+            let loose = cx.types.leaf(Head::Scalar(Scalar::MaybeNan(from.0)));
+            let own = self.result_of(cx, loose, lang, &[from.1, loose], &[number]);
+            let back = self.result_of(cx, loose, lang, &[to.1, loose], &[copied(cast)]);
+            self.abort_if(cx, Reason::Cast, BinaryOp::Lt, copied(own), copied(back));
+            self.abort_if(cx, Reason::Cast, BinaryOp::Gt, own, back);
+        }
+        cast
     }
 
     /// Gives the result as a `loose`, which may be a NaN.
@@ -443,6 +607,44 @@ fn overflow_of(lang: LangItem) -> Reason {
         LangItem::Shl => Reason::Shl,
         LangItem::Shr => Reason::Shr,
         _ => Reason::Neg,
+    }
+}
+
+/// Whether some number of the first type can't be cast to the second without loss, or a NaN can't.
+pub(crate) fn cast_has_precondition(from: Scalar, to: Scalar) -> bool {
+    match (from, to) {
+        (Scalar::Int(from), Scalar::Int(to)) => !holds(to, from),
+        (Scalar::Char, Scalar::Int(to)) => !holds(to, IntTy::U32),
+        (Scalar::Int(from), Scalar::Float(to)) => widths_of(from).1 > digits_of(to) as u64,
+        (Scalar::Float(_), Scalar::Int(_) | Scalar::Float(_)) => true,
+        _ => false,
+    }
+}
+
+/// Whether the first has each number of the second, on every target.
+fn holds(int: IntTy, other: IntTy) -> bool {
+    let (room, needed) = (widths_of(int).0, widths_of(other).1);
+    int == other
+        || match (int.is_signed(), other.is_signed()) {
+            (true, false) => needed < room,
+            (false, true) => false,
+            _ => needed <= room,
+        }
+}
+
+/// The least and the most bits that it has on any target.
+fn widths_of(int: IntTy) -> (u64, u64) {
+    match width_of(int) {
+        Some(bits) => (bits, bits),
+        None => (LEAST_WORD_WIDTH, MOST_WORD_WIDTH),
+    }
+}
+
+/// It has each whole number of so many bits.
+fn digits_of(float: FloatTy) -> u32 {
+    match float {
+        FloatTy::Binary32 => 24,
+        FloatTy::Binary64 => 53,
     }
 }
 

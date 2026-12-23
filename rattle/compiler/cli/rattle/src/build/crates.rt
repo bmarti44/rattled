@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: each crate says whether its code has checks.
 
 //! The crates that the command line lists.
 
@@ -22,6 +23,8 @@ pub struct Crate<'a> {
     pub below: Vec<usize>,
     pub features: Vec<String>,
     pub has_debug_assertions: bool,
+    /// Whether its code checks while it runs what a proof would show.
+    pub is_checked: bool,
     pub edition: Option<u16>,
     pub variables: Vec<(String, String)>,
     pub is_library: bool,
@@ -220,6 +223,7 @@ fn parse_one<'a>(
         path,
         features: arguments.features_of(name),
         has_debug_assertions: arguments.has_debug_assertions(name),
+        is_checked: arguments.is_checked(name),
         edition: arguments.edition_of(name),
         variables: arguments.variables_of(name),
         is_library: has_name(&arguments.library_crates, name),

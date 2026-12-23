@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a number is cut off before a cast that would lose bits.
 
 //! Results of 17 to 57 bytes from C's functions, and to C from ours.
 
@@ -62,7 +63,7 @@ unsafe extern "C" {
 fn made<const SIZE: usize>(first: u8, e: i32, step: u64) -> Bytes<SIZE> {
     let mut bytes = [0; SIZE];
     for index in 0..SIZE {
-        bytes[index] = (first as u64 + index as u64 * step + e as u64) as u8;
+        bytes[index] = ((first as u64 + index as u64 * step + e as u64) & 0xff) as u8;
     }
     Bytes(bytes)
 }

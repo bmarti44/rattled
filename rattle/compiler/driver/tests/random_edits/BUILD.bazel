@@ -1,11 +1,13 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the unproved program runs without checks, since it rests on the compiler's proofs.
 
 load("//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "random_edits",
     proved = False,
+    unchecked = True,
     const_eval = True,
     logic = "//compiler:backend_logic",
     threads = 8,

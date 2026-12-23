@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a failed bounds check says the index and the length.
+// Changed by the Rattled project: a failed bounds check says the index and the length, and a cast can
+// fail.
 
 //! How the library panics.
 
@@ -157,7 +158,8 @@ const fn failure(reason: u8) -> &'static str {
         6 => "attempt to shift right with overflow",
         7 => "attempt to negate with overflow",
         8 => "attempt to divide by zero",
-        _ => "attempt to calculate the remainder with a divisor of zero",
+        9 => "attempt to calculate the remainder with a divisor of zero",
+        _ => "attempt to cast with loss",
     }
 }
 

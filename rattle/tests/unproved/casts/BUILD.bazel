@@ -1,0 +1,26 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "casts",
+    proved = False,
+    deps = ["//library/std"],
+)
+
+rattle_test(
+    name = "casts_test",
+    size = "small",
+    crate = ":casts",
+    proved = False,
+)
+
+rattle_test(
+    name = "casts_o3_test",
+    size = "small",
+    crate = ":casts",
+    fallback = False,
+    o3 = True,
+    proved = False,
+)

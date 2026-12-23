@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the tests run without checks, since they rest on the compiler's proofs.
 
 load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 
@@ -8,6 +9,7 @@ rattle_library(
     name = "matching_tests",
     const_eval = True,
     proved = False,
+    unchecked = True,
     deps = [
         "//library/std",
         "//tools/frames/hooks",
@@ -19,4 +21,5 @@ rattle_test(
     const_eval = True,
     crate = ":matching_tests",
     proved = False,
+    unchecked = True,
 )

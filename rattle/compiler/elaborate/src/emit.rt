@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts can be checked.
 
 //! From a finished draft to a typed body.
 
@@ -27,7 +28,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Tests use IsFalse };
 ghost { from native.List use length as vec_len };
 
-mod arithmetic;
+pub(crate) mod arithmetic;
 mod awaits;
 mod captures;
 mod in_place;
@@ -403,6 +404,13 @@ impl Emitter {
             Op::Assign(place, Rvalue::Cast(value))
                 if let Head::AsyncBlock(index) = cx.types.head(self.draft.places().ty(place)) => {
                 self.start_block(cx, site, place, index, value)
+            }
+            Op::Assign(place, Rvalue::CheckedCast(from, value)) => {
+                let operand = self.operand(cx, value);
+                let destination = self.destination(cx, place);
+                let to = self.draft.places().ty(place);
+                self.assign_checked_cast(cx, site, destination, from, to, operand);
+                self.deliver(cx, place, destination);
             }
             Op::Assign(place, rvalue) => {
                 let value = self.rvalue(cx, rvalue);

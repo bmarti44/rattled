@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a file of bodies also says whether its code lacks checks.
 
 //! The steps that write a crate's bodies, and an optimized object from those. Only `link` takes such an
 //! object, so it gets no verdict.
@@ -38,7 +39,7 @@ pub fn bodies(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         Ok(all) => all,
         Err(errors) => return Err(render::errors(&session, &errors)),
     };
-    add_own_versions(&mut versions, &interface, &layouts);
+    add_own_versions(arguments, &mut versions, &interface, &layouts);
     let parts = mir_library::to_parts(&bodies, false);
     let has_directory = arguments.export_output.is_some();
     let exported = mir_library::to_parts(&bodies.export(Visible::Generic), has_directory);
@@ -92,7 +93,11 @@ pub fn object(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 
     let crates = if arguments.is_whole_program {
         // The object has every crate, so it depends on no other.
-        let taken = std::mem::replace(&mut versions, Versions::none());
+        let mut whole = Versions::none();
+        if arguments.lacks_checks() {
+            whole.set_unchecked(arguments.crate_name);
+        }
+        let taken = std::mem::replace(&mut versions, whole);
         vec![as_one(arguments, taken, own, rest)?]
     } else if let Level::O3 = arguments.level() {
         with_whole(own, rest, &mut versions, arguments.limits)?
@@ -236,7 +241,7 @@ fn as_one(
         all.push(versions);
         crates.push(bodies);
     }
-    check_versions(&all)?;
+    check_versions(arguments, &all)?;
 
     let mut roots = vec![ItemId::root(arguments.crate_name).child("main")];
     'crates: for bodies in &crates {

@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts can be checked.
 
-//! Checked operators and indices, and lossy casts.
+//! Checked operators, indices and casts, and lossy casts.
 //!
-//! Under those settings, none has a precondition. `emit::arithmetic` writes an operator's check in
-//! place. One on 128 bits and a float's `%` call their trait's method, since an optimizing backend
-//! would decline a function that held them.
+//! Under those settings, none has a precondition. `emit::arithmetic` writes the check of an operator or
+//! a cast in place. An operator on 128 bits and a float's `%` call their trait's method, since an
+//! optimizing backend would decline a function that held them. This is what the others become, with
+//! lossy casts:
 //!
 //! | Source | On | Becomes |
 //! |---|---|---|
@@ -28,6 +30,7 @@ ghost { from RattleLemmas.Options use IfSome };
 
 use crate::Error;
 use crate::drops::would_recur;
+use crate::emit::arithmetic::cast_has_precondition;
 use crate::op::{Callee, Name, Number, Op, Operator, Rvalue, Value};
 use crate::place::{Origin, Place, Step, Use};
 use crate::walk::effects::Effect;
@@ -51,6 +54,18 @@ impl<'a> Walk<'a> {
         requires known { IsReady self.now }
     {
         self.tree.settings().checked_operations && self.is_run_time
+    }
+
+    /// Whether a cast from the first type to the second gets a check.
+    pub(crate) fn checks_cast(&self, from: Ty, to: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now from × HasTy self.now to }
+    {
+        self.is_run_time
+            && self.tree.settings().has_checked_casts()
+            && match (self.cx.types.head(from), self.cx.types.head(to)) {
+                (Head::Scalar(from), Head::Scalar(to)) => cast_has_precondition(from, to),
+                _ => false,
+            }
     }
 
     /// Whether this is the whole value of a written `drop`.

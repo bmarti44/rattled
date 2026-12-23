@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a function whose body has a type that its signature lacks.
 
 # Checks that a static links if it copies a pointer to a dependency's private function. It runs those
 # programs, so it needs a sandbox.
@@ -22,6 +23,8 @@ exits() {
 }
 
 exits 4 'const fn add(x: u8) -> u8 { x + 3 } pub const fn pointer() -> fn(u8) -> u8 { add }' 'lib::pointer()'
+exits 5 'const fn add(x: u8) -> u8 { let both = (x, 4); both.0 + both.1 }
+    pub const fn pointer() -> fn(u8) -> u8 { add }' 'lib::pointer()'
 exits 6 'trait T { fn m(x: u8) -> u8 { x + 5 } } struct P; impl T for P {} pub const G: fn(u8) -> u8 = P::m;' lib::G
 exits 8 'trait T { fn m(x: u8) -> u8; } struct P; impl T for P { fn m(x: u8) -> u8 { x + 7 } }
     pub const G: fn(u8) -> u8 = <P as T>::m;' lib::G

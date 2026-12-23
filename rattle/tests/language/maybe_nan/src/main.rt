@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it takes a signaling NaN too, which the interpreter may choose.
 
 //! A float literal is a `MaybeNan` where one is expected, and both widths have the same methods.
 
@@ -33,7 +34,7 @@ fn methods_hold() -> bool {
         & (clamped(narrow * narrow * narrow) == 3.0)
         & (clamped(no_narrow) == 1.0)
         & (narrow.abs().to_bits() == 0x4080_0000)
-        & (no_narrow.to_bits() & 0x7fc0_0000 == 0x7fc0_0000)
+        & (no_narrow.to_bits() & 0x7fff_ffff > 0x7f80_0000)
         & no_narrow.abs().is_nan()
         & no_wide.min(no_wide).is_nan()
         & !wide.is_nan()

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: printing_test's program has no checks.
 
 """Tests of the compiler's crates."""
 
@@ -27,8 +28,9 @@ def printing_test(name, arguments = [], in_source = False, **kwargs):
     """Builds the program NAME. NAME_test checks that, given `arguments`, it prints the package's file stdout.
 
     With in_source it runs in the package's folder, and may read any source. So its result isn't cached.
+    The program runs without checks, since it rests on the compiler's proofs.
     """
-    rattle_binary(name = name, **kwargs)
+    rattle_binary(name = name, unchecked = True, **kwargs)
     sh_test(
         name = name + "_test",
         size = "large",

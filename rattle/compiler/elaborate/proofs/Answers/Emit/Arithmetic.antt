@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: answers for the checked casts.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Arithmetic {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,6 +9,10 @@ from Rattle.elaborate.crate.needs {𝓁} use
     emit-arithmetic-impl-Emitter-abort_on-call_function-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-abort_on-result_of-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-assign_checked-call_intrinsic-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-assign_checked_cast-call_intrinsic-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-between_floats-result_of-back-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-between_floats-result_of-cast-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-between_floats-result_of-own-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-call_function-loop-ty-init-goal,
     emit-arithmetic-impl-Emitter-call_function-loop-ty-preserved-goal,
     emit-arithmetic-impl-Emitter-call_function-ty-requires-clause-known-goal,
@@ -15,7 +20,11 @@ from Rattle.elaborate.crate.needs {𝓁} use
     emit-arithmetic-impl-Emitter-on_floats-result_of-left-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-on_floats-result_of-right-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-product-call_intrinsic-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-same_integer-result_of-back-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-same_integer-result_of-cast-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-signed_sum-result_of-wrapped-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-whole-result_of-back-requires-clause-wrote-goal,
+    emit-arithmetic-impl-Emitter-whole-result_of-whole-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-word_width-result_of-count-requires-clause-wrote-goal,
     emit-arithmetic-impl-Emitter-word_width-result_of-requires-clause-wrote-goal
 from Rattle.elaborate.specs.Lemmas.Bounds use bounds
@@ -103,3 +112,38 @@ pub emit-arithmetic-impl-Emitter-abort_on-call_function-requires-clause-wrote :
     emit-arithmetic-impl-Emitter-abort_on-call_function-requires-clause-wrote-goal
 emit-arithmetic-impl-Emitter-abort_on-call_function-requires-clause-wrote known =
     grind bounds
+
+pub emit-arithmetic-impl-Emitter-assign_checked_cast-call_intrinsic-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-assign_checked_cast-call_intrinsic-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-assign_checked_cast-call_intrinsic-requires-clause-wrote known =
+    grind bounds
+
+pub emit-arithmetic-impl-Emitter-between_floats-result_of-back-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-between_floats-result_of-back-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-between_floats-result_of-back-requires-clause-wrote known =
+    grind bounds
+
+pub emit-arithmetic-impl-Emitter-between_floats-result_of-cast-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-between_floats-result_of-cast-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-between_floats-result_of-cast-requires-clause-wrote known =
+    grind bounds
+
+pub emit-arithmetic-impl-Emitter-between_floats-result_of-own-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-between_floats-result_of-own-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-between_floats-result_of-own-requires-clause-wrote known = grind bounds
+
+pub emit-arithmetic-impl-Emitter-same_integer-result_of-back-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-same_integer-result_of-back-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-same_integer-result_of-back-requires-clause-wrote known = grind bounds
+
+pub emit-arithmetic-impl-Emitter-same_integer-result_of-cast-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-same_integer-result_of-cast-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-same_integer-result_of-cast-requires-clause-wrote known = grind bounds
+
+pub emit-arithmetic-impl-Emitter-whole-result_of-back-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-whole-result_of-back-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-whole-result_of-back-requires-clause-wrote known = grind bounds
+
+pub emit-arithmetic-impl-Emitter-whole-result_of-whole-requires-clause-wrote :
+    emit-arithmetic-impl-Emitter-whole-result_of-whole-requires-clause-wrote-goal
+emit-arithmetic-impl-Emitter-whole-result_of-whole-requires-clause-wrote known = grind bounds

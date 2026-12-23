@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts can be checked.
 
 //! The variables that a statement uses.
 
@@ -70,6 +71,7 @@ impl Draft {
             Rvalue::Value(value)
             | Rvalue::Unary(_, value)
             | Rvalue::Cast(value)
+            | Rvalue::CheckedCast(_, value)
             | Rvalue::Repeat(value, _)
             | Rvalue::ToSlice(value, _)
             | Rvalue::Function(Callee::Pointer(value)) => self.add_root_of_value(value, found),

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a checked cast has a location too.
 
 //! The locations that panics print, such as `src/main.rs:7:5`. Each is where an error would point.
 //!
@@ -292,6 +293,7 @@ fn blamed(scope: &Scope, member: &Member, tree: &Tree, kind: ExprKind, span: Spa
         ExprKind::Binary(op, ..) | ExprKind::Assign(Some(op), ..) => may_fail(op).then_some(
             span.start(),
         ),
+        ExprKind::Cast(_) => tree.settings().has_checked_casts().then_some(span.start()),
         ExprKind::Call(Callee::Item(id, _), arguments) => {
             if !takes_location(scope.definitions.items().find(id)?) {
                 return None;

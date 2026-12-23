@@ -37,12 +37,10 @@ PLAIN = "plain"  # the programs of two crates, which have no topic
 TOPICS = re.findall(r"^mod (?!foreign;)(\w+);", (RANDOM / "src/topics.rt").read_text(encoding="utf-8"), re.MULTILINE)
 DIALECT = "#![dialect(Rust)]"
 
-BUILDS = {"unoptimized": ["--baseline"], "dev": [], "O3": ["-O3"]}
-WAYS = ["dev", "O3", "interpreter", "Rust"]  # each is compared with "unoptimized"
+BUILDS = {"unoptimized": ["--baseline"], "dev": [], "O3": ["-O3"], "unchecked": ["-O3", "--unchecked"]}
+WAYS = ["dev", "O3", "unchecked", "interpreter", "Rust"]  # each is compared with "unoptimized"
 # How a run ends that got to its end. Any other ending, such as "ran out of time", allows no comparison.
 FINISHED = ("returned ", "panicked", "died ", "faulted: ", "deadlocked")
-# Plain Rattle demands a proof that these can't happen. Without one, no way to run a program that does them is right.
-UNDEFINED = re.compile(r"faulted: (Overflow|DivisionByZero|ShiftOutOfRange|LossyCast|NanResult|IndexOutOfRange)$")
 
 with (ROOT / "docs/known-problems.csv").open(encoding="utf-8") as rows:
     STANDING = {row["id"] for row in csv.DictReader(rows) if row["status"] in ("open", "limit")}
@@ -156,6 +154,11 @@ def brackets(lines):
 # ---- Compiling
 
 
+def ways_to_run(topic):
+    """What applies to a topic's programs. In Rust's dialect each program has the checks, and only that is Rust too."""
+    return [way for way in WAYS if way != ("Rust" if topic == PLAIN else "unchecked")]
+
+
 def crates(topic):
     """Each crate of a program, with those of the others that it names."""
     if topic == PLAIN:
@@ -246,7 +249,7 @@ class Compilers:
                 break
             blank_refused(program, report)
 
-        rest = [self.build(topic, "dev"), self.build(topic, "O3")]
+        rest = [self.build(topic, way) for way in ways_to_run(topic) if way in BUILDS]
         for name, others in needs.items():
             if name != "app":
                 rest.append(self.one_crate("interface", name, others, f"{name}.rti", "--codegen-output", f"{name}.rtc"))
@@ -289,7 +292,7 @@ def execute(command, cwd):
 def run_case(compilers, program, case, folder):
     """How each way to run a case ended, and what it printed."""
     results = {}
-    for way in (*BUILDS, *([] if program.topic == PLAIN else ["Rust"])):
+    for way in [way for way in ("unoptimized", *ways_to_run(program.topic)) if way != "interpreter"]:
         with tempfile.TemporaryDirectory(dir=folder) as cwd:
             if program.topic == "files":
                 furnish(Path(cwd))
@@ -304,8 +307,6 @@ def run_case(compilers, program, case, folder):
         ending = {"aborted: UserAbort": "panicked"}.get(ending, ending.replace("exited with status", "returned"))
     else:
         ending = f"the interpreter {ending}"
-    if program.topic == PLAIN and UNDEFINED.match(ending):
-        ending = "undefined without a proof"
     results["interpreter"] = ending, output
     return results
 
@@ -316,18 +317,21 @@ def run_case(compilers, program, case, folder):
 def judge(results):
     """The ways that can be compared with the first, those that disagree with it, and why the others can't."""
     first = results["unoptimized"]
-    if results["interpreter"][0] == "undefined without a proof":
-        return [], [], ["undefined without a proof"]
     compared, wrong, others = [], [], []
     for way in [way for way in WAYS if way in results]:
         stopped = [ending for ending, _ in (first, results[way]) if not ending.startswith(FINISHED)]
         if stopped:
             others.append(f"{way}: {stopped[0]}")
+        elif way == "unchecked" and first[0] == "panicked":
+            others.append("unchecked: a check may have stopped the others")
         elif results[way] == first and first[1] in ("", "0 live\n"):
             others.append(f"{way}: printed nothing")  # as when neither could start
         else:
             compared.append(way)
             wrong += [way] if results[way] != first else []
+        # An undefined step is wrong, even with nothing to compare it with.
+        if results[way][0].startswith("faulted") and way not in wrong:
+            wrong.append(way)
     return compared, wrong, others
 
 
@@ -423,8 +427,8 @@ def add_up(machines, folder):
     print("\nNot compared: " + ", ".join(f"{reason} {count}" for reason, count in others.most_common()) + "\n")
 
     wrong = [f"{len(files)} of {machines} machines gave a result"] if len(files) != machines else []
-    for topic, ways in compared.items():
-        missing = [way for way in WAYS if not ways[way] and (topic, way) != (PLAIN, "Rust")]
+    for topic, counts in compared.items():
+        missing = [way for way in ways_to_run(topic) if not counts[way]]
         wrong += [f"{topic}: nothing was compared with {' or '.join(missing)}"] if missing else []
     for (topic, what, known), places in sorted(alike.items()):
         seed, case = min(places)

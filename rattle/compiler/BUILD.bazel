@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: allowed_uses is new.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:proofs.bzl", "rattle_logic")
@@ -818,6 +819,7 @@ sh_test(
         "//compiler/proving/validation:validation_files",
         "//compiler/resolve:resolve_files",
         "//compiler/resolve/tests:resolve_tests_files",
+        "//compiler/resolve/tests/allowed:allowed_uses_files",
         "//compiler/resolve/tests/loader:crate_loader_files",
         "//compiler/syntax:syntax_files",
         "//compiler/syntax/expand:expansion_files",

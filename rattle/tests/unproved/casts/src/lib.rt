@@ -1,0 +1,74 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! `as` in a `.rt` file that no theorem covers. It gives the same number, or it ends the program.
+
+mod narrow;
+
+use std::hint::black_box;
+
+macro_rules! kept {
+    ($($name:ident: $($number:expr => $To:ident $same:expr),+;)*) => {$(
+        #[test]
+        fn $name() {
+            $(assert!(black_box($number) as $To == $same);)+
+        }
+    )*};
+}
+
+macro_rules! lost {
+    ($($name:ident: $number:expr => $To:ident;)*) => {$(
+        #[test]
+        #[should_panic(expected = "attempt to cast with loss")]
+        fn $name() {
+            black_box(black_box($number) as $To);
+        }
+    )*};
+}
+
+kept! {
+    narrower: 255i32 => u8 255, 127u32 => i8 127, -128i64 => i8 -128, u64::MAX as u128 => u64 u64::MAX;
+    wider: 200u8 => i16 200, -1i8 => i128 -1, 4000000000u32 => i64 4000000000;
+    other_sign: 127u8 => i8 127, 0i8 => u64 0, i64::MAX => u64 9223372036854775807, 5i8 => u8 5;
+    words: u64::MAX => usize usize::MAX, i64::MIN => isize isize::MIN, usize::MAX => u64 u64::MAX;
+    characters: 'ÿ' => u8 255, 'a' => i8 97, '\u{10ffff}' => i32 0x10ffff, b'a' => char 'a';
+    booleans: true => u8 1, false => i64 0;
+    to_floats: 1u64 << 53 => f64 9007199254740992.0, -16777216i32 => f32 -16777216.0, i32::MIN => f64 -2147483648.0;
+    from_floats: 255.0f64 => u8 255, -128.0f32 => i8 -128, -0.0f64 => u8 0, 16777216.0f32 => u128 16777216;
+    between_floats: 0.5f64 => f32 0.5, 0.5f32 => f64 0.5, f64::INFINITY => f32 f32::INFINITY, 0.1f64 => f64 0.1;
+}
+
+lost! {
+    too_large: 256i32 => u8;
+    too_small: -129i32 => i8;
+    a_sign: -1i8 => u8;
+    a_sign_that_would_extend: -1i8 => u64;
+    a_sign_of_a_narrower: -1i64 => u8;
+    a_new_sign: 128u8 => i8;
+    a_new_sign_that_casts_back: 0xffff_ff80u32 => i8;
+    half_of_a_long: 1u128 << 64 => u64;
+    a_long_sign: i128::MIN => i64;
+    a_word: usize::MAX => isize;
+    a_word_to_a_number: usize::MAX => u32;
+    a_character: 'Ā' => u8;
+    a_character_to_a_sign: 'ÿ' => i8;
+    a_digit_of_a_double: (1u64 << 53) + 1 => f64;
+    a_digit_of_a_single: -16777217i32 => f32;
+    a_long_as_a_double: u128::MAX => f64;
+    a_fraction: 0.5f64 => u8;
+    a_large_float: 256.0f64 => u8;
+    a_negative_float: -1.0f32 => u32;
+    one_past_an_unsigned_word: 18446744073709551616.0f64 => u64;
+    one_past_a_signed_word: 9223372036854775808.0f64 => i64;
+    one_past_a_single_that_rounds_back: 4294967296.0f32 => u32;
+    no_number: f64::NAN => i32;
+    no_end: f64::INFINITY => u64;
+    digits_of_a_double: 0.1f64 => f32;
+    a_range_of_a_double: 1e300f64 => f32;
+}
+
+#[test]
+fn a_nan_stays_one() {
+    assert!((black_box(f64::NAN) as f32).is_nan());
+    assert!((black_box(f32::NAN) as f64).is_nan());
+}

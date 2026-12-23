@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: plain Rattle assigns a constant in one step in checked code too.
 
 //! Expressions as values.
 
@@ -498,14 +499,13 @@ impl<'a> Walk<'a> {
         let is_trivial = self.cx.is_trivial(self.tree.ty(target));
         self.bound_to = self.name_of(target);
         let is_one_step = is_trivial
-            && !self.may_call_library()
-            && matches!(
-                self.tree.kind(source),
-                ExprKind::Constant(_)
-                    | ExprKind::Unary(..)
-                    | ExprKind::Binary(..)
-                    | ExprKind::Cast(_)
-            );
+            && match self.tree.kind(source) {
+                // In the Rust dialect, an error about an assignment names all of it.
+                ExprKind::Constant(_) => !self.tree.settings().lossy_casts,
+                ExprKind::Unary(..) | ExprKind::Binary(..) | ExprKind::Cast(_) =>
+                    !self.may_call_library(),
+                _ => false,
+            };
         if let ExprKind::Variable(variable) = self.tree.kind(target)
             && is_one_step
         {

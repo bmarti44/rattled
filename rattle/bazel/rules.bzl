@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: --output_groups=mir gives the MIR, and a verdict can take whole crates.
+# Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, and an unproved
+# program has checks.
 
 """Rules for the crates that this compiler builds.
 
@@ -12,6 +13,10 @@ An unproved binary links the standard library's code at O3, whatever the level o
 
 A binary gets a dev build, or with `o3 = True` the fastest code (compiler/backend). A proved one is compiled whole,
 by its verdict. In an unproved dev build, each object also reads the generic and inline bodies of every crate below.
+
+The code of a program without a verdict checks while it runs what a proof would show, unless it says `unchecked = True`.
+That goes for each crate below it, proved or not, but for the standard library. So each other library has two sets of
+files. Those without checks lie in `_unchecked/`. They are what its proofs are about, and all that a proved program needs.
 
 NAME.tests is the same crate as a library, with its tests. Building a proved crate proves that too, and every crate below.
 Building an unproved one proves nothing, and nor does building a library with `--output_groups=code`.
@@ -41,8 +46,14 @@ CrateInfo = provider(
         "o3_objects": "Like objects, at O3.",
         "whole_program_object": "The File of one object at O3, for it and all the crates below it.",
         "test_list": "The File that lists its tests.",
+        "unchecked": "The same crate without checks, as another CrateInfo, or None if this one has none.",
     },
 )
+
+# How a crate is compiled. Only a library is compiled in two ways, and the second needs a place of its own.
+_CHECKED = struct(folder = "", options = [])
+_UNCHECKED = struct(folder = "", options = ["--unchecked"])
+_UNCHECKED_TOO = struct(folder = "_unchecked/", options = ["--unchecked"])
 
 # This leaves the amount to the compiler.
 _DEFAULT_FUEL = -1
@@ -50,13 +61,29 @@ _DEFAULT_FUEL = -1
 # Every unproved program waits for the library's code at O3.
 _LIBRARY_THREADS = 8
 
-def _run_step(ctx, step, extension, arguments, inputs, other_outputs = [], least_threads = 1):
+def _mode(ctx):
+    """How a program is compiled, or a crate for its own sake. What is proved needs no checks."""
+    is_proved = getattr(ctx.attr, "proved", False)
+    if is_proved and ctx.attr.unchecked:
+        fail("`unchecked` needs `proved = False`")
+    return _UNCHECKED if is_proved or ctx.attr.unchecked else _CHECKED
+
+def _compiled_in(mode, crate):
+    return crate if mode == _CHECKED else crate.unchecked or crate
+
+def _dependencies(ctx, mode):
+    return [_compiled_in(mode, dep[CrateInfo]) for dep in ctx.attr.deps]
+
+def _declare(ctx, mode, extension):
+    return ctx.actions.declare_file("%s%s.%s" % (mode.folder, ctx.label.name, extension))
+
+def _run_step(ctx, mode, step, extension, arguments, inputs, other_outputs = [], least_threads = 1):
     threads = max(ctx.attr.threads, least_threads)
-    output = ctx.actions.declare_file("%s.%s" % (ctx.label.name, extension))
+    output = _declare(ctx, mode, extension)
 
     common = ctx.actions.args()
     common.add(step)
-    common.add_all(crate_words(ctx))
+    common.add_all(crate_words(ctx) + mode.options)
     common.add("--threads", threads)
     common.add("--output", output)
     if output.extension == "unproved":
@@ -75,8 +102,8 @@ def _run_step(ctx, step, extension, arguments, inputs, other_outputs = [], least
     )
     return output
 
-def _run_source_step(ctx, step, extension, codegen_interfaces = [], other_outputs = {}, options = []):
-    interfaces = [dep[CrateInfo].interface for dep in ctx.attr.deps]
+def _run_source_step(ctx, mode, step, extension, codegen_interfaces = [], other_outputs = {}, options = []):
+    interfaces = [dep.interface for dep in _dependencies(ctx, mode)]
 
     arguments = ctx.actions.args().add_all(options)
     arguments.add_all(interfaces, before_each = "--interface")
@@ -84,15 +111,15 @@ def _run_source_step(ctx, step, extension, codegen_interfaces = [], other_output
     for option, file in other_outputs.items():
         arguments.add(option, file)
     arguments.add(ctx.file.root)
-    return _run_step(ctx, step, extension, arguments, ctx.files.srcs + interfaces + codegen_interfaces, other_outputs.values())
+    return _run_step(ctx, mode, step, extension, arguments, ctx.files.srcs + interfaces + codegen_interfaces, other_outputs.values())
 
-def _for_constants(ctx):
+def _for_constants(ctx, mode):
     """The codegen interfaces that every step of the crate takes. Most crates need none, and wait for none."""
-    return [dep[CrateInfo].codegen_interface for dep in ctx.attr.deps] if ctx.attr.const_eval else []
+    return [dep.codegen_interface for dep in _dependencies(ctx, mode)] if ctx.attr.const_eval else []
 
-def _optimize(ctx, extension, options, bodies, below, least_threads = 1):
+def _optimize(ctx, mode, extension, options, bodies, below, least_threads = 1):
     arguments = ctx.actions.args().add(bodies).add_all(below).add_all(options)
-    return _run_step(ctx, "object", extension, arguments, depset([bodies], transitive = [below]), least_threads = least_threads)
+    return _run_step(ctx, mode, "object", extension, arguments, depset([bodies], transitive = [below]), least_threads = least_threads)
 
 def _fuel_options(ctx):
     return [] if ctx.attr.fuel == _DEFAULT_FUEL else ["--fuel", str(ctx.attr.fuel)]
@@ -107,35 +134,35 @@ def _check_names(named_interfaces):
         if first != interface.owner:
             fail("%s and %s are both crates named `%s`, so rename one" % (first, interface.owner, name))
 
-def _compile(ctx):
-    deps = [dep[CrateInfo] for dep in ctx.attr.deps]
+def _compile(ctx, mode, unchecked = None):
+    deps = _dependencies(ctx, mode)
     below = [dep.codegen_interface for dep in deps]
 
-    layouts = ctx.actions.declare_file(ctx.label.name + ".rtc")
-    export = ctx.actions.declare_file(ctx.label.name + ".rtg")
-    bodies = _run_source_step(ctx, "bodies", "rtb", below, {"--export-output": export})
+    layouts = _declare(ctx, mode, "rtc")
+    export = _declare(ctx, mode, "rtg")
+    bodies = _run_source_step(ctx, mode, "bodies", "rtb", below, {"--export-output": export})
     exports_below = depset(transitive = [dep.exports for dep in deps])
     bodies_below = depset(transitive = [dep.bodies for dep in deps])
 
     # `rattle build` links the .rts that lies beside a crate's interface, or with `--baseline` the .rto. At O3 it reads the .rtb.
     ships_optimized = is_library(ctx) and not ctx.attr.keeps_tests
     plain, optimized, threads = ("baseline.rto", "rto", _LIBRARY_THREADS) if ships_optimized else ("rto", "crates.rts", 1)
-    baseline = _run_source_step(ctx, "object", plain, below, options = ["--baseline"])
-    at_o3 = _optimize(ctx, optimized, ["-O3"], bodies, bodies_below, threads)
+    baseline = _run_source_step(ctx, mode, "object", plain, below, options = ["--baseline"])
+    at_o3 = _optimize(ctx, mode, optimized, ["-O3"], bodies, bodies_below, threads)
     if ships_optimized:
-        dev = ctx.actions.declare_file(ctx.label.name + ".rts")
+        dev = _declare(ctx, mode, "rts")
         ctx.actions.symlink(output = dev, target_file = at_o3)
     else:
-        dev = _optimize(ctx, "rts", _fuel_options(ctx), bodies, exports_below)
+        dev = _optimize(ctx, mode, "rts", _fuel_options(ctx), bodies, exports_below)
 
-    interface = _run_source_step(ctx, "interface", "rti", below, {"--codegen-output": layouts})
+    interface = _run_source_step(ctx, mode, "interface", "rti", below, {"--codegen-output": layouts})
     named_interfaces = depset([(crate_name(ctx), interface)], transitive = [dep.named_interfaces for dep in deps])
     _check_names(named_interfaces)
 
     return CrateInfo(
         interface = interface,
         codegen_interface = layouts,
-        mir = depset([_run_source_step(ctx, "mir", "rtm", _for_constants(ctx))], transitive = [dep.mir for dep in deps]),
+        mir = depset([_run_source_step(ctx, mode, "mir", "rtm", _for_constants(ctx, mode))], transitive = [dep.mir for dep in deps]),
         objects = _above(at_o3 if ships_optimized else baseline, [dep.objects for dep in deps]),
         unoptimized_objects = _above(baseline, [dep.unoptimized_objects for dep in deps]),
         bodies = depset([bodies], transitive = [bodies_below]),
@@ -143,8 +170,9 @@ def _compile(ctx):
         exports = depset([export], transitive = [exports_below]),
         dev_objects = _above(dev, [dep.dev_objects for dep in deps]),
         o3_objects = _above(at_o3, [dep.o3_objects for dep in deps]),
-        whole_program_object = _optimize(ctx, "program.rts", ["-O3", "--whole-program"], bodies, bodies_below),
-        test_list = _run_source_step(ctx, "test-list", "test-list", below),
+        whole_program_object = _optimize(ctx, mode, "program.rts", ["-O3", "--whole-program"], bodies, bodies_below),
+        test_list = _run_source_step(ctx, mode, "test-list", "test-list", below),
+        unchecked = unchecked,
     )
 
 def _runtime_options(ctx):
@@ -157,7 +185,7 @@ def _runtime_options(ctx):
 def _link(ctx, step, extension, objects, images = []):
     arguments = ctx.actions.args().add_all(images, before_each = "--image").add_all(objects)
     arguments.add_all(_runtime_options(ctx))
-    return _run_step(ctx, step, extension, arguments, depset(images, transitive = [objects]))
+    return _run_step(ctx, _mode(ctx), step, extension, arguments, depset(images, transitive = [objects]))
 
 def _check_level(ctx):
     if ctx.attr.o3 and ctx.attr.baseline:
@@ -194,12 +222,15 @@ def _unproved_objects(ctx, crate):
         return depset([crate.whole_program_object]) if ctx.attr.whole_program else crate.o3_objects
     return crate.objects if ctx.attr.baseline else crate.dev_objects
 
+def _interfaces_for_proofs(ctx):
+    return [dep.interface for dep in _dependencies(ctx, _UNCHECKED)]
+
 def _prove(ctx, is_program):
     is_shared = not (is_program or ctx.attr.keeps_tests)
-    return prove_crate(ctx, [dep[CrateInfo].interface for dep in ctx.attr.deps], _for_constants(ctx), is_shared)
+    return prove_crate(ctx, _interfaces_for_proofs(ctx), _for_constants(ctx, _UNCHECKED), is_shared)
 
 def _verdict(ctx, options, bodies, listed):
-    interfaces = [dep[CrateInfo].interface for dep in ctx.attr.deps] if is_io_harness(ctx) else []
+    interfaces = _interfaces_for_proofs(ctx) if is_io_harness(ctx) else []
     return prove_and_compile(ctx, _prove(ctx, is_program = True), options + if_io_tests(ctx, interfaces), bodies, interfaces + _profile(ctx), listed)
 
 def _publish(ctx, linked):
@@ -215,10 +246,12 @@ def _publish(ctx, linked):
     return executable
 
 def _library_impl(ctx):
-    crate = _compile(ctx)
-    beside = [crate.bodies, crate.dev_objects, crate.exports, crate.objects]
-    code = depset([crate.interface, crate.codegen_interface], transitive = beside)
-    common = [crate, foreign_info(ctx), OutputGroupInfo(code = code, mir = crate.mir)]
+    # The standard library is proved, so it has no checks and only one set of files.
+    crate = _compile(ctx, _CHECKED, None if is_library(ctx) else _compile(ctx, _UNCHECKED_TOO))
+    own = _compiled_in(_mode(ctx), crate)
+    beside = [own.bodies, own.dev_objects, own.exports, own.objects]
+    code = depset([own.interface, own.codegen_interface], transitive = beside)
+    common = [crate, foreign_info(ctx), OutputGroupInfo(code = code, mir = own.mir)]
     if not ctx.attr.proved:
         return common + [DefaultInfo(files = code)]
 
@@ -231,7 +264,7 @@ def _build_whole(ctx, crate):
     crates = crate.named_interfaces.to_list()
     words = _level_options(ctx) + _runtime_options(ctx) + ["%s=%s" % (name, interface.path) for name, interface in crates]
     inputs = depset([interface for _, interface in crates] + _profile(ctx), transitive = [crate.bodies])
-    return _run_step(ctx, "build", "unproved", ctx.actions.args().add_all(words), inputs)
+    return _run_step(ctx, _mode(ctx), "build", "unproved", ctx.actions.args().add_all(words), inputs)
 
 def _binary_impl(ctx):
     if ctx.attr.whole_crates and not ctx.attr.proved:
@@ -239,7 +272,7 @@ def _binary_impl(ctx):
     if foreign_info(ctx).shims:
         fail("a crate below this program calls foreign code, so the program needs `cc_deps = []`")
 
-    crate, listed, checks = _compile(ctx), [], []
+    crate, listed, checks = _compile(ctx, _mode(ctx)), [], []
     if ctx.attr.proved:
         checks = ctx.attr.with_tests[ProofInfo].checks
 
@@ -259,7 +292,8 @@ def _binary_impl(ctx):
     return [crate, DefaultInfo(executable = published, files = depset([published] + listed)), OutputGroupInfo(_validation = checks, listed = depset(listed), mir = crate.mir)]
 
 def _test_impl(ctx):
-    files = [ctx.file._runner, ctx.executable.harness, ctx.executable.io_harness, ctx.attr.crate[CrateInfo].test_list]
+    crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
+    files = [ctx.file._runner, ctx.executable.harness, ctx.executable.io_harness, crate.test_list]
 
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     command = " ".join([file.short_path for file in files])
@@ -267,17 +301,18 @@ def _test_impl(ctx):
     return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files))]
 
 def _dev_impl(ctx):
-    return [dev_script(ctx, [dep[CrateInfo].interface for dep in ctx.attr.deps], _for_constants(ctx))]
+    return [dev_script(ctx, _interfaces_for_proofs(ctx), _for_constants(ctx, _UNCHECKED))]
 
 def _shims_impl(ctx):
-    return [DefaultInfo(files = depset([_run_source_step(ctx, "shims", "rs", _for_constants(ctx))]))]
+    return [DefaultInfo(files = depset([_run_source_step(ctx, _mode(ctx), "shims", "rs", _for_constants(ctx, _mode(ctx)))]))]
 
 def _imports_impl(ctx):
-    objects = _unproved_objects(ctx, ctx.attr.crate[CrateInfo])
-    return [DefaultInfo(files = depset([_run_step(ctx, "imports", "o", ctx.actions.args().add_all(objects), objects)]))]
+    mode = _mode(ctx)
+    objects = _unproved_objects(ctx, _compiled_in(mode, ctx.attr.crate[CrateInfo]))
+    return [DefaultInfo(files = depset([_run_step(ctx, mode, "imports", "o", ctx.actions.args().add_all(objects), objects)]))]
 
 def _hosted_binary_impl(ctx):
-    crate = ctx.attr.crate[CrateInfo]
+    crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
     executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate), [ctx.executable.image])
     return [crate, DefaultInfo(executable = _publish(ctx, executable)), OutputGroupInfo(mir = crate.mir)]
 
@@ -290,7 +325,7 @@ def _check_axioms(ctx):
 
 def _conditional_binary_impl(ctx):
     _check_axioms(ctx)
-    crate, proof, image = ctx.attr.crate[CrateInfo], ctx.attr.crate[ProofInfo], ctx.executable.image
+    crate, proof, image = _compiled_in(_UNCHECKED, ctx.attr.crate[CrateInfo]), ctx.attr.crate[ProofInfo], ctx.executable.image
     options = ["--image", image.path] + _level_options(ctx) + _runtime_options(ctx)
 
     listed = ctx.actions.declare_file(ctx.label.name + ".verdict.axioms")
@@ -302,6 +337,7 @@ _STEP_ATTRIBUTES = LIMIT_ATTRIBUTES | {
     "large": attr.bool(doc = "Its proving steps reserve more memory. Outside the library and the compiler, its theorem also has fewer threads."),
     "proof_megabytes": attr.int(doc = "The memory that each step of proving reserves, or only the theorem of a large crate, if that needs more than most."),
     "threads": attr.int(doc = "Threads for each step, though proving uses at least 12. Raise it for a large crate.", default = 1),
+    "unchecked": attr.bool(doc = "Whether an unproved crate or program leaves out the checks that replace its proof."),
     # With cfg = "exec", Bazel would build and prove the compiler a second time.
     "_rattle": attr.label(default = "//bazel:rattle", executable = True, cfg = "target"),
 }
@@ -361,6 +397,8 @@ _crate_test = rule(
         "crate": attr.label(providers = [CrateInfo]),
         "harness": attr.label(executable = True, cfg = "target"),
         "io_harness": attr.label(executable = True, cfg = "target"),
+        "proved": attr.bool(default = True),
+        "unchecked": attr.bool(),
         "_runner": attr.label(default = "//bazel:run_tests.sh", allow_single_file = True),
     },
     test = True,
@@ -499,12 +537,12 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     fallback, profile = attributes.pop("fallback", True), attributes.pop("profile", None)
     if profile and not foreign:
         fail("%s calls foreign code and isn't proved, so nothing would read its `profile`" % name)
-    common = {key: attributes[key] for key in ["tags", "threads", "visibility"] if key in attributes}
+    common = {key: attributes[key] for key in ["tags", "threads", "unchecked", "visibility"] if key in attributes}
 
     _library(name = crate, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
 
     # A verdict does its own optimizing.
-    _imports(name = name + ".imports", crate = crate, **(common | ({} if foreign else level)))
+    _imports(name = name + ".imports", crate = crate, **(common | ({"unchecked": True} if foreign else level)))
     image = _identifier(name) + "_image"
     link_image(image, crate, name + ".imports")
     if foreign:
@@ -544,5 +582,6 @@ def rattle_test(name, crate, **kwargs):
     harness, io_harness = _identifier(name) + "_harness", _identifier(name) + "_io_harness"
     _harness(harness, Label("//bazel/harness:plain.rt"), with_tests, [], kwargs)
     _harness(io_harness, Label("//bazel/harness:with_io.rt"), with_tests, [Label("//bazel/harness:proofs/Lib.antt")], kwargs)
+    own |= {key: kwargs[key] for key in ["proved", "unchecked"] if key in kwargs}
     tags = {it: None for it in ["runs_program"] + kwargs.get("tags", [])}.keys()
     _crate_test(name = name, crate = with_tests, harness = harness, io_harness = io_harness, tags = tags, **own)

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the interface step says that a proof follows.
 
 # A ghost member that an impl leaves out comes from specs/Impls.antt or from proofs/Impls.antt.
 source "$(dirname "$0")/steps.sh"
@@ -34,7 +35,7 @@ prove() {
     --antt "Impls.antt=$(antt "$1-members" "$3")"
     --antt "../proofs/Impls.antt=$(antt "$1-answers" "$4")"
   )
-  step interface "$1" "${source[@]}" &&
+  step interface "$1" --unchecked "${source[@]}" &&
     proving_step contracts "$1" "${source[@]}" "${below[@]}" "${files[@]}" &&
     proving_step theorem "$1" "${source[@]}" "${below[@]}" --contracts "$work/$1.contracts" \
       --antt "Lib.antt=$(antt proofs "$tactic")"

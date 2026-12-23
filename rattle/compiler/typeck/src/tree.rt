@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it tells its settings.
 
 //! The typed tree, stored flat. Its types are in the body's [`types::Inference`].
 
@@ -248,6 +249,11 @@ impl Tree {
         self.written_types.clear();
         self.annotations.clear();
         self.targets.clear();
+    }
+
+    /// Those of the module that the body is in.
+    pub fn settings(&self) -> Settings {
+        self.settings
     }
 
     /// Each expression, with its type and its span.

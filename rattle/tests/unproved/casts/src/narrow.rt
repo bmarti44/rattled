@@ -1,0 +1,43 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Upstream's issue 281: `max(65536 as u16, 1)` gave 65536, once the library's function was inlined. It took its
+//! argument to be below 65536, as it may, since the cast hadn't cut the number off. In the dialect the cast does that.
+//! In plain Rattle it ends the program.
+
+use std::hint::black_box;
+
+mod cut {
+    #![dialect(Rust)]
+
+    pub fn max(a: u32, b: u32) -> u32 {
+        (a as u16).max(b as u16) as u32
+    }
+
+    pub fn min(a: u32, b: u32) -> u32 {
+        (a as u16).min(b as u16) as u32
+    }
+
+    pub fn midpoint(a: u32, b: u32) -> u32 {
+        (a as u16).midpoint(b as u16) as u32
+    }
+
+    pub fn abs_diff(a: u32, b: u32) -> u32 {
+        (a as u16).abs_diff(b as u16) as u32
+    }
+}
+
+#[test]
+fn a_cut_number_fits_when_inlined() {
+    let number = black_box(65536u32);
+    assert!(cut::max(number, 1) == 1);
+    assert!(cut::min(number, 1) == 0);
+    assert!(cut::midpoint(number, 0) == 0);
+    assert!(cut::abs_diff(number, 1) == 1);
+}
+
+#[test]
+#[should_panic(expected = "attempt to cast with loss")]
+fn a_number_that_does_not_fit_gets_nowhere() {
+    black_box((black_box(65536u32) as u16).max(1));
+}

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts can be checked.
 
 //! The start and the end of a function or a closure.
 
@@ -217,6 +218,9 @@ impl<'a> Walk<'a> {
                 self.coerce_closure(self.tree.span(operand), index);
             } else if self.cx.variant_count(from) > 1 {
                 return self.deliver_discriminant(to, operand, value);
+            } else if self.checks_cast(from, self.tree.ty(to.expr)) {
+                self.used(value);
+                return self.deliver(to, Rvalue::CheckedCast(from, value));
             }
         }
         if let Some(narrower) = self.upcast_counted(to.expr, value) {

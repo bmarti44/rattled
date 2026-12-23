@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: of a repeated `--env` only the last value counts.
+// Changed by the Rattled project: of a repeated `--env` only the last value counts, and an error
+// says that a proof takes interfaces without checks.
 
 //! What a crate's contracts or theorem were made from, so that a later step can tell when they are out of date.
 //!
@@ -216,7 +217,7 @@ impl Inputs {
                 let own = &other.own_interfaces;
                 if own.as_slice().iter().any(|it| it.0 == *krate) && !has(own, krate, *read) {
                     return Err(format!(
-                        "error: {proof} read an interface of `{}` that doesn't match that crate's theorem\n    make both from the same source, with the same options and `--codegen-interface`s",
+                        "error: {proof} read an interface of `{}` that doesn't match that crate's theorem\n    make both from the same source, with the same options and `--codegen-interface`s, and the interface with `--unchecked`",
                         krate.as_str()
                     ));
                 }

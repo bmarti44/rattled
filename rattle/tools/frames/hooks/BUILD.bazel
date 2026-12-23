@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the library is built without checks, since it rests on the compiler's proofs.
 
 load("//bazel:rules.bzl", "rattle_library")
 
@@ -8,6 +9,7 @@ rattle_library(
     name = "hooks",
     const_eval = True,
     proved = False,
+    unchecked = True,
     deps = [
         "//compiler/backend/codegen/common/graph:o3_graph",
         "//compiler/backend/codegen/optimizing/ir/ids",

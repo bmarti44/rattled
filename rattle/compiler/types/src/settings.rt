@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a crate can be checked.
 
 //! The rules of the language that can differ between modules.
 
@@ -10,6 +11,8 @@
 /// writes has the settings of the module that calls it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
+    /// No theorem covers this code. So it has checks, and may use what needs a proof only in `unsafe`.
+    pub is_checked: bool,
     /// Types derive `Drop`, and parameters, traits and associated types are bounded by it.
     pub implicit_drop: bool,
     /// Whatever can be called is bounded by `Unconditional`, so it has no precondition.
@@ -19,6 +22,7 @@ pub struct Settings {
     /// A trait's `dyn` derives the twins of its supertraits, so that a `Box<dyn A>` is `Debug` if `A` is.
     pub implicit_twins: bool,
     /// Operators, indices and some of `core`'s methods panic or give a NaN, instead of needing a proof.
+    /// So do casts, unless they are lossy.
     pub checked_operations: bool,
     /// `as` wraps, rounds or saturates, instead of needing a proof that it is exact.
     pub lossy_casts: bool,
@@ -41,6 +45,7 @@ pub struct Settings {
 impl Settings {
     pub fn all_off() -> Settings {
         Settings {
+            is_checked: false,
             implicit_drop: false,
             implicit_unconditional: false,
             implicit_alias_bounds: false,
@@ -55,5 +60,10 @@ impl Settings {
             late_temporaries: false,
             unconfined_by_default: false,
         }
+    }
+
+    /// Whether `as` panics if it would lose something.
+    pub fn has_checked_casts(&self) -> bool {
+        self.checked_operations && !self.lossy_casts
     }
 }
