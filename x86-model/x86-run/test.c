@@ -62,6 +62,14 @@ static void test_offline(void) {
   expect("an option of the socket", 1, ANSWER(SYS_sendmsg, ends[0], (long)&message));
   message.msg_controllen = 36;
   expect("an option of a protocol", -EACCES, ANSWER(SYS_sendmsg, ends[0], (long)&message));
+
+  struct sockaddr peer = {.sa_family = AF_UNIX};
+  message = (struct msghdr){.msg_name = &peer, .msg_iov = &data, .msg_iovlen = 1};
+  expect("a message to no address", 1, ANSWER(SYS_sendmsg, ends[0], (long)&message));
+  expect("bytes to no address", 1, ANSWER(SYS_sendto, ends[0], (long)"x", 1, 0, (long)&peer, 0));
+  message.msg_namelen = 2;
+  expect("a message to a peer", -EACCES, ANSWER(SYS_sendmsg, ends[0], (long)&message));
+  expect("bytes to a peer", -EACCES, ANSWER(SYS_sendto, ends[0], (long)"x", 1, 0, (long)&peer, 2));
 }
 
 int main(void) {

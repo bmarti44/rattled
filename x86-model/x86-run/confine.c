@@ -525,7 +525,7 @@ static int stays(const struct msghdr *m) {
     size_t size = MIN(CMSG_ALIGN(c->cmsg_len), left);
     next += size, left -= size;
   }
-  return m->msg_name == NULL;
+  return m->msg_name == NULL || m->msg_namelen == 0;
 }
 
 // During the call, this word of the request at a[3] points to a[2], the copy of the buffer.
@@ -735,7 +735,7 @@ long answer(long number, const long *a) {
   case SYS_bind:
   case SYS_listen:
   case SYS_connect: return online ? perform(number, a) : -EACCES;
-  case SYS_sendto: return online || a[4] == 0 ? perform(number, a) : -EACCES;
+  case SYS_sendto: return online || a[4] == 0 || (int)a[5] == 0 ? perform(number, a) : -EACCES;
   case SYS_sendmsg: return online || stays((struct msghdr *)a[1]) ? perform(number, a) : -EACCES;
   case SYS_setsockopt:
     // Rebuild the filter's header from the count in a[5] and the address in a[3].
