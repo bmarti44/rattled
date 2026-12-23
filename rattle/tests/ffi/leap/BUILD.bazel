@@ -1,0 +1,25 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//tests:defs.bzl", "program_test")
+load(":unprobed.bzl", "unprobed")
+
+cc_library(
+    name = "leap_c",
+    srcs = ["leap.c"],
+)
+
+unprobed(
+    name = "unprobed",
+    deps = [":leap_c"],
+)
+
+program_test(
+    name = "leap",
+    cc_deps = [":unprobed"],
+    interpret = False,
+    proved = False,
+    status = 139,  # SIGSEGV
+    deps = ["//library/std"],
+)

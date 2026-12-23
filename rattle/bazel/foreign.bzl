@@ -1,9 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: C is compiled with stack probes.
 
 """The image of a program that calls foreign code, which has all of that code and libc."""
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_common", "rust_library", "rust_library_group", "rust_static_library")
 load(":proofs.bzl", "crate_name")
 load(":rust.bzl", "RUSTC_FLAGS")
@@ -32,12 +35,32 @@ def foreign_info(ctx):
         shims = depset(transitive = own + [it.shims for it in below]),
     )
 
+_COPT = "//command_line_option:copt"
+
+_PROBES = "-fstack-clash-protection"
+
+def _probing_impl(settings, _):
+    options = settings[_COPT]
+    return {_COPT: options if _PROBES in options else options + [_PROBES]}
+
+# Such code touches each page of a large frame, so it can't skip the guard below a stack. Rust's does so by default.
+_probing = transition(implementation = _probing_impl, inputs = [_COPT], outputs = [_COPT])
+
+def _c_libraries_impl(ctx):
+    return [cc_common.merge_cc_infos(cc_infos = [dep[CcInfo] for dep in ctx.attr.deps])]
+
+_c_libraries = rule(
+    implementation = _c_libraries_impl,
+    attrs = {"deps": attr.label_list(cfg = _probing, providers = [CcInfo])},
+)
+
 def compile_shims(name, source, cc_deps, rust_deps):
     """Makes one foreign crate of a Rattle crate's shims, which also brings its C libraries."""
+    _c_libraries(name = name + "_c", deps = cc_deps, tags = ["manual"])
     rust_library(
         name = name + "_crate",
         srcs = [source],
-        link_deps = cc_deps,
+        link_deps = [name + "_c"],
         rustc_flags = RUSTC_FLAGS,
         deps = rust_deps,
         **_GENERATED

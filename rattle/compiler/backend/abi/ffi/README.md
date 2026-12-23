@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: foreign enums and the names of exports are checked. -->
+<!-- Changed by the Rattled project: foreign enums and the names of exports are checked, and C has stack probes. -->
 # Calling C and Rust
 
 An `extern` block declares functions that the program calls in its own process, and foreign code can call an `extern "C" fn`. The link writes [an adapter](adapters/src/plan.rt) between the two calling conventions for each.
@@ -88,6 +88,8 @@ The objects may be [specialized or at O3](../../README.md#o3). For Rust, link th
 libc starts the process, and each Rattle thread is a pthread. A program ends by libc's `exit`, which runs C's handlers and destructors while other threads go on and may still call foreign code. Nothing keeps two threads from calling it at once.
 
 Foreign code runs on its caller's stack, which has a guard below it. It can count on `--foreign-stack` bytes there (`foreign_stack` in Bazel), 100 KiB by default. The room is never under 4,112 bytes, which the runtime needs. libc's `pthread_create` and `exit` and C's signal handlers run in it too, and code that needs more may fault at the guard. A verdict doesn't print the size. For `main` the room comes out of `ulimit -s`, so a program traps as it starts if it doesn't fit. In a spawned thread, that isn't the stack that libc reports. libc maps that one too, so a spawn fails if `ulimit -s` is more than Linux gives. Foreign code mustn't raise that limit before `main`. Rattle starts with its `main`, so a call from one of C's constructors panics.
+
+The guard is 1 MiB, or for `main` usually what Linux keeps free below a stack, which is at least that. Only a function with a larger frame could jump over it, so its code has to touch each page of the frame on the way. Rattle code compares with the stack's end instead. Rust's compiler makes such code, and Bazel compiles `cc_deps` with `-fstack-clash-protection`, which GCC and Clang have. Set that option yourself when you run `cc` by hand, for the C of an image that you link by other rules, and in `.bazelrc` if the same C library is also linked in another way, so that Bazel builds it once. The same goes for C that a crate in `rust_deps` brings, which Bazel compiles without it. Nothing checks assembly or a library that was compiled before. A larger guard wouldn't help, since C's arrays can have any size.
 
 The program gets a copy of the arguments and the environment that libc passes to `main`. It doesn't see later changes.
 

@@ -1,0 +1,12 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! C with a frame larger than the guard below a thread's stack still hits the guard.
+
+unsafe extern "C" {
+    safe fn leap() -> u32;
+}
+
+fn main() -> u8 {
+    std::thread::spawn(|| leap()).join() as u8
+}
