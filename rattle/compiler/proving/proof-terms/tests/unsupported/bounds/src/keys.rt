@@ -1,8 +1,50 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the clones of keys have no limit.
+// Changed by the Rattled project: only total code has a limit on the clones of keys.
 
-//! Types that are keyed by a bound.
+//! Types that are keyed by a bound, and keys whose clones may differ.
+
+use std::collections::BTreeSet;
+
+#[total]
+#[derive(Drop, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Flipped(u8);
+
+impl Clone for Flipped {
+    #[total]
+    fn clone(&self) -> Flipped {
+        Flipped(!self.0)
+    }
+}
+
+// Limit: In total code, cloning a collection whose keys aren't known to equal their clones.
+// Error: specs.clone.MayDiffer
+// Wrong: the clone stops the program
+#[total]
+pub fn lying(set: &BTreeSet<Flipped>) -> BTreeSet<Flipped> {
+    set.clone()
+}
+
+// Limit: In total code, cloning a collection whose keys aren't known to equal their clones.
+// Error: specs.clone.MayDiffer
+// Wrong: the clone may stop the program
+#[total]
+#[derive(Clone, Drop)]
+#[keyed_by(Ord)]
+pub struct Derived<K: Ord>(BTreeSet<K>);
+
+#[total]
+fn copy<T: Clone>(it: &T) -> T {
+    it.clone()
+}
+
+// Limit: In total code, cloning a collection whose keys aren't known to equal their clones.
+// Error: has goals that its tactic doesn't prove
+// Wrong: the clone stops the program
+#[total]
+pub fn through_bound(set: &BTreeSet<Flipped>) -> BTreeSet<Flipped> {
+    copy(set)
+}
 
 // Limit: Giving a bound's generic method a type that is keyed by one of the method's own bounds, if that trait keeps its default members there.
 // Error: keyed by one of its own bounds

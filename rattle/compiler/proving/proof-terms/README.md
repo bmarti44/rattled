@@ -141,6 +141,7 @@ The limits that we expect programs to meet most come first. Each line has a case
 - A total recursive call that is given an impl other than the caller's own bounds.
 - A total generic method that passes on its own impl. `Iterator`'s `count` is such a method, since it has its own `where`. Write the loop in the method.
 - A total method and its trait's total default body that call each other. Write both in the impl.
+- In total code, cloning a collection whose keys aren't known to equal their clones. Give the key's `Clone` a `ghost exact`, or state a `panics_only_if`.
 - In a total function, giving a bound's generic method a bound that has a generic method too.
 - Passing on a closure whose captures can be dropped or cloned only at some lifetimes. An example is one that owns an `X<'static>`, with `impl Drop for X<'static>`.
 - Passing `X<T>`'s impl of an `unsafe trait` with ghost members, unless `T` has such a bound too.
