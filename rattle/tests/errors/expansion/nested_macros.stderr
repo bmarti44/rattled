@@ -1,0 +1,11 @@
+error: this name could mean more than one thing
+  --> nested_macros.rs:25:25
+   |
+25 |         const ONE: u8 = one!();
+   |                         ^^^^^^
+note: in the macro call at nested_macros.rs:29:1
+   |
+29 | outer!();
+   | ^^^^^^^^^
+
+found 1 error

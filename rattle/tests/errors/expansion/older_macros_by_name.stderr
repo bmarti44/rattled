@@ -1,0 +1,25 @@
+error: this name could mean more than one thing
+  --> older_macros_by_name.rs:18:5
+   |
+18 |     assert!(false)
+   |     ^^^^^^^^^^^^^^
+
+error: this name could mean more than one thing
+  --> older_macros_by_name.rs:23:5
+   |
+23 |     assert!(false)
+   |     ^^^^^^^^^^^^^^
+
+error: this name could mean more than one thing
+  --> older_macros_by_name.rs:35:5
+   |
+35 |     one!(false)
+   |     ^^^^^^^^^^^
+
+error: this name could mean more than one thing
+  --> older_macros_by_name.rs:52:5
+   |
+52 |     one!(false)
+   |     ^^^^^^^^^^^
+
+found 4 errors

@@ -1,0 +1,13 @@
+error: this name could mean more than one thing
+  --> older_macros_in_bodies.rs:34:14
+   |
+34 |     inside + one!()
+   |              ^^^^^^
+
+error: this name could mean more than one thing
+  --> older_macros_in_bodies.rs:39:14
+   |
+39 |     inside + concat!()
+   |              ^^^^^^^^^
+
+found 2 errors

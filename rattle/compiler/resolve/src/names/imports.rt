@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl with a name is used only where the name is written.
+// Changed by the Rattled project: an impl with a name is used only where the name is written, and a
+// macro that a macro or a library's glob brings can't hide an older one.
 
 //! `use` items.
 
@@ -599,10 +600,7 @@ fn check_all(
     let mut follower = Follower::new(definitions.names());
     for progress in imports {
         let import = progress.import;
-        let outcome = check(&mut follower, progress).and(check_alias(
-            definitions.items(),
-            progress,
-        ));
+        let outcome = check(&mut follower, progress).and(check_alias(definitions, progress));
         if let Err((span, error)) = outcome {
             errors.push(Diagnostic::new(import.file, span, error));
         }

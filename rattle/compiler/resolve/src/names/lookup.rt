@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a name that globs make ambiguous is exported as that.
+// Changed by the Rattled project: a name that globs make ambiguous is exported as that, and a macro
+// that a macro or a library's glob brings can't hide an older one.
 
 //! What the names of a path mean.
 
@@ -79,7 +80,7 @@ impl Names {
     }
 
     /// Whether a glob gives this name its meaning in the module, though an outer scope gives it another. The
-    /// library's own meanings of a name don't count.
+    /// library's own meanings of a name don't count, except a macro's: `core::panic` isn't the prelude's.
     pub(crate) fn glob_hides(&self, module: ItemId, name: &str, namespace: Namespace) -> bool {
         let mut scope = module;
         while self.get(scope, name, namespace).is_none() {
@@ -87,7 +88,8 @@ impl Names {
                 let outside = self.first_outside(scope, name, namespace);
                 if outside != Ok(target) {
                     return outside != Err(Error::UnknownName)
-                        && !self.is_in_library(name, namespace, target);
+                        && (namespace == Namespace::Macros
+                            || !self.is_in_library(name, namespace, target));
                 }
             }
             let Some(outer) = self.around_block(scope) else {

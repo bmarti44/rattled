@@ -18,6 +18,8 @@ struct Only<'m> {
 impl<'m> Scope<'m> for Only<'m> {
     fn move_to(&mut self, _call: Span) {}
 
+    fn write_from(&mut self, _offset: u32) {}
+
     fn find(&mut self, _path: Vec<(Name, Origin)>) -> Option<&'m Macro> {
         Some(self.rules)
     }

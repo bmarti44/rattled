@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a derive's path can lead to a trait that the compiler derives itself.
+// Changed by the Rattled project: a derive's path can lead to a trait that the compiler derives itself, and a
+// call sees the macros that its expansion defines before it.
 
 //! Once every name is bound, each macro's path has to mean what it did when its call was expanded.
 
@@ -9,7 +10,7 @@ use super::{Expansion, Found, Site, SiteKind};
 use crate::Definitions;
 use crate::collect::FileId;
 use crate::collect::blocks::covers;
-use crate::names::{Names, Namespace};
+use crate::names::{Names, Namespace, Position};
 use base::{ItemId, Span};
 use std::collections::HashMap;
 
@@ -37,21 +38,29 @@ pub(super) fn blocks_by_site(
     by_site
 }
 
-/// A block's imports weren't resolved while the calls in it, or those that wrote it, were expanded.
+/// A block's imports weren't resolved while the calls in it, or those that wrote it, were expanded. Nor was
+/// a module known that the same expansion declares. `first` is the number of the first site's expansion.
 pub(super) fn first_mistaken(
     definitions: &Definitions,
     mut by_site: HashMap<usize, Vec<(ItemId, Span)>>,
+    first: usize,
     sites: &[(Site<'_>, Vec<Found>)],
 ) -> Option<(FileId, Span)> {
     for index in 0..sites.len() {
         let ((site, all), blocks) = (&sites[index], by_site.remove(&index).unwrap_or(Vec::new()));
         if let SiteKind::Derive(path) = site.kind
-            && finder_at(definitions, site, site.module.id()).is_built_in_trait(path)
+            && Finder::new(definitions, site.module.id(), Some(site.place()), &[], &[])
+                .is_built_in_trait(path)
         {
             return Some((site.file, path.span()));
         }
+        let expansion = FileId {
+            index: first.saturating_add(index),
+            source: site.source,
+        };
         for found in all {
-            if !is_right(definitions, site, &blocks, found) {
+            let place = Position::new(expansion, Span::new(found.written, 0));
+            if !is_right(definitions, site, place, &blocks, found) {
                 return Some((site.file, site.item.span()));
             }
         }
@@ -64,6 +73,7 @@ pub(super) fn first_mistaken(
 fn is_right(
     definitions: &Definitions,
     site: &Site<'_>,
+    place: Position,
     blocks: &[(ItemId, Span)],
     found: &Found,
 ) -> bool {
@@ -71,7 +81,7 @@ fn is_right(
     for &(block, span) in blocks {
         if span.start() == found.call {
             if has_first(definitions.names(), block, found)
-                && !leads_there(definitions, site, block, found)
+                && !leads_there(definitions, place, block, found)
             {
                 return false;
             }
@@ -79,15 +89,12 @@ fn is_right(
             (around, latest) = (block, span.start());
         }
     }
-    leads_there(definitions, site, around, found)
+    leads_there(definitions, place, around, found)
 }
 
-fn leads_there(definitions: &Definitions, site: &Site<'_>, module: ItemId, found: &Found) -> bool {
-    finder_at(definitions, site, module).follow(&found.path, Namespace::Macros) == Ok(found.id)
-}
-
-fn finder_at<'d>(definitions: &'d Definitions, site: &Site<'_>, module: ItemId) -> Finder<'d> {
-    Finder::new(definitions, module, Some(site.place()), &[], &[])
+fn leads_there(definitions: &Definitions, place: Position, module: ItemId, found: &Found) -> bool {
+    Finder::new(definitions, module, Some(place), &[], &[]).follow(&found.path, Namespace::Macros)
+        == Ok(found.id)
 }
 
 fn has_first(names: &Names, block: ItemId, found: &Found) -> bool {

@@ -1,0 +1,17 @@
+error: this name could mean more than one thing
+  --> nested_macros_in_bodies.rs:19:21
+   |
+19 |         let $name = one!();
+   |                     ^^^^^^
+note: in the macro call at nested_macros_in_bodies.rs:44:5
+   |
+44 |     outer!(it);
+   |     ^^^^^^^^^^
+
+error: this name could mean more than one thing
+  --> nested_macros_in_bodies.rs:55:5
+   |
+55 |     one!()
+   |     ^^^^^^
+
+found 2 errors

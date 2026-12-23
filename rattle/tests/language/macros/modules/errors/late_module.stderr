@@ -1,0 +1,7 @@
+error: this name could mean more than one thing
+  --> late_module.rs:18:1
+   |
+18 | pass! {
+   | ^^^^^^^
+
+found 1 error

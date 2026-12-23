@@ -1,0 +1,29 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The prelude's `panic!` is `core`'s, which prints nothing, and a glob can't bring `std`'s in its place.
+
+mod differs {
+    use std::*;
+
+    fn stop() {
+        panic!("not the prelude's")
+    }
+}
+
+mod agrees {
+    use core::*;
+
+    fn stop() {
+        assert!(true, "the prelude's");
+        panic!("the prelude's")
+    }
+}
+
+mod names_it {
+    use std::panic;
+
+    fn stop() {
+        panic!("not the prelude's")
+    }
+}

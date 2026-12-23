@@ -1,20 +1,22 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no import can give a test's second name.
+// Changed by the Rattled project: no import can give a test's second name, and none that a macro writes can
+// hide a prelude's macro.
 
 //! The names that an import can't give.
 
 use super::Progress;
-use crate::Error;
 use crate::collect::tests::PREFIX;
 use crate::error::Outcome;
 use crate::macros::is_built_in;
-use crate::names::Target;
+use crate::names::{Namespace, Target};
+use crate::{Definitions, Error};
+use syntax::Origin;
 use types::{ItemKind, Items};
 
 /// A built-in derive or macro never looks at imports. So an import can't give its name to a macro, or
 /// to one of `core`'s traits. Nor can it give a test's second name, by which the harness finds that.
-pub(super) fn check_alias(items: &Items, progress: &Progress<'_, '_>) -> Outcome<()> {
+pub(super) fn check_alias(definitions: &Definitions, progress: &Progress<'_, '_>) -> Outcome<()> {
     let Some(alias) = progress.import.name else {
         return Ok(());
     };
@@ -23,9 +25,20 @@ pub(super) fn check_alias(items: &Items, progress: &Progress<'_, '_>) -> Outcome
     }
     if is_built_in(alias.as_str())
         && alias.as_str() != progress.import.last_name()
-        && (progress.as_macro.is_some() || may_be_derivable(items, progress.as_type))
+        && (progress.as_macro.is_some() || may_be_derivable(definitions.items(), progress.as_type))
     {
         return Err((alias.span(), Error::DuplicateName));
+    }
+
+    // The calls after a macro's own call would mean something that nobody sees there.
+    let (names, module) = (definitions.names(), progress.import.module);
+    if alias.origin() != Origin::Source
+        && progress.as_macro.is_some()
+        && !names.is_expanded(module)
+        && let Some(outer) = names.fallback(module, alias.as_str(), Namespace::Macros)
+        && progress.as_macro != Some(outer)
+    {
+        return Err((alias.span(), Error::AmbiguousName));
     }
     Ok(())
 }

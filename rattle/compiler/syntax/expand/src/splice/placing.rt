@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it also finds what the innermost macro call around a position wrote.
 
 //! Finds where a part of an expanded item is in the item as it was written.
 
@@ -13,6 +14,13 @@ impl Origins {
     pub fn place(&self, span: Span) -> Span {
         let (first, last) = self.place_ends(span);
         trace::from_to(first.start(), trace::end_of(last))
+    }
+
+    /// What the innermost macro call around a position wrote.
+    pub fn written_around(&self, position: u32) -> Option<Span> {
+        let mut all = self.written.iter();
+        all.find(|it| it.start() <= position && position < trace::end_of(**it))
+            .copied()
     }
 
     /// Like `place`, but it looks into the calls.

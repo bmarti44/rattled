@@ -331,7 +331,6 @@ It also accepts these:
 - **Matching a `Pin<&mut Option<T>>` to get a `&mut T`,** for any `T`, since only a field that is marked `pin` is pinned. So unsafe code can't count on an `Option`'s content staying where it is.
 - **A `&mut dyn Fn(..)` as an `impl Fn(..)`,** if the `dyn` binds lifetimes or has a marker besides `Send` and `Sync`.
 - **A closure's `as_mut` on a `Pin<&mut T>`** whose variable isn't `mut`.
-- **An ambiguous call of a macro** after a `#[macro_use] mod` that redefines it, in one expansion. The older macro runs if an inner call writes that module, or a macro in its file writes the new one.
 - **A method with `where Self: Sized` on a `Box<dyn A>`,** if it takes the box.
 - **`Alias::name` for a trait's member,** when the alias names a parameter's associated type, as `Pin` does.
 - **A bound that never holds,** as `where String: Copy`, or a default argument that lacks its parameter's bound. Each use still has to show the bound.

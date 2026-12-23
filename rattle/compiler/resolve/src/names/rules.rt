@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a macro that another macro wrote or imports can't hide an older one.
 
 //! Which `macro_rules!` a name alone means.
 //!
@@ -10,8 +11,12 @@
 use super::{Binding, Names, Namespace, Target};
 use crate::Error;
 use crate::collect::FileId;
+use crate::collect::blocks::covers;
+use crate::macros::Expansion;
 use base::{ItemId, Name, Span};
+use expansion::Origins;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use types::Visibility;
 
 /// An offset in one of the sources.
@@ -26,6 +31,13 @@ impl Position {
         Position {
             file: file.index,
             offset: start.start(),
+        }
+    }
+
+    pub(crate) fn after(self, distance: u32) -> Self {
+        Position {
+            file: self.file,
+            offset: self.offset.saturating_add(distance),
         }
     }
 }
@@ -45,6 +57,8 @@ pub(super) struct Rules {
     by_name: HashMap<String, Vec<Definition>>,
     /// Where each source but the root is declared, or was expanded.
     parents: HashMap<usize, Position>,
+    /// For each source that is an expansion, where the item starts that led to it.
+    expansions: HashMap<usize, (u32, Arc<Origins>)>,
     /// The modules that say `#[macro_use]`.
     open: HashSet<ItemId>,
 }
@@ -62,6 +76,7 @@ impl Rules {
         Rules {
             by_name: HashMap::new(),
             parents: HashMap::new(),
+            expansions: HashMap::new(),
             open: HashSet::new(),
         }
     }
@@ -105,6 +120,12 @@ impl Names {
         self.rules.parents.insert(file, parent);
     }
 
+    pub(crate) fn place_expansion(&mut self, file: usize, parent: Position, expansion: &Expansion) {
+        self.place_source(file, parent);
+        let known = (expansion.span.start(), expansion.origins.clone());
+        self.rules.expansions.insert(file, known);
+    }
+
     pub(crate) fn is_placed(&self, file: usize) -> bool {
         self.rules.parents.contains_key(&file)
     }
@@ -115,6 +136,42 @@ impl Names {
             position = *self.rules.parents.get(&position.file)?;
         }
         Some(position.offset)
+    }
+
+    /// Whether a call lies in the innermost expansion around a definition. That is so if there is none.
+    pub(crate) fn is_within(&self, definition: Position, mut call: Position) -> bool {
+        let Some((file, written)) = self.expansion_around(definition) else {
+            return true;
+        };
+        while call.file != file {
+            match self.outside(call) {
+                Some(outer) => call = outer,
+                None => return false,
+            }
+        }
+        covers(written, call.offset)
+    }
+
+    /// The file that has what the innermost macro call around a position wrote, and where.
+    fn expansion_around(&self, mut position: Position) -> Option<(usize, Span)> {
+        loop {
+            if let Some((_, origins)) = self.rules.expansions.get(&position.file)
+                && let Some(written) = origins.written_around(position.offset)
+            {
+                return Some((position.file, written));
+            }
+            position = self.outside(position)?;
+        }
+    }
+
+    /// The same position in the file's parent. What a macro wrote is at its call.
+    fn outside(&self, position: Position) -> Option<Position> {
+        let mut outer = *self.rules.parents.get(&position.file)?;
+        if let Some((start, origins)) = self.rules.expansions.get(&position.file) {
+            let in_item = origins.place(Span::new(position.offset, 0));
+            outer.offset = start.saturating_add(in_item.start());
+        }
+        Some(outer)
     }
 
     pub(crate) fn open_macros(&mut self, module: ItemId) {
@@ -173,13 +230,23 @@ impl Names {
         };
 
         let is_unknown = found == Err(Error::UnknownName) && !is_kept_for_prelude(name);
-        if visible.len() == 1 && (is_unknown || found == Ok(Target::Item(first.id))) {
+        let has_one_meaning = visible.len() == 1 && (is_unknown || found == Ok(Target::Item(first.id)));
+        if has_one_meaning
+            && !(self.is_in_prelude(module, name, first.id)
+                && self.expansion_around(first.place).is_some())
+        {
             return Ok(Target::Item(first.id));
         }
 
-        let Some(last) = self.last_before(&visible, place.ok_or(Error::AmbiguousName)?) else {
+        let place = place.ok_or(Error::AmbiguousName)?;
+        let Some(last) = self.last_before(&visible, place) else {
             return found;
         };
+        let has_other = self.is_in_prelude(module, name, last.id)
+            || matches!(found, Ok(it) if it != Target::Item(last.id));
+        if self.is_contested(last, place, has_other, &visible) {
+            return Err(Error::AmbiguousName);
+        }
         if self.may_hide(module, last, name, found)
             || visible.iter().any(|it| found == Ok(Target::Item(it.id)))
         {
@@ -187,6 +254,29 @@ impl Names {
         } else {
             Err(Error::AmbiguousName)
         }
+    }
+
+    /// Whether the prelude has another macro of this name.
+    fn is_in_prelude(&self, module: ItemId, name: &str, id: ItemId) -> bool {
+        is_kept_for_prelude(name)
+            || matches!(self.fallback(module, name, Namespace::Macros), Some(it) if it != Target::Item(id))
+    }
+
+    /// As in Rust, a macro that another one wrote can hide an older one only from the calls in the same
+    /// expansion. `has_other` is whether the name has a meaning besides those in `visible`.
+    fn is_contested(
+        &self,
+        last: &Definition,
+        place: Position,
+        has_other: bool,
+        visible: &[&Definition],
+    ) -> bool {
+        let is_outside = |it| !self.is_within(last.place, it);
+        is_outside(place)
+            && (has_other
+                || visible
+                    .iter()
+                    .any(|it| self.rules.is_before(it.place, place) && is_outside(it.place)))
     }
 
     /// Whether this is a `macro_rules!` that a call sees by its place in the text. `place` is needed only

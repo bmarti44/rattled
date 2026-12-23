@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a macro that another macro wrote or imports can't hide an older one.
 
 //! Macros that a body defines, and calls that write items into one.
 //!
@@ -17,11 +18,11 @@ use syntax::{Body, Call, InnerItem, Input, Item, ItemKind, Path, Scratch, TokenK
 /// A `macro_rules!` in one of the blocks of the item that is being expanded.
 #[derive(Drop)]
 pub(super) struct Local {
-    name: Name,
+    pub(super) name: Name,
     /// It is in scope from here to the end of its block.
-    start: u32,
-    end: u32,
-    rules: Macro,
+    pub(super) start: u32,
+    pub(super) end: u32,
+    pub(super) rules: Macro,
 }
 
 /// Offsets count as those of the item's calls do, by which the item starts at `origin`.
@@ -120,8 +121,8 @@ fn block_around(blocks: &[Span], position: u32) -> Span {
     nearest
 }
 
-pub(super) fn local_at<'m>(locals: &'m [Local], name: &str, position: u32) -> Option<&'m Macro> {
-    let mut last: Option<&Local> = None;
+pub(super) fn local_at<'m>(locals: &'m [Local], name: &str, position: u32) -> Option<&'m Local> {
+    let mut last: Option<&'m Local> = None;
     for local in locals {
         if local.name.as_str() == name
             && local.start < position
@@ -131,7 +132,7 @@ pub(super) fn local_at<'m>(locals: &'m [Local], name: &str, position: u32) -> Op
             last = Some(local);
         }
     }
-    Some(&last?.rules)
+    last
 }
 
 /// The bodies of an item or of its members that have to be expanded early, and where each starts.

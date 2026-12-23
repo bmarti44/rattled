@@ -1,0 +1,22 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "errors_test")
+
+[
+    errors_test(
+        name = name + "_test",
+        size = "small",
+        src = name + ".rs",
+        expected = name + ".stderr",
+        modules = [module],
+        deps = [
+            "//library/core",
+            "//library/std",
+        ],
+    )
+    for name, module in [
+        ("late_macro", "writer.rs"),
+        ("late_module", "newer.rs"),
+    ]
+]

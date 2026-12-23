@@ -1,0 +1,7 @@
+error: this name could mean more than one thing
+  --> library_globs.rt:10:9
+   |
+10 |         panic!("not the prelude's")
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 1 error

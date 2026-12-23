@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it notes a macro that writes unsafe code where that is refused,
-// and a derive's path can lead to a trait that the compiler derives itself.
+// and a derive's path can lead to a trait that the compiler derives itself, and a macro that
+// another macro wrote can't hide an older one.
 
 //! Finding the macro that a path names.
 
@@ -30,6 +31,10 @@ pub(super) struct Finder<'d> {
     /// The item's own macros, and where the call is among them.
     locals: &'d [Local],
     position: u32,
+    /// Where the item starts, as `position` counts.
+    pub(super) start: u32,
+    /// Where the output goes on.
+    written: u32,
     /// The item's own, if its blocks have no modules yet.
     imports: &'d [BlockImport],
     /// If it is for a body, what the paths of that body's items start with.
@@ -62,6 +67,8 @@ impl<'d> Finder<'d> {
             place,
             locals,
             position: 0,
+            start: 0,
+            written: 0,
             imports,
             whereabouts: None,
             body: None,
@@ -169,6 +176,32 @@ impl<'d> Finder<'d> {
         Err((span, expansion::Error::UnknownMacro))
     }
 
+    /// The same rule as [`crate::names::Names::is_contested`], for one of `locals`.
+    fn is_contested(&mut self, local: &Local, path: &[(Name, Origin)]) -> bool {
+        // Then no macro has a rival: `needs_order` looks at those in bodies too, and gives a place if one has.
+        let Some(item) = self.place else {
+            return false;
+        };
+        let (names, start) = (self.definitions.names(), self.start);
+        let at = |offset: u32| item.after(offset.saturating_sub(start));
+        let is_outside = |offset: u32| !names.is_within(at(local.start), at(offset));
+        if !is_outside(self.position) {
+            return false;
+        }
+
+        let hides_local = self.locals.iter().any(|it| {
+            it.name.as_str() == local.name.as_str()
+                && it.start < local.start
+                && self.position < it.end
+                && is_outside(it.start)
+        });
+        hides_local
+            || match self.guess(path) {
+                Ok(id) => !self.is_in_own_body(id),
+                Err(error) => error != Error::UnknownName,
+            }
+    }
+
     /// It tries the item's own imports first.
     fn guess(&mut self, path: &[(Name, Origin)]) -> Result<ItemId, Error> {
         for outer in &through_blocks(self.imports, self.position, path) {
@@ -239,12 +272,20 @@ impl<'d> Scope<'d> for Finder<'d> {
         };
     }
 
+    fn write_from(&mut self, offset: u32) {
+        self.written = offset;
+    }
+
     fn find(&mut self, path: Vec<(Name, Origin)>) -> Option<&'d Macro> {
         if path.len() == 1
             && let Some(local) = local_at(self.locals, path[0].0.as_str(), self.position)
         {
-            self.note_unsafe_code(local);
-            return Some(local);
+            if self.is_contested(local, &path) {
+                self.failure = self.failure.or(Some(Error::AmbiguousName));
+                return None;
+            }
+            self.note_unsafe_code(&local.rules);
+            return Some(&local.rules);
         }
 
         match self.guess(&path) {
@@ -254,6 +295,7 @@ impl<'d> Scope<'d> for Finder<'d> {
                     path,
                     id,
                     call: self.position,
+                    written: self.written,
                 });
                 let definitions = self.definitions;
                 let rules = definitions.macros.get(&id)?.rules();

@@ -60,7 +60,7 @@ pub struct Expansion {
     /// The source of the item that led to it, and that item's span.
     pub parent: ItemId,
     pub span: Span,
-    pub origins: Origins,
+    pub origins: Arc<Origins>,
 }
 
 impl Expansion {
@@ -460,7 +460,7 @@ impl<'s> Resolver<'s> {
         let first = source_count.saturating_sub(sites.len());
         let by_site = blocks_by_site(&blocks, first, &sites, &expansions);
         if self.errors.is_empty()
-            && let Some((file, span)) = first_mistaken(&self.definitions, by_site, &sites)
+            && let Some((file, span)) = first_mistaken(&self.definitions, by_site, first, &sites)
         {
             self.report(file, Err((span, Error::AmbiguousName)));
         }
@@ -537,9 +537,12 @@ impl<'s> Resolver<'s> {
             let file = expanded
                 .source_count
                 .saturating_add(index.saturating_sub(first));
-            self.definitions
-                .names_mut()
-                .place_source(file, expanded.sites[index].0.place());
+            let place = expanded.sites[index].0.place();
+            if let Some(expansion) = expanded.expansions.get(index) {
+                self.definitions
+                    .names_mut()
+                    .place_expansion(file, place, expansion);
+            }
         }
     }
 
@@ -627,7 +630,7 @@ fn add_expansion<'s>(
         file: file.clone(),
         parent: site.source,
         span: site.item.span(),
-        origins,
+        origins: Arc::new(origins),
     });
     expanded.sites.push((site, found));
     (id, module, file)
@@ -743,6 +746,7 @@ fn expand_site(
         locals.all.as_slice(),
         locals.imports.as_slice(),
     );
+    finder.start = start;
     finder.whereabouts = Whereabouts::of(files, site.source, start);
     let outcome = match site.kind {
         SiteKind::Derive(path) => {
@@ -798,4 +802,6 @@ struct Found {
     id: ItemId,
     /// Where the call that led to it starts, in its site's file.
     call: u32,
+    /// Where the macro's own call stood in its site's expansion.
+    written: u32,
 }

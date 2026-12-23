@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a scope knows where in the output each call is.
 
 //! Replaces the calls in an item, and then those in what they write.
 
@@ -40,6 +41,9 @@ pub type Macros = HashMap<ItemId, Macro>;
 pub trait Scope<'m> {
     /// Later paths are of this call, or of those that it writes.
     fn move_to(&mut self, call: Span);
+
+    /// What later calls write goes to this offset of the output.
+    fn write_from(&mut self, offset: u32);
 
     fn find(&mut self, path: Vec<(Name, Origin)>) -> Option<&'m Macro>;
 
@@ -90,6 +94,8 @@ fn called_path(path: Path<'_>) -> Vec<(Name, Origin)> {
 pub struct Origins {
     /// Each call, and where its expansion starts and ends. They are in order.
     calls: Vec<(Span, u32, u32)>,
+    /// What each call wrote, even those in an expansion. A call comes before any that led to it.
+    written: Vec<Span>,
     macros: Vec<(Name, Span)>,
     bindings: Vec<Binding>,
     traces: Traces,
@@ -100,6 +106,7 @@ impl Origins {
     pub fn after(offset: u32) -> Self {
         Origins {
             calls: vec![(Span::new(0, offset), 0, 0)],
+            written: Vec::new(),
             macros: Vec::new(),
             bindings: Vec::new(),
             traces: Traces::new(0),
@@ -135,6 +142,8 @@ pub struct Expander {
     is_caller_local: bool,
     /// The item's own calls so far, as [`Origins`] has them.
     replaced: Vec<(Span, u32, u32)>,
+    /// For [`Origins`] too.
+    written: Vec<Span>,
     /// The crate's items are all known by the time that a body is checked.
     is_late: bool,
     /// The macros that it has written, or whose files it has declared. The scope doesn't know those yet,
@@ -177,6 +186,7 @@ impl Expander {
         }
         let origins = Origins {
             calls: expander.replaced.clone(),
+            written: expander.written.clone(),
             macros: expander.called.clone(),
             bindings: expander.bindings.clone(),
             traces: expander.traces.clone(),
@@ -255,11 +265,13 @@ impl Expander {
         };
         at(span, self.finish(scope, setting, written, false, &mut out))?;
 
+        self.note_call(None, 0, u32::MAX);
         let calls = vec![(counted_from(origin, span), 0, u32::MAX)];
         Ok((
             at(span, parse(out))?,
             Origins {
                 calls,
+                written: self.written.clone(),
                 macros: Vec::new(),
                 bindings: self.bindings.clone(),
                 traces: Traces::new(0),
@@ -275,6 +287,7 @@ impl Expander {
             bindings: Vec::new(),
             is_caller_local: true,
             replaced: Vec::new(),
+            written: Vec::new(),
             is_late: false,
             defined: HashSet::new(),
             has_left_call: false,
@@ -377,6 +390,7 @@ impl Expander {
     ) -> Result<Option<(u32, u32)>, Error>
         ensures { KeepsToken out.old out.new }
     {
+        scope.write_from(end_of(out)?);
         let Some(called) = self.find(scope, path) else {
             return Ok(None);
         };
@@ -403,9 +417,10 @@ impl Expander {
     }
 
     fn note_call(&mut self, name: Option<Name>, start: u32, end: u32) {
+        let written = Span::new(start, end.saturating_sub(start));
+        self.written.push(written);
         if let Some(name) = name {
-            self.called
-                .push((name, Span::new(start, end.saturating_sub(start))));
+            self.called.push((name, written));
         }
     }
 
@@ -488,6 +503,7 @@ impl Expander {
         };
 
         out.append(before.input());
+        scope.write_from(end_of(out)?);
         let mut outcome = None;
         if let Some(found) = self.find(scope, path) {
             self.latest = setting.trace;
