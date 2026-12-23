@@ -397,18 +397,23 @@ pub(crate) fn lang(item: syntax::Item<'_>) -> Outcome<Option<LangItem>> {
 }
 
 pub(crate) fn inline(attributes: Attributes<'_>) -> Outcome<Inline> {
-    if find(attributes, "inline").is_none() {
+    let Some(attribute) = find_only(attributes, "inline")? else {
         return Ok(Inline::Unmarked);
-    }
-    let Some(path) = paths(attributes, "inline")?.pop() else {
-        return Ok(Inline::Hint);
     };
-
-    match path.segments().element(0).name().as_str() {
-        "always" => Ok(Inline::Always),
-        "never" => Ok(Inline::Never),
-        _ => Err((path.span(), Error::MalformedAttribute)),
+    if is_bare(attribute) {
+        return Ok(Inline::Hint);
     }
+
+    let arguments = attribute.arguments();
+    if attribute.value().is_none() && arguments.len() == 1 {
+        if is_word(arguments.element(0), "always") {
+            return Ok(Inline::Always);
+        }
+        if is_word(arguments.element(0), "never") {
+            return Ok(Inline::Never);
+        }
+    }
+    Err((attribute.name().span(), Error::MalformedAttribute))
 }
 
 pub(crate) fn is_cold(attributes: Attributes<'_>) -> bool {
