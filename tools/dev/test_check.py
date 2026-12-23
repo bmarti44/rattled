@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Plants one fault for each rule of check.py's, and sees that this rule turns red."""
 
+import contextlib
+import fcntl
 import re
 import subprocess
 import sys
@@ -15,7 +17,17 @@ HERE = Path(__file__).resolve().parent
 
 
 def git(folder, *arguments):
-    return subprocess.run(["git", *arguments], cwd=folder, check=True, capture_output=True, text=True).stdout.strip()
+    done = subprocess.run(["git", *arguments], cwd=folder, capture_output=True, text=True)
+    assert not done.returncode, done.stderr
+    return done.stdout.strip()
+
+
+@contextlib.contextmanager
+def alone():
+    """Git can fail if two processes add or remove worktrees at once, and run_tests.py runs four of this one."""
+    with open(__file__, encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 class PlantedFaults(unittest.TestCase):
@@ -23,12 +35,14 @@ class PlantedFaults(unittest.TestCase):
     def setUpClass(cls):
         cls.scratch = tempfile.TemporaryDirectory()
         cls.copy = Path(cls.scratch.name) / "copy"
-        git(HERE, "worktree", "add", "--detach", str(cls.copy), "HEAD")
+        with alone():
+            git(HERE, "worktree", "add", "--detach", str(cls.copy), "HEAD")
         cls.start = git(cls.copy, "rev-parse", "HEAD")
 
     @classmethod
     def tearDownClass(cls):
-        git(HERE, "worktree", "remove", "--force", str(cls.copy))
+        with alone():
+            git(HERE, "worktree", "remove", "--force", str(cls.copy))
         cls.scratch.cleanup()
 
     def tearDown(self):
