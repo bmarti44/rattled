@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
 
 import pinned
 from merge import run
@@ -28,8 +27,10 @@ def verdict(passed, whole, found, about, log):
     failed = sorted((name for name in found if not tests.is_good(found[name])), key=lambda name: name.startswith("//"))
     if passed and whole and not failed:
         return [f"{tests.summary(found)}, {about}, development check"]
-    without = f"FAIL, though all {len(found)} targets passed" if whole else "FAIL without the results of all targets"
-    lines = [f"{tests.summary(found) if failed else without}, {about}"]
+    first = tests.summary(found)
+    if not failed:
+        first = first.replace("PASS", "FAIL, though no target did, of", 1) if whole else "FAIL without the results of all targets"
+    lines = [f"{first}, {about}"]
     lines += [f"  {found[name]['status']}: {name}" for name in failed[:8]]
     shown = next((name for name in failed if found[name].get("log")), "")
     return lines + ([f"== {shown}", *found[shown]["log"][:25]] if shown else first_error(log()))
@@ -41,17 +42,6 @@ def first_error(log):
     start = next((number for number, line in enumerate(lines) if re.search(r"\berror\b", line[2], re.IGNORECASE)), 0)
     shown = [line for line in lines[start : start + 25] if line[0] == lines[start][0]]
     return [f"== the job {shown[0][0]}", *(line[2].partition(" ")[2] for line in shown)] if shown else []
-
-
-def gathered(folder):
-    """The results of all targets, and whether every part has some. A file's name says which part it is, and of how many."""
-    files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).glob("*/results-*-of-*.json")}
-    parts = int(max(files, default="0").rpartition("-")[2])
-    whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
-    # The last word counts: a failure before a pass, one with a log before one without, and either before no run.
-    found = [each for part in files.values() for each in part.items()]
-    found.sort(key=lambda each: (each[1]["status"] != tests.NOT_RUN, not tests.is_good(each[1]), bool(each[1].get("log"))))
-    return dict(found), whole
 
 
 def tried(*command):
@@ -103,7 +93,7 @@ def main(*targets):
             run(*download)
         else:  # it may have no results
             tried(*download)
-        found, whole = gathered(folder)
+        found, whole = tests.gathered(folder)
     about = f"at {commit[:9]}, in {(time.monotonic() - started) / 60:.0f} minutes"
     lines = verdict(passed, whole, found, about, lambda: tried("gh", "run", "view", number, "--log-failed"))
     print("\n".join(lines) + f"\n  Again: {' '.join(['./dev test', *targets])}\n  All of it: {url}")

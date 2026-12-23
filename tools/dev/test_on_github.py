@@ -79,21 +79,22 @@ class OnGithub(unittest.TestCase):
 
     def test_what_the_parts_left_for_another_processor(self):
         run = {"//a:x_test": {"status": "PASSED"}}
-        left, failed = {**run, "//a:wide": {"status": upstream.NOT_RUN}}, {"//a:wide": {"status": "FAILED"}}
+        left = {**run, "//a:wide": {"status": upstream.NOT_RUN}}
         some, every = upstream.AVX512 - {"avx512_vnni"}, upstream.AVX512
         lacks = "error: this machine has no AVX-512 either\n  Try another: gh run rerun 7 --failed"
+        missing, asked = "error: not every part has results", [mock.call("rest", 1, "//a:wide")]
         for parts, processor, said, ran in (
-            ({}, every, "error: no part has results", []),
-            ({"part-1": run}, some, 0, []),
-            ({"part-1": run, "part-2": left}, some, lacks, []),
-            ({"part-1": run, "part-2": left}, every, "its word", [mock.call(1, 1, "//a:wide")]),
-            # A job that is started again finds what it said the first time.
-            ({"part-1": run, "part-2": left, "part-rest": failed}, every, "its word", [mock.call(1, 1, "//a:wide")]),
+            ({}, every, missing, []),
+            ({"1-of-1": run}, some, 0, []),
+            ({"1-of-1": left}, every, "its word", asked),
+            ({"1-of-2": run, "2-of-2": left}, some, lacks, []),
+            ({"1-of-2": run, "2-of-2": left}, every, "its word", asked),
+            ({"1-of-2": run, "rest-of-1": left}, every, missing, []),
+            ({"1-of-2": {}, "2-of-2": left}, every, missing, []),
         ):
             with tempfile.TemporaryDirectory() as folder, mock.patch.dict(upstream.os.environ, GITHUB_RUN_ID="7"):
                 for part, found in parts.items():
-                    (Path(folder) / part).mkdir()
-                    (Path(folder) / part / "results-1-of-2.json").write_text(json.dumps(found))
+                    (Path(folder) / f"results-{part}.json").write_text(json.dumps(found))
                 with mock.patch.multiple(upstream, features=lambda has=processor: has, main=mock.Mock(return_value="its word")):
                     self.assertEqual((upstream.rest(folder), upstream.main.mock_calls), (said, ran))
 
@@ -134,7 +135,9 @@ class OnGithub(unittest.TestCase):
         lines = "at abc\n== the job test (1)\nerror: no such name\n --> a.rt:3"
         for passed, some in ((False, {}), (False, found), (True, found)):
             self.assertEqual(self.shown(some, passed, whole=False), f"FAIL without the results of all targets, {lines}")
-        self.assertEqual(self.shown(found, passed=False), f"FAIL, though all 2 targets passed, {lines}")
+        said = "FAIL, though no target did, of 3 targets: 2 PASSED, 1 BUILT (no AVX-512 to run it)"
+        found["//a:wide"] = {"status": upstream.NOT_RUN}
+        self.assertEqual(self.shown(found, passed=False), f"{said}, {lines}")
 
     def test_an_error_stays_with_its_job(self):
         log = LOG + "\nmodel\tBuild\t2027-01-01T00:00:00.1Z error: another"
@@ -142,15 +145,16 @@ class OnGithub(unittest.TestCase):
 
     def test_no_part_may_be_missing(self):
         found = {"//a:x_test": {"status": "PASSED"}}
-        for parts, whole in (([], False), (["1-of-1"], True), (["1-of-2"], False), (["2-of-2", "1-of-2"], True)):
+        one, both = ["1-of-1"], ["2-of-2", "1-of-2"]
+        for parts, whole in (([], False), (one, True), (both[1:], False), (both, True), (["rest-of-1"], False)):
             with tempfile.TemporaryDirectory() as folder:
                 for part in parts:
                     (Path(folder) / part).mkdir()
                     (Path(folder) / part / f"results-{part}.json").write_text(json.dumps(found))
-                self.assertEqual(on_github.gathered(folder), (found if parts else {}, whole))
+                self.assertEqual(upstream.gathered(folder), (found if parts else {}, whole))
                 for file in Path(folder).glob("1*/*"):
                     file.write_text("{}")
-                    self.assertFalse(on_github.gathered(folder)[1])
+                    self.assertFalse(upstream.gathered(folder)[1])
 
     def test_the_worst_that_a_part_says_counts(self):
         words = ((upstream.NOT_RUN, []), ("PASSED", []), ("FAILED", []), ("FAILED", ["error"]))
@@ -162,7 +166,7 @@ class OnGithub(unittest.TestCase):
                         (Path(folder) / str(part)).mkdir()
                         file = Path(folder) / str(part) / f"results-{part}-of-{count}.json"
                         file.write_text(json.dumps({"//a:x_test": result}))
-                    self.assertEqual(on_github.gathered(folder), ({"//a:x_test": results[count - 1]}, True))
+                    self.assertEqual(upstream.gathered(folder), ({"//a:x_test": results[count - 1]}, True))
 
 
 def answer(status, conclusion="", commit="mine", code=0):

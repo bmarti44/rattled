@@ -121,15 +121,26 @@ def report(found):
     return [summary(found)] + [f"- {found[label]['status']}: `{label}`" for label in sorted(found) if not is_good(found[label])]
 
 
+def gathered(folder):
+    """The results of all targets, and whether every part has some. A file's name says which part it is, and of how many."""
+    files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("results-*-of-*.json")}
+    parts = max((int(name.rpartition("-")[2]) for name in files), default=0)
+    whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
+    # The last word counts: a failure before a pass, one with a log before one without, and either before no run.
+    found = [each for part in files.values() for each in part.items()]
+    found.sort(key=lambda each: (each[1]["status"] != NOT_RUN, not is_good(each[1]), bool(each[1].get("log"))))
+    return dict(found), whole
+
+
 def rest(folder):
     """Runs the tests that the parts of a run left for lack of AVX-512, and fails if this machine lacks it too."""
-    parts = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).glob("part-[0-9]*/results-*.json")]
-    left = [label for part in parts for label, result in part.items() if result["status"] == NOT_RUN]
-    if not parts:
-        return "error: no part has results"
+    found, whole = gathered(folder)
+    left = [label for label, result in found.items() if result["status"] == NOT_RUN]
+    if not whole:
+        return "error: not every part has results"
     if left and not features() >= AVX512:
         return f"error: this machine has no AVX-512 either\n  Try another: gh run rerun {os.environ['GITHUB_RUN_ID']} --failed"
-    return main(1, 1, *left) if left else 0
+    return main("rest", 1, *left) if left else 0
 
 
 def features():
@@ -140,7 +151,8 @@ def features():
 def main(part, parts, *named):
     rules, processor = all_targets(named), features()
     weights = {label: COMPILERS.get(label) or WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
-    targets = {label: hoped(rules[label], processor) for label in part_of(weights, int(part), int(parts))}
+    chosen = rules if named else part_of(weights, int(part), int(parts))
+    targets = {label: hoped(rules[label], processor) for label in chosen}
     names, events = Path("targets").resolve(), Path("events.json").resolve()
     names.write_text("\n".join(targets), encoding="utf-8")
     events.touch()  # Bazel may be killed before it writes any
