@@ -721,7 +721,7 @@ I264,Feature request: an optional Linux child process API with polling and cance
 I265,"[lexer] Valid Rust raw identifiers (r#foo, r#ensures) and raw lifetimes ('r#type, 'r#a) are rejected (F13)",issue #265; fix offered in #309 #331 #342,no,no,3,open,
 I268,antt-meter: what_is_touched_is_seen observes no RSS growth in release builds (B15),issue #268; fix offered in #269,no,no,3,open,
 I270,Generated proof of a total derived drop doesn't check for a recursive enum whose model reads a Vec<isize> field (V19),issue #270,no,no,5,open,
-I271,antt: `grind linear` fails on basic `native.Int` equations and disjunctions (denial-premise cross-product keys and `asked_by_equal_terms` dedup) (K17),issue #271; fix offered in #255,no,no,3,open,
+I271,antt: `grind linear` fails on basic `native.Int` equations and disjunctions (denial-premise cross-product keys and `asked_by_equal_terms` dedup) (K17),issue #271; fix offered in #255,no,no,3,fixed,antt/crates/antt/tests/grind.rs (rules_on_equations_and_denials_are_taken_where_they_are_asked_for)
 I272,antt: `grind` proves `a ^ n * a ≡ a ^ (n + 1)` for variable `n` but refuses `a ^ k * a ≡ a ^ (k + 1)` for numeral `k ≥ 3` (K17),issue #272; fix offered in #255,no,no,3,open,
 I273,antt: `grind` refuses variable-divisor Euclidean `mod`/`div` addition (`factors.rs` only checks strictly 2 other quotients) (K17),issue #273; fix offered in #255,no,no,3,open,
 I276,antt-cli: refuse an antt interface FILE that is empty or names a folder (D11),PR #276,no,yes,3,open,

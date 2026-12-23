@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a rule with a denied premise has no keys for pairs of calls.
 
 //! The choice of a lemma's keys: the calls at which it is taken. A call *shows* the variables that stand in it.
 
@@ -497,7 +498,12 @@ impl Search<'_, '_, '_> {
                 ..key(3, &[main])
             }));
             return keys;
-        } else if (self.equated(it)).is_some_and(|two| within(&wanted, &BitSet::from_iter(two))) {
+        } else if it.denied.is_some() {
+            return keys;
+        } else if let Some((a, b)) = it.equated
+            && let (Some(a), Some(b)) = (self.place(it, a), self.place(it, b))
+            && within(&wanted, &BitSet::from_iter([a, b]))
+        {
             return keys;
         }
         let (settled, from_below) = match end.first() {
@@ -571,13 +577,43 @@ impl Search<'_, '_, '_> {
         keys
     }
 
-    /// For an end `x ≡ y` between variables that are no numbers: their places.
-    pub(super) fn equated(&mut self, it: &Lemma) -> Option<[usize; 2]> {
+    /// For an end `x ≡ y` or `c ≡ x` that is not of numbers, with `c` a variable of the context: its sides.
+    pub(super) fn ends_in_an_equation(&mut self, it: &Lemma) -> Option<(N, N)> {
         let Says::Eq(a, b) = self.says(it.end) else {
             return None;
         };
-        let (a, b) = (self.place(it, a)?, self.place(it, b)?);
-        (!self.is_a_number(it.args[a].hole)).then_some([a, b])
+        let hole = |n| self.place(it, n).is_some();
+        let bare = |n| hole(n) || matches!(self.head(n), Head::Var(..));
+        (bare(a) && bare(b) && (hole(a) || hole(b)) && !self.is_a_number(a)).then_some((a, b))
+    }
+
+    /// `P`, of a premise `¬ P` that shows every variable but the types of others.
+    pub(super) fn denied_premise(&mut self, it: &Lemma) -> Option<St> {
+        let names = |k: usize| {
+            it.variables()
+                .any(|j| !it.args[j].a_type && it.args[j].names.has(k))
+        };
+        let wanted = it.variables().filter(|&k| !(it.args[k].a_type && names(k)));
+        let wanted = BitSet::from_iter(wanted);
+        if wanted.is_empty() {
+            return None;
+        }
+        it.premises().find_map(|p| {
+            let Says::Implies(denied, empty) = self.says(p) else {
+                return None;
+            };
+            (self.says(empty) == Says::Empty).then_some(())?;
+            let shown = match self.says(denied) {
+                Says::Eq(a, _) if self.is_a_number(a) => return None,
+                Says::Eq(a, b) => BitSet::from_iter([self.place(it, a)?, self.place(it, b)?]),
+                Says::Opaque | Says::Record => {
+                    let ty = self.type_term(denied);
+                    self.shown_in(ty, it.first, &mut Map::default()).0
+                }
+                _ => return None,
+            };
+            within(&wanted, &shown).then_some(denied)
+        })
     }
 
     /// The place of a bare variable among the lemma's arguments.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a lemma says whether it is a rule on denials or on equations.
 
 //! What counts as a lemma, and when it comes into use. chosen.rs chooses its keys, matching.rs fits them to terms, levels.rs makes
 //! the instances, and instances.rs says where and how often.
@@ -58,6 +59,10 @@ pub struct Lemma {
     /// the level of the first argument's hole; the others follow in a row
     pub first: u32,
     pub end: St,
+    /// `P`, if a premise `¬ P` shows all variables: such a lemma is taken at what is denied, and not at each pair of calls
+    pub(super) denied: Option<St>,
+    /// else, the sides of an end that `ends_in_an_equation`: it is taken at pairs of terms
+    pub(super) equated: Option<(N, N)>,
     pub keys: Vec<Key>,
     /// it is named in the list, bare
     pub listed: bool,
@@ -502,6 +507,8 @@ impl Search<'_, '_, '_> {
             args,
             first,
             end,
+            denied: None,
+            equated: None,
             keys,
             listed,
             large,
@@ -510,6 +517,8 @@ impl Search<'_, '_, '_> {
             powers: Vec::new(),
         };
         if !self.ground {
+            it.denied = self.denied_premise(&it);
+            it.equated = self.ends_in_an_equation(&it);
             it.keys = self.keys_of(&it);
             it.powers = self.powers_in(before);
             it.bundles = self.bundles_of(&it, before);

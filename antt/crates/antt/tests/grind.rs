@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: two literals that differ are apart.
+// Changed by the Rattled project: two literals that differ are apart, and rules on equations and denials are taken where they are asked for.
 
 //! `grind` (spec §4.13, "`grind L`"), through the built binary, over the real libraries: what it proves, what it refutes, and what it says where it does neither.
 
@@ -13510,4 +13510,91 @@ by_its_first c s h = grind_qf h
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}");
     assert!(said.contains("8 declaration(s) admitted"), "{said}");
+}
+
+/// `linear` has a rule that ends in an equation of two integers, and others with a premise `¬ P`. The first is taken at the equations in
+/// the goal's parts, the others where `P` is denied.
+#[test]
+fn rules_on_equations_and_denials_are_taken_where_they_are_asked_for() {
+    let said = report(
+        "equations-and-denials",
+        "mod _ (Box : Type 0) (val : Box → ℕ)
+    (box_ext : (x y : Box) → val x ≡ val y → x ≡ y)
+    (box_ne : (x y : Box) → ¬ (x ≡ y) → ¬ (val x ≡ val y)) where
+  strict : (x y : Box) → val x ≤ val y → ¬ (x ≡ y) → val x < val y
+  strict x y h k = grind (box_ext, box_ne)
+
+  one_of_two : (x y z : Box) → val x ≤ val y → val y ≤ val x + 1 → val z ≡ val x + 1 → (y ≡ x) ⊎ (y ≡ z)
+  one_of_two x y z h k hz = grind (box_ext, box_ne)
+
+  one_of_three : (x y z : Box) → val x ≤ val y → val y ≤ val x + 2 → val z ≡ val x + 1 → (y ≡ x) ⊎ (y ≡ z)
+  one_of_three x y z h k hz = grind (box_ext, box_ne)
+
+mod _ where
+  from native.Int use ℤ, linear, 𝟙, ◌+◌ as ◌+ᶻ◌, ◌<◌ as ◌<ᶻ◌, ◌≤◌ as ◌≤ᶻ◌
+
+  the_same_or_next : (x y : ℤ) → x ≤ᶻ y → y ≤ᶻ x +ᶻ 𝟙 → (y ≡ x) ⊎ (y ≡ x +ᶻ 𝟙)
+  the_same_or_next x y h k = grind linear
+
+  ordered : (x y : ℤ) → (x <ᶻ y) ⊎ (x ≡ y) ⊎ (y <ᶻ x)
+  ordered x y = grind linear
+
+  less : (x y : ℤ) → ¬ (x ≡ y) → x ≤ᶻ y → x <ᶻ y
+  less x y h k = grind linear
+
+  no_gap : (x y : ℤ) → ¬ (x ≤ᶻ y) → ¬ (y +ᶻ 𝟙 ≤ᶻ x) → ⊥
+  no_gap x y h k = grind linear
+
+  under_a_function : (f : ℤ → ℤ) (x y : ℤ) → ¬ (f x ≡ f y) → (x <ᶻ y) ⊎ (y <ᶻ x)
+  under_a_function f x y h = grind linear
+",
+    );
+    for name in [
+        "strict",
+        "one_of_two",
+        "the_same_or_next",
+        "ordered",
+        "less",
+        "no_gap",
+        "under_a_function",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["one_of_three"].0, "rejected");
+}
+
+/// A denial serves a rule whichever way round it is stated.
+#[test]
+fn a_rules_denied_premise_holds_either_way_round() {
+    let said = report(
+        "denied-either-way",
+        "mod _ (Box : Type 0) (f g : Box → ℕ) (apart : (x y : Box) → ¬ (x ≡ y) → f x ≤ g y) where
+  as_stated : (x y : Box) → ¬ (x ≡ y) → f x ≤ g y
+  as_stated x y h = grind (apart)
+
+  turned : (x y : Box) → ¬ (y ≡ x) → f x ≤ g y
+  turned x y h = grind (apart)
+",
+    );
+    for name in ["as_stated", "turned"] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+}
+
+/// Such a rule can also end in the equation that is wanted.
+#[test]
+fn a_rule_with_a_denied_premise_is_found_by_its_end() {
+    let said = report(
+        "denied-premise-and-end",
+        "mod _ (Box : Type 0) (P : Box → Box → Type 0) (same : (x y : Box) → ¬ (P x y) → x ≡ y) where
+  by_its_end : ((a b : Box) → ¬ (P a b)) → (x y : Box) → x ≡ y
+  by_its_end never x y = grind (same, never)
+
+  unfounded : (x y : Box) → x ≡ y
+  unfounded x y = grind (same)
+",
+    );
+    let (is, _, why) = &said["by_its_end"];
+    assert_eq!(is, "admitted", "{why}");
+    assert_eq!(said["unfounded"].0, "rejected");
 }

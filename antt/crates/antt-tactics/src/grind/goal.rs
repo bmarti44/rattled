@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a sum is split on what a rule asks for an equation in it.
 
 //! The goal taken apart by its form: functions, records, orders, and equations by their parts.
 
@@ -489,7 +490,7 @@ impl Search<'_, '_, '_> {
     }
 
     /// For a sum with a side that binds a variable or is a truncation, so that the values do not tell how it stands: a split on an order
-    /// or equation in it that is still open.
+    /// or equation in it that is still open. For another sum: on what a listed lemma asks for an equation in it.
     pub fn a_side_turns_on(&mut self, goal: Goal) -> Try<Option<Split>> {
         let (mut todo, mut atoms, mut binds) = (vec![goal.is], Vec::new(), false);
         let mut met = Set::default();
@@ -508,19 +509,20 @@ impl Search<'_, '_, '_> {
                 says => atoms.push(says),
             }
         }
-        for says in atoms.into_iter().filter(|_| binds) {
+        for says in atoms {
             let open = match says {
-                Says::Le(a, b) => {
-                    let above = self.suc(b);
-                    let told =
-                        self.follows_le(a, b)?.is_some() || self.follows_le(above, a)?.is_some();
-                    (!told).then_some(Split::Order(a, b))
-                }
+                Says::Eq(a, b) if !binds => self.turned_equation_split(a, b)?,
+                _ if !binds => None,
+                Says::Le(a, b) => self.open_order(a, b)?,
                 Says::Eq(a, b) if self.same(a, b) || self.is_denied(a, b) => None,
                 Says::Eq(a, b) if self.is_a_number(a) => Some(Split::Equal(a, b)),
-                Says::Eq(a, b) => ([a, b].into_iter())
-                    .find(|&n| self.form(n).is_none() && self.may_be_split(n))
-                    .map(Split::Term),
+                Says::Eq(a, b) => {
+                    let open = |&n: &N| self.form(n).is_none() && self.may_be_split(n);
+                    match [a, b].into_iter().find(open) {
+                        Some(n) => Some(Split::Term(n)),
+                        None => self.turned_equation_split(a, b)?,
+                    }
+                }
                 _ => None,
             };
             if let open @ Some(_) = self.unless_made(open, goal) {

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: rules on equations and denials are taken where they are asked for.
 
 //! Instances that no key brings: those for which the form of the goal or a pair of terms asks, and those at chosen numbers.
 
@@ -56,19 +57,10 @@ undone! {
 
 impl Search<'_, '_, '_> {
     pub(super) fn may_be_asked_for(&mut self, it: &Lemma) -> bool {
-        self.ends_in_an_equation(it).is_some()
+        it.denied.is_some()
+            || it.equated.is_some()
             || self.bounds_a_call(it).is_some()
             || self.says(it.end) == Says::Record
-    }
-
-    /// For an end `x ≡ y` or `c ≡ x` that is not of numbers, with `c` a variable of the context: its sides.
-    fn ends_in_an_equation(&mut self, it: &Lemma) -> Option<(N, N)> {
-        let Says::Eq(a, b) = self.says(it.end) else {
-            return None;
-        };
-        let hole = |n| self.place(it, n).is_some();
-        let bare = |n| hole(n) || matches!(self.head(n), Head::Var(..));
-        (bare(a) && bare(b) && (hole(a) || hole(b)) && !self.is_a_number(a)).then_some((a, b))
     }
 
     /// For an end `f x ≤ y` or `y ≤ f x`: on which side `y` stands, its place, and the other side.
@@ -136,12 +128,77 @@ impl Search<'_, '_, '_> {
         Some([less(self, 0)?, less(self, 1)?])
     }
 
+    /// The arguments of the lemma at which its terms `x` and `y` are `a` and `b`, if they can be.
+    fn at_a_pair(&self, it: &Lemma, both: [(N, N); 2]) -> Option<Vec<Option<N>>> {
+        let mut terms = vec![None; it.args.len()];
+        for (p, n) in both {
+            match self.place(it, p) {
+                Some(k) => terms[k] = Some(n),
+                None => self.same(p, n).then_some(())?,
+            }
+        }
+        Some(terms)
+    }
+
+    /// Takes lemmas with a premise `¬ P` that shows all their variables, wherever such a `P` is denied.
+    pub fn asked_by_denials(&mut self) -> Try<bool> {
+        let mut some = false;
+        let equations = Vec::from_iter(self.denied().iter().map(|it| (it.0, it.1)));
+        let functions = self.facts.functions.so_far();
+        for it in self.lemmas.all.so_far() {
+            let Some(denied) = it.denied else {
+                continue;
+            };
+            if let Says::Eq(x, y) = self.says(denied) {
+                let wanted = self.top_of_type(x);
+                for (a, b) in (equations.iter()).flat_map(|&(a, b)| [(a, b), (b, a)]) {
+                    if wanted.is_some() && self.top_of_type(a) != wanted {
+                        continue;
+                    }
+                    let Some(terms) = self.at_a_pair(&it, [(x, a), (y, b)]) else {
+                        continue;
+                    };
+                    if !self.lemmas.asked.equal.insert((it.number, a, b, u64::MAX)) {
+                        continue;
+                    }
+                    for one in self.instances_at(&it, &Key::default(), &Fit::new(terms, &[]))? {
+                        let what = (one.head, one.ty);
+                        self.waits(what, &one.terms, From::Instance, Some(it.origin))?;
+                        some = true;
+                    }
+                }
+                continue;
+            }
+            let end = self.type_term(denied);
+            for fact in &functions {
+                let Says::Implies(its, empty) = self.says(fact.says) else {
+                    continue;
+                };
+                let ask = (it.number, fact.says, 0);
+                if self.says(empty) != Says::Empty || !self.lemmas.asked.by_a_goal.insert(ask) {
+                    continue;
+                }
+                let (at, from) = (self.type_term(its), vec![None; it.args.len()]);
+                for terms in self.fits(&it, (end, at), from, (Lets::default(), WAYS))? {
+                    let (key, fit) = (key(0, &[end]), Fit::new(terms, &[at]));
+                    some |= self.take(&it, &key, &fit, false)? == Some(true);
+                }
+            }
+        }
+        Ok(some)
+    }
+
     /// Takes lemmas that end in an equation of variables, at pairs that are wanted equal, that a premise equates or a fact denies, or
     /// that are the last arguments of one function.
-    pub fn asked_by_equal_terms(&mut self) -> Try<bool> {
-        let (mut pairs, means) = (antt_values::Map::default(), self.epoch());
+    pub fn asked_by_equal_terms(&mut self, goal: Goal) -> Try<bool> {
+        // (what was tried at a pair is tried again once a case or a stage has brought more)
+        let (depth, stage) = (self.way.depth.0 & 0xffff, self.way.stage.0 & 0xff);
+        let (mut pairs, means) = (
+            antt_values::Map::default(),
+            self.epoch() << 24 | depth << 8 | stage,
+        );
         for it in self.lemmas.all.so_far() {
-            let Some((x, y)) = self.ends_in_an_equation(&it) else {
+            let Some((x, y)) = it.equated else {
                 continue;
             };
             let wanted = self.top_of_type(x);
@@ -149,21 +206,16 @@ impl Search<'_, '_, '_> {
                 return Ok(true);
             }
             let pairs = pairs.entry(wanted);
-            for (a, b) in pairs.or_insert_with(|| self.may_be_equated(wanted)).clone() {
+            let pairs = pairs.or_insert_with(|| self.may_be_equated(wanted, goal));
+            for (a, b) in pairs.clone() {
                 self.has_steps()?;
                 if wanted.is_some() && self.top_of_type(a) != wanted {
                     continue;
                 }
-                let fits = |s: &Self, p, n| s.place(&it, p).is_some() || s.same(p, n);
-                let mut terms = vec![None; it.args.len()];
-                for (p, n) in [(x, a), (y, b)] {
-                    if let Some(k) = self.place(&it, p) {
-                        terms[k] = Some(n);
-                    }
-                }
-                if !(fits(self, x, a)
-                    && fits(self, y, b)
-                    && self.may_be_proved(&it, &terms)
+                let Some(terms) = self.at_a_pair(&it, [(x, a), (y, b)]) else {
+                    continue;
+                };
+                if !(self.may_be_proved(&it, &terms)
                     && self.lemmas.asked.equal.insert((it.number, a, b, means)))
                 {
                     continue;
@@ -257,9 +309,23 @@ impl Search<'_, '_, '_> {
         all
     }
 
-    fn may_be_equated(&mut self, wanted: Option<Top>) -> Vec<(N, N)> {
+    fn may_be_equated(&mut self, wanted: Option<Top>, goal: Goal) -> Vec<(N, N)> {
         let mut all = self.sought.wanted.all().to_vec();
         let inside = self.lemmas.asked.inside.0;
+        if !inside {
+            // (those in the parts of the goal: a try at one part takes back what it wanted equal)
+            let (mut todo, mut seen) = (vec![goal.is], Set::default());
+            while let Some(st) = todo.pop().filter(|_| seen.len() < 32) {
+                if !seen.insert(st) {
+                    continue;
+                }
+                match self.says(st) {
+                    Says::Eq(a, b) if !self.is_a_number(a) => all.push((a, b)),
+                    Says::Sum | Says::Each => todo.extend(self.inner(st).into_iter().rev()),
+                    _ => {}
+                }
+            }
+        }
         all.extend(if inside {
             Vec::new()
         } else {
@@ -292,6 +358,60 @@ impl Search<'_, '_, '_> {
         self.toil(all.len() as u64);
         all.retain(|&(a, _)| !self.is_a_number(a));
         all
+    }
+
+    /// For an equation in a sum: a split on the one premise of a lemma that ends in such an equation, if that is an order or an
+    /// equation of numbers that is still open.
+    pub fn turned_equation_split(&mut self, a: N, b: N) -> Try<Option<Split>> {
+        if self.same(a, b) || self.is_denied(a, b) || self.is_a_number(a) {
+            return Ok(None);
+        }
+        for it in self.lemmas.all.so_far() {
+            let Some((x, y)) = it.equated else {
+                continue;
+            };
+            let wanted = self.top_of_type(x);
+            if wanted.is_some() && self.top_of_type(a) != wanted {
+                continue;
+            }
+            let terms = self.at_a_pair(&it, [(x, a), (y, b)]);
+            let Some(terms) = terms.filter(|terms| self.may_be_proved(&it, terms)) else {
+                continue;
+            };
+            for one in self.instances_at(&it, &Key::default(), &Fit::new(terms, &[]))? {
+                let (mut ty, mut premises) = (one.ty, Vec::new());
+                for term in &one.terms {
+                    let (dom, pi) = self.tc.term_pi(ty).expect("an argument");
+                    premises.extend(term.is_none().then_some(dom));
+                    ty = self.tc.m.pi_cod(pi, term.unwrap_or(antt_values::Val::STAR));
+                }
+                let [premise] = premises[..] else {
+                    continue;
+                };
+                let premise = self.stated(premise);
+                self.see_statement(premise);
+                let split = match self.says(premise) {
+                    Says::Le(a, b) => self.open_order(a, b)?,
+                    Says::Eq(a, b)
+                        if self.is_a_number(a) && !self.same(a, b) && !self.is_denied(a, b) =>
+                    {
+                        Some(Split::Equal(a, b))
+                    }
+                    _ => None,
+                };
+                if split.is_some() {
+                    return Ok(split);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// A split on `a ≤ b`, unless it is known how that stands.
+    pub fn open_order(&mut self, a: N, b: N) -> Try<Option<Split>> {
+        let above = self.suc(b);
+        let told = self.follows_le(a, b)?.is_some() || self.follows_le(above, a)?.is_some();
+        Ok((!told).then_some(Split::Order(a, b)))
     }
 
     /// What the instance ends in, if each premise is proved as a goal of its own.
