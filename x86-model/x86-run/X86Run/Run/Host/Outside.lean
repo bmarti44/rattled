@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bad pointer does not hide another bad argument.
 import X86User.Linux.External.Marshal
 import X86User.Linux.External.Sockets
 
@@ -245,7 +246,10 @@ def submit (line : Line) (q : Request) (rows := Signature.external) (forced : Op
     putBytes line 6 ((old ()).getD 2 [])
   if args.any fun x =>
       x matches (_, .fault) && !x matches (.inCounted _, _) | (.outReceived _, _) then
-    return some { line, number, args, forced := negErrno EFAULT }
+    -- Linux checks the other arguments before it fills such a buffer, but reads its input first.
+    let errors := (call.refusals words given).map (·.1)
+    let errno := if errors.contains EINVAL && !errors.contains EFAULT then EINVAL else EFAULT
+    return some { line, number, args, forced := negErrno errno }
   if let .returns _ (.opened k) _ := call.fds then
     let flags := if let some (.input how) := given[k]? then u64At how 0 else words.getD k 0
     unless [O_RDONLY, O_WRONLY, O_RDWR, O_PATH].contains (accessOf flags) do return none

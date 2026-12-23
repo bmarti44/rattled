@@ -37,16 +37,22 @@ boots --interpreter
 [ -z "$BOOT_ONLY" ] || exit 0  # the runs below need Landlock
 "$runner" "$examples/hello" > /dev/null  # says why, if this computer cannot run processes
 
-# Linux refuses the first of these calls, and does not look at the bad pointer.
+# Linux refuses all but the second of these calls before it looks at the bad pointer.
 cc -w -o .lake/errors -x c - << 'END'
 #include <errno.h>
 #include <stdio.h>
+#include <sys/epoll.h>
+#include <sys/random.h>
 #include <sys/uio.h>
+#include <time.h>
 #define TRY(call) (errno = 0, call, printf(#call ": %d\n", errno))
 int main(void) {
   void *bad = (void *)8;
   TRY(readv(0, bad, 1025));
   TRY(readv(0, bad, 1024));
+  TRY(epoll_wait(epoll_create1(0), bad, -1, 0));
+  TRY(getrandom(bad, 8, 99));
+  TRY(nanosleep(&(struct timespec){0, -1}, bad));
 }
 END
 same "$PWD/.lake/errors"

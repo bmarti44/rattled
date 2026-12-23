@@ -543,7 +543,7 @@ S14,No secrecy guarantee for previously used storage or padding. No guarantee ag
 S15,"Native code checks stack availability. Foreign code uses a guard and reserved caller-stack space, with documented failure cases for large frames.","inventory; Refinement limits, FFI runtime, hardening limitation",yes,yes,3,open,
 S16,The model runner and its example harnesses have reported isolation and host/guest separation problems.,inventory; Root warning; reports #151 #152 #211 #274 #301 #364,no,yes,3,fixed,x86-model/x86-run/test.c and x86-model/x86-examples/check.sh
 S17,"Runner fork state, shared synchronization, timer accumulation and descriptor cleanup have reported correctness problems.",inventory; reports #9 #102 #170 #184 #232 #363,no,no,3,open,
-S18,The model runner and Linux disagree in some socket and syscall validation/error cases.,inventory; reports #169 #180 #183 #230 #346 #353,no,no,3,open,
+S18,The model runner and Linux disagree in some socket and syscall validation/error cases.,inventory; reports #169 #180 #183 #230 #346 #353,no,no,3,fixed,x86-model/x86-run/check.sh and x86-model/x86-run/test.c
 S19,Full x86-64 Linux support is the only upstream native target. Existing community ARM and Darwin work has varying verification scope.,"inventory; Root README, Mac port; reports #3 #228 #1659",no,yes,6,open,
 S20,"Windows, other operating systems, freestanding environments and additional processor families lack supported targets.",inventory; Root open questions; reports #42 #49 #57 #120 #212 #336 #381 #1445 #1659,no,no,-,limit,Three targets for 1.0. Others can plug in as adapters
 R1,A verified executable may overflow its stack at any call. A program that aborts immediately can satisfy its contract. There is no general stack-bound proof.,"inventory; Guarantee limits, backend refinement, threat model",no,yes,-,limit,A proved program can still run out of stack and stop. It says so (Phase 4)
@@ -757,7 +757,7 @@ I333,rattle_test: accept data files (D17),issue #333,no,no,3,open,
 I335,Rattle: warn when an inherent method silently shadows a user trait (Vec::try_push) (F19/F2),issue #335,yes,yes,3,open,
 I346,x86-user: guard iovec Param.buffer by UIO_MAXIOV to match importIovec (S18),PR #346,no,no,3,fixed,x86-model/x86-run/check.sh
 I347,[parser] Parenthesized arguments after `::` are refused: `&dyn Fn::(u8) -> u8` and `k::(a)` (F12),issue #347,no,no,3,open,
-I353,x86-run: prefer checked-parameter EINVAL over forced EFAULT on non-required faulted outputs (S18),PR #353,no,no,3,open,
+I353,x86-run: prefer checked-parameter EINVAL over forced EFAULT on non-required faulted outputs (S18),PR #353,no,no,3,fixed,x86-model/x86-run/check.sh
 I361,nesting-floor: let floor.py --cases pass in an Ubuntu 26.04 desktop session (B15),PR #361,no,no,3,fixed,antt/tools/nesting-floor/floor.py (its own --cases)
 I363,x86-run: handle pidfd_open failure in fork_child and close /dev/null FD in host_yield (S17),PR #363,no,no,3,fixed,"x86-model/x86-run/host.c (no test, since the child has to die at one exact moment)"
 I364,x86-run: validate cmsghdr bounds directly in confine.c stays() (S16),PR #364,no,yes,3,fixed,x86-model/x86-run/test.c
