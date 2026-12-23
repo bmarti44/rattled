@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `check_promises` has another argument.
 
 //! Gives each entry of the borrow checker something ill formed, and then something good.
 
@@ -109,7 +110,7 @@ fn bodies(scratch: &mut Scratch, hide: &Hidden, items: &Items) {
         "solve_item",
         solved.err().and_then(|it| first(it.as_slice())),
     );
-    let promises = scratch.check_promises(&mut tested, local, &[hide.witness]);
+    let promises = scratch.check_promises(&mut tested, local, &[hide.witness], true);
     show("check_promises", first(promises.as_slice()));
 }
 
@@ -174,7 +175,12 @@ fn wrong_items(scratch: &mut Scratch, hide: &Hidden, items: &Items) {
     let mark = ItemId::root("program").child("Mark");
     let mut tested = Tested::new(items);
 
-    let promises = scratch.check_promises(&mut tested, &hide.local, &[(mark, hide.witness.1)]);
+    let promises = scratch.check_promises(
+        &mut tested,
+        &hide.local,
+        &[(mark, hide.witness.1)],
+        true,
+    );
     show("a promise of a struct", first(promises.as_slice()));
     let holder = items.get(mark);
     show(

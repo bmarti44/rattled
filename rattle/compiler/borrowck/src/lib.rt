@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: bodies can be checked only by what types hold.
 
 //! The borrow checker: moves, mutability, loans and lifetimes, for one function at a time.
 //!
@@ -162,21 +163,27 @@ impl Scratch {
         let Some(admitted) = admit(tested, &mut listing, local, bodies, &[]) else {
             return only(Error::IllFormed);
         };
-        self.check_tested(&admitted, solutions)
+        self.check_tested(&admitted, false, solutions)
     }
 
-    /// Like [`Self::check`], for bodies that have been tested.
-    pub fn check_admitted(&mut self, admitted: &Admitted<'_>) -> Diagnostics<Error>
+    /// Like [`Self::check`], for bodies that have been tested. They may pass by either reading of
+    /// [`Self::check_promises`], or `only_by_held`.
+    pub fn check_admitted(
+        &mut self,
+        admitted: &Admitted<'_>,
+        only_by_held: bool,
+    ) -> Diagnostics<Error>
         requires { Passed_ admitted.now }
         ensures { ListsIf self.new.walk.relations.tables result }
     {
         self.forgive();
-        self.check_tested(admitted, &mut Vec::new())
+        self.check_tested(admitted, only_by_held, &mut Vec::new())
     }
 
     fn check_tested(
         &mut self,
         admitted: &Admitted<'_>,
+        only_by_held: bool,
         solutions: &mut Vec<(usize, Solution)>,
     ) -> Diagnostics<Error>
         requires passed { Passed_ admitted.now }
@@ -186,10 +193,11 @@ impl Scratch {
     {
         let (known, bodies, inherited) = admitted.parts();
         self.walk.relations.limits = limits_of(known.items(), bodies);
+        self.walk.relations.unheld.is_tracked = only_by_held;
         let mut diagnostics = self.check_all(known, bodies, inherited, solutions);
 
         // A proof needs all of a type's lifetimes to last as long as it does, so that is tried first.
-        if !diagnostics.is_empty() {
+        if !diagnostics.is_empty() && !only_by_held {
             self.walk.relations.unheld.is_tracked = true;
             solutions.clear();
             diagnostics = self.check_all(known, bodies, inherited, solutions);

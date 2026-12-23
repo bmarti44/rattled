@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Borrows`.
 
 //! Elaboration, which turns a typed tree into typed bodies.
 //!
@@ -70,6 +71,18 @@ const BODIES_PER_CLOSURE: usize = 2;
 
 const ITEMS_PER_CLOSURE: usize = 5;
 
+/// What the borrow checker has still to do. By the strict reading, a type holds all of its lifetimes, and by
+/// the held one, only those that its values have. Each promise about a returned type must always pass by the
+/// held one, and if one fails by the strict one, the bodies must pass by the held one as well.
+#[derive(Clone, Copy)]
+pub enum Borrows {
+    /// The bodies pass by either reading.
+    Unchecked,
+    /// The bodies pass only by the held reading.
+    UncheckedByHeld,
+    Checked,
+}
+
 /// All that one function becomes.
 #[derive(Drop)]
 pub struct Elaborated {
@@ -81,7 +94,7 @@ pub struct Elaborated {
     strings: Vec<(ItemId, Vec<u8>)>,
     in_const_blocks: Vec<ItemId>,
     real_witnesses: Vec<(ItemId, Ty)>,
-    has_checked_borrows: bool,
+    borrows: Borrows,
     holdings: Holdings,
     assumed_at: Vec<Span>,
     variant: Option<(u32, u32)>,
@@ -109,13 +122,13 @@ impl Elaborated {
         }
     }
 
-    /// Choosing those lifetimes may check the bodies' borrows.
-    pub fn has_checked_borrows(&self) -> bool {
-        self.has_checked_borrows
+    /// Choosing those lifetimes may check the bodies' borrows, or find how they have to be checked.
+    pub fn borrows(&self) -> Borrows {
+        self.borrows
     }
 
-    pub fn set_checked_borrows(&mut self, is_checked: bool) {
-        self.has_checked_borrows = is_checked;
+    pub fn set_borrows(&mut self, borrows: Borrows) {
+        self.borrows = borrows;
     }
 
     /// Each impl of those types, with the witness that it stands for, which is in its type's table. An impl
@@ -230,7 +243,7 @@ fn write_all(
         strings: tree.strings().to_vec(),
         in_const_blocks: Vec::new(),
         real_witnesses: Vec::new(),
-        has_checked_borrows: false,
+        borrows: Borrows::Unchecked,
         holdings: Holdings::new(header.id()),
         assumed_at: Vec::new(),
         variant: None,
@@ -342,7 +355,7 @@ pub fn derive<'a>(
         strings: Vec::new(),
         in_const_blocks: Vec::new(),
         real_witnesses: Vec::new(),
-        has_checked_borrows: false,
+        borrows: Borrows::Unchecked,
         holdings: Holdings::new(method),
         assumed_at: Vec::new(),
         variant: None,

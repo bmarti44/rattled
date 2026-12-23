@@ -30,7 +30,7 @@ use types::{Head, In, Item, ItemKind, Lifetime, Table, Tested, Ty, View, lifetim
 use walk::Preorder;
 
 /// The first local items are the types with their fields, and `hidden` is one of them. The first body is
-/// their function's.
+/// their function's. `by_held` is as for [`crate::Scratch::check_promises`].
 #[cold]
 pub fn check_returned_outlives(
     tested: &mut Tested<'_>,
@@ -38,12 +38,13 @@ pub fn check_returned_outlives(
     bodies: &[(ItemId, &Function)],
     hidden: ItemId,
     promised: Lifetime,
+    by_held: bool,
 ) -> Result<(), Error>
     requires { All (λ it. IsInRange it.1.now) bodies.now }
 {
     let &(id, function) = bodies.first().ok_or(Error::IllFormed)?;
     if find_named(function.table(), function.result(), hidden).is_some() {
-        return check_in_result(tested, local, bodies, hidden, promised);
+        return check_in_result(tested, local, bodies, hidden, promised, by_held);
     }
 
     // Callers reach one that is inside another only through that one's impl.
@@ -53,7 +54,7 @@ pub fn check_returned_outlives(
             && let Some(header) = it.implements()
             && let Some(inner) = find_named(item.table(), header, hidden)
         {
-            return check_in_impl(tested, local, item, it.self_ty(), inner, promised);
+            return check_in_impl(tested, local, item, it.self_ty(), inner, promised, by_held);
         }
     }
     Err(Error::IllFormed)
@@ -66,6 +67,7 @@ fn check_in_impl(
     outer: Ty,
     inner: Ty,
     promised: Lifetime,
+    by_held: bool,
 ) -> Result<(), Error> {
     let (table, generics) = (item.table(), item.generics());
     if !In::new(View::new(tested.items(), local), table, generics).is_scope() {
@@ -76,7 +78,7 @@ fn check_in_impl(
     let scope = Scope::tested(known, table, generics);
 
     let mut relations = Relations::new();
-    relations.unheld.is_tracked = true;
+    relations.unheld.is_tracked = by_held;
     relations.start(&scope);
     assume_signature(&mut relations, &scope, &[outer]);
     require_outlives(&mut relations, &scope, inner, promised).ok_or(Error::IllFormed)?;
@@ -89,6 +91,7 @@ fn check_in_result(
     bodies: &[(ItemId, &Function)],
     hidden: ItemId,
     promised: Lifetime,
+    by_held: bool,
 ) -> Result<(), Error>
     requires { All (λ it. IsInRange it.1.now) bodies.now }
 {
@@ -107,7 +110,7 @@ fn check_in_result(
     let context = Context::new(known, id, function, &closures);
 
     let mut relations = Relations::new();
-    relations.unheld.is_tracked = true;
+    relations.unheld.is_tracked = by_held;
     relations.start_body(&context.scope, context.chosen.parameters);
     assume_signature(&mut relations, &context.scope, &signature_types(function));
 
@@ -178,8 +181,12 @@ fn require_outlives(
     let home = scope.home_of(real);
     let regions = relations.regions_of(scope, home, field, &instance);
     let shorter = origin_of(relations, promised)?;
-    let visible = shown_by_bounds(relations, scope, id, promised, instance);
-    relations.outlive_behind(regions, visible, 0, shorter);
+    if relations.unheld.is_tracked {
+        let visible = shown_by_bounds(relations, scope, id, promised, instance);
+        relations.outlive_behind(regions, visible, 0, shorter);
+    } else {
+        relations.outlive(regions, shorter);
+    }
     Some(())
 }
 

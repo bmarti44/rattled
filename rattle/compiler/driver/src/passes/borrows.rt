@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a function's bodies and promises pass by the same reading.
 
 //! Borrow checks what one item elaborates to.
 
@@ -17,8 +18,8 @@ use crate::scope::Scope;
 use crate::scope::reals::Real;
 use crate::scratch::Scratch;
 use base::ItemId;
-use borrowck::RealTypes;
-use elaborate::{Elaborated, TypedBody};
+use borrowck::{RealTypes, check_returned_outlives};
+use elaborate::{Borrows, Elaborated, TypedBody};
 use known::{Admission, Listing, Marks, Source, admit_all};
 use types::{Items, Lifetime, Tested};
 
@@ -39,19 +40,29 @@ pub(super) fn check_borrows<'a, 't: 'a>(
         Ok(admitted) => admitted,
         Err(error) => return Err(unadmitted(scratch, tested.items(), id, elaborated, error)),
     };
-    if elaborated.has_checked_borrows() {
-        return Ok(admitted);
-    }
-    let errors = scratch.borrowck.check_admitted(&admitted.checked);
+    let only_by_held = match elaborated.borrows() {
+        Borrows::Unchecked => false,
+        Borrows::UncheckedByHeld => true,
+        Borrows::Checked => return Ok(admitted),
+    };
+    let errors = scratch.borrowck.check_admitted(&admitted.checked, only_by_held);
     if !errors.is_empty() {
         return Err(borrow_failure(id, errors.as_slice()));
     }
     if witnesses.is_empty() {
         return Ok(admitted);
     }
-    let errors = scratch.borrowck.check_promises(tested, local, witnesses);
+    let errors = scratch.borrowck.check_promises(tested, local, witnesses, true);
     if !errors.is_empty() {
         return Err(borrow_failure(id, errors.as_slice()));
+    }
+    if !only_by_held
+        && !scratch.borrowck.check_promises(tested, local, witnesses, false).is_empty()
+    {
+        let errors = scratch.borrowck.check_admitted(&admitted.checked, true);
+        if !errors.is_empty() {
+            return Err(borrow_failure(id, errors.as_slice()));
+        }
     }
     Ok(admitted)
 }
@@ -164,18 +175,23 @@ pub(super) fn choose_lifetimes(
         elaborated.real_witnesses(),
     )?;
     elaborated.replace_first_items(&items);
-    elaborated.set_checked_borrows(is_checked);
+    if is_checked {
+        elaborated.set_borrows(Borrows::Checked);
+    }
     Ok(())
 }
 
+/// [`Borrows`] says why it asks twice. [`check_borrows`] checks the other promises.
 #[cold]
 pub(super) fn check_promised_lifetimes(
     tested: &mut Tested<'_>,
     id: ItemId,
     text: Text<'_>,
-    elaborated: &Elaborated,
+    elaborated: &mut Elaborated,
 ) -> Result<(), borrowck::Error> {
     let hidden = tested.items().returned_types(id);
+    let (local, bodies) = (elaborated.items(), functions_of(elaborated));
+    let mut only_by_held = false;
     for position in 0..hidden.len() {
         let mut all = promised_lifetimes(tested.items(), id, text, position);
         // What callers rely on may come from a trait that says `Self: 'static`.
@@ -185,14 +201,14 @@ pub(super) fn check_promised_lifetimes(
             all.push(recorded);
         }
         for &promised in &all {
-            borrowck::check_returned_outlives(
-                tested,
-                elaborated.items(),
-                &functions_of(elaborated),
-                hidden[position],
-                promised,
-            )?;
+            let of = hidden[position];
+            check_returned_outlives(tested, local, &bodies, of, promised, true)?;
+            only_by_held = only_by_held
+                || check_returned_outlives(tested, local, &bodies, of, promised, false).is_err();
         }
+    }
+    if only_by_held {
+        elaborated.set_borrows(Borrows::UncheckedByHeld);
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Borrows`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -11,6 +12,7 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
+  ("Borrows::impl-Clone::clone", no_more),
   ("closures::captures::Capture::impl-Drop::drop", fallible_allocations),
   ("closures::captures::Captures::impl-Drop::drop", fallible_allocations),
   ("closures::captures::Mode::impl-Clone::clone", no_more),

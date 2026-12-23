@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Borrows`.
 
 //! The statics that type checking moved values to. Each has a body of its own.
 
@@ -17,7 +18,7 @@ use crate::context::Context;
 use crate::context::known::Known;
 use crate::emit::Emitter;
 use crate::walk::Walk;
-use crate::{Elaborated, Error, Scratch, unless_refused};
+use crate::{Borrows, Elaborated, Error, Scratch, unless_refused};
 use base::{Diagnostics, ItemId, Span};
 use held::Holdings;
 use traits::Solver;
@@ -55,7 +56,7 @@ pub fn elaborate_number<'a>(
         in_const_blocks: Vec::new(),
         exported: Vec::new(),
         real_witnesses: Vec::new(),
-        has_checked_borrows: false,
+        borrows: Borrows::Unchecked,
         holdings: Holdings::new(item),
         assumed_at: Vec::new(),
         variant: None,

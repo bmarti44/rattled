@@ -1,0 +1,97 @@
+error: a lifetime may not live long enough
+  --> promised.rt:23:68
+   |
+23 | fn bad_closure<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(|| {}, |_, x: &'x u8| x) }
+   |                                                                    ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:24:69
+   |
+24 | fn bad_block<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(async {}, |_, x: &'x u8| x) }
+   |                                                                     ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:26:71
+   |
+26 | fn bad_name<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(early::<'x>, |_, x: &'x u8| x) }
+   |                                                                       ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:33:67
+   |
+33 | fn bad_argument<'x>(_: &'x u8) -> impl PutAt<&'x u8> { tie(|| {}, |_, x: &'x u8| x) }
+   |                                                                   ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:36:81
+   |
+36 | impl Makes for u8 { fn make<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(|| {}, |_, x: &'x u8| x) } }
+   |                                                                                 ^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> promised.rt:43:55
+   |
+43 | fn bad_type<T>() -> impl PutType<T> { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+   |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:57:68
+   |
+57 | fn bad_bound<'x>(_: &'x u8) -> impl Parts<X = &'x u8> { tie(|| {}, |_, x: &'x u8| x) }
+   |                                                                    ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:68:93
+   |
+68 | fn bad_nested<'x>(_: &'x u8) -> impl Nest<X = &'x u8, C = impl Fn() + 'static> { tie(|| {}, |_, x: &'x u8| x) }
+   |                                                                                             ^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> promised.rt:80:88
+   |
+80 | fn bad_nested_type<T>() -> impl NestType<T, C = impl Fn() + 'static> { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+   |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:89:71
+   |
+89 | fn bad_keeper<'x>(_: &'x u8) -> impl Keep<'x> + 'static { pair(|| {}, |_, x: &'x u8| x) }
+   |                                                                       ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> promised.rt:90:82
+   |
+90 | fn bad_shorter<'a, 'x>(_: &'a u8, _: &'x u8) -> impl Keep<'x> + 'a { pair(|| {}, |_, x: &'x u8| x) }
+   |                                                                                  ^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> promised.rt:97:73
+   |
+97 | fn bad_type_keeper<T>() -> impl KeepType<T> + 'static { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+   |                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+   --> promised.rt:103:66
+    |
+103 | fn bad_static_trait<T>() -> impl KeepStatic<T> { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+    |                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> promised.rt:109:64
+    |
+109 | fn bad_far<'x>(_: &'x u8) -> impl Keep<'x> + Far { pair(|| {}, |_, x: &'x u8| x) }
+    |                                                                ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> promised.rt:110:76
+    |
+110 | async fn bad_async<'x>(_: &'x u8) -> impl Keep<'x> + 'static { pair(|| {}, |_, x: &'x u8| x) }
+    |                                                                            ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> promised.rt:116:29
+    |
+116 |     let it = read(|| {}, x, |_, y: &'x u8| y);
+    |                             ^^^^^^^^^^^^^^^^
+
+found 16 errors

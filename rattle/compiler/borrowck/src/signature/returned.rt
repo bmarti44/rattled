@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `check_promises` can go by all lifetimes of a type.
 
 //! Choosing the lifetimes of the real type behind each returned `impl Trait`.
 //!
@@ -66,7 +67,8 @@ type Choice = (u32, u32);
 #[derive(Drop)]
 pub struct RealTypes {
     pub items: Vec<Item>,
-    /// Whether [`Scratch::check`] and [`Scratch::check_promises`] would find no error with these items.
+    /// Whether [`Scratch::check`] and [`Scratch::check_promises`] would find no error with these items, by
+    /// all lifetimes of a type and not by what it holds.
     pub is_checked: bool,
 }
 
@@ -168,18 +170,23 @@ impl Scratch {
 
     /// Checks that each witness shows what its impl says, at the lifetimes that the impl has. No method
     /// need mention those. The first local items are the types with their fields.
+    ///
+    /// This goes `by_held`, so by what types hold, or else takes a type to hold all of its lifetimes. Then a
+    /// `&'r C` implies that each of them outlives `'r`, though `C` may outlive it. So the two mustn't mix: a
+    /// function's bodies and all of its promises have to pass by the same one.
     #[cold]
     pub fn check_promises(
         &mut self,
         tested: &mut Tested<'_>,
         local: &[Item],
         witnesses: &[(ItemId, Ty)],
+        by_held: bool,
     ) -> Diagnostics<Error>
         ensures own { ListsIf self.new.walk.relations.tables result }
         ensures items { tested.new.items.now ≡ tested.old.items.now }
     {
         self.forgive();
-        self.walk.relations.unheld.is_tracked = true;
+        self.walk.relations.unheld.is_tracked = by_held;
         let mut errors = Diagnostics::new();
         if let Err(error) = self.first_broken_promise(tested, local, witnesses) {
             errors.report(Span::new(0, 0), error);

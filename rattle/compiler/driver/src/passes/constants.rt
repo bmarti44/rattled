@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Borrows`.
 
 //! Computes one constant whose types have been checked.
 
@@ -10,7 +11,7 @@ use crate::evaluate::Loaded;
 use crate::scope::Scope;
 use crate::scratch::Scratch;
 use base::ItemId;
-use elaborate::Elaborated;
+use elaborate::{Borrows, Elaborated};
 use lower::Lowered;
 use types::{Items, Tested};
 
@@ -66,7 +67,7 @@ pub fn run_constant(
         None => {
             let mut bodies = out.valued.take();
             if let Some(it) = &mut bodies {
-                it.set_checked_borrows(true);
+                it.set_borrows(Borrows::Checked);
             }
             (Some(out.into_lowered()), bodies, false)
         }

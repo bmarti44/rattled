@@ -352,7 +352,6 @@ This is about programs with [checks](REFERENCE.md#a-program-without-proofs). One
 
 - A trait method's returned `impl Trait` can meet a bound by way of itself, if the method returns what a helper function makes of that same method, named by way of a bound. The helper can be one that returns `impl Gives<T = X> + use<X>`, where `Gives` asks `T: 'static`. Then any borrow can pass as `'static`, so safe code can read freed memory.
 - An impl can do the same if its trait's generic associated type takes a parameter with that trait as its bound, as in `trait A { type M<U: A>: Shares<T = Cell<u8>>; }`. Then any type can pass as `Sync`, so safe code can share a `Cell` between threads.
-- A reference to a closure, an async block, a returned `impl Trait` or its associated type is taken to be no longer than its function's lifetimes, though such a type can outlive them. So a closure or an impl that takes one at every lifetime can make any borrow `'static`.
 - A borrowed constant whose type names an `async` block is laid out without the function's type parameters, if only a variable that is never assigned names them. Safe code can then read past it.
 - A `const` block whose type names a closure is checked as if its function's type parameters had no size. So repeating a crafted one can give two `Vec`s one buffer.
 - The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable or a field for a method that takes `Pin<&mut Self>`, and safe code can still change its parts afterward.

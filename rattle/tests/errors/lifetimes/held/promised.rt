@@ -1,0 +1,128 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A function may take a closure to have all of its function's lifetimes, or only those that it holds. The first
+// says that a `&'r C` outlives no such lifetime, and the second that `C: 'static`. Each is right, but not both.
+// So a function's bodies and its promises have to pass by the same one. All of these need both.
+
+use core::marker::PhantomData;
+
+struct Pair<C, F>(C, F);
+type With<C, X, F> = Pair<C, (F, PhantomData<X>)>;
+fn tie<C, X, F: for<'r> Fn(&'r C, X) -> &'r u8>(c: C, f: F) -> With<C, X, F> { Pair(c, (f, PhantomData)) }
+
+// By a clause of the impl
+
+trait Put { type X; fn put(self, x: Self::X) -> &'static u8; }
+impl<C: 'static, X, F: for<'r> Fn(&'r C, X) -> &'r u8> Put for With<C, X, F> {
+    type X = X;
+    fn put(self, x: X) -> &'static u8 { (self.1.0)(Box::leak(Box::new(self.0)), x) }
+}
+fn bad_closure<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(|| {}, |_, x: &'x u8| x) }
+fn bad_block<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(async {}, |_, x: &'x u8| x) }
+fn early<'x: 'x>() {}
+fn bad_name<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(early::<'x>, |_, x: &'x u8| x) }
+fn forever<'x>(x: &'x u8) -> &'static u8 { bad_closure(x).put(x) }
+
+trait PutAt<X> { fn put_at(self, x: X) -> &'static u8; }
+impl<C: 'static, X, F: for<'r> Fn(&'r C, X) -> &'r u8> PutAt<X> for With<C, X, F> {
+    fn put_at(self, x: X) -> &'static u8 { (self.1.0)(Box::leak(Box::new(self.0)), x) }
+}
+fn bad_argument<'x>(_: &'x u8) -> impl PutAt<&'x u8> { tie(|| {}, |_, x: &'x u8| x) }
+
+trait Makes { fn make<'x>(x: &'x u8) -> impl Put<X = &'x u8>; }
+impl Makes for u8 { fn make<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(|| {}, |_, x: &'x u8| x) } }
+
+trait PutType<T> { fn put_type(self, x: T) -> Box<dyn FnOnce() -> T>; }
+impl<C: 'static, T, F: for<'r> Fn(&'r C, T) -> Box<dyn FnOnce() -> T + 'r>> PutType<T> for Pair<C, F> {
+    fn put_type(self, x: T) -> Box<dyn FnOnce() -> T> { (self.1)(Box::leak(Box::new(self.0)), x) }
+}
+fn tie_type<C, T, F: for<'r> Fn(&'r C, T) -> Box<dyn FnOnce() -> T + 'r>>(c: C, f: F) -> Pair<C, F> { Pair(c, f) }
+fn bad_type<T>() -> impl PutType<T> { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+
+// By a bound on an associated type
+
+trait Calls<C, X> { fn call<'r>(&self, c: &'r C, x: X) -> &'r u8; }
+impl<C, X, F: for<'r> Fn(&'r C, X) -> &'r u8> Calls<C, X> for F { fn call<'r>(&self, c: &'r C, x: X) -> &'r u8 { self(c, x) } }
+
+trait Parts { type C: 'static; type X; type F: Calls<Self::C, Self::X>; fn split(self) -> (Self::C, Self::F); }
+impl<C: 'static, X, F: for<'r> Fn(&'r C, X) -> &'r u8> Parts for With<C, X, F> {
+    type C = C;
+    type X = X;
+    type F = F;
+    fn split(self) -> (C, F) { (self.0, self.1.0) }
+}
+fn bad_bound<'x>(_: &'x u8) -> impl Parts<X = &'x u8> { tie(|| {}, |_, x: &'x u8| x) }
+
+// By a returned type inside another
+
+trait Nest { type C; type X; type F: Calls<Self::C, Self::X>; fn divide(self) -> (Self::C, Self::F); }
+impl<C, X, F: for<'r> Fn(&'r C, X) -> &'r u8> Nest for With<C, X, F> {
+    type C = C;
+    type X = X;
+    type F = F;
+    fn divide(self) -> (C, F) { (self.0, self.1.0) }
+}
+fn bad_nested<'x>(_: &'x u8) -> impl Nest<X = &'x u8, C = impl Fn() + 'static> { tie(|| {}, |_, x: &'x u8| x) }
+
+trait NestType<T> { type C; type F: CallsType<Self::C, T>; fn divide_type(self) -> (Self::C, Self::F); }
+trait CallsType<C, T> { fn call_type<'r>(&self, c: &'r C, x: T) -> Box<dyn FnOnce() -> T + 'r>; }
+impl<C, T, F: for<'r> Fn(&'r C, T) -> Box<dyn FnOnce() -> T + 'r>> CallsType<C, T> for F {
+    fn call_type<'r>(&self, c: &'r C, x: T) -> Box<dyn FnOnce() -> T + 'r> { self(c, x) }
+}
+impl<C, T, F: for<'r> Fn(&'r C, T) -> Box<dyn FnOnce() -> T + 'r>> NestType<T> for Pair<C, F> {
+    type C = C;
+    type F = F;
+    fn divide_type(self) -> (C, F) { (self.0, self.1) }
+}
+fn bad_nested_type<T>() -> impl NestType<T, C = impl Fn() + 'static> { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+
+// By the lifetime bound of the returned type itself
+
+trait Keep<'x> { fn keep<'s>(&'s self, x: &'x u8) -> &'s u8; }
+impl<'x, C, F: for<'r> Fn(&'r C, &'x u8) -> &'r u8> Keep<'x> for Pair<C, F> {
+    fn keep<'s>(&'s self, x: &'x u8) -> &'s u8 { (self.1)(&self.0, x) }
+}
+fn pair<'x, C, F: for<'r> Fn(&'r C, &'x u8) -> &'r u8>(c: C, f: F) -> Pair<C, F> { Pair(c, f) }
+fn bad_keeper<'x>(_: &'x u8) -> impl Keep<'x> + 'static { pair(|| {}, |_, x: &'x u8| x) }
+fn bad_shorter<'a, 'x>(_: &'a u8, _: &'x u8) -> impl Keep<'x> + 'a { pair(|| {}, |_, x: &'x u8| x) }
+fn kept_forever<'x>(x: &'x u8) -> &'static u8 { Box::leak(Box::new(bad_keeper(x))).keep(x) }
+
+trait KeepType<T> { fn keep_type<'s>(&'s self, x: T) -> Box<dyn FnOnce() -> T + 's>; }
+impl<C, T, F: for<'r> Fn(&'r C, T) -> Box<dyn FnOnce() -> T + 'r>> KeepType<T> for Pair<C, F> {
+    fn keep_type<'s>(&'s self, x: T) -> Box<dyn FnOnce() -> T + 's> { (self.1)(&self.0, x) }
+}
+fn bad_type_keeper<T>() -> impl KeepType<T> + 'static { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+
+trait KeepStatic<T>: 'static { fn keep_static<'s>(&'s self, x: T) -> Box<dyn FnOnce() -> T + 's>; }
+impl<C: 'static, T, F: for<'r> Fn(&'r C, T) -> Box<dyn FnOnce() -> T + 'r> + 'static> KeepStatic<T> for Pair<C, F> {
+    fn keep_static<'s>(&'s self, x: T) -> Box<dyn FnOnce() -> T + 's> { (self.1)(&self.0, x) }
+}
+fn bad_static_trait<T>() -> impl KeepStatic<T> { tie_type(|| {}, |_, x: T| Box::new(move || x)) }
+
+trait Stays: 'static {}
+impl<T: 'static> Stays for T {}
+trait Far: Stays {}
+impl<T: Stays> Far for T {}
+fn bad_far<'x>(_: &'x u8) -> impl Keep<'x> + Far { pair(|| {}, |_, x: &'x u8| x) }
+async fn bad_async<'x>(_: &'x u8) -> impl Keep<'x> + 'static { pair(|| {}, |_, x: &'x u8| x) }
+
+// In a closure's call that stays inside the function
+
+fn read<'x, C, F: for<'r> Fn(&'r C, &'x u8) -> &'r u8>(c: C, x: &'x u8, f: F) -> u8 { *f(&c, x) }
+fn bad_inside<'x, T>(x: &'x u8, _: T) -> impl Iterator<Item = u8> + 'static {
+    let it = read(|| {}, x, |_, y: &'x u8| y);
+    [it].into_iter().map(|it| it)
+}
+
+// These need only one: the first gives up `'static`, and the others don't need the closure's lifetimes.
+
+fn keeper<'x>(_: &'x u8) -> impl Keep<'x> { pair(|| {}, |_, x: &'x u8| x) }
+fn ignores<'x>(_: &'x u8) -> impl Put<X = &'x u8> { tie(|| {}, |_, _: &'x u8| &1) }
+fn inside<'x, T>(x: &'x u8, _: T) -> impl Iterator<Item = u8> {
+    let it = read(|| {}, x, |_, y: &'x u8| y);
+    [it].into_iter().map(|it| it)
+}
+fn ignores_forever<'x>(_: &'x u8) -> impl Keep<'x> + 'static { pair(|| {}, |_, _: &'x u8| &1) }
