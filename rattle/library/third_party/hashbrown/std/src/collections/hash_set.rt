@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a clone checks its keys.
 
 //! A set that finds a key by its hash. It is a map with no values.
 
@@ -14,7 +15,6 @@ use crate::collections::hash_map::{self, HashMap, likely_new};
 use crate::collections::halves::Firsts;
 use crate::collections::{HashKey, HashQuery};
 use crate::fmt::{self, Debug, Formatter};
-use core::clone::ExactClone;
 use core::hash::{BuildHasher, FoldState, Hash};
 use core::marker::Model;
 use core::ops::{BitAnd, BitOr, BitXor, Sub};
@@ -58,11 +58,14 @@ where
         };
 }
 
-impl<K: Hash + Clone + ExactClone, S: BuildHasher + Clone> Clone for HashSet<K, S> {
+impl<K: Hash + Clone, S: BuildHasher + Clone> Clone for HashSet<K, S> {
     ghost is_clone = { λ original clone. specs.clone.IsEquality K-Clone.is_clone → clone ≡ original };
     ghost exact = { specs.clone.given K-Clone.exact λ keys _ _ it. it keys };
 
-    fn clone(&self) -> Self {
+    /// It stops the program if the clone of a key doesn't equal the key.
+    fn clone(&self) -> Self
+        panics_only_if { specs.clone.MayDiffer K-Clone.is_clone K-Clone.exact K-PartialEq.eq ⊎ bounds-panic }
+    {
         HashSet { map: self.map.clone() }
     }
 }

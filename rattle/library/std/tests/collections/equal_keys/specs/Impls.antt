@@ -1,0 +1,16 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+use Rattle.core.specs.Traits.Cmp as cmp
+from Rattle.equal_keys.types use Clones
+from std.Bool use Bool, true
+from std.Option use Option, some
+
+abbrev pub impl-Ord-for-Clones-cmp : Clones → Clones → cmp.Ordering
+impl-Ord-for-Clones-cmp _ _ = cmp.Equal
+
+abbrev pub impl-PartialEq-for-Clones-eq : Clones → Clones → Bool
+impl-PartialEq-for-Clones-eq _ _ = true
+
+abbrev pub impl-PartialOrd-for-Clones-partial_cmp : Clones → Clones → Option cmp.Ordering
+impl-PartialOrd-for-Clones-partial_cmp _ _ = some cmp.Equal

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- A node's row of entries.
 from RattleGenerated.Prelude use ThisTarget
@@ -106,7 +107,7 @@ abbrev pub collections-btree_map-row-impl-Row-K-V-3-duplicate :
     (g : _) → asked_for.collections-btree_map-row-impl-Row-K-V-3-duplicate-given g
 collections-btree_map-row-impl-Row-K-V-3-duplicate g = record {
   loop-index = λ it.
-      ClonesBefore it.originals.0.now it.keys.old it.index g.K-Clone.is_clone
+      ClonesBefore it.originals.0.now it.keys.old it.index g.C-CloneKey.is_clone
       × ClonesBefore it.originals.1.now it.values.old it.index g.V-Clone.is_clone;
   loop-index-measure = λ it. it.len - it.index;
 }

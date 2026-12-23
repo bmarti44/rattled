@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a clone checks its keys.
 
 //! The public map. A contract sees only its entries.
 
@@ -11,9 +12,9 @@ use super::{
 };
 use super::lawful::LawfulMap;
 use super::loose::LooseMap;
+use crate::collections::cloned_key::Checked;
 use crate::collections::halves::{Firsts, Seconds};
 use crate::fmt::{self, Debug, Formatter};
-use core::clone::ExactClone;
 use core::hash::{BuildHasher, FoldState, Hash, hash_with};
 use core::marker::Model;
 use core::ops::Index;
@@ -646,16 +647,19 @@ impl<K: Hash, V, S: BuildHasher> HashMap<K, V, S> {
     }
 }
 
-impl<K: Hash + Clone + ExactClone, V: Clone, S: BuildHasher + Clone> Clone for HashMap<K, V, S> {
+impl<K: Hash + Clone, V: Clone, S: BuildHasher + Clone> Clone for HashMap<K, V, S> {
     ghost is_clone = {
         λ original clone.
           specs.clone.IsEquality K-Clone.is_clone → specs.clone.IsEquality V-Clone.is_clone → clone ≡ original
     };
     ghost exact = { specs.clone.given (specs.clone.both K-Clone.exact V-Clone.exact) λ each _ _ it. it each.0 each.1 };
 
-    fn clone(&self) -> Self {
+    /// It stops the program if the clone of a key doesn't equal the key.
+    fn clone(&self) -> Self
+        panics_only_if { specs.clone.MayDiffer K-Clone.is_clone K-Clone.exact K-PartialEq.eq ⊎ bounds-panic }
+    {
         HashMap(LawfulMap {
-            raw: self.0.raw.duplicate(),
+            raw: self.0.raw.duplicate::<Checked>(),
             hasher: self.0.hasher.clone(),
         })
     }

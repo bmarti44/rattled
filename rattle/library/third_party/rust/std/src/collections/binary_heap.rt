@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a clone checks its elements.
 
 //! A priority queue.
 
@@ -8,7 +9,6 @@ pub(crate) mod sifting;
 
 use crate::fmt::{self, Debug, Formatter};
 use crate::vec::{self, Vec};
-use core::clone::ExactClone;
 use core::marker::Model;
 use core::mem;
 use core::slice;
@@ -155,12 +155,20 @@ impl<T: Ord + Debug> Debug for BinaryHeap<T> {
     }
 }
 
-impl<T: Ord + Clone + ExactClone> Clone for BinaryHeap<T> {
+impl<T: Ord + Clone> Clone for BinaryHeap<T> {
     ghost is_clone = { λ original clone. specs.clone.IsEquality T-Clone.is_clone → clone ≡ original };
     ghost exact = { specs.clone.given T-Clone.exact λ keys _ _ it. it keys };
 
-    fn clone(&self) -> BinaryHeap<T> {
-        BinaryHeap { elements: self.elements.clone() }
+    /// It stops the program if the clone of an element doesn't equal the element.
+    fn clone(&self) -> BinaryHeap<T>
+        panics_only_if { specs.clone.MayDiffer T-Clone.is_clone T-Clone.exact T-PartialEq.eq ⊎ bounds-panic }
+    {
+        let elements = self.elements.clone();
+        let is_equal = self.elements == elements;
+        if !is_equal {
+            core::panicking::abort("the clone of a heap's element doesn't equal the element");
+        }
+        BinaryHeap { elements }
     }
 }
 

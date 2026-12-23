@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clone of a map checks its keys.
 
 //! Maps, sets and queues.
 
 pub mod binary_heap;
 pub mod btree_map;
 pub mod btree_set;
+pub(crate) mod cloned_key;
 mod focus;
 pub mod halves;
 pub(crate) mod hash_key;

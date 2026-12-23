@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- A `HashMap` keeps its invariant, and its methods their clauses.
 from RattleGenerated.Prelude use ThisTarget
@@ -8,7 +9,8 @@ from Rattle.core.specs.Lemmas.Traits.Hash use hashes_alike
 from Rattle.core.specs.Traits.Hash use Digest, Hashes, IsFixed, IsFunction, State
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.Collections.Hashed.Hashes use
-    after_putting, after_taking, after_writing, by_writing, rehashed, with_its_keys, with_no_more
+    after_putting, after_taking, after_writing, by_writing, rehashed, with_cloned_keys,
+    with_its_keys, with_no_more
 from Rattle.std.crate.proofs.Collections.Hashed.Places use
     moved_first, passes, read, renews_absent, renews_present, taken
 from Rattle.std.crate.proofs.Collections.Sifting {𝓁} use on_keys
@@ -303,9 +305,16 @@ pub collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-invariant_of-res
     needs.collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-invariant_of-result-goal
 collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-invariant_of-result g it = record {
   is_valid = λ fixed.
-      with_its_keys g.K-Eq.laws (it.invariant_of-self-field-0.is_valid fixed)
-        (it.duplicate.ensures.keys (g.K-Clone-exact (Unit {𝓁})));
+      with_cloned_keys g.K-Eq.laws (it.invariant_of-self-field-0.is_valid fixed)
+        (λ _ _ cloned. cloned.1)
+        (λ x y equal _. hashes_alike g.K-Hash.hash y (g.K-Hash.respects_eq x y equal))
+        it.duplicate.ensures.keys;
 }
+
+pub collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-returns :
+    needs.collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-returns-goal
+collections-hash_map-map-impl-Clone-for-HashMap-K-V-S-clone-returns g it keys values =
+    grind (it.duplicate.ensures.copies (λ x y cloned. keys x y cloned.0) values)
 
 -- ---- Extending
 

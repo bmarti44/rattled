@@ -1,22 +1,28 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- The goals of a map's `clone`.
 from RattleGenerated.Prelude use ThisTarget
 mod Cloning {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Traits.Clone use AreClones, Relation
+from Rattle.core.specs.Traits.Iterator.Counted use firsts
+from Rattle.core.specs.Unsafe.Slot use contents
 from Rattle.std.crate.invariants {𝓁} use same_layout
 use Rattle.std.crate.needs {𝓁} as needs
-from Rattle.std.crate.proofs.Collections.HashTable.Changes use keeps_keys
 from Rattle.std.crate.proofs.Collections.HashTable.Slots {𝓁} use
-    all_vacant, none_is_picked, content_after, content_at, full_is_inside, to_full_at
-from Rattle.std.specs.Collections.HashTable use Table, is_ahead, is_used
-from Rattle.std.specs.Collections.HashTable.Slots use IsLaidOut, content, is_full, key_in
+    all_vacant, content_after, content_at, full_is_inside, has_content, none_is_picked, to_full_at
+from Rattle.std.specs.Collections.HashTable use Reaches, Table, is_ahead, is_used
+from Rattle.std.specs.Collections.HashTable.Slots use HasCloned, IsLaidOut, content, is_full
 from Rattle.std.specs.Collections.Hashed use is_some
+from Rattle.std.specs.Collections.RawMap use ClonesKeys, Raw
 from Rattle.std.specs.Lemmas.Hashed use by_option
+from native.Bool use eqb
 from native.List use length, length-replicate, length-set
-from std.Bool use cond, true
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
@@ -36,6 +42,65 @@ unchanged : {A : Type 0} (list : List A) → map (λ x. x) list ≡ list
 unchanged [] = refl
 unchanged (x ∷ rest) = ap (λ it. x ∷ it) (unchanged rest)
 
+mod _ {K V : Type 0} (is_clone : Relation K) where
+  clones_firsts : (originals clones : List (Option (K × V)))
+      → length clones ≡ length originals
+      → ((i : ℕ) → HasCloned is_clone (content originals i) (content clones i))
+      → AreClones is_clone (firsts (contents originals)) (firsts (contents clones))
+  clones_firsts [] [] _ _ = tt
+  clones_firsts (none ∷ originals) (none ∷ clones) e each =
+      clones_firsts originals clones (omega only e) λ i. each (suc i)
+  clones_firsts (some _ ∷ originals) (some _ ∷ clones) e each =
+      (each 0, clones_firsts originals clones (omega only e) λ i. each (suc i))
+  clones_firsts (none ∷ _) (some _ ∷ _) _ each = absurd (each 0)
+  clones_firsts (some _ ∷ _) (none ∷ _) _ each = absurd (each 0)
+  clones_firsts [] (_ ∷ _) e _ = absurd (omega only e)
+  clones_firsts (_ ∷ _) [] e _ = absurd (omega only e)
+
+  clones_keys : (old new : Raw K V)
+      → new.table ≡ old.table
+      → length new.slots ≡ length old.slots
+      → ((i : ℕ) → HasCloned is_clone (content old.slots i) (content new.slots i))
+      → ClonesKeys is_clone old new
+  clones_keys old new table as_many each = record {
+    keys = clones_firsts old.slots new.slots as_many each;
+    hashes = λ slot entry holds.
+        let cloned =
+          subst (HasCloned is_clone (content old.slots slot)) (content_at new.slots slot holds)
+            (each slot) in
+        elim (by_option (content old.slots slot)) [
+          | inl e ↦ absurd (subst (λ own. HasCloned is_clone own (some entry)) e cloned)
+          | inr (own, e) ↦
+              (slot, own, has_content old.slots slot e,
+                subst (λ it. HasCloned is_clone it (some entry)) e cloned,
+                λ number leads. subst (λ it. Reaches it number slot) (sym table) leads)
+        ];
+  }
+
+  -- One more slot is cloned.
+  one_more_cloned : (originals clones after : ℕ → Option (K × V)) (before now : ℕ → Bool) (slot : ℕ)
+      (original clone : K × V)
+      → originals slot ≡ some original
+      → is_clone original.0 clone.0
+      → ((i : ℕ) → now i ≡ cond (eqb i slot) false (before i))
+      → ((i : ℕ) → after i ≡ cond (eqb i slot) (some clone) (clones i))
+      → ((i : ℕ) → HasCloned is_clone (cond (before i) none (originals i)) (clones i))
+      → (i : ℕ) → HasCloned is_clone (cond (now i) none (originals i)) (after i)
+  one_more_cloned originals clones after before now slot original clone read cloned passes written each i =
+      by_bool (eqb i slot)
+        (λ e.
+          let is : i ≡ slot = grind only e in
+          let from : some original ≡ cond (now i) none (originals i) =
+            grind only (e, is, read, passes i) in
+          let to : some clone ≡ after i = grind only (e, written i) in
+          subst (λ (z : Option (K × V) × Option (K × V)). HasCloned is_clone z.0 z.1) (λ j. (from j, to j)) cloned)
+        λ e.
+          let from : cond (before i) none (originals i) ≡ cond (now i) none (originals i) =
+            grind only (e, passes i) in
+          let to : clones i ≡ after i = grind only (e, written i) in
+          subst (λ (z : Option (K × V) × Option (K × V)). HasCloned is_clone z.0 z.1) (λ j. (from j, to j))
+            (each i)
+
 pub collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-init :
     needs.collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-init-goal
 collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-init g it =
@@ -54,7 +119,11 @@ collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-init g it =
         | inr (_, e) ↦ grind only (e, empty i, ahead i, it.fields_of-self.is)
       ] in
     (grind (layout.as_many, length-replicate), λ i e. grind only (e, ahead i, it.fields_of-self.is),
-      λ i. ap is_some (same i), λ _ _. same, λ _ i. ap key_in (same i))
+      λ i. ap is_some (same i), λ _ _. same,
+      λ i.
+        let nothing = sym (empty i) ∙ same i in
+        subst (λ (z : Option _ × Option _). HasCloned g.C-CloneKey.is_clone z.0 z.1)
+          (λ j. (nothing j, sym (empty i) j)) tt)
 
 pub collections-hash_map-cloning-impl-RawMap-K-V-duplicate-at-original-requires :
     needs.collections-hash_map-cloning-impl-RawMap-K-V-duplicate-at-original-requires-goal
@@ -78,7 +147,7 @@ collections-hash_map-cloning-impl-RawMap-K-V-duplicate-put-requires _ it =
 
 pub collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-preserved :
     needs.collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-preserved-goal
-collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-preserved _ it =
+collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-preserved g it =
     let now = it.loop-cursor in
     let slot = it.in-Some.field-0 in
     let step = it.next.ensures.steps slot it.in-Some.is in
@@ -87,20 +156,23 @@ collections-hash_map-cloning-impl-RawMap-K-V-duplicate-loop-cursor-preserved _ i
     let inside : slot < length now.slots =
       grind only (full_is_inside _ slot full, now.invariant.0, it.fields_of-self.is) in
     let read = content_at it.fields_of-self.slots slot it.at-original.ensures.value in
+    let whole = it.args.self.now in
     let written = λ (i : ℕ).
       ap (λ list. content list i) it.put.ensures.value
-      ∙ content_after now.slots slot (some it.clone-copy.result) inside i in
+      ∙ content_after now.slots slot (some (it.clone_key-key.result, it.clone-value.result)) inside i in
     (ap length it.put.ensures.value ∙ length-set now.slots slot _ ∙ now.invariant.0,
       λ i e. grind only (e, step.passes i, now.invariant.1 i, it.fields_of-self.is),
       λ i. grind only (written i, full, step.passes i, now.invariant.2 i, it.fields_of-self.is),
       λ keys_equal values_equal i.
-        let same : it.clone-copy.result ≡ it.at-original.result.now = λ j.
-          (keys_equal _ _ it.clone-copy.ensures.value.0 j,
-            values_equal _ _ it.clone-copy.ensures.value.1 j) in
+        let same : (it.clone_key-key.result, it.clone-value.result) ≡ it.at-original.result.now = λ j.
+          (keys_equal _ _ it.clone_key-key.ensures.value j,
+            values_equal _ _ it.clone-value.ensures.value j) in
         grind only (written i, read, same, step.passes i, now.invariant.3 keys_equal values_equal i,
           it.fields_of-self.is),
-      λ keys_equal i. grind (written i, read, step.passes i, now.invariant.4 keys_equal i,
-        keys_equal _ _ it.clone-copy.ensures.value.0))
+      one_more_cloned g.C-CloneKey.is_clone (content whole.slots) _ _ (is_ahead whole.table now.cursor) _ slot
+        it.at-original.result.now (it.clone_key-key.result, it.clone-value.result)
+        (grind only (read, it.fields_of-self.is)) it.clone_key-key.ensures.value
+        (λ i. grind only (step.passes i, it.fields_of-self.is)) written now.invariant.4)
 
 pub collections-hash_map-cloning-impl-RawMap-K-V-duplicate-invariant_of-result :
     needs.collections-hash_map-cloning-impl-RawMap-K-V-duplicate-invariant_of-result-goal
@@ -139,18 +211,20 @@ collections-hash_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-copies _ i
 
 pub collections-hash_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-keys :
     needs.collections-hash_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-keys-goal
-collections-hash_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-keys _ it keys_equal =
+collections-hash_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-keys g it =
     let now = it.loop-cursor in
     let own = it.fields_of-self.slots in
     let is_past = λ (i : ℕ). (it.next.ensures.ends it.in-None.is i).0 in
     let as_many : length now.slots ≡ length own =
       grind only (now.invariant.0, it.fields_of-self.is) in
     let same_table : it.clone.result ≡ it.fields_of-self.table = grind auto in
-    let keys =
-      by_content key_in now.slots own as_many
-        λ i. grind only (now.invariant.4 keys_equal i, is_past i, it.fields_of-self.is) in
-    keeps_keys
-      (grind only (same_table, it.fields_of-self.is), grind only (keys, it.fields_of-self.is))
+    let whole = it.args.self.now in
+    clones_keys g.C-CloneKey.is_clone whole _ (grind only (same_table, it.fields_of-self.is))
+      (grind only (as_many, it.fields_of-self.is))
+      λ i.
+        let past : cond (is_ahead whole.table now.cursor i) none (content whole.slots i) ≡ content whole.slots i =
+          grind only (is_past i, it.fields_of-self.is) in
+        subst (λ original. HasCloned g.C-CloneKey.is_clone original (content now.slots i)) past (now.invariant.4 i)
 
 pub collections-hash_map-cloning-impl-RawMap-K-V-duplicate-new-cursor-requires :
     needs.collections-hash_map-cloning-impl-RawMap-K-V-duplicate-new-cursor-requires-goal

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- Dropping, cloning and sifting a row's entries.
 from RattleGenerated.Prelude use ThisTarget
@@ -163,12 +164,12 @@ collections-btree_map-row-impl-Row-K-V-3-duplicate-loop-index-preserved g it =
     let was = it.loop-index in
     let originals = it.slots-originals.result in
     rw (it.index.is, it.put.ensures.value, it.put-2.ensures.value) (
-      clones_next g.K-Clone.is_clone originals.0.now was.keys was.index it.get.result.now it.clone.result
+      clones_next g.C-CloneKey.is_clone originals.0.now was.keys was.index it.get.result.now it.clone_key.result
         was.invariant.0 (at_bound was.keys was.index it.element-keys.is)
-        (it.element-originals-field-0.is ∙ ap some it.get.ensures.value) it.clone.ensures.value,
-      clones_next g.V-Clone.is_clone originals.1.now was.values was.index it.get-2.result.now it.clone-2.result
+        (it.element-originals-field-0.is ∙ ap some it.get.ensures.value) it.clone_key.ensures.value,
+      clones_next g.V-Clone.is_clone originals.1.now was.values was.index it.get-2.result.now it.clone.result
         was.invariant.1 (at_bound was.values was.index it.element-values.is)
-        (it.element-originals-field-1.is ∙ ap some it.get-2.ensures.value) it.clone-2.ensures.value)
+        (it.element-originals-field-1.is ∙ ap some it.get-2.ensures.value) it.clone.ensures.value)
 
 pub collections-btree_map-row-impl-Row-K-V-3-duplicate-returns :
     needs.collections-btree_map-row-impl-Row-K-V-3-duplicate-returns-goal
@@ -178,7 +179,7 @@ collections-btree_map-row-impl-Row-K-V-3-duplicate-returns g it =
     let block = it.borrow-slots_mut.new in
     let (keys, values) = it.loop-index.invariant in
     let filled : IsFullTo block row.len = (grind, grind, λ i. grind (keys.0 i), λ i. grind (values.0 i)) in
-    each_clone (IsEntryClone g.K-Clone.is_clone g.V-Clone.is_clone) it.args.self.now (entries_in block row.len)
+    each_clone (IsEntryClone g.C-CloneKey.is_clone g.V-Clone.is_clone) it.args.self.now (entries_in block row.len)
       (count_is block row.len filled ∙ sym (ap length row.is ∙ count_is row.block row.len full))
       λ i entry clone at cloned.
         let (inside, key, value) = slots_of row.block row.len full row.is i entry at in

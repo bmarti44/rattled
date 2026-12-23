@@ -1,0 +1,22 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "PANICKED", "program_test")
+
+# Each program is also built with no proofs, since it has to stop there too.
+[
+    program_test(
+        name = src.removesuffix(".rt") + suffix,
+        srcs = [src],
+        output = "cloning.txt",
+        proved = proved,
+        root = src,
+        status = PANICKED,
+        deps = ["//library/std"],
+    )
+    for src in glob(["*.rt"])
+    for suffix, proved in [
+        ("", True),
+        ("_unproved", False),
+    ]
+]

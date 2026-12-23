@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ClonesKeys`.
 
 -- All that a hash map needs of its table. No client needs these definitions.
 --
@@ -15,6 +16,7 @@
 -- Adding or removing an entry may move all the others.
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Clone use AreClones, Relation
 from Rattle.core.specs.Traits.Hash use IsFunction
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 pub from Rattle.std.specs.Collections.HashTable.Layout use
@@ -72,6 +74,15 @@ mod _ {K V : Type 0} where
   pub record KeepsKeys (old new : Raw K V) : Type 0 where
     pub keys : firsts (entries new) ≡ firsts (entries old)
     pub hashes : KeepsHashes old new
+
+  -- Each key is a clone of the one in its place, and whatever led to that one leads to it.
+  pub record ClonesKeys (is_clone : Relation K) (old new : Raw K V) : Type 0 where
+    pub keys : AreClones is_clone (firsts (entries old)) (firsts (entries new))
+    pub hashes : (slot : ℕ) (entry : K × V)
+        → Holds new slot entry
+        → (from : ℕ) × (own : K × V) × Holds old from own
+          × is_clone own.0 entry.0
+          × ((number : ℕ) → Leads old number from → Leads new number slot)
 
   pub record Puts (number : ℕ) (entry : K × V) (slot : ℕ) (old new : Raw K V) : Type 0 where
     pub is_at : HasEntry new slot entry

@@ -1,17 +1,19 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the caller says how a key is cloned.
 
-//! Cloning a map without hashing or comparing its keys.
+//! Cloning a map without hashing its keys.
 
 use super::RawMap;
+use crate::collections::cloned_key::CloneKey;
 use crate::collections::hash_table::Cursor;
 use crate::slot::Slots;
 
-impl<K: Clone, V: Clone> RawMap<K, V> {
-    pub(super) fn duplicate(&self) -> RawMap<K, V>
-        ensures keys { specs.clone.IsEquality K-Clone.is_clone → specs.raw.KeepsKeys self.now result }
+impl<K, V: Clone> RawMap<K, V> {
+    pub(super) fn duplicate<C: CloneKey<K>>(&self) -> RawMap<K, V>
+        ensures keys { specs.raw.ClonesKeys C-CloneKey.is_clone self.now result }
         ensures copies {
-            specs.clone.IsEquality K-Clone.is_clone → specs.clone.IsEquality V-Clone.is_clone
+            specs.clone.IsEquality C-CloneKey.is_clone → specs.clone.IsEquality V-Clone.is_clone
             → specs.raw.entries result ≡ specs.raw.entries self.now
         }
     {
@@ -20,8 +22,9 @@ impl<K: Clone, V: Clone> RawMap<K, V> {
         let mut cursor = Cursor::new(&self.table);
         while let Some(slot) = cursor.next(&self.table) {
             let original = self.slots.at(slot);
-            let copy = original.clone();
-            slots.put(slot, copy);
+            let key = C::clone_key(&original.0);
+            let value = V::clone(&original.1);
+            slots.put(slot, (key, value));
         }
         RawMap { table: self.table.clone(), slots }
     }

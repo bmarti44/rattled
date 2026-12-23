@@ -1,15 +1,20 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: lemmas on clones that are compared with their originals.
 
 -- For code that clones.
 
 from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Clone use
-    Appends, AreClones, Equal, IsEquality, Relation, all_equal, or_itself, same
+    Appends, AreClones, Equal, Exact, IsEquality, MayDiffer, Relation, all_equal, or_itself, same
+from Rattle.core.specs.Traits.Cmp use IsEquivalence, list_eq
 from native.List use get_elem?, length, replicate
+from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Option use some
+from std.Option use none, some
 from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 
 -- ---- `both_equal`, for longer tuples
@@ -136,3 +141,63 @@ mod _ {A : Type 0} (is_clone : Relation A) where
   pub cloned_all : (whole clones : List A) → HasCloned whole [] clones → AreClones is_clone whole clones
   unfolding HasCloned
   cloned_all _ _ (done, so_far, rest) = grind only (append-nil done, so_far, rest)
+
+mod _ {A : Type 0} (is_clone : Relation A) where
+  pub weaker_clones : (other : Relation A) → ((x y : A) → is_clone x y → other x y)
+      → (xs ys : List A) → AreClones is_clone xs ys
+      → AreClones other xs ys
+  weaker_clones _ _ [] [] _ = tt
+  weaker_clones other each (x ∷ xs) (y ∷ ys) (first, rest) =
+      (each x y first, weaker_clones other each xs ys rest)
+  weaker_clones _ _ [] (_ ∷ _) never = absurd never
+  weaker_clones _ _ (_ ∷ _) [] never = absurd never
+
+  pub cloned_from : (xs ys : List A) (i : ℕ) (y : A)
+      → AreClones is_clone xs ys
+      → HasAt ys i y
+      → (x : A) × HasAt xs i x × is_clone x y
+  cloned_from [] [] _ _ _ found = absurd (grind only found)
+  cloned_from (x ∷ _) (_ ∷ _) zero _ (first, _) found =
+      (x, refl, subst (is_clone x) (grind only found) first)
+  cloned_from (_ ∷ xs) (_ ∷ ys) (suc i) y (_, rest) found = cloned_from xs ys i y rest found
+  cloned_from [] (_ ∷ _) _ _ never _ = absurd never
+  cloned_from (_ ∷ _) [] _ _ never _ = absurd never
+
+-- ---- Comparing a clone with its original
+
+pub listed_equal : {A : Type 0} (eq : A → A → Bool) (xs ys : List A)
+    → list_eq eq xs ys ≡ true
+    → AreClones (λ x y. eq x y ≡ true) xs ys
+listed_equal _ [] [] _ = tt
+listed_equal eq (_ ∷ xs) (_ ∷ ys) e = (grind only e, listed_equal eq xs ys (grind only e))
+listed_equal _ [] (_ ∷ _) e = absurd (grind only e)
+listed_equal _ (_ ∷ _) [] e = absurd (grind only e)
+
+mod _ {A : Type 0} (is_clone : Relation A) {eq : A → A → Bool} (laws : IsEquivalence eq) where
+  equal_to_exact : IsEquality is_clone → (x y : A) → is_clone x y → eq x y ≡ true
+  equal_to_exact each x y cloned = ap (eq x) (each x y cloned) ∙ laws.refl x
+
+  -- For generic code that requires `IsEquality` of a bound's `is_clone`.
+  pub never_differs : (exact : Exact is_clone) → IsEquality is_clone → ¬ (MayDiffer is_clone exact eq)
+  never_differs (some _) _ never = never
+  never_differs none each (x, y, cloned, differ) =
+      let same = equal_to_exact each x y cloned in absurd (grind only (same, differ))
+
+  pub differs : (exact : Exact is_clone) (x y : A)
+      → is_clone x y
+      → eq x y ≡ false
+      → MayDiffer is_clone exact eq
+  differs none x y cloned differ = (x, y, cloned, differ)
+  differs (some each) x y cloned differ =
+      let same = equal_to_exact each x y cloned in absurd (grind only (same, differ))
+
+  pub one_differs : (exact : Exact is_clone) (xs ys : List A)
+      → AreClones is_clone xs ys
+      → list_eq eq xs ys ≡ false
+      → MayDiffer is_clone exact eq
+  one_differs _ [] [] _ e = absurd (grind only e)
+  one_differs exact (x ∷ xs) (y ∷ ys) (first, rest) e =
+      by_bool (eq x y) (λ same. one_differs exact xs ys rest (grind only (same, e)))
+        (differs exact x y first)
+  one_differs _ [] (_ ∷ _) never _ = absurd never
+  one_differs _ (_ ∷ _) [] never _ = absurd never

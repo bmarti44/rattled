@@ -1,49 +1,88 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map or a heap checks its keys.
 
--- A clone whose keys are exact keeps their order.
+-- A clone whose keys equal the originals keeps their order.
 from RattleGenerated.Prelude use ThisTarget
 mod Cloning {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Clone use cloned_from, listed_equal, one_differs
+from Rattle.core.specs.Lemmas.Traits.Cmp use same_order, tied
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Clone use AreClones, Relation, all_equal
+from Rattle.core.specs.Traits.Cmp use Equal, IsTotalOrder, Less, Ordering, is_eq, list_eq
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.Collections.Ordered.Changes {𝓁} use even_is_wide, firm_child
 from Rattle.std.crate.proofs.Collections.Ordered.Counts {𝓁} use child_of, opened, parts, same_shape
 from Rattle.std.crate.proofs.Collections.Ordered.Lists {𝓁} use is_nil, take_at, takes_all
-from Rattle.std.crate.proofs.Collections.Ordered.Places.Positions {𝓁} use keeps_keys
 from Rattle.std.crate.proofs.Collections.Ordered.Shapes {𝓁} use is_smaller
-from Rattle.std.specs.Collections.BTree use IsEntryClone, both_now, keys
+from Rattle.std.specs.Collections.BTree use Ascends, Each, IsEntryClone, both_now
 from Rattle.std.specs.Collections.BinaryHeap use IsHeap
 from Rattle.std.specs.Collections.Nodes.Balance use IsEven
 from Rattle.std.specs.Collections.Nodes use Node, in_order, node, shape_of
 from native.List use length, take
+from std.Bool use Bool, true
 from std.List use List, [], map, map-append, ◌++◌, ◌∷◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-same_keys : {K V : Type 0} (R : Relation (K × V)) (originals clones : List (K × V))
-    → AreClones R originals clones
-    → ((x y : K × V) → R x y → y.0 ≡ x.0)
-    → keys clones ≡ keys originals
-same_keys _ [] [] _ _ = refl
-same_keys R (x ∷ xs) (y ∷ ys) (first, rest) each =
-    λ i. each x y first i ∷ same_keys R xs ys rest each i
-same_keys _ [] (_ ∷ _) never _ = absurd never
-same_keys _ (_ ∷ _) [] never _ = absurd never
+-- ---- A clone whose keys equal the originals
+
+mod _ {K V : Type 0} (is_clone : Relation (K × V)) {cmp : K → K → Ordering} (order : IsTotalOrder cmp)
+    (ties : (x y : K × V) → is_clone x y → cmp x.0 y.0 ≡ Equal) where
+  still_above : (x y : K × V) (originals clones : List (K × V))
+      → is_clone x y → AreClones is_clone originals clones
+      → Each (λ (it : K × V). cmp x.0 it.0 ≡ Less) originals
+      → Each (λ (it : K × V). cmp y.0 it.0 ≡ Less) clones
+  still_above _ _ [] [] _ _ _ = tt
+  still_above x y (a ∷ originals) (b ∷ clones) cloned (first, rest) (less, all) =
+      (same_order order x.0 y.0 a.0 b.0 (ties x y cloned) (ties a b first) ∙ less,
+        still_above x y originals clones cloned rest all)
+  still_above _ _ [] (_ ∷ _) _ never _ = absurd never
+  still_above _ _ (_ ∷ _) [] _ never _ = absurd never
+
+  pub clones_ascend : (originals clones : List (K × V))
+      → AreClones is_clone originals clones → Ascends cmp originals → Ascends cmp clones
+  clones_ascend [] [] _ _ = tt
+  clones_ascend (x ∷ originals) (y ∷ clones) (cloned, rest) (above, ascends) =
+      (still_above x y originals clones cloned rest above, clones_ascend originals clones rest ascends)
+  clones_ascend [] (_ ∷ _) never _ = absurd never
+  clones_ascend (_ ∷ _) [] never _ = absurd never
+
+equal_heap : {A : Type 0} {cmp : A → A → Ordering} {eq : A → A → Bool} → IsTotalOrder cmp
+    → ((x y : A) → eq x y ≡ is_eq (cmp x y))
+    → (originals clones : List A) → list_eq eq originals clones ≡ true
+    → IsHeap cmp originals → IsHeap cmp clones
+equal_heap {cmp = cmp} {eq = eq} order matches originals clones equal heap place y at child x low above found greater =
+    let all = listed_equal eq originals clones equal in
+    let (own, was_at, same) = cloned_from _ originals clones place y all at in
+    let (other, was_found, alike) = cloned_from _ originals clones child x all found in
+    let ties = λ (a b : _) (e : eq a b ≡ true). tied (cmp a b) (sym (matches a b) ∙ e) in
+    heap place own was_at child other low above was_found
+      (sym (same_order order other x own y (ties other x alike) (ties own y same)) ∙ greater)
 
 pub collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-invariant_of-result :
     needs.collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-invariant_of-result-goal
 collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-invariant_of-result g it =
-    let same =
-      all_equal {R = g.T-Clone.is_clone} (g.T-Clone-exact (Unit {𝓁})) it.fields_of-self.elements
-        it.clone.result it.clone.ensures.value in
-    record { order = subst (IsHeap g.T-Ord.cmp) (sym same) it.invariant_of-self.order }
+    record {
+      order =
+          equal_heap g.T-Ord.total g.T-Ord.matches_eq it.fields_of-self.elements it.clone-elements.result grind
+            it.invariant_of-self.order;
+    }
+
+pub collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-abort-allowed :
+    needs.collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-abort-allowed-goal
+collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-abort-allowed g it _ =
+    inl (
+      one_differs g.T-Clone.is_clone g.T-Eq.laws g.T-Clone.exact it.fields_of-self.elements
+        it.clone-elements.result it.clone-elements.ensures.value
+        (sym it.eq-is_equal.ensures.value ∙ it.if-not-is_equal.is))
 
 pub collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-returns :
     needs.collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-returns-goal
 collections-binary_heap-impl-Clone-for-BinaryHeap-T-clone-returns g it exact =
-    all_equal {R = g.T-Clone.is_clone} exact it.fields_of-self.elements it.clone.result
-      it.clone.ensures.value
+    all_equal {R = g.T-Clone.is_clone} exact it.fields_of-self.elements it.clone-elements.result
+      it.clone-elements.ensures.value
     ∙ sym it.fields_of-self.is
 
 pub collections-btree_map-editing-impl-Node-K-V-2-insert_at-insert_at-position-smaller :
@@ -65,7 +104,7 @@ mod _ {A : Type 0} (R : Relation A) where
   both_clones [] (_ ∷ _) _ _ never _ = absurd never
   both_clones (_ ∷ _) [] _ _ never _ = absurd never
 
-as_many_clones : {A : Type 0} (R : Relation A) (originals clones : List A)
+pub as_many_clones : {A : Type 0} (R : Relation A) (originals clones : List A)
     → AreClones R originals clones → length clones ≡ length originals
 as_many_clones _ [] [] _ = refl
 as_many_clones R (_ ∷ xs) (_ ∷ ys) (_, rest) = ap suc (as_many_clones R xs ys rest)
@@ -86,14 +125,6 @@ all_clones R (_ ∷ entries) (_ ∷ clones) [] [] own _ = (own.0, all_clones R e
 all_clones R (entry ∷ entries) (clone ∷ clones) (child ∷ children) (copy ∷ copies) own below =
     both_clones R child.all copy.all (entry ∷ in_order entries children) (clone ∷ in_order clones copies) below.0
       (own.0, all_clones R entries clones children copies own.1 below.1)
-
-pub collections-btree_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-valid :
-    needs.collections-btree_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-valid-goal
-collections-btree_map-cloning-impl-RawMap-K-V-duplicate-returns-clause-valid _ it exact =
-    let same =
-      same_keys _ it.fields_of-self.root.all it.duplicate.result.all it.duplicate.ensures.clones
-        λ x y parts. exact x.0 y.0 parts.0 in
-    keeps_keys it.args.self.now _ (grind same) grind
 
 pub collections-btree_map-cloning-duplicate-returns-then-is_empty-clause-shape :
     needs.collections-btree_map-cloning-duplicate-returns-then-is_empty-clause-shape-goal
@@ -161,8 +192,8 @@ collections-btree_map-cloning-duplicate_inner-loop-index-preserved _ it =
     rw (next, it.push.ensures.value, it.push-2.ensures.value, take_at entries was.index _ it.at-key.ensures.value) (
       shapes, below,
       both_clones _ (take was.index entries) was.entries [ both_now it.at-key.result ]
-        [ (it.clone.result, it.clone-2.result) ] was.invariant.2
-        ((it.clone.ensures.value, it.clone-2.ensures.value), tt),
+        [ (it.clone_key.result, it.clone.result) ] was.invariant.2
+        ((it.clone_key.ensures.value, it.clone.ensures.value), tt),
       omega)
 
 pub collections-btree_map-cloning-duplicate_inner-returns-then-index-count-clause-shape :
@@ -194,5 +225,5 @@ collections-btree_map-cloning-duplicate_inner-returns-then-index-count-clause-cl
     let children : take (suc was.index) it.as_slice-originals.result.now ≡ own.children =
       grind (count, takes_all own.children (suc was.index)) in
     rw (own.is, it.push.ensures.value) (
-      all_clones (IsEntryClone g.K-Clone.is_clone g.V-Clone.is_clone) own.entries was.entries own.children _
+      all_clones (IsEntryClone g.C-CloneKey.is_clone g.V-Clone.is_clone) own.entries was.entries own.children _
         (rw entries at was.invariant.2) (rw children at below))

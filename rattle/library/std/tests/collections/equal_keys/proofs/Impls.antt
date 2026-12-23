@@ -1,0 +1,38 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+use Rattle.core.specs.Traits.Cmp as cmp
+use Rattle.equal_keys.crate.impls as impls
+from Rattle.core.specs.Traits.Hash use State
+from Rattle.equal_keys.types use Clones
+from std.Bool use true
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+pub impl-Ord-for-Clones-total : cmp.IsTotalOrder impls.impl-Ord-for-Clones-cmp
+impl-Ord-for-Clones-total = laws.total_on (λ (_ : Clones). 0) laws.nat_total
+
+pub impl-Ord-for-Clones-matches_partial_cmp :
+    (x y : Clones) → impls.impl-PartialOrd-for-Clones-partial_cmp x y ≡ some
+      (impls.impl-Ord-for-Clones-cmp x y)
+impl-Ord-for-Clones-matches_partial_cmp _ _ = refl
+
+pub impl-Ord-for-Clones-matches_eq :
+    (x y : Clones) → impls.impl-PartialEq-for-Clones-eq x y ≡ cmp.is_eq (impls.impl-Ord-for-Clones-cmp x y)
+impl-Ord-for-Clones-matches_eq _ _ = refl
+
+pub impl-PartialEq-for-Clones-laws : cmp.IsPartialEquivalence impls.impl-PartialEq-for-Clones-eq
+impl-PartialEq-for-Clones-laws = partial_laws.of_ties impl-Ord-for-Clones-total
+
+pub impl-Eq-for-Clones-laws : cmp.IsEquivalence impls.impl-PartialEq-for-Clones-eq
+impl-Eq-for-Clones-laws = laws.ties impl-Ord-for-Clones-total
+
+pub impl-PartialOrd-for-Clones-laws :
+    cmp.IsPartialOrder impls.impl-PartialEq-for-Clones-eq impls.impl-PartialOrd-for-Clones-partial_cmp
+impl-PartialOrd-for-Clones-laws = partial_laws.of_total impl-Ord-for-Clones-total
+
+pub impl-Hash-for-Clones-respects_eq :
+    (x y : Clones) → impls.impl-PartialEq-for-Clones-eq x y ≡ true → (state : State) → state ≡ state
+impl-Hash-for-Clones-respects_eq _ _ _ _ = refl

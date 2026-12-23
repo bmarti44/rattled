@@ -1,0 +1,44 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How a clone of a map gets its keys. A search rests on their order or their hashes, and safe code can write a `clone`
+//! that gives another key.
+
+/// `duplicate` takes one of these two.
+pub(crate) trait CloneKey<K> {
+    ghost is_clone: { K → K → Type 0 };
+
+    fn clone_key(key: &K) -> K
+        ensures { is_clone key.now result };
+}
+
+/// It stops the program unless the clone equals the key. For a key that is only copied, the optimizer sees that it does.
+pub(crate) struct Checked;
+
+impl<K: Eq + Clone> CloneKey<K> for Checked {
+    ghost is_clone = { λ key clone. K-Clone.is_clone key clone × (K-PartialEq.eq key clone ≡ true) };
+
+    #[inline]
+    fn clone_key(key: &K) -> K
+        panics_only_if { specs.clone.MayDiffer K-Clone.is_clone K-Clone.exact K-PartialEq.eq ⊎ bounds-panic }
+    {
+        let clone = K::clone(key);
+        let is_equal = K::eq(key, &clone);
+        if !is_equal {
+            core::panicking::abort("the clone of a collection's key doesn't equal the key");
+        }
+        clone
+    }
+}
+
+/// For the dialect's maps, whose keys have no lawful `==`, and which promise nothing that rests on them.
+pub(crate) struct Unchecked;
+
+impl<K: Clone> CloneKey<K> for Unchecked {
+    ghost is_clone = { K-Clone.is_clone };
+
+    #[inline]
+    fn clone_key(key: &K) -> K {
+        K::clone(key)
+    }
+}

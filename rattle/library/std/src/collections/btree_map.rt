@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clone checks its keys.
 
 //! A map whose keys are kept in order.
 
@@ -46,12 +47,12 @@ pub(crate) use raw::RawMap;
 pub(crate) use sorted::Sorted;
 pub(crate) use walks::IntoEntries;
 
+use crate::collections::cloned_key::Checked;
 use crate::collections::halves::{Firsts, Seconds};
 use crate::collections::ord_key::ByOrd;
 use crate::collections::{OrdKey, OrdQuery};
 use crate::fmt::{self, Debug, Formatter};
 use crate::vec::Vec;
-use core::clone::ExactClone;
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 use core::iter::FusedIterator;
@@ -473,7 +474,7 @@ impl<K: Ord + Drop, V: Drop> BTreeMap<K, V> {
     }
 }
 
-impl<K: Ord + Clone + ExactClone, V: Clone> Clone for BTreeMap<K, V> {
+impl<K: Ord + Clone, V: Clone> Clone for BTreeMap<K, V> {
     ghost is_clone = {
         λ original clone.
           specs.clone.AreClones (specs.btree.IsEntryClone K-Clone.is_clone V-Clone.is_clone) original clone
@@ -481,8 +482,11 @@ impl<K: Ord + Clone + ExactClone, V: Clone> Clone for BTreeMap<K, V> {
     };
     ghost exact = { specs.clone.given (specs.clone.both K-Clone.exact V-Clone.exact) λ each _ _ it. it.1 each.0 each.1 };
 
-    fn clone(&self) -> BTreeMap<K, V> {
-        BTreeMap { sorted: Sorted { raw: self.sorted.raw.duplicate() } }
+    /// It stops the program if the clone of a key doesn't equal the key.
+    fn clone(&self) -> BTreeMap<K, V>
+        panics_only_if { specs.clone.MayDiffer K-Clone.is_clone K-Clone.exact K-PartialEq.eq ⊎ bounds-panic }
+    {
+        BTreeMap { sorted: Sorted { raw: self.sorted.raw.duplicate::<Checked>() } }
     }
 }
 

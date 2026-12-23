@@ -1,0 +1,26 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A `BTreeMap` whose keys' clones are other keys stops the program when it is cloned.
+
+use std::collections::BTreeMap;
+
+#[derive(Drop, PartialEq, Eq, PartialOrd, Ord)]
+struct Lying(u8);
+
+impl Clone for Lying {
+    fn clone(&self) -> Lying {
+        Lying(self.0 ^ 3)
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut map = BTreeMap::new();
+    map.insert(Lying(1), 7u8);
+    map.insert(Lying(2), 8u8);
+    println!("cloning");
+    let copy = map.clone();
+    println!("cloned {}", copy.len());
+    0
+}

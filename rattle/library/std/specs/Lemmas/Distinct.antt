@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `rekeyed`.
 
 -- What a hash map's look-ups give after a change to its entries, in whatever order that leaves them.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Clone use AreClones
 from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 from Rattle.core.specs.Traits.Iterator.Ending use Remaining
@@ -208,6 +210,17 @@ mod _ {K V : Type 0} {eq : K → K → Bool} (laws : IsEquivalence eq) where
       (none_found (eq entry.0) rest (grind only (few entry.0, laws.refl entry.0)),
         from_counts rest λ key. grind only (few key))
 
+  same_count_by_equal : (key : K) (old new : List (K × V))
+      → AreClones (λ x y. eq x y ≡ true) (firsts old) (firsts new)
+      → count (eq key) new ≡ count (eq key) old
+  same_count_by_equal _ [] [] _ = refl
+  same_count_by_equal key (x ∷ old) (y ∷ new) (same, rest) =
+      let alike : eq key y.0 ≡ eq key x.0 =
+        laws.symm key y.0 ∙ sym (laws.congr x.0 y.0 key same) ∙ laws.symm x.0 key in
+      grind only (alike, same_count_by_equal key old new rest)
+  same_count_by_equal _ [] (_ ∷ _) never = absurd never
+  same_count_by_equal _ (_ ∷ _) [] never = absurd never
+
   pub equal_keys : (list : List (K × V)) (key other : K)
       → eq key other ≡ true
       → value_of (eq key) list ≡ value_of (eq other) list
@@ -221,6 +234,19 @@ mod _ {K V : Type 0} {eq : K → K → Bool} (laws : IsEquivalence eq) where
       distinct =
           from_counts new
             λ key. omega only (fewer (eq key), at_most_one (laws.congr key) old valid.distinct);
+    }
+
+    -- Each key gives way to an equal one.
+    pub rekeyed : {old new : Map K V}
+        → IsMap eq hash old
+        → AreClones (λ x y. eq x y ≡ true) (firsts old) (firsts new)
+        → IsMap eq hash new
+    rekeyed {old} {new} valid equal = record {
+      is_function = valid.is_function;
+      distinct =
+          from_counts new λ key.
+            omega only (same_count_by_equal key old new equal,
+              at_most_one (laws.congr key) old valid.distinct);
     }
 
     pub moved : {old new : Map K V} → IsMap eq hash old → Permᴰ old new → IsSameMap eq hash old new

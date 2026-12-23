@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- Cloning, clearing and merging whole trees.
 from RattleGenerated.Prelude use ThisTarget
@@ -25,7 +26,7 @@ abbrev pub collections-btree_map-cloning-duplicate_inner :
 collections-btree_map-cloning-duplicate_inner g = record {
   loop-index = λ it.
       let originals = take it.index it.originals.now in
-      let Clones = AreClones (IsEntryClone g.K-Clone.is_clone g.V-Clone.is_clone) in
+      let Clones = AreClones (IsEntryClone g.C-CloneKey.is_clone g.V-Clone.is_clone) in
       (map shape_of it.children ≡ map shape_of originals)
       × AreClones (λ (x y : Node _ _). Clones x.all y.all) originals it.children
       × Clones (take it.index it.own.now) it.entries
@@ -34,14 +35,14 @@ collections-btree_map-cloning-duplicate_inner g = record {
 }
 
 abbrev pub collections-btree_map-cloning-duplicate-size {ℓ} :
-    (K V : Type 0) {B₁ B₂ : Type ℓ} → B₁ → B₂
+    (K V C : Type 0) {B₁ B₂ : Type ℓ} → B₁ → B₂
     → RefValue (Node K V) → ℕ
-collections-btree_map-cloning-duplicate-size _ _ _ _ it = 2 * it.now.size + 1
+collections-btree_map-cloning-duplicate-size _ _ _ _ _ it = 2 * it.now.size + 1
 
 abbrev pub collections-btree_map-cloning-duplicate_inner-size {ℓ} :
-    (K V : Type 0) {B₁ B₂ : Type ℓ} → B₁ → B₂
+    (K V C : Type 0) {B₁ B₂ : Type ℓ} → B₁ → B₂
     → RefValue (Node K V) → ℕ
-collections-btree_map-cloning-duplicate_inner-size _ _ _ _ it = 2 * it.now.size
+collections-btree_map-cloning-duplicate_inner-size _ _ _ _ _ it = 2 * it.now.size
 
 abbrev pub collections-btree_map-node-impl-Node-K-V-3-clear-size {ℓ} :
     (K V : Type 0) {B₁ B₂ : Type ℓ} → B₁ → B₂

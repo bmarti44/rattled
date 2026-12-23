@@ -1,4 +1,22 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a generic key needs a proof.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.cloned_keys.crate.needs {𝓁} use required-clone-allowed-goal
+from Rattle.core.specs.Lemmas.Traits.Clone use never_differs
+from Rattle.std.contracts use
+    collections-btree_set-BTreeSet-kept_invariants-Hidden, collections-btree_set-BTreeSet-read-Hidden
+from std.Logic use inl, inr
+
+pub required-clone-allowed :
+    ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    → ⦃the-collections-btree_set-BTreeSet-kept_invariants :
+      collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄
+    → required-clone-allowed-goal
+required-clone-allowed g it _ (inl differs) =
+    absurd (never_differs g.K-Clone.is_clone g.K-Eq.laws g.K-Clone.exact it.requires differs)
+required-clone-allowed _ _ of_bounds (inr panics) = of_bounds panics

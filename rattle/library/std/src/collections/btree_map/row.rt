@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `duplicate`'s caller says how a key is cloned.
 
 //! A node's entries. The keys lie apart from the values, so a search reads few cache lines.
 
@@ -13,6 +14,7 @@ use super::block::Block;
 use super::room::{checked, close, reserve, rounded, transfer, try_open};
 use super::shifting::{self, is_light};
 use crate::alloc::out_of_memory;
+use crate::collections::cloned_key::CloneKey;
 use crate::collections::focus::{Held, Unshared};
 use crate::collections::ord_key::Order;
 use crate::vec::IntoIter;
@@ -514,10 +516,10 @@ impl<K, V> Row<K, V> {
     }
 }
 
-impl<K: Clone, V: Clone> Row<K, V> {
+impl<K, V: Clone> Row<K, V> {
     #[inline]
-    pub(super) fn duplicate(&self) -> Row<K, V>
-        ensures { specs.clone.AreClones (IsEntryClone K-Clone.is_clone V-Clone.is_clone) self.now result }
+    pub(super) fn duplicate<C: CloneKey<K>>(&self) -> Row<K, V>
+        ensures { specs.clone.AreClones (IsEntryClone C-CloneKey.is_clone V-Clone.is_clone) self.now result }
     {
         // Blocks of a few sizes are faster to get than those of many.
         let len = self.len as usize;
@@ -532,7 +534,7 @@ impl<K: Clone, V: Clone> Row<K, V> {
         );
         let mut index = 0;
         while index < len {
-            keys[index].put(originals.0[index].get().clone());
+            keys[index].put(C::clone_key(originals.0[index].get()));
             values[index].put(originals.1[index].get().clone());
             index += 1;
         }

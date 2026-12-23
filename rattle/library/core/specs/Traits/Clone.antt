@@ -1,8 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `MayDiffer`.
 
 -- How a value relates to its clone.
 
+from std.Bool use Bool, false
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -59,6 +61,14 @@ both (some first) rest = given rest λ it. (first, it)
 
 abbrev pub if_each : {A : Type 0} (R : Relation A) → Exact R → Exact (AreClones R)
 if_each R each = given each (all_equal {R = R})
+
+-- ---- Cloning a collection's key, which stops the program unless the clone equals the key by `==`
+
+-- It never stops if the impl has the law, and otherwise only at such a clone.
+abbrev pub MayDiffer : {A : Type 0} (is_clone : Relation A) → Exact is_clone → (eq : A → A → Bool) → Type 0
+MayDiffer _ (some _) _ = ⊥
+MayDiffer {A} is_clone none eq =
+    (original : A) × (clone : A) × is_clone original clone × (eq original clone ≡ false)
 
 -- ---- Filling a list
 

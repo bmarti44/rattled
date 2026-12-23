@@ -1,14 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- A `BTreeMap`'s and a `BTreeSet`'s own methods.
 from RattleGenerated.Prelude use ThisTarget
 mod Map {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
-from Rattle.core.specs.Lemmas.Traits.Cmp use less_of_at_most, ties
+from Rattle.core.specs.Lemmas.Traits.Clone use weaker_clones
+from Rattle.core.specs.Lemmas.Traits.Cmp use less_of_at_most, tied, ties
 from Rattle.core.specs.Traits.Clone use all_equal, both_equal
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering
 use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.crate.proofs.Collections.Ordered.Cloning {𝓁} use as_many_clones, clones_ascend
 from Rattle.std.crate.proofs.Collections.Ordered.Entries {𝓁} use still_ascends, stores
 from Rattle.std.crate.proofs.Collections.Ordered.Map {𝓁} use lawful
 from Rattle.std.specs.Collections.BTree use
@@ -86,13 +89,22 @@ collections-btree_map-impl-BTreeMap-K-V-2-split_off-returns-clause-valid g it =
 pub collections-btree_map-impl-Clone-for-BTreeMap-K-V-clone-invariant_of-result :
     needs.collections-btree_map-impl-Clone-for-BTreeMap-K-V-clone-invariant_of-result-goal
 collections-btree_map-impl-Clone-for-BTreeMap-K-V-clone-invariant_of-result g it =
-    record { valid =
-        it.duplicate.ensures.valid (g.K-Clone-exact (Unit {𝓁})) g.K-Ord.cmp it.invariant_of-self-sorted.valid }
+    let was = it.invariant_of-self-sorted.valid in
+    let clones = it.duplicate.ensures.clones in
+    record {
+      valid = record {
+        ascends =
+            clones_ascend _ g.K-Ord.total
+              (λ x y cloned. tied (g.K-Ord.cmp x.0 y.0) (sym (g.K-Ord.matches_eq x.0 y.0) ∙ (cloned.0).1)) _ _
+              clones was.ascends;
+        counts = it.duplicate.ensures.len ∙ was.counts ∙ sym (as_many_clones _ _ _ clones);
+      };
+    }
 
 pub collections-btree_map-impl-Clone-for-BTreeMap-K-V-clone-returns :
     needs.collections-btree_map-impl-Clone-for-BTreeMap-K-V-clone-returns-goal
 collections-btree_map-impl-Clone-for-BTreeMap-K-V-clone-returns g it =
-    let clones = it.duplicate.ensures.clones in
+    let clones = weaker_clones _ _ (λ _ _ cloned. ((cloned.0).0, cloned.1)) _ _ it.duplicate.ensures.clones in
     rw (it.fields_of-self.is, it.fields_of-self-sorted.is) (
       clones,
       λ keys values.

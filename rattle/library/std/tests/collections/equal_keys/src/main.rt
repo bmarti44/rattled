@@ -1,0 +1,85 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A key's clone may differ in what `==` ignores.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+
+/// How often a key was cloned. All counts are equal.
+#[derive(Drop)]
+struct Clones(u8);
+
+impl Clone for Clones {
+    fn clone(&self) -> Clones {
+        Clones(self.0.wrapping_add(1))
+    }
+}
+
+impl PartialEq for Clones {
+    fn eq(&self, _other: &Clones) -> bool {
+        true
+    }
+}
+
+impl Eq for Clones {}
+
+impl PartialOrd for Clones {
+    fn partial_cmp(&self, _other: &Clones) -> Option<Ordering> {
+        Some(Ordering::Equal)
+    }
+}
+
+impl Ord for Clones {
+    fn cmp(&self, _other: &Clones) -> Ordering {
+        Ordering::Equal
+    }
+}
+
+impl Hash for Clones {
+    ghost hash = { λ _ state. state };
+
+    fn hash<H: Hasher>(&self, _state: &mut H) {}
+}
+
+#[derive(Clone, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Key {
+    id: u32,
+    clones: Clones,
+}
+
+fn key(id: u32) -> Key {
+    Key { id, clones: Clones(0) }
+}
+
+fn main() -> u8 {
+    let mut map = BTreeMap::new();
+    let mut set = BTreeSet::new();
+    let mut hash_map = HashMap::new();
+    let mut hash_set = HashSet::new();
+    let mut heap = BinaryHeap::new();
+    for id in 0..100u32 {
+        map.insert(key(id), id);
+        set.insert(key(id));
+        hash_map.insert(key(id), id);
+        hash_set.insert(key(id));
+        heap.push(key(id));
+    }
+
+    let (map, set) = (map.clone(), set.clone());
+    let (hash_map, hash_set) = (hash_map.clone(), hash_set.clone());
+    let mut heap = heap.clone();
+    let mut is_right = map.len() == 100 && hash_map.len() == 100;
+    for id in 0..100u32 {
+        let found = map.get(&key(id)) == Some(&id) && hash_map.get(&key(id)) == Some(&id);
+        let has_both = set.contains(&key(id)) && hash_set.contains(&key(id));
+        is_right = is_right && found && has_both;
+    }
+    is_right = is_right && map.keys().all(|key| key.clones.0 == 1) && set.iter().all(|key| key.clones.0 == 1);
+    is_right = is_right && hash_map.keys().all(|key| key.clones.0 == 1);
+    is_right = is_right && hash_set.iter().all(|key| key.clones.0 == 1);
+    let top = heap.pop();
+    is_right = is_right && matches!(top, Some(Key { id: 99, clones: Clones(1) }));
+    if is_right { 0 } else { 1 }
+}

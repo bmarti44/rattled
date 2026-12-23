@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- Which of a table's slots are full. No client needs these definitions.
 from Prim.Native.Nat use suc, ℕ, ◌<◌
 from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Clone use Relation
 from Rattle.core.specs.Unsafe.Slot use contents
 from Rattle.std.specs.Collections.HashTable use Table, slot_count
 from Rattle.std.specs.Collections.Hashed use is_some
@@ -51,6 +53,12 @@ mod _ {K V : Type 0} where
 
   abbrev pub keys : List (Option (K × V)) → List (Option K)
   keys slots = map key_in slots
+
+  -- A slot is full if the original is, and then its key is a clone.
+  abbrev pub HasCloned : Relation K → (original clone : Option (K × V)) → Type 0
+  HasCloned _ none none = Unit {0}
+  HasCloned is_clone (some x) (some y) = is_clone x.0 y.0
+  HasCloned _ _ _ = ⊥
 
   -- A slot whose value is lent, with one side of that loan.
   abbrev pub seen_by : (side : MutValue V → V) → Option (K × MutValue V) → Option (K × V)

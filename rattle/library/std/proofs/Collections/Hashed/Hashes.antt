@@ -1,18 +1,23 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `with_cloned_keys`.
 
 -- Each change leaves a table hashed, and a valid one valid.
 from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.Clone use weaker_clones
 from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Clone use Relation
 from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.core.specs.Traits.Hash use IsFunction
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 from Rattle.std.specs.Collections.RawMap use
-    IsEmpty, IsHashed, IsValid, KeepsHashes, KeepsKeys, Puts, Raw, Rehashes, Takes, Writes, entries
-from Rattle.std.specs.Lemmas.Distinct use HasNoMore, moved, still_a_map, with_same_keys
+    ClonesKeys, IsEmpty, IsHashed, IsValid, KeepsHashes, KeepsKeys, Puts, Raw, Rehashes, Takes,
+    Writes, entries
+from Rattle.std.specs.Lemmas.Distinct use
+    HasNoMore, moved, rekeyed, still_a_map, with_same_keys
 from Rattle.std.specs.Lemmas.Hashed use empty_is_map
 from native.List use length, set
-from std.Bool use Bool
+from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 use std.List.Permᴰ
 from std.Logic use inl, inr
@@ -118,6 +123,22 @@ mod _ {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} where
 
     pub with_its_keys : KeepsKeys old new → IsValid eq hash new
     with_its_keys it = with_no_more (with_same_keys (entries old) (entries new) it.keys) it.hashes
+
+    pub with_cloned_keys : {is_clone : Relation K}
+        → ((x y : K) → is_clone x y → eq x y ≡ true)
+        → ((x y : K) → eq x y ≡ true → (number : ℕ) → hash x number → hash y number)
+        → ClonesKeys is_clone old new
+        → IsValid eq hash new
+    with_cloned_keys {is_clone} equal alike it = record {
+      is_map = rekeyed laws valid.is_map (weaker_clones is_clone _ equal _ _ it.keys);
+      is_hashed = record {
+        each = λ slot entry holds.
+            let (from, own, was, cloned, leads) = it.hashes slot entry holds in
+            let (number, gives, led) = valid.is_hashed.each from own was in
+            (number, alike own.0 entry.0 (equal own.0 entry.0 cloned) number gives,
+              leads number led);
+      };
+    }
 
     pub rehashed : Rehashes hash old new → IsValid eq hash new
     rehashed it = record {

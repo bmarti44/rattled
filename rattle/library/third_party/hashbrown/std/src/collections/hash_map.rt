@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a clone of a map checks its keys.
 
 //! A map that finds a key by its hash. Each entry lies in a slot, and `hash_table.rt` has the bytes that lead there.
 
@@ -27,6 +28,7 @@ pub use random_state::RandomState;
 
 use crate::alloc::AllocError;
 use crate::collections::halves::{Firsts, Seconds};
+use crate::collections::cloned_key::Unchecked;
 use crate::collections::hash_table::HashTable;
 use crate::collections::{HashKey, HashQuery};
 use crate::slot::Slots;
@@ -84,14 +86,14 @@ unsafe impl<#[may_dangle] K: Drop, #[may_dangle] V: Drop> Drop for RawMap<K, V> 
 impl<K: Clone, V: Clone> Clone for RawMap<K, V> {
     ghost is_clone = {
         λ original clone.
-          specs.clone.IsEquality K-Clone.is_clone
-          → specs.raw.KeepsKeys original clone
-            × (specs.clone.IsEquality V-Clone.is_clone → specs.raw.entries clone ≡ specs.raw.entries original)
+          specs.raw.ClonesKeys K-Clone.is_clone original clone
+          × (specs.clone.IsEquality K-Clone.is_clone → specs.clone.IsEquality V-Clone.is_clone
+            → specs.raw.entries clone ≡ specs.raw.entries original)
     };
 
     #[inline]
     fn clone(&self) -> RawMap<K, V> {
-        self.duplicate()
+        self.duplicate::<Unchecked>()
     }
 }
 

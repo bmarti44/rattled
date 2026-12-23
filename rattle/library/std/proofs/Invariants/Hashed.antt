@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a clone of a map checks its keys.
 
 -- The loops of the hash map.
 from RattleGenerated.Prelude use ThisTarget
@@ -21,7 +22,7 @@ from Rattle.std.specs.Collections.HashTable use
 from Rattle.std.specs.Collections.HashTable.Layout use IsSettling, Marks, Rearranges
 from Rattle.std.specs.Collections.HashTable.Lent use decode_loan
 from Rattle.std.specs.Collections.HashTable.Slots use
-    ArePicked, IsLaidOut, IsNotAmong, Picks, content, flags, is_full, key_in, picked
+    ArePicked, HasCloned, IsLaidOut, IsNotAmong, Picks, content, flags, is_full, picked
 from Rattle.std.specs.Collections.HashTable.Window use OnlyMarks
 from Rattle.std.specs.Collections.Hashed use
     KeepsStored, Passes, includes, is_entry, is_some, lookup
@@ -372,11 +373,10 @@ collections-hash_map-cloning-impl-RawMap-K-V-duplicate g = record {
       (length it.slots ≡ length own.slots)
       × AllAhead own.table it.cursor (is_full own.slots)
       × ((slot : ℕ) → is_full it.slots slot ≡ is_some (so_far slot))
-      × (IsEquality g.K-Clone.is_clone
+      × (IsEquality g.C-CloneKey.is_clone
           → IsEquality g.V-Clone.is_clone
           → (slot : ℕ) → content it.slots slot ≡ so_far slot)
-      × (IsEquality g.K-Clone.is_clone
-          → (slot : ℕ) → key_in (content it.slots slot) ≡ key_in (so_far slot));
+      × ((slot : ℕ) → HasCloned g.C-CloneKey.is_clone (so_far slot) (content it.slots slot));
   loop-cursor-measure = λ it. distance it.cursor;
 }
 

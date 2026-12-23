@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clone checks its keys.
 
 //! A set whose keys are kept in order.
 
@@ -16,7 +17,6 @@ use crate::collections::btree_map::{self, BTreeMap, IntoEntries, KeyRange, Keys}
 use crate::collections::{OrdKey, OrdQuery};
 use crate::fmt::{self, Debug, Formatter};
 use crate::vec::Vec;
-use core::clone::ExactClone;
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 use core::iter::FusedIterator;
@@ -240,11 +240,14 @@ impl<K: Ord + Debug> Debug for BTreeSet<K> {
     }
 }
 
-impl<K: Ord + Clone + ExactClone> Clone for BTreeSet<K> {
+impl<K: Ord + Clone> Clone for BTreeSet<K> {
     ghost is_clone = { λ original clone. specs.clone.IsEquality K-Clone.is_clone → clone ≡ original };
     ghost exact = { specs.clone.given K-Clone.exact λ keys _ _ it. it keys };
 
-    fn clone(&self) -> BTreeSet<K> {
+    /// It stops the program if the clone of a key doesn't equal the key.
+    fn clone(&self) -> BTreeSet<K>
+        panics_only_if { specs.clone.MayDiffer K-Clone.is_clone K-Clone.exact K-PartialEq.eq ⊎ bounds-panic }
+    {
         BTreeSet { map: self.map.clone() }
     }
 }

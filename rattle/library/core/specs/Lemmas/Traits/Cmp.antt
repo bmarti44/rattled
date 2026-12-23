@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `same_order`.
 
 -- Which comparisons have the laws, and what follows from them.
 from Prim.Native.Nat use ℕ
@@ -101,6 +102,13 @@ mod _ {A : Type 0} {cmp : A → A → Ordering} where
   pub same_on_the_right : IsTotalOrder cmp → (x y z : A) → cmp y z ≡ Equal → cmp x z ≡ cmp x y
   same_on_the_right order x y z e =
       flipped order (sym (order.congr y z x e)) ∙ sym (order.antisymm x y)
+
+  pub same_order : IsTotalOrder cmp
+      → (x y a b : A) → cmp x y ≡ Equal
+      → cmp a b ≡ Equal
+      → cmp y b ≡ cmp x a
+  same_order order x y a b left right =
+      sym (order.congr x y b left) ∙ same_on_the_right order x a b right
 
   chains_at :
       IsTotalOrder cmp
