@@ -31,7 +31,7 @@ A new problem gets a row before anyone works on it.
 | Builds without proofs aren't memory safe | No check on an index or an overflow, 13 listed memory bugs, and `as u16` may [not cut a number off](https://github.com/anthropics/rattle/issues/281) | `F8`, `F9`, `R11`, `I281` | 3 |
 | The front end silently changes programs | 56 more listed bugs. The same file can print [1 with Rust and 2 with Rattle](https://github.com/anthropics/rattle/issues/335), even when proved | `FE1`–`FE69`, `F22`, `I335` | 3 |
 | Contracts can say less than they seem to | 78 listed traps | `CT1`–`CT78` | 3 |
-| The proof checker can accept something false | 7 open cases, and 243 lesser ones, such as 62 where a text means something other than it says. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
+| The proof checker can accept something false | 6 open cases, and 218 lesser ones. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
 | Unsafe defaults | `HashMap` has a fixed public seed, so an attacker can make keys collide. `#[forbid(unsafe_code)]` is ignored | `L15`, `F23` | 3 |
 | Foreign code can break a safe program | An enum from C isn't checked, a large stack frame can jump over the guard, and an exported `close` silently replaces the system's | `C6`, `C7`, `S15` | 3 |
@@ -60,6 +60,7 @@ These limits stay. Each is stated with its reason, and in every verdict that it 
 - **Foreign code:** a program that calls it is proved only down to the intermediate code.
 - **Resources:** a proved program can still run out of stack or memory and stop, and a panic ends it. Nothing is promised about time or side channels.
 - **What the proofs rest on:** the processor and the system as modelled, and the two proof kernels. Anthropic hasn't published its proof of the second one.
+- **The proof checker on its own:** AnTT is covered as Rattle's compiler runs it. What only its editor commands or another program's plug-ins can meet stays as [its record](../antt/docs/soundness-record.md) describes it. So does what only its project files can bring about, since no verdict reads one.
 - **Operating conditions:** each target lists what has to hold around a program. For example, one that opens its own memory as a file (`/proc/self/mem`) can break anything. A program checks at start what it can, and the list names the rest.
 - **The compiler you download** isn't itself verified.
 - **Hostile code:** building source from someone you don't trust needs a sandbox.
