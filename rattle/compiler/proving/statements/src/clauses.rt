@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `has_attribute` is public.
 
 //! Reads a function's clauses and attributes.
 
@@ -120,7 +121,7 @@ pub(crate) fn named_clause<'a>(
     )
 }
 
-pub(crate) fn has_attribute(item: Option<syntax::Item<'_>>, name: &str) -> bool {
+pub fn has_attribute(item: Option<syntax::Item<'_>>, name: &str) -> bool {
     item.is_some_and(|item| is_among(item.attributes(), name))
 }
 

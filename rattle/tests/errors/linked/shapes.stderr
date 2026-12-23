@@ -1,16 +1,16 @@
-error: `defines` takes a private function or alias, with no contract, generics or other attribute
+error: `defines` takes a private function or alias, with no contract, generics or other attribute than `#[partial]`
  --> shapes.rt:4:1
   |
 4 | #[unsafe(defines(low::next))]
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: `defines` takes a private function or alias, with no contract, generics or other attribute
+error: `defines` takes a private function or alias, with no contract, generics or other attribute than `#[partial]`
  --> shapes.rt:9:1
   |
 9 | #[unsafe(defines(low::next))]
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: `defines` takes a private function or alias, with no contract, generics or other attribute
+error: `defines` takes a private function or alias, with no contract, generics or other attribute than `#[partial]`
   --> shapes.rt:16:1
    |
 16 | #[unsafe(defines(low::next))]

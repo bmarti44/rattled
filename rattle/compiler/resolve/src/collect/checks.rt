@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a definition may have `#[partial]`.
 
 //! Which attributes and modifiers an item may have.
 
@@ -15,7 +16,7 @@ fn has_claim(item: Item<'_>) -> bool {
     find(item.attributes(), "never_panics").is_some() || find(item.attributes(), "total").is_some()
 }
 
-/// It has the contract of what it defines.
+/// It has the contract of what it defines. A function may say that this lets it panic or run forever.
 fn check_definition(item: Item<'_>) -> Outcome<()> {
     let is_plain = match item.kind() {
         ItemKind::Function(it) => {
@@ -29,8 +30,15 @@ fn check_definition(item: Item<'_>) -> Outcome<()> {
         ItemKind::TypeAlias { generics, .. } => generics.is_empty(),
         _ => false,
     };
+    let mut expected = 1;
+    if let Some(mark) = find(item.attributes(), "partial")
+        && !mark.is_inner()
+    {
+        check_on_item(mark, Kind::of(&item.kind()), false)?;
+        expected = 2;
+    }
     if is_plain
-        && item.attributes().len() == 1
+        && item.attributes().len() == expected
         && matches!(item.visibility(), syntax::Visibility::Private)
     {
         check_modifiers(item)

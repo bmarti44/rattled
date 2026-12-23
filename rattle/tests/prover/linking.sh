@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a definition under its crate's mark, and an allocator's under its table.
 
 # Links crates that define what a crate below them declares, and checks what the verdict refuses.
 source "$(dirname "$0")/steps.sh"
@@ -109,6 +110,17 @@ proofs='--unproved-module m' prove app "$defines { 1 } mod m { $wrong }" low use
 proofs='--unproved-module m' unprovable other-m-extern-zero "$defines { 1 } $wrong mod m { fn g() {} }" low user other
 unprovable 'marked `total`' "$defines { 1 } #[unsafe(defines(other::endless))] fn endless() { loop {} }" low user other
 
+# One that may panic or run forever by its declaration says so too.
+prove loose '#![total] unsafe extern "Rattle" { pub safe fn ends(n: u8) total_if { n ≡ 0 };
+pub safe fn calm(n: u8) panics_only_if { n ≡ 0 }; }'
+ends='#[unsafe(defines(loose::ends))] fn ends(n: u8) {}'
+calm='#[unsafe(defines(loose::calm))] fn calm(n: u8) {}'
+unprovable 'add `#[partial]`' "$ends" loose
+unprovable 'add `#[partial]`' "$calm" loose
+mark='#![never_panics]' unprovable 'add `#[partial]`' "$calm" loose
+prove app "#[partial] $ends #[partial] $calm" loose
+mark= prove app "$ends $calm" loose
+
 # A declaration claims nothing that its definition isn't asked to prove.
 triple='partial (λ _. any_effects) (λ _. ⊤) run (λ _ _. ⊤)'
 prove claims "unsafe extern \"Rattle\" { #[partial] pub safe fn less() spec { λ run. $triple };
@@ -117,7 +129,7 @@ mark= prove app '#[unsafe(defines(claims::less))] fn f() { loop {} }' claims
 mark= unprovable claims-extern-more-spec-by_hand '#[unsafe(defines(claims::more))] fn f() { loop {} }' claims
 unprovable 'takes the place of' "unsafe extern \"Rattle\" { pub safe fn f() spec { λ run. $triple }; }"
 
-# The defining crate's table of allowances covers its definitions, but for the allocator's.
+# The defining crate's table of allowances covers its definitions, but for those of `std`'s own allocator.
 prove quiet 'unsafe extern "Rattle" { pub safe fn f() spec { λ run. limited_to (λ _. no_effects) this-clauses run }; }'
 prove global 'unsafe extern "Rattle" { pub safe fn f(); }'
 echo 'pub mod Allows' > "$work/specs.antt"
@@ -131,9 +143,16 @@ table() {
 specs="--antt Lib.antt=$work/specs.antt --antt Allows.antt=$work/table.antt"
 table '  ("", no_more),'
 unprovable 'limits this to `no_more`' "$defines { 1 }" low user
-prove app '#[unsafe(defines(quiet::f))] fn f() {} #[unsafe(defines(global::f))] fn g() {}' quiet global
+allocator='#[unsafe(defines(global::f))] fn g() {}'
+prove app "#[unsafe(defines(quiet::f))] fn f() {} mod __default_allocator { $allocator }" quiet global
+unprovable 'limits this to `no_more`' "$allocator" global
+unprovable 'limits this to `no_more`' 'mod __default_allocator { #[unsafe(defines(low::f))] fn f() -> u8 { 1 } }' low
+mark= unprovable "the table can't limit" 'mod __default_allocator { pub trait Can { fn both<T>(&self, _it: &T) {} } }'
 table '  ("m", no_more),'
-unprovable 'no function to limit' 'mod m { #[unsafe(defines(global::f))] fn g() {} }' global
+unprovable 'limits this to `no_more`' "mod m { $allocator }" global
+prove app 'mod m { #[unsafe(defines(quiet::f))] fn f() {} }' quiet
+table '  ("__default_allocator", no_more),'
+unprovable 'no function to limit' "mod __default_allocator { $allocator }" global
 table '  ("", no_more),' '  ("m", unrestricted),'
 prove app 'mod m { #[unsafe(defines(low::f))] fn f() -> u8 { 1 } }' low
 table '  ("", calls_named [ "write" ]),'

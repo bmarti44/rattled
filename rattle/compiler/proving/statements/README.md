@@ -114,7 +114,8 @@ A function then does only what its bounds' methods do, at any arguments, and wha
 - Impls with one name differ by a count, as `impl-Name` and `impl-Name-2` do. If a line limits one of them, another that may do more needs a line of its own.
 - A default body with an allowance can use only its trait's required methods and earlier defaults, as a total one can.
 - A guard's `drop` has its allowance where it pays no debt. A leveled lock's triples state their own limits.
-- A function marked `defines` has the limit that its declaration's crate gives it. Its own crate's table has to give it as much, even if it does IO, unless the declaration is in `global` or is limited to `no_effects`.
+- A function marked `defines` has the limit that its declaration's crate gives it. Its own crate's table has to give it as much, even if it does IO, unless the declaration is limited to `no_effects`. That goes for an allocator that a program sets, too. The one that `std` writes into any other program is exempt.
+- Under `#![total]` or `#![never_panics]`, a function marked `defines` needs `#[partial]` if its declaration has a `total_if` or a `panics_only_if`.
 - No limit covers the destructor of a thread local that the call uses, which runs when its thread ends.
 - Paths are as in a contract's name, with `::`. So a type's own methods are under `vec::impl-Vec-T-A`, and `vec::Vec` has only its derived ones. To limit those, name their impl, as in `vec::Vec::impl-Drop`.
 

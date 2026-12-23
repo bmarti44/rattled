@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a proof reads interfaces that were made without checks.
+# Changed by the Rattled project: a proof reads interfaces that were made without checks, and an allocator that
+# its table limits.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -744,6 +745,10 @@ check_noting() {
 
     edit $source 'LATEST.replace(size);' 'drop(Box::new(size));'
     fails noting 'an allocator that allocates' 'calls `Global`'
+
+    edit noting/specs/Allows.antt '("", fallible_allocations)' '("", no_more)'
+    edit noting/specs/Allows.antt 'fallible_allocations, unrestricted' 'no_more, unrestricted'
+    fails noting 'an allocator that its table limits to less' 'limits this to `no_more`'
 
     edit $source 'LATEST.replace(size);' 'LATEST.replace(size); std::alloc::max_count::<u8>();'
     fails noting 'one that calls std' "can't be linked" noting::note max_count

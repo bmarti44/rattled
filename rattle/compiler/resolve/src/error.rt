@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: errors of the lint `unsafe_code`, and for a foreign `char`.
+// Changed by the Rattled project: errors of the lint `unsafe_code`, and for a foreign `char`, and a
+// definition may have `#[partial]`.
 
 //! Errors in names and headers.
 
@@ -286,7 +287,7 @@ impl Error {
             Error::ExpectedLinked =>
                 "expected an item of another crate's `extern \"Rattle\"` block",
             Error::MisplacedDefinition =>
-                "`defines` takes a private function or alias, with no contract, generics or other attribute",
+                "`defines` takes a private function or alias, with no contract, generics or other attribute than `#[partial]`",
             Error::OtherSignature =>
                 "this doesn't have the signature of the function that it defines",
             Error::OtherBounds => "this doesn't have the lifetimes and bounds of what it defines",

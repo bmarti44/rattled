@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a table is checked once each function has its summary.
+// Changed by the Rattled project: a table is checked once each function has its summary, and
+// covers an allocator that the program sets. A definition may need `#[partial]`.
 
 //! States a crate's items.
 
@@ -127,10 +128,11 @@ pub fn state(
         below,
         &uses,
     )?;
+    let by_author = written_by_author(&own);
     for it in &own {
         if let Some(declared) = it.item.get().defines() {
             check_marks(it, summaries.find(declared), marks)?;
-            check_allowance(it, declared, &summaries)?;
+            check_allowance(it, declared, &by_author, &summaries)?;
             unstated.insert(it.item.id());
             for contracts in below {
                 contracts.load_spec(declared, &mut summaries);
@@ -145,7 +147,7 @@ pub fn state(
         &mut summaries,
         pool,
     );
-    crate::contracts::owed::check_listed_paths(specs, &without_the_allocator(&own), &summaries)?;
+    crate::contracts::owed::check_listed_paths(specs, &by_author, &summaries)?;
     let mut unsupported = Unsupported::below(items.get(), source.name, below);
     leave_out(
         source.name,
@@ -408,7 +410,8 @@ fn uses_of<'a>(
     Some(all)
 }
 
-/// A definition has the declared contract, which the crate's own marks can't add to.
+/// A definition has the declared contract, which the crate's own marks can't add to. If that says when it may
+/// panic or run forever, the definition says so too.
 #[never_panics]
 fn check_marks(
     definition: &Located<'_>,
@@ -418,22 +421,33 @@ fn check_marks(
     let KindRef::Function(_) = definition.item.kind() else {
         return Ok(());
     };
-    let mark = match declared {
-        Some(it) if marks.is_total && !it.is_marked_total => "total",
-        Some(it) if marks.never_panics && !it.never_panics => "never_panics",
-        _ => return Ok(()),
+    let Some(declared) = declared else {
+        return Ok(());
+    };
+    let text = if marks.is_total && !declared.is_marked_total {
+        String::from("this crate is marked `total`, but the function that this defines isn't")
+    } else if marks.never_panics && !declared.never_panics {
+        String::from("this crate is marked `never_panics`, but the function that this defines isn't")
+    } else if (marks.is_total || marks.never_panics)
+        && declared.written.iter().any(|it| ["total_if", "panics_only_if"].contains(&it.as_str()))
+        && !statements::has_attribute(Some(definition.syntax), "partial")
+    {
+        String::from(
+            "the function that this defines has a `total_if` or a `panics_only_if`, which this crate's mark doesn't rule out, so add `#[partial]`",
+        )
+    } else {
+        return Ok(());
     };
     let at = Location::new(definition.file, definition.syntax.span());
-    let text = format!("this crate is marked `{mark}`, but the function that this defines isn't");
     Err(vec![Error::NoRule(at, text)])
 }
 
-/// A definition can't do more than its own crate's table allows. The allocator's are exempt, since the compiler
-/// writes them into each program.
+/// A definition can't do more than its own crate's table allows.
 #[never_panics]
 fn check_allowance(
     definition: &Located<'_>,
     declared: ItemId,
+    by_author: &[Located<'_>],
     summaries: &Summaries,
 ) -> Result<(), Vec<Error>> {
     let (KindRef::Function(function), Some(summary)) = (
@@ -444,7 +458,7 @@ fn check_allowance(
     };
     let listed = statements::listed_text(summaries, function);
     let allowed = statements::allowance_text(summary);
-    if is_of_allocator(definition)
+    if !by_author.iter().any(|it| it.item.id() == definition.item.id())
         || statements::allows_as_much(listed, allowed)
         || statements::does_nothing(summary)
     {
@@ -460,19 +474,27 @@ fn check_allowance(
     Err(vec![Error::NoRule(at, text)])
 }
 
+/// All items, but for the allocator that `std` writes into a program that sets none.
 #[never_panics]
-fn is_of_allocator(located: &Located<'_>) -> bool {
-    let Some(declared) = located.item.get().defines() else {
-        return false;
-    };
-    matches!(located.item.items().get().find(declared), Some(it) if it.krate() == "global")
+fn written_by_author<'a>(own: &[Located<'a>]) -> Vec<Located<'a>> {
+    let mut rest = own.to_vec();
+    if !own.iter().any(|it| statements::has_attribute(Some(it.syntax), "global_allocator")) {
+        rest.retain(|it| !is_of_default_allocator(it));
+    }
+    rest
 }
 
+/// Whether it is in the module of that allocator, and defines what the crate `global` declares.
 #[never_panics]
-fn without_the_allocator<'a>(own: &[Located<'a>]) -> Vec<Located<'a>> {
-    let mut rest = own.to_vec();
-    rest.retain(|it| !is_of_allocator(it));
-    rest
+fn is_of_default_allocator(located: &Located<'_>) -> bool {
+    let (Some((_, below)), Some(declared)) = (
+        located.item.path().as_str().split_once("::"),
+        located.item.get().defines(),
+    ) else {
+        return false;
+    };
+    below.starts_with("__default_allocator::")
+        && matches!(located.item.items().get().find(declared), Some(it) if it.krate() == "global")
 }
 
 #[never_panics]

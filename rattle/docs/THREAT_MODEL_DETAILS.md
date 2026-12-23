@@ -200,7 +200,6 @@ These are rarer:
 - Text that looks like an AnTT comment can be code, and hide what follows, even `main`. A `--` starts no comment after a tab or a no-break space, in a macro's arguments, or in a rule, outside a clause.
 - In the definition of an `extern` function, a name in a `prove!` can mean a ghost in place of a parameter.
 - Where variables share a name, a `prove!` or a loop's invariant can mean another of them than the code does, so give them different names. For example, it can mean an arm's variable that its `if let` guard shadows, an ended block's variable after a call there that opens a `dyn`, or a shadowed variable once the latest was moved. In a `prove!`, a block's item `x` doesn't hide a variable `x`, and `args` is always the arguments.
-- Such a definition keeps its declaration's `total_if` and `panics_only_if`, even under its own crate's `#![total]`. An allocator's also ignores its crate's limits.
 
 [The reference](../compiler/proving/statements/README.md) has more on many of them.
 

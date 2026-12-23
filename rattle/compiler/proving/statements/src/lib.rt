@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `ExactClone` is gone.
+// Changed by the Rattled project: `ExactClone` is gone, and `has_attribute` is exported.
 
 //! States a crate's types, traits and contracts in the logic. antt checks each statement against
 //! `compiler/proving/descriptions`, so a change of meaning has to be made in both.
@@ -65,7 +65,7 @@ pub use callable::{
     Constraint, all_constraints, constraints_of, declared_method, guarantees_see_ghosts,
     has_traits_spec, is_drop, is_of_owner, is_raised, is_supplied, trait_of_method,
 };
-pub use clauses::FIRST_ENSURES;
+pub use clauses::{FIRST_ENSURES, has_attribute};
 pub use closures::Closure;
 pub use closures::inferred::{Inferred, define_inferred, inferred_of, note_inferred};
 pub use closures::kept::{BESIDE_KEPT, Kept};
