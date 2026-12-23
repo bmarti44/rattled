@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: where the system can't look, a module's file may stand.
 
 //! The project file (docs/packaging.md §2.2, §3.3): what an out-of-Bazel `antt` — the command
 //! line, the language server — reads to learn which LIBRARIES exist and where their sources
@@ -237,16 +238,27 @@ pub(crate) type Look<'a> = dyn FnMut(&Path) -> Option<std::fs::FileType> + 'a;
 
 /// What stands at `p`; a link there is not followed.
 pub(crate) fn what_is_at(p: &Path) -> Option<std::fs::FileType> {
-    p.symlink_metadata().ok().map(|it| it.file_type())
+    seen_at(p).ok().flatten()
+}
+
+/// [`what_is_at`], or `Err` if the system can't look, so that anything may stand there (E291).
+type Seen = Result<Option<std::fs::FileType>, ()>;
+
+fn seen_at(p: &Path) -> Seen {
+    match p.symlink_metadata() {
+        Ok(it) => Ok(Some(it.file_type())),
+        Err(e) if nothing_is_there(&e) => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
 /// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file.
-type Stood = (Option<std::fs::FileType>, bool);
+type Stood = (Seen, bool);
 
-fn stood(path: &Path, it: Option<std::fs::FileType>) -> Stood {
-    let a_link = it.is_some_and(|it| it.is_symlink());
+fn stood(path: &Path, it: Seen) -> Stood {
+    let a_link = matches!(it, Ok(Some(it)) if it.is_symlink());
     let counts = a_link || path.extension().is_some();
-    (it.filter(|_| counts), a_link && path.is_file())
+    (it.map(|it| it.filter(|_| counts)), a_link && path.is_file())
 }
 
 /// For an editor ([`Looked::noted`]): each path that was looked at for a module's file, with the module and what stood there. `None`: not the same at each look. Copies share it.
@@ -261,7 +273,11 @@ impl Looked {
 
     /// [`what_is_at`] `path`, looked at for `module`.
     pub(crate) fn at(&self, module: &str, path: &Path) -> Option<std::fs::FileType> {
-        let it = what_is_at(path);
+        self.seen(module, path).ok().flatten()
+    }
+
+    fn seen(&self, module: &str, path: &Path) -> Seen {
+        let it = seen_at(path);
         if let Some(all) = &self.0 {
             let now = Some(stood(path, it));
             let mut all = all.lock().unwrap_or_else(PoisonError::into_inner);
@@ -271,11 +287,16 @@ impl Looked {
         it
     }
 
-    /// Whether anything stands at the place of the file of the module `name`. `None`: it has no such place.
+    /// Whether anything stands at the place of the file of the module `name`, or may stand there because the system can't look. `None`: it has no such place.
     pub(crate) fn a_file_of(&self, name: &str, project: &Project) -> Option<bool> {
-        let look = &mut |at: &Path| self.at(name, at);
+        let mut unseen = false;
+        let look = &mut |at: &Path| {
+            let it = self.seen(name, at);
+            unseen |= it.is_err();
+            it.ok().flatten()
+        };
         let path = project.path_by(&project.module_named(name)?, look)?;
-        Some(look(&path).is_some())
+        Some(look(&path).is_some() || unseen)
     }
 
     /// Notes what `other` has noted.
@@ -294,7 +315,7 @@ impl Looked {
     pub(crate) fn changed(&self) -> Vec<(PathBuf, String)> {
         let all = (self.0.iter()).map(|it| it.lock().unwrap_or_else(PoisonError::into_inner));
         let moved = |(path, (module, was)): (&PathBuf, &(String, _))| {
-            (*was != Some(stood(path, what_is_at(path)))).then(|| (path.clone(), module.clone()))
+            (*was != Some(stood(path, seen_at(path)))).then(|| (path.clone(), module.clone()))
         };
         all.flat_map(|all| Vec::from_iter(all.iter().filter_map(moved)))
             .collect()
@@ -1240,6 +1261,35 @@ mod tests {
             mounts: Vec::new(),
             unread: Vec::new(),
         }
+    }
+
+    /// (These places are deeper than a system takes, for root too.)
+    #[test]
+    fn a_place_that_the_system_cannot_look_at_may_hold_a_file() {
+        let project = of(&[("deep", &"/d".repeat(5000), &[]), ("s", "/nowhere", &[])]);
+        let there = |name: &str| Looked::default().a_file_of(name, &project);
+        assert_eq!(there("deep"), Some(true));
+        assert_eq!(there("deep.K"), Some(true));
+        assert_eq!(there("s"), Some(false));
+        assert_eq!(there("s.K"), Some(false));
+        assert_eq!(there("nobody.K"), None);
+    }
+
+    /// The folder that comes leads to itself, so nothing in it can be looked at, by root either.
+    #[test]
+    fn a_place_that_can_no_longer_be_looked_at_has_changed() {
+        let src = std::env::temp_dir().join(format!("antt-closed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&src);
+        std::fs::create_dir_all(&src).expect("a folder");
+        let project = of(&[("s", &src.display().to_string(), &[])]);
+        let looked = Looked::noted();
+        assert_eq!(looked.a_file_of("s.K", &project), Some(false));
+        assert_eq!(looked.changed(), []);
+        std::os::unix::fs::symlink("K", src.join("K")).expect("a link");
+        let inside = src.join("K").join(format!("{ROOT_FILE}.antt"));
+        assert_eq!(looked.changed(), [(inside, "s.K".to_string())]);
+        assert_eq!(Looked::default().a_file_of("s.K", &project), Some(true));
+        let _ = std::fs::remove_dir_all(&src);
     }
 
     /// [`Indexed`] answers each question as [`Project`] does. The projects: a library that declares more than a short list

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no record is asked for a text that may lie where the system can't look.
 
 //! The prelude and the modules of native extensions.
 
@@ -127,7 +128,7 @@ pub(super) fn prelude_over(
             return Some(String::new());
         }
         let text = resolve.read(module);
-        // (nor is a record asked in place of a text that lies here and can't be read)
+        // (nor is a record asked in place of a text that lies here, or may, and can't be read)
         let looked = (resolve.kept()).map_or_else(Default::default, |it| it.looked.clone());
         let lies_here = |(project, _)| looked.a_file_of(module, project) == Some(true);
         if text.is_err() && resolve.project().is_some_and(lies_here) {

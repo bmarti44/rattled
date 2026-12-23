@@ -803,7 +803,7 @@ I1584,"shape_report: Triangle::area returns zero for valid sides (2^52, 2^52, 1)
 I1592,carry-nat: a mistyped --check after the root must not become a write (D11),issue #1592; fix offered in #1602,no,yes,3,open,
 I1595,"Docs vs observed behaviour: derived partial_cmp, local Box-move guard, lock()/join() in the Rust dialect, stage0 memory note (D16/F4/F9)",issue #1595; fix offered in #1605,no,yes,3,open,
 I1611,Fix/dns cname rdata boundary - reject malformed CNAME records with trailing RDATA bytes (L10),PR #1611,no,no,3,open,
-I1616,antt-elab: no interface stands for a text that can't be looked at (E291) (K6),PR #1616,no,yes,3,open,
+I1616,antt-elab: no interface stands for a text that can't be looked at (E291) (K6),PR #1616,no,yes,3,fixed,antt/crates/antt/tests/cli_interface.rs (no_interface_stands_for_a_text_that_cannot_be_looked_at)
 I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,open,
 I1624,ignore trailing comments on options lines in resolv.conf (L10),PR #1624,no,no,3,open,
 I1626,reject reserved DNS label prefixes in after_name (L10),PR #1626,no,no,3,open,

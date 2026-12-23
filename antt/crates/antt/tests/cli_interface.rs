@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no interface stands for a text that can't be looked at.
 
 //! `antt interface`, and the commands that check a file over what it wrote.
 
@@ -526,6 +527,32 @@ fn the_link_holds_the_steps_to_one_tree() {
     std::fs::rename(room.0.join("q/src/X.antt"), room.0.join("q/src/Y.antt")).expect("moved");
     room.step("q", "q", &[], "pub mod Y\npub use Y as X\n");
     room.links(&["c", "q"], 2, "`mod` line for q.X");
+}
+
+/// The folder of `K`'s text is closed, and beside it lies the interface of an older `K`, by which ⊥ was accepted (E291).
+/// (No folder is closed to root, for whom this tests nothing.)
+#[test]
+fn no_interface_stands_for_a_text_that_cannot_be_looked_at() {
+    use std::os::unix::fs::PermissionsExt;
+    let room = Room::new("unseen-text");
+    room.library("q", "q", &[], "pub mod K\n");
+    room.write("q/src/K/Lib.antt", UNIT);
+    room.is(&["interface", "q/src/K", "q/src/K.iantt"], 0, "");
+    room.write("q/src/K/Lib.antt", EMPTY);
+    room.library("top", "top", &[], "x : q.K.T\nx = q.K.mk\n");
+    let project = r#"{"name": "top", "mounts": {"q": "../q"}}"#;
+    room.write("top/antt-project.json", project);
+    let check = ["check", "--interfaces", "top"];
+    room.is(&check, 1, "mk");
+    let folder = room.0.join("q/src/K");
+    let turn = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).expect("turned")
+    };
+    turn(0o644);
+    let closed = folder.join("Lib.antt").symlink_metadata().is_err();
+    let (ended, said) = antt(&room.0, &check);
+    turn(0o755);
+    assert!(!closed || ended != Some(0), "{said}");
 }
 
 #[test]
