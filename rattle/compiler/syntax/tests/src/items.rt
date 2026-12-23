@@ -404,6 +404,45 @@ fn hints_of_a_block_need_no_statement() {
     assert!(syntax::parse_body("{ #[allow(a)] }").is_err());
 }
 
+const CLAUSE_WORDS: [&str; 5] = ["always", "canceled", "panics_only_if", "spec", "total_if"];
+
+#[test]
+fn a_word_that_starts_a_clause_is_a_name_where_a_bound_must_start() {
+    for word in CLAUSE_WORDS {
+        for item in [
+            "trait A: WORD {}",
+            "trait A: Sized + WORD {}",
+            "fn f<T: Sized + WORD>() {}",
+            "fn f<T>() where T: ?Sized + WORD, U: WORD {}",
+            "fn f() -> impl WORD {}",
+            "fn f() -> &'a mut dyn WORD + Sized {}",
+            "impl<T: WORD> S<T> where T: WORD {}",
+        ] {
+            let item = item.replace("WORD", word);
+            let file = syntax::parse_file(&item);
+            assert!(file.errors().is_empty() && file.items().len() == 1, "{item}");
+            check_in_body(&item);
+        }
+    }
+}
+
+#[test]
+fn a_word_starts_a_clause_after_a_whole_bound() {
+    for word in CLAUSE_WORDS {
+        for start in [
+            "fn f() -> impl Tr",
+            "fn f() -> impl Tr + WORD",
+            "fn f() -> &dyn WORD",
+            "fn f<T>() where T: Tr + Sized",
+        ] {
+            let text = format!("{start} WORD {{ x }} {{}}").replace("WORD", word);
+            check(&text, "Function [f] [ x ] [{}];");
+        }
+        let text = format!("trait A: Sized {word} {{}}");
+        assert!(!syntax::parse_file(&text).errors().is_empty(), "{text}");
+    }
+}
+
 #[test]
 fn a_hint_is_left_out_and_no_other_attribute_is() {
     let hinted =

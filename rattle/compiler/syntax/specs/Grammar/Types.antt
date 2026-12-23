@@ -11,8 +11,8 @@ from Rattle.syntax.specs.Grammar.Words use
     abi, at_further_segment, at_literal, at_name, at_path, at_plain_path, borrow_access,
     const_or_mut, lifetime, name
 from Rattle.syntax.specs.Lookahead use
-    Test, at, at_block, at_byte, at_clause, at_word, holds, next, non, second, second_is, ◌and◌,
-    ◌or◌
+    Test, after_token, at, at_block, at_byte, at_clause, at_word, holds, next, non, second,
+    second_is, ◌and◌, ◌or◌
 from Rattle.syntax.specs.Notation use
     Rule, any_token, bytes, fail, flag, fragment, group, is, its_kind, just, list,
     optional, repeat, separator, token, until, when, while, ◌<·◌, ◌>>=◌, ◌~◌, ◌·◌, ◌⇒◌, ◌⇛◌, ◌∣◌
@@ -61,6 +61,8 @@ binder =
 abbrev pub at_logic : Test
 at_logic = at_word (codes "logic") and second_is Identifier
 
+-- Only a bound can stand after a `:`, `impl`, `dyn` or `+`. So a word that starts a clause elsewhere,
+-- such as `spec`, is a name there.
 abbrev pub at_bound : Test
 at_bound =
     at Lifetime
@@ -68,7 +70,15 @@ at_bound =
     or next "?"
     or next "for" and non (second_is Quoted)
     or next "use" and second "<"
-    or at_plain_path and non at_clause and non at_logic
+    or at_plain_path and non at_logic
+
+-- After a whole bound it does start a clause, as in `fn f() -> impl Tr always { .. } { .. }`. Any other
+-- bound lacks its `+` here.
+abbrev pub at_bound_without_plus : Test
+at_bound_without_plus = at_bound and non at_clause
+
+abbrev pub at_plus_bound : Test
+at_plus_bound = next "+" and λ input. at_bound (after_token input)
 
 abbrev pub captures : Rule (List Text)
 captures =
@@ -87,8 +97,15 @@ bound =
     ∣ "(" ⇒ trait_bound ~ ")"
     ∣ trait_bound
 
+-- A `+` may also follow the last bound.
 unfoldable pub bounds : Rule (Ast (Sort.many Sort.bound))
-bounds = while at_bound (bound <· separator "+" (non at_bound))
+bounds =
+    when at_bound (
+      is Ast.cons
+      · bound
+      · while at_plus_bound (just <· any_token · bound)
+      <· separator "+" (non at_bound_without_plus))
+    ∣ is Ast.nil
 
 unfoldable pub argument : Rule (Ast Sort.argument)
 argument =

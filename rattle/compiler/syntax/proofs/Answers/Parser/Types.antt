@@ -18,7 +18,7 @@ from Rattle.syntax.specs.Internal.Productions use
 from Rattle.syntax.specs.Internal.State use state_of
 from Rattle.syntax.specs.Internal.Steps use Nested, Rule, State, comma, repeat, skip, token, ◌>>◌
 from Rattle.syntax.specs.Internal.Tasks use resume
-from Rattle.syntax.specs.Internal.Tests use at_angle_end, at_bound, at_further_segment
+from Rattle.syntax.specs.Internal.Tests use at_angle_end, at_further_segment, at_plus_bound
 from Rattle.syntax.specs.Lemmas.Grammar.Fuel use unlimited_unfolds
 from Rattle.syntax.specs.Lemmas.Loops use repeat_down, repeat_step
 from Rattle.syntax.specs.Lemmas.Progress use at_nonempty, empty_is_at_end
@@ -86,9 +86,13 @@ unfolding bound_list
 parser-types-bound_list-returns known = (grind_qf, grind)
 
 pub parser-types-bounds-returns : goal.parser-types-bounds-returns-goal
-parser-types-bounds-returns known =
+parser-types-bounds-returns known = (grind_qf, grind)
+
+pub parser-types-more_bounds-returns : goal.parser-types-more_bounds-returns-goal
+unfolding plus skip
+parser-types-more_bounds-returns known =
     (grind_qf (
-        repeat_down known.args.limit (non at_bound) (bound >> plus)
+        repeat_down known.args.limit (non at_plus_bound) (skip >> bound)
           (state_of known.args.parser.old)),
       grind)
 
@@ -284,15 +288,6 @@ parser-types-path-returns-then-at known = (grind_qf, grind)
 pub parser-types-path-returns : goal.parser-types-path-returns-goal
 unfolding path
 parser-types-path-returns known = (grind_qf, grind)
-
-pub parser-types-plus-returns-then-eat : goal.parser-types-plus-returns-then-eat-goal
-unfolding plus
-parser-types-plus-returns-then-eat known =
-    bridge.but known.args.parser.new (simp known.end-parser ((grind_qf, grind), refl))
-
-pub parser-types-plus-returns : goal.parser-types-plus-returns-goal
-unfolding plus
-parser-types-plus-returns known = (grind_qf, grind)
 
 pub parser-types-pointer_type-returns : goal.parser-types-pointer_type-returns-goal
 unfolding pointer_type

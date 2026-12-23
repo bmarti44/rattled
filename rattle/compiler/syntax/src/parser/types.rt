@@ -11,9 +11,9 @@ ghost {
     array_type_rest, as_trait, binder, borrow_access, bound, bound_list, bounds_up_to, capture,
     captures, closing_angle, const_or_mut, dyn_type, fn_input, fn_type, further_segments_up_to,
     generic_argument, generic_argument_list, generic_arguments_up_to, impl_type, input_list,
-    inputs_up_to, lifetimes, name, path, path_rest, plus, pointer_type, qualifier, reference_type,
-    result_type, segment, segment_arguments, trait_path, tuple_type, tuple_type_rest, ty, type_list,
-    types_up_to, use_bound
+    inputs_up_to, lifetimes, more_bounds_up_to, name, path, path_rest, pointer_type, qualifier,
+    reference_type, result_type, segment, segment_arguments, trait_path, tuple_type,
+    tuple_type_rest, ty, type_list, types_up_to, use_bound
 };
 ghost {
   from Rattle.syntax.specs.Internal.State use
@@ -598,11 +598,25 @@ pub(super) fn bound_list(parser: &mut Parser<'_>)
 }
 
 pub(super) fn bounds(parser: &mut Parser<'_>, limit: u32)
-    ensures { Begins (bounds_up_to limit) (rounds limit 5 parser.old) parser.old parser.new }
+    ensures { Begins (bounds_up_to limit) (rank 5) parser.old parser.new }
 {
-    if parser.allows(limit) && at_bound(parser) {
-        parser.later(&[Task::MoreBounds(limit - 1)]);
+    if at_bound(parser) {
+        parser.later(&[Task::MoreBounds(limit)]);
         bound(parser);
+    }
+}
+
+pub(super) fn more_bounds(parser: &mut Parser<'_>, limit: u32)
+    ensures { Begins (more_bounds_up_to limit) (rank 0) parser.old parser.new }
+{
+    let is_allowed = parser.allows(limit);
+    if parser.eat(Plus) {
+        if is_allowed && at_bound(parser) {
+            parser.later(&[Task::MoreBounds(limit - 1)]);
+            bound(parser);
+        }
+    } else if at_bound(parser) && !at_clause(parser) {
+        parser.fail(Error::Expected(Plus));
     }
 }
 
@@ -698,18 +712,7 @@ fn at_bound(parser: &Parser<'_>) -> bool
         || parser.at(Question)
         || (parser.at(For) && !parser.second_is(Quoted))
         || (parser.at(Use) && parser.second_is(Lt))
-        || (at_plain_path(parser) && !at_clause(parser) && !at_logic(parser))
-}
-
-pub(super) fn plus(parser: &mut Parser<'_>)
-    ensures { Parses plus parser.old parser.new }
-{
-    if parser.eat(Plus) {
-        return;
-    }
-    if at_bound(parser) {
-        parser.fail(Error::Expected(Plus));
-    }
+        || (at_plain_path(parser) && !at_logic(parser))
 }
 
 fn array_length(parser: &mut Parser<'_>)

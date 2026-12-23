@@ -1,11 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 trait spec {}
-
-// Here it takes `spec {}` for a clause, and the next block for the body.
+// After a whole bound it takes `spec {}` for a clause, and the next block for the body.
 fn main() {
     #[cfg(test)]
-    fn helper<T>() where T: Copy + spec {}
+    fn helper<T>() where T: Copy spec {}
     { unreachable!(); }
 }
