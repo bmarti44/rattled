@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm that can never run needs an attribute.
 
 use core::future::Future;
 use core::task::{Context, Poll};
@@ -198,6 +199,7 @@ async fn awaits_before_a_loop(slot: &mut Option<u8>, again: bool) {
             Some(2) if again => 2,
             Some(_taken) => 1,
             None => 0,
+            #[allow(unreachable_patterns)]
             Some(_never) => Ready(1u8).await,
         };
         for _ in 0..turns {}

@@ -1,0 +1,42 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+fn is_small(number: u8) -> bool {
+    match number {
+        0..=99 => true,
+        _ => false,
+        100..=199 => true,
+    }
+}
+
+fn is_allowed(number: u8) -> bool {
+    match number {
+        0..=99 => true,
+        _ => false,
+        #[allow(unreachable_patterns)]
+        100..=199 => true,
+    }
+}
+
+macro_rules! function {
+    ($name:ident, $number:ident, $body:expr) => {
+        fn $name($number: u8) -> bool
+            ensures { ⊤ }
+        {
+            $body
+        }
+    };
+}
+
+function!(is_small_beside_a_contract, number, match number {
+    0..=99 => true,
+    _ => false,
+    100..=199 => true,
+});
+
+function!(is_allowed_beside_a_contract, number, match number {
+    0..=99 => true,
+    _ => false,
+    #[allow(unreachable_patterns)]
+    100..=199 => true,
+});

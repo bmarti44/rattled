@@ -1,10 +1,12 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: an arm that can never run is an error.
 
 //! Whether some patterns match every value, by Maranget's method.
 
 mod constants;
 mod missing;
 mod overlap;
+mod unreachable;
 
 ghost { from Rattle.elaborate.specs.Internal.Trees use Agree, HasCells, HasSimpleRow, HasSplit };
 ghost { from Rattle.elaborate.specs.Internal.Typing use Extends, HasTy, HasTys };
@@ -16,10 +18,11 @@ use crate::Error;
 use crate::context::Context;
 use crate::subtrees::Patterns;
 use base::SmallVec;
-pub(crate) use constants::variant_of_value;
+pub(crate) use constants::{equality_of, variant_of_value};
 pub(crate) use overlap::{may_both_match, may_overlap};
 use typeck::{ClosedTree, Expr, ExprKind, Pattern, PatternKind, Run};
 use types::{Head, IntTy, LangItem, Scalar, Ty};
+pub(crate) use unreachable::{MOST_ROWS, is_covered};
 
 /// A pattern for each value that is still to be matched, with the next one last. `None` is `_`.
 type Row = SmallVec<Option<Pattern>>;

@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
 
 mod object;
 
@@ -36,9 +37,11 @@ unsafe impl<T> Owns for RefCell<T> {
 unsafe impl<T: Send> Send for RefCell<T> {}
 
 #[derive(Drop)]
+#[non_exhaustive]
 pub struct BorrowError;
 
 #[derive(Drop)]
+#[non_exhaustive]
 pub struct BorrowMutError;
 
 impl<T> RefCell<T> {

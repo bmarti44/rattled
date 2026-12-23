@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its unreachable arms say that they are.
 
 //! A temporary that a destructor may see keeps its loans, and its place in a future, to the end of the match.
 
@@ -93,6 +94,7 @@ fn in_an_arm_too_many(text: String) {
     match shared() {
         Some(it) => drop(it),
         None => {}
+        #[allow(unreachable_patterns)]
         _ => drop(text),
     }
 }

@@ -455,7 +455,7 @@ F15,"Macro matching and contract substitution reject valid statements, integer s
 F16,Constant-cycle detection misses expression positions.,inventory; reports #87 #329,no,no,3,open,
 F17,Malformed or duplicate inline attributes are accepted.,inventory; reports #86 #96,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 F18,"Malformed test attributes are accepted, potentially ignoring tests or weakening expected-panic checks.",inventory; attribute resolver; reports #1535,yes,yes,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
-F19,"No useful warning for catch-all variable patterns, unreachable match arms or accidental shadowing. Rust lint attributes are discarded.",inventory; dialect conditions; reports #335 #1655,yes,yes,3,open,
+F19,"No useful warning for catch-all variable patterns, unreachable match arms or accidental shadowing. Rust lint attributes are discarded.",inventory; dialect conditions; reports #335 #1655,yes,yes,3,fixed,rattle/tests/errors/unreachable/arms.rs
 F20,The constant interpreter's lazy-static address bookkeeping is reported inconsistent with ordinary allocations.,inventory; reports #88 #235 #1524,yes,yes,3,fixed,rattle/compiler/interpreter/tests/src/computed.rt
 F21,The compiler encoding helper `Keys::finds_all` rejects the maximum unsigned key despite successful lookup.,inventory; reports #332,yes,yes,3,open,
 F22,Some assembly immediates are narrowed silently. The proof sees the narrowed value.,inventory; Assembly limits,yes,yes,3,fixed,rattle/logic/assembly/tests/src/Mnemonics.antt and rattle/tests/prover/assembly.sh

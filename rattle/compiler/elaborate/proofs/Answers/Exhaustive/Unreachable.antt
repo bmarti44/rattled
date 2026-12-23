@@ -1,0 +1,408 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Unreachable {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.elaborate.crate.needs {𝓁} use
+    exhaustive-unreachable-alike-loop-row-preserved-goal,
+    exhaustive-unreachable-alike-specialize-requires-clause-known-goal,
+    exhaustive-unreachable-alike-tests_as-requires-clause-known-goal,
+    exhaustive-unreachable-ask_of_parts-alike-requires-clause-known-goal,
+    exhaustive-unreachable-ask_of_parts-cases_of_last-cases-requires-clause-known-goal,
+    exhaustive-unreachable-ask_of_parts-in_case-requires-clause-known-goal,
+    exhaustive-unreachable-ask_of_parts-loop-case-init-goal,
+    exhaustive-unreachable-ask_of_parts-loop-case-preserved-goal,
+    exhaustive-unreachable-ask_of_parts-loop-row-preserved-goal,
+    exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved-2-goal,
+    exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved-goal,
+    exhaustive-unreachable-ask_of_parts-matches_all-requires-clause-known-goal,
+    exhaustive-unreachable-ask_of_parts-simple_rows-all-requires-clause-known-goal,
+    exhaustive-unreachable-ask_of_parts-simple_rows-asked-requires-clause-known-goal,
+    exhaustive-unreachable-is_covered-ask_of_parts-requires-clause-known-goal,
+    exhaustive-unreachable-is_covered-loop-before-preserved-goal,
+    exhaustive-unreachable-is_covered-loop-rows_left-init-goal,
+    exhaustive-unreachable-is_covered-loop-rows_left-preserved-goal,
+    exhaustive-unreachable-simple_rows-loop-row-preserved-2-goal,
+    exhaustive-unreachable-simple_rows-loop-row-preserved-goal,
+    exhaustive-unreachable-simple_rows-simplify-requires-clause-known-goal
+from Rattle.elaborate.specs.Internal.Trees use Agree, HasCells, HasSimpleRow
+from Rattle.elaborate.specs.Internal.Typing use Extends, HasTy, HasTys, Knowledge
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.typeck.specs.Ids use HasPattern, Ids
+from Rattle.typeck.types use tree-Pattern as Pattern
+from Rattle.types.types use table-Ty as Ty
+from RattleLemmas.Options use IfSome
+from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil, All-pop, All-push, All_of_eq, All_weaken
+from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+from RattleLemmas.Quantifiers use All
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, some as Some
+from std.Path use refl, ◌≡◌
+
+one : {A : Type 0} (P : A → Type 0) (x : A) → P x → All P [ x ]
+one P x holds = All-cons P x [] holds (All-nil P)
+
+abbrev Asks : Ids → Knowledge → List (List (Option Pattern)) × List Ty → Type 0
+Asks ids known asked = All (HasCells ids) asked.0 × HasTys known asked.1
+
+grown : (ids : Ids) (old new : Knowledge) (asked : List (List (List (Option Pattern)) × List Ty))
+    → Extends old new
+    → All (Asks ids old) asked
+    → All (Asks ids new) asked
+grown ids old new asked more =
+    All_weaken (Asks ids old) (Asks ids new)
+      (λ _ asks. (asks.0,
+        All_weaken (HasTy old) (HasTy new) (λ _ below. omega only (below, more.1)) _ asks.1))
+      asked
+
+pushed :
+    (ids : Ids) (known : Knowledge) (old new : List (List (List (Option Pattern)) × List Ty))
+    (last : List (List (Option Pattern)) × List Ty)
+    → new ≡ old ++ [ last ]
+    → All (Asks ids known) old
+    → Asks ids known last
+    → All (Asks ids known) new
+pushed ids known old new last is each holds =
+    All_of_eq (Asks ids known) _ _ is (All-push (Asks ids known) _ _ each holds)
+
+pub exhaustive-unreachable-is_covered-loop-before-preserved :
+    exhaustive-unreachable-is_covered-loop-before-preserved-goal
+exhaustive-unreachable-is_covered-loop-before-preserved known =
+    let before-same : known.into_iter.result ≡ known.args.earlier.now = grind_qf in
+    let before-loop = known.loop-before.invariant in
+    let before-holds = before-loop.holds in
+    let before-steps : known.loop-before.before-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let before-test = loops.counted_inside before-loop before-same before-steps in
+    let before-item =
+      loops.counted_item before-loop before-same before-steps known.in-Some.field-0.now in
+    let before-is =
+      rw (← before-item) at
+        (known.requires.known.1 before-loop.index known.in-Some.field-0.now before-test) in
+    loops.counted_step before-loop before-steps (
+      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+        grind (usual, elements)))
+
+pub exhaustive-unreachable-is_covered-loop-rows_left-init :
+    exhaustive-unreachable-is_covered-loop-rows_left-init-goal
+exhaustive-unreachable-is_covered-loop-rows_left-init known =
+    let before-same : known.into_iter.result ≡ known.args.earlier.now = grind_qf in
+    let before-loop = known.loop-before.invariant in
+    let before-holds = before-loop.holds in
+    let before-steps : known.loop-before.before-iterator ≡ [] =
+      (rw known.in-None.is at known.next.ensures.value.lower).0 in
+    let before-test = loops.counted_ended before-loop before-same before-steps in
+    let Cells = HasCells known.args.tree.now in
+    let Known = known.args.cx.old.types in
+    let cells =
+      All_of_eq (λ cell. IfSome cell (HasPattern known.args.tree.now)) _ _
+        known.from_slice-2.ensures.value
+        (one (λ cell. IfSome cell (HasPattern known.args.tree.now)) (Some known.args.pattern)
+          known.requires.known.2) in
+    let rows =
+      All_of_eq Cells _ _ known.push-2.ensures.value (All-push Cells _ _ before-holds cells) in
+    let types =
+      All_of_eq (HasTy Known) _ _ known.vec!from_slice.ensures.value
+        (one (HasTy Known) known.args.ty known.requires.known.3) in
+    ((refl, omega, refl),
+      All_of_eq (Asks known.args.tree.now Known) _ _ known.vec!from_array-open.ensures.value
+        (one (Asks known.args.tree.now Known) _ (rows, types)))
+
+pub exhaustive-unreachable-is_covered-ask_of_parts-requires-clause-known :
+    exhaustive-unreachable-is_covered-ask_of_parts-requires-clause-known-goal
+exhaustive-unreachable-is_covered-ask_of_parts-requires-clause-known known =
+    let ids = known.args.tree.now in
+    let Known = known.loop-rows_left.cx.types in
+    let (more, asks) = known.loop-rows_left.invariant in
+    let popped = bridge.popped _ known.pop.ensures.last known.pop.ensures.rest in
+    let (left, top) = All-pop (Asks ids Known) _ _ _ popped asks in
+    let (rows, types) = rw known.in-Some-pop.is at top in
+    let agrees : Agree Known ids = first_of (grind_qf, grind usual) in
+    (agrees, All_of_eq (HasCells ids) _ _ known.deref.ensures.value rows,
+      All_of_eq (HasTy Known) _ _ known.as_slice.ensures.value types, left)
+
+pub exhaustive-unreachable-is_covered-loop-rows_left-preserved :
+    exhaustive-unreachable-is_covered-loop-rows_left-preserved-goal
+exhaustive-unreachable-is_covered-loop-rows_left-preserved known =
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub exhaustive-unreachable-ask_of_parts-matches_all-requires-clause-known :
+    exhaustive-unreachable-ask_of_parts-matches_all-requires-clause-known-goal
+exhaustive-unreachable-ask_of_parts-matches_all-requires-clause-known known =
+    let Cells = HasCells known.args.tree.now in
+    let rows =
+      All-pop Cells _ known.in-Some-2.field-0.1.now (Some known.in-Some-2.field-0.0.now)
+        (rw known.in-Some-2.is at known.split_last-2.ensures.value).1 known.requires.known.1 in
+    let row-same : known.into_iter.result ≡ known.in-Some-2.field-0.1.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some-next.field-0.now in
+    let row-is =
+      rw (← row-item) at (rows.0 row-loop.index known.in-Some-next.field-0.now row-test) in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub exhaustive-unreachable-ask_of_parts-loop-row-preserved :
+    exhaustive-unreachable-ask_of_parts-loop-row-preserved-goal
+exhaustive-unreachable-ask_of_parts-loop-row-preserved known =
+    let row-same : known.into_iter.result ≡ known.in-Some-2.field-0.1.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some-next.field-0.now in
+    loops.counted_step row-loop row-steps (grind_qf)
+
+pub exhaustive-unreachable-ask_of_parts-simple_rows-asked-requires-clause-known :
+    exhaustive-unreachable-ask_of_parts-simple_rows-asked-requires-clause-known-goal
+exhaustive-unreachable-ask_of_parts-simple_rows-asked-requires-clause-known known =
+    let Cells = HasCells known.args.tree.now in
+    let rows =
+      All-pop Cells _ known.in-Some-2.field-0.1.now (Some known.in-Some-2.field-0.0.now)
+        (rw known.in-Some-2.is at known.split_last-2.ensures.value).1 known.requires.known.1 in
+    All_of_eq Cells _ _ known.from_ref.ensures.value (one Cells _ rows.1)
+
+pub exhaustive-unreachable-ask_of_parts-simple_rows-all-requires-clause-known :
+    exhaustive-unreachable-ask_of_parts-simple_rows-all-requires-clause-known-goal
+exhaustive-unreachable-ask_of_parts-simple_rows-all-requires-clause-known known =
+    let Cells = HasCells known.args.tree.now in
+    let rows =
+      All-pop Cells _ known.in-Some-2.field-0.1.now (Some known.in-Some-2.field-0.0.now)
+        (rw known.in-Some-2.is at known.split_last-2.ensures.value).1 known.requires.known.1 in
+    rows.0
+
+pub exhaustive-unreachable-ask_of_parts-cases_of_last-cases-requires-clause-known :
+    exhaustive-unreachable-ask_of_parts-cases_of_last-cases-requires-clause-known-goal
+exhaustive-unreachable-ask_of_parts-cases_of_last-cases-requires-clause-known known =
+    let types =
+      All-pop (HasTy known.args.cx.old.types) _ known.in-Some.field-0.1.now
+        (Some known.in-Some.field-0.0.now) (rw known.in-Some.is at known.split_last.ensures.value).1
+        known.requires.known.2 in
+    let Simple = HasSimpleRow known.args.tree.now in
+    let (more, asked, asks) = known.loop-rows_left.invariant in
+    let popped = bridge.popped _ known.pop.ensures.last known.pop.ensures.rest in
+    let (left, top) = All-pop Simple _ _ _ popped asked in
+    let row = rw known.in-Some-pop.is at top in
+    let split_rows =
+      All_of_eq Simple _ _ known.push.ensures.value
+        (All-push Simple _ _ known.simple_rows-all.ensures.typed row) in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub exhaustive-unreachable-ask_of_parts-alike-requires-clause-known :
+    exhaustive-unreachable-ask_of_parts-alike-requires-clause-known-goal
+exhaustive-unreachable-ask_of_parts-alike-requires-clause-known known =
+    let Simple = HasSimpleRow known.args.tree.now in
+    let (more, asked, asks) = known.loop-rows_left.invariant in
+    let popped = bridge.popped _ known.pop.ensures.last known.pop.ensures.rest in
+    let (left, top) = All-pop Simple _ _ _ popped asked in
+    let row = rw known.in-Some-pop.is at top in
+    let split_rows =
+      All_of_eq Simple _ _ known.push.ensures.value
+        (All-push Simple _ _ known.simple_rows-all.ensures.typed row) in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved :
+    exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved-goal
+exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved known =
+    let types =
+      All-pop (HasTy known.args.cx.old.types) _ known.in-Some.field-0.1.now
+        (Some known.in-Some.field-0.0.now) (rw known.in-Some.is at known.split_last.ensures.value).1
+        known.requires.known.2 in
+    let Simple = HasSimpleRow known.args.tree.now in
+    let (more, asked, asks) = known.loop-rows_left.invariant in
+    let popped = bridge.popped _ known.pop.ensures.last known.pop.ensures.rest in
+    let (left, top) = All-pop Simple _ _ _ popped asked in
+    let row = rw known.in-Some-pop.is at top in
+    let split_rows =
+      All_of_eq Simple _ _ known.push.ensures.value
+        (All-push Simple _ _ known.simple_rows-all.ensures.typed row) in
+    let later = grown known.args.tree.now _ _ _ known.cases_of_last-cases.ensures.typed asks in
+    let ids = known.args.tree.now in
+    let New = known.borrow-cases_of_last.new.types in
+    let extends : Extends known.args.cx.old.types New = first_of (grind_qf, grind usual) in
+    let others =
+      All_weaken (HasTy known.args.cx.old.types) (HasTy New)
+        (λ _ below. omega only (below, extends.1)) _ types.0 in
+    let copied = All_of_eq (HasTy New) _ _ known.from_slice-then-is_empty.ensures.value others in
+    (extends, left,
+      pushed ids New _ _ _ known.push-then-is_empty.ensures.value later
+        (known.alike.ensures.typed, copied))
+
+pub exhaustive-unreachable-ask_of_parts-loop-case-init :
+    exhaustive-unreachable-ask_of_parts-loop-case-init-goal
+exhaustive-unreachable-ask_of_parts-loop-case-init known =
+    let Simple = HasSimpleRow known.args.tree.now in
+    let (more, asked, asks) = known.loop-rows_left.invariant in
+    let popped = bridge.popped _ known.pop.ensures.last known.pop.ensures.rest in
+    let (left, top) = All-pop Simple _ _ _ popped asked in
+    let row = rw known.in-Some-pop.is at top in
+    let split_rows =
+      All_of_eq Simple _ _ known.push.ensures.value
+        (All-push Simple _ _ known.simple_rows-all.ensures.typed row) in
+    let later = grown known.args.tree.now _ _ _ known.cases_of_last-cases.ensures.typed asks in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub exhaustive-unreachable-ask_of_parts-in_case-requires-clause-known :
+    exhaustive-unreachable-ask_of_parts-in_case-requires-clause-known-goal
+exhaustive-unreachable-ask_of_parts-in_case-requires-clause-known known =
+    let types =
+      All-pop (HasTy known.args.cx.old.types) _ known.in-Some.field-0.1.now
+        (Some known.in-Some.field-0.0.now) (rw known.in-Some.is at known.split_last.ensures.value).1
+        known.requires.known.2 in
+    let Simple = HasSimpleRow known.args.tree.now in
+    let (more, asked, asks) = known.loop-rows_left.invariant in
+    let popped = bridge.popped _ known.pop.ensures.last known.pop.ensures.rest in
+    let (left, top) = All-pop Simple _ _ _ popped asked in
+    let row = rw known.in-Some-pop.is at top in
+    let split_rows =
+      All_of_eq Simple _ _ known.push.ensures.value
+        (All-push Simple _ _ known.simple_rows-all.ensures.typed row) in
+    let (grew, asks) = known.loop-case.invariant in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub exhaustive-unreachable-ask_of_parts-loop-case-preserved :
+    exhaustive-unreachable-ask_of_parts-loop-case-preserved-goal
+exhaustive-unreachable-ask_of_parts-loop-case-preserved known =
+    let (grew, asks) = known.loop-case.invariant in
+    let later = grown known.args.tree.now _ _ _ known.in_case.ensures.typed.0 asks in
+    let ids = known.args.tree.now in
+    let New = known.borrow-in_case.new.types in
+    let (step, cells, types) = known.in_case.ensures.typed in
+    let extends : Extends known.borrow-cases_of_last.new.types New =
+      first_of (grind_qf, grind usual) in
+    (extends, pushed ids New _ _ _ known.push-in-Some.ensures.value later (cells, types))
+
+pub exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved-2 :
+    exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved-2-goal
+exhaustive-unreachable-ask_of_parts-loop-rows_left-preserved-2 known =
+    let Simple = HasSimpleRow known.args.tree.now in
+    let (more, asked, asks) = known.loop-rows_left.invariant in
+    let popped = bridge.popped _ known.pop.ensures.last known.pop.ensures.rest in
+    let (left, top) = All-pop Simple _ _ _ popped asked in
+    let row = rw known.in-Some-pop.is at top in
+    let split_rows =
+      All_of_eq Simple _ _ known.push.ensures.value
+        (All-push Simple _ _ known.simple_rows-all.ensures.typed row) in
+    let (grew, asks) = known.loop-case.invariant in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub exhaustive-unreachable-simple_rows-simplify-requires-clause-known :
+    exhaustive-unreachable-simple_rows-simplify-requires-clause-known-goal
+exhaustive-unreachable-simple_rows-simplify-requires-clause-known known =
+    let row-same : known.into_iter.result ≡ known.args.rows.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some.field-0.now in
+    let row-is =
+      rw (← row-item) at (known.requires.known row-loop.index known.in-Some.field-0.now row-test) in
+    let Cell = λ (cell : Option Pattern). IfSome cell (HasPattern known.args.tree.now) in
+    let cells = All_of_eq Cell _ _ known.as_slice.ensures.value row-is in
+    let parts =
+      All-pop Cell _ known.in-Some-split_last.field-0.1.now
+        (Some known.in-Some-split_last.field-0.0.now)
+        (rw known.in-Some-split_last.is at known.split_last-next.ensures.value).1 cells in
+    (parts.0, parts.1, row-holds)
+
+pub exhaustive-unreachable-simple_rows-loop-row-preserved :
+    exhaustive-unreachable-simple_rows-loop-row-preserved-goal
+exhaustive-unreachable-simple_rows-loop-row-preserved known =
+    let row-same : known.into_iter.result ≡ known.args.rows.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some.field-0.now in
+    loops.counted_step row-loop row-steps (
+      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+        grind (usual, elements)))
+
+pub exhaustive-unreachable-simple_rows-loop-row-preserved-2 :
+    exhaustive-unreachable-simple_rows-loop-row-preserved-2-goal
+exhaustive-unreachable-simple_rows-loop-row-preserved-2 known =
+    let row-same : known.into_iter.result ≡ known.args.rows.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some.field-0.now in
+    loops.counted_step row-loop row-steps (
+      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+        grind (usual, elements)))
+
+pub exhaustive-unreachable-alike-tests_as-requires-clause-known :
+    exhaustive-unreachable-alike-tests_as-requires-clause-known-goal
+exhaustive-unreachable-alike-tests_as-requires-clause-known known =
+    let row-same : known.into_iter.result ≡ known.args.rows.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some-next.field-0.now in
+    let row-is =
+      rw (← row-item) at
+        (known.requires.known row-loop.index known.in-Some-next.field-0.now row-test) in
+    let Simple = HasSimpleRow known.args.tree.now in
+    let (_, last-is) =
+      All-pop Simple _ known.in-Some.field-0.1.now (Some known.in-Some.field-0.0.now)
+        (rw known.in-Some.is at known.split_last-last.ensures.value).1 known.requires.known in
+    (row-is.1, last-is.1)
+
+pub exhaustive-unreachable-alike-specialize-requires-clause-known :
+    exhaustive-unreachable-alike-specialize-requires-clause-known-goal
+exhaustive-unreachable-alike-specialize-requires-clause-known known =
+    let row-same : known.into_iter.result ≡ known.args.rows.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some-next.field-0.now in
+    let row-is =
+      rw (← row-item) at
+        (known.requires.known row-loop.index known.in-Some-next.field-0.now row-test) in
+    row-is
+
+pub exhaustive-unreachable-alike-loop-row-preserved :
+    exhaustive-unreachable-alike-loop-row-preserved-goal
+exhaustive-unreachable-alike-loop-row-preserved known =
+    let row-same : known.into_iter.result ≡ known.args.rows.now = grind_qf in
+    let row-loop = known.loop-row.invariant in
+    let row-holds = row-loop.holds in
+    let row-steps : known.loop-row.row-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let row-test = loops.counted_inside row-loop row-same row-steps in
+    let row-item = loops.counted_item row-loop row-same row-steps known.in-Some-next.field-0.now in
+    let row-is =
+      rw (← row-item) at
+        (known.requires.known row-loop.index known.in-Some-next.field-0.now row-test) in
+    loops.counted_step row-loop row-steps (
+      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+        grind (usual, elements)))

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
 
 //! Reading values from text.
 
@@ -33,6 +34,7 @@ pub struct ParseIntError {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum IntErrorKind {
     Empty,
     InvalidDigit,

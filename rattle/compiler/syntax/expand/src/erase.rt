@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm that can never run is an error.
 
 //! Erases what a build doesn't use, from a file or from what a macro wrote. It takes two steps:
 //!
@@ -31,6 +32,8 @@ use plan::Plan;
 use syntax::{Input, Nonterminal, Origin, TokenBuf, TokenKind};
 
 type Errors = Vec<(Span, Error)>;
+
+const UNREACHABLE_LINT: &str = "unreachable_patterns";
 
 #[derive(Drop)]
 pub struct ErasedFile {
@@ -131,14 +134,18 @@ fn erase_beside_contracts(
     };
     let plan = Plan::new(conditions, text).map_err(|_| Error::ErasedBesideContract)?;
 
-    let mut spans = Vec::new();
     for edit in &plan.edits {
-        if !plan.marks.is_empty() || !matches!(edit.filler, Filler::Nothing) {
+        if !plan.marks.is_empty() || !edit.filler.kinds().is_empty() {
             return Err(Error::ErasedBesideContract);
         }
-        spans.push(edit.erased.span());
     }
-    written.tokens = blanked(written.input(), &spans)?;
+    let whole = Text {
+        input: written.input(),
+        is_file: true,
+        ..text
+    };
+    let (erased, _) = whole.edited(&plan.edits)?;
+    written.tokens = erased;
     Ok(written)
 }
 
@@ -282,7 +289,9 @@ impl<'a> Text<'a> {
     }
 
     fn replace(self, edit: Edit, out: &mut TokenBuf) -> Result<(), Error> {
-        if self.is_file {
+        if matches!(edit.filler, Filler::Allowing) {
+            out.append(Input::source(&allowing(self.part(edit.erased)?.as_str())));
+        } else if self.is_file {
             out.append(Input::source(&blanks(self.part(edit.erased)?.as_str())));
         }
         if let Filler::Between { is_inner } = edit.filler {
@@ -309,6 +318,17 @@ fn blanks(erased: &str) -> String {
     for &byte in erased.as_bytes() {
         text.push(if byte == b'\n' { '\n' } else { ' ' });
     }
+    text
+}
+
+/// The same for an attribute that allows an arm that can never run, with a comment in place of the lint.
+fn allowing(attribute: &str) -> String {
+    let Some((before, after)) = attribute.split_once(UNREACHABLE_LINT) else {
+        return blanks(attribute);
+    };
+    let mut text = blanks(before);
+    text.push_str(syntax::ALLOWS_UNREACHABLE);
+    text.push_str(&blanks(after));
     text
 }
 
@@ -361,6 +381,8 @@ impl Edit {
 #[derive(Clone, Copy)]
 enum Filler {
     Nothing,
+    /// A comment that only the check for arms that can never run reads.
+    Allowing,
     /// The end of one attribute and the start of another.
     Between { is_inner: bool },
 }
@@ -370,7 +392,7 @@ impl Filler {
     fn kinds(self) -> &'static [TokenKind] {
         use TokenKind::{Bang, CloseBracket, OpenBracket, Pound};
         match self {
-            Filler::Nothing => &[],
+            Filler::Nothing | Filler::Allowing => &[],
             Filler::Between { is_inner: false } => &[CloseBracket, Pound, OpenBracket],
             Filler::Between { is_inner: true } => &[CloseBracket, Pound, Bang, OpenBracket],
         }

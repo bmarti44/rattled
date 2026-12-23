@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its unreachable arms say that they are, and no pattern binds a capital
+// name.
 
 //! The library of a random program, without its wrong lines.
 
@@ -111,10 +113,12 @@ pub mod a {
         match mut_pair {
             Pair(v475,_) => { say(476);
             }
+            #[allow(unreachable_patterns)]
             Pair(..,leaf1) => { say(483);
                 show(&(*ref_leaf));
                 show(&ref_leaf);
             }
+            #[allow(unreachable_patterns)]
             pair1 => { say(494);
                 show(&int0);
                 while let Either::One(_) = (second(make::<X>(495),make::<Either<X>>(496+input))) {
@@ -139,7 +143,7 @@ pub mod a {
         let S = 531u32;
         show(&crate::V);
         show(&V);
-        match Some(crate::a::V) { S => say(533), _ => say(534) }
+        match Some(crate::a::V) { s => say(533), #[allow(unreachable_patterns)] _ => say(534) }
         start::<Loud>(0); start::<Loud>(1);
         start::<List<Loud>>(3);
     }

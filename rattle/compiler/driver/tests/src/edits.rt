@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm in a test says that it can't run.
 
 //! Edits after which a session once differed from a clean build.
 
@@ -102,7 +103,9 @@ fn a_pattern_changes_when_an_imported_function_becomes_a_constant() {
     let mut editor = Editor::new();
     editor.save(
         ROOT,
-        "mod inner; use inner::k; fn f(x: u8) -> u8 { match x { k => 1, _ => 2 } }",
+        "mod inner; use inner::k; fn f(x: u8) -> u8 {
+            match x { k => 1, #[allow(unreachable_patterns)] _ => 2 }
+        }",
     );
     editor.save(INNER, "pub fn k() {}");
     assert!(editor.compiles());

@@ -1,0 +1,109 @@
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:19:9
+   |
+19 |         3 => 3,
+   |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:26:9
+   |
+26 |         _ => 2,
+   |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:33:9
+   |
+33 |         7 => 2,
+   |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:42:9
+   |
+42 |         5..=9 => 3,
+   |         ^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:50:9
+   |
+50 |         5..=15 => 3,
+   |         ^^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:59:9
+   |
+59 |         _ => 3,
+   |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:67:9
+   |
+67 |         Color::Mixed(5, false) => 3,
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:75:9
+   |
+75 |         (true, true) | (false, true) => 2,
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:84:9
+   |
+84 |         "a" => 3,
+   |         ^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms.rs:93:9
+   |
+93 |         Some(NAME) => 3,
+   |         ^^^^^^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:101:9
+    |
+101 |         1.50 => 2,
+    |         ^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:110:9
+    |
+110 |         [1, 2] => 2,
+    |         ^^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:118:9
+    |
+118 |         Some(it) if it > 3 => 3,
+    |         ^^^^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:126:9
+    |
+126 |         2 => 2,
+    |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:128:9
+    |
+128 |         3 => 3,
+    |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:136:9
+    |
+136 |         2 => 2,
+    |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:138:9
+    |
+138 |         3 => 3,
+    |         ^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+   --> arms.rs:151:9
+    |
+151 |         2 => 2,
+    |         ^
+
+found 18 errors

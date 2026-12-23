@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm that can never run is an error, and a constant that may hold a
+// function pointer is no pattern.
 
 //! What elaboration knows while it works on one item.
 
@@ -210,6 +212,12 @@ impl<'a> Context<'a> {
             return 0;
         }
         larger - smaller
+    }
+
+    /// What is written after one part of the source and before another.
+    pub fn between(&self, first: Span, second: Span) -> Option<syntax::Input<'a>> {
+        let end = first.start().saturating_add(first.len());
+        self.source.between(end as usize, second.start() as usize)
     }
 
     #[inline]

@@ -1,0 +1,224 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Whether an arm of a `match` can never run, since the ones before it match all that it does.
+
+ghost { from Rattle.elaborate.specs.Internal.Trees use Agree, HasCells, HasSimpleRow, HasSplit };
+ghost { from Rattle.elaborate.specs.Internal.Typing use Extends, HasTy, HasTys };
+ghost { from Rattle.typeck.specs.Ids use HasPattern };
+ghost { from RattleLemmas.Options use IfSome };
+ghost { from RattleLemmas.Quantifiers use All };
+
+use super::{
+    Case, Row, SimpleRow, Split, cases, has_unnamed_value, in_case, is_named, matches_all, range,
+    simplify, specialize,
+};
+use crate::context::Context;
+use base::SmallVec;
+use std::slice::from_ref;
+use typeck::{ClosedTree, ExprKind, Pattern, PatternKind};
+use types::{Head, Ty};
+
+/// Values that the last row matches, and the rows before it that match some of them.
+type Question = (Vec<Row>, SmallVec<Ty>);
+
+/// How many rows the checks of one `match` look at. After those they say nothing, since a long `match` could
+/// take the square of its length, or more.
+pub(crate) const MOST_ROWS: usize = 1 << 20;
+
+/// It takes no constant's value for known that the check of whole `match`es doesn't, and every type to have
+/// a value. So it may miss an arm that can never run, but is never wrong about one that can.
+pub(crate) fn is_covered(
+    cx: &mut Context<'_>,
+    tree: &ClosedTree<'_>,
+    earlier: &[Pattern],
+    pattern: Pattern,
+    ty: Ty,
+    rows_left: &mut usize,
+) -> bool
+    requires known {
+        Agree cx.old.types tree.now
+        × All (HasPattern tree.now) earlier.now
+        × HasPattern tree.now pattern
+        × HasTy cx.old.types ty
+    }
+    ensures typed { Extends cx.old.types cx.new.types }
+{
+    let mut rows = Vec::with_capacity(earlier.len());
+    for &before in earlier {
+        rows.push(SmallVec::from_slice(&[Some(before)]));
+    }
+    rows.push(SmallVec::from_slice(&[Some(pattern)]));
+
+    let mut open = vec![(rows, SmallVec::from_slice(&[ty]))];
+    while *rows_left > 0
+        && let Some((rows, types)) = open.pop()
+    {
+        if rows.len() < 2 {
+            return false;
+        }
+        *rows_left = rows_left.saturating_sub(rows.len());
+        ask_of_parts(cx, tree, &rows, types.as_slice(), rows_left, &mut open);
+    }
+    // With none left, some questions weren't asked.
+    *rows_left > 0
+}
+
+/// Splits up what the last row matches, by its next pattern, for as long as there are `rows_left`. Nothing
+/// is left to ask of a row with no more patterns, or if some row before it matches everything.
+fn ask_of_parts(
+    cx: &mut Context<'_>,
+    tree: &ClosedTree<'_>,
+    rows: &[Row],
+    types: &[Ty],
+    rows_left: &mut usize,
+    open: &mut Vec<Question>,
+)
+    requires known {
+        Agree cx.old.types tree.now
+        × All (HasCells tree.now) rows.now
+        × HasTys cx.old.types types.now
+        × All (λ it. All (HasCells tree.now) it.0 × HasTys cx.old.types it.1) open.old
+    }
+    ensures extends { Extends cx.old.types cx.new.types }
+    ensures typed {
+        All (λ it. All (HasCells tree.now) it.0 × HasTys cx.new.types it.1) open.new
+    }
+{
+    let (Some((&ty, other_types)), Some((last, earlier))) = (types.split_last(), rows.split_last())
+    else {
+        return;
+    };
+    for row in earlier {
+        if matches_all(cx, tree, row.as_slice()) {
+            return;
+        }
+    }
+
+    let mut asked = simple_rows(tree, from_ref(last));
+    while *rows_left > 0
+        && let Some(row) = asked.pop()
+    {
+        *rows_left = rows_left.saturating_sub(rows.len());
+        let mut all = simple_rows(tree, earlier);
+        all.push(row);
+        let split = Split {
+            rows: all,
+            ty,
+            other_types: SmallVec::from_slice(other_types),
+            valid_columns: 0,
+            cases: Vec::new(),
+        };
+        let cases = cases_of_last(cx, tree, &split);
+        if cases.is_empty() {
+            open.push((alike(tree, &split.rows), SmallVec::from_slice(other_types)));
+            continue;
+        }
+        for case in cases {
+            *rows_left = rows_left.saturating_sub(split.rows.len());
+            if *rows_left == 0 {
+                return;
+            }
+            open.push(in_case(cx, tree, &split, case));
+        }
+    }
+}
+
+/// One for each alternative of each row's next pattern.
+fn simple_rows(tree: &ClosedTree<'_>, rows: &[Row]) -> Vec<SimpleRow>
+    requires known { All (HasCells tree.now) rows.now }
+    ensures typed { All (HasSimpleRow tree.now) result }
+{
+    let mut simple = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some((&next, rest)) = row.as_slice().split_last() else {
+            continue;
+        };
+        simplify(tree, rest, next, &mut simple);
+    }
+    simple
+}
+
+/// Those that the last row's next pattern matches. There are none if only running it tells what it matches,
+/// as for text.
+fn cases_of_last(cx: &mut Context<'_>, tree: &ClosedTree<'_>, split: &Split) -> Vec<Case>
+    requires known { Agree cx.old.types tree.now × HasSplit cx.old.types tree.now split.now }
+    ensures typed { Extends cx.old.types cx.new.types }
+{
+    let Some(last) = split.rows.last() else {
+        return Vec::new();
+    };
+    let all = cases(cx, tree, &split.rows, split.ty, false);
+    let Some(pattern) = last.next else {
+        // If the wildcards cover a value that no other pattern names, they cover all the others.
+        if all.len() > 1 && has_unnamed_value(cx, tree, &split.rows, &all, split.ty, false) {
+            return vec![Case::Other];
+        }
+        return all;
+    };
+
+    if let PatternKind::Construct(variant, _) = tree.pattern_kind(pattern)
+        && cx.types.head(split.ty) != Head::Array
+    {
+        return vec![Case::Variant(variant)];
+    }
+
+    // Going up from its first number, the earlier rows match fewer only where one of them ends.
+    let mut found = Vec::new();
+    if let Some((low, _)) = range(cx, tree, pattern) {
+        found.push(Case::Number(low));
+    }
+    for case in all {
+        if is_named(cx, tree, from_ref(last), case) {
+            found.push(case);
+        }
+    }
+    found
+}
+
+/// The rest of each row that surely matches wherever the last does: those that test nothing here, or that
+/// test for the same constant.
+fn alike(tree: &ClosedTree<'_>, rows: &[SimpleRow]) -> Vec<Row>
+    requires known { All (HasSimpleRow tree.now) rows.now }
+    ensures typed { All (HasCells tree.now) result }
+{
+    let mut found = Vec::new();
+    let Some((last, _)) = rows.split_last() else {
+        return found;
+    };
+    for row in rows {
+        if tests_as(tree, row.next, last.next) {
+            found.push(specialize(tree, row, 0));
+        }
+    }
+    found
+}
+
+/// Whether the cell tests nothing, or only what the last one does. Equal texts of a body share one static,
+/// and a constant with type arguments may differ with them.
+fn tests_as(tree: &ClosedTree<'_>, cell: Option<Pattern>, last: Option<Pattern>) -> bool
+    requires known { IfSome cell (HasPattern tree.now) × IfSome last (HasPattern tree.now) }
+{
+    let Some(pattern) = cell else {
+        return true;
+    };
+    let Some(other) = last else {
+        return false;
+    };
+    if pattern == other {
+        return true;
+    }
+    let (PatternKind::Equal(value), PatternKind::Equal(wanted)) =
+        (tree.pattern_kind(pattern), tree.pattern_kind(other))
+    else {
+        return false;
+    };
+    match (tree.kind(value), tree.kind(wanted)) {
+        (ExprKind::Text(text, _), ExprKind::Text(same, _)) => text == same,
+        (ExprKind::Constant(bits), ExprKind::Constant(same)) => bits == same,
+        (ExprKind::Const(id, types), ExprKind::Const(same, _)) => {
+            id == same && tree.types(types).is_empty()
+        }
+        _ => false,
+    }
+}

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm says that it may be unreachable.
 
 //! Which arm a `match` takes, which guards it asks, and what it binds.
 //!
@@ -8,7 +9,7 @@
 
 pub const RULES: &str = "
 part:
-    $items*1 pub fn choose(mut x: $type_@favorite_type) { match $scrutinee { $arm*6 _ => say($N) } say($N); }
+    $items*1 pub fn choose(mut x: $type_@favorite_type) { match $scrutinee { $arm*6 #[allow(unreachable_patterns)] _ => say($N) } say($N); }
 run:
     $call*12
 call: choose($value_@favorite_type);
@@ -19,10 +20,10 @@ discriminant: 0 -1 100
 scrutinee: x x x &x &&x *Guard(x) (x,).0
     &mut x
 arm:
-    $alternatives-plain $guard => say($N),
-    $bound_@favorite_type $binding_guard => show(&v),
-    $bound_@favorite_type $binding_guard => show(&v),
-    $bound_@favorite_type | $bound_@favorite_type $binding_guard => show(&v),
+    #[allow(unreachable_patterns)] $alternatives-plain $guard => say($N),
+    #[allow(unreachable_patterns)] $bound_@favorite_type $binding_guard => show(&v),
+    #[allow(unreachable_patterns)] $bound_@favorite_type $binding_guard => show(&v),
+    #[allow(unreachable_patterns)] $bound_@favorite_type | $bound_@favorite_type $binding_guard => show(&v),
 alternatives: $plain_@favorite_type $plain_@favorite_type $plain_@favorite_type|$plain_@favorite_type
 guard: $nothing $nothing $nothing
     if note($N, $value_bool)

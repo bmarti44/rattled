@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a comment that allows an arm that can never run.
 
 //! Rattle's lexer and parser.
 //!
@@ -69,3 +70,7 @@ pub use view::types::{
 };
 pub use view::walk::Walk;
 pub use view::{Body, File, HasRole, Ident, List, ParsedFile, Term, View};
+
+/// The comment that the expansion leaves of an `#[allow(unreachable_patterns)]`, which nobody would write.
+/// It is as long as the lint's name, so that what follows keeps its place.
+pub const ALLOWS_UNREACHABLE: &str = "/* #[unreachable] */";

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
 
 //! Nothing can walk the stack, so a backtrace has no frames. These types let an error that carries one compile.
 
@@ -11,6 +12,7 @@ pub struct Backtrace {
 }
 
 #[derive(Debug, Drop, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BacktraceStatus {
     Unsupported,
     Disabled,

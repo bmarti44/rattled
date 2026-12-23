@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
 
 mod plain;
 mod updates;
@@ -13,6 +14,7 @@ pub use plain::{
 ///
 /// The compiler's `walk/orderings.rt` knows this type by its path, and the variants by their order.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Ordering {
     Relaxed,
     Release,

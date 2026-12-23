@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an arm that can never run is an error.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Matches {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -11,7 +12,8 @@ from Rattle.elaborate.crate.given {𝓁} use
     walk-matches-impl-Walk-a-has_only_keys-given, walk-matches-impl-Walk-a-has_test-given,
     walk-matches-impl-Walk-a-has_variants-given, walk-matches-impl-Walk-a-is_known_valid-given,
     walk-matches-impl-Walk-a-keys_of-given, walk-matches-impl-Walk-a-match_arms-given,
-    walk-matches-impl-Walk-a-subject-given, walk-matches-impl-Walk-a-unguarded-given
+    walk-matches-impl-Walk-a-refuse_unreachable-given, walk-matches-impl-Walk-a-subject-given,
+    walk-matches-impl-Walk-a-unguarded-given
 from Rattle.elaborate.specs.Internal.Walking use Has, HasArm, HasExpr, HasPattern, HasTy, Keeps
 use Rattle.goal_lemmas.specs.Loops as loops
 from RattleLemmas.Quantifiers use All
@@ -74,6 +76,14 @@ walk-matches-impl-Walk-a-match_arms = record {
   loop-arm = λ now.
       loops.Counted now.arm-iterator-initial now.arm-iterator
         λ arm-index. Keeps now.self-initial.old now.self.old;
+}
+
+abbrev pub walk-matches-impl-Walk-a-refuse_unreachable :
+    walk-matches-impl-Walk-a-refuse_unreachable-given {0}
+walk-matches-impl-Walk-a-refuse_unreachable = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Keeps now.self-initial.old now.self.old;
 }
 
 abbrev pub walk-matches-impl-Walk-a-subject : walk-matches-impl-Walk-a-subject-given {0}

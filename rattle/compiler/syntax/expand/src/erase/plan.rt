@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm that can never run is an error.
 
 //! The first step, which edits only attributes.
 
@@ -174,7 +175,12 @@ impl Plan {
     /// Erases all of an attribute but what a later pass reads.
     fn keep(&mut self, attribute: Stretch, sifted: &Sifted) {
         if sifted.kept.is_empty() {
-            return self.edits.push(Edit::erasing(attribute));
+            let filler = if sifted.allows_unreachable {
+                Filler::Allowing
+            } else {
+                Filler::Nothing
+            };
+            return self.erase(attribute, filler);
         }
 
         let (mut start, mut filler) = (sifted.inside.start, Filler::Nothing);

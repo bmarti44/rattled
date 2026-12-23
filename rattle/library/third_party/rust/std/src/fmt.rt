@@ -1,4 +1,6 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: an empty text reaches the writer, and Rust's non-exhaustive types are so
+// here too.
 
 //! Formatting values as text.
 //!
@@ -526,7 +528,7 @@ impl Debug for atomic::Ordering {
             atomic::Ordering::Release => "Release",
             atomic::Ordering::Acquire => "Acquire",
             atomic::Ordering::AcqRel => "AcqRel",
-            atomic::Ordering::SeqCst => "SeqCst",
+            atomic::Ordering::SeqCst | _ => "SeqCst",
         })
     }
 }

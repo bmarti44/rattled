@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its unreachable arms say that they are.
 
 //! An arm that the arms above it cover never runs, and changes nothing for the others.
 
@@ -30,6 +31,7 @@ fn after_a_guard(token: &mut Token, holds: bool) -> u8 {
         _ if ask(holds) => 1,
         Token::Number(_) => 2,
         Token::Word(_) => 3,
+        #[allow(unreachable_patterns)]
         Token::End => 4,
     }
 }
@@ -39,6 +41,7 @@ fn moving(token: Token, holds: bool) -> usize {
         Token::Word(word) => word.len(),
         _ if ask(holds) => 10,
         Token::End | Token::Number(_) => 11,
+        #[allow(unreachable_patterns)]
         Token::Word(word) => word.len() + 20,
     }
 }
@@ -47,6 +50,7 @@ fn in_a_pair(flag: bool, number: Option<u8>) -> u8 {
     match (flag, number) {
         (true, _) => 0,
         (false, Some(number)) => number,
+        #[allow(unreachable_patterns)]
         (true, None) => 1,
         (false, None) => 2,
     }
@@ -57,6 +61,7 @@ fn dropping(value: Option<Loud>, other: Loud) -> u8 {
         Some(_) => 0,
         None if ask(other.0 == 3) => 1,
         None => 2,
+        #[allow(unreachable_patterns)]
         Some(inner) => {
             drop(other);
             inner.0
@@ -69,6 +74,7 @@ fn in_a_slice(bytes: &[u8]) -> u8 {
         [] => 0,
         [only] => *only,
         [first, second, ..] => first ^ second,
+        #[allow(unreachable_patterns)]
         [only] => *only ^ 1,
     }
 }

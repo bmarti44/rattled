@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm that can never run is an error.
 
 //! `match`, and the single patterns of `let` and `if let`.
 
@@ -18,7 +19,9 @@ ghost { from RattleLemmas.Quantifiers use All };
 use crate::Error;
 use crate::decisions::Plan;
 use crate::draft::{Depth, ScopeId};
-use crate::exhaustive::{covers_everything, fields_need_no_test, is_reference, needs_no_test};
+use crate::exhaustive::{
+    MOST_ROWS, covers_everything, fields_need_no_test, is_covered, is_reference, needs_no_test,
+};
 use crate::op::{Name, Op, Rvalue, Value};
 use crate::place::{Place, Step};
 use crate::subtrees::Patterns;
@@ -30,6 +33,7 @@ use crate::walk::task::Task;
 use crate::walk::tasks::{Tasks, then};
 use crate::walk::{Destination, Walk};
 use base::{SmallVec, Span};
+use syntax::{ALLOWS_UNREACHABLE, Input};
 use typeck::{Arm, Expr, ExprKind, Origin, Pattern, PatternKind, Run};
 use types::{Access, Head, Scalar, Ty};
 
@@ -125,6 +129,11 @@ impl<'a> Walk<'a> {
         let switch = self.as_one_switch(arms);
         if switch.is_none() || !self.has_variants(self.tree.ty(scrutinee), arms.len()) {
             self.require_exhaustive(self.unguarded(arms).as_slice(), scrutinee);
+        }
+        if origin == Origin::AsIs {
+            // The arms of one switch have distinct keys, but the last may have none.
+            let first = if switch.is_some() { arms.len().saturating_sub(1) } else { 0 };
+            self.refuse_unreachable(arms, first, self.tree.ty(scrutinee));
         }
 
         let used_at = self.first_use(span, arms);
@@ -256,6 +265,65 @@ impl<'a> Walk<'a> {
         let is_valid = self.is_known_valid(scrutinee);
         if let Err(error) = covers_everything(&mut self.cx, self.tree, patterns, ty, is_valid) {
             self.cx.report(span, error);
+        }
+    }
+
+    /// Looks at the arms from `first` on.
+    fn refuse_unreachable(&mut self, arms: &[Arm], first: usize, ty: Ty)
+        requires known { IsReady self.old × All (HasArm self.old) arms.now × HasTy self.old ty }
+        ensures { Keeps self.old self.new }
+    {
+        let mut rows_left = MOST_ROWS;
+        for index in 1..arms.len() {
+            if index < first || rows_left == 0 {
+                continue;
+            }
+            let (before, arm) = (arms[index - 1], arms[index]);
+            let earlier = self.unguarded(&arms[..index]);
+            self.refuse_if_covered(earlier.as_slice(), before, arm, ty, &mut rows_left);
+        }
+    }
+
+    fn refuse_if_covered(
+        &mut self,
+        earlier: &[Pattern],
+        before: Arm,
+        arm: Arm,
+        ty: Ty,
+        rows_left: &mut usize,
+    )
+        requires known {
+            IsReady self.old
+            × All (HasPattern self.old) earlier.now
+            × HasArm self.old before
+            × HasArm self.old arm
+            × HasTy self.old ty
+        }
+        ensures { Keeps self.old self.new }
+    {
+        if is_covered(&mut self.cx, self.tree, earlier, arm.pattern(), ty, rows_left)
+            && !self.may_be_unreachable(before, arm)
+        {
+            let span = self.tree.pattern_span(arm.pattern());
+            self.cx.report(span, Error::UnreachableArm);
+        }
+    }
+
+    /// Whether a macro wrote its `=>`, or an attribute before it allows this.
+    fn may_be_unreachable(&self, previous: Arm, arm: Arm) -> bool
+        requires known { HasArm self.now previous × HasArm self.now arm }
+    {
+        let pattern = self.tree.pattern_span(arm.pattern());
+        let head = match arm.guard() {
+            Some(guard) => self.tree.span(guard),
+            None => pattern,
+        };
+        if matches!(self.cx.between(head, self.tree.span(arm.body())), Some(it) if it.last_mark() != 0) {
+            return true;
+        }
+        match self.cx.between(self.tree.span(previous.body()), pattern) {
+            Some(gap) => allows_unreachable(gap),
+            None => false,
         }
     }
 
@@ -644,6 +712,24 @@ impl<'a> Walk<'a> {
             Task::CloseScope(self.tree.span(arm.body()))
         ]);
     }
+}
+
+/// Whether an `#[allow(unreachable_patterns)]` is in this part of the source. The parser passes over it in a
+/// `.rt` file, and elsewhere the expansion has left a comment.
+fn allows_unreachable(gap: Input<'_>) -> bool {
+    if gap.as_str().contains(ALLOWS_UNREACHABLE) {
+        return true;
+    }
+    let mut is_allowing = false;
+    for (_, token) in gap.tokens().unwrap_or(Vec::new()) {
+        match token.spelling() {
+            "allow" | "expect" => is_allowing = true,
+            "]" => is_allowing = false,
+            "unreachable_patterns" if is_allowing => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn all_keys(arms: &[(Arm, Keys)]) -> Keys {

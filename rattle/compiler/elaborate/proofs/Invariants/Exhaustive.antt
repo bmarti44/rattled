@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an arm that can never run is an error.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Exhaustive {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Constants
 pub mod Missing
 pub mod Overlap
+pub mod Unreachable
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 from Rattle.elaborate.crate.given {𝓁} use
     exhaustive-add_variants-given, exhaustive-cases-given, exhaustive-covers-given,

@@ -1,0 +1,52 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Unreachable {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.elaborate.crate.given {𝓁} use
+    exhaustive-unreachable-alike-given, exhaustive-unreachable-ask_of_parts-given,
+    exhaustive-unreachable-cases_of_last-given, exhaustive-unreachable-is_covered-given,
+    exhaustive-unreachable-simple_rows-given
+from Rattle.elaborate.specs.Internal.Trees use HasCells, HasSimpleRow
+from Rattle.elaborate.specs.Internal.Typing use Extends, HasTys
+use Rattle.goal_lemmas.specs.Loops as loops
+from RattleLemmas.Quantifiers use All
+
+abbrev pub exhaustive-unreachable-alike : exhaustive-unreachable-alike-given {0}
+exhaustive-unreachable-alike = record {
+  loop-row = λ now.
+      loops.Counted now.row-iterator-initial now.row-iterator
+        λ row-index. All (HasCells now.tree.now) now.found;
+}
+
+abbrev pub exhaustive-unreachable-ask_of_parts : exhaustive-unreachable-ask_of_parts-given {0}
+exhaustive-unreachable-ask_of_parts = record {
+  loop-row = λ now. loops.Counted now.row-iterator-initial now.row-iterator λ row-index. Unit;
+  loop-rows_left = λ now.
+      Extends now.cx-initial.old.types now.cx.old.types
+      × All (HasSimpleRow now.tree.now) now.asked
+      × All (λ it. All (HasCells now.tree.now) it.0 × HasTys now.cx.old.types it.1) now.open.old;
+  loop-case = λ now.
+      Extends now.cx-initial.old.types now.cx.old.types
+      × All (λ it. All (HasCells now.tree.now) it.0 × HasTys now.cx.old.types it.1) now.open.old;
+}
+
+abbrev pub exhaustive-unreachable-cases_of_last : exhaustive-unreachable-cases_of_last-given {0}
+exhaustive-unreachable-cases_of_last = record { loop-case = λ now. Unit }
+
+abbrev pub exhaustive-unreachable-is_covered : exhaustive-unreachable-is_covered-given {0}
+exhaustive-unreachable-is_covered = record {
+  loop-before = λ now.
+      loops.Counted now.before-iterator-initial now.before-iterator
+        λ before-index. All (HasCells now.tree.now) now.rows;
+  loop-rows_left = λ now.
+      Extends now.cx-initial.old.types now.cx.old.types
+      × All (λ it. All (HasCells now.tree.now) it.0 × HasTys now.cx.old.types it.1) now.open;
+}
+
+abbrev pub exhaustive-unreachable-simple_rows : exhaustive-unreachable-simple_rows-given {0}
+exhaustive-unreachable-simple_rows = record {
+  loop-row = λ now.
+      loops.Counted now.row-iterator-initial now.row-iterator
+        λ row-index. All (HasSimpleRow now.tree.now) now.simple;
+}

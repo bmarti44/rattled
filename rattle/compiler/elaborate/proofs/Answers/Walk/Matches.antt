@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it answers a goal for the check of unreachable arms.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Matches {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -18,14 +19,18 @@ from Rattle.elaborate.crate.needs {𝓁} use
     walk-matches-impl-Walk-a-keys_before-pattern_kind-requires-goal,
     walk-matches-impl-Walk-a-match_arms-loop-arm-preserved-goal,
     walk-matches-impl-Walk-a-match_arms-need_of-requires-clause-known-goal,
+    walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known-goal,
     walk-matches-impl-Walk-a-switch_arms-switch_arm-requires-clause-it-goal,
     walk-matches-impl-Walk-a-unguarded-loop-arm-preserved-goal
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.typeck.specs.Ids use HasArm
+from RattleLemmas.Proofs.Quantifiers use All-take, All_of_eq
 from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+from RattleLemmas.Quantifiers use All
 from std.List use [], ◌∷◌
-from std.Path use ◌≡◌
+from std.Path use subst, sym, ◌≡◌
 
 pub walk-matches-impl-Walk-a-any_lends_one_of_several-lends_one_of_several-requires-clause-known :
     walk-matches-impl-Walk-a-any_lends_one_of_several-lends_one_of_several-requires-clause-known-goal
@@ -240,3 +245,12 @@ walk-matches-impl-Walk-a-unguarded-loop-arm-preserved known =
     loops.counted_step arm-loop arm-steps (
       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
         grind (usual, elements)))
+
+pub walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known :
+    walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known-goal
+walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known known =
+    let tree = known.loop-index.invariant.holds.1.0 in
+    let Known = HasArm known.loop-index.self.tree.now in
+    let arms =
+      subst (λ it. All (HasArm it) known.args.arms.now) (sym tree) known.requires.known.1 in
+    All_of_eq Known _ _ known.index.ensures.value (All-take Known _ _ arms)

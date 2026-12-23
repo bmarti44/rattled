@@ -6,10 +6,12 @@
 //
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
 
 use crate::fmt::{self, Debug, Display, Formatter};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum ErrorKind {
     NotFound,
     PermissionDenied,

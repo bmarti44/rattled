@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
 
 //! Showing the errors of conversions and parsing.
 
@@ -103,7 +104,7 @@ fn message(kind: &IntErrorKind) -> &'static str {
         IntErrorKind::InvalidDigit => "invalid digit found in string",
         IntErrorKind::PosOverflow => "number too large to fit in target type",
         IntErrorKind::NegOverflow => "number too small to fit in target type",
-        IntErrorKind::Zero => "number would be zero for non-zero type",
+        IntErrorKind::Zero | _ => "number would be zero for non-zero type",
     }
 }
 
@@ -128,7 +129,7 @@ impl Debug for IntErrorKind {
             IntErrorKind::InvalidDigit => "InvalidDigit",
             IntErrorKind::PosOverflow => "PosOverflow",
             IntErrorKind::NegOverflow => "NegOverflow",
-            IntErrorKind::Zero => "Zero",
+            IntErrorKind::Zero | _ => "Zero",
         })
     }
 }

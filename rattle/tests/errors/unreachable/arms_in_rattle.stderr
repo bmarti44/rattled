@@ -1,0 +1,13 @@
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+ --> arms_in_rattle.rt:8:9
+  |
+8 |         100..=199 => true,
+  |         ^^^^^^^^^
+
+error: this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it
+  --> arms_in_rattle.rt:34:5
+   |
+34 |     100..=199 => true,
+   |     ^^^^^^^^^
+
+found 2 errors

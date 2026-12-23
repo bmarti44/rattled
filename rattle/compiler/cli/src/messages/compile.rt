@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl can owe a proof, and a `char` can't cross to or from C.
+// Changed by the Rattled project: an impl can owe a proof, a `char` can't cross to or from C, and it
+// refuses an arm that can never run, a constant that may hold a function pointer as a pattern, and a
+// `transmute` between functions that are called in different ways.
 
 //! The wording of the errors in a crate's source.
 
@@ -307,6 +309,8 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
     match error {
         Error::NotExhaustive | Error::MissingVariants { .. } =>
             "this `match` has no arm for some values",
+        Error::UnreachableArm =>
+            "this arm can never run, since those before it match all that it does; remove it, or write `#[allow(unreachable_patterns)]` right before it",
         Error::AddressOfTemporary => "`&raw` needs a place, and this is a temporary",
         Error::UnmatchableConstant =>
             "a constant in a pattern needs a type that derives `PartialEq`",

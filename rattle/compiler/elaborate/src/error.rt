@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it refuses an arm that can never run, a constant that may hold a function
+// pointer as a pattern, and a `transmute` between functions that are called in different ways.
 
 //! What can be wrong with a body whose types are right.
 
@@ -15,6 +17,8 @@ pub enum Error {
     NotExhaustive,
     /// The same, where the value is one of these variants, or a part of it is.
     MissingVariants { missing: Missing, is_nested: bool },
+    /// The arms before this one match all that it does.
+    UnreachableArm,
     /// A parameter's or a `let`'s pattern may not match.
     Refutable,
     EmptyRange,

@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a boolean as an attribute's value, and the lint `unsafe_code`.
+// Changed by the Rattled project: a boolean as an attribute's value, the lint `unsafe_code`, and an arm
+// that can never run is an error.
 
 //! What becomes of one attribute.
 
-use super::Stretch;
+use super::{Stretch, UNREACHABLE_LINT};
 use crate::Error;
 use crate::conditions::Conditions;
 use crate::fragment::is_literal;
@@ -21,6 +22,8 @@ pub(super) struct Sifted {
     /// Whether it has a `cfg` that doesn't hold.
     pub(super) is_false: bool,
     pub(super) is_test: bool,
+    /// Whether it allows an arm that can never run, which no later pass could tell from its other lints.
+    pub(super) allows_unreachable: bool,
     /// Whether a `doc = ".."` counts as one that a later pass reads.
     keeps_docs: bool,
 }
@@ -43,6 +46,7 @@ pub(super) fn sift(
         kept: Vec::new(),
         is_false: false,
         is_test: false,
+        allows_unreachable: false,
         keeps_docs: keeps_docs && !is_inner,
     };
 
@@ -95,6 +99,8 @@ impl Sifted {
                 self.kept.push(bytes_of(tokens, part));
             }
             Role::Inert => {
+                self.allows_unreachable |= matches!(tokens.spelling(first), "allow" | "expect")
+                    && mentions(tokens, part, UNREACHABLE_LINT);
                 let has_text = tokens.is(second, TokenKind::Eq)
                     && tokens.is(third, TokenKind::Quoted);
                 if self.keeps_docs && has_text && tokens.spelling(first) == "doc" {
@@ -237,6 +243,15 @@ fn arguments(tokens: &Tokens, open: usize, end: usize) -> Result<Stretch, Error>
     } else {
         Err(Error::MalformedCondition)
     }
+}
+
+fn mentions(tokens: &Tokens, part: Stretch, name: &str) -> bool {
+    for index in part.start..part.end {
+        if tokens.spelling(index) == name {
+            return true;
+        }
+    }
+    false
 }
 
 /// Passes over the brackets of fragments.

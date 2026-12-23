@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
 
 //! Copying a stream, and the streams that hold nothing.
 
@@ -88,6 +89,7 @@ pub fn read_to_string<R: Read + Drop>(mut reader: R) -> Result<String>
 
 /// A stream that is always at its end, and ignores what is written.
 #[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
 pub struct Empty;
 
 pub const fn empty() -> Empty {
@@ -186,6 +188,7 @@ impl Write for Empty {
 
 /// A writer that ignores its bytes.
 #[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
 pub struct Sink;
 
 pub const fn sink() -> Sink {

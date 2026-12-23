@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an arm that can never run needs an attribute.
 
 //! An arm with a guard, after one that takes every value of its variant.
 
@@ -9,6 +10,7 @@ pub fn changes(it: &mut Option<u8>, is_wanted: bool) -> u8 {
     match it {
         None if is_wanted => 1,
         Some(value) | Some(value) => *value,
+        #[allow(unreachable_patterns)]
         Some(value @ ..255) if *value > 1 => {
             *value = 40;
             3
@@ -21,6 +23,7 @@ pub fn reads(it: Option<u8>, is_wanted: bool) -> u8 {
     match &it {
         None if is_wanted => 1,
         &(Some(value) | Some(value)) => value,
+        #[allow(unreachable_patterns)]
         Some(value @ ..255) if *value > 1 => *value,
         _ => 9,
     }
