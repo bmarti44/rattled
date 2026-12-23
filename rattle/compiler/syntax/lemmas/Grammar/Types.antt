@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- Each production for types and patterns, in the calculus, gives what its rule does.
 from Prim.Native.Nat use ℕ, ◌-◌
@@ -382,7 +383,7 @@ abbrev pub access : Rule
 access = at_pin ⇒ keep >> (after Const absent ∣ optional_token Mut) ∣ absent >> optional_token Mut
 
 abbrev pub borrow_access : Rule
-borrow_access = at_pin and non (second_is Const) and non (second_is Mut) ⇒ fail ∣ access
+borrow_access = at_pin and (second_is Const or second_is Mut) ⇒ access ∣ absent >> optional_token Mut
 
 abbrev pub reference_type : Rule
 reference_type =

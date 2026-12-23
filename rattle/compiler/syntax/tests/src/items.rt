@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 use crate::show::{Parts, show, text_at};
 use syntax::{Error, Feature, File, Function, Item, ItemKind, List, TokenKind, TypeKind};
@@ -349,6 +350,18 @@ fn a_name_in_an_item_in_a_body_starts_no_clause() {
     check_in_body("fn f() -> &'a spec {}");
     check_in_body("fn f() -> spec spec { a } {}");
     check_in_body("extern \"C\" fn f() -> ! where T: 'a spec { a } {}");
+}
+
+#[test]
+fn a_reference_to_a_type_named_pin_may_come_before_a_word_clause() {
+    for text in [
+        "struct pin; fn f(x: &pin) -> &pin total_if { true } { x }",
+        "struct pin; fn f(x: &pin) -> &pin always { true } { x }",
+        "struct pin; fn f(x: &pin) -> &pin requires { true } { x }",
+        "fn f(x: &pin mut A, y: &pin const B) {}",
+    ] {
+        assert_eq!(syntax::parse_file(text).errors().len(), 0, "{text}");
+    }
 }
 
 #[test]

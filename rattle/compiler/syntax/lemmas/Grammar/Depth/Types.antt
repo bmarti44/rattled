@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- How the rules for types and patterns start.
 from Prim.Native.Nat use ℕ
@@ -162,7 +163,7 @@ access = at_pin ⇒ keep >> (after Const absent ∣ optional_token Mut) ∣ abse
 
 pub borrow_access : Tame Start.waits M.borrow_access
 unfolding M.borrow_access
-borrow_access = at_pin and non (second_is Const) and non (second_is Mut) ⇒ fail ∣ access
+borrow_access = at_pin and (second_is Const or second_is Mut) ⇒ access ∣ absent >> optional_token Mut
 
 pub reference_type : Tame Start.reads M.reference_type
 unfolding M.reference_type

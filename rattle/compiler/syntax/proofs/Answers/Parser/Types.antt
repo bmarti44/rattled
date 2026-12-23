@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Types {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -63,11 +64,6 @@ parser-types-at_angle_end-returns-clause-text known =
 pub parser-types-binder-returns : goal.parser-types-binder-returns-goal
 unfolding binder
 parser-types-binder-returns known = (grind_qf, grind)
-
-pub parser-types-borrow_access-returns-then-not-second_is :
-    goal.parser-types-borrow_access-returns-then-not-second_is-goal
-unfolding borrow_access
-parser-types-borrow_access-returns-then-not-second_is known = (grind_qf, grind)
 
 pub parser-types-borrow_access-returns : goal.parser-types-borrow_access-returns-goal
 unfolding borrow_access
