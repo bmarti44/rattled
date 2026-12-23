@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Keys::finds_all` takes the greatest key too.
 
 //! How to implement `Encode`, and tests of what the contracts don't say.
 
@@ -150,6 +151,8 @@ mod tests {
         assert!(low.finds_all() && high.finds_all() && low.lacks_all(&high));
         assert!(!low.lacks_all(&of(&[5, 3 << 62])));
         assert!(!of(&[4, 4]).finds_all() && !of(&[3 << 62, 1]).finds_all());
+        assert!(of(&[1, u64::MAX]).finds_all() && !of(&[u64::MAX, u64::MAX]).finds_all());
+        assert!(of(&[0]).finds_all() && !of(&[0, 0]).finds_all());
     }
 
     #[test]

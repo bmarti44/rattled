@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Keys::finds_all` takes the greatest key too.
 
 //! Rising keys that stay in their file, with an index that is probed in place.
 
@@ -181,7 +182,7 @@ impl Keys {
         ensures { result ≡ true → spec.FindsAll self.now.keys self.now.starts }
     {
         let (keys, words) = (self.keys.rows(), self.starts.len());
-        let (mut at, mut least, mut start) = (0, 0, self.start_of(0));
+        let (mut at, mut last, mut start) = (0, 0, self.start_of(0));
         'buckets: for bucket in 0..words.min(0x7fff_ffff) * 2 {
             let end = self.start_of(bucket + 1);
             if at < start && at < end {
@@ -189,10 +190,10 @@ impl Keys {
             }
             'keys: while at < end {
                 let key = word_in(keys, at);
-                if key < least || key == u64::MAX || bucket_in(words, key) != bucket {
+                if (at > 0 && key <= last) || bucket_in(words, key) != bucket {
                     return false;
                 }
-                (at, least) = (at + 1, key + 1);
+                (at, last) = (at + 1, key);
             }
             start = end;
         }

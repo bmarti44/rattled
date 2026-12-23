@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Keys::finds_all` takes the greatest key too.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Keys {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -56,12 +57,12 @@ keys-impl-Keys-finds_all = record {
   buckets = λ now.
       let it = now.args.self.now in
       FindsFirst it.keys it.starts now.at
-      × ((i : ℕ) → i < now.at → get_or it.keys i 0 < now.least)
+      × ((i : ℕ) → i < now.at → get_or it.keys i 0 ≤ now.last)
       × (now.start ≡ start_of it.keys it.starts now.bucket);
   keys = λ now.
       let it = now.args.self.now in
       FindsFirst it.keys it.starts now.at
-      × ((i : ℕ) → i < now.at → get_or it.keys i 0 < now.least)
+      × ((i : ℕ) → i < now.at → get_or it.keys i 0 ≤ now.last)
       × (now.at < now.end → now.start ≤ now.at);
   keys-measure = λ now. now.end - now.at;
 }
