@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """A change is refused for each rule that it breaks, and for no other reason."""
 
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import merge
 from merge import refusals
@@ -11,7 +15,7 @@ JUDGE = "Judge: yes, Astra, it only adds a rule"
 
 
 def refused(contains_main=True, files=("docs/x.md",), comments=(INTENT,), checks=(("check", "success"),)):
-    return " ".join(refusals(contains_main, files, comments, dict(checks)))
+    return " ".join(refusals(contains_main, files, comments, checks))
 
 
 class Refusals(unittest.TestCase):
@@ -51,6 +55,49 @@ class Refusals(unittest.TestCase):
         self.assertIn("nothing yet", refused(checks=[("check", None)]))
         self.assertIn("hasn't checked", refused(checks=[]))
         self.assertIn("build", refused(checks=[("check", "success"), ("build", "failure")]))
+
+    def test_a_skipped_check_is_no_pass(self):
+        self.assertIn("skipped", refused(checks=[("check", "skipped")]))
+        self.assertEqual(refused(checks=[("check", "success"), ("publish", "skipped")]), "")
+
+    def test_a_failure_beside_a_pass_of_the_same_name(self):
+        self.assertIn("failure", refused(checks=[("check", "success"), ("build", "failure"), ("build", "success")]))
+
+
+class MovingMain(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.remote, self.clone = Path(scratch.name) / "remote", Path(scratch.name) / "clone"
+        self.git("init", "--quiet", "--bare", str(self.remote), at=scratch.name)
+        self.git("init", "--quiet", str(self.clone), at=scratch.name)
+        self.git("remote", "add", "origin", str(self.remote))
+        self.first, self.second, self.third = (self.commit(name) for name in ("first", "second", "third"))
+        self.git("push", "--quiet", "origin", f"{self.first}:refs/heads/main", f"{self.second}:refs/heads/work")
+        self.enterContext(mock.patch.object(merge.pinned, "ROOT", self.clone))
+
+    def git(self, *arguments, at=None):
+        who = ["-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+        done = subprocess.run(["git", *who, *arguments], cwd=at or self.clone, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def commit(self, message):
+        self.git("commit", "--quiet", "--allow-empty", "--message", message)
+        return self.git("rev-parse", "HEAD")
+
+    def branches(self):
+        found = self.git("for-each-ref", "--format=%(refname:short) %(objectname)", at=self.remote)
+        return dict(line.split() for line in found.splitlines())
+
+    def test_main_moves_and_the_branch_goes(self):
+        merge.move_main("work", self.second)
+        self.assertEqual(self.branches(), {"main": self.second})
+
+    def test_newer_work_on_the_branch_stays(self):
+        self.git("push", "--quiet", "origin", f"{self.third}:refs/heads/work")
+        with self.assertRaises(SystemExit):
+            merge.move_main("work", self.second)
+        self.assertEqual(self.branches(), {"main": self.first, "work": self.third})
 
 
 if __name__ == "__main__":

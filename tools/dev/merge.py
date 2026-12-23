@@ -32,7 +32,7 @@ def run(*command):
 
 
 def refusals(contains_main, files, comments, checks):
-    """Why the commit can't go in, if anything. `checks` has GitHub's conclusion for each check by name."""
+    """Why the commit can't go in, if anything. `checks` has the name and GitHub's conclusion of each check."""
     said = dict(re.findall(r"^(Intent|Judge): (.*)$", "\n".join(comments), re.MULTILINE))
     if not contains_main:
         yield "it doesn't contain the newest main. Rebase it"
@@ -42,11 +42,18 @@ def refusals(contains_main, files, comments, checks):
         yield "the last word on its intent isn't 'Intent: yes, goal N', in a comment on the commit"
     if any(map(JUDGES.match, files)) and not re.match(r"yes, \w", said.get("Judge", "")):
         yield "it changes what judges changes, and the last judge's word on it isn't 'Judge: yes, WHO, REASON'"
-    if "check" not in checks:
+    if "check" not in [name for name, _ in checks]:
         yield "GitHub hasn't checked it. Push the branch"
-    for name, conclusion in checks.items():
-        if conclusion not in ("success", "skipped"):
+    for name, conclusion in checks:
+        # Another job may have nothing to do for a change.
+        if conclusion != "success" and (name == "check" or conclusion != "skipped"):
             yield f"on GitHub, {name} says {conclusion or 'nothing yet'}"
+
+
+def move_main(branch, commit):
+    """Moves main to the commit and deletes the branch. If the branch has moved on, it does neither, or that work would be lost."""
+    lease = f"--force-with-lease=refs/heads/{branch}:{commit}"
+    run("git", "push", "--quiet", "--atomic", lease, "origin", f"{commit}:refs/heads/main", f":refs/heads/{branch}")
 
 
 def main(branch):
@@ -59,7 +66,8 @@ def main(branch):
     comments = [
         c["body"] for c in json.loads(run("gh", "api", f"{about}/comments?per_page=100")) if c["author_association"] == "OWNER"
     ]
-    checks = {c["name"]: c["conclusion"] for c in json.loads(run("gh", "api", f"{about}/check-runs?per_page=100"))["check_runs"]}
+    # As pairs, since jobs of two workflows can share a name.
+    checks = [(c["name"], c["conclusion"]) for c in json.loads(run("gh", "api", f"{about}/check-runs?per_page=100"))["check_runs"]]
     if found := list(refusals(contains_main, files, comments, checks)):
         print(f"FAIL merge of {branch}, at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
         return 1
@@ -74,7 +82,6 @@ def main(branch):
         finally:
             for folder in (judge, judged):
                 subprocess.run(["git", "worktree", "remove", "--force", str(folder)], cwd=pinned.ROOT, capture_output=True)
-    run("git", "push", "--quiet", "origin", f"{commit}:refs/heads/main")
-    run("git", "push", "--quiet", "origin", "--delete", branch)
+    move_main(branch, commit)
     print(f"PASS merge of {branch}, at {commit[:9]}")
     return 0
