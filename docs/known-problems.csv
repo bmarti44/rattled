@@ -771,7 +771,7 @@ I385,"AnTT mathlib targets: Mathlib's public cache gives 532,619 and stops clien
 I392,260.39% faster on a 393 KB eager byte-static fixture in rattle interpret (P4),PR #392,no,no,5,open,
 I1165,227% faster crate-argument planning on Rattle’s 209-crate compiler graph (P2),PR #1165,no,no,5,open,
 I1427,"print the usage text again, not the license header (D8)",PR #1427,no,no,3,open,
-I1428,check alloc's intrinsics too (B4),PR #1428,yes,yes,3,open,
+I1428,check alloc's intrinsics too (B4),PR #1428,yes,yes,3,fixed,rattle/reference/stage0/check-library.sh
 I1429,let find.py -w and -S run on macOS (K28),PR #1429,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1439,allow TcpListener to request a backlog larger than 128 (L11),PR #1439,no,no,5,open,
 I1440,antt-elab: refuse check when old carried parts cannot be removed (C125) (K12),PR #1440,no,yes,3,fixed,antt/crates/antt-elab/src/tests/carried/linked.rs (a_check_is_refused_if_old_parts_cannot_be_removed)
