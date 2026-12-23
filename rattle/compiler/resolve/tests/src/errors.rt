@@ -272,6 +272,29 @@ fn cyclic_constants() {
 }
 
 #[test]
+fn a_constant_may_be_named_anywhere_in_its_own_value() {
+    for value in [
+        "{ return A; }",
+        "{ let _ = A..; 1 }",
+        "{ let _ = ..A; 1 }",
+        "{ let _ = A?; 1 }",
+        "{ let _ = &raw const A; 1 }",
+        "{ let _ = [0; A as usize]; 1 }",
+        "{ let mut x = [0]; x[A as usize] = 1; x[0] }",
+        "{ let Some(_) = None else { loop { A; } }; 1 }",
+        "{ let Some(_) = None else { let Some(_) = None else { loop { A; } }; loop {} }; 1 }",
+        "{ for _ in A { } 1 }",
+        "do { 1 } finally { A; }",
+        "S { ..A }",
+        "A()",
+    ] {
+        assert_refused(&format!("const A: u8 = {value};"), Error::CyclicConstant);
+    }
+    assert_accepted("const A: u8 = { let _ = [0; B as usize]; 1 }; const B: u8 = 1;");
+    assert_accepted("struct A { x: u8 } const A: A = A { x: 1 };");
+}
+
+#[test]
 fn an_attribute_or_an_abi_may_be_a_raw_string() {
     for text in [
         "unsafe extern r\"C\" { #[link_name = r\"puts\"] fn write(text: *const u8) -> i32; }",

@@ -643,7 +643,7 @@ I82,stop argument lookup at any operator (V2),PR #82,yes,yes,3,open,
 I84,[resolve] Raw string literals are rejected in attribute and ABI string positions (F13),issue #84; fix offered in #329,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 I85,[cli] Repeated --env values make the input checksum depend on argument order and multiplicity (B11),issue #85; fix offered in #114,no,no,3,open,
 I86,[resolve] #[inline(always::junk)] is accepted and duplicate #[inline] silently takes the last (F17),issue #86; fix offered in #96,no,no,3,open,
-I87,[resolve] Constant cycle detection misses several expression positions (F16),issue #87; fix offered in #329,no,no,3,open,
+I87,"[resolve] Constant cycle detection misses a cycle through a type, a generic argument, as in `f::<{ A }>()`, a pattern, or a block with items, so its error is where the constant is used (F16)",issue #87; fix offered in #329,no,no,3,open,
 I88,"[interpreter] Lazy static blocks never enter Memory::by_address, so allocations can overlap live statics (F20)",issue #88; fix offered in #235 #1524,yes,yes,3,open,
 I89,[cli] Overwrite check misses --spec/--antt/--logic/--checked-logic/--axiom inputs (D11),issue #89; fix offered in #115,no,yes,3,open,
 I92,[parser] A block ending in an inner hint attribute (#![allow(...)]) fails to parse (F11),issue #92; fix offered in #321,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt

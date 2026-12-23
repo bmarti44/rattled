@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: more cycles of constants.
 
 //! Constants that are defined in terms of themselves.
 
@@ -83,28 +84,38 @@ fn constant_at<'a>(definitions: &'a Definitions, id: ItemId, path: Path<'a>) -> 
     }
 }
 
-/// The expressions directly inside one, in order, less those of closures and items.
+/// The expressions directly inside one, less those of closures, `async` blocks, items and types.
 type Inner<'a> = SmallVec<Expr<'a>>;
 
 fn inside<'a>(expr: Expr<'a>) -> Inner<'a> {
     let mut inner = SmallVec::new();
     match expr.kind() {
         ExprKind::Deref(operand) => inner.push(operand),
+        ExprKind::Try(operand) | ExprKind::Await(operand) => inner.push(operand),
         ExprKind::Unary { operand, .. } => inner.push(operand),
         ExprKind::Cast { operand, .. } => inner.push(operand),
         ExprKind::Field { operand, .. } => inner.push(operand),
         ExprKind::Borrow { place, .. } => inner.push(place),
-        ExprKind::Repeat { value, .. } => inner.push(value),
+        ExprKind::RawBorrow { place, .. } => inner.push(place),
         ExprKind::Let { value, .. } => inner.push(value),
-        ExprKind::Assign { value, .. } => inner.push(value),
+        ExprKind::Return(value) => push_optional(value, &mut inner),
         ExprKind::Break { value, .. } => push_optional(value, &mut inner),
 
         ExprKind::Binary { left, right, .. } => inner.extend_from_slice(&[left, right]),
         ExprKind::Index { operand, index } => inner.extend_from_slice(&[operand, index]),
+        ExprKind::Repeat { value, count } => inner.extend_from_slice(&[value, count]),
+        ExprKind::Assign { place, value, .. } => inner.extend_from_slice(&[place, value]),
+        ExprKind::Range { start, end, .. } => {
+            push_optional(start, &mut inner);
+            push_optional(end, &mut inner);
+        }
 
         ExprKind::Tuple(fields) => push_all(fields, &mut inner),
         ExprKind::Array(elements) => push_all(elements, &mut inner),
-        ExprKind::Call { arguments, .. } => push_all(arguments, &mut inner),
+        ExprKind::Call { callee, arguments } => {
+            inner.push(callee);
+            push_all(arguments, &mut inner);
+        }
         ExprKind::MethodCall {
             receiver,
             arguments,
@@ -113,10 +124,11 @@ fn inside<'a>(expr: Expr<'a>) -> Inner<'a> {
             inner.push(receiver);
             push_all(arguments, &mut inner);
         }
-        ExprKind::Struct { fields, .. } => {
+        ExprKind::Struct { fields, base, .. } => {
             for index in 0..fields.len() {
                 inner.push(fields.element(index).value());
             }
+            push_optional(base, &mut inner);
         }
         _ => push_inside_control(expr, &mut inner),
     }
@@ -127,7 +139,15 @@ fn push_inside_control<'a>(expr: Expr<'a>, inner: &mut Inner<'a>) {
     match expr.kind() {
         ExprKind::Block { block, .. } => push_block(block, inner),
         ExprKind::Unsafe(block) | ExprKind::Const(block) => push_block(block, inner),
+        ExprKind::DoFinally { body, cleanup } => {
+            push_block(body, inner);
+            push_block(cleanup, inner);
+        }
         ExprKind::Loop { body, .. } => push_block(body, inner),
+        ExprKind::For { iterator, body, .. } => {
+            inner.push(iterator);
+            push_block(body, inner);
+        }
         ExprKind::While {
             condition,
             body,
@@ -158,16 +178,25 @@ fn push_inside_control<'a>(expr: Expr<'a>, inner: &mut Inner<'a>) {
 
 /// A block's items may hide a constant, so evaluation finds any cycle through such a block.
 fn push_block<'a>(block: Block<'a>, inner: &mut Inner<'a>) {
-    if block.has_items() {
-        return;
-    }
+    // The block of a `let .. else` can hold another one.
+    let mut blocks = vec![block];
+    while let Some(block) = blocks.pop() {
+        if block.has_items() {
+            continue;
+        }
 
-    let statements = block.statements();
-    for index in 0..statements.len() {
-        match statements.element(index).kind() {
-            StatementKind::Let { value, .. } => push_optional(value, inner),
-            StatementKind::Item(_) => {}
-            StatementKind::Expr { value, .. } => inner.push(value),
+        let statements = block.statements();
+        for index in 0..statements.len() {
+            match statements.element(index).kind() {
+                StatementKind::Let {
+                    value, otherwise, ..
+                } => {
+                    push_optional(value, inner);
+                    blocks.extend(otherwise);
+                }
+                StatementKind::Item(_) => {}
+                StatementKind::Expr { value, .. } => inner.push(value),
+            }
         }
     }
 }

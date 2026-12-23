@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a walk without recursion.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Cycles {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -29,6 +30,7 @@ resolver-checks-cycles-push_all = record {
 
 abbrev pub resolver-checks-cycles-push_block : resolver-checks-cycles-push_block-given {0}
 resolver-checks-cycles-push_block = record {
+  loop-blocks = λ now. Unit;
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. Unit;
