@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 //! A computed value has `usize` where its type is written with one.
 //!
@@ -16,7 +17,7 @@
 use crate::build::*;
 use crate::generics::declare_impl;
 use interpreter::{Options, Program};
-use mir::{Constant, Declaration, List, PackedDeclaration, Term, TermIndex, Ty};
+use mir::{Constant, Declaration, Intrinsic, List, PackedDeclaration, Term, TermIndex, Ty};
 
 /// Its `Of<T>` is the last of these terms, and `T` comes after the impl's own parameters.
 fn declare_family(program: &mut Program, name: &str, own: &[TermIndex], terms: &[Term<'_>]) {
@@ -104,4 +105,33 @@ fn a_word_comes_from_an_impl_or_an_argument() {
 #[test]
 fn a_type_of_exponentially_many_parts_is_not_followed_to_its_end() {
     holder("Marked", "Doubled", 40);
+}
+
+/// The address of a new block.
+fn address_of_storage(seed: u64) -> u128 {
+    let mut f = Code::new("main", U64);
+    let x = f.storage(U64);
+    let address = f.intrinsic(U64, Intrinsic::Addr, &[x]);
+    f.returns(address);
+
+    let mut options = Options::new();
+    options.seed = seed;
+    let computed = link(vec![f]).compute(id("main"), id("VALUE"), false, &options);
+    let packed = computed.value.ok().expect("it has no value");
+    let Declaration::Static(item) = packed.get() else {
+        panic!("it isn't a static")
+    };
+    let Constant::Scalar(_, address) = item.initial else {
+        panic!("it isn't a number")
+    };
+    address
+}
+
+/// The first static is at `1 << 63`, and gets its bytes only once it is read. So a block that is there by
+/// then would share its addresses.
+#[test]
+fn no_block_is_where_the_statics_are() {
+    for seed in 0..64 {
+        assert!(address_of_storage(seed) < 1 << 63, "{seed}");
+    }
 }

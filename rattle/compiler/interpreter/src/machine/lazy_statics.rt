@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: blocks stay clear of the lazy statics.
 
 //! The statics of a run that computes a value. The semantics has no such thing.
 //!
@@ -16,6 +17,9 @@ pub(crate) const FIRST_STATIC: BlockId = 0x8000_0000;
 
 /// The distance from one static to the next.
 pub(crate) const SPACING: u64 = 0x1_0000_0000;
+
+/// The address before the first static. A run that has any keeps its own blocks below this.
+pub(crate) const BEFORE_STATICS: u64 = 0x7FFF_FFFF_FFFF_FFFF;
 
 #[derive(Drop)]
 pub(crate) struct LazyStatics {

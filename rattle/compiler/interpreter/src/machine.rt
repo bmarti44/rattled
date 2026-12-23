@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: blocks stay clear of the lazy statics.
 
 //! The machine that interleaves a program's threads. See `Machine.antt` and `Thread.antt`.
 
@@ -26,7 +27,7 @@ use crate::choices::Choices;
 use crate::denotation::context::Evaluator;
 use crate::denotation::frame::{Frame, Invocation, Next};
 use crate::language::value::{Callee, Value};
-use crate::machine::lazy_statics::LazyStatics;
+use crate::machine::lazy_statics::{BEFORE_STATICS, LazyStatics};
 use crate::machine::view::{ThreadId, View};
 use crate::machine::world::{Spawned, World};
 use crate::outcome::{Fault, Outcome, require};
@@ -96,6 +97,7 @@ impl<'a> Machine<'a> {
     {
         let steps = self.steps_left;
         self.evaluator.world.is_computing = true;
+        self.evaluator.world.memory.last_address = BEFORE_STATICS;
         mem::swap(statics, &mut self.evaluator.world.memory.lazy);
         let value = self.run_and_freeze(entry, id, writable);
         mem::swap(statics, &mut self.evaluator.world.memory.lazy);

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: blocks stay clear of the lazy statics.
 
 //! Memory is a set of blocks. A pointer can access only the block that its provenance names. See
 //! `Memory.antt`.
@@ -153,6 +154,8 @@ pub(crate) struct Memory {
     by_address: BTreeMap<u64, BlockId>,
     next_id: BlockId,
     last_freed: u64,
+    /// No new block reaches this address. All of its bits up to the highest are ones.
+    pub(crate) last_address: u64,
     max_block_bytes: u64,
     has_refused: bool,
     pub(crate) lazy: LazyStatics,
@@ -169,6 +172,7 @@ impl Memory {
             by_address: BTreeMap::new(),
             next_id: 0,
             last_freed: 0,
+            last_address: u64::MAX,
             max_block_bytes,
             has_refused: false,
             lazy: LazyStatics::new(),
@@ -199,11 +203,14 @@ impl Memory {
             let near = if choices.one_in(2) {
                 self.last_freed
             } else {
-                choices.bits()
+                choices.bits() & self.last_address
             };
             let start = near.checked_next_multiple_of(align).unwrap_or(0);
             let addresses = Range { start, size };
-            if start > 0 && addresses.end() < u64::MAX && self.overlapping(addresses).is_none() {
+            if start > 0
+                && addresses.end() < self.last_address
+                && self.overlapping(addresses).is_none()
+            {
                 return Some(addresses);
             }
         }

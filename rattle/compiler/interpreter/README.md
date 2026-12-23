@@ -1,5 +1,7 @@
 # An interpreter for MIR
 
+<!-- Changed by the Rattled project: blocks stay clear of the lazy statics. -->
+
 This crate runs a MIR program once, with a seed deciding every choice that [the semantics](../../logic/semantics) leaves open. We use it to test lowering without a backend, as a reference for backends, and to find undefined behavior in programs that aren't proved yet.
 
 ```rattle
@@ -57,9 +59,10 @@ A new block goes at a random address, or at the one that was freed last. So bloc
 
 ## Computing a constant
 
-`Program::compute` differs in five more ways:
+`Program::compute` differs in six more ways:
 
 - A static is initialized when it is first read. See `machine/lazy_statics.rt`.
+- Every other block is below the statics, in the lower half of the addresses.
 - Every static is read-only.
 - Reading any byte of a writable static whose first value holds a cell ends the run as `ReadCell`, unless its options allow that.
 - A value of no size keeps its fields, so they count toward `max_interpreted_elements`.
