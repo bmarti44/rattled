@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- The grammar of items, with their attributes, generics, fields and imports.
 from Prim.Native.String use String
 from Rattle.base.specs.Text use Text
 from Rattle.syntax.specs.Ast use Ast, Modifiers, Sort, no_modifiers
 from Rattle.syntax.specs.Grammar.Expressions use
-    at_asm, at_macro_rules, clauses, condition, pattern_parameter
+    at_macro_rules, at_modifier_word, clauses, condition, pattern_parameter
 from Rattle.syntax.specs.Grammar.Patterns use alternative
 from Rattle.syntax.specs.Grammar.Types use
     angle_comma, argument, at_angle_end, at_logic, binder, bounds, closing_angle, expr, path, trait,
@@ -219,9 +220,6 @@ declaration =
         ~ ";")
     ∣ "extern" ⇒ (abi >>= λ it. "fn" ⇒ function (Some it) ∣ is (Ast.extern_block it) · members)
     ∣ is Ast.macro_rules <· token at_macro_rules <· any_token · identifier · item_group
-
-abbrev pub at_modifier_word : Test
-at_modifier_word = at_word (codes "safe") and (second "fn" or second "static") or at_asm
 
 abbrev pub modifiers : Rule Modifiers
 modifiers =

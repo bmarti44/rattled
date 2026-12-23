@@ -339,6 +339,9 @@ fn an_item_in_a_body_ends_where_it_would_in_a_file() {
     check_in_body("const fn f<const N: usize>() -> A<{ N }, { 1 }> where T: B, {}");
     check_in_body("unsafe fn f() requires { a } total_if { b } ensures c { d } {}");
     check_in_body("impl<const N: usize> A for *const B {}");
+    check_in_body("safe fn f() {}");
+    check_in_body("safe static S: u8 = 0;");
+    check_in_body("async extern \"C\" fn f() {}");
     check_in_body("ghost x: { N } = { 1 };");
     check_in_body("ghost { from a use b };");
 }

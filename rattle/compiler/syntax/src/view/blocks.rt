@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: fixes to what the parser accepts.
 
 //! Finding the items in a function's body.
 
@@ -150,8 +151,8 @@ fn ends_statement(byte: u8) -> bool {
 fn starts_as_item(text: &[u8]) -> bool {
     match (byte_at(text, 0), byte_at(text, 1)) {
         (b'#', _) | (b'a', b's') | (b'c', b'o') | (b'e', b'n' | b'x') | (b'f', b'i' | b'n') => true,
-        (b'g', b'h') | (b'i', b'm') | (b'm', b'a' | b'o') | (b'p', b'u') | (b's', b't') => true,
-        (b't', b'r' | b'y') | (b'u', b'n' | b's') => true,
+        (b'g', b'h') | (b'i', b'm') | (b'm', b'a' | b'o') | (b'p', b'u') => true,
+        (b's', b'a' | b't') | (b't', b'r' | b'y') | (b'u', b'n' | b's') => true,
         _ => false,
     }
 }
@@ -168,7 +169,11 @@ fn may_be_item(text: &[u8]) -> bool {
         Const | Enum | Fn | Ghost | Impl | Mod | Static | Struct | Trait | TypeKeyword | Use => {
             true
         }
-        _ => text.starts_with("macro_rules".as_bytes()) || text.starts_with("asm".as_bytes()),
+        _ => {
+            text.starts_with("macro_rules".as_bytes())
+                || text.starts_with("asm".as_bytes())
+                || text.starts_with("safe".as_bytes())
+        }
     }
 }
 

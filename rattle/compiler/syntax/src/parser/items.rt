@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: fixes to what the parser accepts.
 
 //! Items.
 
@@ -196,7 +197,8 @@ pub(super) fn at_item(parser: &Parser<'_>) -> bool
 {
     parser.at(Pound)
         || parser.at(Pub)
-        || (parser.at(Async) && (parser.second_is(Fn) || parser.second_is(Unsafe)))
+        || (parser.at(Async)
+            && (parser.second_is(Fn) || parser.second_is(Unsafe) || parser.second_is(Extern)))
         || (parser.at(Const) && !super::blocks::at_const_block(parser))
         || parser.at(Final)
         || (parser.at(Unsafe) && !parser.second_is(OpenBrace) && !parser.second_is(OpenBlock))
@@ -212,7 +214,7 @@ pub(super) fn at_item(parser: &Parser<'_>) -> bool
         || parser.at(Use)
         || parser.at(Extern)
         || at_macro_rules(parser)
-        || at_asm(parser)
+        || at_modifier_word(parser)
 }
 
 #[inline(always)]
