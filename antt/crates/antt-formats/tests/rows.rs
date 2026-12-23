@@ -4,7 +4,7 @@
 
 //! A number past `u32::MAX` in a row is refused, not kept to its low 32 bits, and a fixity is only what `Fixity::json` writes.
 
-use antt_formats::rows::{Assoc, Declared, Derived, Fixity, Global, Interface};
+use antt_formats::rows::{Assoc, Declared, Derived, Fixity, Global, Interface, Object};
 use serde_json::{Value, json};
 
 /// The least number past `u32::MAX`.
@@ -67,4 +67,21 @@ fn a_fixity_that_no_writer_makes_is_refused() {
         let fixity = Fixity { assoc, level };
         assert_eq!(Fixity::of_json(&fixity.json()).unwrap(), Some(fixity));
     }
+}
+
+/// Whoever loads an interface refuses one that has a row for an item of another module, and asks this list which items those are.
+#[test]
+fn a_row_of_each_kind_names_its_item() {
+    let kernel = [
+        json!({"def": "M.d"}),
+        json!({"sealed": "M.s"}),
+        json!({"fieldfn": "M.f"}),
+        json!({"sort": 0, "data": "M.D"}),
+        json!({"con": 0, "data": "M.C"}),
+        json!({"record": "M.R"}),
+    ];
+    let rows = Vec::from_iter(kernel.iter().map(|it| json!({"kernel": it})));
+    let object = json!({"globals": rows, "derived": [{"data": "M.E"}]});
+    let named = Vec::from_iter(Object(&object).items_named());
+    assert_eq!(named, ["M.d", "M.s", "M.f", "M.D", "M.C", "M.R", "M.E"]);
 }

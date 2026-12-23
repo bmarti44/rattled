@@ -742,7 +742,7 @@ I299,bazel run_tests.sh: the last test was dropped without a trailing newline (B
 I300,bench/cross: an unwritable OUT silently discarded the whole run (P6),PR #300,no,no,3,open,
 I301,x86-run confine: a guest could forge the internal AIMED siginfo code (S16),PR #301,no,yes,3,open,
 I302,zlib benchmark corpus: short files gave empty/wrong-sized pieces (P6),PR #302,no,no,3,open,
-I303,antt-formats: items_named omitted sealed definitions (K19),PR #303,yes,yes,3,open,
+I303,antt-formats: items_named omitted sealed definitions (K19),PR #303,yes,yes,3,fixed,antt/crates/antt-formats/tests/rows.rs (a_row_of_each_kind_names_its_item)
 I304,antt-bytes: encode_reads was not a function of the set (K20),PR #304,no,no,3,open,
 I305,zlib benchmark report: uneven repeats printed NaN or hid a repeat (P6),PR #305,no,no,3,open,
 I306,zlib benchmark driver: inputs over 64 MiB were silently truncated (P6),PR #306,no,no,3,open,

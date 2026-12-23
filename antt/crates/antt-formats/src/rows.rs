@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a number past u32::MAX and a fixity that no writer makes are refused.
+// Changed by the Rattled project: a number past u32::MAX and a fixity that no writer makes are refused, and a sealed
+// definition is among the items named.
 
 //! The interface object: what a module tells its importers of its names. A row names another row of the object by its place in `globals`, and
 //! anything else by its stable name.
@@ -840,7 +841,7 @@ impl<'v> Object<'v> {
     /// The kernel's names for which it has a row or derived definitions: under each key of a row, and not only under the first, by which it is read.
     pub fn items_named(self) -> impl Iterator<Item = &'v str> {
         let of_a_row = |row: &'v Value| {
-            (["def", "fieldfn", "data", "record"].into_iter())
+            (["def", "sealed", "fieldfn", "data", "record"].into_iter())
                 .filter_map(move |key| row.get("kernel")?.get(key)?.as_str())
         };
         (any(&self.0["globals"]).flat_map(of_a_row))
