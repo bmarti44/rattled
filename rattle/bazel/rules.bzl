@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, and an unproved
-# program has checks.
+# Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
+# program has checks, and ../verdict.sh finds what it needs.
 
 """Rules for the crates that this compiler builds.
 
@@ -20,6 +20,7 @@ files. Those without checks lie in `_unchecked/`. They are what its proofs are a
 
 NAME.tests is the same crate as a library, with its tests. Building a proved crate proves that too, and every crate below.
 Building an unproved one proves nothing, and nor does building a library with `--output_groups=code`.
+Only ../verdict.sh gives a verdict that counts, from the output group `verdict`.
 
 A crate is identified by its target's name alone, so two crates in one program can't share one.
 TODO(crate-ids): give each crate an id apart from its name.
@@ -272,9 +273,9 @@ def _binary_impl(ctx):
     if foreign_info(ctx).shims:
         fail("a crate below this program calls foreign code, so the program needs `cc_deps = []`")
 
-    crate, listed, checks = _compile(ctx, _mode(ctx)), [], []
+    crate, listed, checks, rests_on = _compile(ctx, _mode(ctx)), [], [], None
     if ctx.attr.proved:
-        checks = ctx.attr.with_tests[ProofInfo].checks
+        checks = ctx.attr.with_tests[ProofInfo].checks if ctx.attr.with_tests else []
 
         # An IO harness with no test writes no list, so only the plain harness declares one. The two would be equal.
         if ctx.attr.axioms and not is_io_harness(ctx):
@@ -283,13 +284,15 @@ def _binary_impl(ctx):
         if ctx.attr.whole_crates:
             options.append("--whole-crates")
             listed.append(ctx.actions.declare_file(ctx.label.name + ".verdict.left_out"))
-        executable = _verdict(ctx, options, _hints(ctx, crate), listed)
+        executable, rests_on = _verdict(ctx, options, _hints(ctx, crate), listed)
     elif ctx.attr.o3:
         executable = _build_whole(ctx, crate)
     else:
         executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate))
     published = _publish(ctx, executable)
-    return [crate, DefaultInfo(executable = published, files = depset([published] + listed)), OutputGroupInfo(_validation = checks, listed = depset(listed), mir = crate.mir)]
+    files = depset([published] + listed)
+    groups = {"verdict": depset(transitive = [files, rests_on])} if rests_on else {}
+    return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = checks, listed = depset(listed), mir = crate.mir, **groups)]
 
 def _test_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
@@ -329,9 +332,10 @@ def _conditional_binary_impl(ctx):
     options = ["--image", image.path] + _level_options(ctx) + _runtime_options(ctx)
 
     listed = ctx.actions.declare_file(ctx.label.name + ".verdict.axioms")
-    executable = prove_and_compile(ctx, proof, options, _hints(ctx, crate), [image] + _profile(ctx), [listed])
+    executable, rests_on = prove_and_compile(ctx, proof, options, _hints(ctx, crate), [image] + _profile(ctx), [listed])
     published = _publish(ctx, executable)
-    return [crate, DefaultInfo(executable = published, files = depset([published, listed])), OutputGroupInfo(_validation = proof.checks, mir = crate.mir)]
+    files = depset([published, listed])
+    return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = proof.checks, mir = crate.mir, verdict = depset(transitive = [files, rests_on]))]
 
 _STEP_ATTRIBUTES = LIMIT_ATTRIBUTES | {
     "large": attr.bool(doc = "Its proving steps reserve more memory. Outside the library and the compiler, its theorem also has fewer threads."),
@@ -474,6 +478,17 @@ def _with_tests(name, test_deps, unproved_tests, attributes):
     _add_dev(name + ".tests", own)
     return attributes | {"keeps_tests": False, "with_tests": name + ".tests"}
 
+def _add_verdict(name, attributes):
+    """NAME_verdict is an empty program that links all of a proved library, for ../verdict.sh."""
+    if not attributes.get("proved", True) or "." in name:
+        return
+    root = Label("//bazel/harness:empty.rt")
+    own = _among(attributes, ["axioms", "logic", "processor", "testonly"])
+
+    # A program gets its allocator from `std` only if it names that itself, so this one names all that the library does.
+    deps = attributes["deps"] + [name]
+    _binary(name = name + "_verdict", root = root, srcs = [root], deps = deps, tags = ["manual"], whole_crates = True, **own)
+
 def _identifier(name):
     """A foreign crate is named after its target, so that can't have a dot."""
     return name.replace(".", "_")
@@ -501,10 +516,12 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core 
     An empty list is enough for libc, and for a `rust_path` in `std`.
 
     `test_deps` has the crates that only its tests name, and `unproved_tests` is like `unproved`, for modules that only tests have.
+    If it is proved, NAME_verdict is an empty program that links all of it. It gets no verdict if a crate has foreign code.
     """
     _export_files(name)
     attributes = _defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs
     _add_dev(name, attributes)
+    _add_verdict(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
 
 def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], **kwargs):

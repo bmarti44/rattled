@@ -1,0 +1,6 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A library's verdict is of this program, which links all of the library.
+
+fn main() {}

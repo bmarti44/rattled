@@ -1,7 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-
-# Changed by the Rattled project: antt-elab's stamp covers antt-process-sys, and its build script has overflow checks.
+# Changed by the Rattled project: antt-elab's stamp covers antt-process-sys, its build script has overflow checks, and antt-core is new.
 
 """antt's crates, as the one package of @antt_src. Adapted from the earlier Rattle's build."""
 
@@ -34,6 +33,14 @@ LIBRARIES = {
         ":antt_terms",
         ":antt_text",
         "//third_party/serde_json",
+    ],
+    "core": [
+        ":antt_judge",
+        ":antt_meter",
+        ":antt_native",
+        ":antt_proved",
+        ":antt_terms",
+        ":antt_text",
     ],
     "elab": [
         ":antt_bytes",
@@ -127,6 +134,7 @@ SHARED_FILES = {
         srcs = glob(["%s/src/**/*.rs" % FOLDERS[crate]]),
         compile_data = glob(
             [
+                "%s/built-in/**" % FOLDERS[crate],
                 "%s/modules/**" % FOLDERS[crate],
                 "%s/prelude/**" % FOLDERS[crate],
             ],
@@ -198,6 +206,20 @@ rust_binary(
     rustc_flags = FLAGS,
     deps = [
         ":antt_cli",
+        "//third_party/mimalloc",
+    ],
+)
+
+# ../verdict.sh checks a verdict's proof again with it.
+rust_binary(
+    name = "antt-core",
+    srcs = ["crates/antt-core/src/main.rs"],
+    crate_name = "antt_core_main",
+    crate_root = "crates/antt-core/src/main.rs",
+    edition = "2024",
+    rustc_flags = FLAGS,
+    deps = [
+        ":antt_core",
         "//third_party/mimalloc",
     ],
 )
