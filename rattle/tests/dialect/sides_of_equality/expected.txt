@@ -1,0 +1,7 @@
+a=A b=B 1
+b=B c=C 1
+a=B 9
+B=a A=b false
+A=a B=b B=b C=c true
+a=C b=C c=C true
+14

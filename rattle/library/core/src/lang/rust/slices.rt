@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: in the dialect, a slice's elements are the left side of `==` in
+// `strip_prefix` and `strip_suffix`.
 
 use super::impls::are_equal;
 use super::{LooseOrd, LoosePartialEq, LoosePartialOrd, blocks};
@@ -35,14 +37,24 @@ impl<'a, T> RefSlice<'a, T> {
     where
         T: LoosePartialEq,
     {
-        after(self, needle).is_some()
+        // In Rust the needle is on the left here, unlike in `strip_prefix`.
+        match self.split_at_checked(needle.len()) {
+            Some((front, _)) => are_equal(needle, front),
+            None => false,
+        }
     }
 
     pub fn ends_with(self, needle: &[T]) -> bool
     where
         T: LoosePartialEq,
     {
-        before(self, needle).is_some()
+        let Some(start) = self.len().checked_sub(needle.len()) else {
+            return false;
+        };
+        match self.split_at_checked(start) {
+            Some((_, back)) => are_equal(needle, back),
+            None => false,
+        }
     }
 
     pub fn strip_prefix(self, prefix: &[T]) -> Option<&'a [T]>
@@ -154,10 +166,10 @@ impl<'a, T> MutSlice<'a, T> {
 
 fn after<'a, T: LoosePartialEq>(items: &'a [T], prefix: &[T]) -> Option<&'a [T]> {
     let (front, rest) = items.split_at_checked(prefix.len())?;
-    if are_equal(prefix, front) { Some(rest) } else { None }
+    if are_equal(front, prefix) { Some(rest) } else { None }
 }
 
 fn before<'a, T: LoosePartialEq>(items: &'a [T], suffix: &[T]) -> Option<&'a [T]> {
     let (rest, back) = items.split_at_checked(items.len().checked_sub(suffix.len())?)?;
-    if are_equal(suffix, back) { Some(rest) } else { None }
+    if are_equal(back, suffix) { Some(rest) } else { None }
 }
