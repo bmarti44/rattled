@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: antt's executable is the same wherever it is built.
+# Changed by the Rattled project: antt's executable is the same wherever it is built, and the compiler has no checks.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -156,9 +156,15 @@ require_plain_files() {
   done
 }
 
+# The compiler's code would check while it runs what its own proofs show. A given compiler may be too old to know that
+# option, so this looks for it in the compiler's file. Asking the compiler would run it twice in a step.
+unchecked() {
+  ! grep -qa -- ' --unchecked ' "$1" || echo --unchecked
+}
+
 # step COMPILER FOLDER CRATE STEP ARGUMENT..
 step() {
-  ${RUN_UNDER:-} "$1" "$4" --library-crates core,os,access,heap,global,alloc,std \
+  ${RUN_UNDER:-} "$1" "$4" $(unchecked "$1") --library-crates core,os,access,heap,global,alloc,std \
     --crate-name "$(name "$3")" --output "$2/$(name "$3").$4" "${@:5}"
 }
 
