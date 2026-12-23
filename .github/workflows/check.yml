@@ -34,6 +34,10 @@ jobs:
       - run: ./dev setup
       - run: python3 -B tools/dev/check.py . --rules
 
+      # It takes a second, and would otherwise fail only in a full run. On a Mac it stops too early to say anything.
+      - name: Test that the bootstrap's steps keep a compiler's files in its folder
+        run: rattle/bootstrap/check-steps.sh
+
       - name: Test the tools, if they change
         run: |
           git diff --quiet origin/main...HEAD -- dev tools .github || tools/dev/run_tests.py
