@@ -5,7 +5,9 @@ set -euo pipefail
 
 grep -m1 'model name' /proc/cpuinfo
 nproc
-sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+# 33 GB in half a minute, since the largest proof fills 71 GB beside 32 GB of swap.
+sudo rm -rf /usr/local/lib/android /usr/share/{dotnet,swift,miniconda} /usr/local/{.ghcup,julia*,share/powershell} \
+  /usr/lib/jvm /opt/hostedtoolcache/CodeQL /var/lib/docker
 sudo swapoff -a
 sudo fallocate -l "$1G" /mnt/more-swap
 sudo chmod 600 /mnt/more-swap
