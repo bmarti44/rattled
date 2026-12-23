@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a new process starts with no timers.
 // Keeps the guest's timers as timers of the runner.
 #define _GNU_SOURCE
 #include "timers.h"
@@ -62,6 +63,8 @@ int keep_time(long number, const long *a, long *result) {
   default: return 0;
   }
 }
+
+void forget_timers(void) { count = 0, withdrawn = -1; }
 
 int describe_timer(siginfo_t *found) {
   if ((unsigned)found->si_timerid >= count) return 0;

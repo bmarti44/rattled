@@ -3,6 +3,7 @@
 // lets a guest make only some of these calls. `check.sh` runs it.
 #define _GNU_SOURCE
 #include "confine.h"
+#include "timers.h"
 #include <asm/ioctls.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -13,6 +14,7 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
+#include <time.h>
 #include <unistd.h>
 
 static int failed;
@@ -72,9 +74,31 @@ static void test_offline(void) {
   expect("bytes to a peer", -EACCES, ANSWER(SYS_sendto, ends[0], (long)"x", 1, 0, (long)&peer, 2));
 }
 
+static int set_timer(void) {
+  int timer;
+  long result;
+  struct sigevent event = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGUSR1};
+  struct itimerspec later = {.it_value.tv_sec = 1000};
+  keep_time(SYS_timer_create, (long[6]){CLOCK_MONOTONIC, (long)&event, (long)&timer}, &result);
+  must(result == 0, "timer_create");
+  keep_time(SYS_timer_settime, (long[6]){timer, 0, (long)&later}, &result);
+  must(result == 0, "timer_settime");
+  return timer;
+}
+
+static void test_timers(void) {
+  siginfo_t found = {.si_code = SI_TIMER};
+  found.si_timerid = set_timer();
+  expect("the signal of a timer", 1, describe_timer(&found));
+  expect("the guest's number for it", SIGUSR1, found.si_signo);
+  forget_timers();
+  expect("a change to a timer of the parent", 0, withdrawn_timer(&found));
+}
+
 int main(void) {
   test_terminal();
   test_signals();
   test_offline();
+  test_timers();
   return failed;
 }

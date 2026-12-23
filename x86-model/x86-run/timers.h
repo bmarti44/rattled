@@ -1,10 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a new process starts with no timers.
 // The guest's timers belong to the runner.
 #include <signal.h>
 
 // Makes the call if it is about timers. An error is negative.
 int keep_time(long number, const long *args, long *result);
+
+// For a new process, which inherits no timers.
+void forget_timers(void);
 
 // Turns the signal of a timer into the one the guest asked for. The last word of the 128 bytes
 // is the number of the guest's thread, or zero.
