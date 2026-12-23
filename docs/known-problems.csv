@@ -683,7 +683,7 @@ I158,Rattle: large inline return values cost ~2.5–2.7x in a router hot path; H
 I159,zlib benchmark: warm processes silently run without warm-up when a batch's partner has no file < 12 MiB (P6),issue #159; fix offered in #275,no,no,3,open,
 I161,"antt: a refusal's failing values are cut at 12, in `antt report` too, and can leave out the variable that decides (D8)",issue #161; fix offered in #189 #190 #201,no,no,3,open,
 I162,"antt: `grind` finds no value of a record type at a goal that asks for one, though it finds the same fields one by one (K17)",issue #162; fix offered in #200 #234 #1525,no,no,3,open,
-I163,"antt: `grind` and `grind_qf` do not tell two text literals apart, though `cc` does (K17)",issue #163; fix offered in #190 #229,no,no,3,open,
+I163,"antt: `grind` and `grind_qf` do not tell two text literals apart, though `cc` does (K17)",issue #163; fix offered in #190 #229,no,no,3,fixed,antt/crates/antt/tests/grind.rs (two_literals_that_differ_are_apart)
 I164,AnTT LSP: quadratic position conversion (LineIndex rebuilt per request + O(column) UTF-16 counting) already solved in antt-bytes::LineMap (D15),issue #164; fix offered in #242,no,no,3,open,
 I167,"antt fmt: rewriting a file drops its owner and group, splits hard links, and fails on long names (D12)",issue #167; fix offered in #182 #231,no,no,3,open,
 I169,"x86-run: without --net, sendto/sendmsg with a zero-length address get EACCES, though they name no peer (S18)",issue #169; fix offered in #180 #183 #230,no,no,3,open,

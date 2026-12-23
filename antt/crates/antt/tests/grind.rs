@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two literals that differ are apart.
 
 //! `grind` (spec §4.13, "`grind L`"), through the built binary, over the real libraries: what it proves, what it refutes, and what it says where it does neither.
 
@@ -13460,4 +13461,53 @@ by_steps = refl
     for name in ["is_7", "left", "by_steps"] {
         assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
     }
+}
+
+/// Texts and characters that differ are apart, and a text is held against a constructor's application.
+#[test]
+fn two_literals_that_differ_are_apart() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let project = format!(
+        r#"{{ "name": "scratch", "src": ".", "native-extensions": ["nat", "char", "string"],
+  "mounts": {{ "native": "{}", "std": "{}" }} }}"#,
+        root.join("lib/native").display(),
+        root.join("lib").display(),
+    );
+    let text = r#"from Prim.Native.Char use Char
+from Prim.Native.String use String, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+texts : ◌≢◌ {A = String} "commit" "push"
+texts h = absurd (grind_qf h)
+
+a_prefix : ◌≢◌ {A = String} "push" "pushed"
+a_prefix h = absurd (grind_qf h)
+
+empty : ◌≢◌ {A = String} "" "x"
+empty h = absurd (grind h)
+
+characters : ◌≢◌ {A = Char} "a" "b"
+characters h = absurd (grind_qf h)
+
+a_variable : (s : String) → s ≡ "commit" → s ≢ "push"
+a_variable s p q = absurd (grind_qf (p, q))
+
+the_same : (s : String) → s ≡ "commit" → "commit" ≡ s
+the_same s p = grind_qf p
+
+against_a_constructor : (c : Char) (s : String) → (c ∷ s) ≢ ""
+against_a_constructor c s h = absurd (grind_qf h)
+
+by_its_first : (c : Char) (s : String) → (c ∷ s) ≡ "push" → c ≡ "p"
+by_its_first c s h = grind_qf h
+"#;
+    let files = [("antt-project.json", project.as_str()), ("Lib.antt", text)];
+    let out = run_as("check", "literals-apart", &files);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("8 declaration(s) admitted"), "{said}");
 }

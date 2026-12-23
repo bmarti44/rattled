@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two literals that differ are apart.
 
 //! Which terms are equal in the case at hand, and why.
 //!
@@ -313,15 +314,17 @@ impl Search<'_, '_, '_> {
     /// How well it shows the form of its class; 0 if not at all.
     fn rank(&self, n: N) -> u8 {
         match self.head(n) {
-            Head::Num(_) => 2,
-            Head::Suc | Head::Lit(_) | Head::Con(_) | Head::Rec(_) => 1,
-            Head::Data(..) | Head::Record(..) | Head::Path | Head::Type(_) => 1,
-            Head::Code(..) => 1,
+            Head::Num(_) => 3,
+            Head::Suc | Head::Con(_) | Head::Rec(_) => 2,
+            Head::Data(..) | Head::Record(..) | Head::Path | Head::Type(_) => 2,
+            Head::Code(..) => 2,
+            // (a constructor's application, to which a literal computes, shows more)
+            Head::Lit(_) => 1,
             _ => u8::from(self.node(n).val.tag() == antt_values::Tag::Lam),
         }
     }
 
-    /// The term of the class that shows its form: a numeral if any; else `suc`, a constructor, literal, record, code or type former.
+    /// The term of the class that shows its form: a numeral if any; else `suc`, a constructor, record, code or type former; else a literal.
     pub fn form(&self, n: N) -> Option<N> {
         let it = self.equal.form.get(self.root(n).0).checked_sub(1).map(N);
         it.or_else(|| (self.rank(n) > 0).then_some(n))
@@ -611,6 +614,10 @@ impl Search<'_, '_, '_> {
                 let plain = (0..moves.len()).filter(|&k| !moves[k]);
                 plain.for_each(|k| self.by_a_field(x, y, k));
             }
+            // (texts or characters: the constructors to which they compute say the rest, as in `cc`)
+            (Head::Lit(_), Head::Lit(_)) => [x, y].into_iter().for_each(|it| self.peels(it)),
+            (Head::Lit(_), Head::Con(_)) => self.peels(x),
+            (Head::Con(_), Head::Lit(_)) => self.peels(y),
             (Head::Rec(_), Head::Rec(_)) => {
                 let plain = self.plain_fields(x);
                 for k in 0..self.fields(x).len() {
@@ -621,6 +628,22 @@ impl Search<'_, '_, '_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Joins a literal to its outermost constructor's application, to which it computes.
+    fn peels(&mut self, n: N) {
+        let (v, ty) = (self.shown(n), self.type_of(n));
+        // (written out: a machine that keeps literals folded would give the literal back)
+        let folded = std::mem::replace(&mut self.tc.m.keeps_folded, false);
+        let (c, fields) = self.tc.m.peel(v);
+        let fields = fields.to_vec();
+        let written = self.tc.m.con_value(c, &fields);
+        self.tc.m.keeps_folded = folded;
+        let to = self.read(written, ty);
+        if to != n && !self.same(n, to) {
+            self.add(to);
+            self.computes(n, [None, None], to);
         }
     }
 
