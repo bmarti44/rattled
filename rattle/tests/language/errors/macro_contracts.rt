@@ -76,3 +76,9 @@ forgets!(fn documented() spec /** This doesn't hide the clause. */ { false } {})
 
 // This is a name too, and not the number 1.
 below!(a_name_like_a_number, _1);
+
+// An impl's header can have a clause with no `fn` before it.
+forgets!(impl Weighed for u16 total_if { true } {});
+
+// These start no clause.
+forgets!(total_if, panics_only_if: bool);

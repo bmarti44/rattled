@@ -70,4 +70,10 @@ error: a `$name` in antt text has to be a number with no sign or suffix, `true`,
 78 | below!(a_name_like_a_number, _1);
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 12 errors
+error: a contract can't be passed to a macro
+  --> macro_contracts.rt:81:1
+   |
+81 | forgets!(impl Weighed for u16 total_if { true } {});
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 13 errors
