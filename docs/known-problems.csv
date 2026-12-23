@@ -591,7 +591,7 @@ C4,"Foreign memory effects, syscalls, thread behavior, initialization, floating-
 C5,"No stable, independently specified general-purpose Rattle ABI. Cross-language interoperability is principally through C.","inventory; FFI documentation, creator discussion",no,no,-,limit,C is the common interface between languages
 C6,"An export with the name of one of libc's functions, like `close`, replaces it with no warning.",rattle/compiler/backend/abi/ffi/README.md:44,yes,yes,3,open,
 C7,"An enum that comes from foreign code isn't masked, as a `bool` is. If the other side leaves stray high bits in it, the result is invalid and the import's axiom is false.",rattle/compiler/backend/abi/ffi/README.md:25,yes,yes,3,open,
-D1,Bootstrap takes an estimated 4–6 hours on 12 cores and 32 GiB. A rebuild from an existing compiler takes about 45 minutes. Ordinary use asks for 16 GiB and approximately 10 GB disk.,inventory; Build instructions; reports #1605 #1644,no,no,4,open,
+D1,Bootstrap takes an estimated 4–6 hours on 12 cores and 32 GiB. Ours took 4.7 hours on 4 cores and 16 GB. A rebuild from an existing compiler takes about 45 minutes. Ordinary use asks for 16 GiB and approximately 10 GB disk.,inventory; Build instructions; reports #1605 #1644,no,no,4,open,
 D2,"The full test and compiler-proof suites require about 90 and 45 minutes respectively, 32 GiB memory and 100 GB disk in the published setup. Independent dual-kernel reconstruction can require about 41 GB.","inventory; Testing, recheck",no,no,2,open,
 D3,"Bootstrap parallelism uses host memory and processor information, which can exceed container limits. Different stages use different controls. Healthy builds can be silent for an hour.","inventory; Bootstrap steps, workshop measurements, CI installation; reports #116",no,no,3,open,
 D4,"Incremental proof development and incremental execution are separate workflows. `.dev` checks are partial, and CLI watch/incremental builds require unproved mode and exclude O3.","inventory; Guide, CLI implementation",no,no,2,open,
@@ -801,7 +801,7 @@ I1548,"2,122.25% faster layout for a generated 2,048-tag enum (P3)",PR #1548,no,
 I1575,remove the folders that the cli_interface tests leave (D18),PR #1575,no,no,3,fixed,"antt/crates/antt/tests/cli_interface.rs (no test, since it is about what these tests leave)"
 I1584,"shape_report: Triangle::area returns zero for valid sides (2^52, 2^52, 1) (P7)",issue #1584; fix offered in #1648,no,no,3,open,
 I1592,carry-nat: a mistyped --check after the root must not become a write (D11),issue #1592; fix offered in #1602,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
-I1595,"Docs vs observed behaviour: derived partial_cmp, local Box-move guard, lock()/join() in the Rust dialect, stage0 memory note (D16/F4/F9)",issue #1595; fix offered in #1605,no,yes,3,open,
+I1595,"Docs vs observed behaviour: derived partial_cmp, local Box-move guard, lock()/join() in the Rust dialect (D16/F4/F9)",issue #1595; fix offered in #1605,no,yes,3,open,
 I1611,Fix/dns cname rdata boundary - reject malformed CNAME records with trailing RDATA bytes (L10),PR #1611,no,no,3,open,
 I1616,antt-elab: no interface stands for a text that can't be looked at (E291) (K6),PR #1616,no,yes,3,fixed,antt/crates/antt/tests/cli_interface.rs (no_interface_stands_for_a_text_that_cannot_be_looked_at)
 I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,fixed,antt/crates/antt-tree/src/bytes.rs (a_bool_is_zero_or_one)

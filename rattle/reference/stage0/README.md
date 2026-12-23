@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: the memory that the compiler takes. -->
 # Compiling from source with AnTT
 
 `stage0.sh` takes Rattle source to an x86-64 Linux executable, using only AnTT, Bash and the GNU utilities. The grammar's spec parses, the reference resolves, types and elaborates, the typed body's spec lowers to MIR, and [the backend](../../bootstrap/README.md) writes the machine code.
@@ -18,7 +19,7 @@ reference/stage0/stage0.sh --unproved crates ./app
 
 Each line of `crates` has a crate's name, its root file relative to that list, and the earlier crates that it uses. The first is `core`. The last has `main`, which returns a `u8` or an `ExitCode`.
 
-`core` alone takes a few minutes, and the compiler about two hours on 12 cores. Resolving `std`'s names takes 17 GB, whatever `JOB_MEMORY` is.
+`core` alone takes a few minutes, and the compiler about two hours on 12 cores. A machine with 16 GB of memory is enough for the compiler: all of the bootstrap's processes together took 8.1 GiB there.
 
 | Variable | Meaning | Default |
 |---|---|---|
