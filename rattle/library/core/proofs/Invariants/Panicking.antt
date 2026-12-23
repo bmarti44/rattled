@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a failed bounds check says the index and the length.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Panicking {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -15,7 +16,7 @@ panicking-append = record {
 
 abbrev pub panicking-append_number : asked_for.panicking-append_number-given
 panicking-append_number = record {
-  loop-start = λ it. 1 ≤ it.start × it.start ≤ 11;
+  loop-start = λ it. it.start ≤ 20;
   loop-start-measure = λ it. it.start;
 }
 

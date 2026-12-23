@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a failed bounds check says the index and the length.
 
 //! How the library panics.
 
@@ -37,8 +38,8 @@ impl Location {
             let whole: &[u8] = &unpacked;
             let path = whole.split_at(1).1.split_at(unpacked[0] as usize).0;
             len = append(&mut bytes, len, path);
-            len = append_number(&mut bytes, len, (number >> 32) + 1);
-            len = append_number(&mut bytes, len, (number & 0xffff_ffff) + 1);
+            len = append_number(&mut bytes, len, ":", (number >> 32) + 1);
+            len = append_number(&mut bytes, len, ":", (number & 0xffff_ffff) + 1);
         }
         LocationText { bytes, len }
     }
@@ -74,13 +75,36 @@ pub const fn abort(text: &str) -> !
     ensures { ⊥ }
     panics_only_if { ⊤ }
 {
+    abort_at(text.as_bytes(), aborting_caller().text().as_bytes())
+}
+
+/// The message is these five in a row, like `index out of bounds: the len is 2 but the index is 3`.
+#[inline(never)]
+#[track_caller]
+pub const fn abort_bounds(
+    before: &str,
+    first: usize,
+    between: &str,
+    second: usize,
+    after: &str,
+) -> !
+    ensures { ⊥ }
+    panics_only_if { ⊤ }
+{
+    let mut buffer = [0; 128];
+    let mut end = append_number(&mut buffer, 0, before, first as u64);
+    end = append_number(&mut buffer, end, between, second as u64);
+    end = append(&mut buffer, end, after.as_bytes());
+
+    let whole: &[u8] = &buffer;
+    let text = if end <= whole.len() { whole.split_at(end).0 } else { whole };
     abort_at(text, aborting_caller().text().as_bytes())
 }
 
 /// Prints the first 1,024 bytes of the message, and ends the program. Nothing that it calls may panic.
 /// The location is like `main.rs:15:9`, or is empty.
 #[inline(never)]
-pub const fn abort_at(text: &str, location: &[u8]) -> !
+const fn abort_at(text: &[u8], location: &[u8]) -> !
     ensures { ⊥ }
     panics_only_if { ⊤ }
 {
@@ -93,7 +117,7 @@ pub const fn abort_at(text: &str, location: &[u8]) -> !
         end = append(&mut buffer, end, location);
         end = append(&mut buffer, end, ":\n".as_bytes());
     }
-    end = append(&mut buffer, end, text.as_bytes());
+    end = append(&mut buffer, end, text);
     end = append(&mut buffer, end, "\n".as_bytes());
 
     let whole: &[u8] = &buffer;
@@ -110,7 +134,7 @@ pub const fn failed_operator(reason: u8) -> !
     ensures { ⊥ }
     panics_only_if { ⊤ }
 {
-    abort_at(failure(reason), &[])
+    abort_at(failure(reason).as_bytes(), &[])
 }
 
 /// The same, where the operator has a location. It takes the parts, so that the call is one statement.
@@ -119,7 +143,7 @@ pub const fn failed_operator_at(reason: u8, file: &'static File, number: u64) ->
     ensures { ⊥ }
     panics_only_if { ⊤ }
 {
-    abort_at(failure(reason), Location::At(file, number).text().as_bytes())
+    abort_at(failure(reason).as_bytes(), Location::At(file, number).text().as_bytes())
 }
 
 const fn failure(reason: u8) -> &'static str {
@@ -146,17 +170,18 @@ const fn bytes_of(file: &File) -> [u8; 256] {
     bytes
 }
 
-/// Appends a colon, and then the last ten digits.
-const fn append_number(buffer: &mut [u8], end: usize, mut number: u64) -> usize {
-    let (mut digits, mut start) = ([b':'; 11], 11);
-    while start > 1 && (number > 0 || start == 11) {
+/// Appends the text, and then the number.
+const fn append_number(buffer: &mut [u8], end: usize, text: &str, mut number: u64) -> usize {
+    let (mut digits, mut start) = ([b'0'; 20], 20);
+    while start > 0 && (number > 0 || start == 20) {
         start -= 1;
         digits[start] = b'0' + (number % 10) as u8;
         number /= 10;
     }
 
     let all: &[u8] = &digits;
-    append(buffer, end, all.split_at(start - 1).1)
+    let end = append(buffer, end, text.as_bytes());
+    append(buffer, end, all.split_at(start).1)
 }
 
 /// Copies as much as fits, and gives the new end.
