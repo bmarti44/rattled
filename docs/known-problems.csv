@@ -627,7 +627,7 @@ I17,stop argument lookup at the product sign (V2),PR #17,yes,yes,3,fixed,rattle/
 I18,"rattle/logic/floats: project file misses the char and string extensions, so antt check . fails on 354 modules (B15)",issue #18; fix offered in #39,no,no,3,open,
 I19,"antt: no .gitattributes, so a CRLF checkout (Git for Windows default) can't check any file (M10)",issue #19; fix offered in #40 #57,no,no,3,open,
 I20,antt help NAME exits 0 and prints the full usage when NAME is no command (D8),issue #20; fix offered in #41,no,no,3,open,
-I21,preserve float spelling in concat! (F5),PR #21,yes,yes,3,open,
+I21,preserve float spelling in concat! (F5),PR #21,yes,yes,3,fixed,rattle/tests/dialect/scopes/src/literals.rs
 I22,allow bare carriage returns in plain Rust comments (F13/F5),PR #22,no,yes,3,open,
 I23,ignore grouping parentheses when counting pattern binders (V2),PR #23,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/parsed.rs
 I25,index core declarations alongside their uses (P4),PR #25,no,no,5,open,
