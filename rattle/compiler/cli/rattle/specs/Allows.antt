@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a step that shows MIR.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -126,6 +127,7 @@ allowances = [
   ("config::workers", calls_named [ "close", "fstat", "openat", "read", "write" ]),
   ("config::workers_for_library", calls_named [ "write" ]),
   ("expand::run", unrestricted),
+  ("explain::run", calls_named [ "close", "fstat", "openat", "read", "write" ]),
   ("hosted::compile", unrestricted),
   ("hosted::executable", unrestricted),
   ("hosted::write_executable", unrestricted),

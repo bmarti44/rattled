@@ -1,0 +1,9 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Explain {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.rattle.crate.given {𝓁} as goal
+
+abbrev pub explain-written : goal.explain-written-given {0}
+explain-written = record { loop-parts = λ now. Unit; loop-left = λ now. Unit }

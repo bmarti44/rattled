@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: --output_groups=mir gives the MIR.
 
 """Rules for the crates that this compiler builds.
 
@@ -217,7 +218,7 @@ def _library_impl(ctx):
     crate = _compile(ctx)
     beside = [crate.bodies, crate.dev_objects, crate.exports, crate.objects]
     code = depset([crate.interface, crate.codegen_interface], transitive = beside)
-    common = [crate, foreign_info(ctx), OutputGroupInfo(code = code)]
+    common = [crate, foreign_info(ctx), OutputGroupInfo(code = code, mir = crate.mir)]
     if not ctx.attr.proved:
         return common + [DefaultInfo(files = code)]
 
@@ -249,7 +250,7 @@ def _binary_impl(ctx):
     else:
         executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate))
     published = _publish(ctx, executable)
-    return [crate, DefaultInfo(executable = published, files = depset([published] + listed)), OutputGroupInfo(_validation = checks)]
+    return [crate, DefaultInfo(executable = published, files = depset([published] + listed)), OutputGroupInfo(_validation = checks, mir = crate.mir)]
 
 def _test_impl(ctx):
     files = [ctx.file._runner, ctx.executable.harness, ctx.executable.io_harness, ctx.attr.crate[CrateInfo].test_list]
@@ -272,7 +273,7 @@ def _imports_impl(ctx):
 def _hosted_binary_impl(ctx):
     crate = ctx.attr.crate[CrateInfo]
     executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate), [ctx.executable.image])
-    return [crate, DefaultInfo(executable = _publish(ctx, executable))]
+    return [crate, DefaultInfo(executable = _publish(ctx, executable)), OutputGroupInfo(mir = crate.mir)]
 
 def _check_axioms(ctx):
     """Foreign code can run with no import, as a constructor does."""
@@ -289,7 +290,7 @@ def _conditional_binary_impl(ctx):
     listed = ctx.actions.declare_file(ctx.label.name + ".verdict.axioms")
     executable = prove_and_compile(ctx, proof, options, _hints(ctx, crate), [image] + _profile(ctx), [listed])
     published = _publish(ctx, executable)
-    return [crate, DefaultInfo(executable = published, files = depset([published, listed])), OutputGroupInfo(_validation = proof.checks)]
+    return [crate, DefaultInfo(executable = published, files = depset([published, listed])), OutputGroupInfo(_validation = proof.checks, mir = crate.mir)]
 
 _STEP_ATTRIBUTES = LIMIT_ATTRIBUTES | {
     "large": attr.bool(doc = "Its proving steps reserve more memory. Outside the library and the compiler, its theorem also has fewer threads."),

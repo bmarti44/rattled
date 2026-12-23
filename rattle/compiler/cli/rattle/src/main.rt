@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a step that shows MIR.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -14,6 +15,7 @@ mod bodies;
 mod build;
 mod config;
 mod expand;
+mod explain;
 mod foreign;
 mod hosted;
 mod ids;
@@ -94,6 +96,7 @@ fn run() -> Result<(), String>
 
     match arguments.step {
         Step::Expand => expand::run(&arguments, &pool),
+        Step::Explain => explain::run(&arguments),
         Step::Logic => proofs::logic(&arguments),
         Step::Contracts => proofs::contracts(&arguments, &pool),
         Step::Theorem => proofs::theorem(&arguments, &pool),

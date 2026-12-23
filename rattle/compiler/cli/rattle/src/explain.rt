@@ -1,0 +1,146 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Shows a reader what the compiler made of each function: its MIR, with names in place of ids.
+
+use base::{ItemId, Name};
+use cli::arguments::Arguments;
+use cli::disk;
+use cli::header::Kind;
+use codegen::Unit;
+use mir::{Arm, Body, Function, Statement};
+use mir_library::Foreign;
+use std::collections::HashMap;
+use std::fmt::{self, Write};
+
+#[never_panics]
+#[unconfined]
+pub fn run(arguments: &Arguments<'_>) -> Result<(), String> {
+    let mut crates = Vec::new();
+    for path in &arguments.inputs {
+        let (_, mir) = disk::read_with_limits::<(Unit, Foreign)>(
+            path,
+            Kind::Mir,
+            arguments.limits,
+        )?;
+        crates.push(mir);
+    }
+
+    let mut names = HashMap::new();
+    for (unit, foreign) in &crates {
+        for function in unit.functions() {
+            names.insert(function.id(), function.name());
+        }
+        for declaration in unit.declarations() {
+            names.insert(declaration.id(), declaration.name());
+        }
+        for name in foreign.names() {
+            names.insert(object::foreign_id(name.as_str()), name);
+        }
+    }
+
+    let only = &arguments.only;
+    let mut text = String::new();
+    for (unit, _) in &crates {
+        for function in unit.functions() {
+            let path = function.name().as_str();
+            if only.is_empty() || only.iter().any(|it| path.starts_with(*it)) {
+                let body = written(function.item().get()).map_err(|_| String::from(
+                    "error: can't write a function as text",
+                ))?;
+                text.push_str(&format!("fn {path}\n"));
+                text.push_str(&with_names(&body, &names));
+            }
+        }
+    }
+    if text.is_empty() && !only.is_empty() {
+        return Err(String::from("error: no function's path starts with what `--only` gives"));
+    }
+    disk::write(arguments.output, text.as_bytes())
+}
+
+/// What is left to write of a body.
+#[derive(Drop)]
+enum Part<'a> {
+    Statements(Body<'a>),
+    /// What tells the next body from the statement's others.
+    Label(String),
+}
+
+#[never_panics]
+fn written(function: Function<'_>) -> Result<String, fmt::Error> {
+    let mut text = String::new();
+    writeln!(
+        text,
+        "  generics: {:?}\n  parameters: {:?}\n  result: {:?}\n  variables: {:?}\n  entry: {:?}\n  body:",
+        function.generics,
+        function.parameters,
+        function.result,
+        function.variables,
+        function.entry
+    )?;
+
+    // The next part is the last one. This doesn't recurse, since bodies can nest deeply.
+    let mut parts = vec![(2usize, Part::Statements(function.body))];
+    while let Some((depth, part)) = parts.pop() {
+        let margin = "  ".repeat(depth);
+        let mut body = match part {
+            Part::Statements(body) => body,
+            Part::Label(label) => {
+                writeln!(text, "{margin}{label}")?;
+                continue;
+            }
+        };
+        let Some(statement) = body.next() else {
+            continue;
+        };
+        writeln!(text, "{margin}{statement:?}")?;
+        parts.push((depth, Part::Statements(body)));
+
+        let inner = depth.saturating_add(1);
+        match statement {
+            Statement::WithStorage(_, _, it)
+            | Statement::WithWitness(_, _, _, _, it)
+            | Statement::Block(it)
+            | Statement::Loop(it) => parts.push((inner, Part::Statements(it))),
+            Statement::Cond(_, on_true, on_false) => {
+                parts.push((inner, Part::Statements(on_false)));
+                parts.push((depth, Part::Label(String::from("else"))));
+                parts.push((inner, Part::Statements(on_true)));
+            }
+            Statement::Switch(_, arms, last) => {
+                parts.push((inner, Part::Statements(last)));
+                parts.push((depth, Part::Label(String::from("else"))));
+                let mut left: Vec<Arm<'_>> = arms.collect();
+                while let Some(arm) = left.pop() {
+                    parts.push((inner, Part::Statements(arm.body)));
+                    let mut label = String::from("case ");
+                    write!(label, "{:?}", arm.keys)?;
+                    parts.push((depth, Part::Label(label)));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(text)
+}
+
+/// An id that has no name in these files, such as a trait's, stays a number.
+#[never_panics]
+fn with_names(text: &str, names: &HashMap<ItemId, &Name>) -> String {
+    let mut parts = text.split("ItemId { hash: ");
+    let mut named = String::from(parts.next().unwrap_or(""));
+    for part in parts {
+        if let Some((hash, rest)) = part.split_once(" }")
+            && let Ok(bits) = hash.parse::<u64>()
+            && let Some(name) = names.get(&ItemId::from_bits(bits))
+        {
+            named.push_str(name.as_str());
+            named.push_str(rest);
+        } else {
+            named.push_str("ItemId { hash: ");
+            named.push_str(part);
+        }
+    }
+    named
+}

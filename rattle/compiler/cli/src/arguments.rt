@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no output overwrites an input, whichever option names it and however it is spelled.
+// Changed by the Rattled project: no output overwrites an input, whichever option names it and
+// however it is spelled, and a step that shows MIR.
 
 //! The command line.
 
@@ -27,6 +28,7 @@ steps:
   link OBJECT...          write an executable that runs the crate's main
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
+  explain MIR...          write the MIR of these crates' functions, for a reader
   logic                   check the logic into a folder, for the steps below
   contracts ROOT          check the crate's specs/, and write what other crates' proofs rely on
   theorem ROOT            check the crate's proofs/ and any --spec, and write its theorem
@@ -76,7 +78,8 @@ options:
   --antt NAME=FILE          a file of specs/ or proofs/, like Lib.antt=specs/Lib.antt;
                             proofs/Impls.antt goes with the specs, as ../proofs/Impls.antt
   --spec NAME=FILE          a file of specs/, for a theorem that isn't given its own contracts
-  --only PREFIX             prove only the functions so named, and those that they use
+  --only PREFIX             prove only the functions so named, and those that they use; for explain,
+                            write only those whose path starts so, as in core::option::
   --trial                   report what is unproved, and write no theorem; the full step can still
                             fail after it, as on an asm fn's bytes
   --no-callees              with --trial and --only, leave the functions that those use unproved
@@ -164,6 +167,7 @@ pub enum Step {
     Link,
     Interpret,
     Expand,
+    Explain,
     Logic,
     Contracts,
     Theorem,
@@ -695,6 +699,7 @@ fn writes_unproved(step: Step) -> bool {
         | Step::Export
         | Step::Interpret
         | Step::Expand
+        | Step::Explain
         | Step::Logic
         | Step::Contracts
         | Step::Theorem
@@ -729,6 +734,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
         "link" => Ok(Step::Link),
         "interpret" => Ok(Step::Interpret),
         "expand" => Ok(Step::Expand),
+        "explain" => Ok(Step::Explain),
         "logic" => Ok(Step::Logic),
         "contracts" => Ok(Step::Contracts),
         "theorem" => Ok(Step::Theorem),

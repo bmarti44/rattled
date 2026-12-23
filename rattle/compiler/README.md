@@ -106,7 +106,7 @@ Run a test from `rattle/` with `bazel test LABEL`, on x86-64 Linux. A target `NA
 | A drop or the order of evaluation is wrong | `elaborate/src/drops/`, `elaborate/src/walk/` | `//compiler/elaborate/tests/order:order_interpreter_test` |
 | A cast or an operator is wrong | `elaborate/src/walk/operations.rt` picks a checked, lossy or plain one. `lower/src/emitter/` writes it. | `//compiler/lower/tests:lower_tests_run` |
 | A constant has the wrong value | `driver/src/evaluate.rt`, `interpreter/` | `//compiler/interpreter/tests:interpreter_tests_run` |
-| MIR is wrong otherwise | `lower/` | `//compiler/lower/tests:lower_tests_run` |
+| MIR is wrong otherwise | `lower/`. `rattle explain` shows MIR. | `//compiler/lower/tests:lower_tests_run` |
 | Machine code is wrong, dev | `backend/passes/quick-specialize/`, `backend/codegen/quick/` | `//compiler/backend/codegen/quick/tests/runs:flat_runs_test` |
 | Machine code is wrong, O3 | `backend/passes/optimize/`, `backend/codegen/optimizing/` | `//compiler/backend/codegen/optimizing/tests/runs:o3_runs_test` |
 | A foreign call or an exported symbol is wrong | `resolve/src/headers/extern_function.rt` reads an export's name, `backend/abi/ffi/hosted/src/boundary.rt` refuses reserved ones | `//tests/ffi/library:c_main_test` |
