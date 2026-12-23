@@ -128,6 +128,13 @@ class OnGithub(unittest.TestCase):
                 with mock.patch.multiple(upstream, features=lambda has=processor: has, main=mock.Mock(return_value="its word")):
                     self.assertEqual((upstream.rest(folder), upstream.main.mock_calls), (said, ran))
 
+    def test_more_failures_than_a_verdict_names(self):
+        names = [f"{number:02}_test" for number in range(20)]
+        found = self.found(summary("//a:19_test", "FAILED"), ended=3, **dict.fromkeys(names, "PASSED"))
+        lines = self.shown(found).splitlines()
+        self.assertEqual(lines[1:3], ["  EXIT CODE 3: bazelisk test", "  FAILED: //a:19_test"])
+        self.assertEqual((len(lines[1:13]), lines[13]), (12, "  AND 11 MORE: the run's page names them, below each part"))
+
     def test_bazel_that_fails_though_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"), ended=1)
         self.assertEqual(upstream.report(found), ["FAIL 2 targets: 2 PASSED", "- EXIT CODE 1: `bazelisk test`"])

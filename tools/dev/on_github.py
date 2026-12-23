@@ -19,21 +19,26 @@ import tests
 EVERY = 120  # seconds between two questions
 PATIENCE = 35  # questions in a row that it may leave without an answer
 
+NAMED = 12  # failures that a verdict names, so that it stays on one screen with the log below them
+
 
 def verdict(passed, whole, found, about, log):
     """What to say of a run: how many targets passed, which failed, and the most useful log.
 
     `passed` is GitHub's word on the run, `whole` says whether every part has results, and `log` gets GitHub's log.
     """
-    # What didn't build comes first, since tests fail because of it.
-    failed = sorted((name for name in found if not tests.is_good(found[name])), key=lambda name: name.startswith("//"))
+    # What didn't build comes first, since tests fail because of it, and what only has no result last.
+    failed = [name for name in found if not tests.is_good(found[name])]
+    failed.sort(key=lambda name: (name.startswith("//"), found[name]["status"] == "NO RESULT"))
     if passed and whole and not failed:
         return [f"{tests.summary(found)}, {about}, development check"]
     first = tests.summary(found)
     if not failed:
         first = first.replace("PASS", "FAIL, though no target did, of", 1) if whole else "FAIL without the results of all targets"
     lines = [f"{first}, {about}"]
-    lines += [f"  {found[name]['status']}: {name}" for name in failed[:8]]
+    lines += [f"  {found[name]['status']}: {name}" for name in failed[:NAMED]]
+    if failed[NAMED:]:
+        lines.append(f"  AND {len(failed[NAMED:])} MORE: the run's page names them, below each part")
     shown = next((name for name in failed if found[name].get("log")), "")
     return lines + ([f"== {shown}", *found[shown]["log"][:25]] if shown else first_error(log()))
 
