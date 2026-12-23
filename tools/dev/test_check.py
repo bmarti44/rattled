@@ -88,6 +88,13 @@ class PlantedFaults(unittest.TestCase):
         self.append("tools/ci/compiler-inputs", "echo $undefined_thing\n")
         self.assertEqual(self.check(), "FAIL shell")
 
+    def test_settings_in_the_root(self):
+        (self.copy / "docs/cargo").mkdir()
+        self.append("docs/cargo/config.toml", "[profile.release]\noverflow-checks = false\n")
+        self.assertTrue(self.check().startswith("PASS"))
+        (self.copy / ".cargo").symlink_to("docs/cargo")  # as good as a folder
+        self.assertEqual(self.check(), "FAIL root")
+
     def test_workflows(self):
         self.append(".github/workflows/compiler.yml", "      - run: echo ${{ nope.x }}\n")
         self.assertEqual(self.check(), "FAIL workflows")

@@ -12,6 +12,11 @@ from pathlib import Path
 import pinned
 
 UPSTREAM = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+# All that lies in the repository's root.
+ROOT = {
+    *(".agents", ".claude", ".github", ".gitignore", "AGENTS.md", "CLAUDE.md", "INTENT.md", "LICENSE", "NOTICE", "README.md"),
+    *("ROADMAP.md", "SECURITY.md", "antt", "dev", "docs", "rattle", "skills", "tools", "x86-model"),
+}
 # Files that end in one of these words, such as `a.json` and a test's `stdout`, can't hold a comment. NOTICE speaks for them.
 NO_COMMENTS = {"json", "lock", "svg", "png", "txt", "csv", "stdin", "stdout", "stderr", "status", "output"}
 
@@ -78,6 +83,12 @@ def rust(tree):
 def workflows(tree):
     files = [file for file in tree.ours if re.fullmatch(r"\.github/workflows/.*\.yml", file)]
     return tree.run([pinned.path("actionlint"), "-shellcheck", pinned.path("shellcheck"), *files])
+
+
+def root(tree):
+    """Cargo and others look there for settings, and the hash that names a compiler leaves those out."""
+    names = {file.split("/")[0] for file in tree.names("ls-files", "--cached", "--others", "--exclude-standard")}
+    return [f"{name}: put it into a folder. The root holds only what ROOT in tools/dev/check.py lists" for name in names - ROOT]
 
 
 def anchors(text):
@@ -187,7 +198,7 @@ def quiet(tree):
     ]
 
 
-RULES = [python, shell, rust, workflows, links, problems, notices, owner, short, private, quiet]
+RULES = [python, shell, rust, workflows, root, links, problems, notices, owner, short, private, quiet]
 
 
 # ---- The tests
