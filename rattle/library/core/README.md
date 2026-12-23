@@ -1,5 +1,7 @@
 # core
 
+<!-- Changed by the Rattled project: `ExactClone` is gone. -->
+
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
 ## Big ideas
@@ -144,7 +146,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 
 ### Traits and types
 
-- A clone needn't equal its original. An impl's `is_clone` relates the two, and says nothing by default. A tuple's or an array's is that of each part, and `specs/Traits/Clone.antt` has the lemmas that turn it into an equation. An impl's `exact` is a proof of that equation, if it has one, for the bound `ExactClone`. A tuple of over six fields has none.
+- A clone needn't equal its original. An impl's `is_clone` relates the two, and says nothing by default. A tuple's or an array's is that of each part, and `specs/Traits/Clone.antt` has the lemmas that turn it into an equation. An impl's `exact` is a proof of that equation, if it has one, and then the clone of a collection with such keys never stops the program. A tuple of over six fields has none.
 - `clone_from` is final. It clones the whole value and then drops the old one, so it reuses no buffer, and all of a collection's clones come before its drops. To keep a vector's buffer, call `clear` and `extend_from_slice`. A `clone` that calls it at its own type never ends.
 - `FnMut` and `FnOnce` aren't supertraits. An impl makes each `Fn` an `FnMut`, and another makes each `FnMut` with `Drop` an `FnOnce`.
 - `call_once` takes its closure by value. A `dyn` lists the private `object::shim::FnOnce` instead, whose only impl moves the closure out of its box.

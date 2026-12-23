@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ExactClone` is gone.
 
 mod invariants {𝓁} where
 pub mod Witnesses
@@ -66,8 +67,6 @@ pub from Rattle.descriptions.crate.invariants.Generics.ByLifetimes {𝓁} use
 pub from Rattle.descriptions.crate.invariants.Generics.Choices {𝓁} use
     generics-choices-impl-Generics-a-bind_calling, generics-choices-impl-Generics-a-bind_choices,
     generics-choices-impl-Generics-a-bind_last_choices
-pub from Rattle.descriptions.crate.invariants.Generics.ExactClones {𝓁} use
-    generics-exact_clones-add_laws
 pub from Rattle.descriptions.crate.invariants.Generics.Families {𝓁} use
     generics-families-impl-Generics-a-ask_bound, generics-families-impl-Generics-a-ask_type_family,
     generics-families-impl-Generics-a-assume_type_family_bounds,

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! A derived `Clone`'s `is_clone`, in the words of core's `specs/Derive/Clones.antt`.
 //!
@@ -11,14 +12,14 @@ use crate::data::derived::cycles::{holds, recurs};
 use crate::data::derived::{constructors, deriving_module, find_impl, part_of_tuple};
 use crate::data::values::field_name;
 use crate::names::{Library, Named, apply_all};
-use crate::scope::{Form, Scope, Shape, Value};
+use crate::scope::{Shape, Value};
 use crate::stating::{Stated, Written};
 use crate::terms::{Selection, Terms};
 use crate::{Error, Feature, if_stated};
 use antt::Term;
 use base::{ItemPath, Name};
 use types::{
-    DataRef, Field, Head, HeadRef, LangItem, Origin, Parameter, TraitImplRef, TraitRef, Variant,
+    DataRef, Field, Head, HeadRef, LangItem, Parameter, TraitImplRef, TraitRef, Variant,
 };
 
 /// core has a lemma for each length of tuple up to this one.
@@ -549,37 +550,6 @@ fn by_container(witness: &Value<'_>) -> Option<Reason> {
         ("alloc", "Vec") => Some(Reason::InList),
         _ => None,
     }
-}
-
-/// The witnesses of `Clone` whose `exact` this one's is known to need.
-pub fn cloned_contents<'a>(
-    scope: &mut Scope<'a>,
-    witness: &Value<'a>,
-) -> Result<Vec<Value<'a>>, Error> {
-    let mut contents = Vec::new();
-    let Form::Impl(it) = witness.form() else {
-        return Ok(contents);
-    };
-    if it.bound.subject.head() == Head::Tuple || by_container(witness).is_some() {
-        return Ok(clones_given_to(witness));
-    }
-
-    let whole = scope.part(witness, 0)?;
-    if let Some(ty) = whole.as_data()
-        && it.implementation.get().origin() == Origin::Derived
-        && !clones_by_copy(ty)
-    {
-        for (_, declared) in ty.variants_with_fields() {
-            for (_, field) in &declared {
-                if let Some(field) = if_stated(scope.evaluate(*field, &whole.arguments()))?
-                    && let Some(found) = if_stated(find_impl(scope, it.bound.of, &field))?
-                {
-                    contents.push(found);
-                }
-            }
-        }
-    }
-    Ok(contents)
 }
 
 pub(super) fn is_for_copy(witness: &Value<'_>) -> bool {

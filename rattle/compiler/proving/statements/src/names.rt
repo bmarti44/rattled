@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Where generated definitions are, and the logic's names that they cite.
 
@@ -245,16 +246,6 @@ impl Named {
     /// `record { name = term; .. }`
     pub fn into_record(self) -> Term {
         Term::record_value(self.into_fields())
-    }
-
-    /// `record { name = it.name; .. }`, where `it` is this local.
-    pub fn copied_from(&self, local: usize) -> Term {
-        let mut fields = Fields::Empty;
-        for (name, _) in self.entries.iter().rev() {
-            let name = without_identity(name);
-            fields = Fields::cons(name, Term::project(Term::Local(local), name), fields);
-        }
-        Term::record_value(fields)
     }
 
     /// `λ name ... body`

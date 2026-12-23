@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! States a crate's types, traits and contracts in the logic. antt checks each statement against
 //! `compiler/proving/descriptions`, so a change of meaning has to be made in both.
@@ -78,7 +79,7 @@ pub use data::rules::futures::{Holding, future_needs, type_slots};
 pub use data::rules::{Asks, MarkerRule, find_rules, marker_asks, rule_goal};
 pub use data::stages::{order_of, stage_of, state_stage, use_of};
 pub use data::{
-    DefaultSays, Ring, bounded_arguments, cloned_contents, clones_by_copy, constructors,
+    DefaultSays, Ring, bounded_arguments, clones_by_copy, constructors,
     copied_type, default_says, deriving_module, described_in, described_type, discriminants,
     field_name, goes_by_fields, has_held_types, has_marker_law, has_ownership, has_plain_name,
     has_recursive_reader, is_default_variant, is_recursive, private_field_names, reader_in_future,

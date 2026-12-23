@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! `F: FnMut(A) + Unconditional`, which adds the law `F-FnMut-unconditional` that `pre` always holds.
 
@@ -138,10 +139,6 @@ impl<'a> Scope<'a> {
 impl<'a> Terms<'a> {
     /// Its first argument only puts it in the universe that a header needs.
     pub(crate) fn type_of_unconditional(&mut self, witness: &Value<'a>) -> Result<Term, Error> {
-        if let Some(of) = self.scope.as_clone(witness)? {
-            return self.type_of_exact(of, witness);
-        }
-
         let (_, at) = self.scope.bound_of(witness)?;
         let binders = Named::new()
             .with("_", Term::UniverseAboveLevel(0))
@@ -189,10 +186,6 @@ impl<'a> Terms<'a> {
 
     /// The proof for a witness with no law to cite.
     pub(crate) fn draft_further(&mut self, call: &Forwarded<'a>) -> Result<Draft<'a>, Error> {
-        if let Some(of) = self.scope.as_clone(&call.witness)? {
-            return Ok(super::exact_clones::draft_exact(of, &call.witness));
-        }
-
         let Some((witness, field)) = self.scope.forwards_to(&call.witness)? else {
             return Ok(draft(trivial()));
         };

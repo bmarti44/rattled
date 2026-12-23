@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! A trait's generic methods: calling one through a bound, and showing that an impl has one.
 
@@ -55,7 +56,6 @@ pub(crate) struct Weakened<'a> {
     span: Span<'a>,
     strong: Expr<'a>,
     to: GivenTo,
-    is_exact: bool,
 }
 
 /// An impl's generic method, whose bounds are being shown.
@@ -239,7 +239,6 @@ impl<'a> Builder<'a> {
         }
         let all = self.ranked_needs(called)?;
         let ranked = self.only_own(called, all)?;
-        let are_exact = self.only_own(called, self.exact_needs(called.function)?)?;
         let own = self.show_own_at(position, constraint, need, Span::TheCall)?;
         let lifetimes = x.list(&self.own_instance(position, need).unwrap_or(Vec::new()));
         let shown = self.show_goal(Goal::WithGiven(
@@ -247,7 +246,6 @@ impl<'a> Builder<'a> {
             GivenTo::Method,
             given,
             ranked,
-            are_exact,
         ))?;
         let shown = self.at_bound_lifetimes(shown);
         self.place_hidden_bounds(called)?;
@@ -404,7 +402,6 @@ impl<'a> Builder<'a> {
         (to, serves): (GivenTo, Expr<'a>),
         shared: Option<&(Expr<'a>, Called<'a>)>,
     ) -> Showing<'a> {
-        self.check_exact(method)?;
         let (are_given, positions) = self.given_positions(method, &given)?;
         let found = ImplMethod {
             positions,

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! An item's generic parameters, flattened into the variables that its statement binds.
 //!
@@ -220,7 +221,6 @@ impl<'a> Scope<'a> {
         }
         if !is_data(item) && !matches!(item.kind(), KindRef::Trait(_)) {
             scope.add_unconditional_laws()?;
-            scope.add_exact_laws()?;
             scope.add_rules()?;
         }
         Ok(scope)

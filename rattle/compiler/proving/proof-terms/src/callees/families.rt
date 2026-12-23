@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Associated types that take types: using what a bound says of one, and showing that of an impl.
 
@@ -427,7 +428,6 @@ impl<'a> Builder<'a> {
                 own,
                 GivenTo::Family,
                 root.given_to_method(span),
-                Vec::new(),
                 Vec::new(),
             ),
             MethodOfRoot { rule, law, picked },

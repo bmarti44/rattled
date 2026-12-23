@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 use crate::slice::slots::fill_with_copies;
 use crate::slot::{Slot, copy_from};
@@ -10,7 +11,7 @@ pub trait Clone {
     /// How a value relates to its clone.
     ghost is_clone: { Self → Self → Type 0 } = { λ _ _. ⊤ };
 
-    /// A proof that each clone equals its original, if the impl has one. `ExactClone` asks for it.
+    /// A proof that each clone equals its original, if the impl has one. The five keyed collections read it.
     ghost exact: { specs.clone.Exact is_clone } = { None };
 
     fn clone(&self) -> Self
@@ -48,13 +49,6 @@ pub trait Clone {
         *self = Self::clone(source);
     }
 }
-
-/// A type whose clones equal their originals, as contracts see them. Write it beside a `Clone` bound.
-///
-/// The prover checks this, by `Clone`'s member `exact`, and the type checker doesn't.
-pub trait ExactClone {}
-
-impl<T> ExactClone for T {}
 
 /// This serves each `Copy` type that has no impl of its own.
 #[lang = "clone_for_copy"]

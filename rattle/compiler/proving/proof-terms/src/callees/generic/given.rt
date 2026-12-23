@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! What a generic member is given: its arguments' methods, with no promises.
 
@@ -25,14 +26,11 @@ impl<'a> Builder<'a> {
         to: GivenTo,
         given: &[(Need<'a>, Span<'a>)],
         ranked: &[Option<Ranked<'a>>],
-        are_exact: &[bool],
     ) -> Showing<'a> {
         let mut goals = Vec::new();
         for (index, (need, span)) in given.iter().enumerate() {
             goals.push(match (ranked.get(index), need) {
                 (Some(Some(it)), _) => Goal::Ranked(it.as_given(to), *span),
-                (_, Need::Method(witness, member)) if matches!(are_exact.get(index), Some(true)) =>
-                    Goal::GivenExact(witness.clone(), *member, *span),
                 _ => Goal::Given(need.clone(), *span, to),
             });
         }
@@ -68,7 +66,7 @@ impl<'a> Builder<'a> {
             self.assumed_by_code(witness, member)?,
         );
         let Some(rule) = self.by_implied(member, &given, &own)? else {
-            return self.show_weakened(witness, member, &[], span, to, false);
+            return self.show_weakened(witness, member, &[], span, to);
         };
         let need = Need::Method(witness.clone(), self.assuming(member, &own));
         Ok(Next::After(vec![Goal::Given(need, span, to)], Then::Apply(rule)))
@@ -162,7 +160,6 @@ impl<'a> Builder<'a> {
         fixed: &[Expr<'a>],
         span: Span<'a>,
         to: GivenTo,
-        is_exact: bool,
     ) -> Showing<'a> {
         let x = self.exprs;
         if let Some(method) = &self.method_of(witness, member)
@@ -198,7 +195,6 @@ impl<'a> Builder<'a> {
                 span,
                 strong,
                 to,
-                is_exact,
             }),
         ))
     }
@@ -225,7 +221,7 @@ impl<'a> Builder<'a> {
         self.declared_callable(&method, member)
     }
 
-    /// What a supplied method of `Clone` ensures, where clones are only known to be equal, or not at all.
+    /// What a supplied method of `Clone` ensures, where nothing is known of the clones.
     fn cloned_in_bulk(&self, method: &Weakened<'a>) -> Result<Expr<'a>, Unsupported> {
         let (x, item) = (self.exprs, method.member.declared.item());
         let lemmas = ItemPath::root("Rattle")
@@ -235,10 +231,6 @@ impl<'a> Builder<'a> {
             .child("Traits")
             .child("Hidden");
         let ensured = x.field(x.the("ensured"), "lower");
-        if method.is_exact {
-            let lemma = x.global(&lemmas, &format!("{}_equal", item.name()));
-            return Ok(x.apply(lemma, &[self.law_of_equal_clones(&method.witness)?, ensured]));
-        }
         let lemma = x.global(&lemmas, &format!("{}_weakened", item.name()));
         Ok(x.apply(lemma, &[ensured]))
     }
@@ -265,10 +257,6 @@ impl<'a> Builder<'a> {
             Some(LangItem::Clone) if declared.is_supplied() => (
                 x.the("required"),
                 x.lifted(self.cloned_in_bulk(method)?),
-            ),
-            _ if method.is_exact => (
-                x.the("required"),
-                self.equal_clone(&method.witness, self.callable(declared)?)?,
             ),
             _ if let Some(proof) = empty => (x.the("required"), x.lifted(proof)),
             _ => (x.the("required"), x.the("ensured")),

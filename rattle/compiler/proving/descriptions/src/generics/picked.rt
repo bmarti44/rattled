@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! A trait's generic methods. A bound has one at any arguments that meet the method's own bounds.
 //! The method's clauses can name only the ghost members that it is for all of.
@@ -9,7 +10,6 @@ ghost { from Rattle.descriptions.specs.Internal.Binders use Grows };
 ghost { from RattleLemmas.Results use IfOk };
 
 use super::binding::asked;
-use super::exact_clones::{exact_names, with_equality};
 use super::{Assumed, Binder, Generics};
 use crate::clauses::Clauses;
 use crate::functions::{Method, describe_signature};
@@ -181,7 +181,6 @@ pub fn describe_picked_method(
         types::KindRef::Function(it) => generics.own_type_bounds(it)?,
         _ => Vec::new(),
     };
-    let exact = exact_names(&generics.values, &generics.cloning);
     let described = record(vec![
         (
             "passed",
@@ -192,9 +191,9 @@ pub fn describe_picked_method(
             )?
         ),
         ("outlives", list(outlives)),
-        ("Ghosts", generics.values.type_of_ghosts(&binders, &exact)?),
-        ("given", generics.values.over_ghosts(&binders, &exact, given)?),
-        ("method", generics.values.over_ghosts(&binders, &exact, at_own)?),
+        ("Ghosts", generics.values.type_of_ghosts(&binders)?),
+        ("given", generics.values.over_ghosts(&binders, given)?),
+        ("method", generics.values.over_ghosts(&binders, at_own)?),
     ]);
     let body = over_picked(picked_arguments(&binders)?, described);
     Ok(generics.into_function(Term::pi("_", word("Picked"), word("PickedMethod")), body))
@@ -305,7 +304,6 @@ impl<'a> Values<'a> {
     fn type_of_ghosts(
         &mut self,
         binders: &[(String, Binder<'a>)],
-        exact: &[String],
     ) -> Result<Term, Error> {
         let (mut fields, mut position) = (Vec::new(), 0u64);
         for (_, binder) in binders {
@@ -321,7 +319,7 @@ impl<'a> Values<'a> {
             }
             let make = self.of_trait(&assumed.at, &assumed.witness, "-at-ghosts")?;
             let ty = word("DataAndLaws").apply(make.apply(picked_conditions(position)));
-            let earlier = self.picked_members(binders, exact, Some(position))?;
+            let earlier = self.picked_members(binders, Some(position))?;
             fields.push((format!("of-bound-{position}"), lets(earlier, ty)));
             position = position.saturating_add(1);
         }
@@ -331,12 +329,11 @@ impl<'a> Values<'a> {
     fn over_ghosts(
         &mut self,
         binders: &[(String, Binder<'a>)],
-        exact: &[String],
         body: Term,
     ) -> Result<Term, Error> {
         Ok(Term::lambda(
             "these-ghosts",
-            lets(self.picked_members(binders, exact, None)?, body),
+            lets(self.picked_members(binders, None)?, body),
         ))
     }
 
@@ -344,7 +341,6 @@ impl<'a> Values<'a> {
     fn picked_members(
         &mut self,
         binders: &[(String, Binder<'a>)],
-        exact: &[String],
         before: Option<u64>,
     ) -> Result<Vec<(String, Term)>, Error> {
         let (mut names, mut position) = (Vec::new(), 0u64);
@@ -369,9 +365,6 @@ impl<'a> Values<'a> {
                 call(make, vec![picked_conditions(position), ghosts])
             };
             names.push((name.clone(), members));
-            if exact.contains(name) {
-                names.push((name.clone(), with_equality(name)));
-            }
             position = position.saturating_add(1);
         }
         Ok(names)

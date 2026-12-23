@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ExactClone` is gone.
 
 -- A derived `Clone`'s `is_clone`, and the steps of its method's proof. The compiler cites these.
 mod Clones {𝓁} where
@@ -114,18 +115,6 @@ tuple-6 e0 e1 e2 e3 e4 e5 =
       (each.0 x.0 y.0 it.0 i, each.1.0 x.1 y.1 it.1.0 i, each.1.1.0 x.2 y.2 it.1.1.0 i,
         each.1.1.1.0 x.3 y.3 it.1.1.1.0 i, each.1.1.1.1.0 x.4 y.4 it.1.1.1.1.0 i,
         each.1.1.1.1.1 x.5 y.5 it.1.1.1.1.1 i)
-
--- A law takes a type that it ignores, to be in a header's universe.
-abbrev pub from_law : {Claim : Type 0} → (Type 𝓁 → Claim) → Option Claim
-from_law law = some (law (Unit {𝓁}))
-
-abbrev pub IsKnown : {Claim : Type 0} → Option Claim → Type 0
-IsKnown none = ⊥
-IsKnown (some _) = Unit
-
-pub law_from : {Claim : Type 0} (exact : Option Claim) → IsKnown exact → Type 𝓁 → Claim
-law_from none never _ = absurd never
-law_from (some law) _ _ = law
 
 -- ---- The proof
 

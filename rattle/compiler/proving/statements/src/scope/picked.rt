@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! The arguments that a caller picks for a trait's generic member. They are more slots, which stand for the
 //! fields of one variable, the logic's `Picked`. A second variable has their bounds' ghost members.
@@ -7,7 +8,6 @@
 use super::{Arguments, Region, Scope, Shape, Slot, Sort, Value};
 use crate::names::{Named, list, logic, quote_index};
 use crate::terms::{Selection, Terms};
-use crate::traits::exact_clones::exact_positions;
 use crate::writing::{Draft, argument};
 use crate::{Error, Feature, Flaw};
 use antt::Term;
@@ -143,25 +143,6 @@ impl<'a> Terms<'a> {
         }
 
         let position = position_of(self.scope.slots(), first_slot, index);
-        let members = self.draft_at_ghosts(witness, depth, position, is_declaring)?;
-        if !self.is_picked_exact(witness)? {
-            return Ok(members);
-        }
-        let again = self.draft_at_ghosts(witness, depth, position, is_declaring)?;
-        self.draft_with_equality(
-            witness,
-            members.project("clone-total_if"),
-            again.project("clone-allows"),
-        )
-    }
-
-    fn draft_at_ghosts(
-        &mut self,
-        witness: &Value<'a>,
-        depth: usize,
-        position: usize,
-        is_declaring: bool,
-    ) -> Result<Draft<'a>, Error> {
         let ghosts = if is_declaring {
             Term::Variable(Name::new(&nth_ghosts(position)))
         } else {
@@ -172,22 +153,6 @@ impl<'a> Terms<'a> {
         };
         let make = self.draft_cite_trait(witness, "at-ghosts")?;
         Ok(make.apply(picked_conditions(depth, position)).apply(ghosts))
-    }
-
-    /// Whether it is a generic method's own bound by `Clone`, with `ExactClone` beside it.
-    pub fn is_picked_exact(&mut self, witness: &Value<'a>) -> Result<bool, Error> {
-        let first = self.scope.first_route(witness);
-        if !self.is_picked(&first) || self.scope.as_clone(&first)?.is_none() {
-            return Ok(false);
-        }
-
-        let index = self.find_slot(&first, Sort::Members)?.index;
-        let (_, picked) = self.picking_of(index).ok_or(Error::BoundsOutOfOrder)?;
-        let position = position_of(self.scope.slots(), picked.first_slot, index);
-        Ok(
-            matches!(picked.member.kind(), KindRef::Function(_))
-                && exact_positions(picked.member)?.contains(&position),
-        )
     }
 
     /// Of the innermost picking.

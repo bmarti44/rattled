@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Traits and impls. A trait declares a record of members, and each impl is one of those.
 
@@ -7,7 +8,6 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 pub mod constants;
 pub mod default_bodies;
-pub(crate) mod exact_clones;
 pub mod families;
 pub mod generic_methods;
 pub mod object_traits;
@@ -193,9 +193,6 @@ pub(crate) fn state_trait<'a>(
     let has_defaults = ghosts.iter().all(|member| member.value.is_some());
     if can_be_picked(declared) && (has_defaults || generic_methods::has_picked_ghosts(declared)) {
         picking::define_parts(written, declared, stated, &mut terms, &ghosts)?;
-    }
-    if terms.scope.has_clone_bound()? {
-        exact_clones::define_fields(written, declared, stated, &mut terms, &ghosts)?;
     }
     define_effects(written, declared, stated, &mut terms)?;
     define_summaries(written, declared, stated, &mut terms)

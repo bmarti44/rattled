@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: where a spec or a variant needs parentheses. -->
+<!-- Changed by the Rattled project: where a spec or a variant needs parentheses, and `ExactClone` is gone. -->
 # Contracts
 
 A function's contract is one `spec`, which is any predicate on its run. The other clauses are sugar for one.
@@ -342,8 +342,6 @@ In a clause, `.N` on a tuple of 2 to 12 fields means what it does in code. A lon
 1. That the clone is equal, given that each of those is equality. A field that is just copied needs no premise, and two with one impl share theirs. core's `specs/Traits/Clone.antt` has the lemmas.
 
 That premise is false if the type is `Unseen`, or recurs through another of the crate's derives, or through any impl but those of `Box`, `Vec`, `Option`, arrays and pairs. It is also false if a field fits several impls, or its impl has a bound that leaves an associated type open. Nothing is then said of that field. Write the impl to say more.
-
-With `K: ExactClone` beside `K: Clone`, a function assumes the law `K-Clone-exact`, that a clone equals its original (`src/traits/exact_clones.rt`). A caller passes on its own law, or computes one from its impl's member `exact`. A derive has that if each of its premises' impls does. Through a bound, a generic method with those two of its own has equality as `is_clone`.
 
 A derived clone has its type's invariant as a goal. That has a default answer if each field whose name is in the invariant's text is just copied, which a generic type like `Option<u8>` isn't.
 

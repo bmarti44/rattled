@@ -50,8 +50,8 @@ CT48,"A `const fn`'s `requires` doesn't bind a constant that calls it, and an in
 CT49,"A library's theorem doesn't show the `requires` of a function that one of its statics, or an impl's constant, points to. Proved code can't call it that way, but unproved safe code can.",rattle/docs/THREAT_MODEL_DETAILS.md:168,yes,yes,3,open,
 CT50,"A precondition on the locks that a thread holds can contradict itself, and then any body meets the contract.",rattle/docs/THREAT_MODEL_DETAILS.md:169,yes,yes,3,open,
 CT51,An impl of `Display` can meet its contract by returning an error.,rattle/docs/THREAT_MODEL_DETAILS.md:170,yes,yes,3,open,
-CT52,A function needn't prove the `Unconditional` or `ExactClone` on its returned `impl Trait`. A proved caller that relies on it has to.,rattle/docs/THREAT_MODEL_DETAILS.md:171,yes,yes,3,open,
-CT53,"Code under `S: Dup<K>` needn't prove a `K: ExactClone` that the impl's header has, or that a method adds to the trait's `K: Clone`.",rattle/docs/THREAT_MODEL_DETAILS.md:172,yes,yes,3,open,
+CT52,A function needn't prove the `Unconditional` on its returned `impl Trait`. A proved caller that relies on it has to.,rattle/docs/THREAT_MODEL_DETAILS.md:171,yes,yes,3,open,
+CT53,"Code under `S: Dup<K>` needn't prove a `K: ExactClone` that the impl's header has, or that a method adds to the trait's `K: Clone`.",rattle/docs/THREAT_MODEL_DETAILS.md:172,yes,yes,3,fixed,rattle/library/std/tests/collections/lying_keys
 CT54,"Through a `dyn`, a starred clause's `Self-name` and a ghost parameter under `for<'a>` are read at `'static`.",rattle/docs/THREAT_MODEL_DETAILS.md:173,yes,yes,3,open,
 CT55,"Under a `for<..>` bound on `P`, a header that names `<P as Parse<..>>::Out` inside another bound, a field or an impl's associated type may have it at `'static`, or at another binder's lifetime.",rattle/docs/THREAT_MODEL_DETAILS.md:174,yes,yes,3,open,
 CT56,"A trait or a type that is imported or aliased under another name still goes by its own, as in `T-Shape` and `result-Shape`.",rattle/docs/THREAT_MODEL_DETAILS.md:178,yes,yes,3,open,

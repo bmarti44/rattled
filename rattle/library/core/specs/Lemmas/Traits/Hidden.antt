@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ExactClone` is gone.
 
 -- A `dyn` reads the values of its hidden type in another way, but sees the same slots as full.
 
-from Rattle.core.specs.Traits.Clone use AreClones, Equal, IsEquality, Relation
+from Rattle.core.specs.Traits.Clone use AreClones, Relation
 from Rattle.core.specs.Unsafe.Slot use filled
 from Rattle.core.specs.Unsafe.Slot.Owning use decode
 from RattleOwnership.Ends use Ends
@@ -74,7 +75,7 @@ mod _ {A B : Type 0} {is_clone : Relation A} (inner : Ends → Model → A) (out
   fill_in_bulk _ value _ ensured is =
       let (made, same, _) = ensured is in all_are_full _ value made same
 
--- A generic method knows nothing of its own bound's clones, or that they are equal.
+-- A generic method knows nothing of its own bound's clones.
 mod _ {A : Type 0} {is_clone : Relation A} where
   each_follows : (weaker : Relation A)
       → ((original clone : A) → is_clone original clone → weaker original clone)
@@ -107,21 +108,8 @@ mod _ {A : Type 0} {is_clone : Relation A} where
         → Clones (λ _ _. Unit) slots (λ _. items) result
     clone_in_bulk_weakened {items} = still_clones _ (λ _ _ _. tt) slots (λ _. items) result
 
-    pub clone_in_bulk_equal : {items : List A}
-        → IsEquality is_clone
-        → Clones is_clone slots (λ _. items) result
-        → Clones Equal slots (λ _. items) result
-    clone_in_bulk_equal {items} law = still_clones Equal law slots (λ _. items) result
-
     pub fill_in_bulk_weakened : {value : A}
         → Clones is_clone slots (λ made. replicate (length made) value) result
         → Clones (λ _ _. Unit) slots (λ made. replicate (length made) value) result
     fill_in_bulk_weakened {value} =
         still_clones _ (λ _ _ _. tt) slots (λ made. replicate (length made) value) result
-
-    pub fill_in_bulk_equal : {value : A}
-        → IsEquality is_clone
-        → Clones is_clone slots (λ made. replicate (length made) value) result
-        → Clones Equal slots (λ made. replicate (length made) value) result
-    fill_in_bulk_equal {value} law =
-        still_clones Equal law slots (λ made. replicate (length made) value) result

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! An item's generic parameters and bounds.
 //!
@@ -9,7 +10,6 @@ mod assuming;
 mod binding;
 mod by_lifetimes;
 mod choices;
-mod exact_clones;
 mod families;
 mod lives;
 mod naming;
@@ -123,7 +123,6 @@ pub struct Generics<'a> {
     on_account: Vec<Value<'a>>,
     /// The name of each bound by `Fn`, `FnMut` or `FnOnce`, with its witness, `Self` and tuple of arguments.
     called: Vec<(String, Value<'a>, Value<'a>, Value<'a>)>,
-    cloning: Vec<exact_clones::Cloning<'a>>,
     trail: Trail,
     /// The names of the bounds that are opened, but not yet bound.
     reserved: Vec<String>,
@@ -140,7 +139,6 @@ struct ListLengths {
     routes: usize,
     first_shared: usize,
     called: usize,
-    cloning: usize,
 }
 
 impl<'a> Generics<'a> {
@@ -254,7 +252,6 @@ impl<'a> Generics<'a> {
             unconditional: Vec::new(),
             on_account: Vec::new(),
             called: Vec::new(),
-            cloning: Vec::new(),
             trail: Trail::new(item.items()),
             reserved: Vec::new(),
             naming,
@@ -330,7 +327,6 @@ impl<'a> Generics<'a> {
     {
         if calls_closures {
             let mut laws = unconditional_laws(&mut self.values, &self.called, &self.unconditional)?;
-            exact_clones::add_laws(&mut self.values, &self.cloning, &mut laws);
             self.binders.append(&mut laws);
         }
 
@@ -576,7 +572,6 @@ impl<'a> Generics<'a> {
             bounds: self.bounds.len(),
             asked: self.asked.len(),
             called: self.called.len(),
-            cloning: self.cloning.len(),
         }
     }
 
@@ -586,7 +581,6 @@ impl<'a> Generics<'a> {
         self.bounds.truncate(lengths.bounds);
         self.asked.truncate(lengths.asked);
         self.called.truncate(lengths.called);
-        self.cloning.truncate(lengths.cloning);
         self.routes.truncate(lengths.routes);
         self.first_shared = lengths.first_shared;
     }

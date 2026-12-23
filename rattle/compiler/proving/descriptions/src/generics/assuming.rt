@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Binds what a bound brings, which includes the bounds in its trait.
 
@@ -373,16 +374,6 @@ impl<'a> Generics<'a> {
                 opened.subject.clone(),
                 passed.clone(),
             ));
-        }
-
-        let of = opened.declared.of.item();
-        if super::exact_clones::is_about_clones(of) {
-            self.cloning.push(super::exact_clones::Cloning {
-                name: opened.name.clone(),
-                of,
-                witness: opened.witness.clone(),
-                subject: opened.subject.clone(),
-            });
         }
     }
 

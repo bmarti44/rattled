@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Showing a need, whose proof may rest on other needs.
 
@@ -44,11 +45,8 @@ pub(crate) enum Goal<'a> {
         GivenTo,
         Vec<(Need<'a>, Span<'a>)>,
         Vec<Option<Ranked<'a>>>,
-        Vec<bool>,
     ),
     Given(Need<'a>, Span<'a>, GivenTo),
-    /// A `clone` that a generic method is given for an `ExactClone` bound.
-    GivenExact(Type<'a>, Member<'a>, Span<'a>),
     Entailed(Need<'a>, Span<'a>, Given<'a>),
     /// With a proof of a plain method's bounds, and that method.
     GenericMethodBy(Type<'a>, Member<'a>, Span<'a>, (Expr<'a>, Called<'a>)),
@@ -161,18 +159,8 @@ impl<'a> Builder<'a> {
             Goal::Fixed(witness, member, fixed, span) => self.show_fixed(
                 witness, *member, fixed, *span,
             ),
-            Goal::WithGiven(own, to, given, ranked, are_exact) => self.show_with_given(
-                *own, *to, given, ranked, are_exact,
-            ),
+            Goal::WithGiven(own, to, given, ranked) => self.show_with_given(*own, *to, given, ranked),
             Goal::Given(need, span, to) => self.show_given(need, *span, *to),
-            Goal::GivenExact(witness, member, span) => self.show_weakened(
-                witness,
-                *member,
-                &[],
-                *span,
-                GivenTo::Method,
-                true,
-            ),
             Goal::Entailed(need, span, given) => self.entailed(need, *span, given),
             Goal::GenericMethodBy(witness, member, span, shared) => self.show_generic_method(
                 witness,

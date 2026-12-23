@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Says what to write where a type, a claim or a `mod` line doesn't fit its place. Only antt can tell.
 
@@ -52,11 +53,6 @@ fn advice_for(message: &str) -> Option<&'static str> {
     if message.contains("{Ghosts} of `DataAndLaws`") {
         return Some(
             "each ghost member of a bound on a trait's generic method has to be data or a law; give a predicate as a function to `Bool`, move the parameter to the trait, or write `final fn` if the method has a body that no impl replaces",
-        );
-    }
-    if message.contains("Clones.IsKnown ") && message.contains("impl-Clone-for-") {
-        return Some(
-            "this clones a collection whose key has no `ghost exact`, or has `None` for it",
         );
     }
     if message.contains(" ⊔ 𝓁` and `𝓁` cannot be made equal")

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! The terms that have others of their kind inside them.
 //!
@@ -33,7 +34,6 @@ pub enum Wanted<'a> {
     /// The same for the stand-ins of a family's arguments.
     ErasureOfStandIns(Vec<Value<'a>>),
     Members(Value<'a>),
-    ExactMembers(Value<'a>),
     Dropping(Value<'a>),
     Dropped(Value<'a>),
     Unconditional(Forwarded<'a>),

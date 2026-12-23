@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ExactClone` is gone.
 
 mod invariants {𝓁} where
 pub mod Writing
@@ -182,9 +183,6 @@ pub from Rattle.statements.crate.invariants.Traits {𝓁} use
     traits-state_trait
 pub from Rattle.statements.crate.invariants.Traits.DefaultBodies {𝓁} use
     traits-default_bodies-methods_in
-pub from Rattle.statements.crate.invariants.Traits.ExactClones {𝓁} use
-    traits-exact_clones-impl-Scope-a-add_exact_laws,
-    traits-exact_clones-impl-Terms-a-draft_cite_exact
 pub from Rattle.statements.crate.invariants.Traits.Families {𝓁} use
     traits-families-impl-Terms-a-check_families, traits-families-impl-Terms-a-draft_erasing_family,
     traits-families-impl-Terms-a-family_without_bounds, traits-families-impl-Terms-a-follow_picked,

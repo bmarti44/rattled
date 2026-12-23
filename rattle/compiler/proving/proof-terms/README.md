@@ -1,5 +1,7 @@
 # Proof terms
 
+<!-- Changed by the Rattled project: `ExactClone` is gone. -->
+
 This crate turns a function's derivation into its goals, and a proof of the function from their answers. AnTT checks that proof, so nothing here is trusted.
 
 ## What it writes
@@ -367,7 +369,6 @@ Most of these apply only to a type that isn't `Unpin`.
 
 - A pick that reads an argument of an `async fn`. A pick is what `Invariants.antt` gives for a call's ghosts, or for a trait's members at `Brand`.
 - A pick at `Brand` that reads an argument whose type has a lifetime or a parameter.
-- Cloning a collection whose keys aren't known to equal their clones. Add the bound `ExactClone`, or the member `ghost exact`.
 - Two different picks for one trait at `Brand`, in one function.
 - Holding a value that is keyed by `Brand`, in the function that picks its members.
 

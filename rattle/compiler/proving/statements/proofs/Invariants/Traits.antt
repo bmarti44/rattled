@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ExactClone` is gone.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Traits {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -9,7 +10,6 @@ pub mod OnAccount
 pub mod ObjectTraits
 pub mod GenericMethods
 pub mod Families
-pub mod ExactClones
 pub mod DefaultBodies
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops

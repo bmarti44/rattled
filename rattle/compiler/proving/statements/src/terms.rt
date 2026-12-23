@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Writes the types and witnesses of a scope as terms.
 
@@ -700,7 +701,6 @@ impl<'a> Terms<'a> {
             Wanted::Erasure(value) => self.draft_erasure(value),
             Wanted::ErasureOfStandIns(types) => self.draft_path(draft(stand_ins(types))),
             Wanted::Members(witness) => draft(self.draft_members(witness)),
-            Wanted::ExactMembers(witness) => draft(self.draft_exact_members(witness)),
             Wanted::Dropping(witness) => draft(self.draft_dropping(witness)),
             Wanted::Dropped(witness) => draft(self.draft_dropped(witness)),
             Wanted::Unconditional(call) => draft(self.draft_forwarded(call)),

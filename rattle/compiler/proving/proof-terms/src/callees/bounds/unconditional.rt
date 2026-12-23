@@ -1,34 +1,20 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Closures with no precondition. Calling one leaves no goal, and an `Unconditional` bound needs one.
-//!
-//! An `ExactClone` bound has the same sort of law, so it is checked here too.
 
 use crate::Unsupported;
 use crate::builder::Builder;
 use crate::callees::bounds::Called;
 use crate::callees::pointer_methods::as_closure;
 use crate::certificate::wordings::{forwards_pre, forwards_pre_to_field};
-use crate::items::Callable;
 use crate::terms::expr::Expr;
 use crate::terms::instances::{Instance, Type};
-use statements::{
-    Arguments, Constraint, Error, Form, Shape, Slot, Sort, Terms, Value, all_constraints,
-    cloned_contents, if_stated,
-};
-use types::{Head, ImplRef, Origin, OwnerRef};
+use statements::{Arguments, Error, Form, Shape, Slot, Sort, Terms, Value, if_stated};
+use types::{Head, ImplRef, OwnerRef};
 
 const MAY_REQUIRE: &str = "passing something that may have a `requires` as `Unconditional`";
-
-fn has_same_type<'a>(all: &[Value<'a>], witness: &Value<'a>) -> bool {
-    for other in all {
-        if other.is_same_type(witness) {
-            return true;
-        }
-    }
-    false
-}
 
 /// The bound of a slot for `Unconditional`.
 fn unconditional_bound<'a>(
@@ -88,28 +74,13 @@ impl<'a> Builder<'a> {
 
     /// Refuses a call that doesn't meet an `Unconditional` bound, which antt would do less clearly.
     pub(crate) fn check_unconditional(&mut self, called: &Called<'a>) -> Result<(), Unsupported> {
-        self.check_bound_laws(called, true)
-    }
-
-    /// The same for only `ExactClone`, since a generic member's own closures have no `pre`.
-    pub(crate) fn check_exact(&mut self, called: &Called<'a>) -> Result<(), Unsupported> {
-        self.check_bound_laws(called, false)
-    }
-
-    fn check_bound_laws(
-        &mut self,
-        called: &Called<'a>,
-        of_closures: bool,
-    ) -> Result<(), Unsupported> {
         let (mut terms, other) = (
             self.scope_of(called.function)?,
             self.scope_of(called.function)?,
         );
         for slot in other.scope.slots() {
             let bound = unconditional_bound(&mut terms, slot, &other.scope.own());
-            if let Some(bound) = self.stated(bound)?
-                && (of_closures || self.stated(terms.scope.as_clone(&bound))?.is_some())
-            {
+            if let Some(bound) = self.stated(bound)? {
                 let witness = self.at_arguments(&mut terms, &bound, called);
                 if let Err(reason) = self.meets_unconditional(&witness, false) {
                     return self.unsupported(reason);
@@ -117,46 +88,6 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(())
-    }
-
-    /// For each of a function's needs, whether it is the `clone` of an `ExactClone` bound.
-    pub(crate) fn exact_needs(&self, function: Callable<'a>) -> Result<Vec<bool>, Unsupported> {
-        let (mut terms, mut all) = (self.scope_of(function)?, Vec::new());
-        for constraint in &self.stated(all_constraints(&mut terms, self.plan.summaries()))? {
-            all.push(match constraint {
-                Constraint::Method(bound, ..) => self.stated(terms.scope.as_clone(bound))?.is_some()
-                    && self.stated(terms.own_exact(bound))?.is_some(),
-                _ => false,
-            });
-        }
-        Ok(all)
-    }
-
-    pub(crate) fn law_of_equal_clones(&self, witness: &Type<'a>) -> Result<Expr<'a>, Unsupported> {
-        if let Err(reason) = self.meets_unconditional(witness, false) {
-            return self.unsupported(reason);
-        }
-        let (mut terms, value, variables) = self.in_own_scope(witness)?;
-        let law = self.stated(terms.unconditional(&value))?;
-        Ok(self.import(&law.apply(statements::logic("Trivial")), &variables))
-    }
-
-    /// From `ensured`, which is the clause of this witness's `clone`, that the clone is equal.
-    pub(crate) fn equal_clone(
-        &self,
-        witness: &Type<'a>,
-        clone: Callable<'a>,
-    ) -> Result<Expr<'a>, Unsupported> {
-        let (x, law) = (self.exprs, self.law_of_equal_clones(witness)?);
-        let (mut related, inferred) = (x.the("ensured"), x.call("inferred", &[x.refl()]));
-        if self.is_raised(clone, "ensures") {
-            related = x.field(related, "lower");
-        }
-        Ok(self.at_level(
-            clone,
-            "ensures",
-            x.apply(law, &[inferred, inferred, related]),
-        ))
     }
 
     /// The closure's `pre`, at the arguments that antt finds from the goal.
@@ -201,10 +132,6 @@ impl<'a> Builder<'a> {
     /// cited at a struct's field only if antt `infers` its arguments.
     fn meets_unconditional(&self, witness: &Type<'a>, infers: bool) -> Result<(), &'static str> {
         let (mut terms, whole, _) = self.in_own_scope(witness).map_err(|it| it.1)?;
-        if self.or_cause(terms.scope.as_clone(&whole))?.is_some() {
-            return self.may_be_exact(&mut terms, whole);
-        }
-
         let (mut inner, mut is_in_field) = (whole.clone(), false);
         while let Some((next, _)) = self.or_cause(terms.scope.forwards_to(&inner))? {
             if let Some(it) = inner.as_impl()
@@ -234,40 +161,6 @@ impl<'a> Builder<'a> {
                 if matches!(inner.form(), Form::BuiltIn(_, pointer) if terms.choice_for(pointer).is_none()) =>
                 {}
             _ => return Err(MAY_REQUIRE),
-        }
-        Ok(())
-    }
-
-    /// What a written `exact` computes to is left to antt, and so is a very large key.
-    fn may_be_exact(&self, terms: &mut Terms<'a>, key: Value<'a>) -> Result<(), &'static str> {
-        let limit = self.plan.items().limits().search_depth() as usize;
-        let (mut pending, mut seen) = (vec![key], Vec::<Value<'a>>::new());
-        while let Some(next) = pending.pop() {
-            if seen.len() >= limit || has_same_type(&seen, &next) {
-                continue;
-            }
-
-            match next.as_impl() {
-                None if self.or_cause(terms.own_exact(&next))?.is_some() => {}
-                None if self.or_cause(terms.is_picked_exact(&next))? => {}
-                None => {
-                    return Err(
-                        "cloning a collection whose generic key lacks the bound `ExactClone`",
-                    );
-                }
-                Some(it)
-                    if it.get().origin() == Origin::Written
-                        && self.plan.summaries().keeps_default(it.id(), "exact") => {
-                    return Err(
-                        "cloning a collection whose key has a written `Clone` with no `ghost exact`",
-                    );
-                }
-                Some(_) => {
-                    let mut contents = self.or_cause(cloned_contents(&mut terms.scope, &next))?;
-                    pending.append(&mut contents);
-                }
-            }
-            seen.push(next);
         }
         Ok(())
     }

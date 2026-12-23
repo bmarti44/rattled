@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `ExactClone` is gone.
 
 //! Structs and enums. Each gets these definitions, after its own name:
 //!
@@ -64,7 +65,7 @@ use crate::{Error, Feature, Summaries};
 use antt::Term;
 use base::ItemId;
 pub(crate) use clones::{clone_word, define_clone};
-pub use clones::{cloned_contents, clones_by_copy, relates_fields};
+pub use clones::{clones_by_copy, relates_fields};
 pub(crate) use defaults::define_default;
 pub use defaults::{DefaultSays, default_says, is_default_variant};
 pub(crate) use derived::define_derived;

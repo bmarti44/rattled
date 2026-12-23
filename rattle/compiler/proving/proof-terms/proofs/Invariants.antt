@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ExactClone` is gone.
 
 mod invariants {𝓁} where
 pub mod Terms
@@ -27,8 +28,6 @@ pub from Rattle.proof_terms.crate.invariants.Callees.Bounds.Parts {𝓁} use
 pub from Rattle.proof_terms.crate.invariants.Callees.Bounds.Tokens {𝓁} use
     callees-bounds-tokens-impl-Builder-a-add_associated,
     callees-bounds-tokens-impl-Builder-a-future_lasts
-pub from Rattle.proof_terms.crate.invariants.Callees.Bounds.Unconditional {𝓁} use
-    callees-bounds-unconditional-impl-Builder-a-may_be_exact
 pub from Rattle.proof_terms.crate.invariants.Callees.ByLifetimes {𝓁} use
     callees-by_lifetimes-impl-Builder-a-along_path,
     callees-by_lifetimes-impl-Builder-a-fixed_by_dyn,
