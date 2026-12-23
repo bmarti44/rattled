@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an interface that lists a module twice is damaged.
 
 //! An interface: the parts of all that a module and those below it show, in one file.
 
@@ -95,7 +96,9 @@ pub fn places(
         if named && !begins.windows(says.len()).any(|it| it == says.as_bytes()) {
             return Err(damaged(()));
         }
-        parts.insert(name, place);
+        if parts.insert(name, place).is_some() {
+            return Err(damaged(()));
+        }
     }
     let mut sum = [0; 32];
     file.read_exact(&mut sum).map_err(damaged)?;
