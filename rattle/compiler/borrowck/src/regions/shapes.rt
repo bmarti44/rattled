@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a role has a `hold`.
 
 //! What each position of one of the body's own types is like.
 
@@ -360,7 +361,7 @@ pub fn fresh(relations: &mut Relations, shape: Shape, local: Option<LocalId>) ->
         let position = relations.tables.position_of(shape, offset);
         let region = fresh_region(relations, position, local);
         let added = relations.tables.push_region(region);
-        relations.unheld.note(added, position.role.is_held);
+        relations.unheld.note(added, position.role.hold);
     }
     relations.tables.regions_since(start)
 }

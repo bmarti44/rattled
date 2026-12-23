@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// Another crate takes the closure, or makes it.
+
+use lent::{Show, keep, keep_its_result, made};
+
+fn bad_closure<'a>(x: &'a u8) -> Box<dyn Show> { keep_its_result(|| -> &'a u8 { loop {} }, x) }
+fn bad_nested<'a>(x: &'a u8) -> Box<dyn Show> { keep_its_result(|| made::<'a>()(), x) }
+fn bad_made<'a>(x: &'a u8) -> Box<dyn Show> { keep_its_result(lent::hidden::<'a>(), x) }
+
+fn gives_a_static() -> Box<dyn Show> { keep_its_result(|| -> &'static u8 { &1 }, &1) }
+fn keeps_a_static() -> Box<dyn Show> { keep(made::<'static>(), &1) }

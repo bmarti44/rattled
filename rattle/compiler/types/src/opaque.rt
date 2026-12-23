@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: others may ask for inferred lifetimes.
 
 //! A returned `impl Trait` is a type of its own while bodies are typed and borrow checked.
 //!
@@ -230,7 +231,7 @@ impl Table {
         }
     }
 
-    fn has_inferred(&self, ty: Ty) -> bool
+    pub fn has_inferred(&self, ty: Ty) -> bool
         requires { Has self.now ty }
     {
         self.any_part(ty, |part| {

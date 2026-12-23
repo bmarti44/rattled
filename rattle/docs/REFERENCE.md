@@ -529,7 +529,7 @@ The only lint is `unsafe_code`. `#![forbid(unsafe_code)]` and `#![deny(unsafe_co
 - `&pin const T` is a shared pinned reference, and taking one pins its place. A `&pin mut T` coerces to it, and it coerces to `&T`. In a clause, what it points to is `x.reference.now`.
 - A pinned reference to an array coerces to `&pin mut [T]` or `&pin const [T]`. Its elements are pinned, and are reached by index.
 - A linear value can't live across an `await`, since the future may be dropped there.
-- An `async` block captures as a closure does, and [takes an `async fn`'s clauses](../tests/programs/blocks/src/main.rt). It can't capture a linear value, and it outlives only what its function's type parameters do. There are no generators.
+- An `async` block captures as a closure does, and [takes an `async fn`'s clauses](../tests/programs/blocks/src/main.rt). It can't capture a linear value, and it outlives only what its captures and its output do. There are no generators.
 - An `async` closure is a closure that returns such a block, which takes the arguments. It can't lend its captures yet. So it is `FnOnce` if it changes one, and if it is `move`, it can't change a copy or only read what has a destructor, unless it is passed as `FnOnce`. With `|x: &T|` each call picks its lifetime, which the output can't have. It takes no clauses, and there is no `AsyncFn`.
 - Polling an `async fn`'s future after it was ready panics.
 - `#[total]` on an `async fn` says that each poll ends. A loop's measure needn't fall in a turn that awaits a future whose `suspends` is true.
@@ -556,6 +556,7 @@ The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/RE
 ## What is missing
 
 - **Some of the language.** A `repr` can be `C`, `transparent` or `align(N)` on a struct, and an integer type of up to 64 bits on an enum. There is no `static mut`, `union`, `asm!`, `core::arch` or `include_bytes!`, and no procedural macro, build script or package manager. `GlobalAlloc`, `read_volatile`, `#[link]`, `extern "system"` and statics in `extern` blocks are refused too.
+- **Some closures that are `'static`.** One that gives back a borrow that it is given isn't `'static` if the borrow's lifetime comes from outside, as in `|x: &'a u8| x`, so leave out `'static` there, or take a `Box<dyn Fn(&'a u8) -> &'a u8>` in its place, if you can change what takes the closure.
 - **A full standard library.** It has most of the usual types, but lacks their rarer methods, and can't start a process. `Vec` and `Box` take an allocator, but `String`, the maps, `VecDeque`, `Rc` and `Arc` don't. `os::linux` has only some system calls, and not `mmap`, `mprotect`, `sigaltstack` or `io_uring`.
 - **Contracts for most of that library.** It is proved safe, but for a few modules that its READMEs name. Nothing yet says what some iterators yield, or what the collections' rarer methods do. So you can't prove a claim that depends on those.
 - **Proofs of foreign code.** A program that calls [a foreign function](../compiler/backend/abi/ffi/README.md#with-a-verdict) takes its contract as an axiom, and no theorem covers its executable. One that foreign code calls needs `proved = False`.

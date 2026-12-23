@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a comment on what the borrow checker refuses first.
 
 //! Has the generator prove each function that it can, from the author's answers.
 
@@ -691,6 +692,8 @@ fn blame_generator(errors: Vec<Error>, debts: &[Debt], told: &mut Vec<Name>) -> 
 
         if !is_misstated && !told.contains(&debt.name) {
             told.push(debt.name.clone());
+            // The borrow checker refuses every such program that we know before this. It stays as a second
+            // line of defense.
             kept.push(if debt.is_lenient {
                 let what = "a closure or a future that outlives a borrow in its type";
                 Error::Unsupported(debt.location, debt.goal.clone(), what)

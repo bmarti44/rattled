@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the tests can use the crate `pairs`, and an error test can name
-# its edition.
+# Changed by the Rattled project: the tests can use the crates `lent` and `pairs`, and an error test can
+# name its edition.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -15,6 +15,7 @@ load("//tests:defs.bzl", "errors_test")
         deps = [
             "//library/core",
             "//library/std",
+            "//tests/errors/lent",
             "//tests/language/linked/low",
             "//tests/programs/keyed/pairs",
         ],

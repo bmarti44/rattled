@@ -1,14 +1,16 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `shown_by_bounds`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Promised {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
 use Rattle.borrowck.crate.given {𝓁} as goal
 from Rattle.borrowck.specs.Ids.Tables use Grows
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.types.specs.Table use Has
 from RattleLemmas.Quantifiers use All
+from std.Path use ◌≡◌
 
 abbrev pub signature-promised-assume_signature : goal.signature-promised-assume_signature-given {0}
 signature-promised-assume_signature = record {
@@ -38,4 +40,21 @@ signature-promised-signature_types = record {
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. Unit;
+}
+
+abbrev pub signature-promised-shown_by_bounds :
+    goal.signature-promised-shown_by_bounds-given {0}
+signature-promised-shown_by_bounds = record {
+  loop-lifetimes = λ now.
+      Grows now.relations-initial.old.tables now.relations.old.tables
+      × (now.all.end ≤ now.relations.old.tables.regions)
+      × (now.lifetimes.end ≡ now.lifetimes-initial.end)
+      × (now.next + (now.lifetimes.end - now.lifetimes.start)
+        ≡ now.lifetimes-initial.end - now.lifetimes-initial.start);
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index
+        λ index-at.
+          Grows now.relations-initial.old.tables now.relations.old.tables
+          × (now.all.end ≤ now.relations.old.tables.regions);
 }

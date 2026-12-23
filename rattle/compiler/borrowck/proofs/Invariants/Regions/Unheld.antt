@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loops of our changes.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Unheld {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -16,31 +17,77 @@ regions-unheld-impl-Relations-held_like = record {
       Grows now.self-initial.old.tables now.self.old.tables × (now.rest.end ≡ now.rest-initial.end);
 }
 
-abbrev pub regions-unheld-impl-Unheld-add : goal.regions-unheld-impl-Unheld-add-given {0}
-regions-unheld-impl-Unheld-add = record {
+abbrev pub regions-unheld-impl-Relations-outlive_behind :
+    goal.regions-unheld-impl-Relations-outlive_behind-given {0}
+regions-unheld-impl-Relations-outlive_behind = record {
+  loop-hidden = λ now.
+      Grows now.self-initial.old.tables now.self.old.tables
+      × (now.hidden.end ≤ now.self.old.tables.regions);
+}
+
+abbrev pub regions-unheld-impl-Relations-shows :
+    goal.regions-unheld-impl-Relations-shows-given {0}
+regions-unheld-impl-Relations-shows = record {
+  loop-rest = λ now. now.rest.end ≡ now.rest-initial.end;
+}
+
+abbrev pub regions-unheld-impl-Marked-copy : goal.regions-unheld-impl-Marked-copy-given {0}
+regions-unheld-impl-Marked-copy = record { loop-self = λ now. Unit }
+
+abbrev pub regions-unheld-impl-Unheld-add_lifetimes :
+    goal.regions-unheld-impl-Unheld-add_lifetimes-given {0}
+regions-unheld-impl-Unheld-add_lifetimes = record {
   loop-offset = λ now.
       loops.Ranged now.offset-initial
         (λ at. now.offset-initial ≤ now.offset-end → at ≤ now.offset-end) now.offset
         λ offset-at. Unit;
 }
 
-abbrev pub regions-unheld-impl-Unheld-add_copy : goal.regions-unheld-impl-Unheld-add_copy-given {0}
-regions-unheld-impl-Unheld-add_copy = record { loop-self = λ now. Unit }
-
-abbrev pub regions-unheld-impl-Unheld-add_uncaptured :
-    goal.regions-unheld-impl-Unheld-add_uncaptured-given {0}
-regions-unheld-impl-Unheld-add_uncaptured = record {
+abbrev pub regions-unheld-impl-Unheld-add_part :
+    goal.regions-unheld-impl-Unheld-add_part-given {0}
+regions-unheld-impl-Unheld-add_part = record {
   loop-offset = λ now.
       loops.Ranged now.offset-initial
         (λ at. now.offset-initial ≤ now.offset-end → at ≤ now.offset-end) now.offset
         λ offset-at. Unit;
 }
 
-abbrev pub regions-unheld-is_among : goal.regions-unheld-is_among-given {0}
-regions-unheld-is_among = record {
-  loop-lifetime = λ now.
-      loops.Counted now.lifetime-iterator-initial now.lifetime-iterator λ lifetime-index. Unit;
+abbrev pub regions-unheld-impl-Search-a-finds :
+    goal.regions-unheld-impl-Search-a-finds-given {0}
+regions-unheld-impl-Search-a-finds = record { loop-self = λ now. Unit }
+
+abbrev pub regions-unheld-impl-Search-a-enter :
+    goal.regions-unheld-impl-Search-a-enter-given {0}
+regions-unheld-impl-Search-a-enter = record {
+  loop-lifetime = λ now. Unit;
+  loop-part = λ now. Unit;
 }
 
-abbrev pub regions-unheld-may_capture : goal.regions-unheld-may_capture-given {0}
-regions-unheld-may_capture = record { loop-pending = λ now. Unit }
+abbrev pub regions-unheld-impl-Search-a-add_types :
+    goal.regions-unheld-impl-Search-a-add_types-given {0}
+regions-unheld-impl-Search-a-add_types = record { loop-ty = λ now. Unit }
+
+abbrev pub regions-unheld-impl-Search-a-enter_given :
+    goal.regions-unheld-impl-Search-a-enter_given-given {0}
+regions-unheld-impl-Search-a-enter_given = record { loop-id = λ now. Unit }
+
+abbrev pub regions-unheld-impl-Search-a-enter_impl :
+    goal.regions-unheld-impl-Search-a-enter_impl-given {0}
+regions-unheld-impl-Search-a-enter_impl = record { loop-part = λ now. Unit }
+
+abbrev pub regions-unheld-impl-Search-a-add_frame :
+    goal.regions-unheld-impl-Search-a-add_frame-given {0}
+regions-unheld-impl-Search-a-add_frame = record { loop-relation = λ now. Unit }
+
+abbrev pub regions-unheld-impl-Search-a-leave :
+    goal.regions-unheld-impl-Search-a-leave-given {0}
+regions-unheld-impl-Search-a-leave = record { loop-position = λ now. Unit }
+
+abbrev pub regions-unheld-is_promised : goal.regions-unheld-is_promised-given {0}
+regions-unheld-is_promised = record { loop-relation = λ now. Unit }
+
+abbrev pub regions-unheld-settled_by : goal.regions-unheld-settled_by-given {0}
+regions-unheld-settled_by = record { loop-pending = λ now. Unit }
+
+abbrev pub regions-unheld-settle_lifetimes : goal.regions-unheld-settle_lifetimes-given {0}
+regions-unheld-settle_lifetimes = record { loop-lifetime = λ now. Unit }

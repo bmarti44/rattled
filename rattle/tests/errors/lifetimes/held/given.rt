@@ -1,0 +1,148 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A closure, a block or a returned `impl Trait` lives no longer than what it gives, since generic code
+// takes `F: 'static` to say that of `F`'s associated types too. The functions without `bad` are fine.
+
+use core::future::Future;
+
+trait Show { fn show(&self) -> u8; }
+impl Show for &u8 { fn show(&self) -> u8 { **self } }
+fn keep<T: Show + 'static>(it: T) -> Box<dyn Show> { Box::new(it) }
+fn stay<T: 'static>(_: T) {}
+fn never<T>() -> T { loop {} }
+fn lent<'a>() -> &'a u8 { &1 }
+fn unit_to<'a>(_: ()) -> &'a u8 { &1 }
+
+trait Gives { type Out; }
+impl<R, F: Fn() -> R> Gives for F { type Out = R; }
+trait Takes<A> { type Out; }
+impl<A, R, F: Fn(A) -> R> Takes<A> for F { type Out = R; }
+
+struct Holds<F: Gives>(F, F::Out);
+impl<F: Gives> Show for Holds<F> where F::Out: Show { fn show(&self) -> u8 { self.1.show() } }
+trait Keeps: Gives + Sized + 'static { fn kept(self, it: Self::Out) -> Box<dyn Show> where Self::Out: Show { keep(it) } }
+impl<T: Gives + 'static> Keeps for T {}
+
+fn by_trait<F: Gives + 'static>(_: F, it: F::Out) -> Box<dyn Show> where F::Out: Show { keep(it) }
+fn by_argument<A: 'static, F: Takes<A> + 'static>(_: F, it: F::Out) -> Box<dyn Show> where F::Out: Show { keep(it) }
+fn by_future<F: Future + 'static>(_: F, it: F::Output) -> Box<dyn Show> where F::Output: Show { keep(it) }
+fn by_iterator<I: Iterator + 'static>(_: I, it: I::Item) -> Box<dyn Show> where I::Item: Show { keep(it) }
+
+// Closures
+
+fn bad_closure<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(|| -> &'a u8 { loop {} }, x) }
+fn bad_in_a_struct<'a>(x: &'a u8) -> Box<dyn Show> { Box::new(Holds(|| -> &'a u8 { loop {} }, x)) }
+fn bad_by_default<'a>(x: &'a u8) -> Box<dyn Show> { (|| -> &'a u8 { loop {} }).kept(x) }
+fn bad_type<T: Show>(x: T) -> Box<dyn Show> { by_trait(|| never::<T>(), x) }
+fn bad_captured<'a>(x: &'a u8) -> Box<dyn Show> { let f = || -> &'a u8 { loop {} }; by_trait(move || f(), x) }
+fn bad_argument<'a>(x: &'a u8) -> Box<dyn Show> { by_argument(|_: ()| -> &'a u8 { loop {} }, x) }
+fn bad_iterator<'a>(x: &'a u8) -> Box<dyn Show> { by_iterator(core::iter::from_fn(|| -> Option<&'a u8> { None }), x) }
+fn bad_boxed<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(Box::new(|| -> &'a u8 { loop {} }) as Box<dyn Fn() -> &'a u8 + 'static>, x) }
+
+// Functions
+
+fn bad_name<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(lent, x) }
+fn bad_name_of_type<T: Show>(x: T) -> Box<dyn Show> { by_trait(never::<T>, x) }
+fn bad_name_at<'a>(x: &'a u8) -> Box<dyn Show> { by_argument(unit_to, x) }
+
+// Blocks
+
+fn bad_block<'a>(x: &'a u8) -> Box<dyn Show> { by_future(async { never::<&'a u8>() }, x) }
+fn bad_block_of_type<T: Show>(x: T) -> Box<dyn Show> { by_future(async { never::<T>() }, x) }
+fn bad_from_a_closure<'a>(x: &'a u8) -> Box<dyn Show> { by_future((|| async { never::<&'a u8>() })(), x) }
+fn bad_nested<'a>(x: &'a u8) -> Box<dyn Show> { by_future(async { async { never::<&'a u8>() }.await }, x) }
+
+// Returned types
+
+fn gives<'a>() -> impl Gives<Out = &'a u8> + 'static { || -> &'a u8 { loop {} } }
+fn calls<'a>() -> impl Fn() -> &'a u8 + 'static { || -> &'a u8 { loop {} } }
+fn calls_type<T>() -> impl Fn() -> T + 'static { || never::<T>() }
+fn bad_returned<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(gives::<'a>(), x) }
+fn bad_returned_fn<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(calls::<'a>(), x) }
+fn bad_returned_in<'a>(x: &'a u8) -> Box<dyn Show> { Box::new(Holds(calls::<'a>(), x)) }
+fn bad_returned_type<T: Show>(x: T) -> Box<dyn Show> { by_trait(calls_type::<T>(), x) }
+fn hides<'a>() -> impl Gives + 'static { || -> &'a u8 { loop {} } }
+fn bad_hidden<'a>(_: &'a u8) { stay(hides::<'a>()) }
+
+// A reference to a closure tells its function that the closure's lifetimes last as long. So whatever holds the
+// two together mustn't pass as `'static`. `promised.rt` has the functions that promise so of a part of it.
+
+trait Pack { type C; type X; fn put(self, x: Self::X) -> &'static u8 where Self::C: 'static; }
+struct Pair<C, F>(C, F);
+impl<C, X, F: for<'r> Fn(&'r C, X) -> &'r u8> Pack for Pair<C, (F, core::marker::PhantomData<X>)> {
+    type C = C;
+    type X = X;
+    fn put(self, x: X) -> &'static u8 where C: 'static { (self.1.0)(Box::leak(Box::new(self.0)), x) }
+}
+fn tie<C, X, F: for<'r> Fn(&'r C, X) -> &'r u8>(c: C, f: F) -> Pair<C, (F, core::marker::PhantomData<X>)> {
+    Pair(c, (f, core::marker::PhantomData))
+}
+fn pair<'x>(_: &'x u8) -> impl Pack<X = &'x u8> + use<'x> { tie(|| {}, |_, x: &'x u8| x) }
+fn made<G: Gives + 'static>(_: &G, it: G::Out, x: <G::Out as Pack>::X) -> &'static u8 where G::Out: Pack { it.put(x) }
+fn makes<'x, R, F: Fn() -> R>(f: F) -> F { f }
+fn bad_pair<'x>(x: &'x u8) -> &'static u8 { let f = makes(|| pair::<'x>(never())); let it = f(); made(&f, it, x) }
+
+// What it gives doesn't borrow, or is only what it is given.
+
+fn gives_a_number<'a>(_: &'a u8) { stay(|| 1u8); stay(async { 1u8 }) }
+fn gives_a_static(_: &u8) -> Box<dyn Show> { by_trait(|| -> &'static u8 { &1 }, &1) }
+fn gives_its_argument<'a>() -> Box<dyn Fn(&'a u8) -> &'a u8> { Box::new(|x| x) }
+fn gives_what_the_dyn_shows<T: Default>() -> Box<dyn Fn() -> T> { Box::new(|| T::default()) }
+fn gives_what_the_bound_shows<T>() -> impl Fn(T) -> T + 'static { |x| x }
+
+trait Source { type Item; }
+fn gives_an_item_that_it_is_given<T: Source>() { stay(|x: T::Item| x); stay(|x: T::Item| Some((x, 1u8))) }
+fn gives_a_static_item<T: Source>() where T::Item: 'static { stay(|| None::<T::Item>); stay(async { None::<T::Item> }) }
+fn gives_a_static_type<'a, T: 'static>(_: &'a u8) { stay(|| None::<T>); stay(async { None::<T> }) }
+fn bad_item<T: Source>() { stay(|_: u8| None::<T::Item>) }
+
+trait Lasts { type Item: 'static; type Other; }
+trait Further: Lasts {}
+fn gives_what_its_trait_makes_static<T: Lasts>() { stay(|| None::<T::Item>); stay(async { None::<T::Item> }) }
+fn gives_what_a_supertrait_makes_static<T: Further>() { stay(|| None::<T::Item>) }
+fn bad_other<T: Lasts>() { stay(|| None::<T::Other>) }
+trait Names<U: Source> where U::Item: 'static { type Item; }
+fn bad_by_the_argument<T: Names<U>, U: Source>() where U::Item: 'static { stay(|| None::<T::Item>) }
+
+trait Lend<'a> { type Out; }
+impl<'a> Lend<'a> for () { type Out = &'a u8; }
+fn lend<'a>(_: &'a u8) -> impl Lend<'a, Out = &'a u8> + 'static { () }
+fn gives_what_the_trait_shows(x: &u8) { stay(lend(x)) }
+trait Loan<'a> { type Out: Show; fn loan(&self, x: &'a u8) -> Self::Out; }
+fn bad_every<'b, L: for<'r> Loan<'r> + 'static>(it: L, x: &'b u8) -> Box<dyn Show> { by_trait(|| never::<<L as Loan<'b>>::Out>(), it.loan(x)) }
+
+// No type depends on a lifetime of a named impl that it mentions. Only plain traits have those.
+
+mod plain { #![dialect(Rattle)] pub trait Key { fn key(&self) -> u8; } } use plain::Key;
+struct Point;
+impl<'a> Key for Point as ByKey { fn key(&self) -> u8 { 1 } }
+#[keyed_by(Key)]
+struct Sorted<T: Key>(T);
+fn sort<'a>() -> impl Fn() -> Sorted<ByKey<'a>> + 'static { || loop {} }
+fn gives_a_named_impl<'a>(_: &'a u8) { stay(sort::<'a>()) }
+
+// Each of these would read a box that is freed.
+
+fn keep_made<M: Gives + 'static>(_maker: M, made: M::Out) -> Box<dyn Show> where M::Out: Show { Box::new(made) }
+fn bad_freed_by_a_closure() -> u8 { let byte = Box::new(7u8); let kept = keep_made(|| never(), &*byte); drop(byte); kept.show() }
+fn bad_freed_by_a_name() -> u8 { let byte = Box::new(7u8); let kept = keep_made(never, &*byte); drop(byte); kept.show() }
+fn maker<T>() -> impl Gives<Out = T> + 'static { || never::<T>() }
+fn bad_freed_by_a_returned_type() -> u8 { let byte = Box::new(7u8); let kept = keep_made(maker(), &*byte); drop(byte); kept.show() }
+
+// Valid Rust that is refused too (FE77): a lifetime from outside counts even if the result only repeats an argument.
+
+fn on<T, F: Fn(T) -> T + 'static>(_: F, it: T) -> T { it }
+fn same<'a: 'a>(x: &'a u8) -> &'a u8 { x }
+fn valid_closure<'a>(_: &'a u8) { stay(|x: &'a u8| x) }
+fn valid_inferred<'a>(x: &'a u8) -> &'a u8 { on(|x| x, x) }
+fn valid_name<'a>(x: &'a u8) -> &'a u8 { on(same::<'a>, x) }
+fn valid_returned<'a>() -> impl Fn(&'a u8) -> &'a u8 + 'static { |x| x }
+
+// The ways out: a box from the start, or no `'static`.
+
+struct Step<T> { run: Box<dyn Fn(T) -> T> }
+fn boxed_at_once<'a>(x: &'a u8) -> &'a u8 { let step = Step { run: Box::new(|x: &'a u8| x) }; (step.run)(x) }
+fn without_static<'a>(x: &'a u8) -> &'a u8 { fn on<T, F: Fn(T) -> T>(f: F, it: T) -> T { f(it) } on(|x| x, x) }

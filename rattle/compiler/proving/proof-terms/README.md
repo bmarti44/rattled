@@ -1,6 +1,6 @@
 # Proof terms
 
-<!-- Changed by the Rattled project: `ExactClone` is gone. -->
+<!-- Changed by the Rattled project: `ExactClone` is gone, and so is a limit that the borrow checker now refuses first. -->
 
 This crate turns a function's derivation into its goals, and a proof of the function from their answers. AnTT checks that proof, so nothing here is trusted.
 
@@ -119,7 +119,6 @@ The limits that we expect programs to meet most come first. Each line has a case
 - Giving a bound like `F: Fn(&T) -> &u8` to a trait's generic method. Write `T: 'static`.
 - A trait's method that needs `T: 'a`, where both are its own and one of its bounds names `'a`. Write `T: 'static`.
 - An `async` block that outlives a type parameter, even if it doesn't use it. Write `T: 'static`.
-- A closure, a function's name or an `impl Trait + 'a` that outlives a borrow in its result. Some such programs read freed memory.
 - Copying a type with a lifetime by a bound like `Pair<'a, T>: Copy`, unless an impl gives the same. Write `T: Copy`. It is the same for `L::At<'a>: Copy`, and for `L::At<'a>: Sync` at another lifetime.
 - Keeping a bound for longer than its type is declared to live, as `spawn(|| T::run())` does. Write `T: 'static`.
 - Keeping a bound like `F: Fn(T) + 'a + 'b` for its second lifetime. Write that one first.

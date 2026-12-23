@@ -1,9 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Unheld` needs no answer.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Regions {𝓁} ⦃this_target : ThisTarget⦄ where
-pub mod Unheld
 pub mod Terms
 pub mod Shapes
 pub mod Open

@@ -39,7 +39,7 @@ let _count = all.len();
 
 Other functions' contracts are proved only of their MIR, and count only once a proved program uses them. A library may build with some functions unproved, if its rule has `unproved`. One with an `extern` block assumes its functions' contracts, so a false one lets it prove anything. Only an `unsafe` block can have written clauses. But a function with none is still assumed to be safe and, unless it is `#[unconfined]`, not to exit, which can be false too.
 
-A program with `proved = False` [checks itself while it runs](REFERENCE.md#a-program-without-proofs), but nothing proves that this is enough, and [some safe code in it can still corrupt memory](#safe-code-can-corrupt-memory-in-an-unproved-build). For example, a closure or a returned `impl Trait` can count as `'static` while one of its associated types borrows, and only the prover refuses the use after free that this allows. A program that foreign code calls needs such a build. `rattle_join` always makes one, and checks no proof, even if its crate doesn't say `proved = False`. Every step but the verdict refuses to write an executable without `--unproved`.
+A program with `proved = False` [checks itself while it runs](REFERENCE.md#a-program-without-proofs), but nothing proves that this is enough, and [some safe code in it can still corrupt memory](#safe-code-can-corrupt-memory-in-an-unproved-build). A program that foreign code calls needs such a build. `rattle_join` always makes one, and checks no proof, even if its crate doesn't say `proved = False`. Every step but the verdict refuses to write an executable without `--unproved`.
 
 A proved executable runs [an `asm fn`](../logic/assembly/README.md)'s machine code, and not its body, unless the code needs AVX-512 and its crate isn't built for that. The guarantees above are proved with that code in the program. Only the function's contract relates it to the body. The code can use the bits of a NaN that it computes, so a verdict may rest on which NaN the processor makes. For FMA and AVX-512 on AMD's processors, our model assumes that this is Intel's choice (its notes N28 and N30).
 
@@ -350,7 +350,6 @@ The library has a few more. Some collections drop in an unusual order, forgettin
 
 This is about programs with [checks](REFERENCE.md#a-program-without-proofs). One that says `unchecked = True` has none, so there a wrong index is enough. Without a proof, the front end alone judges lifetimes, and which types are `Send` or `Sync`, a future included. No case that we tried gets a verdict, but some stop only because proofs don't support them yet.
 
-- A closure, a function's name, an async block or a returned `impl Trait` can be `'static` while its associated type borrows.
 - A signature can lose a lifetime in an associated type whose value goes through another impl.
 - A reference to a closure, an async block, a returned `impl Trait` or its associated type is taken to be no longer than its function's lifetimes, though such a type can outlive them. So a closure or an impl that takes one at every lifetime can make any borrow `'static`.
 - An impl can meet a bound on an associated type by way of itself. So any type can pass as `Copy` or `Send`, and calling that bound's method traps.

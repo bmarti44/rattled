@@ -1,10 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `freed.rt` is gone, since the borrow checker now refuses its programs.
 
 //! Bounds, closures, generic associated types and picks that have no generated proof.
 
 pub mod families;
-pub mod freed;
 pub mod keys;
 pub mod lasting;
 pub mod picks;

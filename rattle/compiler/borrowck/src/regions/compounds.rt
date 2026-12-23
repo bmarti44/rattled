@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `as_lifetimes` takes the place of `before_part`.
 
 //! The regions of a type that has parts.
 
@@ -262,7 +263,7 @@ impl<'a> Compound<'a> {
         let compound = Compound {
             whole: *whole,
             lifetimes,
-            found: relations.before_part(scope, whole, 0, lifetimes),
+            found: relations.as_lifetimes(scope, whole, lifetimes),
             next: 0,
         };
         if compound.is_opened() {
@@ -350,8 +351,7 @@ impl<'a> Compound<'a> {
             relations.note_static_part(scope, head, self.next, part);
         }
         let added = relations.as_part(scope, &self.whole, self.next, part);
-        let found = relations.concat(self.found, added);
+        self.found = relations.concat(self.found, added);
         self.next += 1;
-        self.found = relations.before_part(scope, &self.whole, self.next, found);
     }
 }

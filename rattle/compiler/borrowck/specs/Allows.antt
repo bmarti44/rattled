@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the types of `unheld.rt`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -108,8 +109,17 @@ allowances = [
   ("regions::terms::frames::OnInstance::impl-Clone::clone", no_more),
   ("regions::terms::frames::OnRegions::impl-Clone::clone", no_more),
   ("regions::terms::frames::OnShape::impl-Clone::clone", no_more),
-  ("regions::unheld::Front::impl-Clone::clone", no_more),
+  ("regions::unheld::Frame::impl-Drop::drop", fallible_allocations),
   ("regions::unheld::Generic::impl-Clone::clone", no_more),
+  ("regions::unheld::Generic::impl-PartialEq::eq", no_more),
+  ("regions::unheld::Hold::impl-Clone::clone", no_more),
+  ("regions::unheld::Hold::impl-PartialEq::eq", no_more),
+  ("regions::unheld::Kind::impl-Clone::clone", no_more),
+  ("regions::unheld::Marked::impl-Drop::drop", fallible_allocations),
+  ("regions::unheld::Mention::impl-Clone::clone", no_more),
+  ("regions::unheld::Mention::impl-PartialEq::eq", no_more),
+  ("regions::unheld::Partial::impl-Clone::clone", no_more),
+  ("regions::unheld::Search::impl-Drop::drop", fallible_allocations),
   ("regions::unheld::Unheld::impl-Drop::drop", fallible_allocations),
   ("signature::Longer::impl-Clone::clone", no_more),
   ("signature::Requiring::impl-Clone::clone", no_more),

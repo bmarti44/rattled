@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! What some tests need from another crate.
+
+pub trait Show { fn show(&self) -> u8; }
+impl Show for &u8 { fn show(&self) -> u8 { **self } }
+
+pub trait Gives { type Out; }
+impl<R, F: Fn() -> R> Gives for F { type Out = R; }
+
+pub fn keep<F: Gives + 'static>(_: F, it: F::Out) -> Box<dyn Show> where F::Out: Show + 'static { Box::new(it) }
+pub fn keep_its_result<F: Gives + 'static>(_: F, it: F::Out) -> Box<dyn Show> where F::Out: Show { Box::new(it) }
+
+pub fn made<'a>() -> impl Fn() -> &'a u8 { || &1 }
+
+pub fn hidden<'a>() -> impl Fn() -> &'a u8 + 'static { || -> &'a u8 { &1 } }
+
+pub trait Copies { type X<U>: Copy; }
+pub trait Under: Copies {}
+impl<W: Under> Copies for W { type X<U> = <W as Copies>::X<U>; }

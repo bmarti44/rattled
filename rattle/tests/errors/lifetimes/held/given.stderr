@@ -1,0 +1,211 @@
+error: a lifetime may not live long enough
+  --> given.rt:36:50
+   |
+36 | fn bad_closure<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(|| -> &'a u8 { loop {} }, x) }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:37:63
+   |
+37 | fn bad_in_a_struct<'a>(x: &'a u8) -> Box<dyn Show> { Box::new(Holds(|| -> &'a u8 { loop {} }, x)) }
+   |                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:38:53
+   |
+38 | fn bad_by_default<'a>(x: &'a u8) -> Box<dyn Show> { (|| -> &'a u8 { loop {} }).kept(x) }
+   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> given.rt:39:47
+   |
+39 | fn bad_type<T: Show>(x: T) -> Box<dyn Show> { by_trait(|| never::<T>(), x) }
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:40:85
+   |
+40 | fn bad_captured<'a>(x: &'a u8) -> Box<dyn Show> { let f = || -> &'a u8 { loop {} }; by_trait(move || f(), x) }
+   |                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:41:51
+   |
+41 | fn bad_argument<'a>(x: &'a u8) -> Box<dyn Show> { by_argument(|_: ()| -> &'a u8 { loop {} }, x) }
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:42:51
+   |
+42 | fn bad_iterator<'a>(x: &'a u8) -> Box<dyn Show> { by_iterator(core::iter::from_fn(|| -> Option<&'a u8> { None }), x) }
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:43:48
+   |
+43 | fn bad_boxed<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(Box::new(|| -> &'a u8 { loop {} }) as Box<dyn Fn() -> &'a u8 + 'static>, x) }
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:47:47
+   |
+47 | fn bad_name<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(lent, x) }
+   |                                               ^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> given.rt:48:55
+   |
+48 | fn bad_name_of_type<T: Show>(x: T) -> Box<dyn Show> { by_trait(never::<T>, x) }
+   |                                                       ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:49:50
+   |
+49 | fn bad_name_at<'a>(x: &'a u8) -> Box<dyn Show> { by_argument(unit_to, x) }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:53:48
+   |
+53 | fn bad_block<'a>(x: &'a u8) -> Box<dyn Show> { by_future(async { never::<&'a u8>() }, x) }
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> given.rt:54:56
+   |
+54 | fn bad_block_of_type<T: Show>(x: T) -> Box<dyn Show> { by_future(async { never::<T>() }, x) }
+   |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:55:57
+   |
+55 | fn bad_from_a_closure<'a>(x: &'a u8) -> Box<dyn Show> { by_future((|| async { never::<&'a u8>() })(), x) }
+   |                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:56:49
+   |
+56 | fn bad_nested<'a>(x: &'a u8) -> Box<dyn Show> { by_future(async { async { never::<&'a u8>() }.await }, x) }
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:63:51
+   |
+63 | fn bad_returned<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(gives::<'a>(), x) }
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:64:54
+   |
+64 | fn bad_returned_fn<'a>(x: &'a u8) -> Box<dyn Show> { by_trait(calls::<'a>(), x) }
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:65:69
+   |
+65 | fn bad_returned_in<'a>(x: &'a u8) -> Box<dyn Show> { Box::new(Holds(calls::<'a>(), x)) }
+   |                                                                     ^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> given.rt:66:56
+   |
+66 | fn bad_returned_type<T: Show>(x: T) -> Box<dyn Show> { by_trait(calls_type::<T>(), x) }
+   |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:68:37
+   |
+68 | fn bad_hidden<'a>(_: &'a u8) { stay(hides::<'a>()) }
+   |                                     ^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> given.rt:86:98
+   |
+86 | fn bad_pair<'x>(x: &'x u8) -> &'static u8 { let f = makes(|| pair::<'x>(never())); let it = f(); made(&f, it, x) }
+   |                                                                                                  ^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+   --> given.rt:100:28
+    |
+100 | fn bad_item<T: Source>() { stay(|_: u8| None::<T::Item>) }
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+   --> given.rt:106:28
+    |
+106 | fn bad_other<T: Lasts>() { stay(|| None::<T::Other>) }
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+   --> given.rt:108:75
+    |
+108 | fn bad_by_the_argument<T: Names<U>, U: Source>() where U::Item: 'static { stay(|| None::<T::Item>) }
+    |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+   --> given.rt:108:75
+    |
+108 | fn bad_by_the_argument<T: Names<U>, U: Source>() where U::Item: 'static { stay(|| None::<T::Item>) }
+    |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> given.rt:115:131
+    |
+115 | fn bad_every<'b, L: for<'r> Loan<'r> + 'static>(it: L, x: &'b u8) -> Box<dyn Show> { by_trait(|| never::<<L as Loan<'b>>::Out>(), it.loan(x)) }
+    |                                                                                                                                   ^^^^^^^^^^
+
+error: this is moved while it is borrowed
+   --> given.rt:130:105
+    |
+130 | fn bad_freed_by_a_closure() -> u8 { let byte = Box::new(7u8); let kept = keep_made(|| never(), &*byte); drop(byte); kept.show() }
+    |                                                                                                         ^^^^^^^^^^
+note: the borrow is at given.rt:130:98
+    |
+130 | fn bad_freed_by_a_closure() -> u8 { let byte = Box::new(7u8); let kept = keep_made(|| never(), &*byte); drop(byte); kept.show() }
+    |                                                                                                  ^^^^
+
+error: this is moved while it is borrowed
+   --> given.rt:131:97
+    |
+131 | fn bad_freed_by_a_name() -> u8 { let byte = Box::new(7u8); let kept = keep_made(never, &*byte); drop(byte); kept.show() }
+    |                                                                                                 ^^^^^^^^^^
+note: the borrow is at given.rt:131:90
+    |
+131 | fn bad_freed_by_a_name() -> u8 { let byte = Box::new(7u8); let kept = keep_made(never, &*byte); drop(byte); kept.show() }
+    |                                                                                          ^^^^
+
+error: this is moved while it is borrowed
+   --> given.rt:133:108
+    |
+133 | fn bad_freed_by_a_returned_type() -> u8 { let byte = Box::new(7u8); let kept = keep_made(maker(), &*byte); drop(byte); kept.show() }
+    |                                                                                                            ^^^^^^^^^^
+note: the borrow is at given.rt:133:101
+    |
+133 | fn bad_freed_by_a_returned_type() -> u8 { let byte = Box::new(7u8); let kept = keep_made(maker(), &*byte); drop(byte); kept.show() }
+    |                                                                                                     ^^^^
+
+error: a lifetime may not live long enough
+   --> given.rt:139:40
+    |
+139 | fn valid_closure<'a>(_: &'a u8) { stay(|x: &'a u8| x) }
+    |                                        ^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> given.rt:140:46
+    |
+140 | fn valid_inferred<'a>(x: &'a u8) -> &'a u8 { on(|x| x, x) }
+    |                                              ^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> given.rt:141:42
+    |
+141 | fn valid_name<'a>(x: &'a u8) -> &'a u8 { on(same::<'a>, x) }
+    |                                          ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> given.rt:142:1
+    |
+142 | fn valid_returned<'a>() -> impl Fn(&'a u8) -> &'a u8 + 'static { |x| x }
+    | ^
+
+found 33 errors

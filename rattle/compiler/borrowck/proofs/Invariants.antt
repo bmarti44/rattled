@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loops of `unheld.rt`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -144,9 +145,14 @@ pub from Rattle.borrowck.crate.invariants.Regions.Shapes.Finding {𝓁} use
 pub from Rattle.borrowck.crate.invariants.Regions.Terms {𝓁} use
     regions-terms-impl-Relations-run, regions-terms-impl-Relations-run_inner
 pub from Rattle.borrowck.crate.invariants.Regions.Unheld {𝓁} use
-    regions-unheld-impl-Relations-held_like, regions-unheld-impl-Unheld-add,
-    regions-unheld-impl-Unheld-add_copy, regions-unheld-impl-Unheld-add_uncaptured,
-    regions-unheld-is_among, regions-unheld-may_capture
+    regions-unheld-impl-Marked-copy, regions-unheld-impl-Relations-held_like,
+    regions-unheld-impl-Relations-outlive_behind, regions-unheld-impl-Relations-shows,
+    regions-unheld-impl-Search-a-add_frame, regions-unheld-impl-Search-a-add_types,
+    regions-unheld-impl-Search-a-enter, regions-unheld-impl-Search-a-enter_given,
+    regions-unheld-impl-Search-a-enter_impl, regions-unheld-impl-Search-a-finds,
+    regions-unheld-impl-Search-a-leave, regions-unheld-impl-Unheld-add_lifetimes,
+    regions-unheld-impl-Unheld-add_part, regions-unheld-is_promised,
+    regions-unheld-settle_lifetimes, regions-unheld-settled_by
 pub from Rattle.borrowck.crate.invariants.Rules {𝓁} use
     rules-called_evidence, rules-dyn_evidence, rules-each_type,
     rules-impl-Relations-find_supertrait, rules-pointer_signature,
@@ -162,7 +168,7 @@ pub from Rattle.borrowck.crate.invariants.Signature {𝓁} use
 pub from Rattle.borrowck.crate.invariants.Signature.Promised {𝓁} use
     signature-promised-assume_signature, signature-promised-check_returned_outlives,
     signature-promised-find_named, signature-promised-real_result,
-    signature-promised-signature_types
+    signature-promised-shown_by_bounds, signature-promised-signature_types
 pub from Rattle.borrowck.crate.invariants.Signature.Returned {𝓁} use
     signature-returned-impl-Limits-add, signature-returned-impl-Scratch-choose,
     signature-returned-impl-Scratch-find_limits,

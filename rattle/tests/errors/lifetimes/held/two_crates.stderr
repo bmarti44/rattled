@@ -1,0 +1,19 @@
+error: a lifetime may not live long enough
+  --> two_crates.rt:10:50
+   |
+10 | fn bad_closure<'a>(x: &'a u8) -> Box<dyn Show> { keep_its_result(|| -> &'a u8 { loop {} }, x) }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> two_crates.rt:11:49
+   |
+11 | fn bad_nested<'a>(x: &'a u8) -> Box<dyn Show> { keep_its_result(|| made::<'a>()(), x) }
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> two_crates.rt:12:47
+   |
+12 | fn bad_made<'a>(x: &'a u8) -> Box<dyn Show> { keep_its_result(lent::hidden::<'a>(), x) }
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

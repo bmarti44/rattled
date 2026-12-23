@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a hidden type gives counts.
 
 //! The lifetimes of casts and coercions.
 
@@ -231,7 +232,8 @@ pub fn to_table(
     let hidden = relations.part_regions(scope, table_type, regions, 0);
     let object = relations.part_regions(scope, table_type, regions, 1);
     let lifetime = relations.origin_at(object, 0);
-    relations.outlive(hidden, lifetime);
+    let named = relations.named_by_dyn(scope, nth(table.children_at(table_type), 0), hidden);
+    relations.outlive_behind(hidden, object, named, lifetime);
     note_object(relations, object, lifetime);
 
     if matches!(table.head_at(witness), Head::DynTable) {

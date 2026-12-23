@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: what a closure, a block or a returned type gives counts. -->
 # The borrow checker
 
 It checks one typed body's moves, mutability, loans and lifetimes, and changes nothing. It isn't trusted: a mistake here costs a good program or a missing proof, never a false theorem. `specs/` has the rules, which the code isn't proved to follow, and `src/lib.rt` the interface.
@@ -28,6 +29,7 @@ It is strict about these:
 - A bound on an associated type brings its trait's lifetime bounds and its supertraits', but not those on that trait's own associated types if a binding fixes them.
 - An associated type in a signature that is left as written, though an impl gives its value, is invariant in that value's lifetimes.
 - A signature implies no bound on the other arguments of a returned `impl Trait + 'a`, as a caller may meet that by `'a`.
+- A closure or an `async` block may become a `dyn` that outlives its result, as in `Box<dyn Fn() -> T>`, since the `dyn` names that. Another type with the closure in it may only if the `dyn` has the same lifetime or parameter.
 - A `&'a [I::Item]` parameter doesn't give `I::Item: 'a` to the impls of a returned `impl Trait`, nor does a `Vec<&'a I::Item>` field to a derive or a method. Write that bound on the function, on the struct for a derive, or on the method's impl.
 - If a returned `impl Trait` could hide either of two unrelated lifetimes, it takes the first that is declared, unless it has its own `+ 'a`.
 - An associated type that a returned `impl Trait` leaves open isn't known to be `'static`, even if its trait says so. If that is by `Any`, write `impl Trait<Item = impl Any>`.
@@ -57,9 +59,9 @@ And it is lenient about these:
 - A signature may name a generic associated type without its `where` clause, which each call then has to show.
 - An impl may give `type A = Kept<T>` with no `T: 'static`, which each use of the impl then has to show.
 - `for<'a> T::Item<'a>: Bound` doesn't force `T: 'static`, since it ranges only over the lifetimes that `Item` allows.
-- A closure outlives whatever its captures do, even if its result doesn't. A function is first checked without this, since a proof needs the closure's other lifetimes and its function's bounds to last too. That stricter rule stays for an impl's header.
-- An `async` block outlives whatever its captures do. If it captures another block, or a type that mentions a bound, it holds all of that one's generics or its function's.
-- A returned `impl Trait + 'a` outlives whatever `'a` does, and keeps only `'a`'s loans alive, whatever its other arguments. So it may be returned in turn, even if a type argument borrows a local. This too is tried second (`src/regions/unheld.rt`).
+- A closure outlives whatever its captures and its result do, whatever else its type mentions. What its result only repeats from its arguments doesn't count if it is a type parameter or a lifetime that the closure binds, as in `|x: &u8| x`. A lifetime from outside does, as in `|x: &'a u8| x`, though that refuses valid programs (FE77). At a bound such as `Fn(T) -> T`, the lifetime in `T` comes from outside, even for `|x: &u8| x` or a function that binds its own. A type that a `where` clause says to be `'static` doesn't count either. A function is first checked without this, since a proof needs the closure's other lifetimes and its function's bounds to last too. That stricter rule stays for an impl's header.
+- An `async` block outlives whatever its captures and its output do.
+- A returned `impl Trait + 'a` outlives whatever `'a` and the associated types in its bounds do, and keeps only `'a`'s loans alive, whatever its other arguments. So it may be returned in turn, even if a type argument that its bounds don't show borrows a local. This too is tried second (`src/regions/unheld.rt`).
 - A closure captures only what it reaches through a reference.
 - A guard may change a place that no later test or binding reads.
 - A closure's inferred result may borrow from an annotated parameter, as in `|x: &u8| x`.
