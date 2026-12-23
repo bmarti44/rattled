@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: fixes to what the parser accepts.
 
 //! Operators, from the loosest to the tightest.
 
@@ -189,6 +190,8 @@ fn at_expression_end(parser: &Parser<'_>) -> bool
         || parser.at(CloseBrace)
         || parser.at(CloseFragment)
         || parser.at(FatArrow)
+        || parser.at(Dot)
+        || parser.at(Question)
         || parser.at(End)
 }
 

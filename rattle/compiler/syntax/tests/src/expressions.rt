@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 use crate::show::{Parts, first_expr, show};
 use base::Span;
@@ -247,4 +248,11 @@ fn blocks() {
     check("async || { a }", "AsyncClosure [|| { a }]");
     check("do { a } finally { b }", "DoFinally [{ a }] [{ b }]");
     check("break 'a b", "Break [b]");
+}
+
+#[test]
+fn an_operand_may_be_missing_before_a_suffix() {
+    check("|| .. .clone()", "MethodCall [|| ..] [clone]");
+    check("break.a", "Field [break] [a]");
+    check("break?", "Try [break]");
 }

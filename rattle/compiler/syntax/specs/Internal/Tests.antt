@@ -119,6 +119,8 @@ at_expression_end =
     or at CloseBrace
     or at CloseFragment
     or at FatArrow
+    or at Dot
+    or at Question
     or at End
 
 abbrev pub at_prove : Test

@@ -1,4 +1,5 @@
 -- Modified by Anthropic, 2026-12-14
+-- Changed by the Rattled project: fixes to what the parser accepts.
 
 -- The grammar of expressions, statements, blocks and clauses.
 from Prim.Native.Nat use ℕ, ◌+◌
@@ -81,6 +82,8 @@ maybe_operand lowest structs =
         or next "}"
         or at CloseFragment
         or next "=>"
+        or next "."
+        or next "?"
         or at End
         or non (holds structs) and next "{")
       (is Ast.none)
