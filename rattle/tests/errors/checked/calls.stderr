@@ -1,0 +1,89 @@
+error: only a proof can show what `get` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:18:10
+   |
+18 |         *self.0.get()
+   |          ^^^^^^^^^^^^
+
+error: only a proof can show what `get` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:23:6
+   |
+23 |     *Slot::get(slot)
+   |      ^^^^^^^^^^^^^^^
+
+error: only a proof can show what `take` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:27:5
+   |
+27 |     Slot::take
+   |     ^^^^^^^^^^
+
+error: only a proof can show what `take` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:31:14
+   |
+31 |     slot.map(Slot::take)
+   |              ^^^^^^^^^^
+
+error: only a proof can show what `take` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:35:16
+   |
+35 |     let take = Slot::take;
+   |                ^^^^^^^^^^
+
+error: only a proof can show what `take` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:36:5
+   |
+36 |     take(slot)
+   |     ^^^^^^^^^^
+
+error: only a proof can show what `get` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:40:19
+   |
+40 |     let get = || *slot.get();
+   |                   ^^^^^^^^^^
+
+error: only a proof can show what `allocate` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:45:5
+   |
+45 |     allocator.allocate(1, 3).is_ok()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `half` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:54:5
+   |
+54 |     value.half()
+   |     ^^^^^^^^^^^^
+
+error: only a proof can show what `half` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:64:5
+   |
+64 |     value.half()
+   |     ^^^^^^^^^^^^
+
+error: only a proof can show what `half` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:68:5
+   |
+68 |     <u8 as Halved>::half(&value)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `next` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:72:5
+   |
+72 |     low::next(value)
+   |     ^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `take` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:11:23
+   |
+11 |     ($slot:expr) => { $slot.take() };
+   |                       ^^^^^^^^^^^^
+note: in the macro call at calls.rt:76:5
+   |
+76 |     taken!(slot)
+   |     ^^^^^^^^^^^^
+
+error: only a proof can show what `get` asks for, so without one this needs an `unsafe` block
+  --> calls.rt:81:14
+   |
+81 |     first + *slot.get()
+   |              ^^^^^^^^^^
+
+found 14 errors

@@ -1,0 +1,41 @@
+error: only a proof can show that this impl keeps what its trait promises, so without one it has to be `unsafe`
+  --> impls.rt:10:1
+   |
+10 | impl PartialEq for Key {
+   | ^
+
+error: only a proof can show that this impl keeps what its trait promises, so without one it has to be `unsafe`
+  --> impls.rt:16:1
+   |
+16 | impl Eq for Key {}
+   | ^
+
+error: only a proof can show that this impl keeps what its trait promises, so without one it has to be `unsafe`
+  --> impls.rt:18:1
+   |
+18 | impl Hash for Key {
+   | ^
+
+error: only a proof can show that this method keeps what its trait promises. Leave it out if the trait has a body for it, or make the impl `unsafe`
+  --> impls.rt:35:5
+   |
+35 |     fn count(self) -> usize {
+   |     ^
+
+error: only a proof can show that this method keeps what its trait promises. Leave it out if the trait has a body for it, or make the impl `unsafe`
+  --> impls.rt:42:9
+   |
+42 |         fn count(self) -> usize {
+   |         ^
+note: in the macro call at impls.rt:58:5
+   |
+58 |     no_items!();
+   |     ^^^^^^^^^^^^
+
+error: only a proof can show that this method keeps what its trait promises. Leave it out if the trait has a body for it, or make the impl `unsafe`
+  --> impls.rt:70:5
+   |
+70 |     fn is_fixed(&self) -> bool {
+   |     ^
+
+found 6 errors

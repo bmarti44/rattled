@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`.
 
 //! Random steps on maps and sets, and some hashes. Don't regenerate the sums with this library.
 
@@ -31,15 +32,15 @@ fn option(value: Option<u64>) -> u64 {
 #[derive(Clone, Copy)]
 struct Clash(u64);
 
-impl PartialEq for Clash {
+unsafe impl PartialEq for Clash {
     fn eq(&self, other: &Clash) -> bool {
         self.0 == other.0
     }
 }
 
-impl Eq for Clash {}
+unsafe impl Eq for Clash {}
 
-impl Hash for Clash {
+unsafe impl Hash for Clash {
     fn hash<H: Hasher>(&self, state: &mut H) {
         state.write_u8(7);
     }

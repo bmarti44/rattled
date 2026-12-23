@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: in checked code, an impl that owes a proof has to be `unsafe`.
 
 //! Checking traits, impls and thread locals.
 
@@ -73,7 +74,35 @@ pub fn check_item(
     if let Some(limit) = inference.limit_reached() {
         return Err((id, Error::Reached(limit)));
     }
-    check_unsized_impl(items, item)
+    check_unsized_impl(items, item)?;
+
+    // This comes last, since `unsafe` mends none of the others.
+    if matches!(item.kind(), ItemKind::Impl(it) if it.owes_proof()) {
+        return Err(match implemented(item) {
+            Some((trait_id, _)) => owed_proof(items, trait_id, item),
+            None => (id, Error::OwesProof),
+        });
+    }
+    Ok(())
+}
+
+/// At the method that needs it, unless the trait asks something of the whole impl.
+fn owed_proof(items: &Items, trait_id: ItemId, item: &Item) -> (ItemId, Error) {
+    if let Some(declared) = items.find(trait_id)
+        && let ItemKind::Trait(header) = declared.kind()
+        && !header.needs_proof(&[])
+    {
+        let mut index = 0;
+        while let Some(&member) = members(item).get(index) {
+            if let Some(method) = items.find(member)
+                && header.needs_proof(&[trait_id.child(method.name())])
+            {
+                return (member, Error::MethodOwesProof);
+            }
+            index += 1;
+        }
+    }
+    (item.id(), Error::OwesProof)
 }
 
 /// A solver that gives up finds no witness, which looks like another error.

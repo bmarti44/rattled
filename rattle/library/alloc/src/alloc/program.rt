@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what the compiler writes for a program says where it needs a proof.
 
 //! What the compiler writes to give a program its allocator.
 
@@ -19,7 +20,7 @@ macro_rules! global_allocator {
             __size: usize,
             __align: usize,
         ) -> $crate::alloc::program::Result<*mut u8, $crate::alloc::AllocError> {
-            $crate::alloc::Allocator::allocate(&$name, __size, __align)
+            unsafe { $crate::alloc::Allocator::allocate(&$name, __size, __align) }
         }
 
         #[unsafe(defines($crate::alloc::program::allocate_zeroed))]
@@ -27,7 +28,7 @@ macro_rules! global_allocator {
             __size: usize,
             __align: usize,
         ) -> $crate::alloc::program::Result<*mut u8, $crate::alloc::AllocError> {
-            $crate::alloc::Allocator::allocate_zeroed(&$name, __size, __align)
+            unsafe { $crate::alloc::Allocator::allocate_zeroed(&$name, __size, __align) }
         }
 
         #[unsafe(defines($crate::alloc::program::deallocate))]

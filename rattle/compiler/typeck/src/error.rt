@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: errors for checked code.
 
 //! Type errors. Their types are in the body's [`types::Inference`].
 
@@ -97,6 +98,10 @@ pub enum Error {
     CannotTry(Ty),
     AwaitOutsideAsync,
     NeedsUnsafe,
+    /// In checked code, a function that isn't, or may not be. Its contract asks for what only a proof can show.
+    NeedsProof(ItemId),
+    /// In checked code, an `unsafe` block in a safe function or closure whose contract asks for a proof.
+    RestsOnContract,
     ThreadLocalInConstant,
     ForeignThreadLocal,
     NoStage,

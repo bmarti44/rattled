@@ -5,7 +5,8 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:rules.bzl", "rattle_binary")
 
 # A program's verdict covers only what it reaches of the standard library. This one covers all of that but the
-# modules that its crates list as `unproved`. Every program without a proof of its own rests on it.
+# modules that its crates list as `unproved`. Every program without a proof of its own rests on it, and on the two
+# crates that show what safe code may call and implement there.
 rattle_binary(
     name = "whole",
     large = True,
@@ -14,6 +15,8 @@ rattle_binary(
         "//library/arena",
         "//library/bump",
         "//library/std",
+        "//tests/library/any_call",
+        "//tests/library/traits/any_impl",
     ],
 )
 

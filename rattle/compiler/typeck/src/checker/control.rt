@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: checked code notes its `unsafe` blocks.
 
 //! Blocks, branches, loops and jumps.
 
@@ -298,6 +299,9 @@ impl<'src> Checker<'src> {
         ensures { Continues self.old.cx self.new.cx result }
     {
         let was_unsafe = std::mem::replace(&mut self.is_unsafe, true);
+        if self.cx.settings().is_checked {
+            self.unsafe_blocks.push(self.at(block.span()));
+        }
         self.block(block, expected, Rest::UnsafeBlock { was_unsafe })
     }
 

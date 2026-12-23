@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
 
 //! `join` waits for every thread local to be dropped, and dropping a handle waits for none.
 
@@ -55,7 +56,7 @@ struct Own(Heap);
 
 unsafe impl Allocator for Own {
     fn allocate(&self, size: usize, align: usize) -> Result<*mut u8, AllocError> {
-        self.0.allocate(size, align)
+        unsafe { self.0.allocate(size, align) }
     }
 
     /// A thread's first step is to free what it was given, so this thread local is its first.

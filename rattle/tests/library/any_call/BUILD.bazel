@@ -1,0 +1,29 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_library(
+    name = "any_call",
+    visibility = ["//tests/library/whole:__pkg__"],
+    deps = ["//library/std"],
+)
+
+theorem_test(
+    name = "any_call_test",
+    crate = "any_call",
+)
+
+# The test `allowed` reads that of all library crates.
+filegroup(
+    name = "mir",
+    srcs = [
+        ":any_call",
+        "//library/arena",
+        "//library/bump",
+    ],
+    output_group = "mir",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)

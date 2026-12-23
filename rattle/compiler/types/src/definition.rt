@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a variant tells whether it has a ghost field.
 
 //! Structs and enums.
 
@@ -767,6 +768,7 @@ pub struct Variant {
     has_hidden_fields: bool,
     is_default: bool,
     complete_in: Visibility,
+    has_ghosts: bool,
 }
 
 impl Clone for Variant {
@@ -784,6 +786,7 @@ impl Clone for Variant {
             has_hidden_fields: self.has_hidden_fields,
             is_default: self.is_default,
             complete_in: self.complete_in,
+            has_ghosts: self.has_ghosts,
         }
     }
 }
@@ -799,6 +802,7 @@ impl Variant {
             has_hidden_fields,
             is_default: false,
             complete_in: Visibility::Public,
+            has_ghosts: false,
         }
     }
 
@@ -856,6 +860,18 @@ impl Variant {
         self.complete_in = complete_in;
         self
     }
+
+    /// Whether a ghost field claims something of the others.
+    pub fn has_ghosts(&self) -> bool {
+        self.has_ghosts
+    }
+
+    pub fn with_ghosts(mut self, has_ghosts: bool) -> Self
+        ensures { result.fields ≡ self.fields }
+    {
+        self.has_ghosts = has_ghosts;
+        self
+    }
 }
 
 impl Encode for Variant {
@@ -871,6 +887,7 @@ impl Encode for Variant {
         self.has_hidden_fields.encode(out);
         self.is_default.encode(out);
         self.complete_in.encode(out);
+        self.has_ghosts.encode(out);
     }
 
     #[total]
@@ -882,6 +899,7 @@ impl Encode for Variant {
             has_hidden_fields: bool::decode(input)?,
             is_default: bool::decode(input)?,
             complete_in: Visibility::decode(input)?,
+            has_ghosts: bool::decode(input)?,
         })
     }
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says whether a call needs a proof.
 
 //! A function's header.
 
@@ -32,6 +33,7 @@ pub struct Signature {
     pub(super) export: Option<Name>,
     pub(super) is_asm: bool,
     pub(super) is_cold: bool,
+    pub(super) needs_proof: bool,
 }
 
 impl Encode for Signature {
@@ -53,6 +55,7 @@ impl Encode for Signature {
         self.export.encode(out);
         self.is_asm.encode(out);
         self.is_cold.encode(out);
+        self.needs_proof.encode(out);
     }
 
     #[total]
@@ -70,6 +73,7 @@ impl Encode for Signature {
             export: Option::decode(input)?,
             is_asm: bool::decode(input)?,
             is_cold: bool::decode(input)?,
+            needs_proof: bool::decode(input)?,
         })
     }
 }

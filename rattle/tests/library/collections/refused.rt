@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
 
 //! A B-tree's `try_put` runs out of memory at each request in turn, some of them in the middle of a chain of splits.
 
@@ -26,7 +27,7 @@ unsafe impl Allocator for Rationed {
         }
         RATION.fetch_sub(1, Relaxed);
         LIVE.fetch_add(1, Relaxed);
-        self.0.allocate(size, align)
+        unsafe { self.0.allocate(size, align) }
     }
 
     unsafe fn deallocate(&self, block: *mut u8, size: usize, align: usize) {

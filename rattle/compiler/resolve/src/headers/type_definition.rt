@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a variant tells whether it has a ghost field.
 
 //! Structs and enums.
 
@@ -681,9 +682,8 @@ impl<'a> Variants<'a> {
             }
         }
 
-        self.variants.push(Variant::new(Name::new(name), form, fields, false).with_complete_in(
-            complete_in,
-        ));
+        let variant = Variant::new(Name::new(name), form, fields, false);
+        self.variants.push(variant.with_complete_in(complete_in).with_ghosts(has_a_ghost(written)));
         Ok(())
     }
 

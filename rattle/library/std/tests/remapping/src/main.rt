@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
 
 //! A block that grows keeps its bytes and its alignment, and one that can't grow is left as it was.
 
@@ -11,7 +12,7 @@ unsafe fn byte(block: *mut u8, index: usize) -> *mut u8 {
 }
 
 fn grow_through(sizes: [usize; 7], align: usize) {
-    let Ok(mut block) = Global.allocate(0, align) else { panic!() };
+    let Ok(mut block) = (unsafe { Global.allocate(0, align) }) else { panic!() };
     let mut size = 0;
     for new_size in sizes {
         unsafe {

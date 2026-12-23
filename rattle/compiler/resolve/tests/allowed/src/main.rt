@@ -1,0 +1,84 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Prints what checked code may do without `unsafe`, though the library's contracts look as if they asked for a proof.
+//! Those are calls of the functions with a `requires` or a `spec` in the given crates, and impls with the methods of
+//! `KEPT_BY_ALL`. Each argument is `NAME=FOLDER`, and depends on all those before it.
+
+#![targets("x86_64-linux")]
+#![total(derives)]
+
+use crate_loader::{add_witnesses, crates_from_arguments, macro_rounds};
+use pool::Pool;
+use resolve::{Interface, KEPT_BY_ALL, Resolved, resolve_round};
+use std::collections::HashMap;
+use syntax::Function;
+use types::{Items, LangItem, Owner, Visibility};
+
+#[unconfined]
+fn main() {
+    let (pool, mut interfaces) = (Pool::new(1), Vec::new());
+    for krate in &crates_from_arguments(0) {
+        let (files, rounds) = (krate.parse(), macro_rounds());
+        let sources = krate.sources(&files);
+        let mut resolved = resolve_round(
+            &pool,
+            krate.name(),
+            &sources,
+            &interfaces,
+            Some(HashMap::new()),
+            &rounds,
+            Default::default(),
+        );
+        assert!(resolved.errors.is_empty());
+
+        print_calls(&resolved);
+        add_witnesses(&mut resolved);
+        interfaces.push(Interface::new(&resolved.definitions, &pool));
+    }
+    for method in &KEPT_BY_ALL {
+        println!("impl {method}");
+    }
+}
+
+#[unconfined]
+fn print_calls(resolved: &Resolved<'_>) {
+    let items = resolved.definitions.items();
+    for location in &resolved.locations {
+        if let Some(item) = items.find(location.id)
+            && let syntax::ItemKind::Function(function) = location.item.kind()
+            && let types::ItemKind::Function(signature) = item.kind()
+            && let Visibility::Public = item.visibility()
+            && !location.item.is_unsafe()
+            && !is_named_by_its_trait(items, signature.owner())
+            && !signature.needs_proof()
+            && may_ask(function)
+        {
+            println!("call {}", item.path().as_str());
+        }
+    }
+}
+
+/// Whether a call can only name the trait's function that this is for, so that only what that one asks for counts.
+/// A `drop` runs without a call, at the end of a value.
+fn is_named_by_its_trait(items: &Items, owner: Owner) -> bool {
+    let Owner::Impl(id) = owner else {
+        return false;
+    };
+    let of = items.implemented_by(id);
+    of.is_some() && of != items.lang(LangItem::Drop)
+}
+
+/// Whether it has a clause that can ask its caller for something.
+fn may_ask(function: Function<'_>) -> bool {
+    let clauses = function.clauses();
+    for index in 0..clauses.len() {
+        let clause = clauses.element(index);
+        match clause.keyword().as_str() {
+            "requires" => return true,
+            "spec" if clause.name().is_none() => return true,
+            _ => {}
+        }
+    }
+    false
+}

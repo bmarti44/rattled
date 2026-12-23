@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its impl is `unsafe`, so programs without a proof can use it too.
 
 //! An impl of another crate's trait, for another crate's type.
 
 use sorted::{Key, Point};
 
-pub impl Key for Point as ByX {
+pub unsafe impl Key for Point as ByX {
     ghost key_of = { λ it. it.x };
 
     fn key(&self) -> u8 {

@@ -1,0 +1,243 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What only a proof can show, in code that no theorem covers. A crate answers for its own functions
+//! and types. For another's, that takes an `unsafe` block.
+
+ghost { from Rattle.typeck.specs.Ids use Column, HasExpr, HasRun, HasTy };
+
+use super::Checker;
+use crate::tree::is_in;
+use crate::{Callee, Error, Expr, ExprKind, Pattern, PatternKind, Run, Statement};
+use base::{ItemId, Span};
+use syntax::{Clause, List, Parameter};
+use types::{Access, ItemKind, ProofView, Ty};
+
+impl<'src> Checker<'src> {
+    /// Notes the body of a closure or an `async` block whose contract asks for a proof.
+    pub(super) fn note_contract(
+        &mut self,
+        clauses: List<'src, Clause<'src>>,
+        parameters: Option<List<'src, Parameter<'src>>>,
+        body: Span,
+    )
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        if self.cx.settings().is_checked && resolve::asks_for_proof(clauses, parameters, false, &[]) {
+            self.asking_bodies.push(body);
+        }
+    }
+
+    pub(super) fn check_unproved(&mut self)
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        self.check_unsafe_blocks();
+        if !self.is_unsafe {
+            self.check_uses();
+            self.check_bindings();
+        }
+    }
+
+    /// The crate may call its own functions without a proof, whatever their contracts ask for. So no
+    /// `unsafe` block in one may rest on that.
+    fn check_unsafe_blocks(&mut self)
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        let mut index = 0;
+        while let Some(&block) = self.unsafe_blocks.get(index) {
+            if self.asking_bodies.iter().any(|body| is_in(block, *body)) {
+                self.report(block, Error::RestsOnContract);
+            }
+            index += 1;
+        }
+    }
+
+    fn check_uses(&mut self)
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        // A function that becomes a pointer has two nodes.
+        let mut last = None;
+        for index in 0..self.cx.len() {
+            let expr = self.cx.nth(index);
+            let span = self.cx.span(expr);
+            if let Some(id) = self.needs_proof(expr)
+                && last != Some(span)
+            {
+                self.report_unproved(span, id);
+                last = Some(span);
+            }
+        }
+    }
+
+    /// A pattern can lend a part of a value mutably, by `ref mut` or behind a `&mut`.
+    fn check_bindings(&mut self)
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        let mut lent = self.lent_parts();
+        while let Some((span, id)) = lent.pop() {
+            self.report_unproved(span, id);
+        }
+    }
+
+    fn report_unproved(&mut self, span: Span, id: ItemId)
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        if !self.unsafe_blocks.iter().any(|block| is_in(span, *block)) {
+            self.report(span, Error::NeedsProof(id));
+        }
+    }
+
+    /// The function or the type, if only a proof can show that the expression keeps what it asks for.
+    fn needs_proof(&self, expr: Expr) -> Option<ItemId>
+        requires { HasExpr self.now.cx expr }
+    {
+        let ty = self.cx.ty(expr);
+        match self.cx.kind(expr) {
+            ExprKind::Call(Callee::Item(id, _) | Callee::Dyn(id, _), _) | ExprKind::Function(id, _) => {
+                self.asks_for_proof(id).then_some(id)
+            }
+            ExprKind::Construct(variant, _) => self.guarded(ty, variant),
+            ExprKind::Update(..) => self.guarded(ty, 0),
+            ExprKind::Assign(_, place, _) | ExprKind::Reserve(place) => self.guarded_whole(place),
+            ExprKind::Borrow(access, place) if is_mutable(access) => self.guarded_whole(place),
+            ExprKind::Reborrow(place) if let Some(access) = self.access_of(ty) && is_mutable(access) => {
+                self.guarded_whole(place)
+            }
+            _ => None,
+        }
+    }
+
+    /// A function of the crate's own is checked code, so nothing can go wrong in it. But a trait's
+    /// method may run another crate's impl, which may rest on what the trait says.
+    fn asks_for_proof(&self, id: ItemId) -> bool {
+        if let Some(item) = self.cx.items().find(id)
+            && let ItemKind::Function(it) = item.kind()
+        {
+            return it.needs_proof() && !(it.has_own_body() && self.cx.is_local(id));
+        }
+        false
+    }
+
+    /// Another crate's type, if it claims more of a value than its fields' types do: by an `impl Owns`,
+    /// or by a ghost field of this variant.
+    fn guarded(&self, ty: Ty, variant: u32) -> Option<ItemId>
+        requires { HasTy self.now.cx ty }
+    {
+        let (item, declared) = self.variant(ty, variant)?;
+        let ItemKind::Type(definition) = item.kind() else {
+            return None;
+        };
+        let claims_more = declared.has_ghosts() || definition.proof_view() == ProofView::Custom;
+        (claims_more && !self.cx.is_local(item.id())).then_some(item.id())
+    }
+
+    /// The same, for whatever the place is a part of.
+    fn guarded_whole(&self, place: Expr) -> Option<ItemId>
+        requires { HasExpr self.now.cx place }
+    {
+        let mut part = place;
+        loop {
+            part = match self.cx.kind(part) {
+                ExprKind::Field(whole, _) => {
+                    if let Some(id) = self.guarded(self.cx.ty(whole), 0) {
+                        return Some(id);
+                    }
+                    whole
+                }
+                ExprKind::Deref(whole)
+                | ExprKind::Elements(whole)
+                | ExprKind::Index(whole, _)
+                | ExprKind::OverloadedDeref(whole)
+                | ExprKind::OverloadedIndex(whole, _)
+                | ExprKind::Subslice(whole, _) => whole,
+                _ => return None,
+            };
+        }
+    }
+
+    /// The bindings that lend a part of a guarded value mutably, each with that value's type. A `match` may have
+    /// read a pattern twice.
+    fn lent_parts(&self) -> Vec<(Span, ItemId)> {
+        let (mut wholes, mut found) = (self.matched_wholes(), Vec::new());
+        // Each pattern comes after its parts.
+        while let Some(whole) = wholes.pop() {
+            let Some(&(kind, ty, span)) = self.cx.all_patterns().get(wholes.len()) else {
+                break;
+            };
+            match kind {
+                PatternKind::Binding(_, access, inner) => {
+                    if let Some(access) = access
+                        && is_mutable(access)
+                        && let Some(id) = whole
+                        && !found.iter().any(|it| *it == (span, id))
+                    {
+                        found.push((span, id));
+                    }
+                    if let Some(inner) = inner {
+                        set_whole(&mut wholes, inner, whole);
+                    }
+                }
+                PatternKind::Deref(inner) => set_whole(&mut wholes, inner, whole),
+                PatternKind::Construct(variant, parts) => {
+                    self.set_wholes(&mut wholes, parts, self.guarded(ty, variant).or(whole));
+                }
+                PatternKind::Or(parts) | PatternKind::Slice(parts, ..) => {
+                    self.set_wholes(&mut wholes, parts, whole);
+                }
+                PatternKind::Between(..) | PatternKind::Equal(_) | PatternKind::Wild => {}
+            }
+        }
+        found
+    }
+
+    /// For each pattern, the guarded type that what it is matched against is a part of.
+    fn matched_wholes(&self) -> Vec<Option<ItemId>> {
+        let mut wholes = vec![None; self.cx.all_patterns().len()];
+        for node in 0..self.cx.len() {
+            let mut index = 0;
+            match self.cx.kind(self.cx.nth(node)) {
+                ExprKind::Let(pattern, subject) => {
+                    set_whole(&mut wholes, pattern, self.guarded_whole(subject));
+                }
+                ExprKind::Match(_, subject, arms) => {
+                    let whole = self.guarded_whole(subject);
+                    while let Some(arm) = self.cx.arms(arms).get(index) {
+                        set_whole(&mut wholes, arm.pattern(), whole);
+                        index += 1;
+                    }
+                }
+                ExprKind::Block(statements, _) => {
+                    while let Some(statement) = self.cx.statements(statements).get(index) {
+                        if let Statement::Let { pattern, value: Some(value), .. } = *statement {
+                            set_whole(&mut wholes, pattern, self.guarded_whole(value));
+                        }
+                        index += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        wholes
+    }
+
+    fn set_wholes(&self, wholes: &mut [Option<ItemId>], parts: Run, whole: Option<ItemId>)
+        requires { HasRun self.now.cx Column.subpatterns parts }
+    {
+        let mut index = 0;
+        while let Some(&(_, part)) = self.cx.subpatterns(parts).get(index) {
+            set_whole(wholes, part, whole);
+            index += 1;
+        }
+    }
+}
+
+fn set_whole(wholes: &mut [Option<ItemId>], pattern: Pattern, whole: Option<ItemId>) {
+    if let Some(it) = wholes.get_mut(pattern.0 as usize) {
+        *it = whole;
+    }
+}
+
+/// Whether what is lent stays where it is, and may change.
+fn is_mutable(access: Access) -> bool {
+    matches!(access, Access::Unique | Access::Pinned)
+}

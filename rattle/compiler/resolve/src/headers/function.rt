@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it notes which contracts ask for a proof.
 
 //! Functions and methods.
 
@@ -29,7 +30,7 @@ use crate::names::Namespace;
 use crate::scope::{Bounds, Elision, Preset, Scope, impl_types_in, own_count};
 use crate::steps::derive::unwritten_impl;
 use crate::terms::{Arguments, TraitBound, add_item, add_items, function_type, intern, trait_of};
-use crate::{Definitions, Error, Feature, ForeignError};
+use crate::{Definitions, Error, Feature, ForeignError, asks_for_proof};
 use base::{ItemId, Name, Span, checked};
 use parameter::{check_last_parameter, location_parameter, parameter};
 use syntax::Function;
@@ -167,6 +168,9 @@ fn function_item<'a>(
 
     let (table, generics, ty) = export_type(&scope, types, whole);
     let inline = attributes::inline(entry.item.attributes())?;
+    let is_unconfined = attributes::find(entry.item.attributes(), "unconfined").is_some();
+    // Only the library's traits for closures have a `pre`, and in checked code every closure may be called.
+    let own: &[&str] = if definitions.is_library() { &["pre"] } else { &[] };
     let signature = Signature::new(
         owner,
         receiver,
@@ -176,7 +180,13 @@ fn function_item<'a>(
         inline,
     )
     .with_const(entry.item.is_const())
-    .with_cold(attributes::is_cold(entry.item.attributes()));
+    .with_cold(attributes::is_cold(entry.item.attributes()))
+    .with_needed_proof(asks_for_proof(
+        written.clauses(),
+        Some(written.parameters()),
+        is_unconfined,
+        own,
+    ));
     let plain = finish_function(definitions, entry, written, table, generics, signature)?;
     let item = with_defined(definitions, entry, Namespace::Values, plain)?;
 

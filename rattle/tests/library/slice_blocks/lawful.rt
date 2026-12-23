@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`.
 
 //! The lawful `==`, `starts_with`, `ends_with` and `contains`, on runs of every length around a block's.
 
@@ -29,7 +30,7 @@ static CALLS: AtomicU32 = AtomicU32::new(0);
 #[derive(Clone, Copy)]
 struct Counted<T>(T);
 
-impl<T: PartialEq> PartialEq for Counted<T> {
+unsafe impl<T: PartialEq> PartialEq for Counted<T> {
     fn eq(&self, other: &Self) -> bool {
         CALLS.fetch_add(1, Ordering::Relaxed);
         T::eq(&self.0, &other.0)
@@ -39,7 +40,7 @@ impl<T: PartialEq> PartialEq for Counted<T> {
 #[derive(Clone, Copy)]
 struct Byte(u8);
 
-impl PartialEq for Byte {
+unsafe impl PartialEq for Byte {
     fn eq(&self, other: &Self) -> bool {
         CALLS.fetch_add(1, Ordering::Relaxed);
         self.0 == other.0

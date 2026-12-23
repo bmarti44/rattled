@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
 
 //! One stream writes a file, seeks in it and reads it.
 
@@ -17,7 +18,7 @@ fn main() -> io::Result<()> {
         .write(true)
         .create(true)
         .open("file")?;
-    let mut stream = Accessor::new(file);
+    let mut stream = unsafe { Accessor::new(file) };
     stream.write_all(b"abcde")?;
     print!("{} ", stream.stream_position()?);
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: more of the checker asks how a type lends.
 
 //! The one type of a form that has several ways out.
 
@@ -139,7 +140,7 @@ impl<'src> Checker<'src> {
         false
     }
 
-    fn access_of(&self, ty: Ty) -> Option<Access>
+    pub(crate) fn access_of(&self, ty: Ty) -> Option<Access>
         requires { HasTy self.now.cx ty }
     {
         match (self.cx.head(ty), self.lang_of(ty)) {

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait knows which of its methods an impl owes a proof for.
 
 //! Traits.
 
@@ -17,6 +18,7 @@ ghost { from RattleLemmas.Quantifiers use All };
 ghost { from RattleLemmas.Results use IfOk };
 
 use super::families::{finish_first, finish_trait, push_plain, push_witnesses};
+use crate::asking::{holds_of_anything, is_kept_by_all, promises};
 use crate::attributes::find;
 use crate::collect::Declared;
 use crate::definitions::supertraits::{any_outlives, check_routes, implied_count};
@@ -375,6 +377,7 @@ fn trait_pieces<'a>(
     declared.set_ghosts(ghosts, has_contracts(written));
     declared.set_final_methods(final_methods);
     declared.set_inner_bounds(inner_bounds);
+    declared.set_owing(owing(entry, written, scope.definitions().is_library())?);
     Ok((table, generics, declared))
 }
 
@@ -467,6 +470,39 @@ fn has_contracts(written: syntax::Trait<'_>) -> bool {
         }
     }
     false
+}
+
+/// The methods that promise something which not every body keeps, even if an impl gives no ghost member.
+fn owing(
+    entry: &Declared<'_>,
+    written: syntax::Trait<'_>,
+    is_library: bool,
+) -> Outcome<Vec<ItemId>> {
+    let (mut ids, mut own) = (Vec::new(), Vec::new());
+    for index in 0..written.members().len() {
+        let Written::Ghost { name, value, .. } = written.members().element(index).kind() else {
+            continue;
+        };
+        // By `F-Fn.pre`, a contract asks that a closure may be called, and nothing else.
+        if name.as_str() == "pre"
+            && matches!(written.name().as_str(), "Fn" | "FnMut" | "FnOnce")
+            && !is_library
+        {
+            return Err((name.span(), Error::OnlyInLibrary));
+        }
+        if matches!(value, Some(default) if holds_of_anything(default)) {
+            own.push(name.as_str());
+        }
+    }
+    for index in 0..written.members().len() {
+        if let Written::Function(method) = written.members().element(index).kind()
+            && promises(method, own.as_slice())
+            && !is_kept_by_all(entry.path.as_str(), method.name().as_str())
+        {
+            ids.push(entry.path.id().child(method.name().as_str()));
+        }
+    }
+    Ok(ids)
 }
 
 /// With `is_fixed`, a `dyn` can't choose a member that has a default.

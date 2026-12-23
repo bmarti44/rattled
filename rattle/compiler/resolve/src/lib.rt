@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it tells what a contract asks for.
 
 //! Name resolution: modules, headers, interfaces, and the names in bodies.
 //!
@@ -14,6 +15,7 @@
 #![total(derives)]
 #![never_panics]
 
+mod asking;
 mod attributes;
 mod body;
 mod collect;
@@ -37,6 +39,7 @@ pub use crate::definitions::crowded::impl_around;
 pub use crate::definitions::members::Method;
 pub use crate::definitions::supertraits::implied_traits;
 pub use crate::update::changes::Changes;
+pub use asking::{KEPT_BY_ALL, asks_for_proof};
 pub use attributes::{Expectation, test_expectation};
 pub use body::{BodyScope, Outside, Value};
 pub use collect::{Source, Unread};

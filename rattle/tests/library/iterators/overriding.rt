@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl that only a proof can vouch for is `unsafe`.
 
 #![dialect(Rust)]
 
 /// Each method gives its own number, to show which one ran.
 struct Marked;
 
-impl Iterator for Marked {
+unsafe impl Iterator for Marked {
     type Item = u8;
 
     fn next(&mut self) -> Option<u8> {

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl that only a proof can vouch for is `unsafe`.
 
 //! `Vec::zeroed` gives zeros whatever was freed before, and an ordinary vector.
 
@@ -18,7 +19,7 @@ struct Tables {
     len: usize,
 }
 
-impl Zeroable for Tables {
+unsafe impl Zeroable for Tables {
     fn zeroed() -> Tables {
         Tables {
             links: [Link::End; 1000],

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
 
 //! An allocator with no room gives `Err`, and the caller's values survive.
 
@@ -11,7 +12,7 @@ fn main() -> u8 {
     let mut bytes = Vec::new();
     bytes.push(7u8);
     for size in [1 << 60, !0] {
-        assert!(Global.allocate(size, 1).is_err());
+        assert!(unsafe { Global.allocate(size, 1) }.is_err());
         assert!(Arena::new_in(size, Global).is_err());
         assert!(bytes.try_reserve(size).is_err());
     }

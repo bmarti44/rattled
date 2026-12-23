@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a function can need a proof of its callers, and a trait of its impls.
 
 //! The methods of traits, impls and signatures.
 
@@ -31,6 +32,7 @@ impl Trait {
             constants: List::from_vec(constants),
             final_methods: List::new(),
             inner_bounds: List::new(),
+            owing: List::new(),
         }
     }
 
@@ -100,6 +102,19 @@ impl Trait {
         self.final_methods = List::from_vec(methods);
     }
 
+    /// Whether an impl that writes these methods has to show what only a proof can.
+    pub fn needs_proof(&self, written: &[ItemId]) -> bool {
+        let owing = self.owing.as_slice();
+        self.ghosts == GhostMembers::SomeLackDefaults || written.iter().any(|it| owing.contains(it))
+    }
+
+    /// The methods whose contracts promise something that not every body keeps.
+    pub fn set_owing(&mut self, methods: Vec<ItemId>)
+        ensures { self.new.parts ≡ self.old.parts }
+    {
+        self.owing = List::from_vec(methods);
+    }
+
     /// The parts that are written inside its bounds on `Self` and on its own associated types, as in
     /// `trait Show: Iterator<Item: Display>`. Its impls have to meet them, and its users may assume them.
     pub fn inner_bounds(&self) -> &[u32] {
@@ -131,6 +146,7 @@ impl Impl {
             witnesses: List::new(),
             unsized_trait: None,
             wide_heads: List::new(),
+            owes_proof: false,
         }
     }
 
@@ -171,6 +187,11 @@ impl Impl {
     /// What the pointers in its header would be if a `?Sized` parameter had no size.
     pub fn wide_heads(&self) -> &[ItemId] {
         self.wide_heads.as_slice()
+    }
+
+    /// Whether it leaves open something that only a proof could show, and isn't `unsafe`.
+    pub fn owes_proof(&self) -> bool {
+        self.owes_proof
     }
 
     /// A default impl has none.
@@ -214,6 +235,16 @@ impl Impl {
         self.wide_heads = List::from_vec(wide_heads);
     }
 
+    pub fn set_owed_proof(&mut self, owes_proof: bool)
+        ensures {
+            (self.new.self_ty ≡ self.old.self_ty)
+            × (self.new.implements ≡ self.old.implements)
+            × (self.new.witnesses ≡ self.old.witnesses)
+        }
+    {
+        self.owes_proof = owes_proof;
+    }
+
     pub fn set_members(&mut self, members: Vec<ItemId>)
         ensures {
             (self.new.self_ty ≡ self.old.self_ty)
@@ -249,6 +280,7 @@ impl Signature {
             export: None,
             is_asm: false,
             is_cold: false,
+            needs_proof: false,
         }
     }
 
@@ -268,6 +300,11 @@ impl Signature {
         ensures { result ≡ self.now.ty }
     {
         self.ty
+    }
+
+    /// Whether a call from its own crate always runs the body that is written here.
+    pub fn has_own_body(&self) -> bool {
+        self.has_body() && !matches!(self.owner, Owner::Trait(..))
     }
 
     /// Whether one is written. In a trait, that is the method's default.
@@ -368,6 +405,18 @@ impl Signature {
         ensures { result.ty ≡ self.ty }
     {
         self.is_cold = is_cold;
+        self
+    }
+
+    /// Whether its contract asks for what only a proof can show.
+    pub fn needs_proof(&self) -> bool {
+        self.needs_proof
+    }
+
+    pub fn with_needed_proof(mut self, needs_proof: bool) -> Self
+        ensures { result.ty ≡ self.ty }
+    {
+        self.needs_proof = needs_proof;
         self
     }
 }

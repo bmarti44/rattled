@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: calls that only a proof can vouch for are `unsafe`.
 
 //! A vector with no room never asks its allocator.
 
@@ -11,12 +12,12 @@ struct Loud;
 unsafe impl Allocator for Loud {
     fn allocate(&self, size: usize, align: usize) -> Result<*mut u8, AllocError> {
         println!("allocate {}", size);
-        Global.allocate(size, align)
+        unsafe { Global.allocate(size, align) }
     }
 
     fn allocate_zeroed(&self, size: usize, align: usize) -> Result<*mut u8, AllocError> {
         println!("allocate {} zeros", size);
-        Global.allocate_zeroed(size, align)
+        unsafe { Global.allocate_zeroed(size, align) }
     }
 
     unsafe fn deallocate(&self, block: *mut u8, size: usize, align: usize) {

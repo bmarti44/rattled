@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`.
 
 //! The lawful `cmp` and `partial_cmp`, on runs of every length around a block's.
 
@@ -31,22 +32,22 @@ static CALLS: AtomicU32 = AtomicU32::new(0);
 #[derive(Clone, Copy)]
 struct Byte(u8);
 
-impl PartialEq for Byte {
+unsafe impl PartialEq for Byte {
     fn eq(&self, other: &Self) -> bool {
         CALLS.fetch_add(1000, atomic::Ordering::Relaxed);
         self.0 == other.0
     }
 }
 
-impl Eq for Byte {}
+unsafe impl Eq for Byte {}
 
-impl PartialOrd for Byte {
+unsafe impl PartialOrd for Byte {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(Ord::cmp(self, other))
     }
 }
 
-impl Ord for Byte {
+unsafe impl Ord for Byte {
     fn cmp(&self, other: &Self) -> Ordering {
         CALLS.fetch_add(1, atomic::Ordering::Relaxed);
         Ord::cmp(&self.0, &other.0)

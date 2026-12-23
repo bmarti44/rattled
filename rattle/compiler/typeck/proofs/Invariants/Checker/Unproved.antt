@@ -1,0 +1,46 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Unproved {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.typeck.crate.given {𝓁} as goal
+from Rattle.typeck.specs.Ids use HasExpr
+from std.Path use ◌≡◌
+
+abbrev pub checker-unproved-impl-Checker-src-check_bindings :
+    goal.checker-unproved-impl-Checker-src-check_bindings-given {0}
+checker-unproved-impl-Checker-src-check_bindings = record {
+  loop-lent = λ now. now.self.old.cx ≡ now.self-initial.old.cx;
+}
+
+abbrev pub checker-unproved-impl-Checker-src-check_unsafe_blocks :
+    goal.checker-unproved-impl-Checker-src-check_unsafe_blocks-given {0}
+checker-unproved-impl-Checker-src-check_unsafe_blocks = record {
+  loop-self = λ now. now.self.old.cx ≡ now.self-initial.old.cx;
+}
+
+abbrev pub checker-unproved-impl-Checker-src-check_uses :
+    goal.checker-unproved-impl-Checker-src-check_uses-given {0}
+checker-unproved-impl-Checker-src-check_uses = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. now.self.old.cx ≡ now.self-initial.old.cx;
+}
+
+abbrev pub checker-unproved-impl-Checker-src-guarded_whole :
+    goal.checker-unproved-impl-Checker-src-guarded_whole-given {0}
+checker-unproved-impl-Checker-src-guarded_whole = record {
+  loop-self = λ now. HasExpr now.self.now.cx now.part;
+}
+
+abbrev pub checker-unproved-impl-Checker-src-matched_wholes :
+    goal.checker-unproved-impl-Checker-src-matched_wholes-given {0}
+checker-unproved-impl-Checker-src-matched_wholes = record {
+  loop-node = λ now.
+      loops.Ranged now.node-initial (λ at. now.node-initial ≤ now.node-end → at ≤ now.node-end)
+        now.node λ node-at. Unit;
+  loop-self = λ now. Unit;
+  loop-self-in-Block = λ now. Unit;
+}

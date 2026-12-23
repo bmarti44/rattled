@@ -1,0 +1,293 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Many of the library's functions have a `requires` that only says when their closures may be called, or a `spec` that
+//! asks for nothing. A build without proofs lets anyone call those, since any closure may be called there. The theorem
+//! of this crate shows that this is safe: each of its functions only calls one of them, under that one's own bounds,
+//! and nothing else is known of the arguments. `compiler/resolve/tests/allowed` checks that none is missing.
+
+use std::marker::Unconditional;
+use std::mem::forget_linear;
+
+/// A closure in braces is one that may always be called, as each is in a build without proofs, and that has `Drop`.
+macro_rules! calls {
+    ($(
+        $name:ident[$($generics:tt)*]$({$closure:ident: $($bound:tt)*})*($($argument:ident: $ty:ty),*) $call:expr;
+    )*) => {$(
+        #[partial]
+        #[unconfined]
+        pub fn $name<$($generics)* $(, $closure: $($bound)* + Unconditional + Drop)*>($($argument: $ty),*) {
+            // The result may be of a type that has no `Drop`.
+            unsafe { forget_linear($call) }
+        }
+    )*};
+}
+
+pub mod arrays {
+    use super::*;
+    use core::array;
+
+    calls! {
+        from_fn[T, const N: usize]{F: FnMut(usize) -> T}(f: F) array::from_fn::<T, N, F>(f);
+        map[T, U, const N: usize]{F: FnMut(T) -> U}(it: [T; N], f: F) it.map(f);
+    }
+}
+
+pub mod iterators {
+    use super::*;
+    use std::iter::Fallible;
+
+    calls! {
+        find[I: Iterator<Item: Drop>]{F: FnMut(&I::Item) -> bool}(it: &mut I, f: F) it.find(f);
+        find_map[I: Iterator, B]{F: FnMut(I::Item) -> Option<B>}(it: &mut I, f: F) it.find_map(f);
+        position[I: Iterator]{F: FnMut(I::Item) -> bool}(it: &mut I, f: F) it.position(f);
+        any[I: Iterator]{F: FnMut(I::Item) -> bool}(it: &mut I, f: F) it.any(f);
+        all[I: Iterator]{F: FnMut(I::Item) -> bool}(it: &mut I, f: F) it.all(f);
+        try_fold[I: Iterator, B, R: Fallible<Success = B>]{F: FnMut(B, I::Item) -> R}(it: &mut I, first: B, f: F)
+            it.try_fold(first, f);
+        try_for_each[I: Iterator, R: Fallible<Success = ()>]{F: FnMut(I::Item) -> R}(it: &mut I, f: F) it.try_for_each(f);
+        fold[I: Iterator + Drop, B]{F: FnMut(B, I::Item) -> B}(it: I, first: B, f: F) it.fold(first, f);
+        for_each[I: Iterator + Drop]{F: FnMut(I::Item)}(it: I, f: F) it.for_each(f);
+        rfind[I: DoubleEndedIterator<Item: Drop>]{F: FnMut(&I::Item) -> bool}(it: &mut I, f: F) it.rfind(f);
+        try_rfold[I: DoubleEndedIterator, B, R: Fallible<Success = B>]{F: FnMut(B, I::Item) -> R}(it: &mut I, first: B, f: F)
+            it.try_rfold(first, f);
+        rfold[I: DoubleEndedIterator + Drop, B]{F: FnMut(B, I::Item) -> B}(it: I, first: B, f: F) it.rfold(first, f);
+    }
+}
+
+pub mod options {
+    use super::*;
+
+    calls! {
+        then[T]{F: FnOnce() -> T}(it: bool, f: F) it.then(f);
+        map[T, U]{F: FnOnce(T) -> U}(it: Option<T>, f: F) it.map(f);
+        map_or[T, U: Drop]{F: FnOnce(T) -> U}(it: Option<T>, other: U, f: F) it.map_or(other, f);
+        map_or_else[T, U]{G: FnOnce() -> U}{F: FnOnce(T) -> U}(it: Option<T>, g: G, f: F) it.map_or_else(g, f);
+        inspect[T]{F: FnOnce(&T)}(it: Option<T>, f: F) it.inspect(f);
+        and_then[T, U]{F: FnOnce(T) -> Option<U>}(it: Option<T>, f: F) it.and_then(f);
+        or_else[T]{F: FnOnce() -> Option<T>}(it: Option<T>, f: F) it.or_else(f);
+        unwrap_or_else[T]{F: FnOnce() -> T}(it: Option<T>, f: F) it.unwrap_or_else(f);
+        is_some_and[T]{F: FnOnce(T) -> bool}(it: Option<T>, f: F) it.is_some_and(f);
+        is_none_or[T]{F: FnOnce(T) -> bool}(it: Option<T>, f: F) it.is_none_or(f);
+        ok_or_else[T, E]{F: FnOnce() -> E}(it: Option<T>, f: F) it.ok_or_else(f);
+        get_or_insert_with[T: Drop]{F: FnOnce() -> T}(it: &mut Option<T>, f: F) it.get_or_insert_with(f);
+        filter[T: Drop]{F: FnOnce(&T) -> bool}(it: Option<T>, f: F) it.filter(f);
+    }
+}
+
+pub mod results {
+    use super::*;
+
+    calls! {
+        unwrap_or_else[T, E]{F: FnOnce(E) -> T}(it: Result<T, E>, f: F) it.unwrap_or_else(f);
+        is_ok_and[T, E: Drop]{F: FnOnce(T) -> bool}(it: Result<T, E>, f: F) it.is_ok_and(f);
+        is_err_and[T: Drop, E]{F: FnOnce(E) -> bool}(it: Result<T, E>, f: F) it.is_err_and(f);
+        map[T, U, E]{F: FnOnce(T) -> U}(it: Result<T, E>, f: F) it.map(f);
+        map_err[T, E, U]{F: FnOnce(E) -> U}(it: Result<T, E>, f: F) it.map_err(f);
+        map_or[T, U: Drop, E: Drop]{F: FnOnce(T) -> U}(it: Result<T, E>, other: U, f: F) it.map_or(other, f);
+        and_then[T, U, E]{F: FnOnce(T) -> Result<U, E>}(it: Result<T, E>, f: F) it.and_then(f);
+        or_else[T, E, U]{F: FnOnce(E) -> Result<T, U>}(it: Result<T, E>, f: F) it.or_else(f);
+        map_or_else[T, U, E]{G: FnOnce(E) -> U}{F: FnOnce(T) -> U}(it: Result<T, E>, g: G, f: F) it.map_or_else(g, f);
+        inspect[T, E]{F: FnOnce(&T)}(it: Result<T, E>, f: F) it.inspect(f);
+        inspect_err[T, E]{F: FnOnce(&E)}(it: Result<T, E>, f: F) it.inspect_err(f);
+    }
+}
+
+pub mod vectors {
+    use super::*;
+    use std::alloc::Allocator;
+
+    calls! {
+        try_push[T, A: Allocator](it: &mut Vec<T, A>, value: T) it.try_push(value);
+        try_reserve[T, A: Allocator](it: &mut Vec<T, A>, additional: usize) it.try_reserve(additional);
+        pop[T, A: Allocator](it: &mut Vec<T, A>) it.pop();
+        push[T, A: Allocator](it: &mut Vec<T, A>, value: T) it.push(value);
+        push_within_capacity[T, A: Allocator](it: &mut Vec<T, A>, value: T) it.push_within_capacity(value);
+        len[T, A: Allocator](it: &Vec<T, A>) it.len();
+        is_empty[T, A: Allocator](it: &Vec<T, A>) it.is_empty();
+        capacity[T, A: Allocator](it: &Vec<T, A>) it.capacity();
+        as_slice[T, A: Allocator](it: &Vec<T, A>) it.as_slice();
+        as_mut_slice[T, A: Allocator](it: &mut Vec<T, A>) it.as_mut_slice();
+        iter[T, A: Allocator](it: &Vec<T, A>) it.iter();
+        iter_mut[T, A: Allocator](it: &mut Vec<T, A>) it.iter_mut();
+    }
+}
+
+pub mod memory {
+    use super::*;
+    use std::alloc::{self, Layout};
+    use std::slot::Slot;
+
+    calls! {
+        max_count[T]() alloc::max_count::<T>();
+        out_of_memory[]() alloc::out_of_memory();
+        handle_alloc_error[](layout: Layout) alloc::handle_alloc_error(layout);
+        copy_in_bulk[T: Copy](slots: &mut [Slot<T>], items: &[T]) std::clone::copy_in_bulk(slots, items);
+    }
+}
+
+pub mod numbers {
+    use super::*;
+
+    calls! {
+        add_u8[](it: u8, other: u8) it.saturating_add(other);
+        add_u16[](it: u16, other: u16) it.saturating_add(other);
+        add_u32[](it: u32, other: u32) it.saturating_add(other);
+        add_u64[](it: u64, other: u64) it.saturating_add(other);
+        add_u128[](it: u128, other: u128) it.saturating_add(other);
+        add_usize[](it: usize, other: usize) it.saturating_add(other);
+    }
+}
+
+pub mod pointers {
+    use super::*;
+    use std::ptr::NonNull;
+
+    calls! {
+        as_ptr[T](it: NonNull<T>) it.as_ptr();
+        map_addr[T, F: FnOnce(usize) -> usize + Unconditional](it: *const T, f: F) it.map_addr(f);
+        map_addr_mut[T, F: FnOnce(usize) -> usize + Unconditional](it: *mut T, f: F) it.map_addr(f);
+    }
+}
+
+pub mod slices {
+    use super::*;
+    use std::cmp::Ordering;
+    use std::slice::Sort;
+
+    calls! {
+        sort_by['a, S: Sort<'a>]{F: FnMut(&S::Item, &S::Item) -> Ordering}(it: S, f: F) it.sort_by(f);
+        sort_by_key['a, S: Sort<'a>, K: Ord + Drop]{F: FnMut(&S::Item) -> K}(it: S, f: F) it.sort_by_key(f);
+        sort_by_cached_key['a, S: Sort<'a>, K: Ord + Drop]{F: FnMut(&S::Item) -> K}(it: S, f: F) it.sort_by_cached_key(f);
+        sort_unstable_by[T]{F: FnMut(&T, &T) -> Ordering}(it: &mut [T], f: F) it.sort_unstable_by(f);
+        sort_unstable_by_key[T, K: Ord + Drop]{F: FnMut(&T) -> K}(it: &mut [T], f: F) it.sort_unstable_by_key(f);
+        select_nth_unstable_by[T]{F: FnMut(&T, &T) -> Ordering}(it: &mut [T], index: usize, f: F)
+            it.select_nth_unstable_by(index, f);
+        select_nth_unstable_by_key[T, K: Ord + Drop]{F: FnMut(&T) -> K}(it: &mut [T], index: usize, f: F)
+            it.select_nth_unstable_by_key(index, f);
+    }
+}
+
+pub mod threads {
+    use super::*;
+    use std::panic::UnwindSafe;
+    use std::thread::{self, Builder, Scope};
+
+    calls! {
+        catch_unwind[T, F: FnOnce() -> T + Unconditional + UnwindSafe](f: F) std::panic::catch_unwind(f);
+        spawn[T: Drop + Send + 'static, F: FnOnce() -> T + Unconditional + Send + 'static](f: F) thread::spawn(f);
+        spawn_with_stack[T: Drop + Send + 'static, F: FnOnce() -> T + Unconditional + Send + 'static](size: usize, f: F)
+            thread::spawn_with_stack(size, f);
+        spawn_detached[F: FnOnce() + Unconditional + Send + 'static](f: F) thread::spawn_detached(f);
+        spawn_detached_with_stack[F: FnOnce() + Unconditional + Send + 'static](size: usize, f: F)
+            thread::spawn_detached_with_stack(size, f);
+        built[T: Drop + Send + 'static, F: FnOnce() -> T + Unconditional + Send + Drop + 'static](it: Builder, f: F)
+            it.spawn(f);
+        join[T: Send, U, F: FnOnce() -> T + Unconditional + Send, G: FnOnce() -> U + Unconditional](f: F, g: G)
+            thread::join(f, g);
+        join_with_stack[T: Send, U, F: FnOnce() -> T + Unconditional + Send, G: FnOnce() -> U + Unconditional](
+            size: usize, f: F, g: G
+        ) thread::join_with_stack(size, f, g);
+        scope['env, T, F: FnOnce(&Scope<'env>) -> T + Unconditional](f: F) thread::scope(f);
+        scoped['env, T: Send + Drop + 'env, F: FnOnce() -> T + Unconditional + Send + 'env](it: &Scope<'env>, f: F)
+            it.spawn(f);
+        scoped_with_stack['env, T: Send + Drop + 'env, F: FnOnce() -> T + Unconditional + Send + 'env](
+            it: &Scope<'env>, size: usize, f: F
+        ) it.spawn_with_stack(size, f);
+        built_scoped['env, T: Send + Drop + 'env, F: FnOnce() -> T + Unconditional + Send + Drop + 'env](
+            it: Builder, scope: &Scope<'env>, f: F
+        ) it.spawn_scoped(scope, f);
+        defer['env, F: FnOnce() + Unconditional + Send + 'env](it: &Scope<'env>, f: F) it.defer(f);
+    }
+}
+
+/// What pays a debt, if the thread owes one, and a cell that is set once.
+pub mod locks {
+    use super::*;
+    use core::sync::SetOnce;
+    use std::sync::promise::{Flag, Promise};
+    use std::sync::{LeveledGuard, MutexGuard, RwLockReadGuard, RwLockWriteGuard};
+
+    calls! {
+        set_with[T, F: FnOnce() -> T + Unconditional](it: &SetOnce<T>, f: F) it.set_with(f);
+        unlock['a, T](it: LeveledGuard<'a, T>) it.unlock();
+        notify_all['a, B](it: Promise<'a, B>, flag: &mut Flag<B>) it.notify_all(flag);
+    }
+
+    /// A guard's end calls its `drop`, which nobody can name.
+    pub fn end<T>(_it: MutexGuard<'_, T>) {}
+
+    pub fn end_leveled<T>(_it: LeveledGuard<'_, T>) {}
+
+    pub fn end_reading<T>(_it: RwLockReadGuard<'_, T>) {}
+
+    pub fn end_writing<T>(_it: RwLockWriteGuard<'_, T>) {}
+}
+
+/// These ask something only of a caller whose own contract is about input and output.
+pub mod files {
+    use super::*;
+    use std::fs::{AsPath, File, OpenOptions};
+
+    calls! {
+        open[P: AsPath + Drop](path: P) File::open(path);
+        create[P: AsPath + Drop](path: P) File::create(path);
+        open_with[P: AsPath + Drop](it: &OpenOptions, path: P) it.open(path);
+        read[](file: u32, buffer: &mut [u8]) std::io::read(file, buffer);
+        write[](file: u32, bytes: &[u8]) std::io::write(file, bytes);
+    }
+}
+
+/// So do Linux's own calls. The others that are safe ask for something of their arguments.
+pub mod linux {
+    use super::*;
+    use std::os::linux;
+
+    calls! {
+        read[](file: u32, buffer: &mut [u8]) linux::read(file, buffer);
+        write[](file: u32, bytes: &[u8]) linux::write(file, bytes);
+        pread64[](file: u32, buffer: &mut [u8], at: usize) linux::pread64(file, buffer, at);
+        pwrite64[](file: u32, bytes: &[u8], at: usize) linux::pwrite64(file, bytes, at);
+        lseek[](file: u32, offset: usize, whence: u32) linux::lseek(file, offset, whence);
+        readahead[](file: u32, at: usize, count: usize) linux::readahead(file, at, count);
+        fadvise64[](file: u32, at: usize, count: usize, advice: u32) linux::fadvise64(file, at, count, advice);
+        ftruncate[](file: u32, size: usize) linux::ftruncate(file, size);
+        fallocate[](file: u32, mode: u32, at: usize, count: usize) linux::fallocate(file, mode, at, count);
+        fchmod[](file: u32, mode: u32) linux::fchmod(file, mode);
+        fchown[](file: u32, user: u32, group: u32) linux::fchown(file, user, group);
+        fchdir[](file: u32) linux::fchdir(file);
+        dup[](file: u32) linux::dup(file);
+        fsync[](file: u32) linux::fsync(file);
+        fdatasync[](file: u32) linux::fdatasync(file);
+        syncfs[](file: u32) linux::syncfs(file);
+        sync_file_range[](file: u32, at: usize, count: usize, flags: u32) linux::sync_file_range(file, at, count, flags);
+        sync[]() linux::sync();
+        eventfd[](count: u32) linux::eventfd(count);
+        eventfd2[](count: u32, flags: u32) linux::eventfd2(count, flags);
+        epoll_create[](size: u32) linux::epoll_create(size);
+        epoll_create1[](flags: u32) linux::epoll_create1(flags);
+        inotify_init[]() linux::inotify_init();
+        inotify_init1[](flags: u32) linux::inotify_init1(flags);
+        inotify_rm_watch[](file: u32, watch: u32) linux::inotify_rm_watch(file, watch);
+        timerfd_create[](clock: u32, flags: u32) linux::timerfd_create(clock, flags);
+        listen[](socket: u32, backlog: u32) linux::listen(socket, backlog);
+        shutdown[](socket: u32, how: u32) linux::shutdown(socket, how);
+        umask[](mask: u32) linux::umask(mask);
+        getuid[]() linux::getuid();
+        geteuid[]() linux::geteuid();
+        getgid[]() linux::getgid();
+        getegid[]() linux::getegid();
+        getpid[]() linux::getpid();
+        getppid[]() linux::getppid();
+        gettid[]() linux::gettid();
+        getpgrp[]() linux::getpgrp();
+        getpgid[](process: u32) linux::getpgid(process);
+        getsid[](process: u32) linux::getsid(process);
+        setsid[]() linux::setsid();
+        getpriority[](which: u32, who: u32) linux::getpriority(which, who);
+        ioprio_get[](which: u32, who: u32) linux::ioprio_get(which, who);
+        sched_getscheduler[](process: u32) linux::sched_getscheduler(process);
+        sched_get_priority_max[](policy: u32) linux::sched_get_priority_max(policy);
+        sched_get_priority_min[](policy: u32) linux::sched_get_priority_min(policy);
+    }
+}

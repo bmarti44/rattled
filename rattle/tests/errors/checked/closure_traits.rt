@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A contract says by `F-Fn.pre` that a closure may be called. So no trait of a program's own may have that name for a
+//! condition of its own.
+
+trait Fn {
+    ghost pre: { Self → Type 0 };
+}
+
+trait Called {
+    ghost pre: { Self → Type 0 };
+}
+
+fn main() {}

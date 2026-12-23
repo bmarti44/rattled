@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and `ByY` keeps its trait's laws.
 
 //! Each way to use a named impl. It aborts if one runs another impl.
 
@@ -16,25 +17,25 @@ struct Point {
 const LEFT: Point = Point { x: 1, y: 9 };
 const LOW: Point = Point { x: 2, y: 3 };
 
-impl PartialOrd for Point as ByY {
+unsafe impl PartialOrd for Point as ByY {
     fn partial_cmp(&self, other: &Point) -> Option<Ordering> {
         Some(Self::cmp(self, other))
     }
 }
 
-impl Ord for Point as ByY {
+unsafe impl Ord for Point as ByY {
     fn cmp(&self, other: &Point) -> Ordering {
-        self.y.cmp(&other.y)
+        self.y.cmp(&other.y).then(self.x.cmp(&other.x))
     }
 }
 
-impl<T: PartialOrd> PartialOrd for T as Reversed {
+unsafe impl<T: PartialOrd> PartialOrd for T as Reversed {
     fn partial_cmp(&self, other: &T) -> Option<Ordering> {
         other.partial_cmp(self)
     }
 }
 
-impl<T: Ord> Ord for T as Reversed {
+unsafe impl<T: Ord> Ord for T as Reversed {
     fn cmp(&self, other: &T) -> Ordering {
         other.cmp(self)
     }
@@ -56,6 +57,7 @@ fn is_less_in_option<T: Ord + Copy>(a: T, b: T) -> bool {
 
 fn written() {
     check(ByY::cmp(&LEFT, &LOW).is_gt() && <ByY as PartialOrd>::lt(&LOW, &LEFT));
+    check(ByY::cmp(&LOW, &Point { x: 5, y: 3 }).is_lt());
     check(is_less(LEFT, LOW) && is_less::<ByY>(LOW, LEFT));
     check(is_less::<Reversed<Point>>(LOW, LEFT) && is_less::<Reversed<ByY>>(LEFT, LOW));
     check(is_less_in_option(LEFT, LOW) && is_less_in_option::<ByY>(LOW, LEFT));

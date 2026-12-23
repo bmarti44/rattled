@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it notes which impls owe a proof, and lets those be `unsafe`.
 
 //! Impls.
 
@@ -186,11 +187,36 @@ fn checked_header<'a>(
         };
         return Err((span, error));
     }
-    at(
-        span,
-        check_safety(entry.item.is_unsafe(), needs_unsafe, written),
-    )?;
+    let is_unsafe = entry.item.is_unsafe();
+    // Such an impl may be `unsafe` in every build. Without checks or with a proof, it doesn't have to be.
+    if !is_unsafe || !needs_proof(definitions, written, implements) {
+        at(span, check_safety(is_unsafe, needs_unsafe, written))?;
+    }
     Ok(implements)
+}
+
+/// Whether only a proof can show that it keeps what its trait promises. A crate answers for the impls
+/// of its own traits, as it does for the calls of its functions.
+fn needs_proof(
+    definitions: &Definitions,
+    written: syntax::Impl<'_>,
+    implements: Option<TraitBound>,
+) -> bool {
+    if let Some(TraitBound { trait_id, .. }) = implements
+        && let Some(declared) = definitions.items().find(trait_id)
+        && let ItemKind::Trait(header) = declared.kind()
+        && declared.krate() != definitions.krate()
+        && written.polarity() == Polarity::Positive
+    {
+        let mut methods = Vec::new();
+        for index in 0..written.members().len() {
+            if let Written::Function(it) = written.members().element(index).kind() {
+                methods.push(trait_id.child(it.name().as_str()));
+            }
+        }
+        return header.needs_proof(&methods);
+    }
+    false
 }
 
 fn check_safety(
@@ -562,12 +588,17 @@ fn impl_item<'a>(
         None => Vec::new(),
     };
 
+    let owes_proof = scope.settings().is_checked
+        && !entry.item.is_unsafe()
+        && needs_proof(definitions, written, implements);
+
     let self_ty = intern(types, self_ty, &mut table);
     let implements = intern_header(scope.items(), types, implements, &mut table);
 
     let members = member_ids(entry.path.id(), written.members())?;
     let mut it = Impl::new(self_ty, implements, members, origin);
     it.set_unsized(unsized_trait, wide);
+    it.set_owed_proof(owes_proof);
     if let (Some(name), Some(id)) = (written.name(), first) {
         it.set_name(Name::new(name.as_str()), definitions.namesakes(id).to_vec());
     }

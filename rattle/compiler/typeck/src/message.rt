@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: errors for checked code.
 
 //! Errors in words.
 
@@ -153,6 +154,16 @@ impl Error {
             Error::Internal =>
                 "compiler bug: a check failed in type checking; please report it".to_string(),
             Error::NeedsUnsafe => "this needs an `unsafe` block".to_string(),
+            Error::NeedsProof(id) => {
+                // A linked function's own name has a prefix.
+                let name = names.name_of(id);
+                let written = name.as_str().strip_prefix("extern-").unwrap_or(name.as_str());
+                format!(
+                    "only a proof can show what `{written}` asks for, so without one this needs an `unsafe` block"
+                )
+            }
+            Error::RestsOnContract =>
+                "nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`".to_string(),
             Error::ForeignThreadLocal =>
                 "another crate's thread local can be named only in `uses`".to_string(),
             Error::NoStage => "the argument of `stage` has to be `&raw const NAME`".to_string(),

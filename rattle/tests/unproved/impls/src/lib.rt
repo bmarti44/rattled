@@ -1,0 +1,152 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What code that no theorem covers may implement. `tests/errors/checked` has what it may not.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::hash::{Hash, Hasher};
+use std::task::{Context, Poll, Waker};
+
+/// Whatever these do, they keep their traits' contracts, since they promise nothing of their own.
+struct Odd(u8);
+
+impl fmt::Display for Odd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0 % 2 == 0 { "even" } else { "odd" })
+    }
+}
+
+impl fmt::LowerHex for Odd {
+    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Ok(())
+    }
+}
+
+impl fmt::Write for Odd {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0 = self.0.wrapping_add(text.len() as u8);
+        Ok(())
+    }
+}
+
+impl Hasher for Odd {
+    fn finish(&self) -> u64 {
+        7
+    }
+
+    fn write(&mut self, _bytes: &[u8]) {}
+}
+
+impl Iterator for Odd {
+    type Item = u8;
+
+    fn next(&mut self) -> Option<u8> {
+        self.0 = self.0.checked_sub(1)?;
+        Some(self.0)
+    }
+
+    fn nth(&mut self, _index: usize) -> Option<u8> {
+        Some(99)
+    }
+
+    fn last(self) -> Option<u8> {
+        None
+    }
+}
+
+impl DoubleEndedIterator for Odd {
+    fn next_back(&mut self) -> Option<u8> {
+        None
+    }
+
+    fn nth_back(&mut self, _index: usize) -> Option<u8> {
+        Some(98)
+    }
+}
+
+impl Future for Odd {
+    type Output = u8;
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<u8> {
+        Poll::Ready(5)
+    }
+
+    fn finish(pin self) {}
+}
+
+impl Drop for Odd {
+    fn drop(&mut self) {
+        self.0 = 0;
+    }
+}
+
+#[test]
+fn most_traits_ask_for_nothing() {
+    use std::fmt::Write;
+
+    let mut odd = Odd(3);
+    assert!(write!(odd, "{}, {:x}", Odd(1), Odd(2)).is_ok());
+    assert!(odd.0 == 8);
+    1u8.hash(&mut odd);
+    assert!(odd.finish() == 7);
+    assert!(odd.nth(1) == Some(99) && odd.nth_back(1) == Some(98));
+    assert!(odd.next() == Some(7) && Iterator::last(odd).is_none());
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(matches!(Odd::poll(&pin mut Odd(1), &mut context), Poll::Ready(5)));
+}
+
+/// The compiler writes these, so they keep what the traits promise if the fields' impls do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Point {
+    x: u8,
+    y: u8,
+}
+
+/// Whoever writes `unsafe` says that `==` is an equivalence, and that equal values have equal hashes.
+#[derive(Clone, Copy)]
+struct Parity(u8);
+
+unsafe impl PartialEq for Parity {
+    fn eq(&self, other: &Parity) -> bool {
+        self.0 % 2 == other.0 % 2
+    }
+}
+
+unsafe impl Eq for Parity {}
+
+unsafe impl Hash for Parity {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u8(self.0 % 2);
+    }
+}
+
+#[test]
+fn a_maps_key_is_derived_or_vouched_for() {
+    let mut points = HashMap::new();
+    points.insert(Point { x: 1, y: 2 }, 'a');
+    assert!(points.get(&Point { x: 1, y: 2 }) == Some(&'a'));
+
+    let mut parities = HashMap::new();
+    parities.insert(Parity(1), 'b');
+    assert!(parities.get(&Parity(3)) == Some(&'b') && parities.get(&Parity(4)).is_none());
+}
+
+/// Only this crate can rely on what its own trait promises, so it answers for that.
+trait Small {
+    fn small(&self) -> usize
+        ensures { result < 4 };
+}
+
+impl Small for u8 {
+    fn small(&self) -> usize {
+        usize::from(*self % 4)
+    }
+}
+
+#[test]
+fn a_crates_own_trait_asks_for_nothing() {
+    let items = [1, 2, 3, 4];
+    assert!(unsafe { *items.get_unchecked(6u8.small()) } == 3);
+}

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl that only a proof can vouch for is `unsafe`, which Rust itself would refuse here.
 
 //! A function reads an argument through the trait that its bound names.
 
@@ -19,7 +20,7 @@ impl AsRef<OsStr> for Kiln<'_> {
     }
 }
 
-impl AsRef<Path> for Kiln<'_> {
+unsafe impl AsRef<Path> for Kiln<'_> {
     fn as_ref(&self) -> &Path {
         let rack = Path::new(self);
         rack.parent().unwrap_or(rack)
@@ -35,7 +36,7 @@ impl AsRef<OsStr> for Split {
     }
 }
 
-impl AsRef<Path> for Split {
+unsafe impl AsRef<Path> for Split {
     fn as_ref(&self) -> &Path {
         Path::new("elsewhere")
     }

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: headers say what is owed that only a proof can show.
 
 -- Traits whose headers are written out: one with an argument and a method, and one with families.
 
@@ -53,6 +54,7 @@ with parts methods = record {
   constants = [];
   final_methods = [];
   inner_bounds = [];
+  owing = [];
 }
 
 abbrev parameters : List ℕ → List Entry
@@ -105,6 +107,7 @@ steer_item =
         export = None;
         is_asm = false;
         is_cold = false;
+        needs_proof = false;
       }))
 
 -- `fn waits(self) -> [Self; LATER]`, a method of `Source` whose length isn't computed.

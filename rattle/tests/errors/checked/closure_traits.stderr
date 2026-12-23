@@ -1,0 +1,7 @@
+error: only `core`, `alloc`, `os` and `std` can declare this
+ --> closure_traits.rt:8:11
+  |
+8 |     ghost pre: { Self → Type 0 };
+  |           ^^^
+
+found 1 error

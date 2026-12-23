@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its impls are `unsafe`, so programs without a proof can use them too.
 
 //! Two more, from a crate that doesn't know `across`.
 
 use sorted::{Key, Point};
 
-pub impl Key for Point as ByY {
+pub unsafe impl Key for Point as ByY {
     ghost key_of = { λ it. it.y };
 
     fn key(&self) -> u8 {
@@ -13,7 +14,7 @@ pub impl Key for Point as ByY {
     }
 }
 
-pub impl<T: Key> Key for T as Reversed {
+pub unsafe impl<T: Key> Key for T as Reversed {
     ghost key_of = { λ it. 255 - T-Key.key_of it };
 
     fn key(&self) -> u8 {

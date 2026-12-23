@@ -21,7 +21,7 @@ impl Shape for Square {
 #[derive(Drop)]
 struct Side(u8);
 
-impl<D> FromSized<Side> for BoxDyn<D> {
+unsafe impl<D> FromSized<Side> for BoxDyn<D> {
     type Value = Square;
     type Bounds = D;
 
@@ -42,3 +42,5 @@ const fn bad_function() -> Box<dyn Shape + Drop> {
 const fn borrowed(square: &Square) -> &dyn Shape {
     square
 }
+
+// Changed by the Rattled project: without a proof, such an impl is `unsafe`.

@@ -1,0 +1,17 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Traits.Skipping use lasts_anyhow, skips_anyhow
+use Rattle.any_impl.crate.needs {𝓁} as needs
+
+pub impl-Iterator-for-Any-T-F-nth-returns : needs.impl-Iterator-for-Any-T-F-nth-returns-goal
+impl-Iterator-for-Any-T-F-nth-returns _ _ = skips_anyhow _ _ _ _
+
+pub impl-Iterator-for-Any-T-F-last-returns : needs.impl-Iterator-for-Any-T-F-last-returns-goal
+impl-Iterator-for-Any-T-F-last-returns _ _ = lasts_anyhow _ _
+
+pub impl-DoubleEndedIterator-for-Any-T-F-nth_back-returns :
+    needs.impl-DoubleEndedIterator-for-Any-T-F-nth_back-returns-goal
+impl-DoubleEndedIterator-for-Any-T-F-nth_back-returns _ _ = skips_anyhow _ _ _ _

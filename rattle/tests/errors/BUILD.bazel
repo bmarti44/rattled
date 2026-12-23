@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the tests can use the crate `pairs`.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -13,6 +14,7 @@ load("//tests:defs.bzl", "errors_test")
             "//library/core",
             "//library/std",
             "//tests/language/linked/low",
+            "//tests/programs/keyed/pairs",
         ],
     )
     for src in glob([

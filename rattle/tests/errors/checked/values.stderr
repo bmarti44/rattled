@@ -1,0 +1,121 @@
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:17:5
+   |
+17 |     Pair { low: 2, high: 1, note: [0; 3] }
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:21:5
+   |
+21 |     Pair { low: 2, ..pair }
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `Small` asks for, so without one this needs an `unsafe` block
+  --> values.rt:25:5
+   |
+25 |     Small::Known { value: 99 }
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `StdoutSession` asks for, so without one this needs an `unsafe` block
+  --> values.rt:29:5
+   |
+29 |     StdoutSession {}
+   |     ^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:33:5
+   |
+33 |     pair.low = 2;
+   |     ^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:34:5
+   |
+34 |     pair.note[1] += 1;
+   |     ^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:38:5
+   |
+38 |     holder.pair.high = 0;
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:42:25
+   |
+42 |     let mut change = || pair.low = 2;
+   |                         ^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:47:5
+   |
+47 |     &mut pair.low
+   |     ^^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:51:5
+   |
+51 |     pair.note.reverse();
+   |     ^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:55:5
+   |
+55 |     &mut pair.note[1..]
+   |     ^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:59:16
+   |
+59 |     let Pair { low, .. } = pair;
+   |                ^^^
+
+error: only a proof can show what `Small` asks for, so without one this needs an `unsafe` block
+  --> values.rt:64:27
+   |
+64 |     if let Small::Known { value } = small {
+   |                           ^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:70:17
+   |
+70 |     let ref mut low = pair.low;
+   |                 ^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:77:18
+   |
+77 |         [ref mut first, ..] => *first = 2,
+   |                  ^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:83:16
+   |
+83 |     for Pair { high, .. } in pairs {
+   |                ^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:90:9
+   |
+90 |         pair.high = 0;
+   |         ^^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:91:29
+   |
+91 |         let mut change = || pair.low = 2;
+   |                             ^^^^^^^^^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+  --> values.rt:93:20
+   |
+93 |         let Pair { note, .. } = pair;
+   |                    ^^^^
+
+error: only a proof can show what `Pair` asks for, so without one this needs an `unsafe` block
+   --> values.rt:101:17
+    |
+101 |         (Pair { low, .. }, Some(0u8) | None) => low,
+    |                 ^^^
+
+found 20 errors

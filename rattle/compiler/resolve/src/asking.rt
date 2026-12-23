@@ -1,0 +1,214 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a contract asks of whoever calls the function, and of whoever writes an impl's.
+
+use syntax::{Clause, Function, List, Parameter, PatternKind, Term};
+
+/// An `async` block has none.
+type Parameters<'a> = Option<List<'a, Parameter<'a>>>;
+
+/// The library's methods whose promises every body keeps, if the impl gives no ghost member. Their text doesn't show
+/// that, but `tests/library/traits/any_impl` proves it of each.
+pub const KEPT_BY_ALL: [&str; 28] = [
+    "core::future::Future::poll",
+    "core::hash::hasher::Hasher::finish",
+    "core::hash::hasher::Hasher::write",
+    "core::hash::hasher::Hasher::write_i8",
+    "core::hash::hasher::Hasher::write_i16",
+    "core::hash::hasher::Hasher::write_i32",
+    "core::hash::hasher::Hasher::write_i64",
+    "core::hash::hasher::Hasher::write_i128",
+    "core::hash::hasher::Hasher::write_isize",
+    "core::hash::hasher::Hasher::write_u8",
+    "core::hash::hasher::Hasher::write_u16",
+    "core::hash::hasher::Hasher::write_u32",
+    "core::hash::hasher::Hasher::write_u64",
+    "core::hash::hasher::Hasher::write_u128",
+    "core::hash::hasher::Hasher::write_usize",
+    "core::iter::iterator::Iterator::last",
+    "core::iter::iterator::Iterator::nth",
+    "core::iter::traits::DoubleEndedIterator::nth_back",
+    "std::fmt::Binary::fmt",
+    "std::fmt::Display::fmt",
+    "std::fmt::Display::fmt_to",
+    "std::fmt::LowerExp::fmt",
+    "std::fmt::LowerHex::fmt",
+    "std::fmt::Octal::fmt",
+    "std::fmt::UpperExp::fmt",
+    "std::fmt::UpperHex::fmt",
+    "std::fmt::Write::string_for_fmt",
+    "std::fmt::Write::write_str",
+];
+
+/// Whether the clauses ask a caller for anything that only a proof can show. One that isn't known to ask
+/// for nothing counts. `own` are ghost members of the function's trait that hold of anything.
+pub fn asks_for_proof(
+    clauses: List<'_, Clause<'_>>,
+    parameters: Parameters<'_>,
+    is_unconfined: bool,
+    own: &[&str],
+) -> bool {
+    for index in 0..clauses.len() {
+        let clause = clauses.element(index);
+        let (name, text) = (name_of(clause), clause.text().as_str());
+        let asks = match clause.keyword().as_str() {
+            "always" | "canceled" | "ensures" | "for" | "panics_only_if" | "total_if" => false,
+            "requires" if clause.has_star() => true,
+            // An unconfined function also has a contract without this clause.
+            "requires" if name == "io" => !is_unconfined,
+            "requires" => !only_applies(text, own, parameters),
+            "spec" if name.is_empty() => !adds_nothing(text),
+            "spec" => !matches!(name, "defaults" | "rows"),
+            _ => true,
+        };
+        if asks {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a trait's method promises anything that only a proof can show of an impl's. `own` are the
+/// trait's ghost members that hold of anything, as long as an impl gives no others.
+pub(crate) fn promises(method: Function<'_>, own: &[&str]) -> bool {
+    for index in 0..method.clauses().len() {
+        let clause = method.clauses().element(index);
+        let is_kept = match clause.keyword().as_str() {
+            "for" | "panics_only_if" | "requires" | "total_if" => true,
+            "canceled" | "ensures" if !clause.has_star() => {
+                only_applies(clause.text().as_str(), own, Some(method.parameters()))
+            }
+            "spec" => matches!(name_of(clause), "defaults" | "rows"),
+            _ => false,
+        };
+        if !is_kept {
+            return true;
+        }
+    }
+    false
+}
+
+fn name_of<'a>(clause: Clause<'a>) -> &'a str {
+    clause.name().map_or("", |name| name.as_str())
+}
+
+/// Whether each factor of a proposition, as in `(n : ℕ) → F-Fn.pre f n`, only applies one of these names
+/// to plain values, or says that a closure may be called. In checked code, every closure may be. No
+/// operator can give such a text another meaning.
+fn only_applies(text: &str, names: &[&str], parameters: Parameters<'_>) -> bool {
+    // The names in `(n : ℕ) →`, and those in a group whose `:` is still to come.
+    let (mut bound, mut unsure) = (Vec::new(), Vec::new());
+    let (mut depth, mut may_bind) = (0i32, false);
+    let (mut is_first, mut is_plain) = (true, false);
+    for word in text.split_whitespace() {
+        if word.starts_with("--") {
+            return false;
+        }
+        let is_inside = depth > 0;
+        depth = depth.saturating_add(nesting(word));
+        if depth < 0 {
+            return false;
+        }
+        if is_inside || word.starts_with("(") {
+            if !is_inside {
+                unsure.clear();
+                may_bind = true;
+            }
+            if may_bind && word == ":" {
+                bound.append(&mut unsure);
+                may_bind = false;
+            } else if word == "λ" || depth != 1 {
+                may_bind = false;
+            } else {
+                unsure.push(word.trim_start_matches('('));
+            }
+            if depth == 0 && !word.ends_with(")") {
+                return false;
+            }
+            is_plain = is_plain && !is_first;
+            is_first = false;
+        } else if word == "→" {
+            is_first = true;
+        } else if word == "×" {
+            if is_first || !is_plain {
+                return false;
+            }
+            is_first = true;
+        } else if is_first {
+            is_plain = names.contains(&word) || is_precondition(word);
+            is_first = false;
+        } else {
+            is_plain = is_plain && is_value(word, bound.as_slice(), parameters);
+        }
+    }
+    is_plain && !is_first
+}
+
+/// How many brackets a word leaves open.
+fn nesting(word: &str) -> i32 {
+    let mut depth = 0i32;
+    for byte in word.bytes() {
+        match byte {
+            b'(' | b'{' | b'[' => depth = depth.saturating_add(1),
+            b')' | b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth
+}
+
+fn is_precondition(word: &str) -> bool {
+    ["-Fn.pre", "-FnMut.pre", "-FnOnce.pre"].iter().any(|it| word.ends_with(*it))
+}
+
+/// Whether a word names a value or a part of one, such as `self.old`, and so is no operator.
+fn is_value(word: &str, bound: &[&str], parameters: Parameters<'_>) -> bool {
+    let name = word.split('.').next().unwrap_or("");
+    // `tt` is the only value of `()`.
+    if matches!(name, "result" | "self" | "tt") || word.starts_with("Self-") || bound.contains(&name) {
+        return true;
+    }
+    let Some(parameters) = parameters else {
+        return false;
+    };
+    for index in 0..parameters.len() {
+        if let Parameter::Pattern { pattern, .. } = parameters.element(index)
+            && let PatternKind::Path(path) = pattern.kind()
+            && let Some(own) = path.as_ident()
+            && own.as_str() == name
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn is_kept_by_all(of: &str, method: &str) -> bool {
+    KEPT_BY_ALL.contains(&format!("{of}::{method}").as_str())
+}
+
+/// Whether a `spec` only limits what the other clauses say, or only takes something from the caller.
+fn adds_nothing(text: &str) -> bool {
+    let words = text.split_whitespace().collect::<Vec<_>>();
+    match words.as_slice() {
+        ["λ", "run.", "limited_to", .., "this-clauses", "run"] => true,
+        ["λ", "run.", "releasing", ..] => true,
+        _ => false,
+    }
+}
+
+/// Whether a ghost member's default holds of anything, as `λ _ _. ⊤` does.
+pub(crate) fn holds_of_anything(default: Term<'_>) -> bool {
+    let mut words = default.as_str().split_whitespace();
+    let mut word = words.next();
+    while word == Some("λ") {
+        while matches!(words.next(), Some(it) if !it.ends_with(".")) {}
+        word = words.next();
+    }
+    match word {
+        Some("⊤") => words.next().is_none(),
+        Some("Unit") => matches!(words.next(), Some(it) if it.starts_with("{")) && words.next().is_none(),
+        _ => false,
+    }
+}

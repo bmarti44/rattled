@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: headers say what is owed that only a proof can show.
 
 -- Items whose bounds fix parts of their witnesses.
 
@@ -55,6 +56,7 @@ trait id path table parameters parts = item id path None table parameters 0 (
       constants = [];
       final_methods = [];
       inner_bounds = [];
+      owing = [];
     }))
 
 -- It has `Self`, and one supertrait.
@@ -127,6 +129,7 @@ held = record {
       has_hidden_fields = false;
       is_default = false;
       complete_in = Visibility.Public;
+      has_ghosts = false;
     },
   ];
   ghost_parameters = [];
@@ -204,6 +207,7 @@ first_item implementation =
         export = None;
         is_asm = false;
         is_cold = false;
+        needs_proof = false;
       }))
 
 abbrev boxed_byte : Table
@@ -247,5 +251,6 @@ impl_item implements =
         namesakes = [];
         unsized_trait = None;
         wide_heads = [];
+        owes_proof = false;
         witnesses = [];
       }))

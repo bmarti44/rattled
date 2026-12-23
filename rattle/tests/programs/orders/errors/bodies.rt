@@ -41,7 +41,7 @@ fn inferred_under_a_subtrait(point: Point) {
     fine(&by_x(point));
 }
 
-impl Key for Point as Halved {
+unsafe impl Key for Point as Halved {
     fn key(&self) -> u8 {
         self.key() / 2
     }
@@ -57,13 +57,13 @@ mod two_imports {
     }
 }
 
-impl PartialEq for u8 as Never {
+unsafe impl PartialEq for u8 as Never {
     fn eq(&self, other: &u8) -> bool {
         false
     }
 }
 
-impl Eq for u8 as Never {}
+unsafe impl Eq for u8 as Never {}
 
 mod operator {
     use super::Never;
@@ -107,3 +107,5 @@ mod hash_set {
         set.contains(&0u8)
     }
 }
+
+// Changed by the Rattled project: without a proof, such an impl is `unsafe`.

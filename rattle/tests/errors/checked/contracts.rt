@@ -1,0 +1,49 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Without a proof, no `unsafe` block may rest on what a safe function, closure or `async` block asks
+//! for.
+
+ghost { from native.List use length };
+
+fn at(items: &[u8], index: usize) -> u8
+    requires { index < length items.now }
+{
+    unsafe { *items.get_unchecked(index) }
+}
+
+fn first(items: &[u8]) -> u8 {
+    let at = |index: usize| -> u8
+        requires { index < length items.now }
+    {
+        unsafe { *items.get_unchecked(index) }
+    };
+    at(0)
+}
+
+fn within(items: &[u8], index: usize) -> u8
+    requires { index < length items.now }
+{
+    let at = || unsafe { *items.get_unchecked(index) };
+    at()
+}
+
+fn later(items: &[u8], index: usize) {
+    let _read = async
+        requires { index < length items.now }
+    {
+        unsafe { *items.get_unchecked(index) }
+    };
+}
+
+struct Table([u8; 4]);
+
+impl Table {
+    fn at(&self, index: usize) -> u8
+        requires { index < 4 }
+    {
+        unsafe { *self.0.get_unchecked(index) }
+    }
+}
+
+fn main() {}

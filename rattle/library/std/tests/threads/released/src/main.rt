@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: calls that only a proof can vouch for are `unsafe`.
 
 //! In 272 MiB of address space, the kept blocks are unmapped before a request or a spawn fails.
 
@@ -21,8 +22,9 @@ struct HandOver;
 impl Branded<()> for HandOver {
     fn run<B: 'static>(self, brand: Brand<B>) {
         let HandOver = self;
-        let (promise, mut waiter, mut flag) = Box::leak(Box::new(Condvar::new())).promise(brand);
-        promise.spawn(move |promise: Promise<'static, B>| promise.notify_all(&mut flag));
+        let changed = Box::leak(Box::new(Condvar::new()));
+        let (promise, mut waiter, mut flag) = unsafe { changed.promise(brand) };
+        unsafe { promise.spawn(move |promise: Promise<'static, B>| promise.notify_all(&mut flag)) };
         waiter.sleep();
     }
 }
@@ -41,7 +43,7 @@ fn main() -> u8 {
     // A promise's thread has the default stack of 16 MiB, and this leaves less than that free.
     let held = Vec::<u8>::with_capacity(25 * MIB);
     keep_210_mib();
-    with_brand(HandOver);
+    unsafe { with_brand(HandOver) };
     drop(held);
 
     keep_210_mib();

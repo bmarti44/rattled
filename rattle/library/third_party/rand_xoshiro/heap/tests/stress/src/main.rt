@@ -6,6 +6,7 @@
 // option. This file may not be copied, modified, or distributed
 // except according to those terms.
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
 
 //! Reads "scenario seed threads rounds", for 1 to 16 threads, and prints `B` and the bytes that it allocated.
 //! On a fault it aborts, after a letter and the block's address, size (`s`) and alignment (`a`): `A` if it
@@ -154,7 +155,7 @@ fn make(size: usize, align: usize, state: &mut State) -> Live {
 
 fn try_make(size: usize, align: usize, may_fail: bool, state: &mut State) -> Live {
     let tag = next(state);
-    let start = heap::allocate(size, align);
+    let start = unsafe { heap::allocate(size, align) };
     let live = Live { start, size, align, tag };
     if start.is_null() {
         if !may_fail {

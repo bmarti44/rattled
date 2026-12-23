@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a body can ask whether an item is of its crate.
 
 //! Questions for the trait solver. Each method is that of `Solver`.
 
@@ -77,6 +78,10 @@ impl Context<'_> {
         requires { HasTy self.now ty }
     {
         self.solver.has_own_unsized_impl(&self.inference, id, ty)
+    }
+
+    pub(crate) fn is_local(&self, id: ItemId) -> bool {
+        self.scope.is_local(id)
     }
 
     #[inline]

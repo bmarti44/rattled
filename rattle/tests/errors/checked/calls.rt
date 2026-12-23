@@ -1,0 +1,84 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Without a proof, a function whose contract asks for what only a proof can show needs `unsafe`,
+//! however it is used.
+
+use core::alloc::Allocator;
+use core::slot::Slot;
+
+macro_rules! taken {
+    ($slot:expr) => { $slot.take() };
+}
+
+struct Holder<'a>(&'a Slot<u8>);
+
+impl Holder<'_> {
+    fn by_method(&self) -> u8 {
+        *self.0.get()
+    }
+}
+
+fn by_path(slot: &Slot<u8>) -> u8 {
+    *Slot::get(slot)
+}
+
+fn as_a_pointer() -> fn(&mut Slot<u8>) -> u8 {
+    Slot::take
+}
+
+fn as_an_argument(slot: Option<&mut Slot<u8>>) -> Option<u8> {
+    slot.map(Slot::take)
+}
+
+fn as_a_value(slot: &mut Slot<u8>) -> u8 {
+    let take = Slot::take;
+    take(slot)
+}
+
+fn in_a_closure(slot: &Slot<u8>) -> u8 {
+    let get = || *slot.get();
+    get()
+}
+
+fn of_a_trait<A: Allocator>(allocator: &A) -> bool {
+    allocator.allocate(1, 3).is_ok()
+}
+
+trait Halved {
+    fn half(&self) -> u8
+        requires { ⊥ };
+}
+
+fn of_an_own_trait(value: &dyn Halved) -> u8 {
+    value.half()
+}
+
+impl Halved for u8 {
+    fn half(&self) -> u8 {
+        *self / 2
+    }
+}
+
+fn of_an_own_impl(value: u8) -> u8 {
+    value.half()
+}
+
+fn of_an_own_impl_by_path(value: u8) -> u8 {
+    <u8 as Halved>::half(&value)
+}
+
+fn of_another_crate(value: u8) -> u8 {
+    low::next(value)
+}
+
+fn by_a_macro(slot: &mut Slot<u8>) -> u8 {
+    taken!(slot)
+}
+
+fn after_an_unsafe_block(slot: &Slot<u8>) -> u8 {
+    let first = unsafe { *slot.get() };
+    first + *slot.get()
+}
+
+fn main() {}

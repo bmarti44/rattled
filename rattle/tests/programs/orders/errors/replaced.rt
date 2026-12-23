@@ -104,13 +104,13 @@ fn pass_on<E: From<E>>(result: Result<u8, E>) -> Result<u8, E> {
     Ok(result?)
 }
 
-pub impl<'a> PartialEq for &'a str as AnyText {
+pub unsafe impl<'a> PartialEq for &'a str as AnyText {
     fn eq(&self, _other: &&'a str) -> bool {
         true
     }
 }
 
-pub impl PartialEq for u8 as AnyNumber {
+pub unsafe impl PartialEq for u8 as AnyNumber {
     fn eq(&self, _other: &u8) -> bool {
         true
     }
@@ -137,3 +137,5 @@ mod built_in {
         pass_on::<super::Zeroed>(Err(1))
     }
 }
+
+// Changed by the Rattled project: without a proof, such an impl is `unsafe`.

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a trait says which methods an impl owes a proof for.
 
 from RattleGenerated.Prelude use ThisTarget
 mod ImplEncodeForTraitEncode {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -16,5 +17,7 @@ item-impl-Encode-for-Trait-encode-returns known = Writes-bind _ known.encode.ens
           Writes-bind _ known.encode-5.ensures.value (
             Writes-bind _ known.encode-6.ensures.value (
               Writes-bind _ known.encode-7.ensures.value (
-                Writes-bind _ known.encode-8.ensures.value
-                  (Writes-bind _ known.encode-9.ensures.value (Writes-return _ refl refl)))))))))
+                Writes-bind _ known.encode-8.ensures.value (
+                  Writes-bind _ known.encode-9.ensures.value
+                    (Writes-bind _ known.encode-10.ensures.value
+                      (Writes-return _ refl refl))))))))))

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program can also take all the crates.
 
 //! Reads crates from disk, for the front end's benchmarks and tests.
 
@@ -21,9 +22,9 @@ pub struct Crate {
 }
 
 /// Each of the program's arguments after the first `skipped` is `NAME=FOLDER`, and depends on those
-/// before it. Gives the last crate, and the others' interfaces.
+/// before it.
 #[unconfined]
-pub fn from_arguments(skipped: usize) -> Option<(Crate, Vec<Interface>)> {
+pub fn crates_from_arguments(skipped: usize) -> Vec<Crate> {
     let mut crates = Vec::new();
     for argument in std::env::args().skip(skipped.saturating_add(1)) {
         let (name, folder) = argument
@@ -31,7 +32,13 @@ pub fn from_arguments(skipped: usize) -> Option<(Crate, Vec<Interface>)> {
             .expect("an argument is NAME=FOLDER");
         crates.push(Crate::from_folder(name, folder));
     }
+    crates
+}
 
+/// Gives the last of those crates, and the others' interfaces.
+#[unconfined]
+pub fn from_arguments(skipped: usize) -> Option<(Crate, Vec<Interface>)> {
+    let mut crates = crates_from_arguments(skipped);
     let last = crates.pop()?;
     let (pool, mut interfaces) = (Pool::new(1), Vec::new());
     for krate in &crates {

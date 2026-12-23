@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl can owe a proof.
 
 //! The wording of the errors in a crate's source.
 
@@ -268,6 +269,10 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::SkippedSupertrait(_) => "to reach its other impls, this name also has to implement",
         Error::OverridesFinal =>
             "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
+        Error::OwesProof =>
+            "only a proof can show that this impl keeps what its trait promises, so without one it has to be `unsafe`",
+        Error::MethodOwesProof =>
+            "only a proof can show that this method keeps what its trait promises. Leave it out if the trait has a body for it, or make the impl `unsafe`",
         Error::FieldLacksTrait { .. } => "one of the type's fields doesn't implement this trait",
         Error::UnpinAtSomeLifetimes => "a `pin` field may be `Unpin` at only some lifetimes",
         Error::CircularWitness =>

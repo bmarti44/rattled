@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`.
 
 //! What waits until the whole body has been seen.
 
@@ -86,6 +87,9 @@ impl Checker<'_> {
         self.check_patterns();
         if self.cx.any_is_private() {
             self.check_privacy();
+        }
+        if self.cx.settings().is_checked {
+            self.check_unproved();
         }
     }
 

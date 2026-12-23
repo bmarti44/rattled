@@ -1,0 +1,25 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Like `hidden.rs`, for what the library also calls behind a reference in plain Rattle, where a `dyn` needs no `Drop`.
+
+#![dialect(Rattle)]
+
+use std::convert::{AsRef, AsSlice, AsStr};
+use std::fmt::Write;
+
+pub fn view<'a, A: 'static, T: AsRef<A> + 'static>(it: &'a T) -> &'a (dyn AsRef<A> + 'static) {
+    it
+}
+
+pub fn text_view<'a, T: AsStr + 'static>(it: &'a T) -> &'a (dyn AsStr + 'static) {
+    it
+}
+
+pub fn slice_view<'a, A: 'static, T: AsSlice<A> + 'static>(it: &'a T) -> &'a (dyn AsSlice<A> + 'static) {
+    it
+}
+
+pub fn text_writer<'a, T: Write + 'static>(it: &'a mut T) -> &'a mut (dyn Write + 'static) {
+    it
+}

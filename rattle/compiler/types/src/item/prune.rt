@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a variant tells whether it has a ghost field.
 
 //! A type without its private fields.
 
@@ -198,4 +199,5 @@ fn public_variant(_table: &Table, variant: &Variant, keeps_all: bool) -> Variant
         has_hidden_fields,
     )
     .with_complete_in(variant.complete_in())
+    .with_ghosts(variant.has_ghosts())
 }

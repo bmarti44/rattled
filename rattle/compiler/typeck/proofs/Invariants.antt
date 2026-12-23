@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it lists the invariants for what only a proof can show.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -235,6 +236,12 @@ pub from Rattle.typeck.crate.invariants.Checker.Structs.Tuples {𝓁} use
     checker-structs-tuples-impl-Checker-field_of_tuple,
     checker-structs-tuples-impl-Checker-nest_subpatterns,
     checker-structs-tuples-impl-Checker-type_of_field, checker-structs-tuples-start_of
+pub from Rattle.typeck.crate.invariants.Checker.Unproved {𝓁} use
+    checker-unproved-impl-Checker-src-check_bindings,
+    checker-unproved-impl-Checker-src-check_unsafe_blocks,
+    checker-unproved-impl-Checker-src-check_uses,
+    checker-unproved-impl-Checker-src-guarded_whole,
+    checker-unproved-impl-Checker-src-matched_wholes
 pub from Rattle.typeck.crate.invariants.Context.Errors {𝓁} use
     context-errors-impl-Context-lacks_projection_since
 pub from Rattle.typeck.crate.invariants.Context.Goals {𝓁} use

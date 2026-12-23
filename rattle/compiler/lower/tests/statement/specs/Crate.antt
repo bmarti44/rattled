@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: headers say what is owed that only a proof can show.
 
 -- The items around `keep`, as the compiler stores them.
 
@@ -98,6 +99,7 @@ trait id path lang is_marker methods =
         constants = [];
         final_methods = [];
         inner_bounds = [];
+        owing = [];
       }))
 
 abbrev function : Owner → (its_type : ℕ) → Implementation → ItemKind
@@ -114,6 +116,7 @@ function owner its implementation = ItemKind.Function (record {
   export = None;
   is_asm = false;
   is_cold = false;
+  needs_proof = false;
 })
 
 abbrev pub drop_item : Header

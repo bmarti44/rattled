@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: without a proof, such an impl is `unsafe`.
 
 //! A wrong `Zeroable` gives a wrong vector, but nothing is written outside it.
 
@@ -8,7 +9,7 @@ use std::vec::Zeroable;
 #[derive(Clone, Copy)]
 struct Word(u64);
 
-impl Zeroable for Word {
+unsafe impl Zeroable for Word {
     fn zeroed() -> Word {
         Word(0)
     }

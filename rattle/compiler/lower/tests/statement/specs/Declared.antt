@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a variant tells whether it has a ghost field.
 
 -- Items whose declarations are written out.
 
@@ -37,6 +38,7 @@ variant name fields = record {
   has_hidden_fields = false;
   is_default = false;
   complete_in = Visibility.Public;
+  has_ghosts = false;
 }
 
 -- `#[repr(i8)] enum Shape<T: Send + Drop> { One(T, u8) = -2, Two(Box<T>), Three = 5 }`

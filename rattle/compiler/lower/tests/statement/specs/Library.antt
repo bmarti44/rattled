@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: headers say what is owed that only a proof can show.
 
 -- A few items, as the compiler stores them.
 
@@ -61,6 +62,7 @@ trait id path methods = item id path no_table (
       constants = [];
       final_methods = [];
       inner_bounds = [];
+      owing = [];
     }))
 
 abbrev function : ℕ → String → Implementation → Header
@@ -78,6 +80,7 @@ function id path implementation = item id path no_table (
       export = None;
       is_asm = false;
       is_cold = false;
+      needs_proof = false;
     }))
 
 abbrev impl : ℕ → String → (trait : ℕ) (members : List ℕ) → Header
@@ -92,6 +95,7 @@ impl id path its members =
         namesakes = [];
         unsized_trait = None;
         wide_heads = [];
+        owes_proof = false;
         witnesses = [];
       }))
 

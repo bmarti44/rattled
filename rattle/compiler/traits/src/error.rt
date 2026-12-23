@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl can owe a proof.
 
 use crate::Mixing;
 use base::ItemId;
@@ -72,6 +73,12 @@ pub enum Error {
 
     /// The method's parameters, bounds or types aren't those of this method of the trait.
     SignatureMismatch(ItemId),
+
+    /// Only a proof can show that the impl keeps what its trait promises, and it isn't `unsafe`.
+    OwesProof,
+
+    /// The same, of this one method.
+    MethodOwesProof,
 
     /// The type is `Copy` or derives `Drop`, but this field lacks that trait.
     FieldLacksTrait {

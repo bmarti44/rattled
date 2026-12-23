@@ -1,0 +1,72 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How code that no theorem covers may use another crate's type that claims more than its fields' types
+//! do. `tests/errors/checked` has how it may not.
+
+use defaults::Halves;
+use pairs::{Pair, Small};
+
+#[test]
+fn reading_and_moving_need_nothing() {
+    let mut pair = Pair::new(2, 1, [7, 8]);
+    assert!(pair.low == 1 && pair.note[1] == 8);
+    let Pair { high, note, .. } = &pair;
+    assert!(*high == 2 && note.len() == 2);
+    pair = Pair::new(4, 3, [9, 10]);
+    let Pair { low, note: [ref first, _], .. } = pair;
+    assert!(low == 3 && *first == 9);
+}
+
+#[test]
+fn nor_does_a_variant_without_a_ghost_field() {
+    assert!(Small::<u8>::Unknown.key() == 0);
+}
+
+/// Its crate answers for that.
+#[test]
+fn a_method_can_change_it() {
+    let mut pair = Pair::new(2, 1, [7, 8]);
+    let whole = &mut pair;
+    whole.raise(5);
+    assert!(pair.high == 5);
+}
+
+/// A model says what a value means, and nothing that has to hold of its fields.
+#[test]
+fn nor_does_a_type_with_only_a_model() {
+    let mut halves = Halves { low: 1, high: 2 };
+    halves.low = 3;
+    let Halves { high, .. } = &mut halves;
+    *high = 4;
+    assert!(halves.low + halves.high == 7);
+}
+
+/// Whoever writes `unsafe` says that the ghost field's claim holds again.
+#[test]
+fn an_unsafe_block_can_change_it() {
+    let mut pair = unsafe { Pair { low: 1, high: 2, note: [0; 2] } };
+    unsafe {
+        pair.high = 3;
+        pair.note[1] += 1;
+        let Pair { low, .. } = &mut pair;
+        *low = 2;
+    }
+    assert!(pair.is_sorted() && pair.high - pair.low == pair.note[1]);
+}
+
+/// A crate answers for its own types, as for its own functions.
+#[derive(Drop)]
+struct Even {
+    half: u8,
+    whole: u8,
+    ghost is_twice: { whole ≡ half + half },
+}
+
+#[test]
+fn a_crates_own_type_needs_nothing() {
+    let mut even = Even { half: 1, whole: 2 };
+    even.half = 2;
+    even.whole = 4;
+    assert!(even.whole == 2 * even.half);
+}

@@ -1,0 +1,31 @@
+error: nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`
+  --> contracts.rt:12:12
+   |
+12 |     unsafe { *items.get_unchecked(index) }
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`
+  --> contracts.rt:19:16
+   |
+19 |         unsafe { *items.get_unchecked(index) }
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`
+  --> contracts.rt:27:24
+   |
+27 |     let at = || unsafe { *items.get_unchecked(index) };
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`
+  --> contracts.rt:35:16
+   |
+35 |         unsafe { *items.get_unchecked(index) }
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`
+  --> contracts.rt:45:16
+   |
+45 |         unsafe { *self.0.get_unchecked(index) }
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 5 errors

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait and an impl know what is owed that only a proof can show.
 
 //! What a header declares. Each type here is in its item's table.
 
@@ -867,6 +868,7 @@ pub struct Trait {
     constants: List<ItemId>,
     final_methods: List<ItemId>,
     inner_bounds: List<u32>,
+    owing: List<ItemId>,
 }
 
 impl Encode for Trait {
@@ -885,6 +887,7 @@ impl Encode for Trait {
         self.constants.encode(out);
         self.final_methods.encode(out);
         self.inner_bounds.encode(out);
+        self.owing.encode(out);
     }
 
     #[total]
@@ -899,6 +902,7 @@ impl Encode for Trait {
             constants: List::decode(input)?,
             final_methods: List::decode(input)?,
             inner_bounds: List::decode(input)?,
+            owing: List::decode(input)?,
         })
     }
 }
@@ -973,6 +977,7 @@ pub struct Impl {
     witnesses: List<(u32, Ty)>,
     unsized_trait: Option<ItemId>,
     wide_heads: List<ItemId>,
+    owes_proof: bool,
 }
 
 impl Encode for Impl {
@@ -991,6 +996,7 @@ impl Encode for Impl {
         self.witnesses.encode(out);
         self.unsized_trait.encode(out);
         self.wide_heads.encode(out);
+        self.owes_proof.encode(out);
     }
 
     #[total]
@@ -1005,6 +1011,7 @@ impl Encode for Impl {
             witnesses: List::decode(input)?,
             unsized_trait: Option::decode(input)?,
             wide_heads: List::decode(input)?,
+            owes_proof: bool::decode(input)?,
         })
     }
 }

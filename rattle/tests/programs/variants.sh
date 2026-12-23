@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a proof reads interfaces that were made without checks.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -98,8 +99,8 @@ build_crate() {
     local layouts=$(outputs codegen-interface --codegen-interface $direct)
     local source="$(outputs interface --interface $direct) $layouts $root"
 
-    step interface $1 $source &&
-        step codegen-interface $1 $source || return
+    step interface $1 --unchecked $source &&
+        step codegen-interface $1 --unchecked $source || return
 
     local read=$({ below $1 | grep -xE "${standard//,/|}"; printf '%s\n' $direct; } | awk '!seen[$0]++')
     local contracts=$(outputs contracts --contracts $read) proofs=$(antt_files $1/proofs --antt)

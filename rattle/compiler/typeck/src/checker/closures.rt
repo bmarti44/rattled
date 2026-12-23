@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: in checked code, no `unsafe` block rests on a contract.
 
 //! The function itself, and closures.
 
@@ -119,6 +120,11 @@ impl<'src> Checker<'src> {
         self.is_constant = false;
         self.cx.set_offset(self.offset);
         self.is_unsafe = is_unsafe(self.cx.head(ty));
+        // The crate's own code may call it as if it asked for nothing.
+        let is_called_freely = !self.is_unsafe && signature.has_own_body();
+        if self.cx.settings().is_checked && is_called_freely && signature.needs_proof() {
+            self.asking_bodies.push(self.at(block.span()));
+        }
 
         let mut body = self.function_body(block, of_main, item.is_test_with_result());
         if let Some(lent) = lender {
@@ -403,6 +409,8 @@ impl<'src> Checker<'src> {
             None => self.fresh(),
         };
         let written_result = self.annotate(source.result(), result);
+        let body = self.at(source.body().span());
+        self.note_contract(source.clauses(), Some(source.parameters()), body);
 
         let outer = self.enter_body(Frame {
             written_result,

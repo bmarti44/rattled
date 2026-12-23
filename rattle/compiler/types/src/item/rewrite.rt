@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a variant tells whether it has a ghost field.
 
 //! The same item over a rewritten table.
 
@@ -99,7 +100,7 @@ fn variant(old: &Variant, new: &Rewritten) -> Variant {
     if old.is_default() {
         copy.mark_default();
     }
-    copy.with_complete_in(old.complete_in())
+    copy.with_complete_in(old.complete_in()).with_ghosts(old.has_ghosts())
 }
 
 fn indexed(old: &[(u32, Ty)], new: &Rewritten) -> Vec<(u32, Ty)> {

@@ -39,9 +39,11 @@ steps:
 
 options:
   --unproved                allow an executable with no verdict; build and link require this
-  --unchecked               leave out the checks of indexes, overflow, division and casts that code
-                            has if no theorem covers it. Each step for a program needs this if one
-                            does, and a proof reads interfaces that were made with it
+  --unchecked               leave out what code has if no theorem covers it: the checks of indexes,
+                            overflow, division and casts, and the need for `unsafe` where only a
+                            proof can show something. The Rust dialect keeps its own checks. Each
+                            step for a program needs this if one does, and a proof reads interfaces
+                            that were made with it
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
   --watch                   the same, but each time that one of its files changes
