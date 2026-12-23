@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
 
 //! Adapters between our calling convention and C's, which the link writes for each function at the
 //! border. So MIR and the backends know only our own.
@@ -14,6 +15,7 @@ mod classes;
 mod code;
 mod plan;
 mod pointers;
+mod rules;
 
 use base::{ItemId, Name};
 pub use code::{RED_ZONE_BYTES, bound_floats};
@@ -25,7 +27,8 @@ use object::{Contents, Declaration, Definition, Object, Symbol, foreign_id};
 use plan::Plan;
 use std::collections::HashSet;
 
-/// This function's values take more than `MAX_TYPE_BYTES` together, or C can't pass one.
+/// This function's values take more than `MAX_TYPE_BYTES` together, or C can't pass one, or an adapter
+/// can't check one.
 #[derive(Debug, Drop)]
 pub struct Error(pub Name);
 
@@ -34,6 +37,13 @@ pub struct Error(pub Name);
 pub fn enter() -> Declaration {
     let symbol = Symbol::Function(foreign_id("main").child("enter"));
     Declaration::new(symbol, Name::new("_enter"), Vec::new())
+}
+
+/// The routine that ends the process with a message. It is called with the message's length in `rdx`,
+/// and the message lies after the call.
+pub fn refuse() -> Declaration {
+    let symbol = Symbol::Function(foreign_id("main").child("refuse"));
+    Declaration::new(symbol, Name::new("_refuse"), Vec::new())
 }
 
 /// The foreign functions that the objects declare. One may come more than once.
@@ -84,7 +94,7 @@ pub fn add(objects: Vec<Object>, limits: CompilationConfig) -> Result<Vec<Object
     let (all, items) = (crossings(&objects), declared_items(&objects, limits));
     let mut types = Types::new(&items);
 
-    let (mut adapters, mut imports) = (Vec::new(), vec![enter()]);
+    let (mut adapters, mut imports) = (Vec::new(), vec![enter(), refuse()]);
     for crossing in &all {
         adapters.push(define(&mut types, crossing)?);
         if let Some(name) = imported_name(crossing) {
@@ -126,13 +136,13 @@ pub fn define(types: &mut Types<'_>, crossing: &Crossing) -> Result<Definition, 
 
 #[partial]
 fn adapter(types: &mut Types<'_>, crossing: &Crossing) -> Option<Definition> {
-    let plan = Plan::new(types, crossing)?;
+    let (plan, name) = (Plan::new(types, crossing)?, crossing.name().as_str());
     let code = match crossing.role() {
         Role::Import | Role::ShimImport => {
-            code::call(&plan, Some(foreign_id(crossing.symbol()?.as_str())))?
+            code::call(&plan, name, Some(foreign_id(crossing.symbol()?.as_str())))?
         }
-        Role::CallOfPointer => code::call(&plan, None)?,
-        Role::Entry | Role::ThreadEnd => code::entry(&plan, crossing.function())?,
+        Role::CallOfPointer => code::call(&plan, name, None)?,
+        Role::Entry | Role::ThreadEnd => code::entry(&plan, name, crossing.function())?,
     };
 
     let name = foreign::adapter_name(crossing.name().as_str());

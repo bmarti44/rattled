@@ -1,0 +1,303 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! C gives nulls for references and numbers that are no variant of an enum, and the program ends before any code sees one.
+
+// So a failed `assert!` prints its condition.
+#![dialect(Rust)]
+
+use std::ffi::c_char;
+use std::ptr::NonNull;
+
+#[repr(u8)]
+#[derive(Clone, Copy)]
+enum Color {
+    Red = 1,
+    Green = 2,
+    Blue = 9,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy)]
+enum Sign {
+    Minus = -1,
+    Plus = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Painted {
+    count: u32,
+    color: Color,
+    is_wet: bool,
+}
+
+/// Each variant has its own rules for the bytes after the tag.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+enum Token {
+    Number(u8),
+    Paint(Color),
+    Flag(bool),
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Wide {
+    number: u64,
+    small: u32,
+    sign: Sign,
+}
+
+/// Its colors take the bytes 32 to 39.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Large {
+    numbers: [u8; 32],
+    colors: [Color; 8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Held {
+    place: NonNull<u8>,
+}
+
+unsafe extern "C" {
+    #[link_name = "same"]
+    safe fn color(bits: u64) -> Color;
+    #[link_name = "same"]
+    safe fn sign(bits: u64) -> Sign;
+    #[link_name = "same"]
+    safe fn painted(bits: u64) -> Painted;
+    #[link_name = "same"]
+    safe fn token(bits: u64) -> Token;
+    #[link_name = "same_pair"]
+    safe fn wide(low: u64, high: u64) -> Wide;
+    #[link_name = "filled"]
+    safe fn large(byte: u8, index: i32, other: u8) -> Large;
+    #[link_name = "same"]
+    safe fn reference(bits: u64) -> &'static u8;
+    #[link_name = "same"]
+    safe fn optional(bits: u64) -> Option<&'static u8>;
+    #[link_name = "same"]
+    safe fn function(bits: u64) -> extern "C" fn();
+    #[link_name = "same"]
+    safe fn held(bits: u64) -> Held;
+    #[link_name = "find_same"]
+    safe fn find_color() -> extern "C" fn(u64) -> Color;
+
+    safe fn pass(to: extern "C" fn(Color), bits: u64);
+    #[link_name = "pass"]
+    safe fn pass_painted(to: extern "C" fn(Painted), bits: u64);
+    #[link_name = "pass"]
+    safe fn pass_reference(to: extern "C" fn(&u8), bits: u64);
+    safe fn pass_seventh(to: extern "C" fn(i32, i32, i32, i32, i32, i32, Sign), bits: u64);
+    #[link_name = "pass_pair"]
+    safe fn pass_slice(to: extern "C" fn(&[u8]), address: u64, len: u64);
+    safe fn pass_split(to: extern "C" fn(i32, i32, i32, i32, i32, &[u8]), address: u64, len: u64);
+    safe fn pass_on_stack(
+        to: extern "C" fn(i32, i32, i32, i32, i32, i32, &mut [u8]),
+        address: u64,
+        len: u64,
+    );
+    safe fn pass_large(to: extern "C" fn(Large), byte: u8, index: i32, other: u8);
+
+    fn is_refused(attempt: extern "C" fn(), text: *const c_char) -> bool;
+}
+
+fn number_of(color: Color) -> i32 {
+    match color {
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Blue => 9,
+    }
+}
+
+fn sum_of(token: Token) -> i32 {
+    match token {
+        Token::Number(it) => it as i32,
+        Token::Paint(it) => 1000 + number_of(it),
+        Token::Flag(it) => 2000 + it as i32,
+    }
+}
+
+extern "C" fn take_color(it: Color) {
+    assert!(number_of(it) == 9);
+}
+
+extern "C" fn take_reference(it: &u8) {
+    assert!(*it == 1);
+}
+
+extern "C" fn take_painted(it: Painted) {
+    assert!(it.count == 5 && number_of(it.color) == 2 && it.is_wet);
+}
+
+extern "C" fn take_seventh(_: i32, _: i32, _: i32, _: i32, _: i32, sixth: i32, it: Sign) {
+    assert!(sixth == 6 && it as i32 == -1);
+}
+
+extern "C" fn take_slice(it: &[u8]) {
+    assert!(it.is_empty());
+}
+
+extern "C" fn take_split(_: i32, _: i32, _: i32, _: i32, fifth: i32, it: &[u8]) {
+    assert!(fifth == 5 && it.is_empty());
+}
+
+extern "C" fn take_on_stack(_: i32, _: i32, _: i32, _: i32, _: i32, sixth: i32, it: &mut [u8]) {
+    assert!(sixth == 6 && it.is_empty());
+}
+
+extern "C" fn take_large(it: Large) {
+    assert!(it.numbers[0] == 2 && number_of(it.colors[7]) == 2);
+}
+
+extern "C" fn unknown_color() {
+    color(3);
+}
+
+extern "C" fn zero_color() {
+    color(0);
+}
+
+extern "C" fn unknown_sign() {
+    sign(0);
+}
+
+extern "C" fn color_in_struct() {
+    painted(0x01_03_00000005);
+}
+
+extern "C" fn bool_in_struct() {
+    painted(0x02_02_00000005);
+}
+
+extern "C" fn unknown_token() {
+    token(3);
+}
+
+extern "C" fn color_in_token() {
+    token(0x04_01);
+}
+
+extern "C" fn bool_in_token() {
+    token(0x02_02);
+}
+
+extern "C" fn second_word() {
+    wide(1, 0x00000002_00000001);
+}
+
+extern "C" fn color_in_large() {
+    large(2, 39, 4);
+}
+
+extern "C" fn null_reference() {
+    reference(0);
+}
+
+extern "C" fn null_function() {
+    function(0);
+}
+
+extern "C" fn null_in_struct() {
+    held(0);
+}
+
+extern "C" fn null_argument() {
+    pass_reference(take_reference, 0);
+}
+
+extern "C" fn null_slice() {
+    pass_slice(take_slice, 0, 5);
+}
+
+/// Its length is the first word on the stack.
+extern "C" fn null_split_slice() {
+    pass_split(take_split, 0, 1 << 40);
+}
+
+extern "C" fn null_slice_on_stack() {
+    pass_on_stack(take_on_stack, 0, 1);
+}
+
+extern "C" fn through_pointer() {
+    find_color()(8);
+}
+
+extern "C" fn argument() {
+    pass(take_color, 10);
+}
+
+extern "C" fn argument_struct() {
+    pass_painted(take_painted, 0x01_00_00000005);
+}
+
+extern "C" fn argument_on_stack() {
+    pass_seventh(take_seventh, 7);
+}
+
+extern "C" fn argument_large() {
+    pass_large(take_large, 2, 32, 0);
+}
+
+fn expect_refusal(attempt: extern "C" fn(), text: &str) {
+    assert!(unsafe { is_refused(attempt, text.as_bytes().as_ptr() as *const c_char) });
+}
+
+fn main() {
+    // The other bits of a register mean nothing.
+    assert!(number_of(color(0xABCD_EF02)) == 2 && number_of(color(9)) == 9);
+    assert!(sign(0x7_FFFF_FFFF) as i32 == -1 && sign(1) as i32 == 1);
+    let it = painted(0xFFFF_01_02_00000005);
+    assert!(it.count == 5 && number_of(it.color) == 2 && it.is_wet);
+
+    assert!(sum_of(token(0xFF_00)) == 255);
+    assert!(sum_of(token(0x09_01)) == 1009);
+    assert!(sum_of(token(0x00_02)) == 2000);
+
+    let it = wide(7, 0xFFFFFFFF_00000003);
+    assert!(it.number == 7 && it.small == 3 && it.sign as i32 == -1);
+    let it = large(1, 0, 77);
+    assert!(it.numbers[0] == 77 && number_of(it.colors[0]) == 1);
+    assert!(number_of(find_color()(1)) == 1);
+
+    assert!(optional(0).is_none() && optional(8).is_some());
+    let _ = held(8);
+
+    pass(take_color, 0xFF09);
+    pass_painted(take_painted, 0x01_02_00000005);
+    pass_seventh(take_seventh, 0xFFFF_FFFF);
+    pass_large(take_large, 2, 5, 200);
+
+    // C may pass null for an empty slice.
+    pass_slice(take_slice, 0, 0);
+    pass_split(take_split, 0, 0);
+    pass_on_stack(take_on_stack, 0, 0);
+    pass_slice(take_slice, 8, 0);
+
+    expect_refusal(unknown_color, "foreign code gave `invalid_values::color` a null reference, a null slice that isn't empty, or an enum\0");
+    expect_refusal(zero_color, "`invalid_values::color`\0");
+    expect_refusal(unknown_sign, "`invalid_values::sign`\0");
+    expect_refusal(color_in_struct, "`invalid_values::painted`\0");
+    expect_refusal(bool_in_struct, "`invalid_values::painted`\0");
+    expect_refusal(unknown_token, "`invalid_values::token`\0");
+    expect_refusal(color_in_token, "`invalid_values::token`\0");
+    expect_refusal(bool_in_token, "`invalid_values::token`\0");
+    expect_refusal(second_word, "`invalid_values::wide`\0");
+    expect_refusal(color_in_large, "`invalid_values::large`\0");
+    expect_refusal(null_reference, "`invalid_values::reference` a null reference\0");
+    expect_refusal(null_function, "`invalid_values::function`\0");
+    expect_refusal(null_in_struct, "`invalid_values::held`\0");
+    expect_refusal(null_argument, "`invalid_values::take_reference`\0");
+    expect_refusal(null_slice, "`invalid_values::take_slice`\0");
+    expect_refusal(null_split_slice, "`invalid_values::take_split`\0");
+    expect_refusal(null_slice_on_stack, "`invalid_values::take_on_stack`\0");
+    expect_refusal(through_pointer, "an enum or a `bool` that is no value\0");
+    expect_refusal(argument, "`invalid_values::take_color`\0");
+    expect_refusal(argument_struct, "`invalid_values::take_painted`\0");
+    expect_refusal(argument_on_stack, "`invalid_values::take_seventh`\0");
+    expect_refusal(argument_large, "`invalid_values::take_large`\0");
+}

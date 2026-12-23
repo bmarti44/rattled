@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error for a foreign `char`.
 
 //! Errors in names and headers.
 
@@ -186,6 +187,7 @@ pub enum ForeignError {
     AssumedOutsideUnsafe,
     InvalidMarker,
     CannotCross,
+    CharCannotCross,
 }
 
 /// In an impl's header or name.
@@ -518,6 +520,8 @@ impl ForeignError {
             ForeignError::InvalidMarker =>
                 "a foreign type can only be declared `Drop`, `Send` and `Sync`, once each",
             ForeignError::CannotCross => "foreign code can't take or return this type",
+            ForeignError::CharCannotCross =>
+                "foreign code can't take or return a `char`; use a `u32` here, and `char::from_u32`",
         }
     }
 }

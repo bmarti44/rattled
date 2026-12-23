@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
 
 //! Classifies a type, as the System V ABI for x86-64 does.
 
@@ -22,6 +23,7 @@ pub enum Class {
 /// All that the two conventions ask about a type.
 #[derive(Clone, Copy)]
 pub struct Value {
+    pub(crate) ty: Concrete,
     pub(crate) size: u64,
     pub(crate) align: u64,
     /// They mean nothing for a value that is too large for registers.
@@ -37,6 +39,7 @@ pub struct Value {
 impl Value {
     pub fn word() -> Value {
         Value {
+            ty: Concrete::scalar(Ty::RawPointer),
             size: 8,
             align: 8,
             classes: (Class::Integer, Class::Padding),
@@ -51,6 +54,7 @@ impl Value {
     pub fn of(types: &mut Types<'_>, ty: Concrete) -> Option<Value> {
         let (layout, view) = (layout_of(types, ty)?, types.try_view(ty)?);
         let mut value = Value {
+            ty,
             size: layout.size(),
             align: layout.align(),
             classes: (Class::Padding, Class::Padding),

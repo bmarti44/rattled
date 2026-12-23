@@ -1,17 +1,21 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
 
 //! An adapter's code. It saves the registers that it was given, and then fills its callee's slots.
 //!
 //! The stack arguments that it was given are at `r10`, and it saves the registers in the red zone below
 //! them. From `rsp` up, its frame has the callee's stack arguments, the result, and a red zone's room.
+//!
+//! What foreign code gave is checked once it is saved, so the registers are free then.
 
 use crate::classes::Value;
-use crate::plan::{FLOAT_REGISTERS, Piece, Plan, Slot, WORD_REGISTERS, aligned};
+use crate::plan::{Check, FLOAT_REGISTERS, Piece, Plan, Slot, WORD_REGISTERS, aligned};
+use crate::rules::Place;
 use assembler::AluOp::{Add, And, Cmp};
 use assembler::Instruction::{
-    Alu, CallIndirect, Cmov, FromXmm, Lea, Mov, MovAbs, Relative, Ret, SignExtend, Store, ToXmm,
-    ZeroExtend,
+    Alu, CallIndirect, Cmov, FromXmm, Lea, Load, Mov, MovAbs, Relative, Ret, SignExtend, Store,
+    ToXmm, ZeroExtend,
 };
 use assembler::Register::{R8, R9, R10, R11, R15, Rax, Rbp, Rcx, Rdi, Rdx, Rsi, Rsp};
 use assembler::RelativeOp::{Call, Jump, JumpIf, LoadAddress};
@@ -39,6 +43,7 @@ const MAX_RETURNED: u64 = 56;
 
 const WIDE_RESULT: [Register; 7] = [Rax, Rdx, Rcx, Rsi, Rdi, R8, R9];
 
+/// A call takes as many.
 const JUMP_BYTES: u32 = 5;
 
 /// An address for an empty slice of any type.
@@ -51,8 +56,8 @@ pub fn bound_floats() -> Instruction {
 }
 
 /// Rattle calls this, and it calls a C function, or else its own first argument.
-pub fn call(plan: &Plan, callee: Option<ItemId>) -> Option<Code> {
-    let mut adapter = Adapter::new(plan, Direction::ToC);
+pub fn call(plan: &Plan, name: &str, callee: Option<ItemId>) -> Option<Code> {
+    let mut adapter = Adapter::new(plan, name, Direction::ToC);
     adapter.save_arguments();
     adapter.open_frame()?;
     adapter.pass_arguments();
@@ -68,13 +73,14 @@ pub fn call(plan: &Plan, callee: Option<ItemId>) -> Option<Code> {
 }
 
 /// C calls this, and it calls a Rattle function.
-pub fn entry(plan: &Plan, function: ItemId) -> Option<Code> {
-    let mut adapter = Adapter::new(plan, Direction::FromC);
+pub fn entry(plan: &Plan, name: &str, function: ItemId) -> Option<Code> {
+    let mut adapter = Adapter::new(plan, name, Direction::FromC);
     adapter.save_arguments();
     adapter.emit(Relative(LoadAddress(R11), JUMP_BYTES));
     adapter.refer(Jump, crate::enter().symbol());
 
     adapter.open_frame()?;
+    adapter.check_values()?;
     adapter.pass_arguments();
     adapter.refer(Call, Symbol::Function(function));
     adapter.finish()
@@ -108,14 +114,16 @@ impl Direction {
 struct Adapter<'a> {
     steps: Vec<Step>,
     plan: &'a Plan,
+    message: Vec<u8>,
     direction: Direction,
 }
 
 impl<'a> Adapter<'a> {
-    fn new(plan: &'a Plan, direction: Direction) -> Self {
+    fn new(plan: &'a Plan, name: &str, direction: Direction) -> Self {
         Adapter {
             steps: Vec::new(),
             plan,
+            message: message_for(name),
             direction,
         }
     }
@@ -172,6 +180,71 @@ impl<'a> Adapter<'a> {
         }
     }
 
+    /// Ends the process if foreign code gave what is no value of its type.
+    fn check_values(&mut self) -> Option<()> {
+        let plan = self.plan;
+        if plan.checks.is_empty() {
+            return Some(());
+        }
+
+        // `r8` is 0 once a rule is broken, and `r11` until the rule at hand is met.
+        self.emit(Mov(R8, Imm(1)));
+        'checks: for check in &plan.checks {
+            'rules: for rule in &check.rules {
+                self.emit(Mov(R11, Imm(0)));
+                'guards: for &(place, number) in &rule.guards {
+                    self.compare(check, place, number)?;
+                    self.emit(Cmov(Condition::NotEqual, R11, Rsp));
+                }
+                'numbers: for &number in &rule.numbers {
+                    self.compare(check, rule.place, number)?;
+                    self.emit(Cmov(Condition::Equal, R11, Rsp));
+                }
+                self.emit(Alu(Cmp, R11, Imm(0)));
+                self.emit(Cmov(Condition::Equal, R8, R11));
+            }
+        }
+
+        let size = u32::try_from(self.message.len()).ok()?;
+        self.emit(MovAbs(Rdx, size as u64));
+        self.emit(Alu(Cmp, R8, Imm(0)));
+        self.emit(Relative(JumpIf(Condition::NotEqual), JUMP_BYTES.checked_add(size)?));
+        self.refer(Call, crate::refuse().symbol());
+        self.steps.push(Step::Message);
+        Some(())
+    }
+
+    /// Compares some bytes of a value with a number.
+    fn compare(&mut self, check: &Check, place: Place, number: u64) -> Option<()> {
+        let width = match place.size {
+            1 => Bits8,
+            2 => Bits16,
+            4 => Bits32,
+            8 => Bits64,
+            _ => return None,
+        };
+        let byte = self.given(check.words, place.offset)?;
+        self.emit(Load(Rax, width, byte));
+        let number = self.number(number, Rdx);
+        self.emit(Alu(Cmp, Rax, number));
+        Some(())
+    }
+
+    /// Where this byte lies of a value that C gave. This may set `rcx`.
+    fn given(&mut self, words: (Option<Slot>, Option<Slot>), offset: u64) -> Option<Address> {
+        if let Some(Slot::Stack(start)) = words.0 {
+            return Some(self.past(R10, start.checked_add(offset)?, Rcx));
+        }
+        let (slot, rest) = if offset < 8 {
+            (words.0?, offset)
+        } else {
+            (words.1?, offset - 8)
+        };
+        let word = self.home(slot, Rcx);
+        let within = word.offset.checked_add(i32::try_from(rest).ok()?)?;
+        Some(at(word.base, within))
+    }
+
     fn pass_arguments(&mut self) {
         let (plan, (given, wanted)) = (self.plan, self.direction.result_addresses());
         if plan.returned.is_large() {
@@ -224,28 +297,33 @@ impl<'a> Adapter<'a> {
 
     fn finish(mut self) -> Option<Code> {
         if self.plan.returned.is_large() {
-            self.return_in_memory();
+            self.return_in_memory()?;
         } else {
-            self.return_in_registers();
+            self.return_in_registers()?;
         }
 
         self.emit(Lea(Rsp, at(Rbp, 8)));
         self.emit(Mov(Rbp, Mem(at(Rbp, 0))));
         self.emit(Ret);
-        assemble(&self.steps)
+        assemble(&self.steps, &self.message)
     }
 
-    fn return_in_memory(&mut self) {
+    fn return_in_memory(&mut self) -> Option<()> {
+        if let Direction::ToC = self.direction {
+            self.point(R10, Rsp, self.result_offset());
+            self.check_values()?;
+        }
         if self.plan.returned.size <= MAX_RETURNED {
             self.move_wide_result();
             if let Direction::ToC = self.direction {
-                return;
+                return Some(());
             }
         }
         self.point(Rsi, Rsp, self.result_offset());
         self.emit(Mov(Rdi, Mem(RESULT_ADDRESS)));
         self.copy(self.plan.returned.size);
         self.emit(Mov(Rax, Mem(RESULT_ADDRESS)));
+        Some(())
     }
 
     /// Between the frame, where C has the result, and the registers, where Rattle has it.
@@ -261,18 +339,22 @@ impl<'a> Adapter<'a> {
         }
     }
 
-    fn return_in_registers(&mut self) {
+    fn return_in_registers(&mut self) -> Option<()> {
         let plan = self.plan;
         self.emit(Lea(R10, at(Rbp, 16)));
         'save: for &piece in plan.results.as_slice() {
             let (_, from) = self.direction.slots(piece);
             self.save(from, result_register(from));
         }
+        if let Direction::ToC = self.direction {
+            self.check_values()?;
+        }
         'give: for &piece in plan.results.as_slice() {
             let (to, from) = self.direction.slots(piece);
             self.load(result_register(to), from, piece.value);
             self.deliver(to, result_register(to));
         }
+        Some(())
     }
 
     fn save(&mut self, slot: Slot, carrier: Register) {
@@ -364,14 +446,24 @@ impl<'a> Adapter<'a> {
 enum Step {
     Emit(Instruction),
     Refer(RelativeOp, Symbol),
+    Message,
 }
 
-fn assemble(steps: &[Step]) -> Option<Code> {
-    let mut asm = Assembler::new();
+fn message_for(name: &str) -> Vec<u8> {
+    let mut text = String::from("foreign code gave `");
+    text.push_str(name);
+    text.push_str("` a null reference, a null slice that isn't empty, ");
+    text.push_str("or an enum or a `bool` that is no value of its type\n");
+    text.into_bytes()
+}
+
+fn assemble(steps: &[Step], message: &[u8]) -> Option<Code> {
+    let (mut asm, message) = (Assembler::new(), Code::checked(message, Vec::new())?);
     for &step in steps {
         match step {
             Step::Emit(instruction) => asm.emit(instruction),
             Step::Refer(op, symbol) => asm.refer(op, symbol),
+            Step::Message => asm.append(&message),
         }
     }
     asm.finish().ok()

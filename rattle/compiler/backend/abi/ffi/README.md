@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: foreign enums are checked. -->
 # Calling C and Rust
 
 An `extern` block declares functions that the program calls in its own process, and foreign code can call an `extern "C" fn`. The link writes [an adapter](adapters/src/plan.rt) between the two calling conventions for each.
@@ -15,16 +16,16 @@ unsafe extern "C" {
 
 A function is `unsafe` unless it is marked `safe`. It takes and returns:
 
-- numbers, `bool` and `char`;
+- numbers and `bool`, but no `char`: take a `u32`, and use `char::from_u32`;
 - raw pointers, references, `NonNull` and `extern "C" fn`, and an `Option` of the last three;
-- `#[repr(C)]` structs with no `align`, and enums with an integer `repr`, whose fields are any of these, arrays or slices. Another crate's private fields aren't checked.
+- `#[repr(C)]` structs with no `align`, and enums with an integer `repr`, whose fields are any of these, arrays or slices. None of them may be another crate's private one, since that could be anything: declare the function in the struct's own crate.
 - Only as such a field: a `#[repr(transparent)]` struct around one of these. If its field is another crate's private one, it has to be a `MaybeUninit`.
 
 The check of this list is tested, and no spec states it.
 
-Rattle masks a `bool` that comes from foreign code, but not an enum. If the other side leaves stray high bits in one, the import's or callback's result is invalid, and an import's axiom is false. For two values, use a `bool`, or `repr(u32)`, on both sides.
+An adapter checks each enum and `bool` that foreign code returns or passes, and that no reference, `NonNull` or `extern "C" fn` is null, also inside a struct or another enum. If one is no value of its type, the process prints which function it came through, and ends as after a panic. Bits outside of the type's width mean nothing, and of a `bool` that is in no struct, all but the lowest. The adapter can't check what is behind a pointer or in a `MaybeUninit`, nor that a reference that isn't null is valid. If foreign code gets that wrong, an import's axiom is false. A value with over 1,024 enums, `bool`s and references is refused.
 
-A slice parameter is two of C's: its address and its length. The other side has to declare two as well, since a struct of both can be passed differently. C may pass null for an empty one, but not for a slice in a field. To call a variadic function, declare it once for each list of arguments, with a `link_name` and with the types that C promotes them to.
+A slice parameter is two of C's: its address and its length. The other side has to declare two as well, since a struct of both can be passed differently. C may pass null for an empty one, but not for a slice in a field. A null with another length ends the process in the same way. To call a variadic function, declare it once for each list of arguments, with a `link_name` and with the types that C promotes them to.
 
 ## Callbacks and exports
 

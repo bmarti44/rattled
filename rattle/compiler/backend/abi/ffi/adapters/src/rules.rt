@@ -1,0 +1,129 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which bytes are no value of a type. Foreign code can give any, and Rattle code counts on a value,
+//! so an adapter tests what it is given.
+//!
+//! Of a pointer it tests only that it isn't null, where the type says so. It doesn't test what a
+//! `MaybeUninit` holds.
+
+use layout::{Concrete, Types, View};
+use mir::Ty;
+
+/// The most rules for one value, and the most fields that one of its types may have.
+const MAX_RULES: u64 = 1024;
+
+/// Here has to be one of these numbers.
+#[derive(Drop)]
+pub struct Rule {
+    pub(crate) place: Place,
+    pub(crate) numbers: Vec<u64>,
+    /// It is only for a value that has each of these numbers in these places.
+    pub(crate) guards: Vec<(Place, u64)>,
+}
+
+/// Some bytes of a value, or none.
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub(crate) offset: u64,
+    pub(crate) size: u64,
+}
+
+/// The rules for a type that is laid out, unless there are too many.
+#[partial]
+pub fn rules_of(types: &Types<'_>, whole: Concrete) -> Option<Vec<Rule>> {
+    let (mut pending, mut rules) = (vec![(0u64, whole, Vec::new())], Vec::new());
+    while let Some((offset, ty, guards)) = pending.pop() {
+        if !has_rules(types, ty)? {
+            continue;
+        }
+        if rules.len() as u64 >= MAX_RULES {
+            return None;
+        }
+        match types.try_view(ty)? {
+            View::Scalar(Ty::Bool) => {
+                rules.push(Rule {
+                    place: Place { offset, size: 1 },
+                    numbers: vec![0, 1],
+                    guards,
+                });
+                continue;
+            }
+            // No number is right where there is a null.
+            View::Scalar(_) => {
+                let (place, mut guards) = (Place { offset, size: 8 }, guards);
+                guards.push((place, 0));
+                rules.push(Rule {
+                    place,
+                    numbers: Vec::new(),
+                    guards,
+                });
+                continue;
+            }
+            _ => {}
+        }
+
+        let (shape, mut numbers) = (types.try_shape(ty)?, Vec::new());
+        let place = Place {
+            offset: offset.checked_add(shape.tag().offset())?,
+            size: shape.tag().size(),
+        };
+        'variants: for variant in 0..shape.variant_count() {
+            let mut chosen: Vec<(Place, u64)> = guards.clone();
+            if let Some(number) = shape.tag_of_variant(variant) {
+                numbers.push(number);
+                chosen.push((place, number));
+            }
+
+            let count = shape.field_count(variant)?;
+            if count > MAX_RULES {
+                return None;
+            }
+            'fields: for index in 0..count {
+                let (start, field) = shape.field(variant, index)?;
+                pending.push((offset.checked_add(start)?, field, chosen.clone()));
+            }
+        }
+        if place.size > 0 {
+            rules.push(Rule {
+                place,
+                numbers,
+                guards,
+            });
+        }
+    }
+    Some(rules)
+}
+
+/// Whether the type has an enum, a `bool` or a pointer that can't be null in it. In an `Option` of such a
+/// pointer, any bits are a value.
+#[partial]
+fn has_rules(types: &Types<'_>, whole: Concrete) -> Option<bool> {
+    let (mut pending, mut seen) = (vec![whole], Vec::new());
+    while let Some(ty) = pending.pop() {
+        if seen.contains(&ty) {
+            continue;
+        }
+        seen.push(ty);
+
+        match types.try_view(ty)? {
+            View::Scalar(Ty::Bool | Ty::NonNull) => return Some(true),
+            View::Array(element, _) => pending.push(element),
+            View::Instance(_) => {
+                let shape = types.try_shape(ty)?;
+                // A struct's one variant has no tag, so it counts as untagged too.
+                if shape.tag().size() > 0 {
+                    if shape.untagged().is_none() {
+                        return Some(true);
+                    }
+                    continue;
+                }
+                for index in 0..shape.field_count(0).unwrap_or(0) {
+                    pending.push(shape.field(0, index)?.1);
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(false)
+}

@@ -1,0 +1,11 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// The private field of another crate's struct could be a `char`, for one. Behind a pointer it doesn't matter.
+
+unsafe extern "C" {
+    safe fn letter(bits: u64) -> held::Flagged;
+    safe fn read(it: &held::Flagged) -> u8;
+}
+
+fn main() {}

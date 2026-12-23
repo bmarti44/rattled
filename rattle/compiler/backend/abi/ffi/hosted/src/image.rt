@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
 
 //! An image of foreign code, and joining a program to it.
 //!
@@ -84,6 +85,7 @@ impl Image {
             definitions.push(routines::export(name.as_str(), *entry));
         }
         definitions.push(enter::define_drop_locals(boundary.destroy_all));
+        definitions.push(routines::refuse());
         Ok(Object::new(definitions, boundary.declare_roots(objects)))
     }
 

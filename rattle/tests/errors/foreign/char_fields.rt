@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// The same inside of a struct.
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Key {
+    code: u32,
+    sign: [char; 2],
+}
+
+extern "C" fn pressed(_: Key) {}
+
+fn main() {}

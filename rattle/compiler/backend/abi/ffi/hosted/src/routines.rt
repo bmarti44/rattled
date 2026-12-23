@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
 
 //! The routines in which a hosted program differs from a standalone one.
 //!
@@ -12,7 +13,7 @@ use crate::boundary::LIBC;
 use crate::enter;
 use assembler::AluOp::{Add, Cmp, Sub};
 use assembler::Instruction::{
-    Alu, CallIndirect, Cmov, JumpIndirect, Lea, Mov, MovAbs, Ret, Store, ZeroExtend,
+    Alu, CallIndirect, Cmov, JumpIndirect, Lea, Mov, MovAbs, Ret, Store, Syscall, ZeroExtend,
 };
 use assembler::Register::{R10, R11, R12, R13, R14, R15, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp};
 use assembler::RelativeOp::{Call, Jump, JumpIf, LoadAddress};
@@ -28,6 +29,11 @@ use runtime::RuntimeConfig;
 pub const GUARD: i32 = STACK_GUARD_BYTES as i32;
 
 const PROT_NONE: i32 = 0;
+
+/// Linux's number for `write`.
+const SYS_WRITE: i32 = 1;
+
+const STANDARD_ERROR: i32 = 2;
 
 /// A routine's frame has one spare word, and then these registers at these offsets.
 const SAVED: [(Register, i32); 6] = [
@@ -122,6 +128,17 @@ pub fn stub(name: &str, distance: u64) -> Definition {
     asm.emit(adapters::bound_floats());
     asm.emit(JumpIndirect(R11));
     define(Declaration::foreign(name), asm.finish_short())
+}
+
+/// Ends the process with the message that lies after the call, whose length is in `rdx`.
+pub fn refuse() -> Definition {
+    let mut asm = Assembler::new();
+    asm.emit(Mov(Rax, Imm(SYS_WRITE)));
+    asm.emit(Mov(Rdi, Imm(STANDARD_ERROR)));
+    asm.emit(Mov(Rsi, Mem(at(Rsp, 0))));
+    asm.emit(Syscall);
+    asm.refer(Jump, Symbol::Runtime(Runtime::Panic));
+    define(adapters::refuse(), asm.finish_short())
 }
 
 fn replacement(symbol: Symbol, is_library: bool, reserve: i32) -> Option<Code> {

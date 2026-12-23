@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an error for a crate that lacks the checks of the others.
+// Changed by the Rattled project: messages for a crate that lacks the checks of the others, and for our checks of foreign code.
 
 //! The wording of errors.
 
@@ -128,7 +128,7 @@ pub fn needs_image(function: &str) -> String {
 
 pub fn adapter_error(error: &adapters::Error) -> String {
     format!(
-        "a value that `{}` passes to or from foreign code is too large",
+        "a value that `{}` passes to or from foreign code is too large, or has over 1,024 enums, `bool`s and references",
         error.0.as_str()
     )
 }

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -17,9 +18,12 @@ allowances = [
   ("code::Adapter::impl-Drop::drop", fallible_allocations),
   ("code::Direction::impl-Clone::clone", no_more),
   ("code::Step::impl-Clone::clone", no_more),
+  ("plan::Check::impl-Drop::drop", fallible_allocations),
   ("plan::Piece::impl-Clone::clone", no_more),
   ("plan::Pieces::impl-Drop::drop", fallible_allocations),
   ("plan::Plan::impl-Drop::drop", fallible_allocations),
   ("plan::Slot::impl-Clone::clone", no_more),
   ("plan::Slots::impl-Clone::clone", no_more),
+  ("rules::Place::impl-Clone::clone", no_more),
+  ("rules::Rule::impl-Drop::drop", fallible_allocations),
 ]

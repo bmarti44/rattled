@@ -1,4 +1,4 @@
-error: a value that is passed to or from C here has a field whose layout C doesn't know
+error: a value that is passed to or from C here has a field whose layout C doesn't know, another crate's private field, or a `char`, which has to be a `u32` here (see `char::from_u32`)
  --> pointers.rt:8:5
   |
 8 |     fn holds(holder: Holder<Option<u8>>);

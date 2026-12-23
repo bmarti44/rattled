@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `char` can't cross to or from C.
 
 //! The functions that call foreign code or that it calls: which values can cross, and how each links.
 //!
@@ -27,7 +28,7 @@ use base::Name;
 pub use crossing::{Crossing, Role};
 use limits::Limit;
 pub use shims::{are_shims, write_shims};
-use types::{Implementation, Item, ItemKind, Items};
+use types::{Head, Implementation, Item, ItemKind, Items, Scalar};
 
 /// What keeps a signature from crossing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +60,22 @@ pub fn check(items: &Items, item: &Item) -> Result<(), Refusal> {
         return Err(Refusal::Generic);
     }
     Ok(())
+}
+
+/// Whether [`check`] refused a `char`.
+pub fn is_char(item: &Item, refused: Refusal) -> bool {
+    let ItemKind::Function(function) = item.kind() else {
+        return false;
+    };
+    let index = match refused {
+        Refusal::Result => 0,
+        Refusal::Parameter(index) => index.saturating_add(1),
+        Refusal::Generic => return false,
+    };
+    match c::children_of(item, function.ty()).get(index) {
+        Some(&ty) => c::head_of(item, ty) == Head::Scalar(Scalar::Char),
+        None => false,
+    }
 }
 
 /// The rest of [`check`], for when the crate's fields are resolved.

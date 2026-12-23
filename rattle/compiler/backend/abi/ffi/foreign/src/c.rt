@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `char` can't cross.
 
 //! What a C function can take and return.
 
@@ -82,8 +83,8 @@ fn has_one_layout<'a>(items: &'a Items, value: Type<'a>) -> bool {
     true
 }
 
-/// Whether C knows the layout of all that a function takes and returns by value. It can't see
-/// another crate's private fields. Generic structs can hold endlessly many types.
+/// Whether C knows the layout of all that a function takes and returns by value. Another crate's
+/// private field could be anything, so none may cross. Generic structs can hold endlessly many types.
 pub(crate) fn knows_fields<'a>(
     items: &'a Items,
     item: &'a Item,
@@ -138,6 +139,9 @@ impl<'a> Search<'a> {
             }),
             Form::Container => self.found.push(value.child(0)?),
             Form::Fixed(item, definition) => {
+                if definition.variants().iter().any(|it| it.has_hidden_fields()) {
+                    return None;
+                }
                 if !value.children().is_empty() || self.opened.insert(item.id()) {
                     self.add_fields(position, item, definition);
                 }
@@ -203,6 +207,8 @@ impl<'a> Type<'a> {
     fn form(self, items: &'a Items) -> Form<'a> {
         match self.head() {
             Head::Scalar(Scalar::Unit) | Head::Never => Form::Empty,
+            // Not every `u32` is one, and C doesn't know which.
+            Head::Scalar(Scalar::Char) => Form::Other,
             Head::Scalar(_) | Head::Pointer { .. } => Form::Scalar,
             Head::Reference(Access::Shared | Access::Unique) => Form::NeverNull,
             Head::Array | Head::MaybeUninit => Form::Container,

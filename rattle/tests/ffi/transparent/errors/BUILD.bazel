@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a test for a struct with a private field.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -8,6 +9,17 @@ errors_test(
     size = "small",
     src = "hidden.rt",
     expected = "hidden.stderr",
+    deps = [
+        "//library/core",
+        "//tests/dialect/field_order/held",
+    ],
+)
+
+errors_test(
+    name = "private_test",
+    size = "small",
+    src = "private.rt",
+    expected = "private.stderr",
     deps = [
         "//library/core",
         "//tests/dialect/field_order/held",

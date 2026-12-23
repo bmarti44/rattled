@@ -1,0 +1,7 @@
+error: a value that is passed to or from C here has a field whose layout C doesn't know, another crate's private field, or a `char`, which has to be a `u32` here (see `char::from_u32`)
+ --> private.rt:7:5
+  |
+7 |     safe fn letter(bits: u64) -> held::Flagged;
+  |     ^
+
+found 1 error

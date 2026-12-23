@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// Not every number is a `char`, and C can give any. A `u32` and `char::from_u32` can stand for one.
+
+unsafe extern "C" {
+    fn next(after: char) -> u32;
+    fn first() -> char;
+}
+
+extern "C" fn shown(count: u8, it: char) {}
+
+fn main() {}

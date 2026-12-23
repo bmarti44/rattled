@@ -1,0 +1,19 @@
+error: foreign code can't take or return a `char`; use a `u32` here, and `char::from_u32`
+ --> chars.rt:7:20
+  |
+7 |     fn next(after: char) -> u32;
+  |                    ^^^^
+
+error: foreign code can't take or return a `char`; use a `u32` here, and `char::from_u32`
+ --> chars.rt:8:19
+  |
+8 |     fn first() -> char;
+  |                   ^^^^
+
+error: foreign code can't take or return a `char`; use a `u32` here, and `char::from_u32`
+  --> chars.rt:11:36
+   |
+11 | extern "C" fn shown(count: u8, it: char) {}
+   |                                    ^^^^
+
+found 3 errors

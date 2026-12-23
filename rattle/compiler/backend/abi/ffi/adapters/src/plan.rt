@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
 
 //! Where each convention puts each word of a call.
 //!
@@ -12,6 +13,7 @@
 //! | A larger result | Its address, in `r11` | Its address, as a first argument and in `rax` |
 
 use crate::classes::{Class, Value};
+use crate::rules::{Place, Rule, rules_of};
 use foreign::{Crossing, Role};
 use layout::{Concrete, Environment, Types};
 use mir::{Generics, Ty};
@@ -37,12 +39,22 @@ pub struct Piece {
     pub(crate) theirs: Slot,
 }
 
+/// What a value from foreign code has to meet, and where C's convention has its first and second word.
+/// If the first is on the stack, all of the value follows it.
+#[derive(Drop)]
+pub struct Check {
+    pub(crate) words: (Option<Slot>, Option<Slot>),
+    pub(crate) rules: Vec<Rule>,
+}
+
 #[derive(Drop)]
 pub struct Plan {
     pub(crate) arguments: Pieces,
     /// It is empty for a large result.
     pub(crate) results: Pieces,
     pub(crate) returned: Value,
+    /// For the arguments of an entry, or else for the result.
+    pub(crate) checks: Vec<Check>,
 }
 
 impl Plan {
@@ -51,10 +63,16 @@ impl Plan {
         let (parameters, returned) = values(types, crossing)?;
 
         let (mut arguments, mut results) = (Pieces::new(), Pieces::new());
-        if returned.is_large() {
+        let mut checks = Vec::new();
+        let is_entry = matches!(crossing.role(), Role::Entry | Role::ThreadEnd);
+        let words = if returned.is_large() {
             arguments.theirs.next_word();
+            (Some(Slot::Stack(0)), None)
         } else {
-            results.add(returned);
+            results.add(returned)
+        };
+        if !is_entry {
+            Check::add(types, returned, words, &mut checks)?;
         }
 
         for index in 0..parameters.len() {
@@ -62,16 +80,55 @@ impl Plan {
                 arguments.ours.next_word();
                 continue;
             }
-            arguments.add(parameters[index]);
+            let words = arguments.add(parameters[index]);
             if parameters[index].starts_slice {
-                arguments.add(Value::word());
+                let (length, _) = arguments.add(Value::word());
+                if is_entry {
+                    checks.push(Check::of_slice((words.0, length)));
+                }
+            } else if is_entry {
+                Check::add(types, parameters[index], words, &mut checks)?;
             }
         }
         Some(Plan {
             arguments,
             results,
             returned,
+            checks,
         })
+    }
+}
+
+impl Check {
+    /// If a slice's address is null, its length has to be 0.
+    fn of_slice(words: (Option<Slot>, Option<Slot>)) -> Check {
+        let (address, length) = (Place { offset: 0, size: 8 }, Place { offset: 8, size: 8 });
+        Check {
+            words,
+            rules: vec![Rule {
+                place: length,
+                numbers: vec![0],
+                guards: vec![(address, 0)],
+            }],
+        }
+    }
+
+    /// An adapter masks a `bool` that is in no struct, so that needs no check.
+    #[partial]
+    fn add(
+        types: &Types<'_>,
+        value: Value,
+        words: (Option<Slot>, Option<Slot>),
+        out: &mut Vec<Check>,
+    ) -> Option<()> {
+        if value.is_bool {
+            return Some(());
+        }
+        let rules = rules_of(types, value.ty)?;
+        if !rules.is_empty() {
+            out.push(Check { words, rules });
+        }
+        Some(())
     }
 }
 
@@ -139,9 +196,10 @@ impl Pieces {
         (self.ours.stack, self.theirs.stack)
     }
 
-    fn add(&mut self, value: Value) {
+    /// Returns where C has the value's words.
+    fn add(&mut self, value: Value) -> (Option<Slot>, Option<Slot>) {
         if value.size == 0 {
-            return;
+            return (None, None);
         }
 
         let on_stack = value.is_large() || !self.theirs.has_registers(value.classes);
@@ -151,20 +209,22 @@ impl Pieces {
 
         if value.is_large() {
             let (ours, theirs) = (self.ours.next_word(), self.theirs.next_stack(value.size));
-            return self.all.push(Piece {
+            self.all.push(Piece {
                 value,
                 ours,
                 theirs,
             });
+            return (Some(theirs), None);
         }
 
-        self.add_word(value, value.classes.0, on_stack);
-        if value.size > 8 {
-            self.add_word(value, value.classes.1, on_stack);
+        let first = self.add_word(value, value.classes.0, on_stack);
+        if value.size <= 8 {
+            return (first, None);
         }
+        (first, self.add_word(value, value.classes.1, on_stack))
     }
 
-    fn add_word(&mut self, value: Value, class: Class, on_stack: bool) {
+    fn add_word(&mut self, value: Value, class: Class, on_stack: bool) -> Option<Slot> {
         let ours = if value.is_float {
             self.ours.next_float()
         } else {
@@ -174,13 +234,14 @@ impl Pieces {
             _ if on_stack => self.theirs.next_stack(8),
             Class::Integer => self.theirs.next_word(),
             Class::Float => self.theirs.next_float(),
-            Class::Padding => return,
+            Class::Padding => return None,
         };
         self.all.push(Piece {
             value,
             ours,
             theirs,
         });
+        Some(theirs)
     }
 }
 

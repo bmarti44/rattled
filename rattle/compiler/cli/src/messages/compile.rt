@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl can owe a proof.
+// Changed by the Rattled project: an impl can owe a proof, and a `char` can't cross to or from C.
 
 //! The wording of the errors in a crate's source.
 
@@ -422,7 +422,7 @@ fn lower_error(error: lower::Error) -> String {
         Error::GenericStatic => String::from("this static's value depends on a generic parameter"),
         Error::TooManyForeignTypes => String::from(Limit::ForeignTypes.message()),
         Error::FieldCannotCross => String::from(
-            "a value that is passed to or from C here has a field whose layout C doesn't know",
+            "a value that is passed to or from C here has a field whose layout C doesn't know, another crate's private field, or a `char`, which has to be a `u32` here (see `char::from_u32`)",
         ),
         Error::NotZero => String::from(
             "a thread local starts as all zeros, so its value has to be all zeros",
