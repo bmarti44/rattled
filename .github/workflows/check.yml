@@ -1,4 +1,4 @@
-# Runs ./dev check on each branch, and on pull requests from outside.
+# Checks the repository's rules on each branch and on pull requests from outside, in minutes. The workflow Tests does the rest.
 
 name: Check
 
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - name: Get the change and the history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +32,7 @@ jobs:
           key: tools-${{ hashFiles('tools/dev/pinned.py', 'antt/rust-toolchain.toml') }}
 
       - run: ./dev setup
-      - run: ./dev check
+      - run: python3 -B tools/dev/check.py . --rules
 
       - name: Test the tools, if they change
         run: |
