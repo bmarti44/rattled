@@ -15,8 +15,9 @@ sys.path.insert(0, str(pinned.ROOT / "tools/ci"))
 import tests
 
 # GitHub answers 5,000 questions an hour for all agents of an account together, and then none until the hour is over.
-EVERY = 60  # seconds between two questions
-PATIENCE = 65  # questions in a row that it may leave without an answer
+# Often 30 runs are waited for at once, and few take less than half an hour.
+EVERY = 120  # seconds between two questions
+PATIENCE = 35  # questions in a row that it may leave without an answer
 
 
 def verdict(passed, whole, found, about, log):
