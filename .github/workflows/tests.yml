@@ -86,6 +86,7 @@ jobs:
           path: |
             results-*.json
             part-*.json
+            profile-*.gz
 
   antt:
     if: ${{ !inputs.targets }}

@@ -144,6 +144,7 @@ def main(part, parts, *named):
     events.touch()  # Bazel may be killed before it writes any
     verb = "test" if "PASSED" in targets.values() else "build"  # since `bazel test` fails if it finds no test to run
     command = ["bazelisk", verb, "--noshow_progress", f"--target_pattern_file={names}", f"--build_event_json_file={events}"]
+    command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
