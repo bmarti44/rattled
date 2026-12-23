@@ -729,7 +729,7 @@ I281,Miscompilation: inlining a narrow-width operation drops the operand narrowi
 I282,"[expand] A `$s:stmt` fragment `let ..=1 = 2` (a pattern starting with `..=`) is refused: ""a macro can't handle these tokens yet"" (F15)",issue #282; fix offered in #312,no,no,3,open,
 I283,[parser] `-> &pin total_if { .. }`: a reference to a type named `pin` before a word clause is read as `&pin const`/`&pin mut` (F11),issue #283; fix offered in #308,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I285,"antt --version --help exits 2: ""`--version` is not a command"" (D8)",issue #285; fix offered in #287,no,no,3,open,
-I289,"[parser] A path takes a `::` followed by `{` or `*`, so `m!(k :: { x })` fails instead of trying the macro's next arm (F11)",issue #289; fix offered in #310,no,no,3,open,
+I289,"[parser] A path takes a `::` followed by `{` or `*`, so `m!(k :: { x })` fails instead of trying the macro's next arm (F11)",issue #289; fix offered in #310,no,no,3,fixed,rattle/compiler/syntax/expand/tests/src/nesting.rt
 I290,"call-twins/tree.py: refuse a DST that is, holds, or stands inside SRC (D11)",PR #290,no,yes,3,fixed,antt/tools/test_tools.py (test_a_copy_does_not_delete_its_source)
 I291,carry-text: a mistyped --check must not become a write (D11),PR #291,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
 I292,chained must not rewrite list syntax inside strings and comments (D12),PR #292,yes,yes,3,fixed,"antt/tools/antt_lines.py (SAME, which tools/unbroken/unbroken.py --cases checks)"

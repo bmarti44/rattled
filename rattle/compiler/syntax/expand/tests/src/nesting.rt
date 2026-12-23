@@ -158,6 +158,25 @@ fn a_less_than_or_equal_sign_begins_no_path() {
 }
 
 #[test]
+fn a_path_ends_before_a_group_or_a_star() {
+    for fragment in ["expr", "ty", "path"] {
+        for rest in ["{ x }", "*"] {
+            let rules = format!(
+                "{{ ($a:{fragment}) => {{ struct Fragment; }}; (k :: {rest}) => {{ struct Rest; }} }}"
+            );
+            assert_eq!(
+                expand(&rules, &format!("k :: {rest}")),
+                Ok("struct Rest ;".to_string())
+            );
+            assert_eq!(
+                expand(&rules, "k :: x"),
+                Ok("struct Fragment ;".to_string())
+            );
+        }
+    }
+}
+
+#[test]
 fn nothing_runs_on_after_a_statement() {
     let rules = "{ ($s:stmt, $t:tt) => { fn f() { $s $t } } }";
     for arguments in ["let a = b, (c)", "b, (c)"] {

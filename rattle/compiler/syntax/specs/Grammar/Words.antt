@@ -28,6 +28,10 @@ at_plain_path = at_name or next "::" or at OpenPath
 abbrev pub at_path : Test
 at_path = at_plain_path or next "<" or next "<<"
 
+-- As in Rust, a path ends before a `::` that a `{` or a `*` follows.
+abbrev pub at_further_segment : Test
+at_further_segment = next "::" and non (second "{" or second "*")
+
 abbrev pub at_literal : Test
 at_literal = at Number or at Quoted or next "true" or next "false"
 

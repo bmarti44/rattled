@@ -30,6 +30,9 @@ at_block = at OpenBrace or at OpenBlock
 abbrev pub at_path : Test
 at_path = at_plain_path or at Lt or at Shl
 
+abbrev pub at_further_segment : Test
+at_further_segment = at ColonColon and non (second_is OpenBrace or second_is Star)
+
 abbrev pub at_turbofish : Test
 at_turbofish = at ColonColon and (second_is Lt or second_is Shl)
 
