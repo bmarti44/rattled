@@ -1,0 +1,3 @@
+undecided: 0 1 1 0 0 0 0 0
+Err(7)
+decided: 1 1 8 4 went on

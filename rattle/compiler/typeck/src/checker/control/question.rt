@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl with a name is used only where the name is written.
+// Changed by the Rattled project: an impl with a name is used only where the name is written, and a `?`
+// whose value nothing decides gives a `!`.
 
 //! `operand?`, which becomes a `match`.
 
@@ -19,7 +20,7 @@ use base::{ItemId, SmallVec, Span};
 use types::{Goal, Head, LangItem, Ty, UnknownKind};
 use walk::{Preorder, Seen};
 
-/// What is open just before a `?` whose type nothing decides becomes `()`.
+/// What is open just before a `?` whose type nothing decides becomes `!`.
 #[derive(Drop)]
 pub(crate) struct Undecided {
     /// The type and the span of each `?`.
@@ -322,7 +323,7 @@ impl Checker<'_> {
         None
     }
 
-    /// If one of those bounds fails with `()`, the type that it needed was never given.
+    /// If one of those bounds fails with `!`, the type that it needed was never given.
     pub(crate) fn blame_tried(&mut self, undecided: &Undecided)
         ensures { self.new.cx ≡ self.old.cx }
     {

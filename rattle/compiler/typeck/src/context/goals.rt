@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `?` whose value nothing decides gives a `!`.
 
 //! What waits for more to be known.
 
@@ -28,7 +29,7 @@ pub(super) struct Goals {
     /// The `Self` of each path that doesn't say which form it means, and the origin's type or bound.
     open_paths: Vec<(Span, Ty, Ty)>,
     pub(super) diverging: Vec<Ty>,
-    /// The values of `?`. Each is `()` if nothing else decides, as in `Err(error)?;`.
+    /// The values of `?`. Each is `!` if nothing else decides, as in `Err(error)?;`.
     pub(super) tried: Vec<Ty>,
 }
 

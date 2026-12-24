@@ -1,0 +1,13 @@
+error: this needs a type annotation
+  --> undecided_tries.rs:11:5
+   |
+11 |     made()?;
+   |     ^^^^^^^
+
+error: this needs a type annotation
+  --> undecided_tries.rs:16:5
+   |
+16 |     vec![Err::<(), u8>(1)].into_iter().collect::<Result<_, _>>()?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 2 errors

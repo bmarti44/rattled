@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `?` whose value nothing decides gives a `!`.
 
 //! Making, reading and unifying types. A method that has no comment is that of `Inference`.
 
@@ -660,7 +661,7 @@ impl Context<'_> {
         ensures { Grows self.old self.new }
     {
         self.inference.default_numbers();
-        default_to(&mut self.inference, &self.goals.tried, self.common.unit);
+        default_to(&mut self.inference, &self.goals.tried, self.common.never);
         default_to(
             &mut self.inference,
             &self.goals.diverging,
