@@ -39,4 +39,9 @@ transmuted: [1, 5] [2]
 box transmuted: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
 holder transmuted: [1, 5] [2]
 shared transmuted: Point { x: 9, y: 5 } Point { x: 7, y: 0 }
+captured reference: Point { x: 1, y: 100 } Point { x: 2, y: 0 } 1
+captured slice: [2] [11]
+captured content: Point { x: 2, y: 0 } Point { x: 1, y: 100 }
+captured box: Point { x: 2, y: 0 } 2
+owned box: 2 Point { x: 1, y: 0 }
 by read and write: Point { x: 12, y: 5 } Point { x: 11, y: 0 }

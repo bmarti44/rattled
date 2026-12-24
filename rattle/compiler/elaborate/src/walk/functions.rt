@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts can be checked.
+// Changed by the Rattled project: casts can be checked, and a closure can't borrow a box that may be replaced first.
 
 //! The start and the end of a function or a closure.
 
@@ -521,7 +521,7 @@ impl<'a> Walk<'a> {
         let whole = self.receive(method, receiver, closure.ty());
         let (mut fields, mut from_macros) = (Vec::with_capacity(captures.len()), Vec::new());
         for capture in &captures {
-            let mut ty = self.attach_capture(whole, to_u32(fields.len()), capture);
+            let mut ty = self.attach_capture(whole, to_u32(fields.len()), capture, closure.body());
             let written = capture.of.local.name;
             if self.holds_closure(ty, index) {
                 self.cx.report(written, Error::ClosureInItself);
@@ -609,13 +609,24 @@ impl<'a> Walk<'a> {
     }
 
     /// Makes a captured place a field of the closure, or what that points to. It gives the field's type.
-    fn attach_capture(&mut self, closure: Place, index: u32, capture: &Capture) -> Ty
+    fn attach_capture(
+        &mut self,
+        closure: Place,
+        index: u32,
+        capture: &Capture,
+        body: Expr,
+    ) -> Ty
         requires places { Has self.old closure × Has self.old capture.now.inside }
-        requires known { IsReady self.old × HasCapture self.old capture.now }
+        requires known {
+            IsReady self.old × HasCapture self.old capture.now × HasExpr self.old body
+        }
         ensures keeps { Keeps self.old self.new }
         ensures typed { HasTy self.new result }
     {
         self.check_mutable(capture);
+        if self.misses_new_box(capture, body) {
+            self.cx.report(self.tree.span(body), Error::BorrowsReplaceableBox);
+        }
         let (inside, field) = (capture.inside, Step::Field(index));
         let captured = self.ty_of(inside);
         match capture.mode {

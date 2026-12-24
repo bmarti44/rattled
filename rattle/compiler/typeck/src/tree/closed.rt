@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a body can say that it needs `unsafe`.
+// Changed by the Rattled project: a body can say that it needs `unsafe`; what is inside an expression ends with it.
 
 //! Reading a finished tree, whose indices are in range.
 
@@ -157,20 +157,27 @@ impl<'a> ClosedTree<'a> {
     pub fn borrowed_in(&self, expr: Expr) -> Vec<Variable>
         requires { HasExpr self.now expr }
     {
-        // What is inside it is numbered just before it.
-        let (start, mut index, mut borrowed) = (self.span(expr).start(), expr.0, Vec::new());
-        while index > 0
-            && let Some(part) = self.expr_at(index - 1)
-            && self.span(part).start() >= start
-        {
+        let (mut current, mut borrowed) = (expr, Vec::new());
+        while let Some(part) = self.part_before(expr, current) {
             if let ExprKind::Borrow(_, place) = self.kind(part)
                 && let ExprKind::Variable(variable) = self.kind(place)
             {
                 borrowed.push(variable);
             }
-            index -= 1;
+            current = part;
         }
         borrowed
+    }
+
+    /// What is inside an expression is numbered just before it. This gives the one before `part`, if it is inside too.
+    pub fn part_before(&self, whole: Expr, part: Expr) -> Option<Expr>
+        requires { HasExpr self.now whole }
+        ensures { IfSome result (HasExpr self.now) }
+    {
+        let (outer, before) = (self.span(whole), self.expr_at(part.0.checked_sub(1)?)?);
+        // A call checks a closure after its later arguments, so those can be what comes before it.
+        let offset = self.span(before).start().checked_sub(outer.start())?;
+        if offset <= outer.len() { Some(before) } else { None }
     }
 
     /// The variable that a place or a borrow starts from.

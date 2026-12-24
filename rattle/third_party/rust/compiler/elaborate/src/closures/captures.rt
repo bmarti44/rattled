@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `is_shared_pointee` can be used outside.
 
 //! What a closure captures, read off what its draft does with each outer variable.
 //!
@@ -198,7 +199,7 @@ pub(crate) fn usage(cx: &Context<'_>, places: &Places, place: Place) -> Need
     most
 }
 
-fn is_shared_pointee(cx: &Context<'_>, places: &Places, place: Place) -> bool
+pub(crate) fn is_shared_pointee(cx: &Context<'_>, places: &Places, place: Place) -> bool
     requires place { Holds places.now place }
     requires known { places.now.terms ≤ cx.now.types.terms }
 {

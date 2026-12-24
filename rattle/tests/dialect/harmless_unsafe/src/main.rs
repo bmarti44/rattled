@@ -11,7 +11,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Node { left: Option<Box<Node>>, right: Option<Box<Node>>, key: u32, count: u32, name: String }
 
 #[derive(Debug)]
@@ -58,11 +58,18 @@ impl Tree {
     fn push_log(&mut self) { let _ = unsafe { *self.table.as_ptr() }; self.log.push(self.root.name.clone()); }
     fn index_method(&mut self, k: u32) -> u32 { let _ = unsafe { *self.table.as_ptr() }; self.table[self.slot(k)] }
     fn slot(&self, k: u32) -> usize { k as usize % self.table.len() }
+    fn closure_on_box(&mut self) { let mut act = || { let mut add = || self.root.count += 1; add(); self.root.key }; self.size = act() as usize; }
+    fn closure_beside_numbers(&mut self) { let p = self.table.as_ptr(); let mut act = || self.root.count += 1; let _ = unsafe { *p }; act(); }
+    fn closure_on_whole_box(&mut self) -> Box<Node> { let _p = &raw mut *self.root; let copy = || self.root.clone(); copy() }
+    fn closure_with_borrowed_box(&mut self) -> u32 { let _p = &raw mut *self.root; let read = || { let root = &self.root; root.key }; read() }
+    fn closure_that_swaps(&mut self, other: &mut Box<Node>) { let _p = &raw mut *self.root; let mut act = || std::mem::swap(&mut self.root, other); act() }
+    fn closure_that_assigns(&mut self, key: u32) { let _p = &raw mut *self.root; let mut act = || self.root = node(key); act() }
     fn name_of_root(&mut self) { let _ = unsafe { *self.table.as_ptr() }; self.root.name.push_str(&self.root.key.to_string()); }
 }
 fn both(a: &mut u32, n: usize, b: &mut u32) { *a += n as u32; *b += 1; }
 
 fn first_of_array(a: [String; 2]) -> String { unsafe { std::hint::assert_unchecked(true) }; let [first, _] = a; first }
+fn closure_on_shared(all: &[Box<Node>]) -> u32 { let first: *const Node = &*all[0]; let mut n = 0; for one in all { let read = || one.key; if !std::ptr::eq(first, &**one) { n += read(); } } n }
 fn map(m: &mut HashMap<u32, Box<Node>>) { unsafe { std::hint::assert_unchecked(true) }; let n = m.get_mut(&1).unwrap(); let k = &mut n.key; note(); let c = &mut n.count; *k += *c; }
 fn loop_with_name(all: &mut Vec<Box<Node>>) { unsafe { std::hint::assert_unchecked(true) }; for n in all.iter_mut() { let k = &mut n.key; note(); n.count += 1; let c = &mut n.name; c.clear(); } let _ = all; }
 fn loop_both(all: &mut Vec<Box<Node>>) { unsafe { std::hint::assert_unchecked(true) }; for n in all.iter_mut() { let k = &mut n.key; note(); let c = &mut n.count; *k += *c; } }
@@ -130,6 +137,15 @@ fn main() {
     println!("{} {tree:?} {bytes:?}", tree.index_method(3));
     tree.match_box();
     println!("{:?} {:?}", tree.root, tree.size);
+    tree.closure_on_box();
+    tree.closure_beside_numbers();
+    println!("{} {}", tree.root.count, tree.size);
+    let mut other = tree.closure_on_whole_box();
+    other.key = tree.closure_with_borrowed_box() + 1;
+    tree.closure_that_swaps(&mut other);
+    println!("{} {}", tree.root.key, other.key);
+    tree.closure_that_assigns(6);
+    println!("{} {}", tree.root.key, closure_on_shared(&[node(1), node(2), node(3)]));
 
     println!("{} {}", first_of_array([String::from("first"), String::from("second")]), len_of(b"four"));
     let mut number = node(1);

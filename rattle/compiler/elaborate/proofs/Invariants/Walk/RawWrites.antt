@@ -5,15 +5,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod RawWrites {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.elaborate.crate.given {𝓁} use
-    walk-raw_writes-impl-Walk-has_exposed_box-given, walk-raw_writes-impl-Walk-may_redirect-given,
-    walk-raw_writes-impl-Walk-names_pointer-given, walk-raw_writes-impl-Walk-note_borrow-given
+    walk-raw_writes-impl-Walk-has_exposed_box-given, walk-raw_writes-impl-Walk-is_captured_as-given,
+    walk-raw_writes-impl-Walk-may_redirect-given, walk-raw_writes-impl-Walk-names_pointer-given,
+    walk-raw_writes-impl-Walk-note_borrow-given, walk-raw_writes-impl-Walk-takes_all_of-given
 from Rattle.elaborate.specs.Internal.Typing use HasTys
 from Rattle.elaborate.specs.Internal.Walking use Has, HasExpr, Keeps
+from RattleLemmas.Options use IfSome
 
 abbrev pub walk-raw_writes-impl-Walk-has_exposed_box :
     walk-raw_writes-impl-Walk-has_exposed_box-given {0}
 walk-raw_writes-impl-Walk-has_exposed_box = record {
   loop-self = λ now. Keeps now.self-initial.old now.self.old × HasExpr now.self.old now.current;
+}
+
+abbrev pub walk-raw_writes-impl-Walk-is_captured_as :
+    walk-raw_writes-impl-Walk-is_captured_as-given {0}
+walk-raw_writes-impl-Walk-is_captured_as = record {
+  loop-part = λ now. HasExpr now.self.now now.current;
 }
 
 abbrev pub walk-raw_writes-impl-Walk-may_redirect : walk-raw_writes-impl-Walk-may_redirect-given {0}
@@ -29,4 +37,9 @@ abbrev pub walk-raw_writes-impl-Walk-note_borrow : walk-raw_writes-impl-Walk-not
 walk-raw_writes-impl-Walk-note_borrow = record {
   loop-self = λ now. HasExpr now.self.now now.current;
   loop-found = λ now. Unit;
+}
+
+abbrev pub walk-raw_writes-impl-Walk-takes_all_of : walk-raw_writes-impl-Walk-takes_all_of-given {0}
+walk-raw_writes-impl-Walk-takes_all_of = record {
+  loop-next = λ now. IfSome now.next (HasExpr now.self.now);
 }

@@ -16,7 +16,8 @@ ghost {
 };
 ghost { from RattleLemmas.Options use IfSome };
 
-use crate::place::{Origin, Place, Step};
+use crate::closures::captures::{Capture, Mode, is_shared_pointee};
+use crate::place::{Origin, Part, Place, Step};
 use crate::walk::Walk;
 use typeck::{Callee, Expr, ExprKind, Pattern, Statement};
 use types::{Access, Head, LangItem, Scalar, Ty};
@@ -115,6 +116,54 @@ impl Walk<'_> {
                 ExprKind::Static(_) | ExprKind::ThreadLocal(_) => true,
                 _ => false,
             }
+    }
+
+    /// Whether a closure uses only a part of what is behind a box that it borrows, and that may be replaced before it
+    /// runs. Rust borrows just that part. It does so behind a shared reference too, which the threat model states as a
+    /// limit: only a `Cell` or a raw pointer can replace a box there, and to use one in a closure is common.
+    pub(crate) fn misses_new_box(&self, capture: &Capture, body: Expr) -> bool
+        requires place { Has self.now capture.now.inside }
+        requires known { IsReady self.now × HasExpr self.now body }
+    {
+        self.may_replace_unseen
+            && matches!(capture.mode, Mode::Borrow(_))
+            && self.is_any_box(self.ty_of(capture.inside))
+            && !is_shared_pointee(&self.cx, self.open.draft.places(), capture.inside)
+            && !self.takes_all_of(capture, body)
+    }
+
+    /// Whether a closure's body borrows or assigns all of what it captures.
+    fn takes_all_of(&self, capture: &Capture, body: Expr) -> bool
+        requires known { IsReady self.now × HasExpr self.now body }
+    {
+        let mut next = Some(body);
+        while let Some(expr) = next {
+            if let ExprKind::Borrow(_, place)
+            | ExprKind::Reserve(place)
+            | ExprKind::Address(place)
+            | ExprKind::Assign(_, place, _) = self.tree.kind(expr)
+                && self.is_captured_as(place, capture)
+            {
+                return true;
+            }
+            next = self.tree.part_before(body, expr);
+        }
+        false
+    }
+
+    /// Whether a place is all of what a closure captures.
+    fn is_captured_as(&self, place: Expr, capture: &Capture) -> bool
+        requires known { IsReady self.now × HasExpr self.now place }
+    {
+        let mut current = place;
+        for &(part, _) in capture.path.iter().rev() {
+            current = match self.tree.kind(current) {
+                ExprKind::Field(base, index) if matches!(part, Part::Field { index: it, .. } if it == index) => base,
+                ExprKind::Deref(base) if matches!(part, Part::Deref) => base,
+                _ => return false,
+            };
+        }
+        matches!(self.tree.kind(current), ExprKind::Variable(it) if it == capture.of.variable)
     }
 
     /// Whether an expression's type names a raw pointer, or one `to_more` than a number, or it is a `transmute`.

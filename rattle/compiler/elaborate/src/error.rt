@@ -122,6 +122,8 @@ pub enum Error {
     EmptiesBorrowedArray,
     /// An index may replace a box, through a raw pointer, that has been opened on the way to what is indexed.
     IndexMayReplaceBox,
+    /// Before a closure runs, a raw pointer may replace a box that it borrows, where Rust borrows what is behind it.
+    BorrowsReplaceableBox,
     /// On the way to a pointer that is written through, only some `*`s and `[]`s have a mutable form.
     PartlyMutablePath,
     ClaimInConstant,

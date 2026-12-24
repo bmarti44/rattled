@@ -18,10 +18,12 @@ use crate::walk::tasks::{Tasks, then};
 use crate::walk::{Need, Walk};
 use base::Span;
 use typeck::{Expr, ExprKind};
-use types::{Access, Head, Ty};
+use types::{Access, Head, LangItem, Ty};
 
 const BOX: &str = "alloc::boxed::Box";
 const BOXED_SLICE: &str = "alloc::boxed::slice::BoxSlice";
+const BOXED_TEXT: &str = "alloc::boxed::text::BoxStr";
+const BOXED_PATH: &str = "std::path::boxed::BoxPath";
 
 impl<'a> Walk<'a> {
     /// Whether finding a place opens each box on its way, of which there is one or more, and runs no
@@ -85,6 +87,17 @@ impl<'a> Walk<'a> {
     {
         let path = self.path_of(ty);
         path == Some(BOX) || path == Some(BOXED_SLICE)
+    }
+
+    /// Text, a path and a `dyn` are boxed in types of their own.
+    pub(crate) fn is_any_box(&self, ty: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now ty }
+    {
+        let path = self.path_of(ty);
+        self.is_box(ty)
+            || path == Some(BOXED_TEXT)
+            || path == Some(BOXED_PATH)
+            || self.cx.lang_of(ty) == Some(LangItem::BoxDyn)
     }
 
     fn path_of(&self, ty: Ty) -> Option<&str>

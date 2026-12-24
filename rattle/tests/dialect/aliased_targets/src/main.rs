@@ -475,6 +475,53 @@ fn shared_transmuted() {
     println!("shared transmuted: {one:?} {more:?}");
 }
 
+// A closure is made before the target is replaced, and runs after that.
+
+fn captured_reference() {
+    let (mut first, mut second) = (Point { x: 1, y: 0 }, Point { x: 2, y: 0 });
+    let (mut one, mut other) = (&mut first, &mut second);
+    let (p, q) = (&raw mut one, &raw mut other);
+    let mut act = || { let mut inner = || one.y += 100; inner(); one.x };
+    unsafe { ptr::swap(p, q) };
+    let x = act();
+    println!("captured reference: {first:?} {second:?} {x}");
+}
+
+fn captured_slice() {
+    let (mut one, mut other): (&mut [u8], &mut [u8]) = (&mut [1], &mut [2]);
+    let (p, q) = (&raw mut one, &raw mut other);
+    let mut act = || one[0] += 10;
+    unsafe { ptr::swap(p, q) };
+    act();
+    println!("captured slice: {one:?} {other:?}");
+}
+
+fn captured_content() {
+    let (mut one, mut other) = (point(1), point(2));
+    let (p, q) = (&raw mut one, &raw mut other);
+    let all = &mut *one;
+    let mut act = || all.y += 100;
+    unsafe { ptr::swap(p, q) };
+    act();
+    println!("captured content: {one:?} {other:?}");
+}
+
+fn captured_box() {
+    let (mut one, mut other) = (point(1), point(2));
+    let (p, q) = (&raw mut one, &raw mut other);
+    let show = || format!("{one:?} {}", one.x);
+    unsafe { ptr::swap(p, q) };
+    println!("captured box: {}", show());
+}
+
+fn owned_box() {
+    let (mut one, mut other) = (point(1), point(2));
+    let (p, q) = (&raw mut one, &raw mut other);
+    unsafe { ptr::swap(p, q) };
+    let mut act = move || { one.y += 100; one.x };
+    println!("owned box: {} {other:?}", act());
+}
+
 fn by_read_and_write() {
     let mut one = point(1);
     let slot = &mut one;
@@ -528,5 +575,10 @@ fn main() {
     box_transmuted();
     holder_transmuted();
     shared_transmuted();
+    captured_reference();
+    captured_slice();
+    captured_content();
+    captured_box();
+    owned_box();
     by_read_and_write();
 }

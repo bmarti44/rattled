@@ -330,8 +330,9 @@ pub from Rattle.elaborate.crate.invariants.Walk.Places.Indexing {𝓁} use
 pub from Rattle.elaborate.crate.invariants.Walk.Places.Uses {𝓁} use
     walk-places-uses-impl-Walk-a-check_owned, walk-places-uses-impl-Walk-a-owns
 pub from Rattle.elaborate.crate.invariants.Walk.RawWrites {𝓁} use
-    walk-raw_writes-impl-Walk-has_exposed_box, walk-raw_writes-impl-Walk-may_redirect,
-    walk-raw_writes-impl-Walk-names_pointer, walk-raw_writes-impl-Walk-note_borrow
+    walk-raw_writes-impl-Walk-has_exposed_box, walk-raw_writes-impl-Walk-is_captured_as,
+    walk-raw_writes-impl-Walk-may_redirect, walk-raw_writes-impl-Walk-names_pointer,
+    walk-raw_writes-impl-Walk-note_borrow, walk-raw_writes-impl-Walk-takes_all_of
 pub from Rattle.elaborate.crate.invariants.Walk.Splits {𝓁} use
     walk-splits-impl-Walk-a-count_loans, walk-splits-impl-Walk-a-split
 pub from Rattle.elaborate.crate.invariants.Walk.Turns {𝓁} use

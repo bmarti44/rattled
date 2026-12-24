@@ -1,0 +1,85 @@
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:18:20
+   |
+18 |     let mut f = || one.1 += 100;
+   |                    ^^^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:25:20
+   |
+25 |     let mut f = || {
+   |                    ^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:26:24
+   |
+26 |         let mut g = || one.1 += 100;
+   |                        ^^^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:35:16
+   |
+35 |     let f = || one.1;
+   |                ^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:42:16
+   |
+42 |     let f = || one[0];
+   |                ^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:49:16
+   |
+49 |     let f = || one.len();
+   |                ^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:56:16
+   |
+56 |     let f = || one.show();
+   |                ^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:69:24
+   |
+69 |         let mut f = || self.boxed.1 += 100;
+   |                        ^^^^^^^^^^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:82:20
+   |
+82 |     let mut f = || one.left.1 += 100;
+   |                    ^^^^^^^^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:89:24
+   |
+89 |     let _later = async { one.left.1 += 100 };
+   |                        ^^^^^^^^^^^^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+  --> captured_boxes.rs:95:20
+   |
+95 |     let mut f = || **one += 200;
+   |                    ^^^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+   --> captured_boxes.rs:102:24
+    |
+102 |     let _later = async { one.1 += 100 };
+    |                        ^^^^^^^^^^^^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+   --> captured_boxes.rs:109:27
+    |
+109 |     let copied = after(|| one.1, one.clone(), p, q);
+    |                           ^^^^^
+
+error: a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace a box that this closure or `async` block borrows, and Rust might still use the old one; borrow what is behind it first, as in `let all = &mut *boxed;`, and use only that inside
+   --> captured_boxes.rs:110:23
+    |
+110 |     copied + after(|| one.1, one == other, p, q)
+    |                       ^^^^^
+
+found 14 errors
