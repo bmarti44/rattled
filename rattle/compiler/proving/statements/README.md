@@ -364,7 +364,7 @@ A derived `Debug` `shows` the variant's name and each field's text (`src/data/de
 An impl owes each ghost member that has no default and no line. The error names it, as in `impl-Ord-for-Job-total`, with the arguments that a generic impl's takes. It comes from `specs/Impls.antt` if that exports the name, and otherwise from `proofs/Impls.antt`. `tests/prover/owed` is an example.
 
 - **A function goes in `specs/`, and a law in `proofs/`.** A proof's answer is put in an opaque definition, whose type is fixed without it. So whatever is proved holds for any answer of that type, and no proof picks what a contract means.
-- **`specs/Impls.antt` may also replace a default,** as for an impl that another crate's macro writes, and a proof never can. A member there is refused if its impl is derived or has a line for it. Two impls whose names differ only by a count swap those names if they are reordered. A `Model`'s and an `Owns`'s members stay in the source.
+- **`specs/Impls.antt` may also replace a default,** as for an impl that another crate's macro writes, and a proof never can. A member there is refused if its impl is derived or has a line for it. So is one of two impls that share a name but for a count, such as those for `It` and `&It`, since only their order would tell them apart, and one of an impl with a signed const parameter. Write those in the impl, as `ghost rate = { .. };`. A `Model`'s and an `Owns`'s members stay in the source.
 - **Both files come before the contracts.** They can import `types`, `specs`, and `crate.declarations`, which has each `Trait-Members` and `X-Value`. Their author writes each type, and makes a function an `abbrev`.
 - **Proofs import the first as `crate.impls`.** The second is `crate.impl_proofs`, which is only for its own files. Editing a function in the first rechecks the crates above. Editing the proof of a law, or of a lemma in `specs/`, doesn't, unless it adds an `unfolding` line to a public lemma or a module's first use of a native extension.
 
@@ -462,7 +462,7 @@ An impl's member is the value that the compiler computed, or the parameter that 
 
 ## Const parameters
 
-A clause names one as it is written. It sees an `ℤ` for a signed one, a `Bool` for a `bool`, and a `ℕ` for any other. It can't name an `isize` one yet. A file of `proofs/` has just the bits, as `generics.N`, and `signed_parameter` or `bool_parameter` gives the value. A ghost member in `specs/Impls.antt` also gets just the bits, so `-5i8` is 251 there. Write `signed_parameter {0} i8 CAP`, from `RattleGenerated.Source`, since `pos CAP` would state a weaker contract.
+A clause names one as it is written. It sees an `ℤ` for a signed one, a `Bool` for a `bool`, and a `ℕ` for any other. It can't name an `isize` one yet. A file of `proofs/` has just the bits, as `generics.N`, and `signed_parameter` or `bool_parameter` gives the value. A ghost member in `specs/Impls.antt` would too, so that `-5i8` is 251 there. So an impl with a signed one has its ghost members in the source. In `proofs/`, write `signed_parameter {0} i8 CAP`, from `RattleGenerated.Source`, since `pos CAP` would state a weaker contract.
 
 ## A `usize`'s width
 

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the interface step says that a proof follows, and a table of limits that misleads.
+# Changed by the Rattled project: the interface step says that a proof follows, a table of limits that misleads,
+# members that have to stand in their impl, and names that no file may have.
 
 # A ghost member that an impl leaves out comes from specs/Impls.antt or from proofs/Impls.antt.
 source "$(dirname "$0")/steps.sh"
@@ -195,6 +196,23 @@ $never" refused 'the glob of' app "${lenient/2/1}" 'pub from Rattle.app.specs us
 refused 'no written impl' app 'impl Lenient for It { ghost pre = { λ _. ⊤ }; fn run(&self) -> u8 { 1 } }' "$never" ''
 refused 'no written impl' app 'pub mod m { impl lib::Rated for crate::It {} }' "$(picked Rated rate ℕ 8)" \
   "$(picked Rated rate ℕ 7 | sed 's/impl-/m-impl-/')"
+
+# Only their order would tell the members of two impls with one name apart, so those stand in the impls.
+for both in 'impl Rated for It {} impl Rated for &It {}' 'impl Rated for It {} impl Rated for &It { ghost rate = { λ _. 8 }; }' \
+  'impl Rated for &It {} impl Rated for It { ghost rate = { λ _. 8 }; }'; do
+  refused '`impl-Rated-for-It-rate` has to stand in its impl, as `ghost rate = { .. };`' app "$both" "$(picked Rated rate ℕ 7)" ''
+done
+refused 'write `ghost rate = { .. };` in it, or export `impl-Rated-for-It-rate`' app 'impl Rated for It {} impl Rated for &It {}' '' ''
+app 'impl Rated for It { ghost rate = { λ _. 7 }; } impl Rated for &It { ghost rate = { λ _. 8 }; }' '' ''
+
+# A file of the specs would have the bits of a signed parameter.
+signed='pub struct At<const N: i8>;'
+at='from Rattle.app.types use At
+abbrev pub impl-Rated-for-At-N-rate : (N : ℕ) → At → ℕ
+impl-Rated-for-At-N-rate N _ = N'
+refused 'only the bits of the impl'"'"'s signed parameter, so `-5i8` is 251' app "$signed impl<const N: i8> Rated for At<N> {}" "$at" ''
+app "$signed impl<const N: i8> Rated for At<N> { ghost rate = { λ _. 7 }; }" '' ''
+app "${signed/i8/u8} impl<const N: u8> Rated for At<N> {}" "$at" ''
 
 # A client's contract learns nothing from a dependency's proofs, by either name.
 rated='pub fn f(it: &app::It) -> u8 ensures { result ≡ (specs.rated {0}).rate it.now } { 7 }'

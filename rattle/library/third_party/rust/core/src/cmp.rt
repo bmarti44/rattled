@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: the impls for `&A` and `&[A]`, which share a name, have their members.
 
 //! Comparisons. Each impl owes the function that its method computes, and that function's laws.
 //! `specs/Impls/` and `proofs/Impls/` have this crate's.
@@ -368,6 +369,8 @@ impl Eq for () {}
 // ---- Pointers, which compare what they point to
 
 impl<A: PartialEq> PartialEq for &A {
+    ghost eq = { λ x y. A-PartialEq.eq x.now y.now };
+
     fn eq(&self, other: &Self) -> bool {
         A::eq(*self, *other)
     }
@@ -376,12 +379,16 @@ impl<A: PartialEq> PartialEq for &A {
 impl<A: Eq> Eq for &A {}
 
 impl<A: PartialOrd> PartialOrd for &A {
+    ghost partial_cmp = { λ x y. A-PartialOrd.partial_cmp x.now y.now };
+
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         A::partial_cmp(*self, *other)
     }
 }
 
 impl<A: Ord> Ord for &A {
+    ghost cmp = { λ x y. A-Ord.cmp x.now y.now };
+
     fn cmp(&self, other: &Self) -> Ordering {
         A::cmp(*self, *other)
     }
@@ -451,6 +458,8 @@ fn order<A: Ord>(left: &[A], right: &[A]) -> Ordering
 }
 
 impl<A: PartialEq> PartialEq for &[A] {
+    ghost eq = { λ x y. specs.cmp.list_eq A-PartialEq.eq x.now y.now };
+
     fn eq(&self, other: &Self) -> bool {
         are_equal::<A>(self, other)
     }
@@ -465,12 +474,16 @@ impl<A: PartialEq, const N: usize> PartialEq for [A; N] {
 impl<A: Eq> Eq for &[A] {}
 
 impl<A: PartialOrd> PartialOrd for &[A] {
+    ghost partial_cmp = { λ x y. specs.cmp.list_partial_cmp A-PartialOrd.partial_cmp x.now y.now };
+
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         partial_order::<A>(self, other)
     }
 }
 
 impl<A: Ord> Ord for &[A] {
+    ghost cmp = { λ x y. specs.cmp.list_cmp A-Ord.cmp x.now y.now };
+
     fn cmp(&self, other: &Self) -> Ordering {
         order::<A>(self, other)
     }

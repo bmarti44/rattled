@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the impls for `&A` and `&[A]`, which share a name, have their members.
 
 -- The functions that impls leave out.
 mod impls {𝓁} where
@@ -7,10 +8,9 @@ pub mod Containers
 pub mod Scalars
 pub from Rattle.core.crate.impls.Containers {𝓁} use
     cmp-impl-PartialEq-for-Reverse-T-eq, cmp-impl-PartialOrd-for-Reverse-T-partial_cmp,
-    cmp-impl-Ord-for-Reverse-T-cmp, cmp-impl-PartialEq-for-eq, cmp-impl-PartialEq-for-A-eq,
-    cmp-impl-PartialOrd-for-A-partial_cmp, cmp-impl-Ord-for-A-cmp, cmp-impl-PartialEq-for-A-2-eq,
-    cmp-impl-PartialEq-for-A-N-eq, cmp-impl-PartialOrd-for-A-2-partial_cmp,
-    cmp-impl-Ord-for-A-2-cmp, cmp-impl-PartialOrd-for-A-N-partial_cmp, cmp-impl-Ord-for-A-N-cmp,
+    cmp-impl-Ord-for-Reverse-T-cmp, cmp-impl-PartialEq-for-eq,
+    cmp-impl-PartialEq-for-A-N-eq, cmp-impl-PartialOrd-for-A-N-partial_cmp,
+    cmp-impl-Ord-for-A-N-cmp,
     cmp-empty-impl-PartialOrd-for-partial_cmp, cmp-empty-impl-Ord-for-cmp,
     cmp-empty-impl-PartialEq-for-PhantomData-T-eq,
     cmp-empty-impl-PartialOrd-for-PhantomData-T-partial_cmp,

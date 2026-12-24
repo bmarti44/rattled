@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a member says why `specs/Impls.antt` can't have it.
 
 //! The ghost members that an impl leaves out.
 //!
@@ -14,7 +15,7 @@ use crate::terms::{Selection, Terms};
 use crate::{Error, Ghost};
 use antt::{Location, Term};
 use base::Name;
-use types::{KindRef, Origin, TraitRef};
+use types::{KindRef, Origin, Parameter, Scalar, TraitRef};
 
 /// A member that an impl leaves out, and doesn't leave to its default. This is only for messages.
 #[derive(Drop)]
@@ -28,6 +29,8 @@ pub struct Owed {
     /// The name that the author gives it, and the arguments that it takes.
     pub answer: Name,
     pub parameters: Vec<String>,
+    /// Why its value has to stand in the impl, if a file of `specs/` would mislead about it.
+    pub in_impl: Option<&'static str>,
 }
 
 /// A trait's `NAME-as-type`, for each member with no default. It is a record, so that its sort is known.
@@ -201,9 +204,27 @@ pub(super) fn note(
             krate: Name::new(of.item().krate()),
             answer: Name::new(&part_name(written.item.path(), name)),
             parameters: plain_names(slots),
+            in_impl: reason_to_stand_in_impl(written),
         });
     }
     Ok(())
+}
+
+/// The file has only the impl's name, and the bits of its const parameters.
+fn reason_to_stand_in_impl(written: &Written<'_>) -> Option<&'static str> {
+    if written.summaries.namesakes.contains(&written.item.id()) {
+        return Some("another impl would have this name too, and only their order would tell them apart");
+    }
+    let generics = written.item.get().generics();
+    for (index, parameter) in generics.parameters().iter().enumerate() {
+        if let Parameter::Const(_) = parameter
+            && let Scalar::Int(ty) = generics.const_type(index)
+            && ty.is_signed()
+        {
+            return Some("this file has only the bits of the impl's signed parameter, so `-5i8` is 251");
+        }
+    }
+    None
 }
 
 fn has_foreign_method(written: &Written<'_>) -> bool {

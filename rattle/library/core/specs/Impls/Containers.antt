@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the impls for `&A` and `&[A]`, which share a name, have their members.
 
 mod Containers {𝓁} where
 from Prim.Native.Nat use ℕ
@@ -33,43 +34,9 @@ mod _ (T : Type 0) (T-PartialEq : declared.cmp-PartialEq-Members T)
 abbrev pub cmp-impl-PartialEq-for-eq : Unit {0} → Unit {0} → Bool
 cmp-impl-PartialEq-for-eq = λ _ _. true
 
-mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A) where
-  abbrev pub cmp-impl-PartialEq-for-A-eq : RefValue A → RefValue A → Bool
-  cmp-impl-PartialEq-for-A-eq = λ x y. A-PartialEq.eq x.now y.now
-
-mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
-    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq) where
-  abbrev pub cmp-impl-PartialOrd-for-A-partial_cmp : RefValue A → RefValue A → Option cmp.Ordering
-  cmp-impl-PartialOrd-for-A-partial_cmp = λ x y. A-PartialOrd.partial_cmp x.now y.now
-
-mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
-    (A-Eq : declared.cmp-Eq-Members A A-PartialEq)
-    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq)
-    (A-Ord : declared.cmp-Ord-Members A A-PartialEq A-Eq A-PartialOrd) where
-  abbrev pub cmp-impl-Ord-for-A-cmp : RefValue A → RefValue A → cmp.Ordering
-  cmp-impl-Ord-for-A-cmp = λ x y. A-Ord.cmp x.now y.now
-
-mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A) where
-  abbrev pub cmp-impl-PartialEq-for-A-2-eq : RefValue (List A) → RefValue (List A) → Bool
-  cmp-impl-PartialEq-for-A-2-eq = λ x y. cmp.list_eq A-PartialEq.eq x.now y.now
-
 mod _ (A : Type 0) (N : ℕ) (A-PartialEq : declared.cmp-PartialEq-Members A) where
   abbrev pub cmp-impl-PartialEq-for-A-N-eq : List A → List A → Bool
   cmp-impl-PartialEq-for-A-N-eq = λ x y. cmp.list_eq A-PartialEq.eq x y
-
-mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
-    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq) where
-  abbrev pub cmp-impl-PartialOrd-for-A-2-partial_cmp :
-      RefValue (List A) → RefValue (List A) → Option cmp.Ordering
-  cmp-impl-PartialOrd-for-A-2-partial_cmp =
-      λ x y. cmp.list_partial_cmp A-PartialOrd.partial_cmp x.now y.now
-
-mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
-    (A-Eq : declared.cmp-Eq-Members A A-PartialEq)
-    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq)
-    (A-Ord : declared.cmp-Ord-Members A A-PartialEq A-Eq A-PartialOrd) where
-  abbrev pub cmp-impl-Ord-for-A-2-cmp : RefValue (List A) → RefValue (List A) → cmp.Ordering
-  cmp-impl-Ord-for-A-2-cmp = λ x y. cmp.list_cmp A-Ord.cmp x.now y.now
 
 mod _ (A : Type 0) (N : ℕ) (A-PartialEq : declared.cmp-PartialEq-Members A)
     (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq) where

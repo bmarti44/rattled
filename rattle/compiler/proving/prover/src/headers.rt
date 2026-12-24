@@ -132,6 +132,7 @@ pub fn state(
         &uses,
     )?;
     summaries.counted_impls = counted_impls(&own);
+    summaries.namesakes = namesakes(&own, &summaries.counted_impls);
     let by_author = written_by_author(&own);
     for it in &own {
         if let Some(declared) = it.item.get().defines() {
@@ -497,6 +498,27 @@ fn counted_impls(own: &[Located<'_>]) -> BTreeMap<ItemId, Name> {
         }
     }
     counted
+}
+
+/// Those impls, and each whose path is one of theirs without the count.
+#[never_panics]
+fn namesakes(own: &[Located<'_>], counted: &BTreeMap<ItemId, Name>) -> BTreeSet<ItemId> {
+    let (mut found, mut paths) = (BTreeSet::new(), BTreeSet::new());
+    for it in own {
+        let path = it.item.path();
+        if let Some(name) = counted.get(&it.item.id())
+            && let Some(above) = path.as_str().strip_suffix(path.last())
+        {
+            found.insert(it.item.id());
+            paths.insert(format!("{above}{}", name.as_str()));
+        }
+    }
+    for it in own {
+        if paths.contains(it.item.path().as_str()) {
+            found.insert(it.item.id());
+        }
+    }
+    found
 }
 
 /// All items, but for the allocator that `std` writes into a program that sets none.

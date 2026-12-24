@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the impls for `&A` and `&[A]`, which share a name, have their members.
 
 mod Containers {𝓁} where
 from Prim.Native.Nat use ℕ
@@ -10,8 +11,9 @@ use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
 use Rattle.core.types {𝓁} as types
 from RattleOwnership.References use MutValue, RefValue
+from std.Bool use Bool
 from std.List use List
-from std.Option use some
+from std.Option use Option, some
 from std.Path use refl, ◌≡◌
 
 mod _ (T : Type 0) (T-PartialEq : declared.cmp-PartialEq-Members T) where
@@ -67,22 +69,57 @@ cmp-impl-PartialEq-for-laws = partial_laws.of_equivalence laws.all_equal
 pub cmp-impl-Eq-for-laws : cmp.IsEquivalence impls.cmp-impl-PartialEq-for-eq
 cmp-impl-Eq-for-laws = laws.all_equal
 
+-- What the impls for `&A` and `&[A]` say in `src/cmp.rt`.
+mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A) where
+  abbrev eq_of_refs : RefValue A → RefValue A → Bool
+  eq_of_refs = λ x y. A-PartialEq.eq x.now y.now
+
+mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
+    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq) where
+  abbrev partial_cmp_of_refs : RefValue A → RefValue A → Option cmp.Ordering
+  partial_cmp_of_refs = λ x y. A-PartialOrd.partial_cmp x.now y.now
+
+mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
+    (A-Eq : declared.cmp-Eq-Members A A-PartialEq)
+    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq)
+    (A-Ord : declared.cmp-Ord-Members A A-PartialEq A-Eq A-PartialOrd) where
+  abbrev cmp_of_refs : RefValue A → RefValue A → cmp.Ordering
+  cmp_of_refs = λ x y. A-Ord.cmp x.now y.now
+
+mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A) where
+  abbrev eq_of_slices : RefValue (List A) → RefValue (List A) → Bool
+  eq_of_slices = λ x y. cmp.list_eq A-PartialEq.eq x.now y.now
+
+mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
+    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq) where
+  abbrev partial_cmp_of_slices :
+      RefValue (List A) → RefValue (List A) → Option cmp.Ordering
+  partial_cmp_of_slices =
+      λ x y. cmp.list_partial_cmp A-PartialOrd.partial_cmp x.now y.now
+
+mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
+    (A-Eq : declared.cmp-Eq-Members A A-PartialEq)
+    (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq)
+    (A-Ord : declared.cmp-Ord-Members A A-PartialEq A-Eq A-PartialOrd) where
+  abbrev cmp_of_slices : RefValue (List A) → RefValue (List A) → cmp.Ordering
+  cmp_of_slices = λ x y. cmp.list_cmp A-Ord.cmp x.now y.now
+
 mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A) where
   pub cmp-impl-PartialEq-for-A-laws : cmp.IsPartialEquivalence
-    (impls.cmp-impl-PartialEq-for-A-eq A A-PartialEq)
+    (eq_of_refs A A-PartialEq)
   cmp-impl-PartialEq-for-A-laws = partial_laws.equal_on (λ (x : RefValue A). x.now) A-PartialEq.laws
 
 mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
     (A-Eq : declared.cmp-Eq-Members A A-PartialEq) where
-  pub cmp-impl-Eq-for-A-laws : cmp.IsEquivalence (impls.cmp-impl-PartialEq-for-A-eq A A-PartialEq)
+  pub cmp-impl-Eq-for-A-laws : cmp.IsEquivalence (eq_of_refs A A-PartialEq)
   cmp-impl-Eq-for-A-laws = laws.equal_on (λ (x : RefValue A). x.now) A-Eq.laws
 
 mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
     (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq) where
   pub cmp-impl-PartialOrd-for-A-laws :
       cmp.IsPartialOrder
-        (impls.cmp-impl-PartialEq-for-A-eq A A-PartialEq)
-        (impls.cmp-impl-PartialOrd-for-A-partial_cmp A A-PartialEq A-PartialOrd)
+        (eq_of_refs A A-PartialEq)
+        (partial_cmp_of_refs A A-PartialEq A-PartialOrd)
   cmp-impl-PartialOrd-for-A-laws =
       partial_laws.order_on (λ (x : RefValue A). x.now) A-PartialOrd.laws
 
@@ -91,23 +128,23 @@ mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
     (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq)
     (A-Ord : declared.cmp-Ord-Members A A-PartialEq A-Eq A-PartialOrd) where
   pub cmp-impl-Ord-for-A-total : cmp.IsTotalOrder
-    (impls.cmp-impl-Ord-for-A-cmp A A-PartialEq A-Eq A-PartialOrd A-Ord)
+    (cmp_of_refs A A-PartialEq A-Eq A-PartialOrd A-Ord)
   cmp-impl-Ord-for-A-total = laws.total_on (λ (x : RefValue A). x.now) A-Ord.total
 
   pub cmp-impl-Ord-for-A-matches_partial_cmp : (x y : RefValue A)
-      → impls.cmp-impl-PartialOrd-for-A-partial_cmp A A-PartialEq A-PartialOrd x y
+      → partial_cmp_of_refs A A-PartialEq A-PartialOrd x y
         ≡ some
-          ((impls.cmp-impl-Ord-for-A-cmp A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
+          ((cmp_of_refs A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
   cmp-impl-Ord-for-A-matches_partial_cmp = λ x y. A-Ord.matches_partial_cmp x.now y.now
 
   pub cmp-impl-Ord-for-A-matches_eq : (x y : RefValue A)
-      → impls.cmp-impl-PartialEq-for-A-eq A A-PartialEq x y ≡ cmp.is_eq
-        ((impls.cmp-impl-Ord-for-A-cmp A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
+      → eq_of_refs A A-PartialEq x y ≡ cmp.is_eq
+        ((cmp_of_refs A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
   cmp-impl-Ord-for-A-matches_eq = λ x y. A-Ord.matches_eq x.now y.now
 
 mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A) where
   pub cmp-impl-PartialEq-for-A-2-laws : cmp.IsPartialEquivalence
-    (impls.cmp-impl-PartialEq-for-A-2-eq A A-PartialEq)
+    (eq_of_slices A A-PartialEq)
   cmp-impl-PartialEq-for-A-2-laws =
       partial_laws.equal_on (λ (x : RefValue (List A)). x.now)
         (partial_laws.list_equal A-PartialEq.laws)
@@ -120,7 +157,7 @@ mod _ (A : Type 0) (N : ℕ) (A-PartialEq : declared.cmp-PartialEq-Members A) wh
 mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
     (A-Eq : declared.cmp-Eq-Members A A-PartialEq) where
   pub cmp-impl-Eq-for-A-2-laws : cmp.IsEquivalence
-    (impls.cmp-impl-PartialEq-for-A-2-eq A A-PartialEq)
+    (eq_of_slices A A-PartialEq)
   cmp-impl-Eq-for-A-2-laws =
       laws.equal_on (λ (x : RefValue (List A)). x.now) (laws.list_equal A-Eq.laws)
 
@@ -128,8 +165,8 @@ mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
     (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq) where
   pub cmp-impl-PartialOrd-for-A-2-laws :
       cmp.IsPartialOrder
-        (impls.cmp-impl-PartialEq-for-A-2-eq A A-PartialEq)
-        (impls.cmp-impl-PartialOrd-for-A-2-partial_cmp A A-PartialEq A-PartialOrd)
+        (eq_of_slices A A-PartialEq)
+        (partial_cmp_of_slices A A-PartialEq A-PartialOrd)
   cmp-impl-PartialOrd-for-A-2-laws =
       partial_laws.order_on (λ (x : RefValue (List A)). x.now)
         (partial_laws.list_order A-PartialOrd.laws)
@@ -139,20 +176,20 @@ mod _ (A : Type 0) (A-PartialEq : declared.cmp-PartialEq-Members A)
     (A-PartialOrd : declared.cmp-PartialOrd-Members A A-PartialEq)
     (A-Ord : declared.cmp-Ord-Members A A-PartialEq A-Eq A-PartialOrd) where
   pub cmp-impl-Ord-for-A-2-total : cmp.IsTotalOrder
-    (impls.cmp-impl-Ord-for-A-2-cmp A A-PartialEq A-Eq A-PartialOrd A-Ord)
+    (cmp_of_slices A A-PartialEq A-Eq A-PartialOrd A-Ord)
   cmp-impl-Ord-for-A-2-total =
       laws.total_on (λ (x : RefValue (List A)). x.now) (laws.list_total A-Ord.total)
 
   pub cmp-impl-Ord-for-A-2-matches_partial_cmp : (x y : RefValue (List A))
-      → impls.cmp-impl-PartialOrd-for-A-2-partial_cmp A A-PartialEq A-PartialOrd x y
+      → partial_cmp_of_slices A A-PartialEq A-PartialOrd x y
         ≡ some
-          ((impls.cmp-impl-Ord-for-A-2-cmp A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
+          ((cmp_of_slices A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
   cmp-impl-Ord-for-A-2-matches_partial_cmp =
       λ x y. laws.list_partial A-Ord.matches_partial_cmp x.now y.now
 
   pub cmp-impl-Ord-for-A-2-matches_eq : (x y : RefValue (List A))
-      → impls.cmp-impl-PartialEq-for-A-2-eq A A-PartialEq x y ≡ cmp.is_eq
-        ((impls.cmp-impl-Ord-for-A-2-cmp A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
+      → eq_of_slices A A-PartialEq x y ≡ cmp.is_eq
+        ((cmp_of_slices A A-PartialEq A-Eq A-PartialOrd A-Ord) x y)
   cmp-impl-Ord-for-A-2-matches_eq =
       λ x y. laws.list_ties A-PartialEq.eq A-Ord.cmp A-Ord.matches_eq x.now y.now
 

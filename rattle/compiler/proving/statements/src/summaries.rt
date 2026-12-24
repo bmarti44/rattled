@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: which impls have a count.
+// Changed by the Rattled project: which impls have a count, and which share a name.
 
 //! The summaries that a crate's statements read.
 
@@ -84,6 +84,8 @@ pub struct Summaries {
     pub specified: BTreeSet<Name>,
     /// The names of those of the crate's impls whose paths add a count, as another impl has the same name.
     pub counted_impls: BTreeMap<ItemId, Name>,
+    /// These, and those whose name they would have.
+    pub namesakes: BTreeSet<ItemId>,
 }
 
 impl Summaries {
@@ -112,6 +114,7 @@ impl Summaries {
             failures: BTreeMap::new(),
             specified: BTreeSet::new(),
             counted_impls: BTreeMap::new(),
+            namesakes: BTreeSet::new(),
         }
     }
 

@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a clause named `Value` or `Members` is no declaration, and an error of the
-// table comes with its own text.
+// table comes with its own text. A member that could be another's, or has a signed parameter, stands in its
+// impl. No child module or import has a library's name.
 
 //! `specs/Impls.antt` and `proofs/Impls.antt`, which give the ghost members that impls leave out.
 //!
@@ -585,15 +586,26 @@ impl Debts {
 fn refuse_unowed(all: &[Owed], members: &[File]) -> Result<(), Vec<Error>>
     panics_only_if { AnttMayPanic }
 {
-    let mut owed = BTreeSet::new();
+    let (mut owed, mut in_impls) = (BTreeSet::new(), BTreeMap::new());
     for it in all {
         owed.insert(it.answer.clone());
+        if let Some(why) = it.in_impl {
+            in_impls.insert(it.answer.clone(), (it.member.clone(), why));
+        }
     }
 
     for file in members {
         for name in &exported_by(file) {
             if is_member(name.as_str()) && !owed.contains(name) {
                 let text = format!("no written impl leaves out `{}`", name.as_str());
+                return Err(vec![Error::NoRule(file.location(), text)]);
+            }
+            if let Some((member, why)) = in_impls.get(name) {
+                let text = format!(
+                    "`{}` has to stand in its impl, as `ghost {} = {{ .. }};`, since {why}",
+                    name.as_str(),
+                    member.as_str()
+                );
                 return Err(vec![Error::NoRule(file.location(), text)]);
             }
         }
@@ -708,9 +720,13 @@ fn describe(owed: &Owed) -> String {
         answer.push_str(" ");
         answer.push_str(parameter);
     }
+    let (of, member) = (owed.of.as_str(), owed.member.as_str());
+    let place = if owed.in_impl.is_some() {
+        format!("write `ghost {member} = {{ .. }};` in it, or export `{answer}`")
+    } else {
+        format!("export `{answer}` from specs/Impls.antt, or")
+    };
     format!(
-        "this impl owes `{}`'s `{}: {ty}`; export `{answer}` from specs/Impls.antt, or from proofs/Impls.antt if it is only a proof",
-        owed.of.as_str(),
-        owed.member.as_str()
+        "this impl owes `{of}`'s `{member}: {ty}`; {place} from proofs/Impls.antt if it is only a proof"
     )
 }
