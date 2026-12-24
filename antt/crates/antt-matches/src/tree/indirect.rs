@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause whose pattern may fit at a path's end is not dropped there.
 
 //! A pattern at an indirect slot (4.7).
 //!
@@ -199,6 +200,7 @@ fn at_a_constructor<S: Sem>(
     // Row 4: "the clause is **not alive** in this case". A clause that is no copy is alive on no other path, so it
     // now reaches no leaf, and 4.9 refuses it. A pattern none of whose candidates is the type's is told as at a
     // split (18.7).
+    let mut taken = false;
     for a in alive.iter() {
         for pat in a.open_at(slot) {
             let Pat::Con {
@@ -211,7 +213,12 @@ fn at_a_constructor<S: Sem>(
                 continue;
             }
             let why = match declared.pick(cons) {
-                Some(_) if a.is_a_copy() => continue,
+                Some((.., it)) if a.is_a_copy() && (it.dims == 0 || taken) => continue,
+                // (at an end of a path constructor the clause may speak of this very value)
+                Some(_) if a.is_a_copy() => Why::Inaccessible {
+                    slot: t,
+                    pattern: *pat_at,
+                },
                 Some(_) => Why::Unreachable {
                     clause: clause_at(f, a.clause),
                     case: Box::new(st.label_now(s, *pat_at)?),
@@ -228,6 +235,13 @@ fn at_a_constructor<S: Sem>(
             };
             return Err(st.refused(s, why, *pat_at).into());
         }
+        // (4.4: behind a clause that row 3 solves here, a copy is not alive)
+        let solved = |pat: &Pat<S::T>| {
+            matches!(pat, Pat::Con { cons, explicit, named, .. } if cons.contains(&c)
+                && explicit.iter().all(Pat::is_solved)
+                && named.iter().all(|it| it.pat.is_solved()))
+        };
+        taken |= a.open.iter().all(|(at, pat, _)| *at == slot && solved(pat));
     }
     let another = |pat: &Pat<S::T>| matches!(pat, Pat::Con { cons, .. } if !cons.contains(&c));
     alive.retain(|a| !a.open_at(slot).any(another));

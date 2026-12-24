@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause is not told that its pattern can't fit where antt can't tell.
 
 //! `TypeMismatch`: something has another type, or another form, than the one that is wanted where it stands.
 
@@ -246,7 +247,7 @@ pub enum Finding in TypeMismatch {
     },
     /// Level arguments `{ℓ}` stand after another argument.
     LevelArgumentsNotAfterTheName = "level-arguments-not-after-the-name",
-    /// A constructor pattern stands where the match's equations have decided a value that has no constructor at its head (the matches specification, 4.7, 12.5).
+    /// A constructor pattern stands where the match's equations have decided a value that has no constructor at its head, or an end of the path constructor that is written (the matches specification, 4.7, 12.5).
     MatchConstructorPatternAtADecidedValue = "match-constructor-pattern-at-a-decided-value" {
         of: Box<Of>,
         /// the value that the equations have decided, with its type
@@ -1273,7 +1274,7 @@ impl Worded for Finding {
             Finding::MatchConstructorPatternAtADecidedValue { slot, .. } => {
                 to.words("a constructor pattern stands where the indices have already decided the value `")
                     .term(&slot.value)
-                    .words("`, which has no constructor at its head");
+                    .words("`, from which antt can't tell whether the pattern fits");
                 to.advice()
                     .words("write `_` or a variable here, and match on the argument that the value came from");
             }

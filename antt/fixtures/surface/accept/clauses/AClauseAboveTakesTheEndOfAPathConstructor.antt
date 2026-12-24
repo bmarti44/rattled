@@ -1,0 +1,28 @@
+-- expect: accept
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The right twin of reject/clauses/AClauseOnAPathConstructorIsNotDroppedAtItsEnd.antt: where `vm` fixes `x` to `l`, the clause for `l`
+-- stands above the one for `seg` and takes the case, so that one need not be weighed there.
+data N : Type 0 where
+  zero : N
+  suc : N → N
+
+data I : Type 0 where
+  l : I
+  r : I
+  seg : (i : 𝕀) → I [ i = 0 ↦ l | i = 1 ↦ r ]
+
+data V : I → Type 0 where
+  vl : V l
+  vm : V l
+  vv : (x : I) → V x
+
+abbrev f : (x : I) → V x → N
+f x vl = zero
+f l v = suc zero
+f r v = suc zero
+f (seg i) v = suc zero
+
+at_the_end : Path N (f l vm) (suc zero)
+at_the_end = λ i. suc zero

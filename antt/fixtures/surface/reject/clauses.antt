@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a module is new.
 
 mod ABlankAtAPretypeIsNotPassedOver
 mod ABlankBeforeAnAbsurdSplitIsNotPassedOver
@@ -39,6 +40,7 @@ mod ACaseThatIsNotRefutedPastAnEquationStuckOnARigidVariableIsNotDismissed
 mod ACatchAllCoversNothing
 mod ACatchAllDoesNotComputeAtAVariable
 mod ACatchAllIsCheckedInEachCase
+mod AClauseOnAPathConstructorIsNotDroppedAtItsEnd
 mod AComponentEquatedWithItselfIsNotDeleted
 mod AComponentOfACallsTupleWaitsForItsTypeTwin
 mod AFaultInOneMemberIsNotToldAtAnothersHelper

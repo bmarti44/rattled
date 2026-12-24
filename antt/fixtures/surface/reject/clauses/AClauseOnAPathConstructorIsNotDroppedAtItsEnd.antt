@@ -1,0 +1,33 @@
+-- expect: reject [TypeMismatch] f
+-- message: a constructor pattern stands where the indices have already decided the value `l`, from which antt can't tell whether the pattern fits
+-- code: match-constructor-pattern-at-a-decided-value f
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `v` is split first, and `vm` fixes `x` to `l`, which is `seg 0`. So the second clause speaks of `f l vm`. It was passed over in
+-- silence there, and the last clause took the case. `g` has the clauses in which nothing fixes `x` before `seg` is matched.
+data N : Type 0 where
+  zero : N
+  suc : N → N
+
+data I : Type 0 where
+  l : I
+  r : I
+  seg : (i : 𝕀) → I [ i = 0 ↦ l | i = 1 ↦ r ]
+
+data V : I → Type 0 where
+  vl : V l
+  vm : V l
+  vv : (x : I) → V x
+
+abbrev g : (x : I) → V x → N
+g l v = zero
+g r v = zero
+g (seg i) v = zero
+
+abbrev f : (x : I) → V x → N
+f x vl = zero
+f (seg i) v = suc zero
+f l (vv _) = suc zero
+f r (vv _) = suc zero
+f x v = zero

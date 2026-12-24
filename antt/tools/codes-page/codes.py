@@ -264,6 +264,7 @@ def named(where):
 CHANGED = {
     "Scope-d-l.md": "`imports-clash` is also for one operator with two fixities, and a code is new",
     "Scope-m-n.md": "a code is new",
+    "TypeMismatch-m-n.md": "a finding is worded anew",
     "types-scope.md": "`imports-clash` is also for one operator with two fixities",
 }
 

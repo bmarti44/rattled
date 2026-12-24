@@ -309,7 +309,7 @@ match-goal-has-no-argument-to-match-on: its first explicit argument's type is no
   WRITE: to match on a value `e`, write `elim e [ … ]`
 
 match-constructor-pattern-at-a-decided-value
-  a constructor pattern stands where the indices have already decided the value `g a`, which has no constructor at its head
+  a constructor pattern stands where the indices have already decided the value `g a`, from which antt can't tell whether the pattern fits
   WRITE: write `_` or a variable here, and match on the argument that the value came from
 
 tuple-pattern-of-another-length

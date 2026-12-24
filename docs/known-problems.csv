@@ -369,7 +369,7 @@ AnTT-E177,(N) an instance whose type is an `abbrev` for a function type gets its
 AnTT-E178,"(N) under `--allow-holes` an instance's mark, its privacy or a forced place is judged otherwise than once the hole is filled",antt/docs/soundness-record.md:613,no,no,3,open,
 AnTT-E179,"(N) `rw` updates, and `grind` projects, a field that is private to another module",antt/docs/soundness-record.md:614,no,no,3,open,
 AnTT-E181,(N) `pub use` of a `ruleset` that lists an unaccepted axiom passes with none listed,antt/docs/soundness-record.md:616,no,no,3,open,
-AnTT-E182,"(S) a clause on a path constructor is dropped where an index forces the value on its boundary, so a later clause wins",antt/docs/soundness-record.md:617,yes,yes,3,open,
+AnTT-E182,"(S) a clause on a path constructor is dropped where an index forces the value on its boundary, so a later clause wins",antt/docs/soundness-record.md:617,yes,yes,3,fixed,antt/fixtures/surface/reject/clauses/AClauseOnAPathConstructorIsNotDroppedAtItsEnd.antt
 AnTT-E184,(N) the bare name of a refused definition in the list of a call that `first_of` doesn't make is never read,antt/docs/soundness-record.md:619,no,no,3,open,
 AnTT-E186,(N) a λ's binder group with a face between the names gets two types from one call,antt/docs/soundness-record.md:621,no,no,3,open,
 AnTT-E190,"(S) a record and an applied module under one name are read by the order of lines, or by their first leaf",antt/docs/soundness-record.md:625,yes,yes,3,open,

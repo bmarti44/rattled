@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause whose pattern may fit at a path's end is not dropped there.
 
 //! Sorting the clauses into cases (4.6, 18.7); a case that no clause reaches (4.8); a clause that
 //! reaches no leaf (4.9).
@@ -181,7 +182,10 @@ pub(crate) fn held_to_the_declaration<S: Sem>(
                 return refuse(s, why, *at);
             };
             spread(s, &st.label, decl, nth, explicit, named, *at)?;
-            if *first.get_or_insert(decl.con) != decl.con && !a.is_a_copy() {
+            let (other, dims) = *first.get_or_insert((decl.con, decl.dims));
+            // (a path constructor may be the other one at an end)
+            let may_meet = decl.dims + dims > 0;
+            if other != decl.con && (may_meet || !a.is_a_copy()) {
                 let why = Why::Unreachable {
                     clause: clause_at(f, a.clause),
                     case: Box::new(st.label_now(s, *at)?),

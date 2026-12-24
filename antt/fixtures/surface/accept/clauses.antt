@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a module is new.
 
 mod ABlankBehindAllThatIsMatchedNeedNotBeRead
 mod ABlankIsDecidedThroughAComponentOfAFieldsCurrentValue
@@ -61,6 +62,7 @@ mod ACaseThatIsLeftOpenChangesNoOtherClause
 mod ACatchAllStandsForItsCopies
 mod AChainOfThirtyInferredImplicitsInAClause
 mod ACheckInACaseWaitsForABlankOutsideTheElim
+mod AClauseAboveTakesTheEndOfAPathConstructor
 mod ACompiledCaseIsCutOnceTheSharedSolutionThatItNamesIs
 mod AComponentOfACallsTupleWaitsForItsType
 mod ACopiedClauseAtASolvedSlot
