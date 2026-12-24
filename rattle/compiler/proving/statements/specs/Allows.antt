@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: three functions that read a triple.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -86,6 +87,7 @@ allowances = [
   ("functions::specs::impl-Function-w-a::define_rules", unrestricted),
   ("functions::specs::impl-Function-w-a::define_specified", unrestricted),
   ("functions::specs::impl-Function-w-a::define_triples", unrestricted),
+  ("functions::specs::triples::are_joined_plainly", unrestricted),
   ("functions::specs::triples::check_binders", unrestricted),
   ("functions::specs::triples::check_triples", unrestricted),
   ("functions::specs::triples::conjuncts_of", unrestricted),

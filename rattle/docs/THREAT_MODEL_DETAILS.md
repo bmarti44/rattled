@@ -120,7 +120,7 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 
 - In `specs/`, a name in a pattern that nothing has, such as `LIMIT` in `f LIMIT = 1`, binds a variable, so it matches anything. Only one that is nearly a constructor's is refused there. In a clause each is, unless something uses the variable.
 - A clause is AnTT: `--` starts a comment, `^` is a power, `-` stops at 0 and a division by 0 gives 0.
-- A name or an operator that a clause imports means whatever its crate defines. In an ordinary function's `spec`, an operator can take a whole triple and give it another meaning. What stands beside the triples there can still have a `λ` with a parameter's name, if a function or an operator takes it.
+- A name or an operator that a clause imports means whatever its crate defines. What stands beside the triples in an ordinary function's `spec` can still have a `λ` with a parameter's name, if a function or an operator takes it.
 - `types.LIMIT` is whatever the code defines, so editing that constant changes each claim that cites it, with no edit to a contract.
 - `take` and `drop` in a clause are always AnTT's, which are about lists, even where the code imports `mem::take`.
 - An impl for `str` or `[T]` needn't meet its trait's supertraits from the library, the bounds on its parameters, or those of a returned `impl Trait`. Only its own members can be used.
@@ -181,7 +181,6 @@ These are rarer:
 - In a closure's clause, `x` can be a shadowed variable, if a macro that is declared before the later `x` captures it.
 - A type has more values in a clause than in a program. A `u8` field may be any number, so `(s : types.S) → s.a < 256` is false, and an enum with no variants has one value, so `types.Void → ⊥` is too. Either makes a claim empty as its premise. A struct's values also ignore its invariant.
 - An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds.
-- Nothing checks the order of fields if a clause's constructor is a macro's `$name`, or of parameters in a triple that an import in `ghost { .. };` renames.
 - In the definition of an `extern` function, a name in a `prove!` can mean a ghost in place of a parameter.
 - Where variables share a name, a `prove!` or a loop's invariant can mean another of them than the code does, so give them different names. For example, it can mean an arm's variable that its `if let` guard shadows, an ended block's variable after a call there that opens a `dyn`, or a shadowed variable once the latest was moved. In a `prove!`, a block's item `x` doesn't hide a variable `x`, and `args` is always the arguments.
 

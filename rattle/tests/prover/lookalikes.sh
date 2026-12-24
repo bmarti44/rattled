@@ -22,7 +22,7 @@ proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.
     'pub from RattleOwnership.Model use Model' 'from std.Option use none' 'abbrev pub nothing {𝓁} : Definition {𝓁}' \
     'nothing = record { owned = λ _ _. ftrue; lent = λ _ _ _. ftrue; pinned = none; }' \
     'abbrev pub Decided {𝓁} : Type 𝓁 → Type 𝓁' 'Decided = Dec'
-  for name in LIMIT side Item Е T lid; do
+  for name in LIMIT side Item Е T lid partial total; do
     printf 'abbrev pub %s : ℕ\n%s = 5\n' "$name" "$name"
   done
 } > "$work/Specs.antt"
@@ -155,6 +155,28 @@ refused 'has a name that the compiler makes for something else' \
   'pub struct S; impl S { pub fn g() { trait P { const id: u8; } } } pub fn f(n: u8) requires { n ≡ types.impl-S-g-block-1-P-id } {}'
 accepted 'pub static X: u8 = 1; pub mod Y { pub const id: u8 = 2; pub fn f(n: u8) requires { n ≡ types.Y-id } {} }'
 
+# A triple has only its own name, and only `×` joins it with something else.
+loose='(λ _ _ _. any_effects) (λ _ x y. x ≤ y) run (λ _ _ _ _. ⊤) } {}'
+alone="a triple can't have a path or a name by \`as\`"
+refused "$alone" "ghost { from RattleGenerated.Prelude use partial as mine }; pub fn f(a: u8, b: u8) spec { λ run. mine $loose"
+refused "$alone" "ghost { from RattleGenerated.Prelude use total as whole }; pub fn f(a: u8, b: u8) spec { λ run. whole $loose"
+refused "$alone" "ghost { use RattleGenerated.Prelude as logic }; pub fn f(a: u8, b: u8) spec { λ run. logic.total $loose"
+leveled='ghost { use RattleDescriptions.Spec as logic }; pub fn f<level l>(a: u8, b: u8) where logic l spec { λ run.'
+loose_at_l='(λ _ _ _. any_effects) (λ _ x y. Lift {0, l} (x ≤ y)) run (λ _ _ _ _. Unit {l}) } {}'
+refused "$alone" "$leveled logic.total $loose_at_l"
+refused "$alone" "$leveled (logic.total) $loose_at_l"
+refused "add \`use RattleGenerated.Prelude\`" "pub fn f(a: u8, b: u8) spec { λ run. RattleGenerated.Prelude.partial $loose"
+refused "$alone" "ghost { from RattleGenerated.Prelude use performs_only as only };
+  pub fn f(a: u8, b: u8) spec { λ run. only (λ _ x y. any_effects) run } {}"
+own='run (λ _ _ _ _. ⊤) }; }'
+accepted "ghost { from Rattle.app.specs use partial as whole }; pub trait Any { fn f(a: u8, b: u8)
+  spec { λ run. partial (λ _ _ _. any_effects) (λ _ a b. a ≤ whole) $own"
+accepted "pub trait Any { fn f(a: u8, b: u8)
+  spec { λ run. partial (λ _ _ _. any_effects) (λ _ a b. a ≤ specs.total) $own"
+accepted "ghost { use RattleGenerated.Prelude as logic }; pub trait Any { fn f(a: u8, b: u8)
+  spec { λ run. partial (λ _ _ _. logic.any_effects) (λ _ a b. a ≤ b) $own"
+accepted "pub struct Card { pub total: u8 } pub trait Any { fn f(a: Card, b: u8)
+  spec { λ run. partial (λ _ _ _. any_effects) (λ _ a b. a.total ≤ b) $own"
 
 # types.X
 refused "\`types.LIMIT\` isn't what the code here calls \`LIMIT\`, which is \`app::window::LIMIT\`; write \`types.window-LIMIT\`" \

@@ -78,6 +78,7 @@ allowances = [
   ("headers::leave_out", unrestricted),
   ("headers::lookalikes::impl-Lookalikes::settle", unrestricted),
   ("headers::lookalikes::is_brought", unrestricted),
+  ("headers::lookalikes::renames_a_triple", unrestricted),
   ("headers::metavariables::bind_on", unrestricted),
   ("headers::state", unrestricted),
   ("headers::validating::keep_checks_of", unrestricted),

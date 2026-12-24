@@ -13,7 +13,7 @@
 //! | `T-Shape`, `dyn-Shape`, `result-Shape`, `Shape-ghosts` | It is refused. |
 //!
 //! Where a header has two `dyn Shape`s that differ, two such function pointers or types with ghost parameters, or
-//! two returned `impl Shape`s, a clause can name neither by `dyn-Shape` and the like.
+//! two returned `impl Shape`s, a clause can name neither by `dyn-Shape` and the like. And a triple has only its own name.
 //!
 //! The standard library's own `Option`, `min` and so on are what the prelude's words stand for. A closure may be in
 //! any block of its function, so a name has to pass in each.
@@ -35,6 +35,18 @@ use types::{Head, Item, ItemKind, ItemRef, KindRef, LangItem, Lifetime, OwnerRef
 
 /// A clause's words for the crate's modules in antt.
 const MODULES: [&str; 3] = ["types", "specs", "contracts"];
+
+/// The names that a `spec` is read by, so only these show which parameters each takes.
+const TRIPLES: [&str; 8] = [
+    "partial",
+    "total",
+    "total_if",
+    "partial_triple",
+    "total_triple",
+    "acquiring",
+    "releasing",
+    "performs_only",
+];
 
 /// Those of one item, or of one closure.
 #[derive(Drop)]
@@ -148,6 +160,11 @@ impl Lookalikes {
                 }
                 if MODULES.contains(&word) {
                     continue;
+                }
+                if renames_a_triple(path, stated.declared.imports(), around.location) {
+                    found.push(String::from(
+                        "a triple can't have a path or a name by `as`, since only its own name shows which parameters it takes; write `partial`, `performs_only` and so on without an import",
+                    ));
                 }
                 if let Ok(made) = &it.made {
                     found.extend(match refuse_shared(word, &made.shared) {
@@ -528,6 +545,28 @@ fn is_brought(imports: &[Import], location: Location, name: &str) -> bool
         }
     }
     false
+}
+
+/// Whether this is a triple of the logic's under another name, or with a path. A crate's own `partial` is none.
+fn renames_a_triple(path: &str, imports: &[Import], location: Location) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    let mut whole = String::from(path);
+    for import in imports {
+        // The names only save parsing.
+        if import.scope.has_start_of(&location)
+            && TRIPLES.iter().any(|it| path.ends_with(*it) || import.text.contains(*it))
+            && let Some(it) = import.whole_path(path)
+        {
+            whole = it;
+        }
+    }
+
+    let last = whole.rsplit('.').next().unwrap_or_default();
+    path != last
+        && TRIPLES.contains(&last)
+        && whole.starts_with("Rattle")
+        && !whole.starts_with("Rattle.")
 }
 
 /// A name that several things of one header would get, also with a count.

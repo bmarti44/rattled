@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: only `×` joins a triple with something else.
 
 //! Finds a function's spec and the triples among its conjuncts, and checks where it stands.
 
@@ -9,7 +10,7 @@ use crate::callable::parameter_count;
 use crate::clauses::{all_clauses, is_beside, is_limit, parameter_name};
 use crate::stating::Written;
 use crate::{Conjuncts, Error, Ghost, Summary};
-use antt::{Factor, Product};
+use antt::{Factor, Form, Part, Product, parse};
 use base::Name;
 use types::{FunctionRef, OwnerRef, Signature};
 
@@ -70,7 +71,48 @@ pub(crate) fn check_triples(text: syntax::Term<'_>) -> Result<(), Error>
     {
         return Err(Error::MixedTriples);
     }
+    if (has_plain || has_account || guards > 0) && !are_joined_plainly(text, &product) {
+        return Err(Error::OperatorOnTriple);
+    }
     Ok(())
+}
+
+/// Whether there is no other operator beside a triple. That could take all of it, even across a `×`, and
+/// make another statement of it. One that is a word looks like two more arguments.
+fn are_joined_plainly(text: syntax::Term<'_>, product: &Product) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    let nodes = parse(text.as_str());
+    let Form::Lambda(mut rest) = Part::whole(nodes.as_slice()).form() else {
+        return false;
+    };
+    for (index, factor) in product.factors.iter().enumerate() {
+        let mut part = rest;
+        if index.saturating_add(1) < product.factors.len() {
+            let Form::Product(first, later) = rest.form() else {
+                return false;
+            };
+            (part, rest) = (first, later);
+        }
+        if is_triple(factor) && !is_whole_triple(part) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether it applies a triple's name to as many arguments as it takes, with the run in its place.
+fn is_whole_triple(part: Part<'_>) -> bool {
+    let Form::Applied(head, arguments) = part.form() else {
+        return false;
+    };
+    let (run, count) = match head {
+        "total_if" | "acquiring" => (3, 5),
+        "releasing" => (2, 3),
+        _ => (2, 4),
+    };
+    arguments.len() == count
+        && arguments.get(run).is_some_and(|it: &Part<'_>| matches!(it.form(), Form::Variable(0)))
 }
 
 pub(crate) fn only_triple(product: &Product) -> Option<&Factor> {

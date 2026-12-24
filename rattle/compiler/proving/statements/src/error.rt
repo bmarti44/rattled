@@ -56,6 +56,7 @@ pub enum Error {
     SpecOnGenericImpl,
     MixedTriples,
     MoreThanTriple,
+    OperatorOnTriple,
     ClauseOnImplMethod,
     ClausesConflict,
     ClauseOnAsyncFunction,
@@ -209,6 +210,8 @@ impl Error {
                 "an impl of a generic method takes only the mark itself; in place of this `spec`, write `#[total]` for `total_if` with `bounds-end` and `bounds-panic`, `#[never_panics]` for `partial` with `bounds-panic`, or `#[partial]` for `partial` with `any_effects`",
             Error::MoreThanTriple =>
                 "on `main`, a closure or a trait's method, a triple has only its λs and the run for arguments, and no operator around it",
+            Error::OperatorOnTriple =>
+                "in a `spec`, only `×` can join a triple with something else; put what has another operator in parentheses, or name it in `specs/`",
             Error::MixedTriples =>
                 "a `spec`'s triples must all bind the thread's account or all not, and `acquiring` or `releasing` must be its only one",
             Error::ClauseOnImplMethod =>

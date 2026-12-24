@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it passes on the triples' names.
 
 //! Reads rules for callers off `spec { λ run. .. }`, which the crate's README describes.
 //!

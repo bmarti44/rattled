@@ -466,6 +466,39 @@ fn f(limit: u8) -> u8 {
         if limit == 0 { 0 } else { x }
     };
     g(1)
+// ---- An operator could rewrite any function's triple: OperatorOnTriple
+// Described: antt reads it as it is written.
+
+pub fn f() -> u8
+    spec { λ run. total (λ _. panics_only_if ⊥) (λ _. ⊤) run (λ _ result. result ≡ 1) ⋀ ⊤ }
+{
+    0
+}
+
+// ---- So could one that is a word: OperatorOnTriple
+// Described: antt reads it as it is written.
+
+pub fn f() -> u8
+    spec { λ run. total (λ _. panics_only_if ⊥) (λ _. ⊤) run (λ _ result. result ≡ 1) also ⊤ }
+{
+    0
+}
+
+// ---- One beside another factor could take the triple too: OperatorOnTriple
+// Described: antt reads it as it is written.
+
+pub fn f(n: u8) -> u8
+    spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ _ result. result ≡ 1) × terminates run ⋀ ⊤ }
+{
+    1
+}
+
+// ---- In parentheses it can't: accepted
+
+pub fn f(n: u8) -> u8
+    spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ _ result. result ≡ 1) × (terminates run → terminates run) }
+{
+    1
 }
 
 // ---- A closure's triple is about no particular call: lock_limit
