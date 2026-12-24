@@ -162,7 +162,7 @@ fn key(
         natives: _,
         folds: _,
         heads: _,
-        plain_names: _,
+        read_by_others: _,
         parts_of_the_goal: _,
         kernel: _,
         // given apart

@@ -105,7 +105,7 @@ impl Surface {
             implicits_shown: options.implicits_shown,
             no_advice: false,
             heads: options.heads,
-            plain_names: options.plain_names,
+            read_by_others: options.read_by_others,
             parts_of_the_goal: options.parts_of_the_goal,
             whole_types: options.whole_types,
             types_within: options.types_within,

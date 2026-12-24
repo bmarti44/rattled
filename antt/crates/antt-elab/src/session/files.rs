@@ -165,7 +165,7 @@ pub(super) fn key_prefix_under(opts: &CheckOptions, allow_holes: bool) -> Vec<u8
         // a refusal that is kept holds what these ask for
         heads,
         // a module that is taken as it was judged keeps the warnings that this asks for
-        plain_names,
+        read_by_others,
         parts_of_the_goal,
         // it acts only in such a group
         whole_types: _,
@@ -221,7 +221,7 @@ pub(super) fn key_prefix_under(opts: &CheckOptions, allow_holes: bool) -> Vec<u8
     let build = crate::artifact::kernel_id();
     let folds = folds.map_or("", |_| " folds");
     let heads = heads.map_or("", |_| " heads");
-    let plain = plain_names.map_or("", |_| " plain_names");
+    let plain = read_by_others.map_or("", |_| " read_by_others");
     let by = kernel.map_or(String::new(), |it| format!(" by={:?}", it.name));
     let added_natives = added_natives(*natives);
     let parts = match parts_of_the_goal.is_empty() {

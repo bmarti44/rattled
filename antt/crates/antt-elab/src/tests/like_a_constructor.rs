@@ -1023,7 +1023,7 @@ fn a_host_can_ask_for_plain_names() {
     let warned_at = |text: &str, asked: Option<fn(&str) -> bool>| {
         let text = entry(Under::All, text);
         let c = run_with(&text, move |mut opts| {
-            opts.plain_names = asked;
+            opts.read_by_others = asked;
             opts
         });
         assert!(c.stopped.is_none(), "{text}: {:?}", c.stopped);

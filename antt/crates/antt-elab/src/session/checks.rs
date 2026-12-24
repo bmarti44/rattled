@@ -2758,7 +2758,7 @@ pub(crate) fn check_entry_file(
         opts.limits.stack,
     );
     let mut scoper = with_what_it_is_given(scoper, &it, resolve);
-    scoper.names_are_plain = admit.table.plain_names.is_some_and(|it| it(module));
+    scoper.names_are_plain = admit.table.read_by_others.is_some_and(|it| it(module));
     let stopped = scoper.file(&cst.file, &mut admit).err().map(Into::into);
     let stopped = for_want_of_an_import(stopped, scoper.waits_on(), &behind);
     admit.nothing_kept();

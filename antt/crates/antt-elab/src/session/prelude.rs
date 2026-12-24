@@ -190,7 +190,7 @@ pub(super) fn prelude_over(
     kept.into_iter().for_each(BuiltIn::write);
     prelude.table.folds = opts.folds;
     prelude.table.heads = opts.heads;
-    prelude.table.plain_names = opts.plain_names;
+    prelude.table.read_by_others = opts.read_by_others;
     prelude.table.parts_of_the_goal = opts.parts_of_the_goal.clone();
     prelude.table.is_asked_under(&opts);
     if over_interfaces {

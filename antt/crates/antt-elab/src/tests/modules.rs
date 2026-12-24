@@ -12865,7 +12865,7 @@ fn editor_products_only_when_recording_info() {
                     for_a_report: false,
                     folds: None,
                     heads: None,
-                    plain_names: None,
+                    read_by_others: None,
                     parts_of_the_goal: Vec::new(),
                     whole_types: None,
                     types_within: None,

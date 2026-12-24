@@ -789,7 +789,7 @@ pub(super) fn make(
             };
             let scoper = Scoper::new(&text.src, mtoks, mcst, file, scope_globals, stack);
             let mut scoper = with_what_was_asked(scoper, &it, asked, plugins);
-            scoper.names_are_plain = admit.table.plain_names.is_some_and(|it| it(&text.name));
+            scoper.names_are_plain = admit.table.read_by_others.is_some_and(|it| it(&text.name));
             let stopped = scoper.file(&mcst.file, &mut admit).err().map(Into::into);
             (waits_on, printed) = (scoper.waits_on().map(str::to_string), None);
             admit.nothing_kept();

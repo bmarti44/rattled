@@ -491,7 +491,7 @@ fn options(
             antt_meter::left(u64::MAX)
         }))),
         keeps_records,
-        plain_names: Some(is_in_specs),
+        read_by_others: Some(is_in_specs),
         session_wanted: !project.computed.is_empty() || !project.described.is_empty(),
         ..CheckOptions::on(stack)
     }

@@ -1018,7 +1018,7 @@ pub struct Scoper<'a, 't> {
     pub(crate) lent_levels: &'a [(crate::names::Name, u32)],
     /// [`crate::session::entry::GuestScope::tactics_refused`], by their rows
     pub(crate) tactics_refused: Vec<GlobalId>,
-    /// [`crate::session::CheckOptions::plain_names`], of this module
+    /// [`crate::session::CheckOptions::read_by_others`], of this module
     pub(crate) names_are_plain: bool,
     /// [`crate::session::entry::GuestScope::names_are_new`]
     pub(crate) names_are_new: bool,

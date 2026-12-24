@@ -5775,7 +5775,7 @@ fn recording_never_changes_a_verdict() {
         for_a_report: false,
         folds: None,
         heads: None,
-        plain_names: None,
+        read_by_others: None,
         parts_of_the_goal: Vec::new(),
         whole_types: None,
         types_within: None,

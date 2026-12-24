@@ -126,7 +126,7 @@ fn loads_by(opts: &CheckOptions) -> Option<Vec<u8>> {
         // in the key's prefix
         folds: _,
         heads: _,
-        plain_names: _,
+        read_by_others: _,
         parts_of_the_goal: _,
         limits: _,
         natives: _,

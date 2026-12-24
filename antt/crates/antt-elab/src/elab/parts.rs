@@ -840,7 +840,7 @@ impl Table {
             is_a_part: true,
             folds: self.folds,
             heads: self.heads,
-            plain_names: self.plain_names,
+            read_by_others: self.read_by_others,
             parts_of_the_goal: self.parts_of_the_goal.clone(),
             types_within: self.types_within,
             computed_types: self.computed_types,

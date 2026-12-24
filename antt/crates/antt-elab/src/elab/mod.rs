@@ -758,8 +758,8 @@ pub struct Shared {
     pub(crate) folds: Option<fn(&str) -> bool>,
     /// [`crate::session::CheckOptions::heads`]
     pub(crate) heads: Option<fn(&str) -> bool>,
-    /// [`crate::session::CheckOptions::plain_names`]
-    pub(crate) plain_names: Option<fn(&str) -> bool>,
+    /// [`crate::session::CheckOptions::read_by_others`]
+    pub(crate) read_by_others: Option<fn(&str) -> bool>,
     /// [`crate::session::CheckOptions::parts_of_the_goal`]
     pub(crate) parts_of_the_goal: Vec<crate::session::WantedArgument>,
     /// [`crate::session::CheckOptions::types_within`]
@@ -2714,7 +2714,7 @@ impl Table {
             // an option of the session
             folds: _,
             heads: _,
-            plain_names: _,
+            read_by_others: _,
             parts_of_the_goal: _,
             types_within: _,
             computed_types: _,

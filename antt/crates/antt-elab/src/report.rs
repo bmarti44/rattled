@@ -2940,7 +2940,7 @@ pub(crate) fn at_a_dear_type_note(name: &str) -> String {
     )
 }
 
-/// How the warnings begin at a variable whose name doesn't read as a new variable's, for a host that asks for them ([`crate::session::CheckOptions::plain_names`],
+/// How the warnings begin at a variable whose name doesn't read as a new variable's, for a host that asks for them ([`crate::session::CheckOptions::read_by_others`],
 /// [`crate::session::entry::GuestScope::names_are_new`]).
 pub const NEW_VARIABLE_NOTE: &str = "this would be a new variable";
 

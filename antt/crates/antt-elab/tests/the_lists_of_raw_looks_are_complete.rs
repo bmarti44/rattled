@@ -643,7 +643,7 @@ const HARMLESS: &[(&str, &str, &str)] = &[
     ),
     (
         "Shared",
-        "plain_names",
+        "read_by_others",
         "an option of the session, which goes by a module's name: whether it is on is in a record's key",
     ),
     (
