@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: `imports-clash` is also for one operator with two fixities. -->
 # The types of fields that `crates/antt-elab/src/matter/scope.rs` declares
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -49,7 +50,7 @@ How antt came by a line that imports.
 
 ## `Clash`
 
-Two constructors that cannot be brought in under one name.
+Two things that cannot be brought in under one name.
 
 | Field | Type | What it is |
 |---|---|---|
@@ -600,7 +601,7 @@ Whose `where` block hides a function.
 
 ## `WhyTheyClash`
 
-Why two constructors cannot share a name.
+Why two things cannot share a name.
 
 | Form | Variant | What it says | Fields |
 |---|---|---|---|

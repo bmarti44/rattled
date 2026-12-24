@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a page that differs from upstream's says so.
 
 """The catalog of the codes of antt's findings: the pages under docs/elaborator/codes/, made from the sources.
 
@@ -259,6 +260,13 @@ def named(where):
     return (path.parent.name if path.name == "told.rs" else path.stem).replace("_", "-")
 
 
+# The pages that differ from upstream's, each with what we changed.
+CHANGED = dict.fromkeys(
+    ["Scope-d-l.md", "types-scope.md"],
+    "`imports-clash` is also for one operator with two fixities",
+)
+
+
 def pages():
     """The pages, by their file names."""
     files = (
@@ -333,6 +341,8 @@ def pages():
                 f"codes.py: crates/antt-elab/{where}: what it declares would be written over another file's page, {page}. A page of findings is named after their kind, "
                 "or after the tactic's file; a page of types after the file: so one enum of findings for each kind, and no two files of one name"
             )
+        if page in CHANGED:
+            text = f"<!-- Changed by the Rattled project: {CHANGED[page]}. -->\n{text}"
         out[page] = text
 
     for kind, where, name, doc, variants in sorted(homes):

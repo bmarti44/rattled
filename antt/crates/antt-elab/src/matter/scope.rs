@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `imports-clash` is also for one operator with two fixities.
 
 //! `Scope`: what the scope checker finds. So far: most of what it finds at one leaf of a `use` line
 //! (`Scoper::import_item`); a dotted name of a term that leads into a module which has no such name; a dotted name that is all a module's path, that a module bars, before whose last dot nothing is in scope, or whose first name a declaration hides; a field that the file may not name; a name that is a row of the module's table already, whoever wants it again; and much of what it refuses of a declaration, a
@@ -243,7 +244,7 @@ pub enum Finding in Scope {
         local: NamedItem,
         taken_by: NamedItem,
     },
-    /// Two constructors may share a spelling only if the order of the lines decides nothing between them.
+    /// Two constructors may share a spelling only if the order of the lines decides nothing between them. Nor may two lines bring one operator with two fixities.
     ImportsClash = "imports-clash" {
         leaf: Box<Leaf>,
         clash: Box<Clash>,
@@ -2483,7 +2484,7 @@ pub enum PrimHint {
 }
 
 shaped! {
-/// Two constructors that cannot be brought in under one name.
+/// Two things that cannot be brought in under one name.
 pub struct Clash {
     /// the one that an earlier line brought, spelled behind a name under which the file can write its module
     pub was: NamedItem,
@@ -2496,7 +2497,7 @@ pub struct Clash {
 }
 
 shaped! {
-/// Why two constructors cannot share a name.
+/// Why two things cannot share a name.
 pub enum WhyTheyClash {
     /// both are constructors of this data type
     OneType { data_type: NamedItem },
