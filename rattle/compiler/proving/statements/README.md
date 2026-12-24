@@ -554,6 +554,8 @@ Every clause has the names of `logic/generated/src/Prelude.antt`, such as `lengt
 
 A clause can't name the crate's own functions, so with a `fn max` of your own, import AnTT's under another name. In an item inside a function, that function's generics, parameters and variables are withheld too, since the item can't name them. A closure may be in any block of its function, so its names have to pass in each. No name counts if it is a ghost field's, or a parameter that a trait has in a pattern or from a macro, or a variable of dead code. Nor is AnTT's own `tt` or `no` withheld for a variable that the clause can't see.
 
+An impl can't give a parameter the name that its trait gives to another one, if the trait's method has a contract. The same goes for a type, a constant or a lifetime, of the method or in the trait's header, which are compared by their place.
+
 A variable or a field called `specs`, `types` or `contracts` hides that module from each clause that binds it. A field may be called `result`. So may a function's parameter, unless one of its clauses has `result` or a name like `result-model`. A ghost may have none of those names, and nothing that a clause binds may be called `tt`. In a function with a clause, a function pointer can't be called `the`, since its contract would be `the-fn`.
 
 ## Imports

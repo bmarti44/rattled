@@ -126,7 +126,6 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - A name or an operator that a clause imports means whatever its crate defines. In an ordinary function's `spec`, an operator can take a whole triple and give it another meaning.
 - `types.LIMIT` is whatever the code defines, so editing that constant changes each claim that cites it, with no edit to a contract.
 - A `λ`, a `let` or a quantifier may bind a parameter's name again.
-- A trait's clauses use the trait's names for the parameters, even if an impl swaps them.
 - `take` and `drop` in a clause are always AnTT's, which are about lists, even where the code imports `mem::take`.
 - An impl for `str` or `[T]` needn't meet its trait's supertraits from the library, the bounds on its parameters, or those of a returned `impl Trait`. Only its own members can be used.
 - A mark on a trait's default body is about that body, as an attribute is in Rust. An impl that writes the method has marks of its own. A `#[total]` or `#[never_panics]` caller needs those of the impl that it calls, also through a bound. Under `#![total]` or `#![never_panics]`, an impl may also inherit another crate's default that has no such mark, without a word. A caller with the mark has an open goal.
@@ -180,6 +179,7 @@ These are rarer:
 - An import in `ghost { .. };` goes before the code's own item of that name: a function, a type, a trait, a constant, a ghost field, or an associated type such as the `Item` of a bound `U: A`. So after `ghost { from Rattle.app.specs use side };`, a clause's `side` is that one, even beside a `fn side`.
 - `Type`, `coe`, `fcoe`, `tcoe`, `hcom` and `com` in a clause are always AnTT's, even where the code has a type `Type`. AnTT's other words, such as `no`, `Dec` and the tactic `cc`, are AnTT's own even if a variable, a parameter or a generic that the clause can't see has that name. A closure's clause can't see what the closure doesn't capture, a `spec` the function's parameters, and an item inside a function what is that function's.
 - If two globs bring the same name, the code can't use it, but a clause's `types.LIMIT` is still the root's, and its `min` the prelude's. `result-Future` is about the library's `Future`, even beside a trait `Future` of your own.
+- A trait's clauses go by the trait's names. An impl's `T` can be another than the trait's `T` if it stands for `Self` or for only a part of an argument, as in `impl<T, U> Into<U> for T`. So can a level.
 - An imported constructor or `pattern` turns a pattern's variable of that name into a match.
 - If a clause leaves out an instance, an imported one that is generic is passed over, so another import can fill it.
 - A ghost member in `specs/Impls.antt` gets a signed const parameter's bits, so `-5i8` is 251 there.

@@ -25,9 +25,9 @@ use antt::{Import, Location};
 use base::{ItemId, Name, Span};
 use descriptions::{Written, texts_of};
 use resolve::Meaning;
-use statements::{Closure, Stated, name_of, names_made_in};
+use statements::{Closure, Stated, Summaries, name_of, names_made_in};
 use std::collections::{BTreeMap, BTreeSet};
-use types::{Head, Item, ItemKind, ItemRef, LangItem};
+use types::{Head, Item, ItemKind, ItemRef, KindRef, LangItem, Lifetime, OwnerRef, Parameter, TypeRef};
 
 /// A clause's words for the crate's modules in antt.
 const MODULES: [&str; 3] = ["types", "specs", "contracts"];
@@ -63,9 +63,15 @@ impl Lookalikes {
 
     /// Takes the clauses of a crate's items.
     #[never_panics]
-    pub fn add_items(&mut self, all: &BTreeMap<ItemId, Written<'_>>) {
+    pub fn add_items(&mut self, all: &BTreeMap<ItemId, Written<'_>>, summaries: &Summaries) {
         for written in all.values() {
             let id = written.item.id();
+            if let Some(name) = swapped_parameter(written.item, summaries) {
+                self.refuse(written.location(), format!(
+                    "the trait calls another parameter `{name}`, and its clauses are about that one; give this one the trait's name for it, or a new one"
+                ));
+            }
+
             let paths = paths_in(&texts_of(*written));
             if paths.is_empty() {
                 continue;
@@ -562,6 +568,113 @@ fn made_in(
         }
     }
     Ok(Vec::new())
+}
+
+/// A name of an impl's parameter that its trait gives to another, if the trait's method has a clause. It may be a
+/// generic's, of the method or of the header.
+#[never_panics]
+fn swapped_parameter(item: ItemRef<'_>, summaries: &Summaries) -> Option<String> {
+    let KindRef::Function(function) = item.kind() else {
+        return None;
+    };
+    let OwnerRef::Impl(owner) = function.owner() else {
+        return None;
+    };
+    let (bound, of) = (owner.implements()?, owner.trait_of()?.item());
+    let method = item.items().find(of.id().child(item.name()))?;
+    let (own, given) = (summaries.find(item.id())?, summaries.find(method.id())?);
+    if given.wordings.is_empty() && given.written.is_empty() && given.ghosts.is_empty() {
+        return None;
+    }
+
+    // The trait's name for each, and then the impl's.
+    let mut pairs = Vec::new();
+    for (theirs, ours) in given.parameters.iter().zip(own.parameters.iter()) {
+        pairs.push((String::from(theirs.as_str()), String::from(ours.as_str())));
+    }
+    let ((types, lifetimes), (own_types, own_lifetimes)) = (
+        generics_after(method, of),
+        generics_after(item, owner.item()),
+    );
+    pairs.extend(types.into_iter().zip(own_types));
+    pairs.extend(lifetimes.into_iter().zip(own_lifetimes));
+    let ((types, lifetimes), (own_types, own_lifetimes)) = (all_generics(of), arguments_of(bound));
+    // The first is `Self`.
+    pairs.extend(types.into_iter().zip(own_types).skip(1));
+    pairs.extend(lifetimes.into_iter().zip(own_lifetimes));
+
+    for (theirs, ours) in &pairs {
+        if theirs != ours
+            && !["", "_"].contains(&ours.as_str())
+            && pairs.iter().any(|it| it.0 == *ours && it.1 != *ours)
+        {
+            return Some(ours.clone());
+        }
+    }
+    None
+}
+
+/// The names of some types and constants, and of some lifetimes.
+type Generics = (Vec<String>, Vec<String>);
+
+/// An item's generics. A witness has no name.
+#[never_panics]
+fn all_generics(item: ItemRef<'_>) -> Generics {
+    let (mut types, mut lifetimes) = (Vec::new(), Vec::new());
+    for index in 0..item.generics().parameters().len() {
+        types.extend(parameter_name(item, index));
+    }
+    for name in item.generics().lifetimes() {
+        lifetimes.push(with_quote(name));
+    }
+    (types, lifetimes)
+}
+
+/// Those of a method that aren't its owner's, which come first.
+#[never_panics]
+fn generics_after(method: ItemRef<'_>, owner: ItemRef<'_>) -> Generics {
+    let ((types, lifetimes), (before, outer)) = (all_generics(method), all_generics(owner));
+    (
+        types.into_iter().skip(before.len()).collect(),
+        lifetimes.into_iter().skip(outer.len()).collect(),
+    )
+}
+
+/// The same for the arguments of an impl's trait. One that isn't just a generic has no name.
+#[never_panics]
+fn arguments_of(bound: TypeRef<'_>) -> Generics {
+    let (mut types, mut lifetimes) = (Vec::new(), Vec::new());
+    for child in bound.children() {
+        types.push(match child.head() {
+            Head::Parameter(index) => parameter_name(bound.item(), index as usize).unwrap_or(String::new()),
+            _ => String::new(),
+        });
+    }
+    for lifetime in bound.lifetimes() {
+        let name = match lifetime {
+            Lifetime::Declared(index) => bound.item().generics().lifetimes().get(*index as usize),
+            _ => None,
+        };
+        lifetimes.push(name.map_or(String::new(), with_quote));
+    }
+    (types, lifetimes)
+}
+
+/// A lifetime `'a` isn't a parameter `a`. One that is elided has no name.
+#[never_panics]
+fn with_quote(name: &Name) -> String {
+    match name.as_str().trim_start_matches("'") {
+        "" | "_" => String::new(),
+        it => format!("'{it}"),
+    }
+}
+
+#[never_panics]
+fn parameter_name(item: ItemRef<'_>, index: usize) -> Option<String> {
+    match item.generics().parameters().get(index)? {
+        Parameter::Type(name) | Parameter::Const(name) => Some(String::from(name.as_str())),
+        Parameter::Witness(_) => None,
+    }
 }
 
 /// The names in some clauses, each with the fields after it. A field of a term in brackets isn't one.

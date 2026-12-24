@@ -96,7 +96,7 @@ pub fn validate<'a>(
         );
     }
 
-    lookalikes.add_items(&all);
+    lookalikes.add_items(&all, summaries);
 
     let mut plain_traits = BTreeSet::new();
     for contracts in below.iter().filter(|it| it.krate() != krate) {

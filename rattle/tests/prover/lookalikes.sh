@@ -164,6 +164,24 @@ refused "can have only ASCII's characters" \
 accepted 'ghost { from Rattle.app.specs use {- Е -} lid }; pub fn f() requires { lid ≡ 5 } {}'
 accepted 'ghost { from Rattle.app.specs use Е as δ₁ }; pub fn f() requires { δ₁ ≡ 5 } {}'
 
+# An impl's parameters.
+refused 'the trait calls another parameter `b`' \
+  'pub trait A { fn f(&self, a: u8, b: u8) requires { a ≤ b }; } impl A for u8 { fn f(&self, b: u8, a: u8) {} }'
+refused 'the trait calls another parameter `b`' \
+  'pub trait A { fn f(&self, a: u8, b: u8, c: u8) requires { a ≤ b }; } impl A for u8 { fn f(&self, b: u8, c: u8, a: u8) total_if { a ≤ b } {} }'
+accepted 'pub trait A { fn f(&self, a: u8, b: u8) requires { a ≤ b }; } impl A for u8 { fn f(&self, c: u8, b: u8) {} }'
+accepted 'pub trait A { fn f(&self, a: u8, b: u8); } impl A for u8 { fn f(&self, b: u8, a: u8) {} }'
+refused 'the trait calls another parameter `M`' \
+  'pub trait A { fn f<const N: usize, const M: usize>(&self) requires { N ≤ M }; } impl A for u8 { fn f<const M: usize, const N: usize>(&self) {} }'
+refused 'the trait calls another parameter `U`' \
+  'pub trait Shape { ghost side: { ℕ }; } pub trait A { fn f<T: Shape, U: Shape>(&self) requires { T-Shape.side ≤ U-Shape.side }; } impl A for u8 { fn f<U: Shape, T: Shape>(&self) {} }'
+refused "the trait calls another parameter \`'b\`" \
+  "pub trait A { fn f<'a, 'b>(&self, x: &'a u8, y: &'b u8) requires { x.now ≤ y.now }; } impl A for u8 { fn f<'b, 'a>(&self, x: &'b u8, y: &'a u8) {} }"
+refused 'the trait calls another parameter `M`' \
+  'pub trait A<const N: usize, const M: usize> { fn f(&self) requires { N ≤ M }; } impl<const M: usize, const N: usize> A<M, N> for u8 { fn f(&self) {} }'
+accepted "pub trait A { fn f<'a>(&self, a: &'a u8, b: u8) requires { a.now ≤ b }; } impl A for u8 { fn f<'b>(&self, a: &'b u8, c: u8) {} }"
+accepted 'pub trait A<const N: usize, const M: usize> { fn f<T>(&self) requires { N ≤ M }; } impl<const N: usize, const K: usize> A<N, K> for u8 { fn f<U>(&self) {} }'
+
 if ((misses)); then
   echo "$misses programs were not judged as expected"
   exit 1
