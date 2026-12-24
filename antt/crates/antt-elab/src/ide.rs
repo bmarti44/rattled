@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables.
+// Changed by the Rattled project: a host can ask for plain names of variables, and a tuple's parentheses show the tuple.
 
 //! The surface language as a language-server front end (`antt_ide::FrontEnd`; `docs/tooling.md`,
 //! "One server, two front doors"). Coloring and navigation come from what the session knows
@@ -2595,10 +2595,14 @@ impl SurfaceAnalysis {
     }
 
     /// The smallest elaborated node whose span holds `offset` (an empty span holds its start);
-    /// on a parenthesis, the largest node the pair encloses — the parenthesized term, which has no
-    /// node of its own.
+    /// on a parenthesis, the node that the pair delimits, which a tuple and a nested action have,
+    /// or else the largest node the pair encloses — the parenthesized term.
     fn node_at(&self, offset: u32) -> Option<(Span, &Printed)> {
         if let Some(&(o, c)) = self.parens.get(&offset) {
+            let pair = Span::new(o as usize, c as usize + 1);
+            if let Some(ty) = self.node_of(pair) {
+                return Some((pair, ty));
+            }
             // (the nodes are sorted by where they start)
             let from = self.nodes.partition_point(|(s, _)| s.start <= o);
             let to = self.nodes.partition_point(|(s, _)| s.start <= c);

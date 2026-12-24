@@ -788,7 +788,7 @@ I363,x86-run: handle pidfd_open failure in fork_child and close /dev/null FD in 
 I364,x86-run: validate cmsghdr bounds directly in confine.c stays() (S16),PR #364,no,yes,3,fixed,x86-model/x86-run/test.c
 I375,antt-facade counts postfix field projections as extra arguments in `f (p).0 y` (V2),issue #375; fix offered in #396,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I376,"antt-facade refuses a macro's `$name` in `elim` cases, but accepts it in tuple and record patterns of `let`, `λ`, and `do` (V2)",issue #376; fix offered in #1666,no,yes,3,fixed,rattle/compiler/antt-facade/tests/terms.rs (a_macros_variable_is_refused_where_a_value_is_taken_apart)
-I377,AnTT hover reports a component's type on the parentheses of a tuple or nested action (D15),issue #377; fix offered in #1156,no,no,3,open,
+I377,AnTT hover reports a component's type on the parentheses of a tuple or nested action (D15),issue #377; fix offered in #1156,no,no,3,fixed,antt/crates/antt-elab/src/tests/ide.rs (tuple_parentheses_hover_as_the_tuple)
 I378,"`antt lsp` ignores `contentFormat: [""plaintext""]` and always returns Markdown hover responses (D15)",issue #378; fix offered in #1028,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (a_hover_comes_in_the_format_that_the_editor_prefers)
 I379,antt-facade's argument lookup counts its own synthetic wrapper name `it` as a use in the term (V2),issue #379; fix offered in #393,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I382,"1,004.5% faster O3 build planning and dispatch on 209 jobs (P2)",PR #382,no,no,5,open,
