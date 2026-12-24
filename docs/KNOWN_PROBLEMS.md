@@ -31,7 +31,7 @@ A new problem gets a row before anyone works on it.
 | Builds without proofs aren't memory safe | Operators and indexes are checked now, and where code relies on a contract it needs `unsafe`. Some listed memory bugs are left | `F8`, `F9` | 3 |
 | The front end silently changes programs | Listed bugs, by which a file can do something else than with Rust, even when proved | `FE1`–`FE69`, `F22` | 3 |
 | Contracts can say less than they seem to | 79 listed traps | `CT1`–`CT79` | 3 |
-| The proof checker can accept something false | 6 open cases, and 218 lesser ones. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
+| The proof checker can accept something false | A few open cases, and many lesser ones. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
 | Unsafe defaults | `HashMap` has a fixed public seed, so an attacker can make keys collide | `L15` | 3 |
 | The compiler can hang, crash or run out of memory | A listed hole, "even on a valid program" | `HO18`, `D5` | 3 |
