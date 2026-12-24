@@ -1,0 +1,91 @@
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:28:1
+   |
+28 | impl Count for Set<Ten> {
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:40:1
+   |
+40 | impl Gives for Set<Ten> {
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:52:1
+   |
+52 | impl Special for Set<Ten> {}
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:64:1
+   |
+64 | impl Special for (Set<Ten>, u8) {}
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:66:1
+   |
+66 | impl Special for &Set<Ten> {}
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:70:1
+   |
+70 | impl Aliased for Tens {}
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:74:1
+   |
+74 | impl Special for Box<dyn Runs<Set<Ten>>> {}
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:76:1
+   |
+76 | impl Special for fn(Set<Ten>) {}
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:82:1
+   |
+82 | impl Is<Set<Ten>> for Here {}
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:84:1
+   |
+84 | impl<T: Key> Count for (Set<T>,)
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:91:1
+   |
+91 | impl<T: Key, G: Gives<Out = Set<Ten>>> Count for (T, G) {
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+  --> names_inside.rt:99:1
+   |
+99 | impl Picks for Here {
+   | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+   --> names_inside.rt:105:1
+    |
+105 | impl Resolved for <Here as Picks>::Set {}
+    | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+   --> names_inside.rt:107:1
+    |
+107 | unsafe impl Send for Set<Ten> {}
+    | ^
+
+error: a trait's impl can't name another impl; wrap the type in a struct with its own impl
+   --> names_inside.rt:111:1
+    |
+111 | impl Marks for Set<Ten> as Named {}
+    | ^
+
+found 15 errors

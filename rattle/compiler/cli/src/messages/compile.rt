@@ -259,6 +259,8 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::AddsByName =>
             "neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl",
         Error::Overlap(_) => "this impl applies to some of the same types as",
+        Error::NamesAnImpl =>
+            "a trait's impl can't name another impl; wrap the type in a struct with its own impl",
         Error::BuiltInImpl => "the language decides whether this type implements this trait",
 
         Error::MissingType(_) =>

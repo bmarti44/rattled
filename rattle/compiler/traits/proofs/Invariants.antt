@@ -56,7 +56,7 @@ pub from Rattle.traits.crate.invariants.Check.Binders {𝓁} use
 pub from Rattle.traits.crate.invariants.Check {𝓁} use
     check-check_fields, check-check_header, check-check_item, check-check_namesakes,
     check-check_overlap, check-check_parts, check-check_tuple, check-has_written_drop,
-    check-lack_in_drop, check-may_rest_on_name, check-skipped_supertrait
+    check-lack_in_drop, check-may_rest_on_name, check-names_an_impl, check-skipped_supertrait
 pub from Rattle.traits.crate.invariants.Check.Circular {𝓁} use
     check-circular-add_families,
     check-circular-add_impls_in,

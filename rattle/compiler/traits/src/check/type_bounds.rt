@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `?Sized` parameters that are passed on.
+// Changed by the Rattled project: `?Sized` parameters that are passed on. Another check reads the bounds.
 
 //! A header that names a struct or an enum has to meet that type's bounds, as a body does. A bound
 //! has to meet those on its trait's parameters. And a `?Sized` parameter can't be the argument for one that
@@ -201,7 +201,7 @@ fn first_unmet(
 }
 
 /// A member's don't include those of its trait or its impl.
-fn own_bounds(item: &Item) -> SmallVec<Ty>
+pub(crate) fn own_bounds(item: &Item) -> SmallVec<Ty>
     requires { HasItsTypes item.now }
     ensures { HasAll item.now.table result }
 {

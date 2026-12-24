@@ -49,6 +49,9 @@ pub enum Error {
     /// Only by this name would the type have the trait, and neither is this crate's.
     AddsByName,
 
+    /// A trait's impl names another impl in its header, a bound or an associated type.
+    NamesAnImpl,
+
     /// The impl's name lacks this supertrait, whose own impl would bypass another with the name.
     SkippedSupertrait(ItemId),
 

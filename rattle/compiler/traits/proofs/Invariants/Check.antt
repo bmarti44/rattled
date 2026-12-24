@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `?Sized` at a type whose impl of `Drop` needs a size.
+-- Changed by the Rattled project: `?Sized` at a type whose impl of `Drop` needs a size, and impls whose
+-- headers name another.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Check {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -20,6 +21,7 @@ use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.traits.crate.given {𝓁} as goal
 from Rattle.types.specs.Closure.Closed use Knows
 from Rattle.types.specs.Known use Keeps
+from Rattle.types.specs.Ranges use HasAll
 
 abbrev pub check-check_fields : goal.check-check_fields-given {0}
 check-check_fields = record {
@@ -92,6 +94,9 @@ check-may_rest_on_name = record {
   loop-index =
       λ now. loops.Counted now.index-iterator-initial now.index-iterator λ index-index. Unit;
 }
+
+abbrev pub check-names_an_impl : goal.check-names_an_impl-given {0}
+check-names_an_impl = record { loop-walk = λ now. HasAll now.item.now.table now.walk }
 
 abbrev pub check-skipped_supertrait : goal.check-skipped_supertrait-given {0}
 check-skipped_supertrait = record {

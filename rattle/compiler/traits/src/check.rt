@@ -21,7 +21,7 @@ mod unsized_impls;
 
 ghost { from Rattle.traits.specs.Solving use Continues, IsReady };
 ghost { from Rattle.types.specs.Arity use HasChild };
-ghost { from Rattle.types.specs.Closure.Closed use HasItsParameters, Knows };
+ghost { from Rattle.types.specs.Closure.Closed use HasItsParameters, HasItsTypes, Knows };
 ghost {
   from Rattle.types.specs.Known use AddsFrom, IsImpl, IsImplIn, IsIn, IsItem, IsTrait, Keeps
 };
@@ -37,6 +37,7 @@ use crate::check::fallbacks::check_not_fallback;
 use crate::check::loose::check_not_lawful;
 use crate::check::orphans::{adds_a_vector, check_orphan, share_a_crate};
 use crate::check::thread_local::check_thread_local;
+use crate::check::type_bounds::own_bounds;
 use crate::impls::{candidate, header_for, implemented, is_fallback};
 use crate::mixing::chooses_named_impl;
 use crate::proved::{Solver, name_implements, trait_of_impl};
@@ -48,6 +49,7 @@ use methods::{check_complete, check_method, members};
 use types::proved::Inference;
 use types::{Access, Goal, Head, Item, ItemKind, Items, LangItem, Origin, Part, Ty, UnknownKind};
 use unsized_impls::check_unsized_impl;
+use walk::Preorder;
 
 /// The first error in an item, with the item or the member that it is in. It compares no lifetimes.
 /// `inference` is only scratch space.
@@ -179,6 +181,9 @@ fn check_header(
     }
     check_parts(&solver, inference, item, trait_id)?;
     check_complete(items, item, trait_id)?;
+    if items.known_impl(id).origin() == Origin::Written && names_an_impl(items, item, header) {
+        return Err(Error::NamesAnImpl);
+    }
 
     match impls.rule(trait_id) {
         Some(Rule::Copy) if has_written_drop(items, impls, item, header) => Err(
@@ -200,6 +205,25 @@ fn check_header(
             ) => check_fields(&solver, inference, item, trait_id, header),
         _ => check_clone(items, item, trait_id, header),
     }
+}
+
+/// Whether a named impl is in the header, a bound or an associated type. With one, an impl of `Count`
+/// could be for `Set<Ten>` and not for `Set<u8>`, and so give them two constants.
+fn names_an_impl(items: &Items, item: &Item, header: Ty) -> bool
+    requires item { HasItsTypes item.now }
+    requires has { Has item.now.table header }
+{
+    let mut walk = Preorder::new(header);
+    walk.enter(own_bounds(item).as_slice());
+    while let Some(part) = walk.next() {
+        if let Head::Impl(id) = item.table().head_at(part)
+            && items.find(id).is_some_and(|it| it.is_named_impl())
+        {
+            return true;
+        }
+        walk.enter(item.table().children_at(part));
+    }
+    false
 }
 
 /// A `&pin const` and a closure hold plain references to pinned places, so their clones mustn't

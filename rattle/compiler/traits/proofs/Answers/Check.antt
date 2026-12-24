@@ -24,7 +24,7 @@ from Rattle.types.specs.Closure.Closed use sort_at
 from Rattle.types.specs.Known use IsItem
 from RattleLemmas.Options use IsSome
 from RattleLemmas.Proofs.Quantifiers use All-head, All-tail
-from RattleLemmas.Proofs.Rules use elements
+from RattleLemmas.Proofs.Rules use common_steps, elements
 from RattleLemmas.Quantifiers use All
 from std.List use ◌∷◌
 from std.Path use refl, ◌≡◌
@@ -123,6 +123,13 @@ check-may_rest_on_name-loop-index-preserved known =
           ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
     loops.counted_step index-loop index-steps grind_qf
+
+pub check-names_an_impl-loop-walk-init : goal.check-names_an_impl-loop-walk-init-goal
+check-names_an_impl-loop-walk-init known =
+    first_of (grind usual, grind (usual, common_steps), grind (usual, elements))
+
+pub check-names_an_impl-loop-walk-preserved : goal.check-names_an_impl-loop-walk-preserved-goal
+check-names_an_impl-loop-walk-preserved known = grind (usual, common_steps)
 
 pub check-skipped_supertrait-has_supertrait-requires :
     goal.check-skipped_supertrait-has_supertrait-requires-goal

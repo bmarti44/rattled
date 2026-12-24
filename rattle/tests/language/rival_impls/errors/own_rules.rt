@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait's impl can't name another impl.
 
 // These rest on named impls, linear types, `Clone` by copying and a written `Fn`.
 
@@ -17,7 +18,7 @@ trait Other {}
 trait Held<X> {}
 
 impl<T: Key> Items for Set<T> {}
-impl Other for Set<Named> {}
+impl<T: Key> Other for Set<T> {}
 
 // Both hold for `Set<Named>`, though `Point` has no default impl.
 impl<T: Key> Held<T> for Set<T> {}
