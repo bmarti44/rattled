@@ -1,0 +1,9 @@
+1 against 9, 0
+1 against 1, 0
+0
+1 == 9, 1 against 9, 0
+1 against 1, 0
+0
+1 == 9, 1 against 9, 0
+1 against 9, 0
+1 == 9, 1 against 9, 0

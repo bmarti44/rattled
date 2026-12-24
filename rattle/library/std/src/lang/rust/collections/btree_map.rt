@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it says how a key is cloned, and an empty map has no backward range either.
+// Changed by the Rattled project: it says how a key is cloned, and `range` checks its ends as Rust's does, also on an empty map.
 
 //! What the dialect means by `btree_map`.
 
@@ -122,7 +122,7 @@ impl<K: LooseOrd, V> BTreeMap<K, V> {
         K: LooseBoundedBy<E>,
     {
         let (start, end) = (R::start_bound(&range), R::end_bound(&range));
-        self.check_range(start, end);
+        check_range(start, end);
         self.0.range_by(
             start,
             end,
@@ -139,24 +139,9 @@ impl<K: LooseOrd, V> BTreeMap<K, V> {
     where
         K: LooseBoundedBy<E>,
     {
-        self.check_range(R::start_bound(&range), R::end_bound(&range));
+        check_range(R::start_bound(&range), R::end_bound(&range));
         let (start, end) = self.ends_of(&range);
         self.0.range_mut_between(start, end)
-    }
-
-    #[partial]
-    #[inline]
-    fn check_range<E: LooseOrd>(&self, start: Bound<&E>, end: Bound<&E>) {
-        let is_backward = match (start, end) {
-            (Excluded(start), Excluded(end)) => LooseOrd::cmp(start, end).is_ge(),
-            (Included(start) | Excluded(start), Included(end) | Excluded(end)) => {
-                LooseOrd::cmp(start, end).is_gt()
-            }
-            _ => false,
-        };
-        if is_backward {
-            core::panicking::abort("the range starts after its end");
-        }
     }
 
     #[partial]
@@ -194,6 +179,20 @@ impl<K: LooseOrd, V> BTreeMap<K, V> {
             is_after,
             &|end: &E, stored: &K| K::compare_end(end, stored),
         )
+    }
+}
+
+/// It asks `==` and `>` as Rust's does, and in its order.
+#[partial]
+#[inline]
+fn check_range<E: LooseOrd>(start: Bound<&E>, end: Bound<&E>) {
+    let is_backward = match (start, end) {
+        (Excluded(start), Excluded(end)) => E::eq(start, end) || E::gt(start, end),
+        (Included(start) | Excluded(start), Included(end) | Excluded(end)) => E::gt(start, end),
+        _ => false,
+    };
+    if is_backward {
+        core::panicking::abort("the range starts after its end");
     }
 }
 
