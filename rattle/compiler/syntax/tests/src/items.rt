@@ -489,6 +489,7 @@ fn a_hint_is_left_out_and_no_other_attribute_is() {
         "{ S { #[clippy::a(r#r\"a\")] y } }",
         "{ S { #[allow::a] y } }",
         "{ S { #[allow(a), total] y } }",
+        "{ S { #[allow(unsafe)] y } }",
         "{ S { #[clippy::prelude::v1::test] y } }",
     ] {
         assert!(syntax::parse_body(text).is_err(), "{text}");

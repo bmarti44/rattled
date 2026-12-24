@@ -10,7 +10,7 @@ from Rattle.syntax.specs.Input use Input, size
 from Rattle.syntax.specs.Lookahead use
     Test, after_optional, after_token, at, at_word, holds, next, non, second, second_is, ◌and◌, ◌or◌
 from Rattle.syntax.types use
-    Bang, End, Identifier, OpenExpression, OpenPath, Quoted, SlashStar, Unknown
+    Bang, End, Identifier, OpenExpression, OpenPath, Quoted, SlashStar, Unknown, Unsafe
 from RattleLemmas.Tests use if◌then◌else◌
 from RattleLemmas.Text use codes
 from std.Bool use Bool, false, ◌&&◌
@@ -61,7 +61,7 @@ at_delimiter = at End or at Unknown or at SlashStar or next "[" or next "{" or n
 
 -- A hint holds none of these, so it can't hide code or a contract.
 abbrev pub at_stray : Test
-at_stray = at_delimiter or at_prefix or at_real_name or at_mark
+at_stray = at Unsafe or at_delimiter or at_prefix or at_real_name or at_mark
 
 unfoldable pub after_bracket : (limit : ℕ) → Input → Option Input
 after_bracket zero input = None

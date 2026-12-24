@@ -1,0 +1,7 @@
+error: this item has no `;` or braces at its end
+  --> skipped_rs.rs:18:26
+   |
+18 |     struct Hidden([u8; { #[allow(unsafe_code, unsafe)] 3 }]);
+   |                          ^
+
+found 1 error
