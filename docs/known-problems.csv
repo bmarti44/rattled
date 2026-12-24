@@ -473,8 +473,8 @@ V10,"Library theorems can conflate `dyn` contracts, ghost members or hidden type
 V11,"Inconsistent trait bounds, lifetime assumptions, `Send`/`Sync`, marker traits and `may_dangle` handling can make library theorems vacuous.","inventory; Known holes, trusted closure assumptions",no,yes,3,split,HO1-HO18
 V12,Named implementations can compromise dialect map/set ordering or provide multiple implementations where unsafe code expects uniqueness.,inventory; Known holes,no,yes,3,split,HO1-HO18
 V13,Calls during constant evaluation do not generally discharge the ordinary function preconditions.,"inventory; Example limitations, misleading contracts",yes,yes,3,open,
-V14,Contradictory preconditions and weakened specifications can turn a failing proof into a successful but useless one.,inventory; independent experiment; reports #369 #388 #1572 #1664 #1695,no,yes,2,open,
-V15,"No routine way to review changes in verification coverage, including lost guarantees, new assumptions and paths excluded from a claim.",inventory; PNG project's proof scope; reports #24 #90 #355,no,no,2,open,
+V14,Contradictory preconditions and weakened specifications can turn a failing proof into a successful but useless one.,inventory; independent experiment; reports #369 #388 #1572 #1664 #1695,no,yes,4,open,
+V15,"No routine way to review changes in verification coverage, including lost guarantees, new assumptions and paths excluded from a claim.",inventory; PNG project's proof scope; reports #24 #90 #355,no,no,4,open,
 V16,`prove!` is a proof-generation hint. Its assertion is outside the final theorem.,inventory; What is not claimed,no,no,4,open,
 V17,"The bare safety verdict permits wrong answers, hangs and panics unless stronger properties are specified.","inventory; Guide, example limitations, rattle-http; reports #1662",no,yes,4,open,
 V18,"Safe language constructs exist for which automatic proof generation has no rule. These include bounds, closures, statics, `dyn`, function pointers, async, locks, GATs, pinning and upcasts.","inventory; Unsupported proof generation, derivation rules",no,no,5,open,
@@ -523,7 +523,7 @@ B10,"Editing inputs during a build, copied trees, retained absolute paths and in
 B11,Optimized bytes can differ when type hashes coincide. Development optimization also depends on available address space.,"inventory; Known holes, trusted build; reports #85 #114",no,no,4,open,
 B12,"The optimizer is allowed to fall back or change nothing. Compiler success, progress, stack requirements and speed improvements have no theorem.","inventory; Build limits, backend",no,no,-,limit,"A theorem covers what the output does, not that the compiler finishes or how fast the output is. Phase 11 measures the speed"
 B13,Bootstrap scripts can replace the working compiler before success.,inventory; bootstrap script; reports #123 #1511,no,no,3,open,
-B14,"Some test and recheck scripts can lose failing exit statuses, omit tests or incorrectly mark incomplete work as complete.",inventory; reports #124 #171 #297 #299,no,yes,2,open,
+B14,"Some test and recheck scripts can lose failing exit statuses, omit tests or incorrectly mark incomplete work as complete.",inventory; reports #124 #171 #297 #299,no,yes,2,split,"I124, I171, I297, I299"
 B15,"Other gates have inconsistent hashes, invalid resource measurements, platform assumptions and argument-handling defects.",inventory; reports #18 #39 #134 #139 #268 #269 #296 #361,no,no,3,open,
 B16,"The published randomized front-end comparisons omit floats, threads, linear types and lifetime parameters. Some backend evidence is from earlier versions.",inventory; Testing coverage,no,no,2,open,
 S1,"Upstream explicitly excludes deployment and checking of hostile code. Source, dependency files, build scripts and the build host are trusted.","inventory; Root warning, adversary model",no,yes,-,limit,Building source from someone you don't trust needs a sandbox
@@ -594,9 +594,9 @@ C5,"No stable, independently specified general-purpose Rattle ABI. Cross-languag
 C6,"An export with the name of one of libc's functions, like `close`, replaces it with no warning.",rattle/compiler/backend/abi/ffi/README.md:44,yes,yes,3,open,
 C7,"An enum that comes from foreign code isn't masked, as a `bool` is. If the other side leaves stray high bits in it, the result is invalid and the import's axiom is false.",rattle/compiler/backend/abi/ffi/README.md:25,yes,yes,3,open,
 D1,Bootstrap takes an estimated 4–6 hours on 12 cores and 32 GiB. Ours took 4.7 hours on 4 cores and 16 GB. A rebuild from an existing compiler takes about 45 minutes. Ordinary use asks for 16 GiB and approximately 10 GB disk.,inventory; Build instructions; reports #1605 #1644,no,no,4,open,
-D2,"The full test and compiler-proof suites require about 90 and 45 minutes respectively, 32 GiB memory and 100 GB disk in the published setup. Independent dual-kernel reconstruction can require about 41 GB.","inventory; Testing, recheck",no,no,2,open,
+D2,"The full test and compiler-proof suites require about 90 and 45 minutes respectively, 32 GiB memory and 100 GB disk in the published setup. Independent dual-kernel reconstruction can require about 41 GB.","inventory; Testing, recheck",no,no,4,open,
 D3,"Bootstrap parallelism uses host memory and processor information, which can exceed container limits. Different stages use different controls. Healthy builds can be silent for an hour.","inventory; Bootstrap steps, workshop measurements, CI installation; reports #116",no,no,3,open,
-D4,"Incremental proof development and incremental execution are separate workflows. `.dev` checks are partial, and CLI watch/incremental builds require unproved mode and exclude O3.","inventory; Guide, CLI implementation",no,no,2,open,
+D4,"Incremental proof development and incremental execution are separate workflows. `.dev` checks are partial, and CLI watch/incremental builds require unproved mode and exclude O3.","inventory; Guide, CLI implementation",no,no,-,limit,"They answer two questions: `.dev` says which goals are open, and a quick build runs the program. A normal build does both. rattle/docs/GUIDE.md says which to use when"
 D5,"Large functions and crates can exceed proof budgets. The normal Rattle interface cannot raise all AnTT limits. Some compiler inputs can hang, panic or exhaust memory.","inventory; Reference, known holes, slow checks",no,yes,3,open,
 D6,"Incomplete or misleading compiler errors, missing source locations and generic internal-proof failure messages.","inventory; Error rendering, proof generator; reports #1519",no,no,3,open,
 D7,"No complete stable, machine-readable diagnostic interface covering builds, proofs and verdicts.",inventory; RattleKit; reports #64 #108,no,no,3,open,
@@ -816,7 +816,7 @@ I1635,"180% of stock CPU throughput loading 7,000 wide Rattle lists (P4)",PR #16
 I1640,Generated proof fails FitsStarred when an `ensures*` names a raw-pointer `result` (V19),issue #1640,no,no,5,open,
 I1655,"No warning for a match arm that binds every value, or for the unreachable arms after it (F19)",issue #1655,yes,yes,3,open,
 I1658,"Loop invariant not proven when two ways of a turn join after an if, though each way alone is (V19)",issue #1658,no,no,5,open,
-I1664,Could Rattle warn when a public function's requires clauses admit no inputs? (V14),issue #1664,no,yes,2,open,
+I1664,Could Rattle warn when a public function's requires clauses admit no inputs? (V14),issue #1664,no,yes,4,open,
 I1701,antt silently ignores `--process-memory` when its process is in several hundred groups (K22),issue #1701,yes,yes,3,open,
 I1703,"`std::io::read` states no limit on what it does, so a caller can't prove that it only reads (L3)",issue #1703,no,no,5,open,
 RT1,"In the Rust dialect, a slice's `strip_prefix` and `strip_suffix` call `eq` on the pattern's element, with the slice's as its argument. Rust does it the other way around.","rattle/library/core/src/lang/rust/slices.rt:157; random tests, seed 70001 of `library`",yes,yes,3,open,

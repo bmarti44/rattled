@@ -38,7 +38,7 @@ A new problem gets a row before anyone works on it.
 | The compiler can hang, crash or run out of memory | A listed hole, "even on a valid program" | `HO18`, `D5` | 3 |
 | Nothing is checked at start-up | A missing processor feature or a closed output goes unnoticed | `S7`, `S12` | 4 |
 | **Trust** | | | |
-| "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | `V8`, `V14`–`V17` | 2, 3, 4 |
+| "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | `V8`, `V14`–`V17` | 3, 4 |
 | The guarantees are hard to find | Spread over long lists of special cases | `M11` | 4 |
 | Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | `K1`, `K3`, `K5` | 1, 11 |
 | Nobody maintains it | No releases, no fixes, no way to report a security bug, not even a `--version` | `M1`–`M5`, `M7`, `P9` | 1, 4 |
