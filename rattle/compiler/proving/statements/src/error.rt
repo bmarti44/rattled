@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, of an import's
-// letters, of IO with no limit, and of tuples of one.
+// letters, of IO with no limit, of tuples of one, and of a hidden `Self-name`.
 
 //! Why an item has no statement.
 
@@ -368,6 +368,7 @@ pub enum Feature {
     SecondCopyLaw,
     FactsAtLevels,
     FamilyMembersInDyn,
+    SelfNameInDyn,
     FamilyMembersInDerive,
     GenericMethod,
     RankedGenericMethod,
@@ -445,6 +446,8 @@ impl Feature {
                 "proofs don't support deriving this trait yet under a bound whose trait has a bound on a `type Of<T>`; write the impl",
             Feature::FamilyMembersInDyn =>
                 "proofs don't yet support a `dyn` of a trait that bounds a type other than `Self` and has clauses or ghost members",
+            Feature::SelfNameInDyn =>
+                "a `dyn` has no `Self-name` or `Self-source` for its trait's starred clauses, so take a type parameter with that bound",
             Feature::RoutesDiffer =>
                 "proofs don't support two bounds that lead to one trait, and aren't known to get the same impl of it, yet",
             Feature::BoundOnCycle =>

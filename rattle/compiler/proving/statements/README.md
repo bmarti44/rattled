@@ -215,7 +215,7 @@ The default members of `Future` say nothing of its output, so a call through a `
 
 Any `dyn` has the default members of its supertraits, and of the bounds on an associated type that it leaves open. One in a field or a trait's method has its own trait's too. So it stands only for impls that keep those defaults.
 
-A `dyn`'s contract is part of its type's name, which can hold only a formula that binds no name (`logic/ownership/src/Formula/Carrying.antt`). So through a `dyn`, a starred clause `F` loses any part that binds one, such as `core`'s `value_in`. That part is false in a `requires*`, so the method can't be called, and gives nothing in an `ensures*`. A coercion has the goal `IsCarried F`, that nothing is lost. A caller needs that too, to pass on a ghost member's formula. In such a clause, `Self-name` is a placeholder that has no lifetime and that nobody can own. So a `dyn` of `core`'s `Allocator` needs a `'static` heap, which an arena lacks.
+A `dyn`'s contract is part of its type's name, which can hold only a formula that binds no name (`logic/ownership/src/Formula/Carrying.antt`). So through a `dyn`, a starred clause `F` loses any part that binds one, such as `core`'s `value_in`. That part is false in a `requires*`, so the method can't be called, and gives nothing in an `ensures*`. A coercion has the goal `IsCarried F`, that nothing is lost. A caller needs that too, to pass on a ghost member's formula. Nor can it have the hidden type's name, so a header can't have a `dyn` of a trait whose starred clauses name `Self-name`, as `core`'s `Allocator` does.
 
 A method with ghost parameters or several triples keeps them, but such a `dyn` is made and called only by hand. It can't be called under a `for<'a>`, or through an opened `dyn`.
 

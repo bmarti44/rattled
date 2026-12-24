@@ -18,10 +18,13 @@ proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.
   $(find -L "$core/proofs" -path '*/proofs/Impls*.antt' -printf '--antt ../proofs/%P=%p\n')
 
 {
-  printf '%s\n' 'from Prim.Native.Nat use ℕ' 'from RattleOwnership.Formula use Definition, ftrue' \
+  printf '%s\n' 'from Prim.Native.Nat use ℕ' 'from RattleOwnership.Formula use Definition, Formula, fown, ftrue' \
+    'from RattleLanguage.Value use Value' 'from RattleOwnership.Name use Name' \
     'pub from RattleOwnership.Model use Model' 'from std.Option use none' 'abbrev pub nothing {𝓁} : Definition {𝓁}' \
     'nothing = record { owned = λ _ _. ftrue; lent = λ _ _ _. ftrue; pinned = none; }' \
-    'abbrev pub Decided {𝓁} : Type 𝓁 → Type 𝓁' 'Decided = Dec'
+    'abbrev pub Decided {𝓁} : Type 𝓁 → Type 𝓁' 'Decided = Dec' \
+    'abbrev pub owned_as {𝓁} : ⦃name : Name {𝓁}⦄ → Model → Value → Formula {𝓁}' \
+    'owned_as ⦃name⦄ model value = fown name model value'
   for name in LIMIT side Item Е T lid partial total; do
     printf 'abbrev pub %s : ℕ\n%s = 5\n' "$name" "$name"
   done
@@ -285,6 +288,16 @@ refused 'leave that tuple out, or make it a struct' \
 refused 'leave that tuple out, or make it a struct' \
   'pub struct S<T> { pub t: T } pub fn f() { let g = |s: &S<((u8, u8),)>| requires { s.now.t.0 ≡ 1 } {}; }'
 accepted 'pub fn f() { let g = |t: (u8,), p: (u8, u8)| requires { p.0 ≡ t } {}; }'
+
+# What a `dyn` hides has no name.
+refused 'take a type parameter with that bound' 'pub fn f(heap: &dyn core::alloc::Allocator) {}'
+accepted 'pub fn f<A: core::alloc::Allocator>(heap: &A) {}'
+for owned in 'fown Self-name' 'fown Self-source.name' 'fown «Self-name»' 'fown «Self-source».name' 'owned_as ⦃name = Self-name⦄'; do
+  heap="ghost { from RattleOwnership.Formula use fown }; ghost { from Rattle.app.specs use owned_as };
+    pub trait Heap { fn open(&self) ensures* { $owned self-model self-mir }; }"
+  refused 'take a type parameter with that bound' "$heap pub fn f(heap: &dyn Heap) {}"
+  accepted "$heap pub fn f<H: Heap>(heap: &H) {}"
+done
 
 if ((misses)); then
   echo "$misses programs were not judged as expected"

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a closure's spec under `#![total]`.
+// Changed by the Rattled project: a closure's spec under `#![total]`, and a `dyn` that would hide `Self-name` is
+// refused.
 
 //! Goes through a crate's items.
 
@@ -16,7 +17,7 @@ use crate::names::{Library, Named, logic, part_name, quote_id};
 use crate::scope::implicit::{level_in, signature_with};
 use crate::summary::Marks;
 use crate::traits::Owed;
-use crate::traits::object_traits::hides_family_members;
+use crate::traits::object_traits::{hides_family_members, hides_self_name};
 use crate::uses::{self, Mentions};
 use crate::{
     Closure, Declared, Error, Feature, Flaw, Ghost, Summaries, Summary, data, functions, opaque,
@@ -317,6 +318,9 @@ fn state_located<'a>(
 
     let outcome = match hides_family_members(summaries, located.item) {
         Ok(true) => Err(Error::Unsupported(Feature::FamilyMembersInDyn)),
+        Ok(false) if hides_self_name(summaries, located.item) => Err(Error::Unsupported(
+            Feature::SelfNameInDyn,
+        )),
         Ok(false) if let Some(found) = description.and_then(|index| all.get(index)) => {
             let described = Written::new(summaries, *found);
             written.described_by = Some(found.item);

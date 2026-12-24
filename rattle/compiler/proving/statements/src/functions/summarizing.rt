@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `dyn` that would hide `Self-name` is refused.
 
 //! What other items may know of a function's contract.
 
@@ -11,7 +12,7 @@ use crate::clauses::{
 use crate::functions::{beside, contents, futures, is_exported, specs};
 use crate::opaque::opaque_type_of;
 use crate::scope::{Scope, Sort};
-use crate::summary::POINTER_FLAG;
+use crate::summary::{POINTER_FLAG, SELF_NAME};
 use crate::{Ghost, Summary};
 use base::Name;
 use types::{FunctionRef, Head};
@@ -130,6 +131,16 @@ fn words_of(function: FunctionRef<'_>, written: Option<syntax::Item<'_>>) -> Vec
     }
     if names_a_flag(function, written) {
         words.push(Name::new(POINTER_FLAG));
+    }
+    for keyword in ["requires", "ensures"] {
+        for clause in starred_clauses(written, keyword) {
+            let text = clause.as_str().as_bytes();
+            if syntax::antt_reads(text, SELF_NAME.as_bytes())
+                || syntax::antt_reads(text, "Self-source".as_bytes())
+            {
+                words.push(Name::new(SELF_NAME));
+            }
+        }
     }
     words
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: each function about IO has an `always io`.
+// Changed by the Rattled project: each function about IO has an `always io`, and a `dyn` that would hide
+// `Self-name` is refused.
 
 //! Each section is a crate over core. Most once had a statement that said less than its source does.
 //! A heading ends with what the error has to mention, or with `accepted`.
@@ -566,6 +567,35 @@ pub trait Read<'x> { fn get(&self) -> u8; }
 pub trait Sum { fn sum(self) -> u8 where for<'a> Self: Read<'a>; }
 
 pub fn keep<T>(it: T) -> T where for<'x> &'x T: Sum { it }
+
+// ---- A dyn has no name for its Self: SelfNameInDyn
+// Described: the description would mean the same placeholder.
+
+ghost { from RattleOwnership.Formula use fown };
+
+pub trait Heap {
+    fn open(&self)
+        ensures* { fown Self-name self-model self-mir };
+}
+
+pub fn f(heap: &dyn Heap)
+    ensures { ⊤ }
+{
+}
+
+// ---- A type parameter has one: accepted
+
+ghost { from RattleOwnership.Formula use fown };
+
+pub trait Heap {
+    fn open(&self)
+        ensures* { fown Self-name self-model self-mir };
+}
+
+pub fn f<H: Heap>(heap: &H)
+    ensures { ⊤ }
+{
+}
 
 // ---- A family's parameter has a long chain of supertraits above a member with no default: AtSearchLimit
 

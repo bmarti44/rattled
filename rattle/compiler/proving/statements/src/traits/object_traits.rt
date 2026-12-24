@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `dyn` that would hide `Self-name` is refused.
 
 //! Which traits a `dyn` can be stated for.
 
@@ -146,6 +147,36 @@ pub(crate) fn hides_family_members(
         }
     }
     Ok(false)
+}
+
+/// Whether a header has a `dyn` whose trait, or a supertrait of that, has a clause with `Self-name`. That would be a
+/// placeholder there, with no lifetime.
+pub(crate) fn hides_self_name(summaries: &Summaries, item: ItemRef<'_>) -> bool {
+    let (mut pending, mut seen) = (Vec::new(), Vec::new());
+    for ty in item.types() {
+        if ty.head() == Head::Dyn {
+            for bound in ty.children() {
+                if let HeadRef::Bound { of, .. } = bound.head_ref() {
+                    pending.push(of);
+                }
+            }
+        }
+    }
+    while let Some(declared) = pending.pop() {
+        if seen.contains(&declared.id()) {
+            continue;
+        }
+        seen.push(declared.id());
+        for id in declared.get().methods() {
+            if summaries.find(*id).is_some_and(|it| it.names_self()) {
+                return true;
+            }
+        }
+        for bound in bounds_of(declared) {
+            pending.push(bound.of);
+        }
+    }
+    false
 }
 
 /// Whether it or a supertrait bounds a type other than `Self`.
