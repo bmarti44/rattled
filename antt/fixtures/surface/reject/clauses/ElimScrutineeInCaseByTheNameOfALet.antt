@@ -1,0 +1,29 @@
+-- expect: reject [ScrutineeInCase] double
+-- code: scrutinee-used-in-a-case double
+-- also: [ScrutineeInCase] at-zero
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `m` is `n` by another name. Both cases also run at smaller values, for the hypothesis, and there `m` would still be the `n` from
+-- outside, though it reads as the value that is matched. Where no hypothesis is named the two are the same, and what is computed from
+-- `n` before the `elim` may be used in each case.
+data N : Type 0 where
+  zero : N
+  suc : N → N
+
+infixl 6 ◌+◌
+abbrev ◌+◌ : N → N → N
+zero + n = n
+suc m + n = suc (m + n)
+
+same : N → N
+same n = let m = n in elim n [ zero ↦ zero | suc k ↦ m ]
+
+computed : N → N
+computed n = let m = n + n in elim n [ zero ↦ zero | suc (k → h) ↦ m + h ]
+
+double : N → N
+double n = let m = n in elim n [ zero ↦ zero | suc (k → h) ↦ m + h ]
+
+at-zero : N → N
+at-zero n = let m = n in elim n [ zero ↦ m | suc (k → h) ↦ h ]

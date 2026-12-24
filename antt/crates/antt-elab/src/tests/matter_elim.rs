@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the advice says when a `let` is computed.
 
 //! The findings around an `elim` and a recursive call that the elaborator makes itself, beside the compiler of matches, each on a real text.
 
@@ -35,13 +36,13 @@ const ROWS: &[(&str, &str, &str, &str)] = &[
         "t : ℕ → ℕ\nt zero = zero\nt (suc m) = elim m [ zero ↦ zero | suc (k → h) ↦ both h (t m) ]\n",
         "m",
         r#"{"case":{"apart":null,"has_a_blank":false,"pattern":"suc k","variable":"m"},"code":"scrutinee-in-a-recursive-call"}"#,
-        "inside this case of `elim m [ … ]`, `m` is `suc k`, but a case of this `elim` names its induction hypothesis, so these cases also run at smaller values, where a recursive call at `m` still uses the `m` from outside; to keep the call at the outer `m`, bind it before the `elim`: `let r = … in elim m [ … r … ]`; to call at `suc k`, write `suc k`, or, if that is not structural, use nested clause patterns",
+        "inside this case of `elim m [ … ]`, `m` is `suc k`, but a case of this `elim` names its induction hypothesis, so these cases also run at smaller values, where a recursive call at `m` still uses the `m` from outside; to keep the call at the outer `m`, bind it before the `elim`: `let r = … in elim m [ … r … ]`, where `r` is computed once, before the fold; to call at `suc k`, write `suc k`, or, if that is not structural, use nested clause patterns",
     ),
     (
         "mod _ (x : ℕ) where\n  t : ℕ → ℕ\n  t zero = x\n  t (suc m) = elim x [ zero ↦ zero | suc (k → h) ↦ both h (t m) ]\n",
         "t m",
         r#"{"case":{"apart":null,"has_a_blank":false,"pattern":"suc k","variable":"x"},"code":"call-stands-at-the-scrutinee"}"#,
-        "inside this case of `elim x [ … ]`, `x` is `suc k`, but a case of this `elim` names its induction hypothesis, so these cases also run at smaller values, where a recursive call at `x` still uses the `x` from outside. This call does not name that variable, but it stands at it, as every recursive call here does: the variable is bound outside the function; bind the call before the `elim`, `let r = … in elim … [ … r … ]`, to keep it at the outer variable; or make that variable an argument of the function, so that each call says what stands for it",
+        "inside this case of `elim x [ … ]`, `x` is `suc k`, but a case of this `elim` names its induction hypothesis, so these cases also run at smaller values, where a recursive call at `x` still uses the `x` from outside. This call does not name that variable, but it stands at it, as every recursive call here does: the variable is bound outside the function; bind the call before the `elim`, `let r = … in elim … [ … r … ]`, to keep it at the outer variable: `r` is computed once, before the fold; or make that variable an argument of the function, so that each call says what stands for it",
     ),
     // the motives of an `elim … as`, and what it matches on
     (

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the `let` of `fold` is not the matched variable itself.
 
 //! `docs/primer.md`, with the pages `docs/primer-*.md` that hold its fine print, is true of this antt: its snippets stand in files
 //! that antt admits, the output it quotes is what antt prints, the slips it warns of get the errors it names, and the library names
@@ -376,9 +377,9 @@ fn each_slip_gets_the_error_the_primer_names() {
             "NotStructural:",
         ),
         (
-            "`fold 3 ≡ 9` by `refl` is refused",
+            "`fold 3 ≡ 12` by `refl` is refused",
             false,
-            "fold : ℕ → ℕ\nfold m = let j = m in elim m [ zero ↦ zero | suc (k → hk) ↦ suc (hk + j) ]\n\nnine : fold 3 ≡ 9\nunfolding fold\nnine = refl\n",
+            "fold : ℕ → ℕ\nfold m = let j = suc m in elim m [ zero ↦ zero | suc (k → hk) ↦ suc (hk + j) ]\n\ntwelve : fold 3 ≡ 12\nunfolding fold\ntwelve = refl\n",
             "TypeMismatch:",
         ),
         (

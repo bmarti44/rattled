@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `let` that is the matched variable is refused where a case names a hypothesis.
 
 //! What a name stands for at the head of a call (s4 §4.2, §4.11, §4.12; s6 §6.7).
 
@@ -289,6 +290,9 @@ impl El<'_, '_> {
         let mut named = self.named(cx, x);
         while let Some(Named::Subject(case)) = named {
             named = Some(self.subject_named(cx, case, at)?);
+        }
+        if let Some(Named::Level(level)) = named {
+            self.is_no_subject(cx, level, at)?;
         }
         self.as_named(cx, named, at)
     }

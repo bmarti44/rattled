@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a module is new.
+-- Changed by the Rattled project: some modules are new.
 
 mod ABlankAtAPretypeIsNotPassedOver
 mod ABlankBeforeAnAbsurdSplitIsNotPassedOver
@@ -134,6 +134,7 @@ mod ElimNotFlatMatchesAFieldThatAnIndexEquationTies
 mod ElimNotFlatWithAContextEntryAtAVariableThePatternDetermines
 mod ElimNotStructural
 mod ElimScrutineeInCase
+mod ElimScrutineeInCaseByTheNameOfALet
 mod ElimScrutineeTypeUndetermined
 mod ElimWithAMotiveForEachSortBindsADimensionTooMany
 mod ElimWithAMotiveForEachSortGivesEachHypothesisItsOwnSortsMotive

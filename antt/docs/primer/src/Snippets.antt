@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the `let` of `fold` is not the matched variable itself.
 -- Snippets.antt: the small examples of docs/primer.md, each under the tag the primer's test looks for.
 from std.Bool use Bool, false, true
 from std.HLevel use Π_prop
@@ -193,9 +194,9 @@ len v = elim v as (λ k w. ℕ) [ nil ↦ zero | cons a (w → h) ↦ suc h ]
 
 -- (§4.5: a fold, and no case split)
 fold : ℕ → ℕ
-fold m = let j = m in elim m [ zero ↦ zero | suc (k → hk) ↦ suc (hk + j) ]
+fold m = let j = suc m in elim m [ zero ↦ zero | suc (k → hk) ↦ suc (hk + j) ]
 
-fold_3 : fold 3 ≡ 12
+fold_3 : fold 3 ≡ 15
 unfolding fold
 fold_3 = refl
 

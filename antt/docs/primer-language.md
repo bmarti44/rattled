@@ -1,5 +1,5 @@
 # AnTT's primer, the fine print of §4: the language
-<!-- Changed by the Rattled project: grind tells texts apart, and some operators that were misread are not. -->
+<!-- Changed by the Rattled project: grind tells texts apart, some operators that were misread are not, and a `let` that is the matched variable is refused. -->
 
 The short form is `primer.md`, beside this page, under the same section numbers.
 Read that first.
@@ -461,15 +461,16 @@ is_zero' n = elim n as (λ x. Option (x ≡ zero)) [ zero ↦ some refl | suc m 
 ```
 
 `elim x [ … ]` is the eliminator of `x`'s data type: a fold over `x`, and no case split.
-Nothing outside the cases' own binders is refined: inside a case every other variable means what it means outside the `elim`, also one that is equal to `x`.
-Below, `j` is the whole `m` at every step, so `fold_3` holds: three steps of 1 + 3.
-Whoever reads `suc k` for `j` expects 9, and `fold 3 ≡ 9` by `refl` is refused.
+Nothing outside the cases' own binders is refined: inside a case every other variable means what it means outside the `elim`.
+So `let r = f x in elim x [ … r … ]` computes `r` once, before the fold.
+Below, `j` is 4 at every step of `fold 3`, so `fold_3` holds: three steps of 1 + 4.
+Whoever reads `suc k` for `m` in `j` expects 12, and `fold 3 ≡ 12` by `refl` is refused.
 
 ```antt
 fold : ℕ → ℕ
-fold m = let j = m in elim m [ zero ↦ zero | suc (k → hk) ↦ suc (hk + j) ]
+fold m = let j = suc m in elim m [ zero ↦ zero | suc (k → hk) ↦ suc (hk + j) ]
 
-fold_3 : fold 3 ≡ 12
+fold_3 : fold 3 ≡ 15
 unfolding fold
 fold_3 = refl
 ```
@@ -482,7 +483,9 @@ The type of a variable bound before the `elim` has the unmatched value.
 To write that type, put `_` for `x` where the rest decides it, or give the `elim` a motive, `elim x as (λ y. T) [ … ]`.
 There `T` is the type of the whole `elim`, with `y` for `x`.
 If the type of `x` has indices, the motive binds them first, implicit ones too: `elim v as (λ i y. T) [ … ]`.
-The check is a guard with gaps: another name for `x`, such as `j` above, can pass it.
+Where a case names its hypothesis, AnTT also refuses a `let` that is `x` by another name, `let y = x in elim x [ … y … ]`.
+Any other `let` is allowed, such as `j` above, also if it uses `x`: it keeps its value from outside.
+So is the mirror form, `let m = n in elim m [ … n … ]`, where `n` keeps its value from outside.
 
 All that is in scope where an `elim` stands is fixed, so no index equation of a case solves it.
 An implicit argument that comes next in the signature is in scope there too, named or not: no case of `elim t [ … ]` binds or refines it.

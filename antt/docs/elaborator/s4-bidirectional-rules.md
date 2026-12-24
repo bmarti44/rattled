@@ -2,7 +2,7 @@
 
 ## 4. The bidirectional rules
 
-<!-- Changed by the Rattled project: rules of look-ups are stricter. -->
+<!-- Changed by the Rattled project: rules of look-ups and of the matched variable's other names are stricter. -->
 
 `e ⇐ A` checks, `e ⇒ A` synthesizes, `↝ t` is the kernel's term.
 "`A` is `H`" speaks of the head form of `A`, definitions unfolded; "as it stands" unfolds none.
@@ -278,7 +278,7 @@ The compiler's rules are `matches/` §12; these are the elaborator's part.
   A name, application or projection is synthesized and compared ✗ `motive-has-another-type`; then `P ē e ≡` the goal ✗ `motive-gives-another-type`.
   **Several motives** are one for each sort, in order; under one, the other sorts get `Unit`.
 - R4.10.4 `elim [ … ]` opens the signature's leading implicit places itself, and its cases go on with the rest of the skeleton; a `[φ]` or `⦃x⦄` before the first explicit place is bound outside, with the implicit places before it.
-- R4.10.5 With no motive, a subject that is a local NAME is out of reach in the cases, where it would mean the unmatched value ✗ `scrutinee-used-in-a-case`.
+- R4.10.5 With no motive, a subject that is a local NAME is out of reach in the cases, where it would mean the unmatched value ✗ `scrutinee-used-in-a-case`. So is a `let` that is equal to it, where a case names a hypothesis.
   It may stand in a recursive call where it is only compared (R4.10.10), unless a case names its hypothesis; then a call at a name from outside the function is refused too.
 - R4.10.6 **The form waits whole.**
   If something is open in its types, the compiler is first run with no body read, to learn whether a judgment waits; then the form waits for that blank ✗w `match-needs-what-is-still-open`.

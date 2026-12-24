@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the advice says when a `let` is computed.
 
 //! `ScrutineeInCase`: the variable that an `elim` with no motive matches on is used inside one of its cases (spec §4.10).
 
@@ -74,7 +75,7 @@ impl Worded for Finding {
                 case.runs_at_smaller_values(to);
                 to.words(". This call does not name that variable, but it stands at it, as every recursive call here does: the variable is bound outside the function")
                     .advice()
-                    .words("bind the call before the `elim`, `let r = … in elim … [ … r … ]`, to keep it at the outer variable; or make that variable an argument of the function, so that each call says what stands for it");
+                    .words("bind the call before the `elim`, `let r = … in elim … [ … r … ]`, to keep it at the outer variable: `r` is computed once, before the fold; or make that variable an argument of the function, so that each call says what stands for it");
             }
             Finding::ScrutineeInARecursiveCall { case } => {
                 case.runs_at_smaller_values(to);
@@ -83,7 +84,7 @@ impl Worded for Finding {
                     .name(&case.variable)
                     .words("`, bind it before the `elim`: `let r = … in elim ")
                     .name(&case.variable)
-                    .words(" [ … r … ]`");
+                    .words(" [ … r … ]`, where `r` is computed once, before the fold");
                 if !case.is_a_blank() {
                     to.words("; to call at `")
                         .quoted(&case.pattern)

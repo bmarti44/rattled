@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `let` that is the matched variable is refused where a case names a hypothesis.
 
 //! The drivers: functions by clauses, blocks, the local `elim`, and a clause's leaf (matches 9.7, 12, 16; s4 §4.10).
 
@@ -32,7 +33,7 @@ use antt_tree::syntax::{
 use antt_tree::{Finding, Place as At};
 use antt_values::globals::Sort;
 use antt_values::hash::Set;
-use antt_values::{Binder, BlankId, DataId, Kind, Lenv, Node, Open, Scope, Tm, Val};
+use antt_values::{Binder, BlankId, DataId, Entry, Kind, Lenv, Node, Open, Scope, Tm, Val};
 use std::rc::Rc;
 
 /// What the text of a match holds beside its patterns.
@@ -978,6 +979,30 @@ impl El<'_, '_> {
             }
             true => Ok(it.outside),
         }
+    }
+
+    /// A `let` of this level that is the subject by another name may not be written where a case names a hypothesis: it would be taken for
+    /// the value that is matched.
+    pub fn is_no_subject(&mut self, cx: Cx, level: u32, at: At) -> Res {
+        if self.matches.hidden.is_empty() || self.m.entry_at(cx.k, level) != Entry::Let {
+            return Ok(());
+        }
+        let compared = self.ambient(cx).compared;
+        let subjects = self.names_of(cx).filter_map(|it| match it.1 {
+            Named::Subject(k) if k >= compared => Some(k),
+            _ => None,
+        });
+        for k in Vec::from_iter(subjects) {
+            let it = self.matches.hidden[k as usize];
+            if let (true, Named::Level(outside)) = (it.entered_again, it.outside) {
+                let [one, other] = [level, outside].map(|l| self.m.value_at(cx.k, l));
+                if self.m.force(one) == self.m.force(other) {
+                    let case = self.the_case(k);
+                    return Err(ScrutineeInCase::ScrutineeUsedInACase { case }.at(at));
+                }
+            }
+        }
+        Ok(())
     }
 }
 
