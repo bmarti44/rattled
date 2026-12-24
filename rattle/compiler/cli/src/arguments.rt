@@ -99,7 +99,8 @@ options:
                             argument; it takes the crate's specs, and not its own contracts
   --records FILE            the .contracts.records of each crate below, even indirectly, which make a
                             trial over its cache faster
-  --unproved-module MODULE  prove only as much of it as the other modules use
+  --unproved-module MODULE  prove only as much of it as the other modules use; its name ends in
+                            `unproved`
   --bodies FILE             a crate's bodies, which guide a verdict's optimizations
   --foreign-stack BYTES     with --image, how much stack foreign code can count on
                             (default: 100 KiB)

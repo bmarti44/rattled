@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it lists what `--explain` found.
+// Changed by the Rattled project: it lists what `--explain` found, and refuses an unproved module by its name.
 
 //! The files that a proving step's errors can be in.
 
@@ -179,6 +179,10 @@ impl<'a> Sources<'a> {
                 ),
                 Error::NotOnlyAModule(name) => format!(
                     "error: `{}` can't be left unproved, since it isn't a module like `fs-names`, or another item has its name\n\n",
+                    name.as_str()
+                ),
+                Error::HidesItsLack(name) => format!(
+                    "error: `{}` can't be left unproved, since its name has to end in `unproved`, so that its readers know\n\n",
                     name.as_str()
                 ),
                 Error::NoContract(name) => format!(

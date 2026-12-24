@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: an unproved module says so in its name.
 
 # A body may mention something that has no statement in the logic. Its author is told what that is.
 source "$(dirname "$0")/steps.sh"
@@ -70,15 +71,15 @@ refused() {
 }
 
 # In an unproved module a function may have such a signature, and then only proved callers are refused.
-raw='pub mod raw {
+raw='pub mod raw_unproved {
   pub fn pass<T>(it: lib::MaybeUninit<T>) -> lib::MaybeUninit<T> { it }
   pub fn nothing() -> lib::MaybeUninit<u8> { nothing() }
 }'
-prove "$raw pub trait A { fn a(&self); } pub fn f<T: A>(it: &T) { it.a() }" --unproved-module raw
+prove "$raw pub trait A { fn a(&self); } pub fn f<T: A>(it: &T) { it.a() }" --unproved-module raw_unproved
 proving_step typing app --contracts "$work/lib.contracts" "$work/app.theorem"
 told "$raw" "proofs don't support a type here"
-told "$raw fn f() { raw::nothing(); }" 'a proved function uses `app::raw::nothing`' --unproved-module raw
-told "${raw/ \{ it \}/ always \{ ⊥ \} \{ it \}}" 'app.rt:2' --unproved-module raw
+told "$raw fn f() { raw_unproved::nothing(); }" 'a proved function uses `app::raw_unproved::nothing`' --unproved-module raw_unproved
+told "${raw/ \{ it \}/ always \{ ⊥ \} \{ it \}}" 'app.rt:2' --unproved-module raw_unproved
 told 'fn f() { lib::nothing(); }' 'a proved function uses `lib::nothing`'
 told 'fn f() { lib::endless::<u8>() }' 'a proved function uses `lib::endless`'
 
@@ -125,7 +126,7 @@ pub trait Has { type Of; fn count() -> u8; }
 impl Has for u16 { type Of = u8; fn count() -> u8 { 2 } }
 pub fn count<T: Has>() -> u8 { T::count() }
 
-pub mod raw {
+pub mod raw_unproved {
   pub struct Buffer(crate::MaybeUninit<u8>, pub u8);
   pub struct Holder(pub Buffer);
   impl crate::Has for u8 { type Of = Holder; fn count() -> u8 { 1 } }
@@ -139,18 +140,18 @@ for it in interface codegen-interface; do
   step $it lib "$work/lib.rt"
 done
 proving_step contracts lib "$work/lib.rt"
-proving_step theorem lib --unproved-module raw --contracts "$work/lib.contracts" "$work/lib.rt"
+proving_step theorem lib --unproved-module raw_unproved --contracts "$work/lib.contracts" "$work/lib.rt"
 
 prove 'fn main() -> u8 { lib::seven() | lib::count::<u16>() }' --codegen-interface "$work/lib.codegen-interface"
 proving_step verdict app "$work"/{lib,app}.theorem
 
-needs='this needs `lib::raw::'
-told 'pub struct Mine(lib::raw::Holder);' "$needs"
-told 'pub fn f(it: lib::raw::Holder) -> lib::raw::Holder { it }' "$needs"
-told 'fn g<T>() {} fn f() { g::<lib::raw::Holder>() }' "$needs"
+needs='this needs `lib::raw_unproved::'
+told 'pub struct Mine(lib::raw_unproved::Holder);' "$needs"
+told 'pub fn f(it: lib::raw_unproved::Holder) -> lib::raw_unproved::Holder { it }' "$needs"
+told 'fn g<T>() {} fn f() { g::<lib::raw_unproved::Holder>() }' "$needs"
 told 'fn f() -> u8 { lib::count::<u8>() }' "$needs"
-told 'fn f<T: lib::raw::Fill>() {}' 'this needs `lib::raw::Fill'
-prove 'mod rest { pub struct Mine(lib::raw::Holder); }' --unproved-module rest
-told 'mod rest { pub struct Mine(lib::MaybeUninit<u8>); }' "proofs don't support a type here"
-told 'mod rest { pub struct Mine(lib::MaybeUninit<u8>); } struct Outer(rest::Mine);' \
-  'this needs `app::rest::Mine`' --unproved-module rest
+told 'fn f<T: lib::raw_unproved::Fill>() {}' 'this needs `lib::raw_unproved::Fill'
+prove 'mod rest_unproved { pub struct Mine(lib::raw_unproved::Holder); }' --unproved-module rest_unproved
+told 'mod rest_unproved { pub struct Mine(lib::MaybeUninit<u8>); }' "proofs don't support a type here"
+told 'mod rest_unproved { pub struct Mine(lib::MaybeUninit<u8>); } struct Outer(rest_unproved::Mine);' \
+  'this needs `app::rest_unproved::Mine`' --unproved-module rest_unproved

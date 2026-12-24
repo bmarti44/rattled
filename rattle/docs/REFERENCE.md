@@ -75,7 +75,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `crate_edition`, `crate_features`, `crate_env`, `debug_assertions` | The edition (2021 or 2024), `cfg` features, `env!` values and debug assertions of its `.rs` files |
 | `proved` | `False` skips its proofs, and [the program checks itself](#a-program-without-proofs) |
 | `unchecked` | `True` leaves out those checks |
-| `unproved` | Modules that its theorem leaves out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant that is computed while compiling may call into such a module, since proofs see only its value. |
+| `unproved` | Modules whose names end in `unproved`. Its theorem leaves them out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant that is computed while compiling may call into such a module, since proofs see only its value. |
 | `axioms` | [The axioms](#axioms) that its specs and proofs may use |
 | `logic` | A `rattle_logic`, if its specs or proofs import other AnTT libraries |
 | `sliced` | Each verdict takes only the items that the program reaches, which is faster for a large library |

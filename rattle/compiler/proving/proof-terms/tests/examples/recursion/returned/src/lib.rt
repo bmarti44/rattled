@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the unproved module says so in its name.
 
 //! Functions that return an `impl Trait`, and call each other.
 
@@ -37,7 +38,7 @@ fn wrapped(n: u32) -> impl Number {
 }
 
 /// These can't be proved, which doesn't stop the rest.
-pub mod futures {
+pub mod futures_unproved {
     pub async fn first() {
         let _later = second();
     }

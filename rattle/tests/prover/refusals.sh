@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests of a clause's variables, and of a tactic in a clause.
+# Changed by the Rattled project: tests of a clause's variables, of a tactic in a clause, and of an unproved
+# module's name.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -821,10 +822,10 @@ refuses typing "type check with .*depth 1" "$work/theorem" --max-type-depth 1
 refuses verdict "type check with .*depth 1" "$work/theorem" --max-type-depth 1
 
 # Each thread gets room for the proved thread locals alone.
-echo 'mod rest { #[thread_local] static COUNT: u8; pub fn count() -> u8 { unsafe { *&COUNT } } }
+echo 'mod rest_unproved { #[thread_local] static COUNT: u8; pub fn count() -> u8 { unsafe { *&COUNT } } }
 fn main() -> u8 { 7 }' > "$work/main.rt"
 step contracts
-step theorem --contracts "$work/contracts" --unproved-module rest
+step theorem --contracts "$work/contracts" --unproved-module rest_unproved
 run verdict "$work/theorem"
 
 # Only what main reaches is compiled.
@@ -850,6 +851,11 @@ refused "isn't a module" --unproved-module rest::inner
 echo 'pub struct S; impl S { pub fn f() -> u8 ensures { result ≡ 3 } { 7 } }' > "$work/main.rt"
 step contracts
 refused "no function's name starts with" --unproved-module impl
+
+# Who reads a module's name has to see that nothing proves it.
+echo 'pub mod rest { pub fn f() -> u8 ensures { result ≡ 3 } { 7 } }' > "$work/main.rt"
+step contracts
+refused "its name has to end in" --unproved-module rest
 
 # A library's theorem assumes what its author says of a thread local, so its type check tests that.
 cat > "$work/Invariants.antt" << 'END'
@@ -896,12 +902,12 @@ step theorem --contracts "$work/contracts"
 refuses verdict "getpid.*which is foreign" "$work/theorem"
 
 # Nothing is assumed of an unsafe one until it says when it may be called, so only unproved code can call it.
-calls='mod calls { fn close_any(it: u32) { unsafe { crate::close(it) } } }'
+calls='mod calls_unproved { fn close_any(it: u32) { unsafe { crate::close(it) } } }'
 echo "unsafe extern \"C\" { fn close(it: u32); } $calls" > "$work/main.rt"
 step contracts
 refused "app::close.*foreign and unsafe"
 grep -qF "main.rt:1:21" "$work/errors"
-step theorem --contracts "$work/contracts" --unproved-module calls
+step theorem --contracts "$work/contracts" --unproved-module calls_unproved
 
 echo "unsafe extern \"C\" { fn close(it: u32) requires { 2 < it }; } $calls" > "$work/main.rt"
 step contracts

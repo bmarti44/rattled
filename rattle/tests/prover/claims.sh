@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: marks on a default body and on a closure.
+# Changed by the Rattled project: marks on a default body and on a closure, and an unproved module's name.
 
 # Only a generated proof checks a prove!, so one that it doesn't reach is refused.
 source "$(dirname "$0")/steps.sh"
@@ -241,5 +241,5 @@ pub struct Both<const N: usize> where At<N>: Has { a: <At<N> as Has>::Out, b: <A
   'Both-is_parametric' 1
 
 # Proved code relies on a marker's impl wherever it is written.
-below='--unproved-module loose' refused \
-  'struct Shared(core::cell::Cell<u8>); mod loose { unsafe impl Sync for super::Shared {} }' 'another thread have a field' 1
+below='--unproved-module loose_unproved' refused \
+  'struct Shared(core::cell::Cell<u8>); mod loose_unproved { unsafe impl Sync for super::Shared {} }' 'another thread have a field' 1

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict that takes whole crates.
+# Changed by the Rattled project: a verdict that takes whole crates, and the names of unproved modules.
 
 # A verdict takes only what its program reaches of a sliced crate, and still checks all of that.
 source "$(dirname "$0")/steps.sh"
@@ -27,7 +27,7 @@ pub fn through<T: Give>(it: T) -> u8 { it.give() }
 pub trait Step { const BY: isize; }
 impl Step for u8 { const BY: isize = -1; }
 pub fn step<T: Step>() -> isize { T::BY }
-pub mod raw {
+pub mod raw_unproved {
     pub static TEN: u8 = 10;
     pub fn eight() -> u8 { 8 }
     pub struct Eight;
@@ -42,7 +42,7 @@ END
 proofs=(--antt "Lib.antt=$work/Lib.antt")
 
 prove_library() {
-  proving_step theorem lib --sliced --unproved-module raw --contracts "$work/lib.contracts" "${proofs[@]}" "$work/lib.rt"
+  proving_step theorem lib --sliced --unproved-module raw_unproved --contracts "$work/lib.contracts" "${proofs[@]}" "$work/lib.rt"
 }
 
 # Takes the body of a `main` that claims to return 7.
@@ -79,7 +79,7 @@ grep -aq lib::nine "$work/app.verdict" || fail "the MIR lacks a function that ma
 ! grep -aq lib::MARK "$work/app.verdict" || fail "the MIR has a static that nothing reaches"
 proving_step verdict app --mir --whole-crates "$work"/{lib,app}.theorem
 grep -aq lib::MARK "$work/app.verdict" || fail "the MIR lacks a static, though the verdict takes whole crates"
-for it in 'function lib::raw::eight' 'static lib::raw::TEN'; do
+for it in 'function lib::raw_unproved::eight' 'static lib::raw_unproved::TEN'; do
   grep -qx "$it" "$work/app.verdict.left_out" || fail "the list lacks the $it of an unproved module"
 done
 ! grep -q 'lib::[^r]' "$work/app.verdict.left_out" || fail "the list has an item that is proved"
@@ -91,8 +91,8 @@ verdict 7
 verdict 'lib::step::<u8>(); 7'
 
 # Nothing in an unproved module may be reached, whether directly or through a bound.
-for call in 'lib::raw::eight()' 'lib::through(lib::raw::Eight)'; do
-  if ! fails verdict "$call; 7" || ! grep -q "lib::raw::.*theorem leaves out" "$work/errors"; then
+for call in 'lib::raw_unproved::eight()' 'lib::through(lib::raw_unproved::Eight)'; do
+  if ! fails verdict "$call; 7" || ! grep -q "lib::raw_unproved::.*theorem leaves out" "$work/errors"; then
     cat "$work/errors"
     fail "expected a refusal of $call"
   fi
@@ -113,22 +113,22 @@ fi
 echo '#[lang = "prelude"] pub mod prelude {}
 #[lang = "drop"] pub trait Drop { fn drop(&mut self); }
 pub fn proved() {}
-pub mod rest { pub fn unproved() {} }' > "$work/lib.rt"
+pub mod rest_unproved { pub fn unproved() {} }' > "$work/lib.rt"
 cat > "$work/mid.rt" << 'END'
 pub fn seven() -> u8 { 7 }
-pub fn calls() { lib::rest::unproved() }
+pub fn calls() { lib::rest_unproved::unproved() }
 pub fn calls_that() { calls() }
-static POINTER: fn() = lib::rest::unproved;
+static POINTER: fn() = lib::rest_unproved::unproved;
 pub fn points() -> &'static fn() { &POINTER }
 static TWIN: fn() = lib::proved;
 pub fn points_well() -> &'static fn() { &TWIN }
 pub trait Two { fn used(&self) -> u8; fn unused(&self); }
 pub struct Both;
-impl Two for Both { fn used(&self) -> u8 { 7 } fn unused(&self) { lib::rest::unproved() } }
+impl Two for Both { fn used(&self) -> u8 { 7 } fn unused(&self) { lib::rest_unproved::unproved() } }
 pub static BOTH: Both = Both;
 pub fn through<T: Two>(it: &T) -> u8 { it.used() }
 pub struct Loud;
-impl lib::Drop for Loud { fn drop(&mut self) { lib::rest::unproved() } }
+impl lib::Drop for Loud { fn drop(&mut self) { lib::rest_unproved::unproved() } }
 pub fn discard<T: lib::Drop>(_it: T) {}
 END
 
@@ -136,7 +136,7 @@ for it in interface codegen-interface; do
   step $it lib "$work/lib.rt"
 done
 proving_step contracts lib "$work/lib.rt"
-proving_step theorem lib --sliced --unproved-module rest --contracts "$work/lib.contracts" "$work/lib.rt"
+proving_step theorem lib --sliced --unproved-module rest_unproved --contracts "$work/lib.contracts" "$work/lib.rt"
 
 on_lib=(--interface "$work/lib.interface" --codegen-interface "$work/lib.codegen-interface")
 for it in interface codegen-interface; do
@@ -165,11 +165,11 @@ refused() {
 whole=
 proving_step theorem mid --sliced "${on_lib[@]}" "$work/mid.rt"
 verdict_over_mid 'mid::seven()'
-whole=--whole-crates refused 'needs `lib::rest::unproved`' 'mid::seven()'
-refused 'needs `lib::rest::unproved`' 'mid::calls(); 7'
-refused 'needs `lib::rest::unproved`' 'mid::calls_that(); 7'
-refused 'needs `lib::rest::unproved`' 'mid::through(&mid::BOTH)'
-refused 'needs `lib::rest::unproved`' 'mid::discard(mid::Loud); 7'
+whole=--whole-crates refused 'needs `lib::rest_unproved::unproved`' 'mid::seven()'
+refused 'needs `lib::rest_unproved::unproved`' 'mid::calls(); 7'
+refused 'needs `lib::rest_unproved::unproved`' 'mid::calls_that(); 7'
+refused 'needs `lib::rest_unproved::unproved`' 'mid::through(&mid::BOTH)'
+refused 'needs `lib::rest_unproved::unproved`' 'mid::discard(mid::Loud); 7'
 
 # The search that words those errors doesn't read statics, so only antt refuses this one.
 refused 'in `Rattle.mid.crate.link`' 'mid::points(); 7'

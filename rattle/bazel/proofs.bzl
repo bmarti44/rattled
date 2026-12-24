@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests on.
+# Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests on, and what
+# `unproved` may name.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -317,7 +318,7 @@ PROOF_ATTRIBUTES = CHECKED_ATTRIBUTES | {
     "processor": attr.string(values = ["", "x86-64-v3", "x86-64-v4+vbmi2+vnni+vpopcntdq"], doc = "With `x86-64-v4+vbmi2+vnni+vpopcntdq`, its `asm fn`s for that processor run their code. A program and the crates below it that have such functions have to agree, and a verdict with such code holds only there. An unproved build ignores this."),
     "sliced": attr.bool(doc = "Whether each verdict takes only the items that the program's unsliced crates reach, and links and type checks those again. That is faster for a large library of which programs use little."),
     "specs": attr.label_list(doc = "The files of its specs/ and lemmas/.", allow_files = [".antt"]),
-    "unproved": attr.string_list(doc = "Modules, like `io-error`, that its theorem leaves out, but for what the others use. A program that needs the rest gets no verdict."),
+    "unproved": attr.string_list(doc = "Modules, like `io-unproved`, that its theorem leaves out, but for what the others use. Their names end in `unproved`. A program that needs the rest gets no verdict."),
     "_linux_logic": attr.label(default = "//bazel:checked_linux_logic"),
 }
 

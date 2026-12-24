@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no clause may have the name that `--explain` is given.
+// Changed by the Rattled project: no clause may have the name that `--explain` is given, and an unproved module's
+// name says so.
 
 //! Why a step failed.
 
@@ -34,6 +35,8 @@ pub enum Error {
     NoSuchClause(Name),
     /// This is listed as an unproved module, and another kind of item has that path.
     NotOnlyAModule(Name),
+    /// This is listed as an unproved module, and its name doesn't end in `unproved`.
+    HidesItsLack(Name),
     /// A closure's text doesn't parse on its own.
     Syntax(Location, syntax::Error),
     /// One of the bodies has a borrow error.

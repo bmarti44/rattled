@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a definition under its crate's mark, an allocator's under its table, and a mark on a
-# default body.
+# Changed by the Rattled project: a definition under its crate's mark, an allocator's under its table, a mark on a
+# default body, and the names of unproved modules.
 
 # Links crates that define what a crate below them declares, and checks what the verdict refuses.
 source "$(dirname "$0")/steps.sh"
@@ -70,7 +70,7 @@ verdict low user
 refused 'low user gives' '`gives` and `app` both define `low::extern-g`'
 
 # So it is if a theorem leaves one of them out.
-proofs='--unproved-module m' prove skips 'mod m { #[unsafe(defines(low::g))] fn g() -> u8 { 5 } }' low
+proofs='--unproved-module m_unproved' prove skips 'mod m_unproved { #[unsafe(defines(low::g))] fn g() -> u8 { 5 } }' low
 refused 'low user skips' '`skips` and `app` both define `low::extern-g`'
 
 for name in low user gives app; do
@@ -107,8 +107,8 @@ pub mod m { unsafe extern "Rattle" { pub safe fn zero() -> u8 ensures { result â
 prove app "$defines { 1 } #[unsafe(defines(other::f))] fn f() -> u8 { 2 }" low user gives other
 verdict low user gives other
 wrong='#[unsafe(defines(other::m::zero))] fn zero() -> u8 { 1 }'
-proofs='--unproved-module m' prove app "$defines { 1 } mod m { $wrong }" low user other
-proofs='--unproved-module m' unprovable other-m-extern-zero "$defines { 1 } $wrong mod m { fn g() {} }" low user other
+proofs='--unproved-module m_unproved' prove app "$defines { 1 } mod m_unproved { $wrong }" low user other
+proofs='--unproved-module m_unproved' unprovable other-m-extern-zero "$defines { 1 } $wrong mod m_unproved { fn g() {} }" low user other
 unprovable 'marked `total`' "$defines { 1 } #[unsafe(defines(other::endless))] fn endless() { loop {} }" low user other
 
 # One that may panic or run forever by its declaration says so too.
