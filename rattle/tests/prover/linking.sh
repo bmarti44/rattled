@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a definition under its crate's mark, an allocator's under its table, a mark on a
-# default body, and the names of unproved modules.
+# default body, the names of unproved modules, and a missing file of contracts.
 
 # Links crates that define what a crate below them declares, and checks what the verdict refuses.
 source "$(dirname "$0")/steps.sh"
@@ -300,3 +300,11 @@ enum Maybe { No, Yes(Held) } static NO: Maybe = Maybe::No;
 #[unsafe(defines(other::f))] fn f() -> u8 { match &NO { Maybe::No => 0, Maybe::Yes(_) => 1 } }' other
 prove app "$held fn main() -> u8 { other::f() }" other low
 verdict other low
+
+# An error of the typing step says that it may lack a crate's contracts.
+if ! fails proving_step typing app --contracts "$work/low.contracts" "$work/app.theorem" ||
+  ! grep -q 'needs the `--contracts` of every crate below' "$work/errors"; then
+  echo "expected an error about the missing contracts"
+  cat "$work/errors"
+  exit 1
+fi

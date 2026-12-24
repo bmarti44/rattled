@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it lists what `--explain` found, and refuses an unproved module by its name.
+// Changed by the Rattled project: it lists what `--explain` found, and refuses an unproved module
+// by its name, and an error of MIR's types names the contracts that may be missing.
 
 //! The files that a proving step's errors can be in.
 
@@ -273,12 +274,13 @@ impl<'a> Sources<'a> {
                     "error: `{}` would run its body, since its crate was proved without `--processor` (`processor` in Bazel)\n\n",
                     name.as_str()
                 ),
-                Error::NotTyped(krate, _, reason) if reason.contains("step limit") => format!(
+                Error::NotTyped(krate, _, reason)
+                    if reason.contains("step limit") || reason.contains("outgrew the memory limit") => format!(
                     "error: a function of `{}` is too large for the check of its MIR's types\n    split the longest ones into smaller functions\n\n",
                     krate.as_str()
                 ),
                 Error::NotTyped(krate, limits, reason) => format!(
-                    "error: the MIR of `{}` fails its type check with `--max-type-depth {}`\n    if a larger one doesn't help, this is a compiler bug\n    {reason}\n\n",
+                    "error: the MIR of `{}` fails its type check with `--max-type-depth {}`\n    the typing step needs the `--contracts` of every crate below this one, even indirectly\n    if none is missing and a larger depth doesn't help, this is a compiler bug\n    {reason}\n\n",
                     krate.as_str(),
                     limits.max_type_depth()
                 ),
