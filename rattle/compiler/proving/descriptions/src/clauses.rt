@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `bounds-end` and `bounds-panic` are taken.
 
 //! A function's clauses, and its plain ones as terms.
 
@@ -391,6 +392,7 @@ impl<'a> Clauses<'a> {
             names.push("requires");
             names.push("ensures");
         }
+        names.extend_from_slice(&["bounds-end", "bounds-panic"]);
         generics.check_names(&names, &self.parameters)
     }
 

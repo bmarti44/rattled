@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: two cases about a type parameter `bounds`.
 
 //! Sections as in `refused.rt`, about what a name in a clause means.
 
@@ -831,4 +832,28 @@ pub fn seven() -> u8
     spec { λ run. partial (λ _. any_effects) requires run ensures }
 {
     7
+}
+
+// ---- A bound's type would hide what bounds panics: AmbiguousName
+
+pub trait Source {
+    type panic;
+}
+
+pub fn f<bounds: Source>(it: bounds::panic) -> bounds::panic
+    ensures { result ≡ it }
+{
+    it
+}
+
+// ---- That parameter has no such type: accepted
+
+pub trait Source {
+    type Item;
+}
+
+pub fn f<bounds: Source>(it: bounds::Item) -> bounds::Item
+    ensures { result ≡ it }
+{
+    it
 }

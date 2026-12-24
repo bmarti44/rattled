@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a `spec` beside clauses is checked against its crate's marks.
+// Changed by the Rattled project: a `spec` beside clauses is checked against its crate's marks. A type
+// parameter `bounds` can't have a type `panic` or `end`.
 
 //! A function's clauses and its contract.
 
@@ -662,6 +663,8 @@ impl<'w, 'a> Function<'w, 'a> {
         if clauses::limit_of(written.syntax).is_some() {
             names.push("limited_to");
         }
+        names.push("bounds-end");
+        names.push("bounds-panic");
         for slot in self.terms.scope.slots() {
             names.push(slot.name.as_str());
         }
