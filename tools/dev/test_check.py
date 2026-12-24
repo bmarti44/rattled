@@ -149,6 +149,10 @@ class PlantedFaults(unittest.TestCase):
         self.problem("yes,no,3,open,")
         self.assertEqual(self.check(), "FAIL problems")
 
+    def test_comma_outside_of_quotes(self):
+        self.problem("no,no,3,fixed,SECURITY.md (this, that)")
+        self.assertEqual(self.check(), "FAIL problems")
+
     def test_limit_that_has_a_phase(self):
         self.problem("no,no,3,limit,A reason")
         self.assertEqual(self.check(), "FAIL problems")

@@ -15,6 +15,7 @@ What is wrong with Rattle and Rattled, as far as we know, and the phase of [the 
 | `I` and a number | Upstream's issue or pull request with that number |
 | `RT` and a number | Differences from Rust that our [random tests](../tools/ci/random_tests.py) found |
 | Other letters | An inventory made for this project from the source, the documents, two outside audits, the press and public discussions |
+| Higher numbers than these, and `F24` on | Found since, most of them by the judges of our own changes |
 
 - `source` gives the evidence. Line numbers are those of upstream's commit `3237c1496`.
 - `silent` means that the compiler, the checker or the library gives a wrong result with no error. That always blocks 1.0.

@@ -145,6 +145,8 @@ def problems(tree):
             wrong.append(f"{file}: {id} is {status}, so closed_by has to start with the path of what shows it")
         if (row["silent"], row["blocks_1.0"]) == ("yes", "no"):
             wrong.append(f"{file}: {id} is silent, so it blocks 1.0")
+        if None in row or None in row.values():
+            wrong.append(f"{file}: {id} hasn't as many fields as the heading. A text with a comma needs quotes")
     if tree.lines("ls-tree", "--name-only", tree.base, file):
         before = {row["id"] for row in csv.DictReader(tree.lines("show", f"{tree.base}:{file}"))}
         wrong += [f"{file}: {id} is gone. A closed problem keeps its row" for id in sorted(before - ids)]
