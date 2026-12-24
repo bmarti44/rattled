@@ -150,6 +150,161 @@ pub fn f(x: u8) -> u8
     3
 }
 
+// ---- A triple before an arrow, or in a case, may have each name in its place: accepted
+
+pub fn assumes(x: u8) -> u8
+    spec {
+        λ run. partial (λ _ _. any_effects) (λ _ x. x < 9) run (λ _ x result. result ≡ x)
+            → partial (λ _ _. any_effects) (λ _ x. x < 3) run (λ _ x result. result ≡ x)
+    }
+{
+    x
+}
+
+pub fn assumes_by_name(x: u8) -> u8
+    spec {
+        λ run. (h : partial (λ _ _. any_effects) (λ _ x. x < 9) run (λ _ x result. result ≡ x))
+            → partial (λ _ _. any_effects) (λ _ x. x < 3) run (λ _ x result. result ≡ x)
+    }
+{
+    x
+}
+
+pub fn gives_by_name(x: u8) -> u8
+    spec {
+        λ run. (h : partial (λ _ _. any_effects) (λ _ x. x < 9) run (λ _ x result. result ≡ x))
+            × partial (λ _ _. any_effects) (λ _ x. x < 3) run (λ _ x result. result ≡ x)
+    }
+{
+    x
+}
+
+pub fn by_cases<const IS_KEPT: bool>(x: u8) -> u8
+    spec {
+        λ run. elim IS_KEPT [
+            | true ↦ partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ x result. result ≡ x)
+            | false ↦ partial (λ _ _. any_effects) (λ _ x. x < 9) run (λ _ _ _. ⊤)
+        ]
+    }
+{
+    x
+}
+
+// ---- So may one with an account: accepted
+
+pub fn assumes(x: u8) -> u8
+    spec {
+        λ run. (h : total_triple (λ _ _ _. any_effects) (λ _ _ x. x < 9) run (λ _ _ x result _. result ≡ x))
+            → partial_triple (λ _ _ _. any_effects) (λ _ _ x. x < 3) run (λ _ _ x result _. result ≡ x)
+    }
+{
+    x
+}
+
+pub fn by_cases<const IS_KEPT: bool>(x: u8) -> u8
+    spec {
+        λ run. elim IS_KEPT [
+            | true ↦ total_triple (λ _ _ _. any_effects) (λ _ _ _. ⊤) run (λ _ _ x result _. result ≡ x)
+            | false ↦ partial_triple (λ _ _ _. any_effects) (λ _ _ x. x < 9) run (λ _ _ _ _ _. ⊤)
+        ]
+    }
+{
+    x
+}
+
+// ---- There its first condition gives the call's place a parameter's name: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. (h : total_triple (λ _ x _. any_effects) (λ _ _ _. ⊤) run (λ _ _ _ _ _. ⊤))
+            → partial_triple (λ _ _ _. any_effects) (λ _ _ _. ⊤) run (λ _ _ _ _ _. ⊤)
+    }
+{
+    x
+}
+
+// ---- A triple before an arrow renames the parameters: MisplacedBinder
+
+pub fn f(x: u8, y: u8) -> u8
+    spec {
+        λ run. partial (λ _ _ _. any_effects) (λ _ y _. y < 9) run (λ _ _ _ _. ⊤)
+            → partial (λ _ _ _. any_effects) (λ _ _ _. ⊤) run (λ _ _ _ _. ⊤)
+    }
+{
+    y
+}
+
+// ---- So does one that has a name: MisplacedBinder
+
+pub fn f(x: u8, y: u8) -> u8
+    spec {
+        λ run. (h : partial (λ _ _ _. any_effects) (λ _ y _. y < 9) run (λ _ _ _ _. ⊤))
+            → partial (λ _ _ _. any_effects) (λ _ _ _. ⊤) run (λ _ _ _ _. ⊤)
+    }
+{
+    y
+}
+
+// ---- That name is a parameter's: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. (x : partial (λ _ _. any_effects) (λ _ x. x < 9) run (λ _ _ _. ⊤))
+            → partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤)
+    }
+{
+    x
+}
+
+// ---- A λ around a triple before an arrow takes a parameter's name: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. (λ (a x : ℕ). partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ result. result ≡ x)) 5 3
+            → partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤)
+    }
+{
+    3
+}
+
+// ---- A `let` in a case takes a parameter's name: MisplacedBinder
+
+pub fn f<const IS_KEPT: bool>(x: u8) -> u8
+    spec {
+        λ run. elim IS_KEPT [
+            | true ↦ let x : ℕ = 3 in partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ result. result ≡ x)
+            | false ↦ partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤)
+        ]
+    }
+{
+    3
+}
+
+// ---- A case's pattern takes it: MisplacedBinder
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. elim (Some 3) [
+            | Some x ↦ partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ result. result ≡ x)
+            | None ↦ ⊥
+        ]
+    }
+{
+    3
+}
+
+// ---- A λ that a function takes beside a triple may still have a parameter's name: accepted
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run.
+            let at_three : (ℕ → ℕ → Type 0) → Type 0 = λ it. it 5 3 in
+            partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ x result. result ≡ x) × at_three (λ _ x. x ≡ 3)
+    }
+{
+    x
+}
+
 // ---- A condition is defined elsewhere: MisplacedBinder
 
 pub fn f(x: u8, y: u8) -> u8

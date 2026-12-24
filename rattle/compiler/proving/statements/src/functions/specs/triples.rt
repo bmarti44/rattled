@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: only `×` joins a triple with something else.
+// Changed by the Rattled project: only `×` joins a triple with something else, and a triple with an
+// account needn't be a factor of the spec.
 
 //! Finds a function's spec and the triples among its conjuncts, and checks where it stands.
 
@@ -238,13 +239,14 @@ pub(crate) fn check_is_alone(
 pub(crate) fn check_binders(
     written: &Written<'_>,
     function: FunctionRef<'_>,
-    summary: &Summary,
     text: syntax::Term<'_>,
 ) -> Result<(), Error>
     panics_only_if { AnttMayPanic }
 {
     let count = parameter_count(function);
-    let first: usize = if summary.binds_account() { 2 } else { 1 };
+    // Such a triple needn't be a factor. A description refuses a text that has both sorts.
+    let has = |name: &str| syntax::antt_mentions(text.as_str().as_bytes(), name.as_bytes());
+    let first: usize = if has("partial_triple") || has("total_triple") { 2 } else { 1 };
     for index in 0..count {
         let name = parameter_name(written.syntax, function, index)?;
         if name != "_" && antt::binds_elsewhere(text.as_str(), name, index.saturating_add(first)) {

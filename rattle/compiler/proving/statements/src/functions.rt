@@ -109,7 +109,7 @@ pub(crate) fn state_function<'a>(
         if !conflicts::is_just_a_limit(text.as_str()) {
             return Err(Error::SpecNotAlone);
         }
-        specs::check_binders(written, header, summary, text)?;
+        specs::check_binders(written, header, text)?;
     }
     if let Some(function) = clauses::function_of(written.syntax)
         && !function.clauses().is_empty()
@@ -203,7 +203,7 @@ fn check_spec<'a>(
         return Err(Error::MoreThanTriple);
     }
     specs::check_triples(text)?;
-    specs::check_binders(written, header, summary, text)
+    specs::check_binders(written, header, text)
 }
 
 #[derive(Drop)]

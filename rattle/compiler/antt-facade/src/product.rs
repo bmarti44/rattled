@@ -188,6 +188,14 @@ fn all_binders(
                                 false => Place::Argument,
                             };
                         }
+                        // Each case may hold a triple, and so may a binder's type.
+                        if let Item::Elim { cases, .. } = item {
+                            for case in &cases.cases {
+                                places[case.body.0 as usize] = Place::Term;
+                            }
+                        } else if let Item::SigmaBinder { binder, .. } = item {
+                            places[binder.ty.0 as usize] = Place::Term;
+                        }
                         is_first = matches!(item, Item::Times(_) | Item::SigmaBinder { .. });
                     }
                 }
@@ -195,6 +203,16 @@ fn all_binders(
             Expr::Pi { cod, .. } | Expr::Arrow { cod, .. } => {
                 if let Place::Term | Place::Argument = place {
                     places[cod.0 as usize] = Place::Term;
+                    // So may what an arrow assumes, with a name or without.
+                    if let Expr::Arrow { dom, .. } = expr {
+                        places[dom.0 as usize] = Place::Term;
+                    } else if let Expr::Pi { binders, .. } = expr {
+                        for binder in binders {
+                            if let Binder::Typed(it) | Binder::Implicit(it) = binder {
+                                places[it.ty.0 as usize] = Place::Term;
+                            }
+                        }
+                    }
                 }
             }
             Expr::Do(_) => {}

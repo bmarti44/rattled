@@ -750,6 +750,15 @@ fn only_a_condition_has_positions() {
         "λ run. let a = b in total (λ _ x. x) run",
         "λ run. (total (λ _ x. x) ⊙ (λ _ x. x)) run",
         "λ run. h (total (λ _ x. x) run)",
+        // Before an arrow, and in the cases of an `elim`.
+        "λ run. total (λ _ x. x) run → total (λ _ x. x) run",
+        "λ run. (total (λ _ x. x) run → a) → a",
+        "λ run. a × (total (λ _ x. x) run × a → a)",
+        "λ run. (h : total (λ _ x. x) run) → a",
+        "λ run. {h : total (λ _ x. x) run} (n : b) → a",
+        "λ run. a × (h : total (λ _ x. x) run) × b",
+        "λ run. elim a [ c ↦ total (λ _ x. x) run | _ ↦ b → total (λ _ x. x) run ]",
+        "λ run. total (λ _ x. x) run × elim a [ c ↦ let b = d in total (λ _ x. x) run ]",
     ] {
         assert!(!is_misplaced(text), "{text}");
     }
@@ -765,7 +774,32 @@ fn only_a_condition_has_positions() {
         "λ run. total ((λ a x. x) 5 3) run",
         // The value of a `let`.
         "λ run. let is : ℕ → ℕ → Type 0 = λ _ x. x ≡ 3 in total run (λ _ _ r. is 5 r)",
-        // The motive and the cases of an `elim`.
+        // Before an arrow, if it isn't a condition's own.
+        "λ run. total (λ x _. x) run → a",
+        "λ run. (λ (a x : ℕ). total run) 5 3 → a",
+        "λ run. (let x = b in total (λ _ x. x) run) → a",
+        "λ run. ((x : ℕ) → total run) → a",
+        "λ run. (let is = λ _ x. x in total run) → a",
+        "λ run. total run (λ _ _. f λ _ x. x) → a",
+        // The same with a name for it, or if that takes the parameter's.
+        "λ run. (h : total (λ x _. x) run) → a",
+        "λ run. (h : (λ (a x : ℕ). total run) 5 3) → a",
+        "λ run. (h : λ _ x. x) → a",
+        "λ run. (x : total (λ _ x. x) run) → a",
+        "λ run. (h : total (λ x _. x) run) × a",
+        "λ run. (x : total (λ _ x. x) run) × a",
+        // A condition's own arrow and cases hold no triple.
+        "λ run. total run (λ _ _. f (λ _ x. x) → a)",
+        "λ run. total run (λ _ _. (h : f (λ _ x. x)) → a)",
+        "λ run. total run (λ _ _. (h : f (λ _ x. x)) × a)",
+        "λ run. total run (λ _ _. elim a [ c ↦ f (λ _ x. x) ])",
+        // In a case of an `elim`, or by its pattern.
+        "λ run. elim a [ c ↦ total (λ x _. x) run ]",
+        "λ run. elim a [ Some x ↦ total (λ _ x. x) run ]",
+        "λ run. elim a [ c ↦ let x = b in total (λ _ x. x) run ]",
+        "λ run. elim a [ c ↦ let (b , x) = d in total run ]",
+        "λ run. elim a [ c ↦ (λ (a x : ℕ). total run) 5 3 ]",
+        // The motive and the cases of an `elim`, if they are a λ themselves.
         "λ run. elim a as (λ _ x. b) [ c ↦ d ]",
         "λ run. elim a [ c ↦ λ _ x. b ]",
         "λ run. total (elim a [ c ↦ λ _ x. b ]) run",

@@ -213,7 +213,7 @@ pub(super) fn check(
     if summary.has_limit && crate::allowance_of(summary).restricts() {
         return Err(Error::SpecUnderAllowance);
     }
-    super::specs::check_binders(written, function, summary, text)
+    super::specs::check_binders(written, function, text)
 }
 
 /// A description compares the text, so it takes no other spelling.
