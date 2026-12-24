@@ -177,12 +177,12 @@ k3 : Bool → ℕ
 k3 b = suc (elim b [ true ↦ let g : (x y : (u v : Sing (elim ℕ.zero [ zero ↦ _ | suc k ↦ 0 ])) → ℕ) → ℕ = G in 0 | false ↦ 1 ])
 
 k4 : ℕ → (i j : 𝕀) → hcom 0 1 ℕ [ i = 0 ↦ _. ℕ | j = 0 ↦ _. ℕ | i = 1 ↦ _. ℕ ]
-k4 zero i j = (zero, zero)
-k4 (suc n) i j = (let y : ℕ = unfold one in one in n, n)
+k4 zero i j = ([ i = 0 ∨ j = 0 ∨ i = 1 ↦ zero ], zero)
+k4 (suc n) i j = ([ i = 0 ∨ j = 0 ∨ i = 1 ↦ let y : ℕ = unfold one in one in n ], n)
 
 k5 : (L : 𝕀 → Type 0) (u : (i : 𝕀) → L i) → Bool → Bool → (i : 𝕀) → hcom 0 1 (L i) [ i = 0 ↦ _. L i | i = 1 ↦ _. L i ]
-k5 L u true c = λ i. (let y : L i = elim c [ true ↦ u i | false ↦ u i ] in u i, coe 1 0 (_. L i) (u i))
-k5 L u false c = λ j. (let y : L j = elim c [ true ↦ u j | _ ↦ u j ] in u j, coe 1 0 (_. L j) (u j))
+k5 L u true c = λ i. ([ i = 0 ∨ i = 1 ↦ let y : L i = elim c [ true ↦ u i | false ↦ u i ] in u i ], coe 1 0 (_. L i) (u i))
+k5 L u false c = λ j. ([ j = 0 ∨ j = 1 ↦ let y : L j = elim c [ true ↦ u j | _ ↦ u j ] in u j ], coe 1 0 (_. L j) (u j))
 
 k6 : ℕ
 k6 = let g : (x y : (u v : Sing (elim ℕ.zero [ zero ↦ _ | suc zero ↦ 0 | suc (suc k) ↦ k ])) → ℕ) → ℕ = G in 0
@@ -4867,15 +4867,15 @@ data Tg5 (m : N) : (F : Type 0) → F → Type 1 where
   x1 : Tg5 m _ (m, m)
   x2 : (i : 𝕀) → Tg5 m (N × N) (m, m) [ i = 0 ↦ x1 | i = 1 ↦ x1 ]
 box_two : (Q : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. Q k | j = 0 ↦ k. Q k ]
-box_two Q n i j = (unfold g in g n, record {})
+box_two Q n i j = ([ i = 0 ∨ j = 0 ↦ unfold g in g n ], record {})
 box_apart : (Q : Path (Type 0) U N) (n : N) (i : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. Q k | i = 1 ↦ k. Q k ]
-box_apart Q n i = (unfold g in g n, record {})
+box_apart Q n i = ([ i = 0 ∨ i = 1 ↦ unfold g in g n ], record {})
 box_three : (Q : Path (Type 0) U N) (n : N) (i j l : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. Q k | j = 0 ↦ k. Q k | l = 1 ↦ k. Q k ]
-box_three Q n i j l = (unfold g in g n, record {})
+box_three Q n i j l = ([ i = 0 ∨ j = 0 ∨ l = 1 ↦ unfold g in g n ], record {})
 box_call : (Q : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. Q k | j = 0 ↦ k. Q k ]
-box_call Q n i j = (assumption, record {})
+box_call Q n i j = ([ i = 0 ∨ j = 0 ↦ assumption ], record {})
 box_plain : (Q : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. Q k | j = 0 ↦ k. Q k ]
-box_plain Q n i j = (n, record {})
+box_plain Q n i j = ([ i = 0 ∨ j = 0 ↦ n ], record {})
 -- has-holes
 box_hole : (Q : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. Q k | j = 0 ↦ k. Q k ]
 box_hole Q n i j = (?, record {})
@@ -10928,7 +10928,7 @@ faces_solve_cap : (a : ℕ) → ℕ
 faces_solve_cap a = hcom 0 1 _ [ 0 = 0 ↦ _. a ]
 
 faces_solve_box : (A : Type 0) (a : A) (i : 𝕀) → hcom 0 1 A [ i = 0 ↦ _. A ]
-faces_solve_box A a i = (_, coe 1 0 (_. A) a)
+faces_solve_box A a i = ([ i = 0 ↦ _ ], coe 1 0 (_. A) a)
 
 data Q (A : Type 0) : Type 0 where
   q : A → Q A

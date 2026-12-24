@@ -622,7 +622,7 @@ faces_solve_cap : (a : ℕ) → ℕ
 faces_solve_cap a = hcom 0 1 _ [ 0 = 0 ↦ _. a ]
 
 faces_solve_box : (A : Type 0) (a : A) (i : 𝕀) → hcom 0 1 A [ i = 0 ↦ _. A ]
-faces_solve_box A a i = (_, coe 1 0 (_. A) a)
+faces_solve_box A a i = ([ i = 0 ↦ _ ], coe 1 0 (_. A) a)
 
 data Q (A : Type 0) : Type 0 where
   q : A → Q A

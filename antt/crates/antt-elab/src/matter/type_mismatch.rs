@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clause is not told that its pattern can't fit where antt can't tell.
+// Changed by the Rattled project: a clause is not told that its pattern can't fit where antt can't tell, and a pair of a product begins with no system.
 
 //! `TypeMismatch`: something has another type, or another form, than the one that is wanted where it stands.
 
@@ -530,7 +530,10 @@ pub enum Finding in TypeMismatch {
         /// the places that are written, or left open by a section
         written: usize,
     },
-    /// A tuple that is no pair is checked against a composite type, `hcom r s A [ φ ↦ z. B ]`.
+    /// A pair at a product begins with a system, as one at a composite type does.
+    SystemBeginsAPair = "system-begins-a-pair",
+    /// A tuple that is no pair, or whose first part is no system, is checked against a composite type, `hcom r s A [ φ ↦ z. B ]`. Of a pair the error's
+    /// place is its first part.
     TupleAtACompositeType = "tuple-at-a-composite-type" { components: usize },
     /// A tuple has another number of components than its type.
     TupleOfAnotherLength = "tuple-of-another-length" { written: usize, wanted: usize, expected: ShownTerm, reason: Reason },
@@ -1859,6 +1862,12 @@ impl Worded for Finding {
             }
             Finding::TooManyArgumentsForThisConstructor { .. } => {
                 to.words("too many arguments for this constructor");
+            }
+            Finding::SystemBeginsAPair => {
+                to.words("a pair whose first part is a system is written at a composite type, and the type expected here is a product. Give the system a name: `let x : A = [ φ ↦ a ] in (x, b)`");
+            }
+            Finding::TupleAtACompositeType { components: 2 } => {
+                to.words("the type expected here is a composite type, `hcom r s A [ φ ↦ z. B ]`, and this first part of the pair is no system. Write the side for each face, `([ φ ↦ b ], a)`");
             }
             Finding::TupleAtACompositeType { components } => {
                 to.words("this tuple has ")

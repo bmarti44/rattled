@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: says an instance that a type may yet name.
+// Changed by the Rattled project: says an instance that a type may yet name, and a pair that begins with a system.
 
 //! The findings that are no match's and did not wait, in words.
 
@@ -3959,6 +3959,7 @@ fn of_names(t: &mut T<'_, '_, '_, '_>, it: &f::TypeMismatch) -> Option<tm::Findi
         Y::TakesNoLevelArguments { after } => F::TakesNoLevelArguments {
             after: same!(after, Unleveled, tm::Unleveled: Constructor, Variable, WhereBoundFunction, Hole),
         },
+        Y::SystemBeginsAPair => F::SystemBeginsAPair,
         Y::TupleAtACompositeType { components } => {
             F::TupleAtACompositeType { components: n(components) }
         }

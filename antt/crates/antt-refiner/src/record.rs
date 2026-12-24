@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no pair of a product begins with a system.
 
 //! Tuples, records, projections and updates (s4 §4.5, §4.6).
 
@@ -418,6 +419,12 @@ impl<'h> El<'_, 'h> {
                 Err(expected) => ExpectedRecord::TupleAtNoProduct { expected }.at(at),
             });
         };
+        // (it could stand at a composite type too, and be its sides there)
+        if let &[first, _] = &self.tree[parts]
+            && matches!(self.tree[first], Text::Sys(_))
+        {
+            return Err(TypeMismatch::SystemBeginsAPair.at(self.tree.at(first)));
+        }
         let labels = self.product_labels(parts.len());
         let numbered = self.m.terms.labels(labels);
         let place = |l| numbered.iter().position(|it| it == l);

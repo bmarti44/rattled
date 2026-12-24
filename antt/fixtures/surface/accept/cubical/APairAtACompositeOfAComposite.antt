@@ -1,0 +1,53 @@
+-- expect: accept
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A stated limit (docs/elaborator/s4-bidirectional-rules.md, R4.8.10). At `i = 0` the type `C i` computes to its base `D`, which is a composite type too.
+-- So the pair `([ ], pick)` has its cap at `D` in `generic`, and at `B` in `direct`, and the two look up different instances. The same goes for a side `D`.
+data B : Type 0 where
+  lo hi : B
+
+data Class (A : Type 0) : Type 0 where
+  class : A → Class A
+
+abbrev pick : {A : Type 0} ⦃c : Class A⦄ → A
+pick ⦃c = class x⦄ = x
+
+abbrev D : Type 0
+D = hcom 0 1 B [ ]
+
+instance abbrev at_B : Class B
+at_B = class lo
+
+instance abbrev at_D : Class D
+at_D = class ([ ], hi)
+
+abbrev C : 𝕀 → Type 0
+C i = hcom 0 i D [ ]
+
+abbrev generic : (i : 𝕀) → C i
+generic i = ([ ], pick)
+
+abbrev direct : C 0
+direct = ([ ], pick)
+
+its_instance_is_hi : Id B (cap (generic 0)) hi
+its_instance_is_hi = refl
+
+direct_is_lo : Id B (cap direct) lo
+direct_is_lo = refl
+
+abbrev S : 𝕀 → Type 0
+S i = hcom 0 1 D [ i = 0 ↦ _. D ]
+
+abbrev by_a_side : (i : 𝕀) → S i
+by_a_side i = ([ i = 0 ↦ pick ], pick)
+
+abbrev by_a_side_at_0 : S 0
+by_a_side_at_0 = ([ ], pick)
+
+by_a_side_is_hi : Id B (cap (by_a_side 0)) hi
+by_a_side_is_hi = refl
+
+at_0_is_lo : Id B (cap by_a_side_at_0) lo
+at_0_is_lo = refl

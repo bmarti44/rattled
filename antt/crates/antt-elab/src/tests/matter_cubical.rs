@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: rows for a pair and a system.
 
 //! The cubical findings, each on a real text, as `tests/matter_decl.rs` holds those of declarations: the error's place, and every field of the report's `matter`.
 
@@ -285,6 +286,16 @@ fn a_pair_at_a_composite_type() {
             )),
             "(zero , zero , zero)",
             json!({ "code": "tuple-at-a-composite-type", "components": 3 }),
+        ),
+        (
+            &with(&format!("{t1}t : (i : 𝕀) → T1 i\nt i = (suc zero , zero)")),
+            "suc zero",
+            json!({ "code": "tuple-at-a-composite-type", "components": 2 }),
+        ),
+        (
+            &with("t : ℕ × ℕ\nt = ([ 0 = 0 ↦ zero ] , zero)"),
+            "[ 0 = 0 ↦ zero ]",
+            json!({ "code": "system-begins-a-pair" }),
         ),
         (
             &with(&format!(

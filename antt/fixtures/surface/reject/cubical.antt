@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a module is new.
 
 mod ABlankAppliedToAnAssumedCofibrationIsNotPruned
 mod ABlankDoesNotStandForASilentProof
@@ -22,6 +23,7 @@ mod ALineSolvesAnImplicitTypeAtAWrittenLevel
 mod ALineSolvesAnImplicitTypeInALet
 mod ALineSolvesAnImplicitTypeInALetThatDoesNotFit
 mod ALineSolvesAnImplicitTypeInASignature
+mod APairAtACompositeTypeAndAtAProduct
 mod APathConstructorHasNoOtherTypeThanItsSignature
 mod APathConstructorOverTwoCubesWaitsForItsInnerBoundaryTwin
 mod APathConstructorsLineSolvesAnImplicitType

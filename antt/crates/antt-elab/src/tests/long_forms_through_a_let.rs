@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the sides of a pair at a composite type are written as a system.
 
 //! `vin` and `vproj` are printed through a typed `let` where the text does not fix their V type, and so is an `hcom`
 //! where antt synthesizes a type.
@@ -626,7 +627,7 @@ mk A P i u = ([ i = 0 ↦ u ], coe 1 0 (z. P z) u)
     assert_eq!((errors, back), (Vec::new(), shown));
 }
 
-/// A composite type with no face: the first component stands in a dead position. `[ ]` is what one writes there, and other text gets a note.
+/// A composite type with no face: the first component stands in a dead position. `[ ]` is what one writes there, a system with a face gets a note, and what is no system is refused.
 #[test]
 fn with_no_face_the_first_component_is_passed_over() {
     const TEXT: &str = "abbrev E : (A : Type 0) → Type 0
@@ -639,10 +640,13 @@ mk A a = ([ ], a)
     assert_eq!(shown, ["λ A a. let x : hcom 0 1 A [ ] = ([ ], a) in x"]);
     assert_eq!((errors, back), (Vec::new(), shown));
     let notes = with(
-        &format!("{TEXT}\nother : (A : Type 0) (a : A) → E A\nother A a = (a, a)\n"),
+        &format!(
+            "{TEXT}\nother : (A : Type 0) (a : A) → E A\nother A a = ([ 0 = 0 ↦ a ], a)\n\nplain : (A : Type 0) (a : A) → E A\nplain A a = (a, a)\n"
+        ),
         |c| {
             let of = |name: &str| c.decls.iter().find(|d| d.name == name).expect("declared");
             assert!(of("other").errors.is_empty(), "{:?}", of("other").errors);
+            assert!(of("plain").errors[0].words().contains("no system"));
             [of("mk").notes.len(), of("other").notes.len()]
         },
     );

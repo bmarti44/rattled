@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: a code is new. -->
 # The findings of the kind `TypeMismatch`, codes from `o` to `s`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -31,3 +32,4 @@ Declared in `crates/antt-elab/src/matter/type_mismatch.rs`. What the columns are
 | `recursive-field-in-a-face-applied-otherwise` | `RecursiveFieldInAFaceAppliedOtherwise` | In a face, a recursive field of the constructor is given an argument by a name, or level arguments. | `field: NamedItem` |
 | `recursive-field-where-a-dimension-is-expected` | `RecursiveFieldWhereADimensionIsExpected` | In a face, an earlier path constructor is given a recursive field of the constructor where one of its dimensions is expected. | `constructor: NamedItem`; `field: NamedItem` |
 | `section-takes-a-dimension` | `SectionTakesADimension` | A section leaves a place open where its operator takes a dimension, and the type that it is checked against binds something else for the place. `at`: the operator's type at that place, an extension type. | `of: Operator`; `at: ShownTerm`; `binds: ShownTerm`; `reason: Reason` |
+| `system-begins-a-pair` | `SystemBeginsAPair` | A pair at a product begins with a system, as one at a composite type does. | none |

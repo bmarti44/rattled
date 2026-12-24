@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `system-begins-a-pair` is new.
 
 //! Every finding by its kind, with its code and what the wording needs of it. `docs/elaborator/codes/` has the codes, with the fields
 //! that a report shows: those are worked out from these, the text and the rows.
@@ -735,7 +736,9 @@ super::matters! {
         /// A constructor that is checked against its data type is written with arguments beyond its last field, the first of them not
         /// named.
         TooManyArgumentsForThisConstructor = "too-many-arguments-for-this-constructor" { constructor: Thing, call: Place },
-        /// A tuple that is no pair is checked against a composite type, `hcom r s A [ φ ↦ z. B ]`.
+        /// A pair at a product begins with a system, as one at a composite type does.
+        SystemBeginsAPair = "system-begins-a-pair",
+        /// A tuple that is no pair, or whose first part is no system, is checked against a composite type, `hcom r s A [ φ ↦ z. B ]`.
         TupleAtACompositeType = "tuple-at-a-composite-type" { components: u32 },
         /// A tuple has another number of components than its type.
         TupleOfAnotherLength = "tuple-of-another-length" { written: u32, wanted: u32, expected: Shown },

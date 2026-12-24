@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: a code speaks of more. -->
 # The findings of the kind `TypeMismatch`, codes from `t` to `z`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -10,7 +11,7 @@ Declared in `crates/antt-elab/src/matter/type_mismatch.rs`. What the columns are
 | `tcoe-begins-elsewhere` | `TcoeBeginsElsewhere` | What a `tcoe` moves has another type than the one at which the line begins. `expected`: where the line begins, at the indices of what is moved. | `actual: ShownTerm`; `expected: ShownTerm`; `reason: Reason` |
 | `too-many-arguments-for-a-constructor` | `TooManyArgumentsForAConstructor` | A constructor that states its own type is written with more explicit arguments than it has explicit fields. | `constructor: NamedItem`; `explicit_fields: usize`; `written: usize` |
 | `too-many-arguments-for-this-constructor` | `TooManyArgumentsForThisConstructor` | A constructor that is checked against its data type is written with arguments beyond its last field, the first of them not named. The error stands at that one. `fields`: its fields, implicit ones too. `implicit_left_out`: the implicit ones among them that the text leaves out. `written`: the places that are written, or left open by a section. | `fields: usize`; `implicit_left_out: usize`; `written: usize` |
-| `tuple-at-a-composite-type` | `TupleAtACompositeType` | A tuple that is no pair is checked against a composite type, `hcom r s A [ φ ↦ z. B ]`. | `components: usize` |
+| `tuple-at-a-composite-type` | `TupleAtACompositeType` | A tuple that is no pair, or whose first part is no system, is checked against a composite type, `hcom r s A [ φ ↦ z. B ]`. Of a pair the error's place is its first part. | `components: usize` |
 | `tuple-of-another-length` | `TupleOfAnotherLength` | A tuple has another number of components than its type. | `written: usize`; `wanted: usize`; `expected: ShownTerm`; `reason: Reason` |
 | `tuple-pattern-at-a-declared-record` | `TuplePatternAtADeclaredRecord` | A tuple pattern binds at a declared record. | `record: NamedItem` |
 | `tuple-pattern-of-another-length` | `TuplePatternOfAnotherLength` | A tuple pattern has another number of components than the `×` type that it binds at. `in_the_match`: of which match it is a refusal, where the compiler of matches finds it: in a clause or a case. `matched`: in that match: the argument or field that the pattern stands at, where it is a variable of the match. | `written: usize`; `expected: ShownTerm`; `wanted: usize`; `reason: Reason`; `in_the_match: Option<Box<Of>>`; `matched: Option<Box<Entry>>` |

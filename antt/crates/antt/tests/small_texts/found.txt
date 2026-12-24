@@ -9772,44 +9772,44 @@ data Estep (m : N) : (F : Type 0) → F → Type 1 where
 data Fstep (m : N) : (F : Type 0) → F → Type 1 where
   fstep : Fstep m _ ((λ (w : _). w.0) (m, m)) → Fstep m (N) (m)
 b2_form : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k ]
-b2_form P n i j = (unfold g in g n, record {})
+b2_form P n i j = ([ i = 0 ∨ j = 0 ↦ unfold g in g n ], record {})
 b3_form : (P : Path (Type 0) U N) (n : N) (i j l : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k | l = 0 ∨ l = 1 ↦ k. P k ]
-b3_form P n i j l = (unfold g in g n, record {})
+b3_form P n i j l = ([ i = 0 ∨ j = 0 ∨ l = 0 ∨ l = 1 ↦ unfold g in g n ], record {})
 bd_form : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | i = 1 ↦ k. P k ]
-bd_form P n i j = (unfold g in g n, record {})
+bd_form P n i j = ([ i = 0 ∨ i = 1 ↦ unfold g in g n ], record {})
 b2_nested : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k ]
-b2_nested P n i j = (unfold g in g (unfold T0 in n), record {})
+b2_nested P n i j = ([ i = 0 ∨ j = 0 ↦ unfold g in g (unfold T0 in n) ], record {})
 b3_nested : (P : Path (Type 0) U N) (n : N) (i j l : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k | l = 0 ∨ l = 1 ↦ k. P k ]
-b3_nested P n i j l = (unfold g in g (unfold T0 in n), record {})
+b3_nested P n i j l = ([ i = 0 ∨ j = 0 ∨ l = 0 ∨ l = 1 ↦ unfold g in g (unfold T0 in n) ], record {})
 bd_nested : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | i = 1 ↦ k. P k ]
-bd_nested P n i j = (unfold g in g (unfold T0 in n), record {})
+bd_nested P n i j = ([ i = 0 ∨ i = 1 ↦ unfold g in g (unfold T0 in n) ], record {})
 b2_plain : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k ]
-b2_plain P n i j = (n, record {})
+b2_plain P n i j = ([ i = 0 ∨ j = 0 ↦ n ], record {})
 b3_plain : (P : Path (Type 0) U N) (n : N) (i j l : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k | l = 0 ∨ l = 1 ↦ k. P k ]
-b3_plain P n i j l = (n, record {})
+b3_plain P n i j l = ([ i = 0 ∨ j = 0 ∨ l = 0 ∨ l = 1 ↦ n ], record {})
 bd_plain : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | i = 1 ↦ k. P k ]
-bd_plain P n i j = (n, record {})
+bd_plain P n i j = ([ i = 0 ∨ i = 1 ↦ n ], record {})
 b2_under : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k ]
-b2_under P n i j = (s (unfold g in g n), record {})
+b2_under P n i j = ([ i = 0 ∨ j = 0 ↦ s (unfold g in g n) ], record {})
 b3_under : (P : Path (Type 0) U N) (n : N) (i j l : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k | l = 0 ∨ l = 1 ↦ k. P k ]
-b3_under P n i j l = (s (unfold g in g n), record {})
+b3_under P n i j l = ([ i = 0 ∨ j = 0 ∨ l = 0 ∨ l = 1 ↦ s (unfold g in g n) ], record {})
 bd_under : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | i = 1 ↦ k. P k ]
-bd_under P n i j = (s (unfold g in g n), record {})
+bd_under P n i j = ([ i = 0 ∨ i = 1 ↦ s (unfold g in g n) ], record {})
 b2_call : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k ]
-b2_call P n i j = (assumption, record {})
+b2_call P n i j = ([ i = 0 ∨ j = 0 ↦ assumption ], record {})
 b3_call : (P : Path (Type 0) U N) (n : N) (i j l : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k | l = 0 ∨ l = 1 ↦ k. P k ]
-b3_call P n i j l = (assumption, record {})
+b3_call P n i j l = ([ i = 0 ∨ j = 0 ∨ l = 0 ∨ l = 1 ↦ assumption ], record {})
 bd_call : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | i = 1 ↦ k. P k ]
-bd_call P n i j = (assumption, record {})
+bd_call P n i j = ([ i = 0 ∨ i = 1 ↦ assumption ], record {})
 -- rejected NotYetSupported
 b2_tycall : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k ]
-b2_tycall P n i j = (let h = λ (k : _) (x : Q assumption) (e : Id N k k). z in n, record {})
+b2_tycall P n i j = ([ i = 0 ∨ j = 0 ↦ let h = λ (k : _) (x : Q assumption) (e : Id N k k). z in n ], record {})
 -- rejected NotYetSupported
 b3_tycall : (P : Path (Type 0) U N) (n : N) (i j l : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k | l = 0 ∨ l = 1 ↦ k. P k ]
-b3_tycall P n i j l = (let h = λ (k : _) (x : Q assumption) (e : Id N k k). z in n, record {})
+b3_tycall P n i j l = ([ i = 0 ∨ j = 0 ∨ l = 0 ∨ l = 1 ↦ let h = λ (k : _) (x : Q assumption) (e : Id N k k). z in n ], record {})
 -- rejected NotYetSupported
 bd_tycall : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | i = 1 ↦ k. P k ]
-bd_tycall P n i j = (let h = λ (k : _) (x : Q assumption) (e : Id N k k). z in n, record {})
+bd_tycall P n i j = ([ i = 0 ∨ i = 1 ↦ let h = λ (k : _) (x : Q assumption) (e : Id N k k). z in n ], record {})
 -- has-holes
 b2_hole : (P : Path (Type 0) U N) (n : N) (i j : 𝕀) → hcom 0 1 U [ i = 0 ↦ k. P k | j = 0 ↦ k. P k ]
 b2_hole P n i j = (?, record {})
@@ -9860,6 +9860,7 @@ h1 : (φ : 𝔽) (n : ℕ) → At (hcom 0 1 ℕ [ ]) ([ φ ↦ n ], n) → ℕ
 h1 φ n y = n
 h2 : (n : ℕ) → hcom 0 1 ℕ [ ]
 h2 n = ([ ], n)
+-- rejected TypeMismatch tuple-at-a-composite-type
 h3 : (n : ℕ) → hcom 0 1 ℕ [ ]
 h3 n = (n, n)
 h4 : (i : 𝕀) (n : ℕ) → hcom 0 1 ℕ [ ]
@@ -11701,8 +11702,8 @@ in_a_vin : (A B : Type 0) (q : Eqv A B) (i : 𝕀) (a : A) (R : V i A B q → Ty
 in_a_vin A B q i a R w = let m : A = _ in let e : R (vin i m (q.0 a)) = w in m
 
 -- unsolved
-in_a_box : (A : Type 0) (i : 𝕀) (a : A) (R : hcom 0 1 A [ i = 0 ↦ _. A ] → Type 0) → R (a, coe 1 0 (_. A) a) → A
-in_a_box A i a R w = let m : A = _ in let e : R (m, coe 1 0 (_. A) a) = w in m
+in_a_box : (A : Type 0) (i : 𝕀) (a : A) (R : hcom 0 1 A [ i = 0 ↦ _. A ] → Type 0) → R ([ i = 0 ↦ a ], coe 1 0 (_. A) a) → A
+in_a_box A i a R w = let m : A = _ in let e : R ([ i = 0 ↦ m ], coe 1 0 (_. A) a) = w in m
 === 09/Unmet.antt
 data ℕ : Type 0 where
   zero : ℕ
@@ -12842,7 +12843,7 @@ module _ (I3 : (A : Type 0) → A → Type 0) where
   a644_one_dead : (i : 𝕀) (n : ℕ) → I3 (hcom 0 1 ℕ [ i = 0 ↦ _. ℕ | 0 = 1 ↦ _. ℕ ]) ([ i = 0 ↦ zero | 0 = 1 ↦ suc n ], zero) → ℕ
   a644_one_dead i n y = n
 
-  a644_term : (n : ℕ) → I3 (hcom 0 1 ℕ [ ]) (suc n, n) → ℕ
+  a644_term : (n : ℕ) → I3 (hcom 0 1 ℕ [ ]) ([ ], n) → ℕ
   a644_term n y = n
 
 c0 : ℕ

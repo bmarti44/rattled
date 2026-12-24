@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the sides of a pair at a composite type are written as a system.
 
 //! What a newcomer meets in the first hour, and what antt then says: advice that can be written as it stands, a definition with holes that
 //! does not compute, a hole with no type, and an `elim` on a term that is no variable.
@@ -461,7 +462,7 @@ fn a_refusal_names_the_definition_with_holes_that_its_sides_are_stuck_on_where_t
             true,
         ),
         (
-            "t : (i : 𝕀) → T i\nt i = (unW (wr zero), zero)\n",
+            "t : (i : 𝕀) → T i\nt i = ([ i = 0 ↦ unW (wr zero) ], zero)\n",
             "BoundaryMismatch",
             true,
         ),

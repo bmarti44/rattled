@@ -1570,12 +1570,13 @@ d44 = λ i. hcom 0 1 ℕ [ i = 0 ↦ j. ℕ ]
 abbrev d45 : (i : 𝕀) → hcom 0 1 ℕ [ i = 0 ↦ j. ℕ ]
 d45 = λ i. ([ i = 0 ↦ zero ] , zero)
 
+-- rejected TypeMismatch tuple-at-a-composite-type
 abbrev d46 : (i : 𝕀) → hcom 0 1 ℕ [ i = 0 ↦ j. ℕ ]
 d46 = λ i. (zero , zero)
 
 -- rejected BoundaryMismatch cap-of-a-pair-at-a-composite-type
 abbrev d47 : (i : 𝕀) → hcom 0 1 ℕ [ i = 0 ↦ j. ℕ ]
-d47 = λ i. (zero , suc zero)
+d47 = λ i. ([ i = 0 ↦ zero ] , suc zero)
 
 -- rejected TypeMismatch tuple-at-a-composite-type
 abbrev d48 : (i : 𝕀) → hcom 0 1 ℕ [ i = 0 ↦ j. ℕ ]

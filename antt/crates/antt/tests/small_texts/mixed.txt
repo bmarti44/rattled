@@ -274,6 +274,7 @@ v12 : (i k : 𝕀) → hcom 0 1 ℕ [ i = 0 ↦ j. ℕ | k = 1 ↦ j. ℕ ]
 v12 i k = ([ i = 0 ↦ zero | k = 1 ↦ suc zero ], zero)
 v13 : hcom 0 1 ℕ [ ]
 v13 = ([ ], zero)
+-- rejected TypeMismatch tuple-at-a-composite-type
 v14 : hcom 0 1 ℕ [ ]
 v14 = (true, zero)
 v15 : hcom 0 1 ℕ [ ] → ℕ
@@ -395,7 +396,7 @@ n1 A B e i a = let T : Type 0 = V i A B e in let v : T = vin i a (e.0 a) in zero
 n2 : (A B : Type 0) (e : Eqv A B) (i : 𝕀) → V i A B e → B
 n2 A B e i x = let T : Type 0 = V i A B e in let v : T = x in vproj i v e
 n3 : (i : 𝕀) → ℕ
-n3 i = let T : Type 0 = hcom 0 1 ℕ [ i = 0 ↦ j. ℕ ] in let v : T = (zero, zero) in cap v
+n3 i = let T : Type 0 = hcom 0 1 ℕ [ i = 0 ↦ j. ℕ ] in let v : T = ([ i = 0 ↦ zero ], zero) in cap v
 n4 : (A : 𝕀 → Type 0) (B : Type 0) (e : (k : 𝕀) → Eqv (A k) B) (i k : 𝕀) (a : A k) → ℕ
 n4 A B e i k a = let T : Type 0 = V i (A k) B (e k) in let v : T = vin i a ((e k).0 a) in let f : [ k = 0 ] → T = vin i a ((e k).0 a) in zero
 n5 : (L : 𝕀 → Type 0) → Vec (L 0) zero → ℕ

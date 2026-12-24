@@ -1,0 +1,38 @@
+-- expect: reject [TypeMismatch] sides_that_are_no_system
+-- also: [TypeMismatch] begins_with_a_system
+-- code: tuple-at-a-composite-type sides_that_are_no_system
+-- code: system-begins-a-pair begins_with_a_system
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- At `i = 0` the type `C i` computes to `B × B`. A pair `(b , a)` that both take would be a side and the cap at `C i`, and two components
+-- at `C 0`, so `one` would be looked up in the one place and `both` in the other.
+data B : Type 0 where
+  lo hi : B
+
+instance abbrev one : B
+one = lo
+
+instance abbrev both : B × B
+both = (hi , hi)
+
+abbrev pick : {A : Type 0} ⦃x : A⦄ → A
+pick ⦃x⦄ = x
+
+abbrev C : 𝕀 → Type 0
+C i = hcom 0 i (B × B) [ ]
+
+abbrev sides_that_are_no_system : (i : 𝕀) → C i
+sides_that_are_no_system i = (hi , pick)
+
+abbrev begins_with_a_system : B × B
+begins_with_a_system = ([ 0 = 0 ↦ hi ] , pick)
+
+abbrev sides_and_cap : (i : 𝕀) → C i
+sides_and_cap i = ([ ] , pick)
+
+abbrev two_components : C 0
+two_components = (hi , pick)
+
+abbrev a_named_system : B × B
+a_named_system = let x : B = [ 0 = 0 ↦ hi ] in (x , pick)

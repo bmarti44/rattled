@@ -2,7 +2,7 @@
 
 ## 4. The bidirectional rules
 
-<!-- Changed by the Rattled project: rules of look-ups and of the matched variable's other names are stricter, and K1 says from where on a marked member counts. -->
+<!-- Changed by the Rattled project: rules of look-ups, of the matched variable's other names and of pairs with a system are stricter, and K1 says from where on a marked member counts. -->
 
 `e ⇐ A` checks, `e ⇒ A` synthesizes, `↝ t` is the kernel's term.
 "`A` is `H`" speaks of the head form of `A`, definitions unfolded; "as it stands" unfolds none.
@@ -222,7 +222,9 @@ Cubical structure is written, never inferred.
 - R4.8.9 `V r A B e ⇒ Type ℓ`: `B` Kan `ℓ`; under `r = 0`, `A ⇐ Type ℓ` and `e ⇐ Equiv A B`.
   `vin r a b ⇐ V r A B e`: `b ⇐ B`; under `r = 0`, `a ⇐ A` and `e.0 a ≡ b`.
   `vproj r v e ⇒ B` for `v ⇒ V r A B e′`, with `e ≡ e′` under `r = 0`.
-- R4.8.10 `(w , a) ⇐ hcom r s A [φₖ ↦ z. Bₖ]` ↝ `box`: `a ⇐ A`; each side ⇐ `Bₖ[s]` under `φₖ` (the faces of `w` if it is a system of just these, else `w` whole), `coe s r Bₖ side ≡ a`, and the sides agree.
+- R4.8.10 `(w , a) ⇐ hcom r s A [φₖ ↦ z. Bₖ]` ↝ `box`: `a ⇐ A`; each side ⇐ `Bₖ[s]` under `φₖ` (the faces of `w` if they are just these, else `w` whole), `coe s r Bₖ side ≡ a`, and the sides agree.
+  `w` is a system `[ φ ↦ u ]` ✗ `tuple-at-a-composite-type`, and no pair at a product begins with one ✗ `system-begins-a-pair`: a type can compute from the one to the other, and the pair would change its meaning.
+  A limit: `hcom r s A [ φ ↦ z. B ]` can compute to `A` or to a `B`, and where that is a composite type itself, the same pair is a box there too, with its cap at another base.
   `cap u`, a name of `Prim`, takes `u ⇒` such a type.
 
 ### 4.9 Declarations: functions, `data`, `record`

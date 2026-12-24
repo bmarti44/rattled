@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a module is new.
 
 mod ABlankAfterASilentProofIsTheNextArgument
 mod ABlankAppliedToACofibrationVariable
@@ -28,6 +29,7 @@ mod ALibraryMayDeclareAndOrAndForall
 mod ALineSolvesAnImplicitTypeAtAWrittenLevelTwin
 mod ALineSolvesAnImplicitTypeInALetTwin
 mod AMovedLineUnderTheTubesFace
+mod APairAtACompositeOfAComposite
 mod APartIsNotPostedOnWhatItsOwnPartsHaveSolved
 mod APartThatHeldOnItsSecondRunHasHeld
 mod APartialElementIsOpenedWhereItIsTakenApart

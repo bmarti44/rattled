@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the sides of a pair at a composite type are written as a system.
 
 //! Dimensions, cofibrations and cubical terms (s4 §4.8).
 
@@ -656,6 +657,12 @@ impl<'h> El<'_, 'h> {
             let components = parts.len() as u32;
             return Err(TypeMismatch::TupleAtACompositeType { components }.at(self.tree.at(e)));
         };
+        // (such a pair could stand at a product too, which the type may compute to, and mean its components there)
+        if !matches!(self.tree[sides], Text::Sys(_) | Text::Hole { .. }) {
+            return Err(
+                TypeMismatch::TupleAtACompositeType { components: 2 }.at(self.tree.at(sides))
+            );
+        }
         let [r, s, base] = [0, 1, 3].map(|k| self.m.part(ty, k));
         let tubes = self.m.parts(ty).from(4).to_vec();
         let tubes = tubes.as_chunks::<2>().0;
