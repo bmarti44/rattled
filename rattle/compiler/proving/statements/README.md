@@ -614,7 +614,7 @@ A closure's contracts assume the methods of only those bounds of its function th
 
 An `FnMut` with a written `ensures` also ensures `after.x ≡ x` for each capture that it only reads and that any of its clauses names, unless it mentions `after.x` itself. That comes last, and is called `keeps-x` among named clauses. The generator proves it, or else asks for `returns-keeps-x`, as after a statement that is proved by hand.
 
-A closure's clause sees only what the closure captures, and a captured `s.part` is `s-part`. It can't name a ghost parameter if a variable has the same name. For a `w` that is captured by reference, `w.now` is `w` itself. That is refused if `w` has a field `now`, but not if only its model does. Without `move`, a `&mut` that the closure only reads through is captured as a `&`.
+A closure's clause sees only what the closure captures, and a captured `s.part` is `s-part`. `Self` is refused there. It can't name a ghost parameter if a variable has the same name. For a `w` that is captured by reference, `w.now` is `w` itself. That is refused if `w` has a field `now`, but not if only its model does. Without `move`, a `&mut` that the closure only reads through is captured as a `&`.
 
 ## Unsupported items
 

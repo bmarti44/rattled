@@ -95,6 +95,11 @@ impl Lookalikes {
                 continue;
             }
             let location = Location::new(file, Span::new(closure.origin, 0));
+            if paths.iter().any(|it| split_path(it).0 == "Self") {
+                self.refuse(location, String::from(
+                    "in a closure's clause, `Self` would be the closure's own type; write the type that you mean",
+                ));
+            }
             self.clauses.push(Clauses {
                 item: function.id(),
                 is_closure: true,

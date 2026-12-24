@@ -182,6 +182,11 @@ refused 'the trait calls another parameter `M`' \
 accepted "pub trait A { fn f<'a>(&self, a: &'a u8, b: u8) requires { a.now ≤ b }; } impl A for u8 { fn f<'b>(&self, a: &'b u8, c: u8) {} }"
 accepted 'pub trait A<const N: usize, const M: usize> { fn f<T>(&self) requires { N ≤ M }; } impl<const N: usize, const K: usize> A<N, K> for u8 { fn f<U>(&self) {} }'
 
+# A closure's clause.
+refused "in a closure's clause, \`Self\` would be the closure's own type" \
+  'pub struct S(u8); impl S { fn f(&self) { let a = 1u8; let g = move |n: u8| requires { (x : Self) → x ≡ x } { let b = a; }; } }'
+accepted 'pub struct S(u8); impl S { fn f(&self) requires { (x : Self) → x ≡ x } { let g = move |n: u8| requires { (x : types.S) → x ≡ x } {}; } }'
+
 if ((misses)); then
   echo "$misses programs were not judged as expected"
   exit 1
