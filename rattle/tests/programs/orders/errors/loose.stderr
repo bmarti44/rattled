@@ -4,4 +4,22 @@ error: this impl applies to some of the same types as `core::lang::rust::traits:
 15 |     impl std::cmp::PartialEq for Key {
    |     ^
 
-found 1 error
+error: `BTreeSet` doesn't hold its impl of `LooseOrd`, so it can't be used with a named one
+  --> loose.rt:67:9
+   |
+67 |         insert::<Down>(set, 1);
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+
+error: `HashSet` doesn't hold its impl of `LooseEq`, so it can't be used with a named one
+  --> loose.rt:75:9
+   |
+75 |         insert_hashed::<Never>(set, 1);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `Sorted` doesn't hold its impl of `LooseOrd`, so it can't be used with a named one
+  --> loose.rt:86:9
+   |
+86 |         push::<Down>(sorted, 1);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+
+found 4 errors

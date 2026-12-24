@@ -25,3 +25,73 @@ mod tight {
         }
     }
 }
+
+// ---- The dialect's maps and sets don't hold their impl, so it is always the default.
+
+mod lawful {
+    use std::collections::{BTreeSet, HashSet};
+    use std::cmp::Ordering;
+    use std::lang::rust::native::{Eq, Hash, Ord, PartialEq, PartialOrd};
+
+    unsafe impl PartialOrd for u8 as Down {
+        fn partial_cmp(&self, other: &u8) -> Option<Ordering> {
+            Some(Self::cmp(self, other))
+        }
+    }
+
+    unsafe impl Ord for u8 as Down {
+        fn cmp(&self, other: &u8) -> Ordering {
+            u8::cmp(other, self)
+        }
+    }
+
+    unsafe impl PartialEq for u8 as Never {
+        fn eq(&self, _other: &u8) -> bool {
+            false
+        }
+    }
+
+    unsafe impl Eq for u8 as Never {}
+
+    unsafe impl Hash for u8 as Never {
+        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+            state.write_u8(1);
+        }
+    }
+
+    fn insert<T: Ord>(set: &mut BTreeSet<T>, value: T) {
+        set.insert(value);
+    }
+
+    fn into_a_set(set: &mut BTreeSet<u8>) {
+        insert::<Down>(set, 1);
+    }
+
+    fn insert_hashed<T: Eq + Hash>(set: &mut HashSet<T>, value: T) {
+        set.insert(value);
+    }
+
+    fn into_a_hash_set(set: &mut HashSet<u8>) {
+        insert_hashed::<Never>(set, 1);
+    }
+
+    struct Sorted<T: std::cmp::Ord>(Vec<T>);
+
+    fn push<T: Ord>(sorted: &mut Sorted<T>, value: T) {
+        sorted.0.push(value);
+        sorted.0.sort();
+    }
+
+    fn into_a_wrapper(sorted: &mut Sorted<u8>) {
+        push::<Down>(sorted, 1);
+    }
+
+    // This one is fine.
+    fn greater<T: Ord>(a: T, b: T) -> T {
+        if a < b { b } else { a }
+    }
+
+    fn by_name() -> u8 {
+        greater::<Down>(1, 2)
+    }
+}

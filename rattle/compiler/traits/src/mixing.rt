@@ -26,7 +26,7 @@ use crate::assumed::{
     Assumed, add_supertraits, arguments_fit, bounds_on, has_supertrait, with_each_start, with_parts,
 };
 use crate::bounds::{are_equal, trait_in};
-use crate::impls::{candidate, implemented};
+use crate::impls::{Impls, candidate, implemented};
 use crate::matching::Fit;
 use crate::named::{name_implements, named_impl_in, trait_of_impl};
 use crate::parts::trait_of_part;
@@ -250,6 +250,7 @@ impl<'a> Solver<'a> {
         for index in 0..item.table().len() {
             if let Some(mixing) = missing_default(
                 items,
+                self.impls(),
                 inference,
                 item.table(),
                 Ty::from_index(index),
@@ -915,6 +916,7 @@ fn is_generic(table: &Table, ty: Ty) -> bool
 /// If the type needs the default of a trait for which the witness has a name.
 fn missing_default(
     items: &Items,
+    impls: &Impls,
     inference: &Inference,
     table: &Table,
     ty: Ty,
@@ -928,15 +930,26 @@ fn missing_default(
         return None;
     };
     for &needed in default_only(items, table, ty) {
-        if replaces_default(items, inference, witness, needed) {
+        let source = match impls.fallback(needed) {
+            Some(it) => it.needs(),
+            None => needed,
+        };
+        if replaces_default(items, inference, witness, needed, source) {
             return Some(Mixing::DefaultOnly(id, needed));
         }
     }
     None
 }
 
-/// Whether a witness, or one that it is built on, has a name for this trait or for a supertrait.
-fn replaces_default(items: &Items, inference: &Inference, witness: Ty, needed: ItemId) -> bool
+/// Whether a witness, or one that it is built on, has a name for this trait or for a supertrait. A type
+/// may also get the trait from `source`, as each of the dialect's comparisons comes from a lawful one.
+fn replaces_default(
+    items: &Items,
+    inference: &Inference,
+    witness: Ty,
+    needed: ItemId,
+    source: ItemId,
+) -> bool
     requires has { Has inference.now.table witness }
     requires needed { IsTrait items.now needed }
 {
@@ -946,7 +959,7 @@ fn replaces_default(items: &Items, inference: &Inference, witness: Ty, needed: I
             && chooses_named_impl(items, inference, part)
         {
             if let Some(own) = trait_of_impl(items, id)
-                && (own == needed || has_supertrait(items, needed, own))
+                && (own == needed || own == source || has_supertrait(items, needed, own))
             {
                 return true;
             }

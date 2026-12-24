@@ -54,7 +54,7 @@ The attribute says that a type's contents depend on an impl. With the bound as w
 
 A type with just the attribute or just the bound can't be used with a named impl of the trait, and nor can a generic type that contains it. With neither, each call picks its own impl, as a sort should.
 
-**A named impl can still reach the dialect's maps and sets.** Plain Rattle's hold their impl, but these don't, and the check that keeps names out reads only a callee's header. So it misses a map that comes from a trait's method or a wrapper's `DerefMut`. Such a map stays memory safe, and the program can get a verdict, but its keys may be out of order or repeated.
+The dialect's maps and sets don't hold their impl. So a name for a comparison is refused if the callee's header has such a map. **A limit:** a function that gets such a map from a trait's method isn't refused, and can leave its keys out of order or repeated.
 
 Holding an impl has costs, which is why a type has to ask:
 

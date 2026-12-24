@@ -1,0 +1,13 @@
+error: `BTreeSet` doesn't hold its impl of `LooseOrd`, so it can't be used with a named one
+  --> loose_names.rt:43:5
+   |
+43 |     insert::<Down>(set, 1);
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: `HashSet` doesn't hold its impl of `LooseEq`, so it can't be used with a named one
+  --> loose_names.rt:51:5
+   |
+51 |     insert_hashed::<Never>(set, 1);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 2 errors

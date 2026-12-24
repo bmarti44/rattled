@@ -271,7 +271,7 @@ Descriptors 0, 1 and 2 are open when the process starts. Nothing checks that. If
 - **A proof by hand can let a drop pass what it marks `may_dangle` to a function pointer or a `dyn`,** which the generator refuses. The library gets its theorem, and an unproved client may then read freed memory. A proved one is refused.
 - **The front end miscompiles some programs with no error, and accepts some that it shouldn't.** The known cases are [listed below](#known-bugs-in-the-front-end).
 - **A verdict on a `.rs` file is about our layouts.** For example, a `&P` under `P: ?Sized` is one word even for text, and generic code that measures it sees that. The [dialect's README](../tests/dialect/README.md) has the cases.
-- **A named impl can reach the dialect's maps and sets,** and leave their keys out of order or repeated. Such a program stays memory safe, and can get a verdict.
+- **A named impl can still reach a dialect's map** in a function that gets the map from a trait's method, and [leave its keys out of order or repeated](../tests/programs/orders/README.md#types). Such a program stays memory safe, and can get a verdict. A map in the function's header is refused.
 - **A named impl can give one type two impls of an `unsafe trait`,** so unproved unsafe code can't count on there being only one.
 - **A contract can say something other than it appears to.** The known cases are [listed above](#contracts-that-mislead).
 - **An optimized build's bytes can vary between runs,** if two types have one 64-bit hash. A verdict is still of the executable that it names.
