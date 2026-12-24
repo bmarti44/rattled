@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: it watches the process on macOS too, and the tests' memory is there in a
-// release build.
+// Changed by the Rattled project: it watches the process on macOS too, the tests' memory is there in a
+// release build, and Linux is asked for the process's memory in a text of bounded length.
 
 //! One limit on what the PROCESS holds. antt's own limits count what a task
 //! counts for itself: steps, the bytes of its values. What the elaborator's tables, the scope checker,
@@ -75,12 +75,12 @@ pub fn resident() -> Option<u64> {
 /// It allocates nothing and takes no lock, so a host's `fork` on another thread cannot catch it holding one.
 #[cfg(not(target_os = "macos"))]
 pub fn resident() -> Option<u64> {
-    let mut text = [0u8; 4096];
-    let n = (std::fs::File::open("/proc/self/status")
-        .ok()?
-        .read(&mut text))
-    .ok()?;
-    kib_after(&text[..n], b"VmRSS:")?.checked_mul(1024)
+    // (Seven numbers. `/proc/self/status` also has the size, but after a list of the process's groups, which can be long.)
+    let mut text = [0u8; 256];
+    let n = File::open("/proc/self/statm").ok()?.read(&mut text).ok()?;
+    let after_the_first = text[..n].iter().position(|&b| b == b' ')?;
+    let pages = kib_after(&text[after_the_first..n], b" ")?;
+    pages.checked_mul(antt_process_sys::page_size()?)
 }
 
 /// How many bytes this process may still take: up to `limit`, and so that a tenth of all that it can have stays free. Under a limit on its address space (`ulimit -v`), a quarter of what

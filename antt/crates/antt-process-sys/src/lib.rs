@@ -1,10 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: loaded_mach_header and memory are new.
+// Changed by the Rattled project: page_size, loaded_mach_header and memory are new.
 
 //! The process-level system calls that std does not offer safely: an exit status in place of an abort where memory runs out
-//! ([`exit_where_memory_ran_out`]), no huge pages ([`no_huge_pages`]), an exit that runs nothing more ([`exit_now`]), two
+//! ([`exit_where_memory_ran_out`]), no huge pages ([`no_huge_pages`]), a page's size ([`page_size`]), an exit that runs nothing more ([`exit_now`]), two
 //! questions about processes, and on macOS the header of the running executable ([`loaded_mach_header`]) and what the
 //! system says about memory ([`memory`]), where Linux has `/proc`. Each unsafe block carries its safety argument; nothing
 //! here touches antt's own data.
@@ -84,6 +84,12 @@ pub fn no_huge_pages() {
         // SAFETY: the call takes and returns plain numbers and touches no memory of ours.
         unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, on, unused, unused, unused) };
     }
+}
+
+/// How many bytes a page of this process's memory has.
+pub fn page_size() -> Option<u64> {
+    // SAFETY: the call takes and returns plain numbers.
+    u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()
 }
 
 /// Whether another process group is in the foreground of standard error's terminal.
@@ -201,8 +207,7 @@ pub mod memory {
             mach_port_deallocate(libc::mach_task_self(), host);
             (status == libc::KERN_SUCCESS).then(|| pages.assume_init())
         }?;
-        // SAFETY: the call takes and returns plain numbers.
-        let size = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+        let size = super::page_size()?;
         // (both counts have the speculative pages, which are read ahead from files)
         let free = pages.free_count.saturating_sub(pages.speculative_count);
         Some((u64::from(free) + u64::from(pages.external_page_count)) * size)

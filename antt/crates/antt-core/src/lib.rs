@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
+// Changed by the Rattled project: --process-memory never goes unheeded.
+
 //! A checker with no elaborator (docs/core-checker.md). The proved kernel, the new one or each in turn checks, from nothing, the items of core texts (`.core.antt`) and of the whole checked files in folders
 //! and `ar` archives (`.a`). An input must follow those that it uses.
 //!
@@ -527,6 +529,10 @@ pub fn run(more: More) -> ! {
         }
     }));
     let asked = asked(more).unwrap_or_else(|e| end(e));
+    if asked.memory.is_some() && antt_meter::resident().is_none() {
+        let why = "the system doesn't say how much memory this process holds, so it can't be kept under --process-memory";
+        end((3, why.into()));
+    }
     let most = (asked.memory.or_else(antt_meter::default_limit)).unwrap_or(u64::MAX);
     let busy = asked.busy.clone();
     let over = |_| {
