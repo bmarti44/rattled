@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: where the system can't look, a module's file may stand, and a name's
-// control characters are written out.
+// Changed by the Rattled project: where the system can't look, a module's file may stand, a name's
+// control characters are written out, and no file is formatted through a link into another project.
 
 //! The project file (docs/packaging.md §2.2, §3.3): what an out-of-Bazel `antt` — the command
 //! line, the language server — reads to learn which LIBRARIES exist and where their sources
@@ -533,14 +533,25 @@ impl Project {
         Ok((above || project.library_holding(path).is_some()).then_some(project))
     }
 
-    /// `Err`: the project file that [`Project::locate`] finds for `path`, or the one above the file that `path` leads to through links, cannot be read or is refused for its own text. Mounts are not followed.
+    /// `Err`: the project file that [`Project::locate`] finds for `path`, or the one above the file that `path` leads to through links, cannot be read or is refused for its own text; or these are two files,
+    /// so that the text belongs to another project than `path`. Mounts are not followed.
     pub(crate) fn own_file_is_read(path: &Path) -> Result<(), String> {
         has_a_real_path(path)?;
         let found = file_for(&absolute(path)).map(|(file, _)| file);
         let real = std::fs::canonicalize(path).ok();
-        let above_the_real = real.and_then(|real| project_file_above(real.parent()?));
-        (found.into_iter().chain(above_the_real))
-            .try_for_each(|file| file::read_alone(&file, &Project::text(&file)?))
+        let above_the_real = (real.as_ref()).and_then(|real| project_file_above(real.parent()?));
+        (found.iter().chain(&above_the_real))
+            .try_for_each(|file| file::read_alone(file, &Project::text(file)?))?;
+        match (real, above_the_real) {
+            (Some(real), Some(its)) if found.as_deref().map(resolved) != Some(resolved(&its)) => {
+                Err(format!(
+                    "it is a link to a file of another project ({}), in which operators can have other fixities. Name that file itself: {}",
+                    its.display(),
+                    real.display()
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn text(file: &Path) -> Result<String, String> {

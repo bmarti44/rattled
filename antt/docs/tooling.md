@@ -532,7 +532,7 @@ record {
 }
 ```
 
-Built as `antt fmt` (`crates/antt-elab/src/fmt.rs`); the canonical form in full, with its width of 100 columns, and the tested guarantees (parse-stability, idempotence, one layout), are `elaborator/s7-report-and-formatter.md` §7.5. It leaves a file alone that has another hard link, or an owner or group that a new file can't be given, and says so. It writes through a link, by the fixities of the project in which it is run: in a tree that you did not write it can so change what a file outside says, so use `--check` there.
+Built as `antt fmt` (`crates/antt-elab/src/fmt.rs`); the canonical form in full, with its width of 100 columns, and the tested guarantees (parse-stability, idempotence, one layout), are `elaborator/s7-report-and-formatter.md` §7.5. It leaves a file alone that has another hard link, or an owner or group that a new file can't be given, and says so. It writes through a link, but refuses one that leads into another project.
 
 ## `antt check --no-advice`
 

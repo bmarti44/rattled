@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: tests of what a file keeps when it is written, and of tactics that another module
-// passes on.
+// Changed by the Rattled project: tests of what a file keeps when it is written, of tactics that another module
+// passes on, and of a link into another project.
 
 //! `antt fmt` breaks a long line at its loosest operator, and reads the fixities off the modules that the file's `use` lines name.
 
@@ -381,6 +381,45 @@ fn a_file_of_another_edition_is_refused_though_it_needs_no_module() {
         );
     }
     assert_eq!(leading(&dir, "m/Use.antt", "", "+", "*").as_deref(), Ok(""));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The fixities of the project in which the link stands say nothing of the text.
+#[test]
+fn a_link_into_another_project_is_left_alone() {
+    let text = "from l.Ops use A, c, ◌-◌\n\nx : A\nx = (c  -  c)\n";
+    let dir = project(
+        "elsewhere",
+        &[
+            ("l/antt-project.json", r#"{"name": "l"}"#),
+            ("l/src/Use.antt", text),
+            ("m/antt-project.json", r#"{"name": "m"}"#),
+            ("m/src/Own.antt", "x  =  y\n"),
+        ],
+    );
+    let link = |to: &str, from: &str| {
+        std::os::unix::fs::symlink(dir.join(to), dir.join(from)).expect("a link");
+    };
+    link("l/src/Use.antt", "m/src/Link.antt");
+    link("l/src", "m/src/Folder");
+    link("m/src/Own.antt", "m/src/Same.antt");
+    let fmt = |file: &str| {
+        let mut run = Command::new(common::antt_program());
+        let ran = (run.arg("fmt").arg(dir.join(file)).output()).expect("antt runs");
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        (ran.status.code(), said)
+    };
+    let read = |file: &str| std::fs::read_to_string(dir.join(file)).expect("a file");
+    for file in ["m/src/Link.antt", "m/src/Folder/Use.antt"] {
+        let (code, said) = fmt(file);
+        assert!(
+            code == Some(1) && said.contains("a link to a file of another project"),
+            "{file}: {said}"
+        );
+        assert_eq!(read("l/src/Use.antt"), text);
+    }
+    assert_eq!(fmt("m/src/Same.antt"), (Some(0), String::new()));
+    assert_eq!(read("m/src/Own.antt"), "x = y\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
