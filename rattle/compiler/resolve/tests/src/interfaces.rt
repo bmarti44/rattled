@@ -218,25 +218,25 @@ fn an_inherent_impl_with_a_private_argument_stays_hidden() {
 }
 
 #[test]
-fn a_named_impl_brings_its_hidden_impls() {
+fn an_impl_brings_its_hidden_impls() {
     let a = "pub trait L { type I<'x>; }";
     let b = above(
         a,
         "b",
-        "pub use a::L; pub impl L for u8 as N { type I<'x> = u8; }",
+        "pub use a::L; pub struct S; impl L for S { type I<'x> = u8; }",
     );
-    let c = accepted("c", "pub use b::{L, N};", &[core(), b]);
+    let c = accepted("c", "pub use b::{L, S};", &[core(), b]);
 
     let dependencies = [core(), Interface::new(&c, &pool::Pool::new(1))];
     let app = accepted(
         "app",
-        "fn f(x: <c::N as c::L>::I<'static>) {}",
+        "fn f(x: <c::S as c::L>::I<'static>) {}",
         &dependencies,
     );
     assert!(types::ClosedItems::new(app.items()).is_ok());
     assert!(
         app.items()
-            .find(id("b::impl-L-for-u8-as-N::I-bounds"))
+            .find(id("b::impl-L-for-S::I-bounds"))
             .is_some()
     );
 }

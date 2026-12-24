@@ -1,7 +1,7 @@
-error: expected `&mut T::Out`, found `&mut usize`
-  --> associated.rt:59:5
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> associated.rt:49:27
    |
-59 |     value.get_mut()
-   |     ^^^^^^^^^^^^^^^
+49 | pub impl Base for Both as Boxed {
+   |                           ^^^^^
 
 found 1 error

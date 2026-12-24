@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait takes names only if it has just methods.
 
 // A wrong `span` would lend one element twice, so only core implements the trait.
 
@@ -24,7 +25,10 @@ impl<'a, T> GetDisjointMutIndex<'a, T> for Twice {
     }
 }
 
-impl<'a, T> GetDisjointMutIndex<'a, T> for usize as Past {
+#[derive(Drop)]
+struct Past;
+
+impl<'a, T> GetDisjointMutIndex<'a, T> for Past {
     type Output = &'a mut [T];
 
     fn is_in_bounds(&self, len: usize) -> bool {

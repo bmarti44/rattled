@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: an impl with a name is used only where the name is written.
 
-// A caller can't meet `M: Make` with a named impl, whose `Out` isn't the one that `T` gives.
+// A caller can't meet `M: Make` with a named impl, whose `made` isn't the one that `T` gives.
 
 trait Make {
-    type Out;
+    fn made() -> u8;
 }
 
 trait Gives {
@@ -17,11 +17,15 @@ fn gives<T: Gives<Maker = M>, M: Make>(it: T) -> impl Gives<Maker = M> {
 }
 
 impl Make for u8 {
-    type Out = u8;
+    fn made() -> u8 {
+        1
+    }
 }
 
 impl Make for u8 as Wide {
-    type Out = u64;
+    fn made() -> u8 {
+        2
+    }
 }
 
 impl Gives for bool {

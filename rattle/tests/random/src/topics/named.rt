@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait takes names only if it has just methods.
 
 //! Named impls. In a case's twin, which has none, each name is a type that wraps `P` and has the name's impls.
 //!
-//! A wrapper forwards each trait that its name lacks. Where a module imports a name, its `T` is that wrapper.
+//! A wrapper forwards each trait that its name lacks. A trait with a type or a constant takes no names.
 
 pub const RULES: &str = "
 part:
@@ -51,7 +52,7 @@ name:
 favorite_mode: no yes
 iterating_no:
 iterating_yes:
-    impl Iterator for P $iterate $nothing*0 pub impl Iterator for P as A $iterate $nothing*0 pub impl Iterator for P as B $iterate
+    impl Iterator for P $iterate $nothing*0 // twin: impl Iterator for A { type Item = u32; fn next(&mut self) -> Option<u32> { self.0.next() } } impl Iterator for B { type Item = u32; fn next(&mut self) -> Option<u32> { self.0.next() } }
 wrapper:
     // twin: #[derive(Clone, Copy)] pub struct ~(P); impl New for ~ { fn new(k: u8) -> ~ { ~(new(k)) } fn key(&self) -> u8 { self.k } } impl std::ops::Deref for ~ { type Target = P; fn deref(&self) -> &P { &self.0 } }
 own_base:
@@ -61,7 +62,6 @@ own_base:
 own_sub:
     pub impl Sub for P as ~ $sub
 own_wide:
-    pub impl Wide for P as ~ $wide
     // twin: impl Wide for ~ { type Out = <P as Wide>::Out; const K: u32 = P::K; fn w(&self) -> Self::Out { P::w(self) } }
 own_order:
     pub impl PartialEq for P as ~ $equal pub impl Eq for P as ~ {} $own_ordering-~
@@ -69,7 +69,7 @@ own_order:
 own_ordering:
     pub impl PartialOrd for P as ~ $partial pub impl Ord for P as ~ $total
 own_others:
-    pub impl Default for P as ~ $default pub impl Display for P as ~ $display pub impl Add<u8> for P as ~ $add pub impl AddAssign<u8> for P as ~ $assign pub impl Neg for P as ~ $negate pub impl From<u8> for P as ~ $convert
+    pub impl Default for P as ~ $default pub impl Display for P as ~ $display pub impl AddAssign<u8> for P as ~ $assign pub impl From<u8> for P as ~ $convert $nothing*0 // twin: impl Add<u8> for ~ { type Output = u32; fn add(self, n: u8) -> u32 { self.0 + n } } impl Neg for ~ { type Output = u32; fn neg(self) -> u32 { -self.0 } }
     // twin: impl Default for ~ { fn default() -> ~ { ~(P::default()) } } impl Display for ~ { fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result { self.0.fmt(f) } } impl Add<u8> for ~ { type Output = u32; fn add(self, n: u8) -> u32 { self.0 + n } } impl AddAssign<u8> for ~ { fn add_assign(&mut self, n: u8) { self.0 += n } } impl Neg for ~ { type Output = u32; fn neg(self) -> u32 { -self.0 } } impl From<u8> for ~ { fn from(k: u8) -> ~ { ~(P::from(k)) } }
 generic_name:
     // twin: #[derive(Clone, Copy, PartialEq, Eq)] pub struct R<T>(T); impl<T: New> New for R<T> { fn new(k: u8) -> Self { R(new(k)) } fn key(&self) -> u8 { self.0.key() } } impl<T> std::ops::Deref for R<T> { type Target = T; fn deref(&self) -> &T { &self.0 } } $generic_impls*1
@@ -149,7 +149,6 @@ run:
     $calling*4 } $nothing*0 mod inner { use support::*; use crate::part~::*; $import-~*1 pub fn rest() { let (x, y) = (new::<T>(1), new::<T>(2)); $use*4 $handing-f*1 }
 calling: f::<$chosen>(new(1),new(2)); f::<$chosen>(new(1),new(2)); g::<$chosen>(new(1),new(2)); inner::rest(); inner::rest(); show(&K::<$chosen>(new(1)).ask()); show(&hide::<$chosen>(new(1)).m()); show(&$plain_name::d(&new(1))); show(&$plain_name::s(&new(1))); show(&$plain_name::w(&new(1))); show(&L::<$chosen>(1,Default::default(),2).1);
 import:
-    use crate::part~::A; type T = P; // twin: type T = A;
-    use crate::part~::A; type T = P; // twin: type T = A;
+    use crate::part~::A; type T = P;
     type T = P;
 ";

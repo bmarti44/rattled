@@ -1,0 +1,43 @@
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> only_methods.rt:70:33
+   |
+70 | impl arrays::Slots for Point as Ten {
+   |                                 ^^^
+
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> only_methods.rt:74:38
+   |
+74 | impl arrays::written::Many for u8 as Far {
+   |                                      ^^^
+
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> only_methods.rt:86:22
+   |
+86 | impl Widen for u8 as Long {
+   |                      ^^^^
+
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> only_methods.rt:95:22
+   |
+95 | impl Opens for u8 as Opened {
+   |                      ^^^^^^
+
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+   --> only_methods.rt:105:22
+    |
+105 | impl Waits for u8 as Waited {
+    |                      ^^^^^^
+
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+   --> only_methods.rt:117:29
+    |
+117 | unsafe impl Digit for u8 as Tens {
+    |                             ^^^^
+
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+   --> only_methods.rt:126:31
+    |
+126 | impl BuildHasher for Plain as Odd {
+    |                               ^^^
+
+found 7 errors

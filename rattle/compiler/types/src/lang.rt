@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait takes names only if it has just methods.
 
 //! The library items that the compiler has to name.
 
@@ -236,11 +237,9 @@ impl LangItem {
         use LangItem::*;
 
         matches!(self.lawful(), PartialEq | Eq | PartialOrd | Ord | Hash)
-            || matches!(self, Default | From | Into | Iterator | IntoIterator)
+            || matches!(self, Default | From | Into)
             || matches!(self, LooseBorrow | LooseEquivalent | LooseComparable)
             || matches!(self, FmtWrite)
-            || matches!(self, Add | Sub | Mul | Div | Rem | Neg)
-            || matches!(self, BitAnd | BitOr | BitXor | Shl | Shr | Not)
             || matches!(
                 self,
                 AddAssign | SubAssign | MulAssign | DivAssign | RemAssign

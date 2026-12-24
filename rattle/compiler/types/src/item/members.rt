@@ -33,6 +33,7 @@ impl Trait {
             final_methods: List::new(),
             inner_bounds: List::new(),
             owing: List::new(),
+            has_constant: false,
         }
     }
 
@@ -113,6 +114,24 @@ impl Trait {
         ensures { self.new.parts ≡ self.old.parts }
     {
         self.owing = List::from_vec(methods);
+    }
+
+    /// Whether an impl decides only what its methods do. Safe code may write a method that answers
+    /// otherwise at each call, so unsafe code can't count on one. It may count on a type or a constant.
+    pub(crate) fn only_has_methods(&self) -> bool {
+        // Its first part is `Self`, and an `async fn` or an `impl Trait` is a family.
+        let mut types = self.parts().iter().skip(1);
+        !self.is_unsafe
+            && !self.has_constant
+            && !types.any(|it| matches!(it, Part::Type(_) | Part::Family(_)))
+            && (self.owing.is_empty() || self.ghosts != GhostMembers::Absent)
+    }
+
+    /// In the Rust dialect, `constants` doesn't have it.
+    pub fn set_has_constant(&mut self, has_constant: bool)
+        ensures { self.new.parts ≡ self.old.parts }
+    {
+        self.has_constant = has_constant;
     }
 
     /// The parts that are written inside its bounds on `Self` and on its own associated types, as in

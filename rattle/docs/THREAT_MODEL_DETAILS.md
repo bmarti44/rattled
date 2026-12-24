@@ -272,7 +272,7 @@ Descriptors 0, 1 and 2 are open when the process starts. Nothing checks that. If
 - **The front end miscompiles some programs with no error, and accepts some that it shouldn't.** The known cases are [listed below](#known-bugs-in-the-front-end).
 - **A verdict on a `.rs` file is about our layouts.** For example, a `&P` under `P: ?Sized` is one word even for text, and generic code that measures it sees that. The [dialect's README](../tests/dialect/README.md) has the cases.
 - **A named impl can still reach a dialect's map** in a function that gets the map from a trait's method, and [leave its keys out of order or repeated](../tests/programs/orders/README.md#types). Such a program stays memory safe, and can get a verdict. A map in the function's header is refused.
-- **A named impl can give one type two impls of an `unsafe trait`,** so unproved unsafe code can't count on there being only one.
+- **A named impl can make a type's method answer in two ways,** also one of an `unsafe trait`, if an `unsafe impl` has a bound that the name meets, as in `unsafe impl<T: Key> Len for T`. So unsafe code without a proof must not count on the answer of a safe trait's method, [as the reference says](REFERENCE.md#other-rules). A type's constants and associated types are the same everywhere.
 - **A contract can say something other than it appears to.** The known cases are [listed above](#contracts-that-mislead).
 - **An optimized build's bytes can vary between runs,** if two types have one 64-bit hash. A verdict is still of the executable that it names.
 - **The compiler can hang, or run out of stack or memory,** even on a valid program. It can also panic inside AnTT, or inside the facade if we give it a wrong number or too large a term.
@@ -298,7 +298,6 @@ Such a program can get a verdict, which is about the code that runs.
 - The right side of `<` and its like gets no expected type from a reference or an array on the left, or from a tuple or a struct that also equals another type. So in `&5u8 < max(&a, &b)`, the call's result is coerced in place of its arguments, by `Deref` or to a slice, and a generic function runs at another type. Write the call's type argument. A block's or a branch's value there likewise gets its `Deref` only after its locals have dropped. A literal in a closure there, or under `-` or `!`, can run a trait's method in place of the number's.
 - `nth` and `nth_back` on a `dyn` skip the hidden type's own.
 - A function that is given a named impl can [still run the default](../tests/programs/orders/README.md#using), where its header doesn't show it: by the impl of another type parameter, a function that is passed in, a returned `impl Trait`, or a `dyn` in a struct's field.
-- A parameter's default, such as `O = <T as Widen>::Wide`, takes a blanket impl's type even if `T` is given a named impl.
 - A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
 - Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.
 - A `Copy` closure that is `FnOnce` only by the supertrait of a `for<'a>` bound is taken for `FnMut`, so it keeps its state between calls.

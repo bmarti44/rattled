@@ -1,18 +1,23 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait takes names only if it has just methods.
 
 //! A fixed type chooses a named impl for one call. The next call, on the same value, gets the default.
 
 trait Key {
-    const KEY: u8;
+    fn key() -> u8;
 }
 
 impl Key for u8 {
-    const KEY: u8 = 1;
+    fn key() -> u8 {
+        1
+    }
 }
 
 impl Key for u8 as Second {
-    const KEY: u8 = 2;
+    fn key() -> u8 {
+        2
+    }
 }
 
 #[keyed_by(Key)]
@@ -29,21 +34,23 @@ impl Source for bool {
 trait Make {
     type Out;
 
-    const KEY: u8;
+    fn key() -> u8;
 }
 
 impl<T: Key, S: Source<Item = T>> Make for (S,) {
     type Out = Set<T>;
 
-    const KEY: u8 = T::KEY;
+    fn key() -> u8 {
+        T::key()
+    }
 }
 
 fn named<M: Make<Out = Set<Second>>>(_: &M) -> u8 {
-    M::KEY
+    M::key()
 }
 
 fn any<O, M: Make<Out = O>>(_: &M) -> u8 {
-    M::KEY
+    M::key()
 }
 
 fn main() -> u8 {

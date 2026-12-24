@@ -553,7 +553,7 @@ impl ImplError {
             ImplError::ForeignForm => "a type's form has to be in that type's crate",
             ImplError::MisplacedImplName => "an inherent or negative impl can't have a name",
             ImplError::UnnamableImpl =>
-                "a type has only one impl of this trait, so it can't have a name",
+                "a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl",
             ImplError::UnlikeNamesake =>
                 "impls that share a name need the same parameters, type and visibility",
             ImplError::ImplAsType => "expected a type, but this names an impl",

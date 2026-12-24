@@ -21,7 +21,7 @@ mod imported {
         type Made: Count;
     }
 
-    pub impl Source for bool as OfTwo {
+    impl Source for bool {
         type Made = u8;
     }
 

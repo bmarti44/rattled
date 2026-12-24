@@ -866,6 +866,23 @@ item-impl-Encode-for-Trait-decode-returns-in_err-decode-10 known =
                         (rw known.in_err-decode-10.is at known.decode-10.ensures.value)
                         grind_qf)))))))))
 
+pub item-impl-Encode-for-Trait-decode-returns-in_err-decode-11 :
+    goal.item-impl-Encode-for-Trait-decode-returns-in_err-decode-11-goal
+item-impl-Encode-for-Trait-decode-returns-in_err-decode-11 known =
+    Reads-bind _ (rw known.in_ok-decode.is at known.decode.ensures.value) (
+      Reads-bind _ (rw known.in_ok-decode-2.is at known.decode-2.ensures.value) (
+        Reads-bind _ (rw known.in_ok-decode-3.is at known.decode-3.ensures.value) (
+          Reads-bind _ (rw known.in_ok-decode-4.is at known.decode-4.ensures.value) (
+            Reads-bind _ (rw known.in_ok-decode-5.is at known.decode-5.ensures.value) (
+              Reads-bind _ (rw known.in_ok-decode-6.is at known.decode-6.ensures.value) (
+                Reads-bind _ (rw known.in_ok-decode-7.is at known.decode-7.ensures.value) (
+                  Reads-bind _ (rw known.in_ok-decode-8.is at known.decode-8.ensures.value) (
+                    Reads-bind _ (rw known.in_ok-decode-9.is at known.decode-9.ensures.value) (
+                      Reads-bind _ (rw known.in_ok-decode-10.is at known.decode-10.ensures.value) (
+                        Reads-bind_fails _
+                          (rw known.in_err-decode-11.is at known.decode-11.ensures.value)
+                          grind_qf))))))))))
+
 pub item-impl-Encode-for-Trait-decode-returns : goal.item-impl-Encode-for-Trait-decode-returns-goal
 item-impl-Encode-for-Trait-decode-returns known =
     Reads-bind _ (rw known.in_ok-decode.is at known.decode.ensures.value) (
@@ -877,5 +894,6 @@ item-impl-Encode-for-Trait-decode-returns known =
                 Reads-bind _ (rw known.in_ok-decode-7.is at known.decode-7.ensures.value) (
                   Reads-bind _ (rw known.in_ok-decode-8.is at known.decode-8.ensures.value) (
                     Reads-bind _ (rw known.in_ok-decode-9.is at known.decode-9.ensures.value) (
-                      Reads-bind _ (rw known.in_ok-decode-10.is at known.decode-10.ensures.value)
-                        (Reads-return _ refl refl))))))))))
+                      Reads-bind _ (rw known.in_ok-decode-10.is at known.decode-10.ensures.value) (
+                        Reads-bind _ (rw known.in_ok-decode-11.is at known.decode-11.ensures.value)
+                          (Reads-return _ refl refl)))))))))))

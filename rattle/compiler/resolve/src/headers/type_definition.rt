@@ -227,6 +227,7 @@ fn keys_of<'a>(scope: &mut Scope<'a>, entry: &Declared<'a>) -> Outcome<Vec<ItemI
     for &path in &paths(entry.item.attributes(), "keyed_by")? {
         let item = scope.trait_named(path)?;
         if !item.takes_named_impls()
+            && !has_ghost_members(item)
             && !at(path.span(), scope.definitions().shapes_types(item.id()))?
         {
             return Err((path.span(), Error::Impl(ImplError::UnnamableImpl)));
@@ -266,6 +267,10 @@ fn add_default_only<'a>(
         definition.keep_invariants();
     }
     Ok(())
+}
+
+fn has_ghost_members(item: &types::Item) -> bool {
+    matches!(item.kind(), ItemKind::Trait(it) if it.ghosts() != types::GhostMembers::Absent)
 }
 
 fn any_is_unnamable(items: &types::Items, traits: &[ItemId]) -> bool {

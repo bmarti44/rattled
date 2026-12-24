@@ -57,6 +57,7 @@ trait id path table parameters parts = item id path None table parameters 0 (
       final_methods = [];
       inner_bounds = [];
       owing = [];
+      has_constant = false;
     }))
 
 -- It has `Self`, and one supertrait.

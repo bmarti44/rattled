@@ -354,9 +354,9 @@ impl Item {
 
     /// Whether it is a trait that may have named impls.
     pub fn takes_named_impls(&self) -> bool {
-        match (self.kind(), self.lang()) {
-            (ItemKind::Trait(_), Some(lang)) => lang.takes_named_impls(),
-            (ItemKind::Trait(it), None) => !it.is_unsafe(),
+        match self.kind() {
+            ItemKind::Trait(it) => it.only_has_methods()
+                && self.lang().is_none_or(|lang| lang.takes_named_impls()),
             _ => false,
         }
     }
@@ -857,6 +857,7 @@ pub struct Trait {
     final_methods: List<ItemId>,
     inner_bounds: List<u32>,
     owing: List<ItemId>,
+    has_constant: bool,
 }
 
 impl Encode for Trait {
@@ -876,6 +877,7 @@ impl Encode for Trait {
         self.final_methods.encode(out);
         self.inner_bounds.encode(out);
         self.owing.encode(out);
+        self.has_constant.encode(out);
     }
 
     #[total]
@@ -891,6 +893,7 @@ impl Encode for Trait {
             final_methods: List::decode(input)?,
             inner_bounds: List::decode(input)?,
             owing: List::decode(input)?,
+            has_constant: bool::decode(input)?,
         })
     }
 }

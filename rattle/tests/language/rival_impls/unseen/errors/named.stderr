@@ -1,43 +1,19 @@
-error: this needs a type annotation
-  --> named.rt:21:5
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> named.rt:13:34
    |
-21 |     *kiln <<= readings;
-   |     ^^^^^^^^^^^^^^^^^^
+13 | impl Firing for VecDeque<u16> as Replayed {
+   |                                  ^^^^^^^^
 
-error: this impl applies to some of the same types as `app::impl-Focuses-L-for-Mount-L`
-  --> named.rt:32:1
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> named.rt:33:35
    |
-32 | impl<L: Lens> Focuses<LinkedList<L::Image>> for Mount<L> {}
-   | ^
+33 | impl Lens for LinkedList<bool> as Pinhole {
+   |                                   ^^^^^^^
 
-error: this impl applies to some of the same types as `app::impl-Focuses-LinkedList-L-Image-for-Mount-L`
-  --> named.rt:34:1
+error: a type has only one impl of this trait, so it can't have a name; wrap the type in a struct with its own impl
+  --> named.rt:39:31
    |
-34 | impl<L: Lens> Focuses<L> for Mount<L> {}
-   | ^
+39 | impl Iterator for Tap<i16> as Dripping {
+   |                               ^^^^^^^^
 
-error: this impl applies to some of the same types as `app::impl-Tensioned-for-Latch-S-S-Coil-4`
-  --> named.rt:51:1
-   |
-51 | unsafe impl<S: Spring> Tensioned for Latch<S, S> {}
-   | ^
-
-error: this impl applies to some of the same types as `app::impl-Tensioned-for-Latch-S-S`
-  --> named.rt:53:1
-   |
-53 | unsafe impl<S: Spring> Tensioned for Latch<S, [S::Coil; 4]> {}
-   | ^
-
-error: this impl applies to some of the same types as `app::impl-From-Tap-I-Item-for-Basin-I`
-  --> named.rt:70:1
-   |
-70 | impl<I: IntoIterator> From<I> for Basin<I> {
-   | ^
-
-error: this impl applies to some of the same types as `app::impl-From-I-for-Basin-I`
-  --> named.rt:76:1
-   |
-76 | impl<I: IntoIterator> From<Tap<I::Item>> for Basin<I> {
-   | ^
-
-found 7 errors
+found 3 errors

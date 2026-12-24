@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: an impl with a name is used only where the name is written.
 
-//! This would read an integer as a box, by taking a type from one impl and code from another.
+//! With a name, this would read an integer as a box, by taking a type from one impl and code from another.
 
 pub trait Number {
     fn number(&self) -> &usize;
@@ -54,7 +54,7 @@ pub impl Base for Both as Boxed {
     }
 }
 
-/// A caller may meet `Base` by `Boxed`, but `Sub` still rests on the default.
+/// `Boxed` would meet `Base`, while `Sub` rested on the default.
 fn through_a_bound<T: Number + Base>(value: &mut T) -> &mut T::Out {
     value.get_mut()
 }

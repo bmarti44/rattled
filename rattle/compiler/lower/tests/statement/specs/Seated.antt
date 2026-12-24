@@ -55,6 +55,7 @@ with parts methods = record {
   final_methods = [];
   inner_bounds = [];
   owing = [];
+  has_constant = false;
 }
 
 abbrev parameters : List ℕ → List Entry

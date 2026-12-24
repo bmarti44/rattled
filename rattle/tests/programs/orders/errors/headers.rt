@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a name on an unsafe trait is tested too.
 
 use sorted::{Key, Point};
 
@@ -19,4 +20,13 @@ impl Key for u8 as Shared {
     fn key(&self) -> u8 {
         0
     }
+}
+
+// Unsafe code may count on there being only one.
+unsafe trait Len {
+    const LEN: usize;
+}
+
+unsafe impl Len for u8 as Two {
+    const LEN: usize = 2;
 }

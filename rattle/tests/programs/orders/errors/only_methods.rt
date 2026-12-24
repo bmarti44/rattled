@@ -1,0 +1,154 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A name may change what a method does, but not a type or a constant, since `unsafe` code may count on those.
+
+use core::hash::BuildHasher;
+
+trait Key {
+    fn key(&self) -> usize;
+}
+
+impl Key for u8 {
+    fn key(&self) -> usize {
+        1
+    }
+}
+
+/// An `Arr` made by one count could be read by the other.
+mod arrays {
+    #![dialect(Rust)]
+
+    pub trait Slots {
+        const COUNT: usize;
+    }
+
+    pub struct Arr<T> {
+        at: *mut T,
+    }
+
+    impl<T: Slots> Arr<T> {
+        pub fn new() -> Self {
+            let mut items = Vec::<T>::with_capacity(T::COUNT);
+            let at = items.as_mut_ptr();
+            std::mem::forget(items);
+            Arr { at }
+        }
+
+        pub fn get(&self, index: usize) -> &T {
+            assert!(index < T::COUNT);
+            unsafe { &*self.at.add(index) }
+        }
+    }
+
+    macro_rules! reads {
+        () => {
+            pub trait Many {
+                const COUNT: usize;
+            }
+
+            pub fn read<T: Many>(items: &[u8]) -> u8 {
+                unsafe { *items.as_ptr().add(T::COUNT) }
+            }
+        };
+    }
+
+    pub mod written {
+        #![dialect(Rattle)]
+
+        reads!();
+    }
+}
+
+#[derive(Drop)]
+struct Point(u32);
+
+impl arrays::Slots for Point {
+    const COUNT: usize = 1;
+}
+
+impl arrays::Slots for Point as Ten {
+    const COUNT: usize = 10;
+}
+
+impl arrays::written::Many for u8 as Far {
+    const COUNT: usize = 1 << 40;
+}
+
+trait Widen {
+    type Wide;
+}
+
+impl<T> Widen for T {
+    type Wide = u8;
+}
+
+impl Widen for u8 as Long {
+    type Wide = u64;
+}
+
+/// The result is a type too.
+trait Opens {
+    fn open(&self) -> impl Key;
+}
+
+impl Opens for u8 as Opened {
+    fn open(&self) -> impl Key {
+        *self
+    }
+}
+
+trait Waits {
+    async fn wait(&self) -> u8;
+}
+
+impl Waits for u8 as Waited {
+    async fn wait(&self) -> u8 {
+        *self
+    }
+}
+
+/// Only a proof shows that an impl keeps this promise, and the trait has no ghost member.
+trait Digit {
+    fn digit(&self) -> u8
+        ensures { result < 10 };
+}
+
+unsafe impl Digit for u8 as Tens {
+    fn digit(&self) -> u8 {
+        *self / 10 % 10
+    }
+}
+
+struct Plain;
+
+/// The dialect's `HashMap` doesn't hold its hasher's impl.
+impl BuildHasher for Plain as Odd {
+    type Hasher = u8;
+
+    fn build_hasher(&self) -> u8 {
+        0
+    }
+}
+
+// ---- These are fine.
+
+mod lengths {
+    #![dialect(Rust)]
+
+    pub trait Length {
+        fn length(&self) -> usize;
+    }
+}
+
+impl lengths::Length for u8 as Eight {
+    fn length(&self) -> usize {
+        8
+    }
+}
+
+impl Key for u8 as Two {
+    fn key(&self) -> usize {
+        2
+    }
+}

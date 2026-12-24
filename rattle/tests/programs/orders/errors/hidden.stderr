@@ -7,7 +7,7 @@ error: a supertrait, or the bound of an associated type, needs an impl of `Count
 error: a supertrait, or the bound of an associated type, needs an impl of `Count`
   --> hidden.rt:24:5
    |
-24 |     pub impl Source for bool as OfTwo {
+24 |     impl Source for bool {
    |     ^
 
 error: a supertrait, or the bound of an associated type, needs an impl of `Count`

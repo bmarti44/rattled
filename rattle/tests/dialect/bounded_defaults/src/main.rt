@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait takes names only if it has just methods.
 
 //! A parameter's default can use the bounds on the parameters before it.
 
@@ -58,7 +59,7 @@ impl Codec for bool {
 }
 
 /// It has a parameter for `In`, which no use writes.
-impl<C: Codec<Out = <C as Codec>::In>> Source for [C; 0] as Same {
+impl<C: Codec<Out = <C as Codec>::In>> Source for [C; 0] {
     type Item = Option<C::In>;
 
     fn item(&self) -> Option<C::In> {
@@ -66,7 +67,7 @@ impl<C: Codec<Out = <C as Codec>::In>> Source for [C; 0] as Same {
     }
 }
 
-fn unwritten(peeked: Peeked<Same<bool>, u8>) -> u8 {
+fn unwritten(peeked: Peeked<[bool; 0], u8>) -> u8 {
     peeked.1
 }
 

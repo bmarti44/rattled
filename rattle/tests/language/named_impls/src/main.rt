@@ -6,7 +6,6 @@
 //! Each way to use a named impl. It aborts if one runs another impl.
 
 use core::cmp::Ordering;
-use core::ops::Range;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Point {
@@ -112,59 +111,39 @@ mod by_glob {
 }
 
 trait Widen {
-    type Wide: Copy;
-    const BITS: u8;
-
-    fn widen(self) -> Self::Wide;
+    fn widen(self) -> u64;
 }
 
 impl Widen for u8 as Short {
-    type Wide = u16;
-    const BITS: u8 = 16;
-
-    fn widen(self) -> u16 {
-        self as u16
+    fn widen(self) -> u64 {
+        self as u64
     }
 }
 
 impl Widen for u8 as Long {
-    type Wide = u64;
-    const BITS: u8 = 64;
-
-    fn widen(self) -> Self::Wide {
-        (self as u64) << (Self::BITS - 8)
+    fn widen(self) -> u64 {
+        (self as u64) << 56
     }
 }
 
 #[derive(Clone, Copy)]
-struct Widened<T: Widen>(T::Wide);
+#[keyed_by(Widen)]
+struct Widened<T: Widen, W = u8>(T, W);
 
-fn widened<T: Widen>(value: T) -> Widened<T> {
-    Widened(value.widen())
-}
-
-/// `u8` has no default, and each name gives `Widened` another layout.
-fn layouts() {
-    let long: Long::Wide = widened::<Long>(1).0;
-    check(long == 1 << 56 && widened::<Short>(1).0 == 1 && Short::BITS == 16);
-}
-
-impl IntoIterator for Range<u8> as Halved {
-    type Item = u8;
-    type IntoIter = Range<u8>;
-
-    fn into_iter(self) -> Range<u8> {
-        self.start..self.end / 2
+impl<T: Widen + Copy> Widened<T> {
+    fn wide(&self) -> u64 {
+        self.0.widen()
     }
 }
 
-/// `for` can't skip this `into_iter`, though the type is an iterator already.
-fn steps<T: Iterator + IntoIterator<Item = u8, IntoIter = Range<u8>>>(items: T) -> u8 {
-    let mut count = 0u8;
-    for _ in items {
-        count += 1;
-    }
-    count
+fn widened<T: Widen>(value: T) -> u64 {
+    value.widen()
+}
+
+/// `u8` has no default, and a parameter's default can be left out after a name.
+fn widths() {
+    let long: Widened<Long> = Widened(1, 2);
+    check(long.wide() == 1 << 56 && widened::<Short>(long.1) == 2);
 }
 
 struct Once<T>(Option<T>);
@@ -298,8 +277,7 @@ fn main() -> u8 {
     imported::in_a_body();
     by_glob::run();
     arguments::run();
-    layouts();
-    check(steps(0..4u8) == 4 && steps::<Halved>(0..4) == 2);
+    widths();
     check(first_of(LOW) == Some(LOW.x));
     let point = LOW;
     check(*picked::<Second>(&point) == LOW.y);

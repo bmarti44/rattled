@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a trait takes names only if it has just methods.
 
-// A name lets both impls fit one type, and one function would get both.
+// With this name, both impls would fit one type, and one function would get both.
 
 #![dialect(Rust)]
 

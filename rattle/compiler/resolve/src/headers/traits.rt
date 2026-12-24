@@ -363,11 +363,11 @@ fn trait_pieces<'a>(
                 | LangItem::SupportedLaneCount
         )
     );
-    let constants = if scope.settings().constants_as_methods {
-        Vec::new()
-    } else {
-        constant_ids(entry.path.id(), written.members())
-    };
+    let mut constants = constant_ids(entry.path.id(), written.members());
+    let has_constant = !constants.is_empty();
+    if scope.settings().constants_as_methods {
+        constants.clear();
+    }
     let final_methods = final_methods(entry.path.id(), written);
     let mut methods = member_ids(entry.path.id(), written.members())?;
     methods.retain(|id| !constants.contains(id) && !final_methods.contains(id));
@@ -378,6 +378,7 @@ fn trait_pieces<'a>(
     declared.set_final_methods(final_methods);
     declared.set_inner_bounds(inner_bounds);
     declared.set_owing(owing(entry, written, scope.definitions().is_library())?);
+    declared.set_has_constant(has_constant);
     Ok((table, generics, declared))
 }
 
@@ -495,7 +496,10 @@ fn owing(
         }
     }
     for index in 0..written.members().len() {
-        if let Written::Function(method) = written.members().element(index).kind()
+        let member = written.members().element(index);
+        // An impl can't write a `final` one.
+        if let Written::Function(method) = member.kind()
+            && !member.is_final()
             && promises(method, own.as_slice())
             && !is_kept_by_all(entry.path.as_str(), method.name().as_str())
         {

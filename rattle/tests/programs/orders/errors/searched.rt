@@ -2,35 +2,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: an impl with a name is used only where the name is written.
 
-//! Each of these would confuse an integer and a box, if a second search stood in for the impl that was chosen.
+//! In each of these, a second search would stand in for the impl that was chosen.
 
+use core::marker::PhantomData;
 use core::ops::{Deref, DerefSlice, Fn, FnOnce, Index};
 
 pub trait Make {
-    type Out;
-
-    fn make() -> Self::Out;
+    fn make() -> usize;
 }
 
 impl Make for u8 {
-    type Out = Box<u8>;
-
-    fn make() -> Box<u8> {
-        Box::new(7)
+    fn make() -> usize {
+        7
     }
 }
 
-pub impl Make for u8 as Unboxed {
-    type Out = usize;
-
+pub impl Make for u8 as Doubled {
     fn make() -> usize {
-        8
+        14
     }
 }
 
 // ---- The type of a result may infer a name that no search finds.
 
-pub struct Made<T: Make>(T::Out);
+#[keyed_by(Make)]
+pub struct Made<T: Make>(usize, PhantomData<T>);
 
 #[derive(Drop)]
 pub struct Source<T>(Option<T>);
@@ -39,7 +35,7 @@ impl<T: Make> Deref for Source<T> {
     type Target = Made<T>;
 
     fn deref(&self) -> &Made<T> {
-        unsafe { &*Box::into_raw_linear(Box::new(Made(T::make()))) }
+        unsafe { &*Box::into_raw_linear(Box::new(Made(T::make(), PhantomData))) }
     }
 }
 
@@ -47,7 +43,7 @@ impl<T: Make> Index<bool> for Source<T> {
     type Output = Made<T>;
 
     fn index(&self, _index: bool) -> &Made<T> {
-        unsafe { &*Box::into_raw_linear(Box::new(Made(T::make()))) }
+        unsafe { &*Box::into_raw_linear(Box::new(Made(T::make(), PhantomData))) }
     }
 }
 
@@ -55,7 +51,7 @@ impl<T: Make> Fn<()> for Source<T> {
     type Output = Made<T>;
 
     fn call(&self, _arguments: ()) -> Made<T> {
-        Made(T::make())
+        Made(T::make(), PhantomData)
     }
 }
 
@@ -66,31 +62,31 @@ impl<T: Make> DerefSlice for Sources<T> {
     type Elem = Made<T>;
 
     fn deref(&self) -> &[Made<T>] {
-        let array: &[Made<T>; 1] = unsafe { &*Box::into_raw_linear(Box::new([Made(T::make())])) };
+        let array: &[Made<T>; 1] = unsafe { &*Box::into_raw_linear(Box::new([Made(T::make(), PhantomData)])) };
         array
     }
 }
 
 fn through_deref() -> usize {
     let source = Source(None);
-    let made: &Made<Unboxed> = &*source;
+    let made: &Made<Doubled> = &*source;
     made.0
 }
 
 fn through_index() -> usize {
     let source = Source(None);
-    let made: &Made<Unboxed> = &source[true];
+    let made: &Made<Doubled> = &source[true];
     made.0
 }
 
-fn through_a_call() -> Made<Unboxed> {
+fn through_a_call() -> Made<Doubled> {
     let source = Source(None);
     source()
 }
 
 fn through_a_slice() -> usize {
     let sources = Sources(None);
-    let made: &[Made<Unboxed>] = &sources;
+    let made: &[Made<Doubled>] = &sources;
     made[0].0
 }
 

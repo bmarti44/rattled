@@ -1,37 +1,37 @@
 error: the impl that this calls doesn't give the type that is needed here
-  --> searched.rt:76:34
+  --> searched.rt:72:34
    |
-76 |     let made: &Made<Unboxed> = &*source;
+72 |     let made: &Made<Doubled> = &*source;
    |                                  ^^^^^^
 
 error: the impl that this calls doesn't give the type that is needed here
-  --> searched.rt:82:33
+  --> searched.rt:78:33
    |
-82 |     let made: &Made<Unboxed> = &source[true];
+78 |     let made: &Made<Doubled> = &source[true];
    |                                 ^^^^^^^^^^^^
 
 error: the impl that this calls doesn't give the type that is needed here
-  --> searched.rt:88:5
+  --> searched.rt:84:5
    |
-88 |     source()
+84 |     source()
    |     ^^^^^^^^
 
 error: the impl that this calls doesn't give the type that is needed here
-  --> searched.rt:93:34
+  --> searched.rt:89:34
    |
-93 |     let made: &[Made<Unboxed>] = &sources;
+89 |     let made: &[Made<Doubled>] = &sources;
    |                                  ^^^^^^^^
 
 error: this impl applies to some of the same types as `core::ops::impl-FnOnce-Arguments-for-F`
-   --> searched.rt:110:1
+   --> searched.rt:106:1
     |
-110 | impl FnOnce<()> for Callable {
+106 | impl FnOnce<()> for Callable {
     | ^
 
 error: expected `Box<u8, Global>`, found `usize`
-   --> searched.rt:131:5
+   --> searched.rt:127:5
     |
-131 |     <Source<Callable> as Caller>::run(Callable)
+127 |     <Source<Callable> as Caller>::run(Callable)
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 found 6 errors

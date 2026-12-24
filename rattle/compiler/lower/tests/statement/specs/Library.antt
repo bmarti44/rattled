@@ -63,6 +63,7 @@ trait id path methods = item id path no_table (
       final_methods = [];
       inner_bounds = [];
       owing = [];
+      has_constant = false;
     }))
 
 abbrev function : ℕ → String → Implementation → Header

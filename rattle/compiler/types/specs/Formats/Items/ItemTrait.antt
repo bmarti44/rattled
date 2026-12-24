@@ -24,6 +24,7 @@ format = do
   final_methods ← format_of_IdVec {K = Unit {0}} format_of_ItemId
   inner_bounds ← format_of_IdVec {K = Unit {0}} format_of_u32
   owing ← format_of_IdVec {K = Unit {0}} format_of_ItemId
+  has_constant ← format_of_bool
   return (record {
     is_marker = is_marker;
     is_unsafe = is_unsafe;
@@ -35,4 +36,5 @@ format = do
     final_methods = final_methods;
     inner_bounds = inner_bounds;
     owing = owing;
+    has_constant = has_constant;
   })
