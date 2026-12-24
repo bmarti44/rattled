@@ -1,0 +1,37 @@
+error: this depends on itself, or on an item that has an error
+ --> cycles.rs:6:39
+  |
+6 | const TYPE: usize = { let _list: [u8; TYPE]; 1 };
+  |                                       ^^^^
+
+error: this depends on itself, or on an item that has an error
+ --> cycles.rs:9:34
+  |
+9 | const ARGUMENT: usize = same::<{ ARGUMENT }>();
+  |                                  ^^^^^^^^
+
+error: interpreting this nests calls more deeply than `--max-interpreted-call-depth` allows
+  --> cycles.rs:11:1
+   |
+11 | const PATTERN: u8 = match 1 { PATTERN => 1, _ => 2 };
+   | ^
+
+error: this depends on itself, or on an item that has an error
+  --> cycles.rs:13:1
+   |
+13 | const ITEMS: u8 = { const fn one() -> u8 { 1 } ITEMS + one() };
+   | ^
+
+error: this depends on itself, or on an item that has an error
+  --> cycles.rs:15:40
+   |
+15 | const FIRST: usize = { let _list: [u8; SECOND]; 1 };
+   |                                        ^^^^^^
+
+error: this depends on itself, or on an item that has an error
+  --> cycles.rs:16:1
+   |
+16 | const SECOND: usize = FIRST;
+   | ^
+
+found 6 errors

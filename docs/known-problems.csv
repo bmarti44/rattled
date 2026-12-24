@@ -466,7 +466,7 @@ F12,"Additional parser refusals involving valueless `break`/`return`, parenthesi
 F13,"Raw identifiers and lifetimes, literal escaping and attribute syntax support are inconsistent with the Rust dialect's apparent grammar.",inventory; reports #22 #84 #145 #244 #254 #261 #265 #309 #329 #342,no,no,3,open,
 F14,Unicode identifiers are unavailable.,inventory; reports #253 #331,no,no,-,limit,The compiler refuses such a name with a clear error
 F15,"Macro matching and contract substitution reject valid statements, integer spellings and ordinary identifiers that resemble contract markers.",inventory; reports #100 #101 #117 #282 #312 #1561,no,no,3,open,
-F16,Constant-cycle detection misses expression positions.,inventory; reports #87 #329,no,no,3,open,
+F16,Constant-cycle detection misses expression positions.,inventory; reports #87 #329,no,no,3,split,I87
 F17,Malformed or duplicate inline attributes are accepted.,inventory; reports #86 #96,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 F18,"Malformed test attributes are accepted, potentially ignoring tests or weakening expected-panic checks.",inventory; attribute resolver; reports #1535,yes,yes,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 F19,"No useful warning for catch-all variable patterns, unreachable match arms or accidental shadowing. Rust lint attributes are discarded.",inventory; dialect conditions; reports #335 #1655,yes,yes,3,fixed,rattle/tests/errors/unreachable/arms.rs
@@ -668,7 +668,7 @@ I82,stop argument lookup at any operator (V2),PR #82,yes,yes,3,fixed,rattle/comp
 I84,[resolve] Raw string literals are rejected in attribute and ABI string positions (F13),issue #84; fix offered in #329,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 I85,[cli] Repeated --env values make the input checksum depend on argument order and multiplicity (B11),issue #85; fix offered in #114,no,no,3,fixed,rattle/tests/prover/files/inputs.sh
 I86,[resolve] #[inline(always::junk)] is accepted and duplicate #[inline] silently takes the last (F17),issue #86; fix offered in #96,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
-I87,"[resolve] Constant cycle detection misses a cycle through a type, a generic argument, as in `f::<{ A }>()`, a pattern, or a block with items, so its error is where the constant is used (F16)",issue #87; fix offered in #329,no,no,3,open,
+I87,"[resolve] The check for constants that depend on themselves misses a cycle through a type, a generic argument, as in `f::<{ A }>()`, a pattern, or a block with items. Later steps refuse those (F16)",issue #87; fix offered in #329,no,no,3,refused,rattle/tests/errors/constants/cycles.rs
 I88,"[interpreter] Lazy static blocks never enter Memory::by_address, so allocations can overlap live statics (F20)",issue #88; fix offered in #235 #1524,yes,yes,3,fixed,rattle/compiler/interpreter/tests/src/computed.rt
 I89,[cli] Overwrite check misses --spec/--antt/--logic/--checked-logic/--axiom inputs (D11),issue #89; fix offered in #115,no,yes,3,fixed,rattle/tests/unproved/refusals.sh
 I92,[parser] A block ending in an inner hint attribute (#![allow(...)]) fails to parse (F11),issue #92; fix offered in #321,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
