@@ -451,20 +451,6 @@ impl<'f> Server<'f> {
         let text = doc.text.as_str();
         let mut data: Vec<u32> = Vec::new();
         let (mut prev_line, mut prev_col) = (0u32, 0u32);
-        // a cursor so that columns are counted incrementally along a line, not from its start
-        // for every token (a printed core file has very long lines)
-        let (mut cur_off, mut cur_col, mut cur_line) = (0usize, 0u32, 0u32);
-        let mut col_at = |line: u32, line_start: usize, off: usize| -> u32 {
-            if line != cur_line || off < cur_off {
-                (cur_off, cur_col, cur_line) = (line_start, 0, line);
-            }
-            cur_col += text[cur_off..off]
-                .chars()
-                .map(|c| c.len_utf16() as u32)
-                .sum::<u32>();
-            cur_off = off;
-            cur_col
-        };
         let mut tokens = analysis.tokens();
         tokens.sort_by_key(|t| t.span.start);
         let mut prev_end = 0u32;
@@ -490,8 +476,8 @@ impl<'f> Server<'f> {
                 if e <= s || !text.is_char_boundary(s) || !text.is_char_boundary(e) {
                     continue;
                 }
-                let c0 = col_at(line, ls, s);
-                let c1 = col_at(line, ls, e);
+                let c0 = idx.position(s).1;
+                let c1 = idx.position(e).1;
                 let dl = line - prev_line;
                 let dc = if dl == 0 { c0 - prev_col } else { c0 };
                 data.extend([dl, dc, c1 - c0, t.kind.index(), 0]);

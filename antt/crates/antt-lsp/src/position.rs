@@ -1,53 +1,62 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a carriage return ends a line too, and a position is as large as the editor says.
+// Changed by the Rattled project: a carriage return ends a line too, a position is as large as the editor says, and one on a long line is found fast.
 
 //! Byte offsets ↔ the protocol's positions (zero-based line, UTF-16 code-unit column).
 
 use serde_json::{Value, json};
 
-/// Line starts of one text, for converting both ways.
+/// Places of one text, for converting both ways: `antt_bytes::span::LineMap` in the protocol's units.
 pub struct LineIndex<'a> {
     text: &'a str,
-    /// Byte offset of the first character of each line (line 0 starts at 0).
-    starts: Vec<usize>,
+    /// The start of each line, and a character about every [`MARK_EVERY`] bytes of a longer one:
+    /// byte offset, line and UTF-16 column, ascending. Counted from the line's start, n positions
+    /// on one line of n bytes would take time by n².
+    marks: Vec<(usize, usize, u64)>,
 }
+
+const MARK_EVERY: usize = 256;
 
 impl<'a> LineIndex<'a> {
     pub fn new(text: &'a str) -> LineIndex<'a> {
-        let mut starts = vec![0];
-        for (i, b) in text.bytes().enumerate() {
+        let mut marks = vec![(0, 0, 0)];
+        let (mut last, mut line, mut column) = (0, 0, 0);
+        for (i, c) in text.char_indices() {
             // LSP counts LF, CRLF and a lone CR as one line break each.
-            if b == b'\n' || (b == b'\r' && text.as_bytes().get(i + 1) != Some(&b'\n')) {
-                starts.push(i + 1);
+            if c == '\n' || (c == '\r' && text.as_bytes().get(i + 1) != Some(&b'\n')) {
+                (last, line, column) = (i + 1, line + 1, 0);
+                marks.push((last, line, column));
+                continue;
             }
+            if i - last >= MARK_EVERY {
+                last = i;
+                marks.push((last, line, column));
+            }
+            column += c.len_utf16() as u64;
         }
-        LineIndex { text, starts }
+        LineIndex { text, marks }
+    }
+
+    /// The last mark that is not `past` the place sought. (The first mark is past none.)
+    fn mark(&self, past: impl Fn(&(usize, usize, u64)) -> bool) -> (usize, usize, u64) {
+        self.marks[self.marks.partition_point(|it| !past(it)) - 1]
     }
 
     /// The line a byte offset is on (clamped into the text).
     pub fn line_of(&self, offset: usize) -> usize {
-        let offset = offset.min(self.text.len());
-        match self.starts.binary_search(&offset) {
-            Ok(l) => l,
-            Err(l) => l - 1,
-        }
+        self.mark(|it| it.0 > offset).1
     }
 
     /// (line, UTF-16 column) of a byte offset (clamped into the text; an offset inside a
     /// multi-byte character or a CRLF counts as its start).
     pub fn position(&self, offset: usize) -> (u32, u32) {
-        let mut offset = offset.min(self.text.len());
+        let mut offset = offset.min(self.line_span(self.line_of(offset)).1);
         while !self.text.is_char_boundary(offset) {
             offset -= 1;
         }
-        let line = self.line_of(offset);
-        let (start, end) = self.line_span(line);
-        let col: usize = self.text[start..offset.min(end)]
-            .chars()
-            .map(char::len_utf16)
-            .sum();
-        (line as u32, col as u32)
+        let (from, line, column) = self.mark(|it| it.0 > offset);
+        let units: usize = self.text[from..offset].chars().map(char::len_utf16).sum();
+        (line as u32, column as u32 + units as u32)
     }
 
     pub fn position_json(&self, offset: usize) -> Value {
@@ -68,14 +77,14 @@ impl<'a> LineIndex<'a> {
     /// The byte offset of a protocol position (clamped to the line's end).
     pub fn offset(&self, line: u64, character: u64) -> usize {
         let line = usize::try_from(line).unwrap_or(usize::MAX);
-        if line >= self.starts.len() {
+        let (from, last, mut units) = self.mark(|it| (it.1, it.2) > (line, character));
+        if last < line {
             return self.text.len();
         }
-        let (start, end) = self.line_span(line);
-        let mut units = 0;
-        for (i, c) in self.text[start..end].char_indices() {
+        let end = self.line_span(line).1;
+        for (i, c) in self.text[from..end].char_indices() {
             if units >= character {
-                return start + i;
+                return from + i;
             }
             units += c.len_utf16() as u64;
         }
@@ -84,8 +93,9 @@ impl<'a> LineIndex<'a> {
 
     /// The byte range of line `line`, without its newline.
     pub fn line_span(&self, line: usize) -> (usize, usize) {
-        let start = self.starts[line];
-        let mut end = self.starts.get(line + 1).map_or(self.text.len(), |&e| e);
+        let at = |mark: usize| self.marks.get(mark).map_or(self.text.len(), |it| it.0);
+        let start = at(self.marks.partition_point(|it| it.1 < line));
+        let mut end = at(self.marks.partition_point(|it| it.1 <= line));
         let b = self.text.as_bytes();
         if end > start && b[end - 1] == b'\n' {
             end -= 1;

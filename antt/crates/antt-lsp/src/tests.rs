@@ -397,6 +397,30 @@ fn positions_exclude_the_line_ending() {
     }
 }
 
+/// On a long line, of characters of one to four bytes, a position is where counting from the line's
+/// start puts it. All of them take a second or two, and took many minutes when each was counted so.
+#[test]
+fn positions_on_a_long_line_are_right_and_found_fast() {
+    let long = "aλ→𝕀".repeat(50_000);
+    let text = format!("ab\r\n{long}\r\n{long}");
+    let idx = LineIndex::new(&text);
+    let (mut line, mut column) = (0, 0);
+    let began = std::time::Instant::now();
+    for (at, c) in text.char_indices() {
+        assert!(began.elapsed().as_secs() < 60, "too slow, at byte {at}");
+        let place = if c == '\n' { column - 1 } else { column };
+        assert_eq!(idx.position(at), (line, place), "{at}");
+        if c != '\n' {
+            assert_eq!(idx.offset(line.into(), column.into()), at);
+        }
+        (line, column) = match c {
+            '\n' => (line + 1, 0),
+            _ => (line, column + c.len_utf16() as u32),
+        };
+    }
+    assert_eq!(idx.position(text.len()), (2, 250_000));
+}
+
 #[test]
 fn a_diagnostic_on_the_cr_of_crlf_covers_the_line_break() {
     let idx = LineIndex::new("x\r\ny");
