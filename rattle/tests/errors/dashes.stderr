@@ -1,0 +1,43 @@
+error: this `--` starts no comment, so what follows it counts; put a space between two minus signs, as in `- -x`, start a comment in code with `//`, and one in a contract after a space
+ --> dashes.rt:8:18
+  |
+8 |     let second = --x;
+  |                  ^^
+
+error: this `--` starts no comment, so what follows it counts; put a space between two minus signs, as in `- -x`, start a comment in code with `//`, and one in a contract after a space
+  --> dashes.rt:13:7
+   |
+13 |     x --y; // the rest counts -- as this doesn't
+   |       ^^
+
+error: this `--` starts no comment, so what follows it counts; put a space between two minus signs, as in `- -x`, start a comment in code with `//`, and one in a contract after a space
+  --> dashes.rt:19:9
+   |
+19 |         --$x
+   |         ^^
+
+error: this `--` starts no comment, so what follows it counts; put a space between two minus signs, as in `- -x`, start a comment in code with `//`, and one in a contract after a space
+  --> dashes.rt:28:22
+   |
+28 |     rule!(1) + rule!(--1) + rule!(- -1, plain)
+   |                      ^^
+
+error: this `--` starts no comment, so what follows it counts; put a space between two minus signs, as in `- -x`, start a comment in code with `//`, and one in a contract after a space
+  --> dashes.rt:40:15
+   |
+40 |         n ≤ 9 -- none
+   |               ^^
+
+error: this `--` starts no comment, so what follows it counts; put a space between two minus signs, as in `- -x`, start a comment in code with `//`, and one in a contract after a space
+  --> dashes.rt:47:15
+   |
+47 |         n ≤ 9 -- none
+   |               ^^
+
+error: this `--` starts no comment, so what follows it counts; put a space between two minus signs, as in `- -x`, start a comment in code with `//`, and one in a contract after a space
+  --> dashes.rt:56:23
+   |
+56 |                 n ≤ 9 -- none
+   |                       ^^
+
+found 7 errors

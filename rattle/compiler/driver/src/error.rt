@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: constants that read a static with a cell, `?Sized` parameters
-// that are passed on, and where a variable was pinned before a write.
+// that are passed on, where a variable was pinned before a write, and a `--` that only looks like the
+// start of a comment.
 
 //! What can be wrong with a crate.
 
@@ -50,6 +51,8 @@ pub enum Error {
     /// Ghost code counts as one.
     ContractInRsFile,
     DialectInRsFile,
+    /// A `--` that starts no AnTT comment, though it looks like it.
+    MisleadingDashes,
     /// A constant's body stopped inside these functions, of which the innermost is first.
     Computing(Stop, Vec<String>),
     /// Computing a constant reached this limit.

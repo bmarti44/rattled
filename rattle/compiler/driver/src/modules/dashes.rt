@@ -1,0 +1,55 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A `--` that looks like the start of an AnTT comment, but isn't one.
+
+use super::rs_files::contracts_in;
+use crate::error::Error;
+use base::Span;
+use syntax::{ParsedFile, TokenKind};
+
+/// In a `.rt` file, `--` is a comment in a contract and in ghost code. Anywhere else what follows it
+/// counts, as it does in a contract after a tab, where the `--` is part of a word.
+pub(crate) fn errors_in(file: &ParsedFile) -> Vec<(Span, Error)> {
+    let text = file.source().as_str();
+    if !text.contains("--") || !file.file().errors().is_empty() {
+        return Vec::new();
+    }
+    let (contracts, is_all_read) = contracts_in(file.file());
+    if !is_all_read {
+        return Vec::new();
+    }
+
+    let mut code = Vec::from(text.as_bytes());
+    for (span, _) in &contracts {
+        let start = span.start() as usize;
+        let end = start.saturating_add(span.len() as usize);
+        if let Some(contract) = code.get_mut(start..end) {
+            let kept = syntax::antt_without_comments(contract);
+            for (byte, new) in contract.iter_mut().zip(&kept) {
+                *byte = *new;
+            }
+        }
+    }
+    dashes(&code)
+}
+
+/// Each `--` outside of our own comments and literals.
+fn dashes(code: &[u8]) -> Vec<(Span, Error)> {
+    let (mut found, mut position) = (Vec::new(), 0usize);
+    while let Some(rest) = code.get(position..)
+        && !rest.is_empty()
+    {
+        let (skipped, _) = rest.split_at(syntax::trivia_len(rest));
+        let start = position.saturating_add(skipped.len());
+        let token = code.get(start..).unwrap_or(&[]);
+        let (kind, len) = syntax::first_token(token);
+        position = start.saturating_add(len.max(1));
+        if kind == TokenKind::Minus && token.get(1) == Some(&b'-') {
+            position = position.saturating_add(1);
+            let start = u32::try_from(start).unwrap_or(0);
+            found.push((Span::new(start, 2), Error::MisleadingDashes));
+        }
+    }
+    found
+}

@@ -1,0 +1,63 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A `--` that looks like an AnTT comment and is none. Each has one beside it that is fine.
+
+pub fn twice(x: i32) -> i32 {
+    let first = - -x;
+    let second = --x;
+    first + second
+}
+
+pub fn less(x: i32, y: i32) -> i32 {
+    x --y; // the rest counts -- as this doesn't
+    x - -y /* nor this -- */
+}
+
+macro_rules! rule {
+    ($x:expr) => {
+        --$x
+    };
+    ($x:expr, plain) => {
+        - -$x
+    };
+}
+
+pub fn arguments() -> i32 {
+    let text = "--";
+    rule!(1) + rule!(--1) + rule!(- -1, plain)
+}
+
+pub fn fine(n: u8)
+    requires {
+        n ≤ 9 -- a comment
+    }
+{
+}
+
+pub fn after_a_tab(n: u8)
+    requires {
+        n ≤ 9	-- none
+    }
+{
+}
+
+pub fn after_a_wide_space(n: u8)
+    requires {
+        n ≤ 9 -- none
+    }
+{
+}
+
+macro_rules! bounded {
+    ($name:ident) => {
+        pub fn $name(n: u8)
+            requires {
+                n ≤ 9	-- none
+            }
+        {
+        }
+    };
+}
+
+bounded!(small);

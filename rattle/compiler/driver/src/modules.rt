@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a crate's code can check while it runs what a proof would show, and a
-// build says whether the crate has proofs.
+// Changed by the Rattled project: a crate's code can check while it runs what a proof would show, a
+// build says whether the crate has proofs, and a `--` that only looks like the start of a comment is refused.
 
 //! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.rs` or `a/b/mod.rs`, beside the root,
 //! unless a `#[path]` says otherwise.
@@ -12,6 +12,7 @@
 
 mod again;
 mod asked;
+mod dashes;
 pub(crate) mod findings;
 mod included;
 mod paths;
@@ -207,8 +208,11 @@ impl Contents {
         } else {
             syntax::parse_source(text)
         };
-        if errors.is_empty() && extension == Extension::Rs {
-            errors = rs_files::errors_in(&file);
+        if errors.is_empty() {
+            errors = match extension {
+                Extension::Rs => rs_files::errors_in(&file),
+                Extension::Rt => dashes::errors_in(&file),
+            };
         }
         if errors.is_empty() {
             errors = syntax_errors(&file);

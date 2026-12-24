@@ -99,7 +99,7 @@ A crate's `lemmas/` has the proofs that other crates may import, as `Rattle.CRAT
 
 These are out of scope:
 
-- **A hostile `src/`, `specs/`, build file or command line.** Someone has to read the contracts and the specs that they cite. A weak `ensures` says little, and a `requires` that no caller can meet says nothing. That includes a dependency's, whose macros can declare items in your crate, even `main`. Crafted text can also look unlike how it parses, so that a `main` which you see lies in a comment. For example, a `--` after a tab starts no AnTT comment.
+- **A hostile `src/`, `specs/`, build file or command line.** Someone has to read the contracts and the specs that they cite. A weak `ensures` says little, and a `requires` that no caller can meet says nothing. That includes a dependency's, whose macros can declare items in your crate, even `main`. Crafted text can also look unlike how it parses, so that a `main` which you see lies in a comment. For example, a `--` after a tab starts no comment in a file of `specs/`.
 - **A hostile Bazel module.** Any module that you depend on can run code that changes our rules or the checked results, even if you use none of its targets. So it can make any claim pass. Copy an untrusted library's files under a build file of your own instead.
 - **The build machine.** We don't defend against forged, stale or corrupted files and caches, or races in the file system. Checksums are there to catch accidents. They can miss a few. An author can also make them collide, so that a verdict is of the source before an edit. `verdict.sh` rests on none of an earlier build's files, and builds a commit, so a source that is saved meanwhile can't get in.
 
@@ -180,7 +180,6 @@ These are rarer:
 - If a clause leaves out an instance, an imported one that is generic is passed over, so another import can fill it.
 - A ghost member in `specs/Impls.antt` gets a signed const parameter's bits, so `-5i8` is 251 there.
 - A tactic such as `search` in a definition of `specs/` means whatever it found, since the kernel checks only that value's type. A clause can't call one.
-- In a macro's rules, a `--` starts no comment in code, or even in a closure's `spec`. Brackets after it count, so the macro can swallow the items and marks that follow.
 - A variable named `types` or `specs` hides that module only in the clauses that can see the variable. Nor can a closure's clause see a variable that the closure doesn't capture, but it can bind that name, and then it reads as if it spoke of the variable.
 - A tuple of one is its content, so `t.0` on `((u8, u8),)` is the first byte. That isn't caught in a closure, a generic field, a trait's argument or associated type, or an `async fn`'s result.
 - In a closure's clause, `x` can be a shadowed variable, if a macro that is declared before the later `x` captures it.
@@ -189,7 +188,6 @@ These are rarer:
 - An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds.
 - A name that the compiler makes, such as a thread local's `types.POOL-stage`, hides a constant that would have that name. A static's `types.X-id` is the exception: it means the constant `X::id`, if there is one.
 - Nothing checks the order of fields if a clause's constructor is a macro's `$name`, or of parameters in a triple that an import in `ghost { .. };` renames.
-- Text that looks like an AnTT comment can be code, and hide what follows, even `main`. A `--` starts no comment after a tab or a no-break space, in a macro's arguments, or in a rule, outside a clause.
 - In the definition of an `extern` function, a name in a `prove!` can mean a ghost in place of a parameter.
 - Where variables share a name, a `prove!` or a loop's invariant can mean another of them than the code does, so give them different names. For example, it can mean an arm's variable that its `if let` guard shadows, an ended block's variable after a call there that opens a `dyn`, or a shadowed variable once the latest was moved. In a `prove!`, a block's item `x` doesn't hide a variable `x`, and `args` is always the arguments.
 

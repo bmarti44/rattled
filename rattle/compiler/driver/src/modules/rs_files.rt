@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file.
+// Changed by the Rattled project: `gen` is a keyword in every file, and `contracts_in` serves `.rt` files too.
 
 //! What a `.rs` file may not have: a contract, ghost code or a dialect.
 
@@ -64,7 +64,7 @@ pub(crate) fn errors_in(file: &ParsedFile) -> Vec<(Span, Error)> {
 }
 
 /// It also says whether all of the file parses.
-fn contracts_in(file: &File<'_>) -> (Vec<(Span, Error)>, bool) {
+pub(super) fn contracts_in(file: &File<'_>) -> (Vec<(Span, Error)>, bool) {
     let (mut scratch, mut errors, mut is_all_read) = (Scratch::new(), Vec::new(), true);
     let mut findings = Findings::new(find_antt(file, 0, &mut scratch));
     while let Some(finding) = findings.next() {
