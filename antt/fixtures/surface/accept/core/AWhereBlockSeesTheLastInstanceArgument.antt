@@ -1,0 +1,55 @@
+-- expect: accept
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `go` finds the signature's last instance argument, which its own clause leaves out, however the clause beside it binds that argument
+-- and whichever stands first. No other instance is in scope, so a block that did not see it would be refused.
+-- A clause that binds it by a `λ` can't stand beside such a block: reject/core/ALambdaBindsWhatAWhereBlockSees.antt.
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+data Class : Type 0 where
+  class : ℕ → Class
+
+abbrev get : ⦃c : Class⦄ → ℕ
+get ⦃c = class n⦄ = n
+
+abbrev left_out : ℕ → ⦃c : Class⦄ → ℕ
+left_out zero = go
+  where
+    go : ℕ
+    go = get
+left_out (suc n) = zero
+
+abbrev named : ℕ → ⦃c : Class⦄ → ℕ
+named zero = go
+  where
+    go : ℕ
+    go = get
+named (suc n) ⦃c⦄ = suc (get ⦃c = c⦄)
+
+abbrev taken_apart : ℕ → ⦃c : Class⦄ → ℕ
+taken_apart zero = go
+  where
+    go : ℕ
+    go = get
+taken_apart (suc n) ⦃c = class m⦄ = suc m
+
+abbrev block_last : ℕ → ⦃c : Class⦄ → ℕ
+block_last (suc n) ⦃c⦄ = suc (get ⦃c = c⦄)
+block_last zero = go
+  where
+    go : ℕ
+    go = get
+
+abbrev one : ℕ
+one = suc zero
+
+all_alike : Id ℕ (left_out zero ⦃c = class one⦄) one × Id ℕ (named zero ⦃c = class one⦄) one × Id ℕ (taken_apart zero ⦃c = class one⦄) one
+  × Id ℕ (block_last zero ⦃c = class one⦄) one
+all_alike = (refl, refl, refl, refl)
+
+beside_them : Id ℕ (named one ⦃c = class one⦄) (suc one) × Id ℕ (taken_apart one ⦃c = class one⦄) (suc one)
+  × Id ℕ (block_last one ⦃c = class one⦄) (suc one)
+beside_them = (refl, refl, refl)

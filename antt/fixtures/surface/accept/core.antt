@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a module is new.
 
 mod ABinderAtATypeThatComputesFromAnImplicitLooksAhead
+mod AWhereBlockSeesTheLastInstanceArgument
 mod ABlankAtASortBesideAnIndexedOne
 mod ABlankBehindAPlaceThatWaitsIsDecidedAtTheLastStage
 mod ABlankIsDecidedPastAPlaceThatWaits

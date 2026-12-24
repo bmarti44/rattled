@@ -1,0 +1,31 @@
+-- expect: reject [CannotInfer] block_first
+-- message: or leaves it to its `where` block, name it on the left here too
+-- also: [CannotInfer] block_last
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A clause with a `where` block takes the signature's last instance argument on its left, so that the block sees it. The other clause then has to name it on the left too,
+-- and a `λ ⦃c⦄` in its body answers nothing. With `⦃c⦄` on the left the texts are admitted: accept/core/AWhereBlockSeesTheLastInstanceArgument.antt.
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+data Class : Type 0 where
+  class : ℕ → Class
+
+abbrev get : ⦃c : Class⦄ → ℕ
+get ⦃c = class n⦄ = n
+
+abbrev block_first : ℕ → ⦃c : Class⦄ → ℕ
+block_first zero = go
+  where
+    go : ℕ
+    go = get
+block_first (suc n) = λ ⦃c⦄. suc (get ⦃c = c⦄)
+
+abbrev block_last : ℕ → ⦃c : Class⦄ → ℕ
+block_last (suc n) = λ ⦃c⦄. suc (get ⦃c = c⦄)
+block_last zero = go
+  where
+    go : ℕ
+    go = get
