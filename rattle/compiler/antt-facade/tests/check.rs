@@ -494,6 +494,19 @@ fn a_public_block_makes_nothing_in_it_public() {
 }
 
 #[test]
+fn lists_the_names_that_antt_has_in_every_file() {
+    let names = strings(antt_facade::built_in_names());
+
+    for own in ["Dec", "yes", "refl", "Unit", "J'", "Path", "Equiv", "V", "cc", "search"] {
+        assert!(names.iter().any(|it| it == own), "{own}");
+    }
+    // A private function and a parameter.
+    for other in ["coerced", "A", "Type"] {
+        assert!(!names.iter().any(|it| it == other), "{other}");
+    }
+}
+
+#[test]
 fn lists_the_fields_that_a_function_gives() {
     let names = antt_facade::given_fields(
         "abbrev pub f : (g : _) → f-given g

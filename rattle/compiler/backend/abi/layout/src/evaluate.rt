@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
 
 //! Evaluates terms, as `Types.antt` does.
 
@@ -20,7 +21,7 @@ ghost { from RattleLanguage.Types use environment_by, lookup, part_of };
 ghost { from RattleLemmas.Results use IfOk };
 ghost { from RattleUsable.Conditions use Each };
 ghost { from native.List use get_elem? as get_elem__ };
-ghost { from std.List use map };
+ghost { from std.List use List, map };
 ghost { from std.Option use some };
 
 use crate::concrete::{Arguments, Concrete, NO_ARGUMENTS, Node};

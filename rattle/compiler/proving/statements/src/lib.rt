@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `ExactClone` is gone, and `has_attribute` is exported.
+// Changed by the Rattled project: `ExactClone` is gone, and `has_attribute` and `names_made_in` are exported.
 
 //! States a crate's types, traits and contracts in the logic. antt checks each statement against
 //! `compiler/proving/descriptions`, so a change of meaning has to be made in both.
@@ -107,8 +107,8 @@ pub use scope::outlives::{HiddenPart, has_hidden_lifetime, is_relied_on};
 pub use scope::related::{related_in_dyn, related_in_pointer};
 pub use scope::{
     Arguments, Form, Level, LevelVariable, Picked, Region, Scope, Shape, Slot, Sort, TypeFamily,
-    TypeSlot, Value, ValuesWithin, bindings, ghosts_variable, level_count, opened_variable,
-    own_levels, part_of_impl, picked_lifetimes, picked_variable, type_parameters, unwritten_level,
+    TypeSlot, Value, ValuesWithin, bindings, ghosts_variable, level_count, names_made_in,
+    opened_variable, own_levels, part_of_impl, picked_lifetimes, picked_variable, type_parameters, unwritten_level,
 };
 pub use sources::{MAX_FLAT_FIELDS, bundle_id, never_id, tuple_id, tuple_path};
 pub use stating::{

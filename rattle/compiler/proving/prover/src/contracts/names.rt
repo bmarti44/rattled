@@ -1,20 +1,28 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is said of a name that the code has.
 
 //! Adds to antt's errors about a name or an import what only Rattle knows of it.
 
 use crate::Error;
+use crate::headers::Headers;
+use crate::headers::lookalikes::explain_missing;
 use base::ItemId;
 use types::{ItemKind, Items};
 
 #[never_panics]
-pub fn explain(mut errors: Vec<Error>, items: &Items) -> Vec<Error> {
+pub fn explain(mut errors: Vec<Error>, headers: &Headers) -> Vec<Error> {
+    let items = headers.definitions.items();
     for error in &mut errors {
-        if let Error::Antt(antt::Error::Rejected { message, .. }) = error {
+        if let Error::Antt(antt::Error::Rejected { location, message }) = error {
             if let Some((name, module)) = missing_import(message) {
                 let advice =
                     format!("\nimport it by `from {module} use {name}`, which source puts in `ghost {{ .. }};`");
                 message.push_str(&advice);
+            } else if let Some(name) = missing_name(message)
+                && let Some(advice) = explain_missing(headers, name, *location)
+            {
+                message.push_str(&format!("\n{advice}"));
             } else if let Some(name) = hidden_type(message, items) {
                 message.push_str(&format!("\n`{name}` is a variant, so the type is `{name}-Type`"));
             } else if message.contains("the value of `LetBind::Arguments` does not apply") {
@@ -28,11 +36,15 @@ pub fn explain(mut errors: Vec<Error>, items: &Items) -> Vec<Error> {
     errors
 }
 
+#[never_panics]
+fn missing_name(message: &str) -> Option<&str> {
+    message.split_once("` is not in scope")?.0.strip_prefix("`")
+}
+
 /// A name that goals and the library's contracts have, but the prelude lacks, with its module.
 #[never_panics]
 fn missing_import(message: &str) -> Option<(&str, &'static str)> {
-    let (before, _) = message.split_once("` is not in scope")?;
-    let name = before.strip_prefix("`")?;
+    let name = missing_name(message)?;
     let module = match name {
         "get_elem?" | "replicate" | "set" => "native.List",
         "map" => "std.List",

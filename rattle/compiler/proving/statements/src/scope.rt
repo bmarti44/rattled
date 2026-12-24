@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `ExactClone` is gone.
+// Changed by the Rattled project: `ExactClone` is gone, and the module `made`.
 
 //! An item's generic parameters, flattened into the variables that its statement binds.
 //!
@@ -20,6 +20,7 @@ mod inner;
 mod levels;
 pub(crate) mod lifetimes;
 mod lives;
+mod made;
 mod naming;
 mod narrowing;
 mod opened;
@@ -51,6 +52,7 @@ pub use families::{Applied, TypeFamily};
 pub(crate) use inner::inner_type_positions;
 pub use inner::type_parameters;
 pub use levels::{Level, LevelVariable, level_count, own_levels, unwritten_level};
+pub use made::names_made_in;
 pub(crate) use opened::Opened;
 pub use opened::opened_variable;
 pub(crate) use picked::is_own_slot;

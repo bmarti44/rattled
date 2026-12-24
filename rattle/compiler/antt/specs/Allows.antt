@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `built_in_names`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -12,6 +13,7 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
+  ("built_in_names", unrestricted),
   ("error::Error::impl-Drop::drop", fallible_allocations),
   ("has_hash", unrestricted),
   ("import::Import::impl-Drop::drop", fallible_allocations),

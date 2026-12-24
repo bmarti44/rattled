@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what explains a missing name gets the headers.
 
 //! Has antt check a crate's theorem, and words its refusals for the author.
 
@@ -85,7 +86,7 @@ fn explain_all(
     }
 
     let errors = crate::constants::scalars::explain(errors, headers);
-    let errors = crate::contracts::names::explain(errors, headers.definitions.items());
+    let errors = crate::contracts::names::explain(errors, headers);
     let errors = sizes::explain_missing(errors, plan, selected, headers, debts);
     let mut errors = explain_missing(errors, plan, selected, headers);
     explain_other_types(

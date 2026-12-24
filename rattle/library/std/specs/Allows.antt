@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: functions that read the DNS settings and the numbers of interfaces, and lines that name one thing each, with no count.
+-- Changed by the Rattled project: functions that read the DNS settings and the numbers of interfaces, lines that name
+-- one thing each, with no count, and the names of the impls of `io::Write`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 mod Allows {𝓁} where
@@ -410,10 +411,10 @@ allowances = [
   ("io::streams::impl-StderrLock", calls_named [ "write" ]),
   ("io::streams::impl-Stdout::write_fmt", calls_named [ "write" ]),
   ("io::streams::impl-StdoutLock", calls_named [ "write" ]),
-  ("io::streams::impl-Write-for-Stderr", calls_named [ "write" ]),
-  ("io::streams::impl-Write-for-StderrLock", calls_named [ "write" ]),
-  ("io::streams::impl-Write-for-Stdout", calls_named [ "write" ]),
-  ("io::streams::impl-Write-for-StdoutLock", calls_named [ "write" ]),
+  ("io::streams::impl-io-Write-for-Stderr", calls_named [ "write" ]),
+  ("io::streams::impl-io-Write-for-StderrLock", calls_named [ "write" ]),
+  ("io::streams::impl-io-Write-for-Stdout", calls_named [ "write" ]),
+  ("io::streams::impl-io-Write-for-StdoutLock", calls_named [ "write" ]),
   ("io::streams::write_pieces", calls_named [ "write" ]),
   ("io::terminal", calls_named [ "ioctl_tcgets" ]),
   ("io::to_end", calls_named [ "read" ]),

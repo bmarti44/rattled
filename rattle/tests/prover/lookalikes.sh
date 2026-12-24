@@ -20,7 +20,8 @@ proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.
 {
   printf '%s\n' 'from Prim.Native.Nat use ℕ' 'from RattleOwnership.Formula use Definition, ftrue' \
     'pub from RattleOwnership.Model use Model' 'from std.Option use none' 'abbrev pub nothing {𝓁} : Definition {𝓁}' \
-    'nothing = record { owned = λ _ _. ftrue; lent = λ _ _ _. ftrue; pinned = none; }'
+    'nothing = record { owned = λ _ _. ftrue; lent = λ _ _ _. ftrue; pinned = none; }' \
+    'abbrev pub Decided {𝓁} : Type 𝓁 → Type 𝓁' 'Decided = Dec'
   for name in LIMIT side Item Е T lid; do
     printf 'abbrev pub %s : ℕ\n%s = 5\n' "$name" "$name"
   done
@@ -55,6 +56,95 @@ accepted() {
 }
 
 i='ghost { from Rattle.app.specs use LIMIT, side, Item, T, lid };'
+
+# A name that is made from a trait's.
+two='mod a { pub trait Shape { ghost side: { Self → ℕ }; } pub trait Round { ghost side: { Self → ℕ }; } }'
+refused 'the code here calls `app::a::Round` `Shape`' \
+  "$two use a::Round as Shape; pub fn f<T: a::Shape>(x: &T) requires { T-Shape.side x.now ≡ 0 } {}"
+refused 'the code here calls `app::a::Round` `Shape`' \
+  "$two use a::Round as Shape; pub fn f(x: &dyn a::Shape) requires { dyn-Shape.side x.now ≡ 0 } {}"
+refused 'the code here calls `app::a::Round` `Shape`' \
+  "$two use a::Round as Shape; pub fn f() -> impl a::Shape ensures { result-Shape.side result ≡ 0 } { 1u8 } impl a::Shape for u8 { ghost side = { λ _. 0 }; }"
+accepted "$two use a::Shape; pub fn f<T: Shape>(x: &T) requires { T-Shape.side x.now ≡ 0 } {}"
+accepted "$two pub fn f<T: a::Shape>(x: &T) requires { T-Shape.side x.now ≡ 0 } {}"
+accepted "$two use a::Round as Shape; pub fn f<T: a::Shape + Shape>(x: &T) requires { T-Round.side x.now ≡ 0 } {}"
+accepted "$two use a::Round as Disk; pub fn f<T: Disk>(x: &T) requires { T-Round.side x.now ≡ 0 } {}"
+second='mod b { pub trait Shape { ghost side: { Self → ℕ }; } }'
+accepted "$two $second use a::Shape; pub fn f<T: Shape + b::Shape>(x: &T) requires { T-Shape-2.side x.now ≡ 0 } {}"
+queue='mod a { pub struct Queue {} unsafe impl<level l> core::marker::Owns for Queue logic l { ghost side: { (ℕ → specs.Model) → specs.Model → Type l };
+  ghost Value = { specs.Model }; ghost decode = { λ _ it. it }; ghost definition = { specs.nothing {l} }; } }'
+refused 'the code here calls `app::Queue` `Queue`' \
+  "$queue pub struct Queue; pub fn f(x: &a::Queue) requires { Queue-ghosts.side this-call.ends x.now } {}"
+accepted "$queue pub fn f(x: &a::Queue) requires { Queue-ghosts.side this-call.ends x.now } {}"
+
+# types.X
+refused "\`types.LIMIT\` isn't what the code here calls \`LIMIT\`, which is \`app::window::LIMIT\`; write \`types.window-LIMIT\`" \
+  'pub const LIMIT: u8 = 1; mod window { pub const LIMIT: u8 = 2; pub fn f(n: u8) requires { n ≡ types.LIMIT } {} }'
+refused 'write `types.window-LIMIT`' \
+  'pub const LIMIT: u8 = 1; mod window { pub const LIMIT: u8 = 2; } mod user { use crate::window::LIMIT; pub fn f(n: u8) requires { n ≡ types.LIMIT } {} }'
+refused 'write `types.window-LIMIT`' \
+  'pub const LIMIT: u8 = 1; mod window { pub const LIMIT: u8 = 2; pub fn f() { let g = |n: u8| requires { n ≡ types.LIMIT } {}; } }'
+refused 'no clause can name that one yet' \
+  'pub struct SAFE {} const SAFE: &u8 = &3; pub fn f() requires { (x : types.SAFE) → x ≡ x } {}'
+refused 'write `types.window-Size`' \
+  'pub struct Size(u8); mod window { pub struct Size(u8); pub fn f() requires { (x : types.Size) → x ≡ x } {} }'
+refused 'which is `core::cmp::Ordering`; import that one under another name, from `Rattle.core.types`, or if it has an `impl Model`, from `Rattle.core.specs`' \
+  'pub struct Ordering(u8); mod window { use core::cmp::Ordering; pub fn f() requires { (x : types.Ordering) → x ≡ x } {} }'
+accepted 'pub const LIMIT: u8 = 1; mod window { pub const LIMIT: u8 = 2; pub fn f(n: u8) requires { n ≡ types.window-LIMIT } {} }'
+accepted 'pub struct Size(u8); mod window { use crate::Size; pub fn f() requires { (x : types.Size) → x ≡ x } {} }'
+accepted 'pub const LIMIT: u8 = 1; mod user { use crate::LIMIT; pub fn f(n: u8) requires { n ≡ types.LIMIT } {} }'
+
+# A module's path in types.
+nearer='pub mod window { pub const LIMIT: bool = true; pub struct Size(u8); }'
+other='pub mod b { pub mod window { pub const LIMIT: u8 = 2; pub struct Size(u8); }'
+says='`types.window-LIMIT` isn'"'"'t what the code here calls `window::LIMIT`, which is `app::b::window::LIMIT`; write `types.b-window-LIMIT`'
+refused "$says" "$nearer $other pub fn f() requires { types.window-LIMIT ≡ true } {} }"
+refused "$says" "$nearer $other } mod user { use crate::b::window; pub fn f() requires { types.window-LIMIT ≡ true } {} }"
+refused 'which is `app::wide::LIMIT`' \
+  "$nearer pub mod wide { pub const LIMIT: u8 = 2; } mod user { use crate::wide as window; pub fn f() requires { types.window-LIMIT ≡ true } {} }"
+refused 'write `types.window-window-LIMIT`' \
+  'pub mod window { pub const LIMIT: bool = true; pub mod window { pub const LIMIT: u8 = 2; } pub fn f() requires { types.window-LIMIT ≡ true } {} }'
+refused 'write `types.b-window-Size`' "$nearer $other pub fn f() requires { (x : types.window-Size) → x ≡ x } {} }"
+accepted "$nearer $other pub fn f() requires { types.b-window-LIMIT ≡ 2 } {} }"
+accepted "$nearer $other } mod user { use crate::window; pub fn f() requires { types.window-LIMIT ≡ true } {} }"
+accepted "$nearer $other } pub fn f() requires { types.window-LIMIT ≡ true } {}"
+accepted 'pub mod window { pub const LIMIT: bool = true; pub fn window() {} pub fn f() requires { types.window-LIMIT ≡ true } {} }'
+whole='pub struct W; impl W { pub const ALL: u8 = 1; }'
+refused '`impl-W-ALL` is about `app::W`, but the code here calls `app::m::W` `W`' \
+  "$whole mod m { pub struct W; pub fn f(n: u8) requires { n ≡ types.impl-W-ALL } {} }"
+accepted "$whole mod m { use crate::W; pub fn f(n: u8) requires { n ≡ types.impl-W-ALL } {} }"
+nearer='pub mod window { pub struct Size; impl Size { pub const LIMIT: bool = true; } }'
+other='pub mod outer { pub mod window { pub struct Size; impl Size { pub const LIMIT: u8 = 2; } }'
+says='but the code here calls another module `window`'
+refused "$says" "$nearer $other pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
+refused "$says" "$nearer $other } mod user { use crate::outer::window; pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
+accepted "$nearer $other pub fn f() requires { types.outer-window-impl-Size-LIMIT ≡ 2 } {} }"
+accepted "$nearer $other } mod user { use crate::window; pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
+accepted "$nearer $other } mod user { pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
+
+# The prelude's words.
+refused 'the code here calls `app::min` `min`; no clause can name that one' 'pub fn min() {} pub fn f() requires { min 1 2 ≡ 1 } {}'
+refused 'the code here calls `app::List` `List`; write `types.List`' 'pub struct List; pub fn f() requires { List ℕ → ⊤ } {}'
+refused '`min` is not in scope' 'mod m { pub fn min() {} } use m::min; pub fn f() requires { min 1 2 ≡ 1 } {}'
+refused '`min` is not in scope' 'fn min() {} pub fn f() { let g = |a: u8| requires { min 1 2 ≡ 1 } {}; }'
+refused '`min` is not in scope' 'pub fn f() { fn min() {} let g = |a: u8| requires { min 1 2 ≡ 1 } {}; }'
+refused '`min` is not in scope' \
+  'pub fn f(min: u8) { let g = |a: u8| total_if { min 1 2 ≡ 1 } panics_only_if { min 1 2 ≡ 1 } {}; }'
+refused '`min` is not in scope' 'mod m { pub fn min() {} } pub fn f(min: u8) { fn g() requires { min 1 2 ≡ 1 } {} }'
+grep -qF 'app::m::min' "$work/errors" && missed 'another `min` is blamed' 'mod m'
+refused 'the code here calls `app::Dec` `Dec`; write `types.Dec`' 'pub enum Dec { A } pub fn f() requires { Dec ⊤ → ⊤ } {}'
+refused 'the code here calls `app::Unit` `Unit`; write `types.Unit`' 'pub enum Unit { A } pub fn f() requires { Unit {0} → ⊤ } {}'
+refused 'the code here calls `app::V` `V`; write `types.V`' \
+  'pub struct V; pub fn f() requires { (e : Equiv ℕ ℕ) → ((i : 𝕀) → V i ℕ ℕ e [ ]) → ⊤ } {}'
+refused '`V` is a form, not a term' 'pub struct V; pub fn f() requires { (x : V) → ⊤ } {}'
+refused 'the code here calls `app::cc` `cc`; no clause can name that one' \
+  'pub fn cc() {} pub fn f(a: u8) requires { let it : a ≡ a = cc in ⊤ } {}'
+accepted 'pub fn f<V>(x: &V) requires { (y : V) → y ≡ y } {}'
+accepted 'pub struct V; pub fn f<V>(x: &V) requires { (y : V) → y ≡ y } {}'
+accepted 'pub fn cc() {} pub fn f(cc: u8) requires { cc ≡ 5 } {}'
+accepted 'ghost { from Rattle.app.specs use Decided }; pub enum Dec { A } pub fn f() requires { Decided ⊤ → ⊤ } {}'
+accepted 'use core::cmp::min; pub fn f() requires { min 1 2 ≡ 1 } {}'
+accepted 'ghost { from std.List use List as Seq }; pub struct List; pub fn f() requires { Seq ℕ → ⊤ } {}'
 
 # The names of a function around an item in its body.
 refused '`side` is not in scope' "$i pub fn f(side: u8) { fn g() requires { side ≡ 5 } {} }"

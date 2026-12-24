@@ -1,0 +1,592 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where a name in a contract looks like one of the code's names, it means that one, or it is refused.
+//!
+//! antt reads a clause, and knows nothing of what the code around it calls `Shape`. So this looks up each name of a
+//! clause as that code would. If `Shape` is another item there:
+//!
+//! | In a clause | What happens |
+//! |---|---|
+//! | `Shape`, as the prelude's | It is withheld, as `Declared` does with a parameter's name. |
+//! | `types.Shape`, `types.window-Shape` | It is refused. |
+//! | `T-Shape`, `dyn-Shape`, `result-Shape`, `Shape-ghosts` | It is refused. |
+//!
+//! The standard library's own `Option`, `min` and so on are what the prelude's words stand for. A closure may be in
+//! any block of its function, so a name has to pass in each.
+
+ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+
+use crate::Error;
+use crate::constants::scalars::{ends_a_name, stated_name};
+use crate::constants::variants::variants_in;
+use crate::headers::Headers;
+use antt::{Import, Location};
+use base::{ItemId, Name, Span};
+use descriptions::{Written, texts_of};
+use resolve::Meaning;
+use statements::{Closure, Stated, name_of, names_made_in};
+use std::collections::{BTreeMap, BTreeSet};
+use types::{Head, Item, ItemKind, ItemRef, LangItem};
+
+/// A clause's words for the crate's modules in antt.
+const MODULES: [&str; 3] = ["types", "specs", "contracts"];
+
+/// Those of one item, or of one closure.
+#[derive(Drop)]
+struct Clauses {
+    /// A closure has its function's.
+    item: ItemId,
+    is_closure: bool,
+    /// All of the item, or where the closure starts.
+    location: Location,
+    /// Each name in them, with the fields after it.
+    paths: BTreeSet<String>,
+    /// See `statements::names_made_in`.
+    made: Result<Vec<(String, ItemId)>, statements::Error>,
+}
+
+#[derive(Drop)]
+pub struct Lookalikes {
+    clauses: Vec<Clauses>,
+    refused: Vec<(Location, String)>,
+}
+
+impl Lookalikes {
+    #[never_panics]
+    pub fn new() -> Self {
+        Lookalikes {
+            clauses: Vec::new(),
+            refused: Vec::new(),
+        }
+    }
+
+    /// Takes the clauses of a crate's items.
+    #[never_panics]
+    pub fn add_items(&mut self, all: &BTreeMap<ItemId, Written<'_>>) {
+        for written in all.values() {
+            let id = written.item.id();
+            let paths = paths_in(&texts_of(*written));
+            if paths.is_empty() {
+                continue;
+            }
+            self.clauses.push(Clauses {
+                item: id,
+                is_closure: false,
+                location: Location::new(written.file, written.syntax.span()),
+                made: made_in(written.item, &paths),
+                paths,
+            });
+        }
+    }
+
+    /// Takes the clauses of a function's closures. `file` is its body's.
+    #[never_panics]
+    pub fn add_closures(&mut self, function: ItemRef<'_>, closures: &[Closure<'_>], file: u32) {
+        for closure in closures {
+            let paths = paths_in(&closure.texts());
+            if paths.is_empty() {
+                continue;
+            }
+            let location = Location::new(file, Span::new(closure.origin, 0));
+            self.clauses.push(Clauses {
+                item: function.id(),
+                is_closure: true,
+                location,
+                made: made_in(function, &paths),
+                paths,
+            });
+        }
+    }
+
+    /// Refuses what the clauses so far can't mean, and withholds the prelude's words from them. Once the bodies'
+    /// variables are known, those count too.
+    pub fn settle(&mut self, headers: &Headers, stated: &mut Stated) -> Vec<Error>
+        panics_only_if { AnttMayPanic }
+    {
+        let clauses = std::mem::replace(&mut self.clauses, Vec::new());
+        let (variants, mut errors) = (variants_in(headers), Vec::new());
+        let built_in = BTreeSet::from_iter(antt::built_in_names());
+        for it in &clauses {
+            let mut scopes = headers.definitions.scopes_in(it.item);
+            if !it.is_closure {
+                scopes.truncate(1);
+            }
+            let around = Around {
+                headers,
+                variants: &variants,
+                scopes,
+                location: Location::new(it.location.file(), Span::new(it.location.span().start(), 0)),
+            };
+            // An item with no statement has an error already.
+            if let Err(error) = &it.made
+                && !headers.unstated.contains(&it.item)
+            {
+                errors.push(Error::Statement(around.location, *error));
+            }
+            let (mut withheld, mut found) = (Vec::new(), Vec::new());
+
+            for path in &it.paths {
+                let (word, rest) = split_path(path);
+                if word == "types" {
+                    found.extend(around.refuse_type(split_path(rest).0));
+                }
+                if MODULES.contains(&word) {
+                    continue;
+                }
+                if let Ok(made) = &it.made {
+                    found.extend(around.refuse_made(word, made));
+                }
+
+                if let Some(other) = around.another_item(word)
+                    && !is_brought(stated.declared.imports(), around.location, word)
+                {
+                    if built_in.contains(&String::from(word)) && !binds(headers, it.item, word) {
+                        found.push(around.explain(
+                            word,
+                            other,
+                            "use it in a definition of `specs/`, and import that",
+                        ));
+                    } else {
+                        withheld.push(Name::new(word));
+                    }
+                }
+            }
+
+            for text in found {
+                self.refuse(around.location, text);
+            }
+            if withheld.is_empty() {
+                continue;
+            } else if it.is_closure {
+                stated
+                    .declared
+                    .withhold_in_body(it.item, it.location.file(), withheld);
+            } else {
+                stated.declared.withhold(it.location, withheld);
+            }
+        }
+
+        for (location, text) in std::mem::replace(&mut self.refused, Vec::new()) {
+            errors.push(Error::NoRule(location, text));
+        }
+        errors
+    }
+
+    /// A derived item has its type's syntax, so its clauses come again.
+    #[never_panics]
+    fn refuse(&mut self, location: Location, text: String) {
+        if !self
+            .refused
+            .iter()
+            .any(|it| it.0 == location && it.1 == text)
+        {
+            self.refused.push((location, text));
+        }
+    }
+}
+
+/// The code around some clauses.
+#[derive(Drop)]
+struct Around<'h> {
+    headers: &'h Headers,
+    variants: &'h BTreeSet<String>,
+    scopes: Vec<ItemId>,
+    location: Location,
+}
+
+impl<'h> Around<'h> {
+    /// What a name means there, if that isn't the standard library's own item of that name.
+    #[never_panics]
+    fn another_item(&self, name: &str) -> Option<Meaning> {
+        for scope in &self.scopes {
+            for meaning in self.meanings_in(*scope, name) {
+                if !self.is_librarys(meaning, name) {
+                    return Some(meaning);
+                }
+            }
+        }
+        None
+    }
+
+    /// Why a clause can't have antt's word `name`, and how to get that one.
+    #[never_panics]
+    fn explain(&self, name: &str, other: Meaning, how: &str) -> String {
+        format!(
+            "the code here calls {} `{name}`; {}; for antt's `{name}`, {how}",
+            self.spelled(other),
+            self.advice(other)
+        )
+    }
+
+    /// What a path means in one of the scopes.
+    #[never_panics]
+    fn meanings_in(&self, scope: ItemId, path: &str) -> Vec<Meaning> {
+        let mut found = Vec::new();
+        for meaning in self.headers.definitions.meanings_in(scope, path) {
+            found.push(self.behind_alias(meaning));
+        }
+        found
+    }
+
+    /// The item behind an alias. A `dyn FnOnce` lists a trait of its own in place of `ops::FnOnce`, which counts as
+    /// that one.
+    #[never_panics]
+    fn behind_alias(&self, meaning: Meaning) -> Meaning {
+        let items = self.headers.definitions.items();
+        let Meaning::Item(mut id) = meaning else {
+            return meaning;
+        };
+        if let Some(item) = items.find(id)
+            && let ItemKind::Alias(ty) = item.kind()
+            && item.table().has(*ty)
+            && let Head::Named(it) = item.table().head_at(*ty)
+        {
+            id = it;
+        }
+        if items.lang(LangItem::DynFnOnce) == Some(id) {
+            id = items.lang(LangItem::FnOnce).unwrap_or(id);
+        }
+        Meaning::Item(id)
+    }
+
+    #[never_panics]
+    fn item(&self, meaning: Meaning) -> Option<&'h Item> {
+        match meaning {
+            Meaning::Item(id) | Meaning::Variant(id, _) => self.headers.definitions.items().find(id),
+        }
+    }
+
+    /// As declared.
+    #[never_panics]
+    fn name(&self, meaning: Meaning) -> &'h str {
+        let Some(item) = self.item(meaning) else {
+            return "";
+        };
+        if let Meaning::Variant(_, position) = meaning
+            && let ItemKind::Type(ty) = item.kind()
+            && let Some(variant) = ty.variants().get(position as usize)
+        {
+            variant.name()
+        } else {
+            item.name()
+        }
+    }
+
+    #[never_panics]
+    fn is_librarys(&self, meaning: Meaning, name: &str) -> bool {
+        match self.item(meaning) {
+            Some(it) => ["core", "alloc", "std"].contains(&it.path().first())
+                && self.name(meaning) == name,
+            None => false,
+        }
+    }
+
+    #[never_panics]
+    fn is_value(&self, meaning: Meaning) -> bool {
+        matches!(meaning, Meaning::Item(_))
+            && self.item(meaning).is_some_and(|it| {
+                it.constant().is_some() || matches!(it.kind(), ItemKind::Static(_) | ItemKind::ThreadLocal(_))
+            })
+    }
+
+    /// How a clause can write it after `types.`, if it can.
+    #[never_panics]
+    fn name_in_types(&self, meaning: Meaning) -> Option<String> {
+        let item = self.item(meaning)?;
+        match (meaning, item.kind()) {
+            (Meaning::Variant(..), _) => Some(String::from(self.name(meaning))),
+            (_, ItemKind::Type(_)) => Some(name_of(item.path())),
+            _ => stated_name(item, self.location, self.headers, self.variants),
+        }
+    }
+
+    /// Whether `types.NAME` is about this. A type or a static has more than its own, such as `Shape-Type`.
+    #[never_panics]
+    fn is_in_types(&self, meaning: Meaning, name: &str) -> bool {
+        let Some(item) = self.item(meaning) else {
+            return false;
+        };
+        if !self.headers.definitions.is_local(item.id()) {
+            return false;
+        }
+
+        if let Meaning::Variant(..) = meaning {
+            return name.strip_suffix("-Type").unwrap_or(name) == self.name(meaning);
+        }
+        self.name_in_types(meaning).is_some_and(|it| it.as_str() == name)
+            || name
+                .strip_prefix(name_of(item.path()).as_str())
+                .is_some_and(|rest| rest.starts_with("-"))
+    }
+
+    /// `name` follows `types.`. Without any such name, antt says so.
+    #[never_panics]
+    fn refuse_type(&self, name: &str) -> Option<String> {
+        // `types.Shape::Dot` is a variant of `types.Shape`.
+        let name = name.split_once("::").map_or(name, |it| it.0);
+        let whole = name.replace("-", "::");
+        for scope in &self.scopes {
+            // `window-LIMIT-stage` may be about `window::LIMIT`, but no function has such parts.
+            let mut path = whole.as_str();
+            loop {
+                let mut found = self.meanings_in(*scope, path);
+                found.retain(|it| path == whole.as_str() || !self.is_function(*it));
+                if let Some(other) = self.other_than_type(name, &found) {
+                    return Some(format!(
+                        "`types.{name}` isn't what the code here calls `{path}`, which is {}; {}",
+                        self.spelled(other),
+                        self.advice(other)
+                    ));
+                }
+                match path.rsplit_once("::") {
+                    Some((shorter, _)) if found.is_empty() => path = shorter,
+                    _ => break,
+                }
+            }
+        }
+        self.refuse_impl(name)
+    }
+
+    /// The same for a constant of an impl, such as `window-impl-Size-for-Page-LIMIT`. The impl's module may call other
+    /// items `Size` and `Page` than the code here does, which may also call another module `window`.
+    #[never_panics]
+    fn refuse_impl(&self, name: &str) -> Option<String> {
+        let (path, _) = name.strip_suffix("-Constant").unwrap_or(name).rsplit_once("-")?;
+        let (mut module, mut is_in_impl) = (ItemId::root(self.headers.definitions.krate()), false);
+        for word in path.split("-") {
+            if is_in_impl {
+                let there = self.meanings_in(module, word);
+                if let Some(from) = there.first()
+                    && let Some(text) = self.differs(name, word, *from)
+                {
+                    return Some(text);
+                }
+            } else if word == "impl" {
+                is_in_impl = true;
+                let modules = path.split_once("-impl-").map_or("", |it| it.0).replace("-", "::");
+                for scope in &self.scopes {
+                    let there = self.headers.definitions.module_in(*scope, &modules);
+                    if there.is_some_and(|it| it != module) {
+                        return Some(format!(
+                            "`types.{name}` starts at the crate's root, but the code here calls another module `{modules}`; write that one's whole path"
+                        ));
+                    }
+                }
+            } else {
+                module = module.child(word);
+            }
+        }
+        None
+    }
+
+    #[never_panics]
+    fn is_function(&self, meaning: Meaning) -> bool {
+        self.item(meaning).is_some_and(|it| matches!(it.kind(), ItemKind::Function(_)) && it.constant().is_none())
+    }
+
+    /// Which of what the code calls so `types.NAME` isn't about. A type and a function may share a name, but a clause
+    /// could mean any constant. If `types` just lacks the one that has this very name, antt says so.
+    #[never_panics]
+    fn other_than_type(&self, name: &str, found: &[Meaning]) -> Option<Meaning> {
+        let (mut has_it, mut other) = (false, None);
+        for meaning in found {
+            if self.is_in_types(*meaning, name) || self.is_overloaded(*meaning, name) {
+                has_it = true;
+            } else if other.is_none() || self.is_value(*meaning) {
+                other = Some(*meaning);
+            }
+        }
+        let is_lacking = |it: Meaning| {
+            !has_it
+                && !self.variants.contains(&String::from(name))
+                && self.item(it).is_some_and(|it| {
+                    self.headers.definitions.is_local(it.id()) && name_of(it.path()).as_str() == name
+                })
+        };
+        other.filter(|it| (!has_it || self.is_value(*it)) && !is_lacking(*it))
+    }
+
+    /// Whether a variant and this constant share a name. Then antt takes `types.NAME` for the variant where it expects
+    /// that enum, which the constant isn't, and refuses it anywhere else. See `constants/variants.rt`.
+    #[never_panics]
+    fn is_overloaded(&self, meaning: Meaning, name: &str) -> bool {
+        self.variants.contains(&String::from(name))
+            && self.is_value(meaning)
+            && self.item(meaning).is_some_and(|it| {
+                self.headers.definitions.is_local(it.id())
+                    && it.name() == name
+                    && !it.path().is_in_block()
+            })
+    }
+
+    /// `made` has the names that are made from others.
+    #[never_panics]
+    fn refuse_made(&self, word: &str, made: &[(String, ItemId)]) -> Option<String> {
+        for (name, id) in made {
+            let from = self.behind_alias(Meaning::Item(*id));
+            if is_made_from(word, name)
+                && let Some(text) = self.differs(word, self.name(from), from)
+            {
+                return Some(text);
+            }
+        }
+        None
+    }
+
+    /// Refuses `word`, which is about `from`, if the code calls something else `own`.
+    #[never_panics]
+    fn differs(&self, word: &str, own: &str, from: Meaning) -> Option<String> {
+        for scope in &self.scopes {
+            let meanings = self.meanings_in(*scope, own);
+            if let Some(other) = meanings.first()
+                && !meanings.contains(&from)
+            {
+                return Some(format!(
+                    "`{word}` is about {}, but the code here calls {} `{own}`; import that one under another name",
+                    self.spelled(from),
+                    self.spelled(*other)
+                ));
+            }
+        }
+        None
+    }
+
+    /// `types` lacks a type that has a model.
+    #[never_panics]
+    fn advice(&self, meaning: Meaning) -> String {
+        match (self.item(meaning), self.name_in_types(meaning)) {
+            (Some(item), Some(name)) if self.headers.definitions.is_local(item.id()) => format!(
+                "write `types.{name}` for that one, or if it has an `impl Model`, what that names"
+            ),
+            (Some(item), Some(_)) => {
+                let krate = item.path().first();
+                format!(
+                    "import that one under another name, from `Rattle.{krate}.types`, or if it has an `impl Model`, from `Rattle.{krate}.specs`"
+                )
+            }
+            _ => String::from("no clause can name that one yet, so rename one of them"),
+        }
+    }
+
+    #[never_panics]
+    fn spelled(&self, meaning: Meaning) -> String {
+        let path = self.item(meaning).map_or(String::new(), |it| it.path().uncounted());
+        match meaning {
+            Meaning::Item(_) => format!("`{path}`"),
+            Meaning::Variant(..) => format!("`{path}::{}`", self.name(meaning)),
+        }
+    }
+}
+
+/// What the code around a place means by a name that antt doesn't find there, as an explanation.
+#[never_panics]
+pub fn explain_missing(headers: &Headers, name: &str, place: Location) -> Option<String> {
+    // The item that the place is in is the last one that starts before it.
+    let mut nearest: Option<(ItemId, u32)> = None;
+    for (id, location) in &headers.locations {
+        let start = location.span().start();
+        if location.file() == place.file()
+            && start <= place.span().start()
+            && !nearest.is_some_and(|it| it.1 > start)
+        {
+            nearest = Some((*id, start));
+        }
+    }
+
+    let variants = variants_in(headers);
+    let around = Around {
+        headers,
+        variants: &variants,
+        scopes: headers.definitions.scopes_in(nearest?.0),
+        location: place,
+    };
+    let other = around.another_item(name)?;
+    Some(around.explain(
+        name,
+        other,
+        "write an import such as `ghost { from .. use ITEM as OTHER };`",
+    ))
+}
+
+/// Whether it is one of an item's own generics or parameters. In its clauses, that hides any other item.
+#[never_panics]
+fn binds(headers: &Headers, id: ItemId, name: &str) -> bool {
+    let is_generic = |it: &types::Parameter| match it {
+        types::Parameter::Type(it) | types::Parameter::Const(it) => it.as_str() == name,
+        types::Parameter::Witness(_) => false,
+    };
+    let (item, summary) = (headers.definitions.items().find(id), headers.summaries.find(id));
+    item.is_some_and(|it| it.generics().parameters().iter().any(is_generic))
+        || summary.is_some_and(|it| it.parameters.iter().any(|it| it.as_str() == name))
+}
+
+/// Whether an import around a clause brings this name.
+fn is_brought(imports: &[Import], location: Location, name: &str) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    for import in imports {
+        if import.scope.has_start_of(&location)
+            && import.text.contains(name)
+            && import.whole_path(name).is_some()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a name is made from another, as `T-Shape-witness` is from `T-Shape`. A name with a count, such as
+/// `T-Shape-2`, isn't refused, since the code may have no other for it. The threat model's details say so.
+#[never_panics]
+fn is_made_from(word: &str, name: &str) -> bool {
+    if name.rsplit_once("-").is_some_and(|(_, last)| last.bytes().all(|it| it.is_ascii_digit())) {
+        return false;
+    }
+    match word.strip_prefix(name) {
+        Some("") => word.contains('-'),
+        Some(rest) => matches!(rest.as_bytes(), [b'-', next, ..] if !next.is_ascii_digit()),
+        None => false,
+    }
+}
+
+#[never_panics]
+fn made_in(
+    item: ItemRef<'_>,
+    paths: &BTreeSet<String>,
+) -> Result<Vec<(String, ItemId)>, statements::Error> {
+    for path in paths {
+        let (word, _) = split_path(path);
+        if word.contains('-') && word != "this-call" {
+            return names_made_in(item);
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// The names in some clauses, each with the fields after it. A field of a term in brackets isn't one.
+#[never_panics]
+fn paths_in(texts: &[String]) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    for text in texts {
+        let kept = syntax::antt_without_comments(text.as_bytes());
+
+        // A comment is made of whole characters, so this is always text.
+        let kept = String::from_utf8(kept).unwrap_or_else(|_| text.clone());
+        let plain = kept.replace("«", "").replace("»", "");
+        for path in plain.split(|it: char| it != '.' && (ends_a_name(it) || "⦃⦄".contains(it))) {
+            // The dot of `λ x. ` is no part of a name.
+            let path = path.trim_end_matches('.');
+            if !path.is_empty() && !path.starts_with('.') {
+                paths.insert(String::from(path));
+            }
+        }
+    }
+    paths
+}
+
+/// Its first name, and the rest.
+#[never_panics]
+fn split_path(path: &str) -> (&str, &str) {
+    path.split_once(".").unwrap_or((path, ""))
+}

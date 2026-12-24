@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
-// and clauses.rt is new.
+// clauses.rt is new, and a closure's names that look like others are refused.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -603,7 +603,10 @@ fn state_crate(
         &mut known,
         pool,
     )?;
-    let inferred = closures::state(source, solved, &mut headers, &mut stated, pool)?;
+    let lookalikes = &mut validation.lookalikes;
+    let inferred = closures::state(source, solved, &mut headers, lookalikes, &mut stated, pool)?;
+    let mut refused = lookalikes.settle(&headers, &mut stated);
+    validation.errors.append(&mut refused);
 
     Ok(StatedCrate {
         known,

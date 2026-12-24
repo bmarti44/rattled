@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it passes on the clauses, whose names may look like others.
 
 //! States the closures in a crate's bodies, which its headers don't show.
 
@@ -23,6 +24,7 @@ ghost { from RattleLemmas.Quantifiers use All };
 
 use crate::closures::inferring::BodyLevels;
 use crate::generated::SolvedItem;
+use crate::headers::lookalikes::Lookalikes;
 use crate::headers::unsupported::{Unsupported, named_in};
 use crate::headers::{Headers, close, closed_items, ill_formed, listed};
 use crate::source::File;
@@ -60,6 +62,7 @@ pub fn state(
     source: &Crate<'_>,
     solved: &[SolvedItem<'_>],
     headers: &mut Headers,
+    lookalikes: &mut Lookalikes,
     stated: &mut Stated,
     pool: &Pool,
 ) -> Result<Vec<BodyLevels>, Vec<Error>>
@@ -108,7 +111,9 @@ pub fn state(
         let (mut summarized, mut begun) = (Vec::new(), Vec::new());
         for (it, levels, made) in round {
             let summaries = &mut headers.summaries;
-            let (ghosts, tried) = summarize(items, it, levels, &made, summaries, stated)?;
+            let (ghosts, tried) = summarize(
+                items, it, levels, &made, summaries, lookalikes, stated,
+            )?;
             summarized.push((it.item, made, ghosts));
             begun.push(tried);
         }
@@ -136,6 +141,7 @@ pub fn state_returned(
     locations: &mut BTreeMap<ItemId, Location>,
     summaries: &mut Summaries,
     unsupported: &mut Unsupported,
+    lookalikes: &mut Lookalikes,
     stated: &mut Stated,
 ) -> Result<Vec<ItemId>, Vec<Error>>
     requires { AreIn source.now locations.old }
@@ -151,7 +157,9 @@ pub fn state_returned(
     note_variables(source, solved, locations, stated)?;
     kept::note_changed_captures(items.get(), solved, summaries);
     let made = locate(source, solved.item, &own, locations).ok_or_else(error::ill_formed)?;
-    let (ghosts, mut tried) = summarize(items, solved, levels, &made, summaries, stated)?;
+    let (ghosts, mut tried) = summarize(
+        items, solved, levels, &made, summaries, lookalikes, stated,
+    )?;
     let part = state_made(items, solved.item, &made, &ghosts, summaries, stated)?;
     tried.append(part);
     keep_supported(items, &made, tried, unsupported, stated)?;
@@ -300,6 +308,7 @@ fn summarize(
     levels: &BodyLevels,
     made: &Made<'_>,
     summaries: &mut Summaries,
+    lookalikes: &mut Lookalikes,
     stated: &mut Stated,
 ) -> Result<(Ghosts, Stated), Vec<Error>>
     panics_only_if { AnttMayPanic }
@@ -316,6 +325,7 @@ fn summarize(
     }
     let function = listed(items, made.function)?;
     inferred::note(function, &closures, solved, summaries)?;
+    lookalikes.add_closures(function, &closures, file);
 
     std::mem::swap(&mut tried.declared, &mut stated.declared);
     let ghosts = summarize_closures(function, &closures, &handles, file, summaries, &mut tried);

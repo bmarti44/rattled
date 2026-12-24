@@ -1,0 +1,76 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the code around an item means by a name, for those who read its contract.
+
+use crate::Definitions;
+use crate::names::{Namespace, Target};
+use base::ItemId;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Meaning {
+    Item(ItemId),
+    /// An enum's, by its position.
+    Variant(ItemId, u32),
+}
+
+impl Definitions {
+    /// The module or the block that an item is in. The blocks of its own body follow, each of which may give a
+    /// name another meaning.
+    pub fn scopes_in(&self, item: ItemId) -> Vec<ItemId> {
+        let mut scopes = Vec::new();
+        if let Some(home) = self.home(item) {
+            scopes.push(home.module);
+        }
+        scopes.append(&mut self.names.blocks_of(item));
+        scopes
+    }
+
+    /// A path such as `window::LIMIT`, as a type and as a value. A module isn't among them, nor is a generic of a
+    /// function around the scope. What the scope may not see counts too.
+    pub fn meanings_in(&self, scope: ItemId, path: &str) -> Vec<Meaning> {
+        let (mut within, mut name, mut found) = (None, path, Vec::new());
+        if let Some((modules, last)) = path.rsplit_once("::") {
+            within = self.module_in(scope, modules);
+            name = last;
+            if within.is_none() {
+                return found;
+            }
+        }
+
+        for namespace in [Namespace::Types, Namespace::Values] {
+            match self.target_in(scope, within, name, namespace) {
+                Some(Target::Item(id)) => found.push(Meaning::Item(id)),
+                Some(Target::Variant(id, position)) => found.push(Meaning::Variant(id, position)),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// The module that a path such as `outer::window` means.
+    pub fn module_in(&self, scope: ItemId, path: &str) -> Option<ItemId> {
+        let mut within = None;
+        for name in path.split("::") {
+            let Some(Target::Module(id)) = self.target_in(scope, within, name, Namespace::Types) else {
+                return None;
+            };
+            within = Some(id);
+        }
+        within
+    }
+
+    /// What a name means in the module `within`, or else at the start of a path in the scope.
+    fn target_in(
+        &self,
+        scope: ItemId,
+        within: Option<ItemId>,
+        name: &str,
+        namespace: Namespace,
+    ) -> Option<Target> {
+        match within {
+            Some(module) => Some(self.names.member(module, name, namespace).ok()??.0),
+            None => self.names.first(scope, name, namespace).ok(),
+        }
+    }
+}

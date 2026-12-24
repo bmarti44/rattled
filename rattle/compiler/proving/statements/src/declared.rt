@@ -302,6 +302,23 @@ impl Declared {
         }
     }
 
+    /// Withholds more names from the clauses that start in a scope.
+    pub fn withhold(&mut self, scope: Location, names: Vec<Name>) {
+        self.names.push((scope, names));
+    }
+
+    /// The same for the clauses in a function's body, which is in this file.
+    pub fn withhold_in_body(&mut self, function: ItemId, file: u32, names: Vec<Name>) {
+        if let Some((written, _)) = self.bodies.get(&function) {
+            let scope = if written.file() == file {
+                *written
+            } else {
+                Location::new(file, Span::new(0, u32::MAX))
+            };
+            self.names.push((scope, names));
+        }
+    }
+
     pub(crate) fn has_variable(&self, function: ItemId, name: &str) -> bool {
         self.variables.contains(&function.child(name))
     }

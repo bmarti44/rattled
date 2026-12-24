@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `ExactClone` is gone.
+-- Changed by the Rattled project: `ExactClone` is gone, and the names made from others.
 
 mod invariants {𝓁} where
 pub mod Writing
@@ -153,6 +153,7 @@ pub from Rattle.statements.crate.invariants.Scope.Lifetimes {𝓁} use
 pub from Rattle.statements.crate.invariants.Scope.Lives {𝓁} use
     scope-lives-impl-Scope-a-add_life_slots, scope-lives-impl-Scope-a-owner_of,
     scope-lives-impl-Scope-a-type_by_lifetimes
+pub from Rattle.statements.crate.invariants.Scope.Made {𝓁} use scope-made-names_made_in
 pub from Rattle.statements.crate.invariants.Scope.Opened {𝓁} use
     scope-opened-associated_type, scope-opened-impl-Scope-a-add_open_types,
     scope-opened-impl-Terms-a-open, scope-opened-impl-Terms-a-opened_slot

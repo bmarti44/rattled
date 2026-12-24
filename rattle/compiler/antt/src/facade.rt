@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what tells an operator's word from an argument, and
-// `describe`.
+// Changed by the Rattled project: what tells an operator's word from an argument, `describe`, and
+// antt's own names.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or aborts. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -488,6 +488,10 @@ unsafe extern "Rust" {
         panics_only_if { AnttMayPanic };
 
     pub type Names;
+
+    pub safe fn built_in_names() -> Names
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
 
     pub safe fn public_functions(text: &str) -> Names
         total_if { ⊤ }

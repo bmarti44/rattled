@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of misplaced fields.
+// Changed by the Rattled project: what is said of misplaced fields, and names that look like others.
 
 //! Checks each statement against its item's description, so that `compiler/proving/statements` isn't trusted.
 
@@ -8,6 +8,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 use crate::contracts::kinds::OwnKinds;
 use crate::headers::accounting::Claimed;
+use crate::headers::lookalikes::Lookalikes;
 use crate::theorem::assembly::Assembly;
 use crate::theorem::foreign;
 use crate::{Contracts, Error};
@@ -28,6 +29,7 @@ pub struct Validation {
     pub checked: Vec<ItemId>,
     /// A crate has no theorem while any item has no description.
     pub errors: Vec<Error>,
+    pub lookalikes: Lookalikes,
     pub kinds: OwnKinds,
     pub claimed: Claimed,
     pub assembly: Assembly,
@@ -43,6 +45,7 @@ pub fn validate<'a>(
     below: &[Contracts],
     specs: &[antt::File],
     imports: &[antt::Import],
+    mut lookalikes: Lookalikes,
     pool: &Pool,
 ) -> Validation
     panics_only_if { AnttMayPanic }
@@ -92,6 +95,8 @@ pub fn validate<'a>(
             },
         );
     }
+
+    lookalikes.add_items(&all);
 
     let mut plain_traits = BTreeSet::new();
     for contracts in below.iter().filter(|it| it.krate() != krate) {
@@ -217,6 +222,7 @@ pub fn validate<'a>(
         checks: descriptions::module_of_claims(krate, proved),
         checked,
         errors,
+        lookalikes,
         claimed,
         assembly,
         foreign: foreign::find_declarations(&all),

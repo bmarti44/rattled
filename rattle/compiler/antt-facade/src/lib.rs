@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: application.rs is new.
+// Changed by the Rattled project: application.rs is new, and it lists antt's own names.
 
 //! antt for a host in another language: plain functions over opaque types, numbers and slices.
 //!
@@ -51,6 +51,7 @@ pub use library::Files;
 pub use module::Fingerprint;
 pub use module::Module;
 pub use outline::Names;
+pub use outline::built_in_names;
 pub use outline::given_fields;
 pub use outline::named_paths;
 pub use outline::public_functions;

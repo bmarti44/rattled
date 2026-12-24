@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
 
 //! The locals that stand for one split local, and the code that fills or gathers them.
 
@@ -20,7 +21,7 @@ ghost { from RattleLanguage.Syntax use assign, construct, copy, skip, ◌⨾◌ 
 ghost { from RattleLemmas.Options use MatchOption };
 ghost { use RattleMirOptimizer.Split };
 ghost { from native.List use get_elem? as get_elem__, get_or };
-ghost { from std.List use map };
+ghost { from std.List use List, map };
 ghost { from std.Option use some };
 
 use crate::passes::common::since;

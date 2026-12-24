@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
 
 //! Says which instance an id stands for.
 
@@ -13,7 +14,7 @@ ghost { from Rattle.specializer.specs.Internal.Terms.Steps use HasOutput, Steps,
 ghost { use RattleLanguage.Syntax };
 ghost { from RattleLanguage.Types use Concrete };
 ghost { from RattleSpecializer.Meaning use described };
-ghost { from std.List use map };
+ghost { from std.List use List, map };
 ghost { from std.Option use some };
 
 use crate::pack::writer::Writer;

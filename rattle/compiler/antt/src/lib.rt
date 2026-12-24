@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what positions.rt has more.
+// Changed by the Rattled project: what positions.rt has more, and antt's own names.
 
 //! The proof checker antt, as a library.
 //!
@@ -51,6 +51,14 @@ pub use product::{Factor, Product, binds_elsewhere, is_just_triples};
 pub use project::{File, Interface, LargeModule, Later, Project, StoredInterface, moved_by_split};
 pub use snippet::Snippet;
 pub use term::{Fields, Subterms, SubtermsMut, Term};
+
+/// Each name that antt has in every file, with the tactics. Nothing can withhold one.
+pub fn built_in_names() -> Vec<String>
+    total_if { bounds-end }
+    panics_only_if { AnttMayPanic }
+{
+    positions::strings(&facade::built_in_names())
+}
 
 /// Whether `hash` is the SHA-256, in hexadecimal, of the length as 8 little-endian bytes and then
 /// the bytes.

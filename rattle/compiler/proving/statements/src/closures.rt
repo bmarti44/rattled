@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `texts`.
 
 //! A closure's clauses, which become the `pre` and `post` of its impls.
 //!
@@ -81,6 +82,15 @@ impl<'a> Closure<'a> {
         self.clauses()
             .iter()
             .any(|clause| clause.keyword().as_str() == keyword)
+    }
+
+    /// Its clauses' antt text.
+    pub fn texts(&self) -> Vec<String> {
+        let mut texts = Vec::new();
+        for clause in self.clauses() {
+            texts.push(String::from(clause.text().as_str()));
+        }
+        texts
     }
 
     pub(crate) fn clauses(&self) -> Vec<Clause<'a>> {

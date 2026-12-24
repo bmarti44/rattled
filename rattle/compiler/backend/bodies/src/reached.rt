@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
 
 //! Loads what some crates need of the crates below them.
 
@@ -19,6 +20,7 @@ ghost { from Rattle.std_lemmas.specs.Maps use get };
 ghost { from RattleLemmas.Results use IfErr, IfOk, OnOk };
 ghost { from RattleTables.Table use IsIn, gather };
 ghost { from native.Bool use eqb as nat_eq };
+ghost { from std.List use List };
 
 use crate::bodies::{Bodies, Declared, Defined, Visible};
 use crate::directory::{Choice, Directory, Excerpt};

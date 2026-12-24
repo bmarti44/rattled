@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
 
 //! A library's items, which are a fixed list even while most are still packed.
 
@@ -17,6 +18,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 ghost { from RattleLemmas.Tests use IsTrue };
 ghost { from native.List use get_elem? as slice_get };
+ghost { from std.List use List };
 ghost { from std.Option use map as option_map };
 
 use super::packed::Packed;

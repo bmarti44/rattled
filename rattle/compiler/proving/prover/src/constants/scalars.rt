@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `stated_name`.
 
 //! A scalar constant is an item of its crate's `types`, so that a clause or a spec can name it.
 //!
@@ -338,6 +339,18 @@ fn counted_impls(headers: &Headers) -> Vec<Counted> {
         }
     }
     counted
+}
+
+/// What `types` calls a constant or a static. It is `None` for any other item, and for one that no clause can name.
+#[never_panics]
+pub(crate) fn stated_name(
+    item: &Item,
+    location: Location,
+    headers: &Headers,
+    variants: &BTreeSet<String>,
+) -> Option<String> {
+    value_of(item, location, headers)?;
+    Some(constant_name(item, variants))
 }
 
 #[never_panics]

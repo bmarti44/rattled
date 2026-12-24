@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: clauses.rt is new.
+-- Changed by the Rattled project: clauses.rt is new, and so is what looks at a contract's imports.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -76,6 +76,8 @@ allowances = [
   ("generated::skeletons::Skeleton::impl-Drop::drop", fallible_allocations),
   ("headers::confinement::Graph::impl-Clone::clone", no_more),
   ("headers::leave_out", unrestricted),
+  ("headers::lookalikes::impl-Lookalikes::settle", unrestricted),
+  ("headers::lookalikes::is_brought", unrestricted),
   ("headers::metavariables::bind_on", unrestricted),
   ("headers::state", unrestricted),
   ("headers::validating::keep_checks_of", unrestricted),

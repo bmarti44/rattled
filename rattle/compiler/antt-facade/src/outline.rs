@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a public block's private functions aren't public.
+// Changed by the Rattled project: a public block's private functions aren't public, and antt's own names.
 
 //! What a file declares and names, from antt's parser alone.
 
 use std::collections::BTreeSet;
 
+use antt_elab::cst::ConDecl;
 use antt_elab::cst::Cst;
 use antt_elab::cst::Decl;
 use antt_elab::cst::DeclId;
@@ -45,6 +46,33 @@ pub fn public_functions(text: &str) -> Names {
         };
         outermost_in(file).into_iter().filter_map(name).collect()
     })
+}
+
+/// Each name that antt has in every file: those of its prelude's text, the kernel's three, and the tactics.
+pub fn built_in_names() -> Names {
+    let mut names = read(antt_elab::session::PRIM_SRC, |text, tokens, file| {
+        let mut found = Vec::new();
+        for (id, _) in outermost_in(file).into_iter().filter(|it| it.1) {
+            match file.decl(id) {
+                Decl::Sig { name, .. } => found.push(*name),
+                Decl::Record(it) => found.push(it.name),
+                Decl::Data(it) => {
+                    found.push(it.name);
+                    for constructor in &it.cons.items {
+                        if let ConDecl::Con { names, .. } = constructor {
+                            found.extend(names);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Vec::from_iter(found.into_iter().map(|it| tokens.text(text, it).to_string()))
+    });
+    let tactics = antt_elab::session::prim_tactics().map(|(name, _)| name);
+    let others = ["Fiber", "IsContr", "Equiv"].into_iter().chain(tactics);
+    names.0.extend(others.map(str::to_string));
+    names
 }
 
 /// The children that a file declares by `pub mod`.

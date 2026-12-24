@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Write` isn't the name of `io`'s here, since clauses have `fmt`'s.
 
 //! Standard output, which is buffered by lines, and standard error, which isn't buffered.
 
@@ -8,7 +9,7 @@ use crate::fmt::pieces::Takes;
 use crate::fmt::printing::Printer;
 use crate::fmt::{self, Debug, Formatter};
 use crate::io::shared_stream::{self, ERROR, OUTPUT, Stream};
-use crate::io::{Error, IoSlice, Result, Write, lists, message};
+use crate::io::{self, Error, IoSlice, Result, lists, message};
 
 fn described<T>(outcome: shared_stream::Result<T>) -> Result<T>
     ensures { (value : T) → result ≡ Ok value → outcome ≡ Ok value }
@@ -113,7 +114,7 @@ macro_rules! handle {
 
 macro_rules! writer {
     ($stream:ident, $Handle:ty) => {
-        impl Write for $Handle {
+        impl io::Write for $Handle {
             ghost write_gives = { λ _ bytes result _. specs.streams.AtMost bytes result };
 
             #[partial]

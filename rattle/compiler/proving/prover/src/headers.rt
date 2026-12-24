@@ -1,12 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a table is checked once each function has its summary, and
-// covers an allocator that the program sets. A definition may need `#[partial]`.
+// covers an allocator that the program sets. A definition may need `#[partial]`. A clause's names
+// that look like others are refused.
 
 //! States a crate's items.
 
 pub(crate) mod accounting;
 pub(crate) mod confinement;
+pub(crate) mod lookalikes;
 pub(crate) mod metavariables;
 pub(crate) mod unsupported;
 pub(crate) mod validating;
@@ -19,6 +21,7 @@ use crate::closures::returned::{Hidden, Returning};
 use crate::constants::Valued;
 use crate::contracts::{futures, owed};
 use crate::generated::SolvedItem;
+use crate::headers::lookalikes::Lookalikes;
 use crate::headers::unsupported::Unsupported;
 use crate::headers::validating::{Validation, validate};
 use crate::{Computed, Contracts, Crate, Error, closures, constants};
@@ -170,7 +173,7 @@ pub fn state(
         stated.declared.add_imports(number, file).map_err(refused)?;
     }
 
-    let mut locations = source.no_locations();
+    let (mut locations, mut lookalikes) = (source.no_locations(), Lookalikes::new());
     for found in &written {
         add_location(source, items, found, &mut locations);
     }
@@ -185,6 +188,7 @@ pub fn state(
             &mut locations,
             known,
             &mut unsupported,
+            &mut lookalikes,
             all,
         )?;
         add_beside(it, &ids, &mut own)?;
@@ -210,6 +214,7 @@ pub fn state(
         below,
         specs,
         stated.declared.imports(),
+        lookalikes,
         pool,
     );
     drop(own);
@@ -240,6 +245,8 @@ pub fn state(
         &headers,
         &mut stated.values,
     );
+    let mut refused = validation.lookalikes.settle(&headers, &mut stated);
+    validation.errors.append(&mut refused);
     close(&mut headers.definitions)?;
     Ok((headers, stated, validation))
 }

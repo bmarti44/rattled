@@ -122,15 +122,12 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - A variant's name, alone or as `Color::Red`, binds a variable too wherever the value isn't that enum itself, such as a reference, a cell, a wrapper or a type parameter. So `Some Color::Red` matches any `Some` of an `Option<&Color>`.
 - A literal with a suffix, a sign or quotes also binds a variable, so `Some 1u8`, `Some -1` and `Some 'a'` each match any `Some`. So does a constructor of AnTT's that isn't in scope, such as `zero`.
 - In a `let`'s pattern, `Hue::Warm` or `1u8` binds a variable too, so `let (Hue::Warm , n) = result` tests nothing, and nor does `let Warm = result`. An operator with no spaces around it is part of a name, so the pattern `x∷[]` is one variable, which matches any list, and so is `n+1`.
-- `T-Trait` and `result-Trait` go by a trait's declared name. So with a renamed import they can mean another bound than the one that is written so.
 - A clause is AnTT: `--` starts a comment, `^` is a power, `-` stops at 0 and a division by 0 gives 0.
 - A name or an operator that a clause imports means whatever its crate defines. In an ordinary function's `spec`, an operator can take a whole triple and give it another meaning.
-- `types.SAFE` doesn't name a constant that the root only imports, nor one in a module, an impl or a body, nor one that runs at each use, as with a `Vec`. It can then be a variant, even one that a macro declares. After `struct SAFE`, a `const SAFE` that no clause can name, such as a reference or a float, leaves it meaning the struct.
 - `types.LIMIT` is whatever the code defines, so editing that constant changes each claim that cites it, with no edit to a contract.
-- Inside a module, `types.LIMIT` is still the crate root's. Write `types.window-LIMIT`. That is the module's constant, even if a function `window` has one inside it.
 - A `λ`, a `let` or a quantifier may bind a parameter's name again.
 - A trait's clauses use the trait's names for the parameters, even if an impl swaps them.
-- `min` and the prelude's other names are never the crate's own functions or types. A mistaken name can also be the prelude's in a closure's clause, a `spec`, or an impl's `total_if` or `panics_only_if`.
+- `take` and `drop` in a clause are always AnTT's, which are about lists, even where the code imports `mem::take`.
 - An impl for `str` or `[T]` needn't meet its trait's supertraits from the library, the bounds on its parameters, or those of a returned `impl Trait`. Only its own members can be used.
 - A mark on a trait's default body is about that body, as an attribute is in Rust. An impl that writes the method has marks of its own. A `#[total]` or `#[never_panics]` caller needs those of the impl that it calls, also through a bound. Under `#![total]` or `#![never_panics]`, an impl may also inherit another crate's default that has no such mark, without a word. A caller with the mark has an open goal.
 - A tactic, an instance or an `unfold` in a spec's definition may choose otherwise in a build than over the texts together, or when specs are split into crates differently, so read what the build states.
@@ -176,11 +173,13 @@ Some claims cover less than they seem to:
 
 These are rarer:
 
-- A trait or a type that is imported or aliased under another name still goes by its own, as in `T-Shape` and `result-Shape`.
 - With two returned `impl Trait`s, `result-Shape` is the first's, even if only the second writes `Shape`.
+- `T-Shape-2` is about a second trait `Shape` among the bounds, even if the code calls neither of the two `Shape`.
 - With several `dyn`s or function pointers in a header, `dyn-Shape` and `the-fn` may not be the first that is written. It is the same for `Queue-ghosts`, with a `Queue<u8>` and a `Queue<u16>`.
 - An impl's name drops signs, `&`, `*`, brackets, parentheses and a word's leading `_`. So `types.impl-T-for-S-K` may be the constant of the impl for `&S`, and `types.impl-W-1-K` one of `W<-1>`.
 - A constant, a ghost field or an associated type doesn't hide an import in `ghost { .. };` of the same name.
+- `Type`, `coe`, `fcoe`, `tcoe`, `hcom` and `com` in a clause are always AnTT's, even where the code has a type `Type`. AnTT's other words, such as `no`, `Dec` and the tactic `cc`, are AnTT's own even if a variable, a parameter or a generic that the clause can't see has that name. A closure's clause can't see what the closure doesn't capture, a `spec` the function's parameters, and an item inside a function what is that function's.
+- If two globs bring the same name, the code can't use it, but a clause's `types.LIMIT` is still the root's, and its `min` the prelude's. `result-Future` is about the library's `Future`, even beside a trait `Future` of your own.
 - An imported constructor or `pattern` turns a pattern's variable of that name into a match.
 - If a clause leaves out an instance, an imported one that is generic is passed over, so another import can fill it.
 - A ghost member in `specs/Impls.antt` gets a signed const parameter's bits, so `-5i8` is 251 there.
@@ -249,7 +248,7 @@ Descriptors 0, 1 and 2 are open when the process starts. Nothing checks that. If
 
 - **That the program gets anything done.** One that always runs out of stack or memory meets any contract. So does one whose types nest beyond the build's `--max-type-depth`. The verdict names the limit when it isn't the default.
 - **Anything about another choice of features, of debug assertions, of an edition, or of `--env` values.** A verdict covers one, and doesn't record it. Code under a false `cfg` is neither checked nor proved. A `.rs` file's features can also change what a `.rt` contract means, even in another crate, through a type or a constant that it uses. So can `cfg!(test)` in a constant that a clause cites, and then a test build proves a different contract than the program's. A build skips a crate's theorem with tests if testing changes none of its items or MIR, so it doesn't prove a clause, a ghost member or a mark that differs only under `#[cfg(test)]`. A crate above those tests can get a theorem from such a clause, but no verdict, and the library's ordinary theorem doesn't rest on it.
-- **What a `prove!` says.** It is a hint for the generated proof, and no part of any theorem. One that such a proof doesn't reach is refused, as in code that is proved by hand. But only the untrusted generator turns it into a goal, so put what has to hold in a contract.
+- **What a `prove!` says.** It is a hint for the generated proof, and no part of any theorem, so no name in it is checked against what the code calls so. One that such a proof doesn't reach is refused, as in code that is proved by hand. But only the untrusted generator turns it into a goal, so put what has to hold in a contract.
 - **What a panic prints, if `main` may panic.** Its claim leaves that write out, so by the theorem, any bytes of any length can go to descriptor 2, or to a file that the program has put there. That thread's next step is the abort, but another may end the program first, even with status 0. If that `main` is total, its claim assumes that the write returns. The write may block forever, while the other threads run on. A short or failed write loses the rest of the text.
 - **That a program that isn't proved total is ever woken.** Wakes are proved only for locks with a level, so a lost wake in std's plain `Mutex`, `Condvar`, `Once`, `mpsc` or stdout could hang it. We know of no such bug, but one that we planted in the lock passed std's proofs. So [small programs](../tests/library/locks/BUILD.bazel) wait for these in an interpreter, each in 1,000 random orders of threads. They found the lost wakes that we planted on the paths that they take. Other ways to wait aren't tested so, such as `OnceLock::wait`, `Listener::wait`, stderr, `thread::join(first, second)` and a timed wait that expires.
 - **Any bound on time or memory,** or that nothing leaks. A total program may wait for `Duration::MAX`. We assume that such a wait expires, though Linux may treat it as endless.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what explains a missing name gets the headers.
 
 //! The first step for a crate, which is all that the crates above it wait for.
 
@@ -227,7 +228,7 @@ impl Prover {
             .map_err(|found| crate::target::explain(found, source))
             .map_err(|found| unkept::explain(tactics::explain(found, source)))
             .map_err(|found| scalars::explain(found, &headers))
-            .map_err(|found| names::explain(found, headers.definitions.items()))
+            .map_err(|found| names::explain(found, &headers))
             .map_err(|found| {
                 let found = with_causes(debts.explain(found), headers.definitions.items(), &errors);
                 with_models(found, &derives_on_models)

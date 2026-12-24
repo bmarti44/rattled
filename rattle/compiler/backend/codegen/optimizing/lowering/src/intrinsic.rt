@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
 
 //! Intrinsics: addresses, atomics, and calls to the runtime.
 
@@ -23,7 +24,7 @@ ghost { use Rattle.to_mid.specs.Internal.Words.Long as Halves };
 ghost { from Rattle.to_mid.specs.Internal.Words.Long use GivesHalves };
 ghost { use RattleLanguage.Syntax as Mir };
 ghost { from native.List use get_elem? as get_elem__ };
-ghost { from std.List use map };
+ghost { from std.List use List, map };
 ghost { from std.Option use some };
 
 pub(crate) mod answer;

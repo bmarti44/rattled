@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the whole crate sees `variants_in`.
 
 //! A crate's `types` has each variant under its bare name, which a constant or a static may have too.
 
@@ -12,7 +13,7 @@ use types::{Item, ItemKind, Owner};
 const OVERLOAD: &str = "-Overload";
 
 #[never_panics]
-pub(super) fn variants_in(headers: &Headers) -> BTreeSet<String> {
+pub(crate) fn variants_in(headers: &Headers) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for id in headers.locations.keys() {
         if let Some(item) = headers.definitions.items().find(*id)

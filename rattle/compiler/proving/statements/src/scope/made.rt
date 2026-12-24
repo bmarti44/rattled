@@ -1,0 +1,47 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The names that a clause has for what belongs to a trait or a type, such as `T-Shape`.
+
+use super::{Form, Scope, Sort};
+use crate::Error;
+use base::ItemId;
+use types::{HeadRef, ItemRef, KindRef};
+
+/// Each such name, with the trait or the type that it is made from. One like `Queue-Shape` comes with each of the two.
+pub fn names_made_in(item: ItemRef<'_>) -> Result<Vec<(String, ItemId)>, Error> {
+    let (mut scope, mut made) = (Scope::with_bounds(item, false)?, Vec::new());
+    for slot in &scope.slots_of(Sort::Members) {
+        let witness = scope.follow(&slot.path, &scope.own())?;
+        let (of, at) = scope.bound_of(&witness)?;
+        made.push((slot.name.clone(), of.item().id()));
+        if let Some(subject) = at.values.first()
+            && let Form::Other(HeadRef::Named(it)) = subject.form()
+        {
+            made.push((slot.name.clone(), it.item().id()));
+        }
+    }
+
+    for subject in scope.slots.subjects() {
+        match subject.value.form() {
+            Form::Other(HeadRef::Named(it)) => made.push((
+                subject.slot.name.clone(),
+                it.item().id(),
+            )),
+            Form::Other(HeadRef::Bound { of, .. }) => made.push((
+                subject.slot.name.clone(),
+                of.item().id(),
+            )),
+            _ => {}
+        }
+    }
+
+    if let KindRef::Function(function) = item.kind() {
+        for real in function.returned_witnesses() {
+            let witness = scope.evaluate(real, &scope.own())?;
+            let (of, _) = scope.bound_of(&witness)?;
+            made.push((format!("result-{}", of.item().name()), of.item().id()));
+        }
+    }
+    Ok(made)
+}

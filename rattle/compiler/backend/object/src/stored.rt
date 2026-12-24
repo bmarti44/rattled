@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it imports AnTT's `List`, since the code has another.
 
 //! An object of which only the listing has been read.
 //!
@@ -15,7 +16,7 @@ ghost { from Rattle.object.specs.Formats.StoredImport use format as format_of_Im
 ghost { use Rattle.object.specs.Listing as spec };
 ghost { from Rattle.object.specs.Stored use IsPartOf, IsWithin, read_block, read_if_sum };
 ghost { from RattleLemmas.Options use IfSome, IsSome };
-ghost { from std.List use map };
+ghost { from std.List use List, map };
 ghost { from std.Option use map as option_map };
 
 mod listing;

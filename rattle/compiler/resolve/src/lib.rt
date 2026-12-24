@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it tells what a contract asks for, and exports `impl_name`.
+// Changed by the Rattled project: it tells what a contract asks for and what a name means in a module, and
+// exports `impl_name`.
 
 //! Name resolution: modules, headers, interfaces, and the names in bodies.
 //!
@@ -36,6 +37,7 @@ mod update;
 pub use crate::body::decimal::nearest_float;
 pub use crate::collect::options::{BuildTarget, Extension};
 pub use crate::definitions::crowded::impl_around;
+pub use crate::definitions::meanings::Meaning;
 pub use crate::definitions::members::Method;
 pub use crate::definitions::supertraits::implied_traits;
 pub use crate::update::changes::Changes;

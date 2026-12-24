@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `blocks_of`.
 
 //! The names in each module.
 
@@ -20,6 +21,7 @@ ghost { from RattleLemmas.Quantifiers use All };
 mod loose;
 
 use crate::Error;
+use crate::collect::blocks::PARAMETER_MODULE;
 use base::{IdVec, ItemId, Name, hash_with};
 pub(crate) use binding::{Binding, Namespace, Target};
 use common::Common;
@@ -561,6 +563,26 @@ impl Names {
     #[inline]
     pub(crate) fn is_block(&self, module: ItemId) -> bool {
         !self.blocks.is_empty() && self.blocks.contains(&module)
+    }
+
+    /// The blocks with items in this item's body, in the order of their ids.
+    pub(crate) fn blocks_of(&self, item: ItemId) -> Vec<ItemId> {
+        let (outermost, mut found) = (item.child(PARAMETER_MODULE), Vec::new());
+        if !self.is_block(outermost) {
+            return found;
+        }
+        for &block in &self.blocks {
+            let mut scope = Some(block);
+            while let Some(it) = scope {
+                if it == outermost {
+                    found.push(block);
+                    break;
+                }
+                scope = self.around_block(it);
+            }
+        }
+        found.sort_unstable();
+        found
     }
 
     /// Where a block looks for a name that it doesn't have.

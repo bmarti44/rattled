@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the module `meanings`.
 
 //! Everything that a crate's bodies are checked against.
 
@@ -7,6 +8,7 @@ pub(crate) mod crowded;
 pub(crate) mod crowds;
 pub(crate) mod glob_traits;
 pub(crate) mod index;
+pub(crate) mod meanings;
 pub(crate) mod members;
 mod named_traits;
 mod parts;
