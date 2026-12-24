@@ -63,14 +63,11 @@ class PlantedFaults(unittest.TestCase):
         with open(self.copy / file, "a", encoding="utf-8") as opened:
             opened.write(text)
 
-    def problem(self, id, pattern, replacement):
-        file = self.copy / "docs/known-problems.csv"
-        text, count = re.subn(rf"(?m)^{id},(.*){pattern}$", rf"{id},\1{replacement}", file.read_text(encoding="utf-8"))
-        self.assertEqual(count, 1)
-        file.write_text(text, encoding="utf-8")
+    def problem(self, state):
+        self.append("docs/known-problems.csv", f"ZZ1,A new one,here,{state}\n")
 
     def test_it_compares_with_the_commit_that_it_is_given(self):
-        self.append("docs/known-problems.csv", "ZZ1,A new one,here,no,no,3,open,\n")
+        self.problem("no,no,3,open,")
         self.commit("a new problem", "--all")
         since = git(self.copy, "rev-parse", "HEAD")
         git(self.copy, "revert", "--no-commit", "HEAD")
@@ -112,11 +109,11 @@ class PlantedFaults(unittest.TestCase):
         self.assertEqual(self.check(), "FAIL links")
 
     def test_fixed_with_no_test(self):
-        self.problem("CT1", "open,", "fixed,")
+        self.problem("no,no,3,fixed,")
         self.assertEqual(self.check(), "FAIL problems")
 
     def test_open_with_no_phase(self):
-        self.problem("CT2", ",3,open,", ",,open,")
+        self.problem("no,no,,open,")
         self.assertEqual(self.check(), "FAIL problems")
 
     def test_changed_with_no_notice(self):
@@ -149,11 +146,11 @@ class PlantedFaults(unittest.TestCase):
         self.assertEqual(self.check(), "FAIL problems")
 
     def test_silent_problem_that_blocks_nothing(self):
-        self.problem("CT1", "yes,yes,3,open,", "yes,no,3,open,")
+        self.problem("yes,no,3,open,")
         self.assertEqual(self.check(), "FAIL problems")
 
     def test_limit_that_has_a_phase(self):
-        self.problem("CT21", "yes,yes,3,open,", "no,yes,3,limit,A reason")
+        self.problem("no,no,3,limit,A reason")
         self.assertEqual(self.check(), "FAIL problems")
 
     def test_changed_file_that_moved(self):
