@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a tuple of one is refused wherever it stands.
 
 //! Refuses clauses that would mean something other than they seem to.
 
@@ -23,45 +24,38 @@ pub fn sees_an_isize_parameter(written: Written<'_>) -> bool {
 /// A tuple of one has its content's value, so its `.0` would be the content's.
 pub fn sees_a_single_tuple(written: Written<'_>) -> bool {
     // The items of a future or a closure have their function's syntax.
-    let is_trait = matches!(written.item.kind(), KindRef::Trait(_));
-    if !is_trait && !has_numbered_field(written)
-        || is_of_future(written.item)
-        || is_of_closure(written.item)
-    {
+    if is_of_future(written.item) || is_of_closure(written.item) {
         return false;
     }
-
-    let mut roots = Vec::new();
-    match &written.item.kind() {
-        // Any function with such a bound can name them.
-        KindRef::Trait(of) => {
-            for it in of.constants() {
-                roots.push(it.ty);
-            }
-            if roots.is_empty() && !has_numbered_field(written) {
-                return false;
-            }
-        }
-        // Unlike a pointer's, an item's signature has no tuple around its last parameters.
-        KindRef::Function(it) => roots.extend(it.ty().children()),
-        KindRef::Impl(it) => roots.push(it.self_ty()),
-        KindRef::Type(it) => {
-            for (_, fields) in &it.variants() {
-                roots.extend_from_slice(fields);
-            }
-        }
-        _ => {}
+    if has_a_single_tuple(written.item, &texts_of(written)) {
+        return true;
     }
 
+    // Any function with such a bound can name them.
+    let mut constants = Vec::new();
+    if let KindRef::Trait(of) = written.item.kind() {
+        for it in of.constants() {
+            constants.push(it.ty);
+        }
+    }
+    has_single_among(written.item, constants)
+}
+
+/// The same for these texts, which see the types of this item.
+pub fn has_a_single_tuple(item: ItemRef<'_>, texts: &[String]) -> bool {
+    has_numbered_field(texts) && has_single_among(item, written_types(item))
+}
+
+fn has_single_among<'a>(item: ItemRef<'a>, roots: Vec<TypeRef<'a>>) -> bool {
     let (mut has_tuple, mut has_generic_single) = (false, false);
-    for ty in &types_within(written.item, roots) {
+    for ty in &types_within(item, roots) {
         if ty.head() == Head::Tuple
             && let Some(content) = ty.only_child()
         {
             if may_be_a_tuple(content) {
                 return true;
             }
-            has_generic_single = has_generic_single || stands_for_argument(content, written.item);
+            has_generic_single = has_generic_single || stands_for_argument(content, item);
         } else {
             has_tuple = has_tuple || may_be_a_tuple(*ty);
         }
@@ -69,9 +63,43 @@ pub fn sees_a_single_tuple(written: Written<'_>) -> bool {
     has_tuple && has_generic_single
 }
 
-/// Whether its header's antt has something like `.0`.
-fn has_numbered_field(written: Written<'_>) -> bool {
-    for text in &texts_of(written) {
+/// Each type of a header, its bounds' too, and an `async fn`'s output.
+fn written_types<'a>(item: ItemRef<'a>) -> Vec<TypeRef<'a>> {
+    let (mut types, mut unwritten) = (item.types(), Vec::new());
+    for ty in &types {
+        for (index, child) in ty.children().enumerate() {
+            if child.only_child().is_some() && is_the_rest(*ty, index) {
+                unwritten.push(child.get());
+            }
+        }
+    }
+    types.retain(|it| !unwritten.contains(&it.get()));
+
+    // These are written, even if one is the same type as such a tuple.
+    match &item.kind() {
+        // Unlike a pointer's, an item's signature has no tuple around its last parameters.
+        KindRef::Function(it) => {
+            types.extend(it.ty().children());
+            if let Some(opaque) = it.opaque() {
+                for hidden in opaque.impls() {
+                    types.extend(hidden.bound.ty.children());
+                }
+            }
+        }
+        KindRef::Impl(it) => types.push(it.self_ty()),
+        KindRef::Type(it) => {
+            for (_, fields) in &it.variants() {
+                types.extend_from_slice(fields);
+            }
+        }
+        _ => {}
+    }
+    types
+}
+
+/// Whether one has something like `.0`.
+fn has_numbered_field(texts: &[String]) -> bool {
+    for text in texts {
         let mut previous = b' ';
         for &byte in text.as_bytes() {
             if previous == b'.' && byte.is_ascii_digit() {
@@ -220,11 +248,17 @@ fn types_within<'a>(item: ItemRef<'a>, mut rest: Vec<TypeRef<'a>>) -> Vec<TypeRe
 
         if matches!(
             ty.head(),
-            Head::Array | Head::Function { .. } | Head::Named(_) | Head::Reference(_) | Head::Tuple
+            Head::Array
+                | Head::Binding(_)
+                | Head::Bound { .. }
+                | Head::Function { .. }
+                | Head::Named(_)
+                | Head::Reference(_)
+                | Head::Tuple
         ) {
             for (index, child) in ty.children().enumerate() {
                 match child.only_child() {
-                    Some(last) if is_the_rest(ty.head(), index) => rest.push(last),
+                    Some(last) if is_the_rest(ty, index) => rest.push(last),
                     _ => rest.push(child),
                 }
             }
@@ -241,11 +275,12 @@ fn types_within<'a>(item: ItemRef<'a>, mut rest: Vec<TypeRef<'a>>) -> Vec<TypeRe
     found
 }
 
-/// A function's first child is its result.
-fn is_the_rest(head: Head, child: usize) -> bool {
-    match head {
-        Head::Tuple => child == TUPLE_WIDTH,
-        Head::Function { .. } => child > TUPLE_WIDTH,
+/// Whether this child is such a tuple, if it is one of one. A function's first child is its result.
+fn is_the_rest(ty: TypeRef<'_>, child: usize) -> bool {
+    match ty.head_ref() {
+        HeadRef::Plain(Head::Tuple) => child == TUPLE_WIDTH,
+        HeadRef::Plain(Head::Function { .. }) => child > TUPLE_WIDTH,
+        HeadRef::Bound { of, .. } | HeadRef::BuiltIn(of) => of.is_for_calls(),
         _ => false,
     }
 }

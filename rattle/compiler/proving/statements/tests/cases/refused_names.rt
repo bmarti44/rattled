@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: two cases about a type parameter `bounds`, and each function
-// about IO has an `always io`.
+// about IO has an `always io`, and a tuple of one is refused wherever it stands, and those about
+// two `dyn`s are in `tests/prover/lookalikes.sh`.
 
 //! Sections as in `refused.rt`, about what a name in a clause means.
 
@@ -425,6 +426,57 @@ pub struct S<T> { pub t: (T,) }
 
 pub fn f(s: &S<(u8, u8)>)
     requires { s.now.t.0 ≡ 1 }
+{
+}
+
+// ---- So would one that a bound's trait takes: SingleTuple
+
+pub trait Get<A> {
+    ghost gives: { Self → A → ℕ };
+}
+
+pub fn f<G: Get<((u8, u8),)>>(g: &G, pair: (u8, u8))
+    requires { (a : ℕ × ℕ) → G-Get.gives g.now a ≡ a.0 }
+{
+}
+
+// ---- So would one that an impl gives: SingleTuple
+
+pub trait Source {
+    type Item;
+
+    ghost first: { Self-Item → ℕ };
+}
+
+impl Source for u8 {
+    type Item = ((u8, u8),);
+
+    ghost first = { λ it. it.0 };
+}
+
+// ---- So would one that an `async fn` gives: SingleTuple
+
+pub async fn f() -> ((u8, u8),)
+    ensures { result.0 ≡ 1 }
+{
+    ((1, 2),)
+}
+
+// ---- So would one beside a bound that has the same tuple unwritten: SingleTuple
+
+pub fn f<F: Fn((u8, u8))>(g: &F, t: ((u8, u8),))
+    requires { t.0 ≡ 1 }
+{
+}
+
+// ---- A bound's trait may take a tuple of one beside a pair: accepted
+
+pub trait Get<A> {
+    ghost gives: { Self → A → ℕ };
+}
+
+pub fn f<G: Get<(u8,)>, F: Fn((u8, u8))>(g: &G, pair: (u8, u8))
+    requires { G-Get.gives g.now pair.0 ≡ 1 }
 {
 }
 

@@ -338,7 +338,7 @@ A closure's `spec` spells the closure's own parameters and result in order too. 
 
 An `impl Owns`, a row, and a starred clause's `x-mir` and `x-model` are about MIR's values, whose fields have no names, so reordering fields changes what they say. MIR has the public fields first. So a type with an `impl Model` must declare them first, and so must any of the crate's own types that those can see.
 
-In a clause, `.N` on a tuple of 2 to 12 fields means what it does in code. A longer one has no `.N`, and its `fields` are nested pairs. Past 16 fields, the last of those is the 17th field if there are no more, and otherwise a tuple of all the later ones. A tuple of one is its content, so an item whose claims have a `.N` can't have one whose content may be a tuple. That isn't caught in a closure or a trait's argument, where `t.0` on `((u8, u8),)` is the first byte.
+In a clause, `.N` on a tuple of 2 to 12 fields means what it does in code. A longer one has no `.N`, and its `fields` are nested pairs. Past 16 fields, the last of those is the 17th field if there are no more, and otherwise a tuple of all the later ones. A tuple of one is its content, so an item or a closure whose claims have a `.N` can't have one in its header whose content may be a tuple.
 
 ## Clones
 

@@ -177,7 +177,6 @@ These are rarer:
 - An imported constructor or `pattern` turns a pattern's variable of that name into a match, as in Rust. The clause is refused if it then misses a case, but a `_` after it takes what is left.
 - If a clause leaves out an instance, an imported one that is generic is passed over with no word, so another import can fill it. Pass the instance.
 - A variable named `types` or `specs` hides that module only in the clauses that can see the variable. Nor can a closure's clause see a variable that the closure doesn't capture, but it can bind that name, and then it reads as if it spoke of the variable.
-- A tuple of one is its content, so `t.0` on `((u8, u8),)` is the first byte. That isn't caught in a closure, a generic field, a trait's argument or associated type, or an `async fn`'s result.
 - In a closure's clause, `x` can be a shadowed variable, if a macro that is declared before the later `x` captures it.
 - A type has more values in a clause than in a program. A `u8` field may be any number, so `(s : types.S) → s.a < 256` is false, and an enum with no variants has one value, so `types.Void → ⊥` is too. Either makes a claim empty as its premise. A struct's values also ignore its invariant.
 - An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds.

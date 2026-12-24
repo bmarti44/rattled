@@ -325,7 +325,7 @@ fn summarize(
     }
     let function = listed(items, made.function)?;
     inferred::note(function, &closures, solved, summaries)?;
-    lookalikes.add_closures(function, &closures, file);
+    lookalikes.add_closures(function, &closures, &handles, file);
 
     std::mem::swap(&mut tried.declared, &mut stated.declared);
     let ghosts = summarize_closures(function, &closures, &handles, file, summaries, &mut tried);

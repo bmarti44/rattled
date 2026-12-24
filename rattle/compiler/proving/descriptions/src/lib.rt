@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `has_a_single_tuple` is exported.
 
 //! Writes each item's header in antt, much as its source has it. This is trusted.
 //!
@@ -48,7 +49,7 @@ use antt::{Import, Location, Snippet, Term};
 pub use assembly::{AsmFunction, AsmType, assembly_library, state_assembly, struct_part};
 use base::{ItemId, ItemPath, Name, Span};
 pub use claims::{Claim, Definition, Described, Kind, Pick, describe_crate};
-pub use clauses::misread::type_after;
+pub use clauses::misread::{has_a_single_tuple, type_after};
 pub use data::rings::InRing;
 pub use functions::variables_of;
 pub use futures::{bound_name, family_paths, has_definitions, life_paths, over_generics};

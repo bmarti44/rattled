@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, of an import's
-// letters, and of IO with no limit.
+// letters, of IO with no limit, and of tuples of one.
 
 //! Why an item has no statement.
 
@@ -253,7 +253,7 @@ impl Error {
             Error::LastValueTooEarly =>
                 "this kind of clause can't read a parameter's `new`; its value at the call is `old`",
             Error::SingleTuple =>
-                "a clause here sees a tuple of one as its content, so its `.0` would be the content's",
+                "a clause here sees a tuple of one as its content, so its `.0` would be the content's; leave that tuple out, or make it a struct",
             Error::SignedParameter => "a clause can't name an `isize` const parameter yet",
             Error::VariableHidesGhost =>
                 "this closure's clause names a ghost parameter, and a variable has the same name",

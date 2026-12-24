@@ -279,6 +279,13 @@ accepted 'pub struct S(u8); impl S { fn f(&self) requires { (x : Self) → x ≡
 # IO with no limit.
 refused 'write `always io { ⊤ }` to allow any IO' 'pub fn f() ensures io { io.new ≡ io.old } {}'
 
+# A tuple of one is its content.
+refused 'leave that tuple out, or make it a struct' \
+  'pub fn f() { let g = |t: ((u8, u8),)| requires { t.0 ≡ 1 } {}; }'
+refused 'leave that tuple out, or make it a struct' \
+  'pub struct S<T> { pub t: T } pub fn f() { let g = |s: &S<((u8, u8),)>| requires { s.now.t.0 ≡ 1 } {}; }'
+accepted 'pub fn f() { let g = |t: (u8,), p: (u8, u8)| requires { p.0 ≡ t } {}; }'
+
 if ((misses)); then
   echo "$misses programs were not judged as expected"
   exit 1

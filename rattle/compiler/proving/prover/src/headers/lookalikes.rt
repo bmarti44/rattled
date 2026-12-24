@@ -27,7 +27,7 @@ use crate::constants::variants::variants_in;
 use crate::headers::Headers;
 use antt::{Import, Location};
 use base::{ItemId, Name, Span};
-use descriptions::{Written, texts_of};
+use descriptions::{Written, has_a_single_tuple, texts_of};
 use resolve::Meaning;
 use statements::{Closure, Made, Stated, Summaries, name_of, names_made_in};
 use std::collections::{BTreeMap, BTreeSet};
@@ -102,9 +102,15 @@ impl Lookalikes {
         }
     }
 
-    /// Takes the clauses of a function's closures. `file` is its body's.
+    /// Takes the clauses of a function's closures, whose items are among `made`. `file` is its body's.
     #[never_panics]
-    pub fn add_closures(&mut self, function: ItemRef<'_>, closures: &[Closure<'_>], file: u32) {
+    pub fn add_closures(
+        &mut self,
+        function: ItemRef<'_>,
+        closures: &[Closure<'_>],
+        made: &[ItemRef<'_>],
+        file: u32,
+    ) {
         for closure in closures {
             let paths = paths_in(&closure.texts());
             if paths.is_empty() {
@@ -115,6 +121,9 @@ impl Lookalikes {
                 self.refuse(location, String::from(
                     "in a closure's clause, `Self` would be the closure's own type; write the type that you mean",
                 ));
+            }
+            if sees_a_single_tuple(*closure, made) {
+                self.refuse(location, String::from(statements::Error::SingleTuple.message()));
             }
             self.clauses.push(Clauses {
                 item: function.id(),
@@ -593,6 +602,22 @@ fn refuse_shared(word: &str, shared: &[String]) -> Option<String> {
         )
     };
     Some(format!("`{word}` could be about {advice}"))
+}
+
+/// A closure's impls have its signature, and an `async` block's function has its output.
+#[never_panics]
+fn sees_a_single_tuple(closure: Closure<'_>, made: &[ItemRef<'_>]) -> bool {
+    let (ty, texts) = (closure.ty.id(), closure.texts());
+    for item in made {
+        let is_its = match item.kind() {
+            KindRef::Impl(it) => it.self_ty().head() == Head::Named(ty),
+            _ => item.id() == ty.child(body::ASYNC_BLOCK_FUNCTION),
+        };
+        if is_its && has_a_single_tuple(*item, &texts) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether a name is made from another, as `T-Shape-witness` is from `T-Shape`. A name with a count, such as
