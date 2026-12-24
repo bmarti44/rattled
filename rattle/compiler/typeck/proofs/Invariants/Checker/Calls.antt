@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loops that ask what an expected type tells.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Calls {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -10,7 +11,7 @@ pub mod Arguments
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.crate.given {𝓁} as goal
-from Rattle.typeck.specs.Ids use Grows, HasAnyTy, HasExpr, HasTys, NamesTrait
+from Rattle.typeck.specs.Ids use Grows, HasAnyTy, HasExpr, HasTy, HasTys, NamesTrait
 from RattleLemmas.Quantifiers use All
 from std.Path use ◌≡◌
 
@@ -33,6 +34,30 @@ checker-calls-impl-Checker-src-call_value = record {
       Grows now.self-initial.old.cx now.self.old.cx
       × HasExpr now.self.old.cx now.callee
       × HasAnyTy now.self.old.cx now.derefs.mark;
+}
+
+abbrev pub checker-calls-impl-Checker-src-is_of_open_type :
+    goal.checker-calls-impl-Checker-src-is_of_open_type-given {0}
+checker-calls-impl-Checker-src-is_of_open_type = record {
+  loop-goal = λ now.
+      loops.Counted now.goal-iterator-initial now.goal-iterator λ goal-index. Unit;
+}
+
+abbrev pub checker-calls-impl-Checker-src-open_projections :
+    goal.checker-calls-impl-Checker-src-open_projections-given {0}
+checker-calls-impl-Checker-src-open_projections = record {
+  loop-goal = λ now.
+      loops.Counted now.goal-iterator-initial now.goal-iterator
+        λ goal-index. HasTys now.self.now.cx now.open × HasTys now.self.now.cx now.asked;
+}
+
+abbrev pub checker-calls-impl-Checker-src-pass_to_parameters :
+    goal.checker-calls-impl-Checker-src-pass_to_parameters-given {0}
+checker-calls-impl-Checker-src-pass_to_parameters = record {
+  loop-pairs = λ now.
+      Grows now.self-initial.old.cx now.self.old.cx
+      × All (λ it. HasTy now.self.old.cx it.0) now.pairs
+      × All (λ it. HasTy now.self.old.cx it.1) now.pairs;
 }
 
 abbrev pub checker-calls-impl-Checker-src-signature_as :

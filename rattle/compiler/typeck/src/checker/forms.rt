@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an expected type tells a callee's parameters what it does in Rust.
 
 //! Paths that don't say which form they mean.
 //!
@@ -88,10 +89,9 @@ impl<'src> Checker<'src> {
         requires { HasSketch self.old.cx sketch × HasAnyTy self.old.cx expected }
         ensures { Grows self.old.cx self.new.cx × HasAnyTy self.new.cx result }
     {
-        self.anticipate(sketch.result, expected);
         if let Some(wanted) = expected {
             let signature = SmallVec::from_slice(self.cx.children(sketch.signature));
-            self.pass_to_parameters(signature.as_slice(), 1, sketch.result, wanted);
+            self.pass_to_parameters(signature.as_slice(), 1, sketch.result, wanted, true);
         }
         sketch.first_parameter
     }

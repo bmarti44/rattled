@@ -65,6 +65,12 @@ pub enum Error {
     CannotLend(Ty),
 
     NotCallable(Ty),
+    /// The call's result is coerced, and the type of the function pointer, the `dyn Fn(_)` or the
+    /// `impl Fn(_)` that is called was open.
+    OpenPointer {
+        found: Ty,
+        expected: Ty,
+    },
     WrongArgumentCount {
         expected: usize,
         found: usize,

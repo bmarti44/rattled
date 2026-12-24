@@ -73,6 +73,11 @@ impl Error {
                 format!("`{}` can't lend this kind of reference", names.of(ty)),
             Error::HasNoElements(ty) => format!("`{}` isn't an array or a slice", names.of(ty)),
             Error::NotCallable(ty) => format!("`{}` can't be called", names.of(ty)),
+            Error::OpenPointer { found, expected } => format!(
+                "this gives a `{}` where a `{}` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it",
+                names.of(found),
+                names.of(expected),
+            ),
             Error::WrongArgumentCount { expected, found } =>
                 format!("this call takes {}, but has {found}", counted(expected, "argument")),
             Error::WrongGenericCount { expected } =>

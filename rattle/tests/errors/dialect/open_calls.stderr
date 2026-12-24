@@ -1,0 +1,49 @@
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:30:18
+   |
+30 |     let _: &u8 = f(w);
+   |                  ^^^^
+
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:35:18
+   |
+35 |     let _: &u8 = (f.0)(&KEPT);
+   |                  ^^^^^^^^^^^^
+
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:40:10
+   |
+40 |     Some((f.0)(w))
+   |          ^^^^^^^^
+
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:45:18
+   |
+45 |     let _: &u8 = f(w);
+   |                  ^^^^
+
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:50:18
+   |
+50 |     let _: &u8 = f(w);
+   |                  ^^^^
+
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:58:18
+   |
+58 |     let _: &u8 = boxed()(w);
+   |                  ^^^^^^^^^^
+
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:66:18
+   |
+66 |     let _: &u8 = hidden()(w);
+   |                  ^^^^^^^^^^^
+
+error: this gives a `&W` where a `&u8` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:75:18
+   |
+75 |     let _: &u8 = (button.run)(w);
+   |                  ^^^^^^^^^^^^^^^
+
+found 8 errors

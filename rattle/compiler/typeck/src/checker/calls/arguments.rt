@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an expected type tells a callee's parameters what it does in Rust.
 
 //! Checking a call's arguments in turn, and adding the call.
 
@@ -65,6 +66,18 @@ impl<'src> Checker<'src> {
         self.apply_from(site, callee, signature, receiver, None)
     }
 
+    /// Whether the callee's type doesn't say which function runs. A pointer's, a `dyn Fn(_)`'s and an `impl Fn(_)`'s
+    /// don't. That of a function's name or of a closure does.
+    fn hides_function(&self, callee: Callee) -> bool
+        requires { HasCallee self.now.cx callee }
+    {
+        match callee {
+            Callee::Pointer(_) => true,
+            Callee::Value(value) => self.cx.as_closure(self.cx.ty(value)).is_none(),
+            Callee::Item(..) | Callee::Dyn(..) => false,
+        }
+    }
+
     pub(super) fn apply_from(
         &mut self,
         site: Site<'src>,
@@ -98,9 +111,18 @@ impl<'src> Checker<'src> {
         }
 
         let result = signature[0];
-        self.anticipate(result, site.expected);
         if let Some(wanted) = site.expected {
-            self.pass_to_parameters(signature, first, result, wanted);
+            // A closure's own parameters learn nothing from the expected type. Those of a hidden function do if its
+            // pointer's type has the parameter itself, and not if that is a written `fn(_) -> _`, and here both look
+            // alike.
+            let is_pointer = self.hides_function(callee);
+            let tells = self.arguments_of(callee).is_some() || !self.cx.has_unknown(result);
+            if (tells || is_pointer)
+                && self.pass_to_parameters(signature, first, result, wanted, tells)
+                && is_pointer
+            {
+                self.cx.keep_open_call(site.span, result, wanted);
+            }
         }
 
         let mut operands = Filling::new(signature.len());

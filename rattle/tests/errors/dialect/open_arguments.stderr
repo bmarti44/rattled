@@ -1,0 +1,19 @@
+error: `u8` doesn't implement `LoosePartialEq<W>`
+  --> open_arguments.rs:36:13
+   |
+36 |     let _ = PartialEq::eq(&5u8, pick(w));
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `u8` doesn't implement `Fits<W>`
+  --> open_arguments.rs:40:5
+   |
+40 |     Fits::fits(&5u8, pick(w));
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `u8` doesn't implement `Fits<W>`
+  --> open_arguments.rs:44:5
+   |
+44 |     check(&5u8, pick(w));
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

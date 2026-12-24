@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `keep_open_call`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Goals {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -62,6 +63,10 @@ context-goals-impl-Context-keep_contested-invariant_of-self known = grind (usual
 pub context-goals-impl-Context-keep_diverging-invariant_of-self :
     goal.context-goals-impl-Context-keep_diverging-invariant_of-self-goal
 context-goals-impl-Context-keep_diverging-invariant_of-self known = grind (usual, common_steps)
+
+pub context-goals-impl-Context-keep_open_call-invariant_of-self :
+    goal.context-goals-impl-Context-keep_open_call-invariant_of-self-goal
+context-goals-impl-Context-keep_open_call-invariant_of-self known = grind (usual, common_steps)
 
 pub context-goals-impl-Context-keep_open_path-invariant_of-self :
     goal.context-goals-impl-Context-keep_open_path-invariant_of-self-goal

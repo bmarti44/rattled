@@ -150,7 +150,7 @@ impl<'src> Checker<'src> {
     }
 
     /// The generic arguments of the function that is called, if its name or its type tells which it is.
-    fn arguments_of(&self, callee: Callee) -> Option<Run>
+    pub(in crate::checker) fn arguments_of(&self, callee: Callee) -> Option<Run>
         requires { HasCallee self.now.cx callee }
         ensures { IfSome result (HasRun self.now.cx Column.types) }
     {

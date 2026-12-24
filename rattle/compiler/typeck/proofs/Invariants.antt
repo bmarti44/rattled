@@ -31,6 +31,9 @@ pub from Rattle.typeck.crate.invariants.Checker.Calls.FunctionValues {𝓁} use
     checker-calls-function_values-impl-Checker-unnamed_parameters
 pub from Rattle.typeck.crate.invariants.Checker.Calls {𝓁} use
     checker-calls-impl-Checker-src-add_signature, checker-calls-impl-Checker-src-call_value,
+    checker-calls-impl-Checker-src-is_of_open_type,
+    checker-calls-impl-Checker-src-open_projections,
+    checker-calls-impl-Checker-src-pass_to_parameters,
     checker-calls-impl-Checker-src-signature_as, checker-calls-impl-Checker-src-signature_by_bound
 pub from Rattle.typeck.crate.invariants.Checker.Calls.Queries {𝓁} use
     checker-calls-queries-impl-Checker-query_and_key
@@ -107,6 +110,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Destructuring {𝓁} use
     checker-destructuring-impl-Checker-src-target_pattern,
     checker-destructuring-impl-Checker-src-tuple_length, checker-destructuring-rest_in
 pub from Rattle.typeck.crate.invariants.Checker.Finish {𝓁} use
+    checker-finish-impl-Checker-check_open_calls,
     checker-finish-impl-Checker-check_operators, checker-finish-impl-Checker-check_patterns,
     checker-finish-impl-Checker-explain_errors, checker-finish-impl-Checker-first_private,
     checker-finish-impl-Checker-first_undecided, checker-finish-impl-Checker-first_unknown,

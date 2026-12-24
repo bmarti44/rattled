@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a call says whether it needs `unsafe`, and whether its callee has bounds.
+// Changed by the Rattled project: a call says whether it needs `unsafe`, and whether its callee has bounds. An
+// expected type tells a callee's parameters what it does in Rust.
 
 //! Paths and calls.
 
@@ -30,7 +31,8 @@ use base::{ItemId, SmallVec, Span};
 use resolve::Value;
 use syntax::List;
 use types::location::is_location;
-use types::{Access, Form, Head, Item, ItemKind, LangItem, Signature, Ty};
+use types::{Access, Form, Goal, Head, Item, ItemKind, LangItem, Signature, Ty, UnknownKind};
+use walk::{Preorder, Seen};
 
 pub(super) type Arguments<'src> = List<'src, syntax::Expr<'src>>;
 
@@ -584,44 +586,126 @@ impl<'src> Checker<'src> {
         }
     }
 
-    /// The expected type decides a parameter that the result shares, before any argument does.
-    /// A receiver doesn't count, so the parameters start at `first`.
+    /// As in Rust, only a type parameter that is in the callee's declared result and in a parameter's type learns
+    /// from the expected type. An argument is then coerced to what that gives. What stands for an associated type
+    /// of an open type isn't such a parameter, even if an impl for all types says what it is.
+    ///
+    /// If the result can't be coerced, its other parameters learn here too, unless they could tell an open type of an
+    /// argument through its bounds, as the `R` of an `F: FnOnce() -> R` does. And there the expected type learns what
+    /// the result already says.
+    ///
+    /// A receiver doesn't count, so the parameters start at `first`. This returns whether there was anything to
+    /// learn, and with `tells` it passes that on.
     pub(super) fn pass_to_parameters(
         &mut self,
         signature: &[Ty],
         first: usize,
         output: Ty,
         wanted: Ty,
-    )
+        tells: bool,
+    ) -> bool
         requires {
             HasTys self.old.cx signature.now × HasTy self.old.cx output × HasTy self.old.cx wanted
         }
         ensures { Grows self.old.cx self.new.cx }
     {
-        if let Some(parameters) = signature.get(first..)
-            && self.cx.has_unknown(output)
-            && !matches!(self.head(wanted), Head::Unknown(_))
-            && self.is_decided_by_parameters(parameters, output)
-            && self.cx.may_unify(output, wanted)
-        {
-            self.cx.unify(output, wanted);
+        let Some(parameters) = signature.get(first..) else {
+            return false;
+        };
+        if !self.cx.has_unknown(output) && !self.cx.has_unknown(wanted) {
+            return false;
         }
+        // Solving may show what an associated type is, but not that it was open.
+        let (open, asked, is_all) = self.open_projections(output);
+        if !is_all {
+            self.solve();
+        }
+        if matches!(self.head(wanted), Head::Unknown(_)) || !self.cx.may_unify(output, wanted) {
+            return false;
+        }
+
+        let (mut pairs, mut seen) = (Preorder::new((output, wanted)), Seen::new());
+        let is_fixed = matches!(self.cx.head(output), Head::Named(_) | Head::Tuple | Head::Array);
+        let mut learns = false;
+        while let Some((declared, given)) = pairs.next() {
+            let (head, other) = (self.cx.head(declared), self.cx.head(given));
+            if open.as_slice().contains(&declared) {
+                continue;
+            }
+            let is_open = matches!(head, Head::Unknown(_));
+            // To be some number is something to learn.
+            let is_known = self.cx.unknown_kind(given) != Some(UnknownKind::Any);
+            let is_told = is_open || matches!(other, Head::Unknown(_));
+            if is_told {
+                let is_shared = is_open && self.is_in_parameter(parameters, open.as_slice(), head);
+                let is_free = is_open && !self.is_in_parameter(asked.as_slice(), &[], head);
+                if is_shared || is_fixed && (is_free && is_known || !self.cx.has_unknown(declared)) {
+                    learns = learns || is_shared;
+                    if tells {
+                        self.cx.unify(declared, given);
+                    }
+                }
+            } else if head == other && seen.is_new(self.cx.resolve(declared)) {
+                pairs.enter_pairs(self.cx.children(declared), self.cx.children(given));
+            }
+        }
+        learns
     }
 
-    /// Whether each unknown in a type is also in a parameter's.
-    fn is_decided_by_parameters(&self, parameters: &[Ty], ty: Ty) -> bool
-        requires { HasTys self.now.cx parameters.now × HasTy self.now.cx ty }
+    fn is_in_parameter(&self, parameters: &[Ty], open: &[Ty], unknown: Head) -> bool
+        requires { HasTys self.now.cx parameters.now }
     {
-        !self.cx.any_part(
-            &[ty],
+        self.cx.any_part(
+            parameters,
             |part: Ty|
-                requires { HasTys self.now.cx parameters.now × HasTy self.now.cx part }
-            {
-                let head = self.cx.head(part);
-                matches!(head, Head::Unknown(_))
-                    && !self.cx.any_part(parameters, |it| self.cx.head(it) == head)
-            },
+                requires { HasTy self.now.cx part }
+            { self.cx.head(part) == unknown && !open.contains(&part) },
         )
+    }
+
+    /// What stands for the associated types of types that aren't known yet, in a signature that was just added, the
+    /// arguments of the bounds on such types, and whether its result has no other associated types.
+    fn open_projections(&self, output: Ty) -> (SmallVec<Ty>, SmallVec<Ty>, bool)
+        requires { HasTy self.now.cx output }
+        ensures { HasTys self.now.cx result.0 × HasTys self.now.cx result.1 }
+    {
+        let (mut open, mut asked, mut is_all) = (SmallVec::new(), SmallVec::new(), true);
+        for &(_, goal) in self.recent_goals() {
+            match goal {
+                Goal::Part { witness, ty, .. } if self.is_of_open_type(witness) => open.push(ty),
+                Goal::Part { ty, .. } => {
+                    is_all &= !self.cx.any_part(&[output], |part| part == ty);
+                }
+                Goal::Holds { bound, .. } => {
+                    if let Some((_, subject)) = self.cx.as_bound(bound)
+                        && self.cx.unknown_kind(subject).is_some()
+                    {
+                        asked.extend_from_slice(self.cx.children_from(bound, 1));
+                    }
+                }
+            }
+        }
+        (open, asked, is_all)
+    }
+
+    fn is_of_open_type(&self, witness: Ty) -> bool
+        requires { HasTy self.now.cx witness }
+    {
+        // An impl for all types is found before the type is.
+        if let Head::Impl(id) = self.cx.head(witness) {
+            return matches!(self.cx.item(id).self_head(), Some(Head::Parameter(index))
+                if matches!(self.cx.children(witness).get(index as usize), Some(&it)
+                    if self.cx.unknown_kind(it).is_some()));
+        }
+        for &(_, goal) in self.recent_goals() {
+            if let Goal::Holds { bound, witness: sought } = goal
+                && sought == witness
+                && let Some((_, subject)) = self.cx.as_bound(bound)
+            {
+                return self.cx.unknown_kind(subject).is_some();
+            }
+        }
+        false
     }
 
     pub(super) fn require_unsafe(&mut self, span: Span)

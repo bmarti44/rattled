@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: checked code and constants use what needs a proof only in
 // `unsafe`; casts to a pointer with `_` and borrowed constants that raw pointers are made from, and
-// an impl with a name is used only where the name is written.
+// an impl with a name is used only where the name is written. A call through a pointer whose type is
+// open is refused if its result is coerced.
 
 //! What waits until the whole body has been seen.
 
@@ -85,6 +86,9 @@ impl Checker<'_> {
             self.check_privacy();
         }
         self.check_unproved();
+        if !self.cx.has_reported() {
+            self.check_open_calls();
+        }
     }
 
     fn settle_constants(&mut self, promoting: &Promoting)
@@ -104,6 +108,19 @@ impl Checker<'_> {
                 computing
             };
             self.promote_if_plain(expr, computing);
+            index += 1;
+        }
+    }
+
+    /// Whether an argument or the result is coerced depends on how the pointer's type came to be.
+    fn check_open_calls(&mut self)
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        let mut index = 0;
+        while let Some(&(span, found, expected)) = self.cx.open_calls().get(index) {
+            if !self.cx.may_unify(found, expected) {
+                self.report(span, Error::OpenPointer { found, expected });
+            }
             index += 1;
         }
     }

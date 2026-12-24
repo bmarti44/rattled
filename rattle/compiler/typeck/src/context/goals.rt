@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a `?` whose value nothing decides gives a `!`.
+// Changed by the Rattled project: a `?` whose value nothing decides gives a `!`; calls through a pointer whose type is
+// open.
 
 //! What waits for more to be known.
 
@@ -28,6 +29,8 @@ pub(super) struct Goals {
     contested: Vec<(Span, Ty, Option<Ty>)>,
     /// The `Self` of each path that doesn't say which form it means, and the origin's type or bound.
     open_paths: Vec<(Span, Ty, Ty)>,
+    /// The result and the expected type of each call through a pointer whose type was open.
+    open_calls: Vec<(Span, Ty, Ty)>,
     pub(super) diverging: Vec<Ty>,
     /// The values of `?`. Each is `!` if nothing else decides, as in `Err(error)?;`.
     pub(super) tried: Vec<Ty>,
@@ -42,6 +45,7 @@ impl Goals {
             postponed: Vec::new(),
             contested: Vec::new(),
             open_paths: Vec::new(),
+            open_calls: Vec::new(),
             diverging: Vec::new(),
             tried: Vec::new(),
         }
@@ -55,6 +59,7 @@ impl Goals {
         self.postponed.clear();
         self.contested.clear();
         self.open_paths.clear();
+        self.open_calls.clear();
         self.diverging.clear();
         self.tried.clear();
     }
@@ -175,6 +180,19 @@ impl Context<'_> {
         ensures { self.new ≡ self.old }
     {
         self.goals.open_paths.push((span, self_ty, origin));
+    }
+
+    pub(crate) fn open_calls(&self) -> &[(Span, Ty, Ty)]
+        ensures { All (λ it. HasTy self.now it.1 × HasTy self.now it.2) result.now }
+    {
+        &self.goals.open_calls
+    }
+
+    pub(crate) fn keep_open_call(&mut self, span: Span, found: Ty, expected: Ty)
+        requires { HasTy self.old found × HasTy self.old expected }
+        ensures { self.new ≡ self.old }
+    {
+        self.goals.open_calls.push((span, found, expected));
     }
 
     pub(crate) fn keep_diverging(&mut self, ty: Ty)

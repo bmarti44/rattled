@@ -1,0 +1,33 @@
+The argument is coerced
+function: deref u8
+method: deref u8
+method's path: deref u8
+tuple: deref u8
+argument: deref u8 &u8
+returned: deref u8
+constructor: deref u8
+open number: deref u8
+beside a closure: deref u8
+map_or: deref u8
+function in a variable: deref u8
+function in an array: deref u8
+known impl: deref &u8
+beside `impl Trait`: deref u8
+beside `impl Trait`, lent: deref u8
+The result is coerced
+apply: W deref
+hold: W hold
+method hold: W hold
+map_or_else: W deref
+closure: W deref
+closure, argument: W deref &u8
+closure, array: [u8; 2]
+closure in a variable: W deref
+closure that returns its argument: deref
+associated type: W deref
+A pointer whose type is known or decides nothing
+written: W deref
+written the other way: deref u8
+open, same type: W
+field, same type: W
+field, written: W deref

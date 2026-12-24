@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loop over the calls whose callee was open.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Finish {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,6 +9,12 @@ use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.crate.given {𝓁} as goal
 from Rattle.typeck.specs.Ids use Grows
 from std.Path use ◌≡◌
+
+abbrev pub checker-finish-impl-Checker-check_open_calls :
+    goal.checker-finish-impl-Checker-check_open_calls-given {0}
+checker-finish-impl-Checker-check_open_calls = record {
+  loop-self = λ now. now.self.old.cx ≡ now.self-initial.old.cx;
+}
 
 abbrev pub checker-finish-impl-Checker-check_operators :
     goal.checker-finish-impl-Checker-check_operators-given {0}

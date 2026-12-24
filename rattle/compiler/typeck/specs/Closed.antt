@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: calls through a pointer whose type is open.
 
 -- The invariant of a `Context`.
 
@@ -151,6 +152,7 @@ mod _ (terms : ℕ) where
     pub postponed : All Below goals.postponed
     pub contested : All (λ it. Below it.1 × (entries_needed it.2 ≤ terms)) goals.contested
     pub open_paths : All (λ it. Below it.1 × Below it.2) goals.open_paths
+    pub open_calls : All (λ it. Below it.1 × Below it.2) goals.open_calls
     pub diverging : All Below goals.diverging
     pub tried : All Below goals.tried
 
