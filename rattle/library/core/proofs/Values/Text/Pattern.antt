@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `trim_matches` asks a function once about each character.
 
 -- What the tactic leaves of patterns and searches.
 from RattleGenerated.Prelude use ThisTarget
@@ -91,9 +92,9 @@ str-pattern-impl-Pattern-for-char-N-2-suffix_len-returns _ it = grind auto
 pub str-search-impl-RefStr-a-trim_matches-returns :
     needs.str-search-impl-RefStr-a-trim_matches-returns-goal
 str-search-impl-RefStr-a-trim_matches-returns _ it =
-    let front = it.without_prefixes.ensures in
+    let front = it.without_prefixes-rest.ensures in
     let back = it.without_suffixes.ensures.value in
-    (it.without_prefixes.result.now, front.strips, (strips_by _ front.keeps back.0, grind))
+    (it.without_prefixes-rest.result.now, front.strips, (strips_by _ front.keeps back.0, grind))
 
 pub str-search-impl-RefStr-a-first_match-returns-in-Some-2-clause-finds :
     needs.str-search-impl-RefStr-a-first_match-returns-in-Some-2-clause-finds-goal

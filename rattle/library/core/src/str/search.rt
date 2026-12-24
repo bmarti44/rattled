@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `trim_matches` asks a function once about each character.
 
 //! Searching and trimming. A search for a text is `two_way`'s, one for a character is `last_byte`'s, and any other
 //! tries each position in turn.
@@ -164,7 +165,12 @@ impl<'a> RefStr<'a> {
             × specs.pattern.StripsAll (P-Pattern.suffix_gives pattern) specs.pattern.drop_last middle result.now
         }
     {
-        self.without_prefixes(&mut pattern).without_suffixes(&mut pattern)
+        let rest = self.without_prefixes(&mut pattern);
+        let refused = match rest.first_char() {
+            Some(first) => first.len_utf8(),
+            None => 0,
+        };
+        rest.without_suffixes(&mut pattern, refused)
     }
 
     pub fn trim_start_matches<P: Pattern>(self, mut pattern: P) -> &'a str
@@ -176,7 +182,7 @@ impl<'a> RefStr<'a> {
     pub fn trim_end_matches<P: Pattern>(self, mut pattern: P) -> &'a str
         ensures { specs.pattern.StripsAll (P-Pattern.suffix_gives pattern) specs.pattern.drop_last self.now result.now }
     {
-        self.without_suffixes(&mut pattern)
+        self.without_suffixes(&mut pattern, 0)
     }
 
     /// The first match that has at least `skipped` bytes before it.
@@ -373,11 +379,12 @@ impl<'a> RefStr<'a> {
         text
     }
 
-    fn without_suffixes<P: Pattern>(self, pattern: &mut P) -> &'a str
+    /// The text's first `refused` bytes are a character that `prefix_len` has refused, or none.
+    fn without_suffixes<P: Pattern>(self, pattern: &mut P, refused: usize) -> &'a str
         ensures { specs.pattern.StripsAll (P-Pattern.suffix_gives pattern.old) specs.pattern.drop_last self.now result.now }
     {
         let mut text = self;
-        while let Some(len) = pattern.suffix_len(text) {
+        while let Some(len) = pattern.suffix_len_after(text, refused) {
             let rest = text.cut_back(len).0;
             if rest.len() >= text.len() {
                 break;

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `trim_matches` asks a function once about each character.
 
 //! What a text can be searched for.
 
@@ -31,6 +32,20 @@ pub trait Pattern: Drop {
             specs.pattern.Implies (prefix_gives self.new) (prefix_gives self.old)
             × specs.pattern.Implies (suffix_gives self.new) (suffix_gives self.old)
         };
+
+    /// `suffix_len` after `prefix_len` found nothing at the text's first character, which has `refused` bytes. So a
+    /// function isn't asked again about that one.
+    #[inline]
+    fn suffix_len_after(&mut self, text: &str, _refused: usize) -> Option<usize>
+        ensures gives { suffix_gives self.old text.now result }
+        ensures fits { specs.pattern.FitsBack text.now result }
+        ensures keeps {
+            specs.pattern.Implies (prefix_gives self.new) (prefix_gives self.old)
+            × specs.pattern.Implies (suffix_gives self.new) (suffix_gives self.old)
+        }
+    {
+        self.suffix_len(text)
+    }
 
     /// The one character that it matches, if it is that kind of pattern.
     fn as_char(&self) -> Option<char>
@@ -241,6 +256,11 @@ impl<F: FnMut(char) -> bool + Unconditional + Drop> Pattern for F {
     fn suffix_len(&mut self, text: &str) -> Option<usize> {
         let last = last_of(text)?;
         len_if(self(last), last)
+    }
+
+    #[inline]
+    fn suffix_len_after(&mut self, text: &str, refused: usize) -> Option<usize> {
+        if text.len() == refused { None } else { self.suffix_len(text) }
     }
 
     #[inline]
