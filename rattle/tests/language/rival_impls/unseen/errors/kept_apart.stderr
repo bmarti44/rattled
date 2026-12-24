@@ -1,0 +1,13 @@
+error: neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl
+ --> kept_apart.rt:8:1
+  |
+8 | impl Glazed for Tray<u8> as Enamelled {}
+  | ^
+
+error: neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl
+  --> kept_apart.rt:10:1
+   |
+10 | impl Glazed for Tray<u16> as Painted {}
+   | ^
+
+found 2 errors

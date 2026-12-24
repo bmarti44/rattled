@@ -55,7 +55,7 @@ impl<'a> Sorted<'a> {
         push_anchors(item, &mut homes);
         homes.retain(is_own);
         homes.truncate(1);
-        if homes.is_empty() && !item.is_named_impl() && matches!(item.kind(), ItemKind::Impl(_)) {
+        if homes.is_empty() && matches!(item.kind(), ItemKind::Impl(_)) {
             homes.push(everywhere());
         }
         homes

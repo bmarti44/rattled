@@ -46,6 +46,9 @@ pub enum Error {
     /// This other impl applies to some of the same types.
     Overlap(ItemId),
 
+    /// Only by this name would the type have the trait, and neither is this crate's.
+    AddsByName,
+
     /// The impl's name lacks this supertrait, whose own impl would bypass another with the name.
     SkippedSupertrait(ItemId),
 

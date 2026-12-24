@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it also has named impls that keep another crate's impls apart.
 
 // Another crate's impls at its private type count, though nothing here can name that type.
 
 #![dialect(Rust)]
 
-use second::{Stains, Tray};
+use second::{Glazed, Stains, Tray};
 use std::collections::LinkedList;
 use std::ops::Sub;
 
@@ -26,5 +27,13 @@ impl<T: Sub<Broom>> Sweepable for T {}
 impl<T> Sweepable for Tray<T> {}
 
 impl<T> Sweepable for Box<Tray<T>> {}
+
+// ---- These are fine.
+
+struct Tile;
+
+impl Glazed for Tile {}
+
+impl Glazed for Tile as Coated {}
 
 fn main() {}

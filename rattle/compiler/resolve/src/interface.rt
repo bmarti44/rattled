@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows.
+// Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows,
+// and a named impl shows as any other does.
 
 //! What a crate shows to the crates that depend on it.
 
@@ -537,13 +538,9 @@ pub(crate) fn public_part(items: &Items, item: &Item) -> Option<Item> {
 }
 
 /// An impl's outermost type or else its trait, if its own crate defines that, and otherwise [`everywhere`].
-/// It shows with that, as its users may infer the rest. A named impl has no home, and shows only where
-/// something names it.
+/// It shows with that, as its users may infer the rest.
 pub(crate) fn homes_of_impl(items: &Items, item: &Item) -> Vec<ItemId> {
     let mut homes = Vec::new();
-    if item.is_named_impl() {
-        return homes;
-    }
     let is_own = |id: &ItemId| items.find(*id).is_some_and(|it| it.krate() == item.krate());
     push_anchors(item, &mut homes);
     homes.retain(is_own);

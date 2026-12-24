@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it also has a pair that a name could join.
 
 //! Impls at a private type, and two impls that only a bound keeps apart.
 
@@ -13,6 +14,20 @@ pub trait Stains<Surface> {}
 impl<Surface> Stains<Surface> for LinkedList<Soot> {}
 
 pub struct Tray<Contents>(pub Contents);
+
+pub trait Glazed {}
+
+pub trait Shelves {
+    const COUNT: usize;
+}
+
+impl<T: Glazed> Shelves for T {
+    const COUNT: usize = 10;
+}
+
+impl Shelves for Tray<u8> {
+    const COUNT: usize = 1;
+}
 
 impl<Brush> Sub<Brush> for Tray<Soot> {
     type Output = Tray<()>;

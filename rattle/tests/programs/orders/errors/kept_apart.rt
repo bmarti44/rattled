@@ -1,0 +1,120 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A named impl may meet a bound that keeps two others apart, as if it had no name. One type would get both.
+
+trait Key {}
+
+impl Key for u8 {}
+
+struct Point;
+
+impl Key for Point as Named {}
+
+trait Show {}
+
+impl<T: Key> Show for T {}
+
+impl Show for Point {}
+
+trait Lined {}
+
+impl<T: Key> Lined for Vec<T> {}
+
+impl Lined for Vec<Point> {}
+
+/// With both, an `Arr` made by one count could be read by the other.
+mod arrays {
+    #![dialect(Rust)]
+
+    use std::fmt::Display;
+
+    pub trait Slots {
+        const COUNT: usize;
+    }
+
+    pub struct Local(pub u32);
+
+    impl<T: Display> Slots for T {
+        const COUNT: usize = 10;
+    }
+
+    impl Slots for Local {
+        const COUNT: usize = 1;
+    }
+
+    pub trait Ranks {
+        const COUNT: usize;
+    }
+
+    // The dialect's `Ord` also comes from the plain one.
+    impl<T: Ord> Ranks for T {
+        const COUNT: usize = 10;
+    }
+
+    impl Ranks for Local {
+        const COUNT: usize = 1;
+    }
+}
+
+use arrays::Local;
+use std::cmp::Ordering;
+use std::fmt::{self, Display, Formatter};
+
+impl Display for Local as Hex {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str("hex")
+    }
+}
+
+unsafe impl PartialEq for Local as Hex {
+    fn eq(&self, other: &Local) -> bool {
+        self.0 == other.0
+    }
+}
+
+unsafe impl Eq for Local as Hex {}
+
+unsafe impl PartialOrd for Local as Hex {
+    fn partial_cmp(&self, other: &Local) -> Option<Ordering> {
+        self.0.partial_cmp(&other.0)
+    }
+}
+
+unsafe impl Ord for Local as Hex {
+    fn cmp(&self, other: &Local) -> Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+
+// ---- These are fine.
+
+/// A name that asks the same of its type adds no type that is `Key`.
+impl<T: Key> Key for T as Reversed {}
+
+#[derive(Drop)]
+struct Other;
+
+impl Show for Other {}
+
+impl Lined for Vec<Other> {}
+
+impl Key for u8 as Second {}
+
+impl arrays::Slots for Other {
+    const COUNT: usize = 2;
+}
+
+// The box's own `From` stays apart from that of each type to itself.
+
+impl From<u8> for Other as Zeroed {
+    fn from(_: u8) -> Other {
+        Other
+    }
+}
+
+fn shown<T: Key + Show>() {}
+
+fn by_a_bound_of_its_own() {
+    shown::<u8>()
+}

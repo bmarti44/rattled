@@ -44,7 +44,9 @@ impl Iterator for Tap<i16> as Dripping {
     }
 }
 
+struct Cloth;
+
 // This one is fine.
-impl Stains<bool> for u8 as Dyed {}
+impl Stains<bool> for Cloth as Dyed {}
 
 fn main() {}

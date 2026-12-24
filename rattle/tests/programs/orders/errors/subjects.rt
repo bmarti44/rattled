@@ -21,10 +21,13 @@ fn by_blanket() {
     with_both::<Tersely>();
 }
 
+#[derive(Drop)]
+struct Corner(u8, u8);
+
 // This is accepted, since `From<T> for T` doesn't fit the bound.
-impl From<u8> for Point as Diagonal {
-    fn from(x: u8) -> Point {
-        Point { x, y: x }
+impl From<u8> for Corner as Diagonal {
+    fn from(x: u8) -> Corner {
+        Corner(x, x)
     }
 }
 
@@ -32,6 +35,6 @@ fn converted<T: From<u8>>(x: u8) -> T {
     x.into()
 }
 
-fn diagonal() -> Point {
+fn diagonal() -> Corner {
     converted::<Diagonal>(1)
 }

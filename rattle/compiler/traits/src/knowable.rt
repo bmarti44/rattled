@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a named impl counts where two others might overlap.
 
 //! Whether a crate sees every impl that could ever meet a bound. Only then does a bound that fails
 //! keep two impls apart.
@@ -40,14 +41,19 @@ impl<'a> Solver<'a> {
             return Outcome::Ready(Found::Unsure);
         }
 
-        // Generic code takes the fallback even for a type that has an impl.
+        // A named impl may meet the bound, as if it had no name. And generic code takes the fallback even
+        // for a type that has an impl.
+        let mut waiting = self.fitting_names(inference, asked);
         if let Some(fallback) = self.impls().fallback(asked.trait_id)
             && let Some(id) = fallback.id(self.items())
             && self.may_fit_impl(inference, asked.trait_id, bound)
         {
-            return self.screen_fallback(inference, asked, id, next);
+            waiting.push(id);
         }
-        self.find_default(inference, asked, head, None, next)
+        match waiting.pop() {
+            Some(first) => self.screen_first(inference, asked, first, waiting, next),
+            None => self.find_default(inference, asked, head, None, next),
+        }
     }
 
     pub(crate) fn is_knowable(&self, inference: &Inference, asked: &Asked, bound: Ty) -> bool

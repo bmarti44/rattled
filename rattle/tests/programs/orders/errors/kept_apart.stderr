@@ -1,0 +1,31 @@
+error: this impl applies to some of the same types as `app::impl-Show-for-T`
+  --> kept_apart.rt:18:1
+   |
+18 | impl Show for Point {}
+   | ^
+
+error: this impl applies to some of the same types as `app::impl-Lined-for-Vec-Point`
+  --> kept_apart.rt:22:1
+   |
+22 | impl<T: Key> Lined for Vec<T> {}
+   | ^
+
+error: this impl applies to some of the same types as `app::impl-Lined-for-Vec-T`
+  --> kept_apart.rt:24:1
+   |
+24 | impl Lined for Vec<Point> {}
+   | ^
+
+error: this impl applies to some of the same types as `app::arrays::impl-Slots-for-T`
+  --> kept_apart.rt:42:5
+   |
+42 |     impl Slots for Local {
+   |     ^
+
+error: this impl applies to some of the same types as `app::arrays::impl-Ranks-for-T`
+  --> kept_apart.rt:55:5
+   |
+55 |     impl Ranks for Local {
+   |     ^
+
+found 5 errors

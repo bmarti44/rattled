@@ -1,0 +1,80 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A name can't give another crate's type another crate's trait, which that crate may rely on it to lack.
+
+#![dialect(Rust)]
+
+use counts::{Copies, Lent, Narrow, P, Q, Taker, Takes, Wide};
+use std::cmp::Ordering;
+use std::fmt::{self, Display, Formatter};
+
+// `counts` has two private impls that only this bound keeps apart.
+impl P for u8 as Left {}
+
+// Another crate could have the other half of what `Pair<u8, u8>` lacks.
+impl Q for u8 as Right {}
+
+impl Display for Vec<u8> as Hex {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str("hex")
+    }
+}
+
+// Only some of these have it.
+impl<T> Copies for Vec<T> as AnyVec {}
+
+// The private names of `counts` fit these types.
+struct Local;
+
+trait Show {}
+
+impl<T: Wide> Show for T {}
+
+impl Show for Local {}
+
+trait Print {}
+
+impl<T: Lent> Print for T {}
+
+impl Print for &Local {}
+
+trait Move {}
+
+impl<T: Takes<Local>> Move for T {}
+
+impl Move for Taker {}
+
+// ---- These are fine.
+
+trait Store {}
+
+impl<T: Narrow> Store for T {}
+
+impl Store for Local {}
+
+impl PartialOrd for String as ByLength {
+    fn partial_cmp(&self, other: &String) -> Option<Ordering> {
+        self.len().partial_cmp(&other.len())
+    }
+}
+
+impl Ord for String as ByLength {
+    fn cmp(&self, other: &String) -> Ordering {
+        self.len().cmp(&other.len())
+    }
+}
+
+impl<T: P> P for T as Again {}
+
+impl<T: Copy> Copies for Vec<T> as Copied {}
+
+impl P for Local as Mine {}
+
+impl Takes<Local> for u8 as Given {}
+
+trait Own {}
+
+impl Own for u8 as Ours {}
+
+fn main() {}

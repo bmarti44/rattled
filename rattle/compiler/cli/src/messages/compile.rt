@@ -256,6 +256,8 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::UndecidedLifetime =>
             "an associated type here has a lifetime that this header doesn't decide; write the type out",
         Error::Orphan => "neither the trait nor the type is from this crate",
+        Error::AddsByName =>
+            "neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl",
         Error::Overlap(_) => "this impl applies to some of the same types as",
         Error::BuiltInImpl => "the language decides whether this type implements this trait",
 

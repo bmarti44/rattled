@@ -1,9 +1,10 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: its status.
 
 load("//tests:defs.bzl", "program_test")
 
 program_test(
     name = "rivals",
-    status = 121,
+    status = 11,
 )

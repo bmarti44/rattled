@@ -1,29 +1,32 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl with a name is used only where the name is written.
+// Changed by the Rattled project: a name is used only where it is written, and gives `f64` no new trait.
 
-//! A named order of a scalar decides each pair of elements, also where they are `==`.
+//! An order of a scalar's wrapper, or a named one of a scalar, decides each pair of elements, also where they are `==`.
 
 use std::cmp::Ordering;
 use std::lang::rust::{LooseOrd, LoosePartialOrd};
 
-unsafe impl PartialEq for f64 as Total {
-    fn eq(&self, other: &f64) -> bool {
-        Self::cmp(self, other).is_eq()
+#[derive(Clone, Copy)]
+struct Total(f64);
+
+unsafe impl PartialEq for Total {
+    fn eq(&self, other: &Total) -> bool {
+        Ord::cmp(self, other).is_eq()
     }
 }
 
-unsafe impl Eq for f64 as Total {}
+unsafe impl Eq for Total {}
 
-unsafe impl PartialOrd for f64 as Total {
-    fn partial_cmp(&self, other: &f64) -> Option<Ordering> {
-        Some(Self::cmp(self, other))
+unsafe impl PartialOrd for Total {
+    fn partial_cmp(&self, other: &Total) -> Option<Ordering> {
+        Some(Ord::cmp(self, other))
     }
 }
 
-unsafe impl Ord for f64 as Total {
-    fn cmp(&self, other: &f64) -> Ordering {
-        self.total_cmp(other)
+unsafe impl Ord for Total {
+    fn cmp(&self, other: &Total) -> Ordering {
+        self.0.total_cmp(&other.0)
     }
 }
 
@@ -56,11 +59,14 @@ fn main() {
     for len in 1..200 {
         for at in 0..len {
             let (zeros, mut others, mut bytes) = ([0.0f64; 200], [0.0f64; 200], [1u8; 200]);
+            let (totals, mut other_totals) = ([Total(0.0); 200], [Total(0.0); 200]);
             others[at] = -0.0;
+            other_totals[at] = Total(-0.0);
             bytes[at] = 7;
             let (zeros, others, bytes) = (&zeros[..len], &others[..len], &bytes[..len]);
-            assert!(order::<Total>(others, zeros).is_lt() && order::<Strict>(bytes, bytes).is_lt());
-            assert!(partial_order::<Total>(zeros, others).is_some_and(Ordering::is_gt));
+            let (totals, other_totals) = (&totals[..len], &other_totals[..len]);
+            assert!(order(other_totals, totals).is_lt() && order::<Strict>(bytes, bytes).is_lt());
+            assert!(partial_order(totals, other_totals).is_some_and(Ordering::is_gt));
             assert!(default_order::<f64>(zeros, others).is_some_and(Ordering::is_eq));
         }
     }

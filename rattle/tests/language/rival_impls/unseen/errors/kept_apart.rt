@@ -1,0 +1,10 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// Another crate may rely on its `Tray` not being `Glazed`, even by name. Two of its impls do for `Tray<u8>`.
+
+use second::{Glazed, Tray};
+
+impl Glazed for Tray<u8> as Enamelled {}
+
+impl Glazed for Tray<u16> as Painted {}

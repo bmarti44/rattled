@@ -192,7 +192,7 @@ pub from Rattle.traits.crate.invariants.Solver {𝓁} use
 pub from Rattle.traits.crate.invariants.Solver.Memory {𝓁} use
     solver-memory-impl-Solver-fixes_witness, solver-memory-impl-Solver-may_choose_witness
 pub from Rattle.traits.crate.invariants.Solver.Rivals {𝓁} use
-    solver-rivals-impl-Solver-a-find_among_rivals, solver-rivals-impl-Solver-a-has_named_candidate,
+    solver-rivals-impl-Solver-a-find_among_rivals, solver-rivals-impl-Solver-a-fitting_names,
     solver-rivals-impl-Solver-a-has_rival, solver-rivals-impl-Solver-a-lacks_held_impl,
     solver-rivals-impl-Solver-a-plain_rival, solver-rivals-require_screened
 pub from Rattle.traits.crate.invariants.Solver.Rounds {𝓁} use

@@ -269,7 +269,7 @@ Pinning is part of the language, so futures are polled through `&pin mut` refere
 ### Other features
 
 - **Trait laws**: A handwritten `PartialEq` or `Ord` impl has to prove that it's lawful, for example that its order is transitive. Its specification goes in `specs/Impls.antt` and its proofs go in `proofs/Impls.antt`.
-- **Named impls**: A type can implement a trait in more than one way, since any crate can add [a named impl](../tests/programs/orders/README.md) such as `impl Ord for Point as ByX`.
+- **Named impls**: A type can implement a trait in more than one way, since [a named impl](../tests/programs/orders/README.md) such as `impl Ord for Point as ByX` can stand beside the default one, in any crate.
 - **Closure contracts**: Closures have contracts too, so calling an `F: Fn(u8)` means proving its `requires`. Add an `F: Unconditional` bound to only accept closures that can always be called.
 - **Unsafe code**: `unsafe` marks the places where the borrow checker isn't enough, so we prove safety in the logic instead.
 - **Inline assembly**: [An `asm fn`](../logic/assembly/README.md) contains machine code that is verified against its contract.

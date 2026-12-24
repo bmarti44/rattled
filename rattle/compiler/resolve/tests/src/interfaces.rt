@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a private named impl shows too.
 
 use crate::fixture::{accepted, core, core_with, id, resolve};
 use expecting::ExpectInItems;
@@ -239,6 +240,15 @@ fn an_impl_brings_its_hidden_impls() {
             .find(id("b::impl-L-for-S::I-bounds"))
             .is_some()
     );
+}
+
+#[test]
+fn a_private_named_impl_shows() {
+    let own = library("pub trait T {} impl<A> T for A as N {}");
+    assert!(shows(&own, "a::impl-T-for-A-as-N"));
+
+    let borrowed = above("pub trait T {}", "b", "pub use a::T; impl T for u8 as N {}");
+    assert!(shows(&borrowed, "b::impl-T-for-u8-as-N"));
 }
 
 #[test]

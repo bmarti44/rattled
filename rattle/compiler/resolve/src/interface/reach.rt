@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows,
-// and so does a name that globs make ambiguous.
+// and so does a name that globs make ambiguous. A named impl shows as any other does.
 
 //! Finding the modules and items that another crate could come to use.
 //!
@@ -211,7 +211,7 @@ fn starts(definitions: &Definitions, items: &[Item]) -> Found {
 }
 
 fn start_from(definitions: &Definitions, item: &Item, found: &mut Found) {
-    let is_impl = matches!(item.kind(), ItemKind::Impl(_)) && !item.is_named_impl();
+    let is_impl = matches!(item.kind(), ItemKind::Impl(_));
     if !is_impl && item.lang().is_none() {
         return;
     }
@@ -482,7 +482,7 @@ impl<'a> Search<'a> {
                 continue;
             }
             let homes = homes_of_impl(self.definitions.items(), item);
-            if homes.is_empty() || homes.iter().any(|id| self.shown.ids.contains(*id)) {
+            if homes.iter().any(|id| self.shown.ids.contains(*id)) {
                 found.next.push(item.id());
                 continue;
             }
@@ -515,8 +515,7 @@ fn push_awaited(items: &Items, item: &Item, ids: &mut Vec<ItemId>) {
     }
 }
 
-/// Adds those that give an impl's generic associated types. A named impl may be for another crate's
-/// type and trait, so these may have no home to bring them.
+/// Adds those that give an impl's generic associated types.
 fn push_hidden_impls(items: &Items, outer: &Item, header: &Impl, ids: &mut Vec<ItemId>)
     requires { outer.now.kind ≡ ItemKind.Impl header.now }
 {

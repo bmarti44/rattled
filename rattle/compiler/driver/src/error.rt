@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: constants that read a static with a cell and `?Sized` parameters that are passed on.
+// Changed by the Rattled project: constants that read a static with a cell, and `?Sized` parameters
+// that are passed on.
 
 //! What can be wrong with a crate.
 

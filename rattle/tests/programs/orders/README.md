@@ -1,7 +1,7 @@
 <!-- Changed by the Rattled project: an impl with a name is used only where the name is written, and where it is refused. -->
 # Named impls
 
-A type has at most one default impl of a trait, next to the type or the trait. Any module of any crate may add impls that have names.
+A type has at most one default impl of a trait, next to the type or the trait. Any module may add impls that have names, for a type or a trait of its crate, or beside a default impl.
 
 ```rattle
 pub impl PartialOrd for Point as ByX { .. }
@@ -15,9 +15,10 @@ pub impl<T: Key> Key for T as Reversed { .. }
 
 - Impls in one module may share a name, if they have the same parameters, type and visibility. An impl takes its supertraits from its own name where it can.
 - In a named impl, `Self` stands for the name wherever it can. So `Self::cmp` is its own, and `Point::cmp` is the default. `self.cmp(..)` could mean either, so it is an error.
-- A bound may keep two default impls apart, as in `impl<T: Key> Show for T` and `impl Show for Point`. If a name meets that bound, generic code uses the first for `Point` too.
 - A name may change what a method does, but never what a type or a constant is, since `unsafe` code may count on those. So a trait takes names only if it has just methods, and none of them returns an `impl Trait` or is `async`. `Iterator`, `BuildHasher` and operators such as `Add` have a type, so they take none.
-- So may a bound whose impl a type holds, unless the crate knows a name that could meet it. If a later crate's name does, a use that both impls fit is refused, unless one has no bounds and so wins. A use that gives a function both is refused if they are for a struct or an enum. Generic code uses the one that its types choose. Such a bound doesn't keep apart the impls of a trait that takes no names, unless its own trait takes none.
+- A named impl counts as if it had no name where two other impls of its crate might overlap. So `impl<T: Key> Show for T` and `impl Show for Point` are refused beside a name of `Key` for `Point`. A type's own impls of the same trait don't count.
+- A named impl can stand where one without a name could, or beside one that is there. So any crate may write `impl Ord for String as ByLength`, but only `std` could give `f64` an `Ord`, even by name. A crate may rely on what its types and traits lack, as when that keeps two private impls apart. A name for any type, as in `impl<T> Key for T as Same`, is seen by the crates that use the trait, even if it is private.
+- A bound whose impl a type holds doesn't keep apart the impls of a trait that takes no names, unless its own trait takes none.
 - A trait with a private supertrait takes names only in its own crate.
 - Unsafe traits take no names. Nor do those that the compiler uses by itself, such as `Drop`, `Clone`, `Deref`, `Index` and `Fn`. Nor does a trait whose contract asks another crate for an `unsafe impl`, unless it has ghost members, as `Ord` has.
 - Where a trait takes none, wrap the type in a struct with an impl of its own, as in `struct ByX(Point);`.

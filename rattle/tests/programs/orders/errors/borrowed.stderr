@@ -1,0 +1,43 @@
+error: neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl
+  --> borrowed.rt:13:1
+   |
+13 | impl P for u8 as Left {}
+   | ^
+
+error: neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl
+  --> borrowed.rt:16:1
+   |
+16 | impl Q for u8 as Right {}
+   | ^
+
+error: neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl
+  --> borrowed.rt:18:1
+   |
+18 | impl Display for Vec<u8> as Hex {
+   | ^
+
+error: neither the trait nor the type is from this crate, and the type has no impl of the trait without a name; wrap the type in a struct with its own impl
+  --> borrowed.rt:25:1
+   |
+25 | impl<T> Copies for Vec<T> as AnyVec {}
+   | ^
+
+error: this impl applies to some of the same types as `app::impl-Show-for-T`
+  --> borrowed.rt:34:1
+   |
+34 | impl Show for Local {}
+   | ^
+
+error: this impl applies to some of the same types as `app::impl-Print-for-T`
+  --> borrowed.rt:40:1
+   |
+40 | impl Print for &Local {}
+   | ^
+
+error: this impl applies to some of the same types as `app::impl-Move-for-T`
+  --> borrowed.rt:46:1
+   |
+46 | impl Move for Taker {}
+   | ^
+
+found 7 errors

@@ -545,7 +545,7 @@ The only lint is `unsafe_code`. `#![forbid(unsafe_code)]` and `#![deny(unsafe_co
 - The future of `async fn f` has the path `f::future`, so a module `f` beside it can't have that item. Likewise, a generic associated type can't have the name of one of its trait's methods or constants.
 - A tuple or a parameter list may have any length. Every 16 fields count as one level of type depth. A `dyn` may list 16 traits, counting `Drop`.
 - A type such as `struct S<I: Iterator>(I::Item)`, which holds an impl for its argument, isn't `Any` if that impl comes from a bound or an `impl Trait`, or clones a tuple or an array. It could have two ids.
-- Any crate may write [a named impl](../tests/programs/orders/README.md), such as `impl Ord for Point as ByX`.
+- Any crate may write [a named impl](../tests/programs/orders/README.md), such as `impl Ord for Point as ByX`, if `Point` has a default `Ord` or is the crate's own.
 - [An `asm fn`](../logic/assembly/README.md) has machine code that is proved to meet its contract.
 - Two bounds can't name each other's associated types. Name one of those types by a new type parameter, as in `A: Pair<X = B::Y, Y = T>, B: Pair<X = T>`.
 - An iterator can override only `size_hint`, `nth`, `nth_back`, `count` and `last`.

@@ -162,6 +162,12 @@ fn check_header(
     }
     if item.is_named_impl() {
         check_namesakes(items, inference, item, trait_id, header)?;
+        // Another crate may rely on what a type lacks, and may not see this impl.
+        if check_orphan(items, item, trait_id, header).is_err()
+            && !has_already(&solver, inference, item, header)
+        {
+            return Err(Error::AddsByName);
+        }
     } else if !is_fallback(item) {
         check_orphan(items, item, trait_id, header)?;
         // A twin is derived only once for each `dyn`.
@@ -252,6 +258,21 @@ fn check_namesakes(
         }
     }
     Ok(())
+}
+
+/// Whether the impl's type has the trait already, by the impl's own bounds or by an impl with no name.
+fn has_already(solver: &Solver<'_>, inference: &mut Inference, item: &Item, header: Ty) -> bool
+    requires ready { IsReady solver.now inference.old }
+    requires item { IsIn solver.now.items.now item.now }
+    requires has { Has item.now.table header }
+    ensures { Continues solver.now inference.old inference.new }
+{
+    let parameters = own_parameters(inference, item);
+    let mut goals = inference.take_goals();
+    let bound = inference.instantiate(item.table(), header, parameters.as_slice(), &mut goals);
+    let witness = inference.fresh(UnknownKind::Any);
+    goals.push(Goal::Holds { bound, witness });
+    solver.solve_fully(inference, goals)
 }
 
 /// A supertrait that leads to `ancestor`, and that the name doesn't implement.

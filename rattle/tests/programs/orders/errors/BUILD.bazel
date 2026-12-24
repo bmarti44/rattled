@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the tests also use the crate `counts`.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -13,6 +14,7 @@ load("//tests:defs.bzl", "errors_test")
             "//library/core",
             "//library/std",
             "//tests/programs/orders/across",
+            "//tests/programs/orders/counts",
             "//tests/programs/orders/sorted",
             "//tests/programs/orders/up",
         ],

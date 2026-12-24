@@ -486,11 +486,7 @@ fn note_impls(items: &Items, impls: &[Item], changes: &mut Changes) {
 }
 
 fn show_impl(items: &Items, item: &Item, changes: &mut Changes) {
-    let homes = homes_of_impl(items, item);
-    if homes.is_empty() {
-        changes.show_with(item.id());
-    }
-    for home in homes {
+    for home in homes_of_impl(items, item) {
         changes.show_with(if home == everywhere() {
             ItemId::root(item.krate())
         } else {

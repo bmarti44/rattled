@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Point` has no `Show` of its own any more, as the name would give it two.
 
-//! A name meets the bound that keeps two impls apart, so one type gets both.
+//! A name meets the bound of an impl for all types, so generic code gets that impl by the name.
 
 trait Key {}
 
@@ -26,14 +27,6 @@ impl<T: Key> Show for T {
     }
 }
 
-impl Show for Point {
-    ghost shown = { 2 };
-
-    fn show() -> u8 {
-        2
-    }
-}
-
 fn by_key<T: Key>() -> u8
     ensures { result ≡ 1 }
 {
@@ -41,7 +34,7 @@ fn by_key<T: Key>() -> u8
 }
 
 fn main() -> u8
-    ensures { result ≡ 121 }
+    ensures { result ≡ 11 }
 {
-    u8::show() * 100 + Point::show() * 10 + by_key::<Named>()
+    u8::show() * 10 + by_key::<Named>()
 }

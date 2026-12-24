@@ -1,0 +1,72 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Impls that only a bound keeps apart, of which another crate can't see all, and private names.
+
+use std::marker::PhantomData;
+
+pub trait P {}
+
+pub trait Q {}
+
+struct Cell<T>(PhantomData<T>);
+
+trait Count {
+    const COUNT: usize;
+}
+
+impl<A: P> Count for Cell<A> {
+    const COUNT: usize = 10;
+}
+
+impl Count for Cell<u8> {
+    const COUNT: usize = 1;
+}
+
+/// With a name of `P` for `u8`, this would be 10, and `count_of_u8` is 1.
+pub fn count<A: P>() -> usize {
+    <Cell<A> as Count>::COUNT
+}
+
+pub fn count_of_u8() -> usize {
+    <Cell<u8> as Count>::COUNT
+}
+
+pub struct Pair<A, B>(pub A, pub B);
+
+pub trait Size {
+    const SIZE: usize;
+}
+
+impl<A: P, B: Q> Size for Pair<A, B> {
+    const SIZE: usize = 10;
+}
+
+impl Size for Pair<u8, u8> {
+    const SIZE: usize = 1;
+}
+
+pub trait Copies {}
+
+impl<T: Copy> Copies for Vec<T> {}
+
+// ---- Another crate relies on what its own types lack, so it has to see the names that fit any type.
+
+pub trait Wide {}
+
+impl<T> Wide for T as Everything {}
+
+pub trait Lent {}
+
+impl<T> Lent for &T as AnyLoan {}
+
+pub trait Takes<T> {}
+
+#[derive(Drop)]
+pub struct Taker;
+
+impl<T> Takes<T> for Taker as TakesAll {}
+
+pub trait Narrow {}
+
+impl Narrow for Taker as Single {}
