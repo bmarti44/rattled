@@ -1,0 +1,35 @@
+-- expect: accept
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A plain `λ` skips implicit positions at its declaration's signature. As a function's argument, and at the goal that `rw` leaves,
+-- it takes the function's positions in order. So one text, `λ x y. y`, has two values here (docs/primer-language.md §4.3).
+data B : Type 0 where
+  a b : B
+
+abbrev keep : (B → (B → B) → B → B) → B → (B → B) → B → B
+keep f = f
+
+abbrev at_its_signature : B → {k : B → B} → B → B
+at_its_signature = λ x y. y
+
+abbrev in_an_argument : B → {k : B → B} → B → B
+in_an_argument = keep (λ x y. y)
+
+abbrev written_out : B → {k : B → B} → B → B
+written_out = keep (λ x k y. y)
+
+abbrev after_a_rewrite : (A : Type 0) → Path (Type 0) A B → B → {k : B → B} → B → A
+after_a_rewrite A p = rw p (λ x y. y)
+
+skipped : Id B (at_its_signature a {k = λ _. a} b) b
+skipped = refl
+
+taken : Id B (in_an_argument a {k = λ _. a} b) a
+taken = refl
+
+named : Id B (written_out a {k = λ _. a} b) b
+named = refl
+
+taken_too : Id B (after_a_rewrite B (λ _. B) a {k = λ _. a} b) a
+taken_too = refl

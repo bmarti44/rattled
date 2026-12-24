@@ -147,6 +147,9 @@ So `((n : ℕ) → P n) → ℕ` determines `P`, and `(n : ℕ) → P n → ℕ`
 A variable `x` that appears only under an axiom, or under a definition that is shut, or stuck on it, does not stand in pattern position.
 Nor does one that appears only behind a face `φ`: `A` in `[ φ ] → A`, `a` in `ℕ [ φ ↦ a ]`.
 Elsewhere a use may have to give it. A dimension, a face, and a `{_ : A}` that nothing determines are refused.
+Checked against its declaration's signature or a declared record's field, a plain λ skips the implicit positions.
+As a function's argument, or against the goal that `rw` leaves, it takes the function's positions in order, implicit ones too.
+So one text can have two values. For `A → {k : A} → A → A`, write `keep (λ x k y. y)`: in `keep (λ x y. y)` the `y` is `k`.
 At a use you may give one by name, at the place its binder has in the signature:
 
 ```antt
