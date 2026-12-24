@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an import never brings a macro that is defined after it.
 
 //! Following an import's path.
 
@@ -276,6 +277,10 @@ fn follow_macro(names: &Names, progress: &Progress<'_, '_>, name: &str) -> Resul
         return by_path;
     }
 
+    if !names.sees_rules(import.module, Some(place), name, target.id()) {
+        return Err(Error::LaterMacro);
+    }
+
     let root = names.root();
     let is_exported =
         matches!(names.get(root, name, Namespace::Macros), Some(it) if it.target == target && it.visibility == Visibility::Public);
@@ -285,11 +290,10 @@ fn follow_macro(names: &Names, progress: &Progress<'_, '_>, name: &str) -> Resul
         Visibility::Within(root)
     };
 
-    // One that is defined after the import counts only if the name gets no other meaning.
     Ok(Followed {
         target,
         visibility,
-        may_be_hidden: !names.sees_rules(import.module, Some(place), name, target.id()),
+        may_be_hidden: false,
         starts_at_home: true,
     })
 }

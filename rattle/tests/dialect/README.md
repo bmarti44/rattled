@@ -334,6 +334,7 @@ The threat model lists the [known bugs in the front end](../../docs/THREAT_MODEL
 
 It also accepts these:
 
+- **A `macro_rules!` from before it is defined,** by a call, if its name means nothing else there.
 - **A `&mut` and then its owner as captured names,** as in `println!("{r} {s}")`, since it shows them one at a time.
 - **A pattern's alternatives that differ on writing `ref`,** if they give the variable one type.
 - **A constant that is or holds a NaN, as a pattern.** It matches nothing.

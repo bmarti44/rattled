@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: errors of the lint `unsafe_code`, and for a foreign `char`, and a
 // definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies,
-// and an impl with a name is used only where the name is written, and errors for what it refuses.
+// and an impl with a name is used only where the name is written, and errors for what it refuses,
+// and an error for an import of a macro that is defined after it.
 
 //! Errors in names and headers.
 
@@ -26,6 +27,7 @@ pub enum Error {
     DuplicateName,
     FutureNameTaken,
     NameOfTest,
+    LaterMacro,
     HidesItem,
     OuterParameter,
     OuterVariable,
@@ -276,6 +278,8 @@ impl Error {
             Error::FutureNameTaken =>
                 "a module with the name of an `async fn` can't have an item `future`",
             Error::NameOfTest => "names that start with `__test_` are the compiler's, for a crate's tests",
+            Error::LaterMacro =>
+                "an import can't bring a `macro_rules!` that is defined after it, so define that first",
             Error::HidesItem => "a variable can't take the name of a constant or a constructor",
             Error::OuterParameter => "an item in a body can't use the generic parameters around it",
             Error::OuterVariable => "an item in a body can't use the variables around it",

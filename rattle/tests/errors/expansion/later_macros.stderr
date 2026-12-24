@@ -1,0 +1,13 @@
+error: an import can't bring a `macro_rules!` that is defined after it, so define that first
+  --> later_macros.rs:18:9
+   |
+18 |     use test as m;
+   |         ^^^^
+
+error: an import can't bring a `macro_rules!` that is defined after it, so define that first
+  --> later_macros.rs:26:9
+   |
+26 |     use later as m;
+   |         ^^^^^
+
+found 2 errors
