@@ -22,7 +22,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 use crate::Error;
 use crate::closures::CALLING_TRAITS;
-use crate::constants::scalars::{ends_a_name, stated_name};
+use crate::constants::scalars::{advice_in_types, ends_a_name, stated_name};
 use crate::constants::variants::variants_in;
 use crate::headers::Headers;
 use antt::{Import, Location};
@@ -343,6 +343,14 @@ impl<'h> Around<'h> {
     fn refuse_type(&self, name: &str) -> Option<String> {
         // `types.Shape::Dot` is a variant of `types.Shape`.
         let name = name.split_once("::").map_or(name, |it| it.0);
+        // `types` has no constant of an impl, and antt says so.
+        if (name.starts_with("impl-") || name.contains("-impl-"))
+            && advice_in_types(name, self.headers).is_none()
+        {
+            return Some(format!(
+                "`types.{name}` could be of several impls, since an impl's name leaves out signs such as `&`; write that type in the module, and name it there"
+            ));
+        }
         let whole = name.replace("-", "::");
         for scope in &self.scopes {
             // `window-LIMIT-stage` may be about `window::LIMIT`, but no function has such parts.
@@ -361,38 +369,6 @@ impl<'h> Around<'h> {
                     Some((shorter, _)) if found.is_empty() => path = shorter,
                     _ => break,
                 }
-            }
-        }
-        self.refuse_impl(name)
-    }
-
-    /// The same for a constant of an impl, such as `window-impl-Size-for-Page-LIMIT`. The impl's module may call other
-    /// items `Size` and `Page` than the code here does, which may also call another module `window`.
-    #[never_panics]
-    fn refuse_impl(&self, name: &str) -> Option<String> {
-        let (path, _) = name.strip_suffix("-Constant").unwrap_or(name).rsplit_once("-")?;
-        let (mut module, mut is_in_impl) = (ItemId::root(self.headers.definitions.krate()), false);
-        for word in path.split("-") {
-            if is_in_impl {
-                let there = self.meanings_in(module, word);
-                if let Some(from) = there.first()
-                    && let Some(text) = self.differs(name, word, *from)
-                {
-                    return Some(text);
-                }
-            } else if word == "impl" {
-                is_in_impl = true;
-                let modules = path.split_once("-impl-").map_or("", |it| it.0).replace("-", "::");
-                for scope in &self.scopes {
-                    let there = self.headers.definitions.module_in(*scope, &modules);
-                    if there.is_some_and(|it| it != module) {
-                        return Some(format!(
-                            "`types.{name}` starts at the crate's root, but the code here calls another module `{modules}`; write that one's whole path"
-                        ));
-                    }
-                }
-            } else {
-                module = module.child(word);
             }
         }
         None

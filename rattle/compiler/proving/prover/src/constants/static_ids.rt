@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `add_all`, and no name for a static in an impl.
 
 //! A spec can name a static's id as `types.NAME-id`, even if the static is private.
 //!
 //! It is stated only if `specs/` spells that name, and nothing else in `types` has it.
 
+use crate::constants::scalars::is_in_impl;
 use crate::headers::Headers;
 use antt::{Module, Signature};
 use base::{ItemId, Name};
@@ -24,6 +26,15 @@ pub(super) fn among(words: &BTreeSet<String>, headers: &Headers) -> Vec<Name> {
         }
     }
     named
+}
+
+#[never_panics]
+pub(super) fn add_all(headers: &Headers, names: &mut BTreeSet<String>) {
+    for id in headers.locations.keys() {
+        if let Some(name) = name_for(*id, headers) {
+            names.insert(name);
+        }
+    }
 }
 
 #[never_panics]
@@ -49,7 +60,7 @@ pub(super) fn define(
 fn name_for(id: ItemId, headers: &Headers) -> Option<String> {
     let item = headers.definitions.items().find(id)?;
     match item.kind() {
-        ItemKind::Static(_) => Some(part_name(item.path(), "id")),
+        ItemKind::Static(_) if !is_in_impl(item) => Some(part_name(item.path(), "id")),
         _ => None,
     }
 }

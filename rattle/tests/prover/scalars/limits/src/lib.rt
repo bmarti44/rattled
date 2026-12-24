@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause names a constant of the module in place of an impl's.
 
 //! Clauses and specs name scalar constants. Each `ensures` compares one with its use in code.
 
@@ -18,8 +19,10 @@ const LETTER: char = 'a';
 
 pub struct Window;
 
+const WIDEST: u128 = u128::MAX;
+
 impl Window {
-    pub const ALL: u128 = u128::MAX;
+    pub const ALL: u128 = WIDEST;
 }
 
 const fn twice(n: u32) -> u32 {
@@ -53,7 +56,7 @@ mod imported {
 }
 
 pub fn unsigned() -> (u32, u128)
-    ensures { result ≡ (types.COMPUTED, types.impl-Window-ALL) }
+    ensures { result ≡ (types.COMPUTED, types.WIDEST) }
 {
     (COMPUTED, Window::ALL)
 }

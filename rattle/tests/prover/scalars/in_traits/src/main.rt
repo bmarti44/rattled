@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause names a constant of the module in place of the impl's.
 
 //! Proved code reads the constants of a known impl, and passes impls that have some.
 
@@ -8,8 +9,10 @@ use digits::{Integer, digits_of};
 #[derive(Clone, Copy)]
 struct Bit;
 
+const BIT_DIGITS: u8 = 1;
+
 impl Integer for Bit {
-    const DIGITS: u8 = 1;
+    const DIGITS: u8 = BIT_DIGITS;
 
     fn digits(&self) -> u8 {
         Self::DIGITS
@@ -17,7 +20,7 @@ impl Integer for Bit {
 }
 
 fn main() -> u8
-    ensures { result ≡ types.impl-Integer-for-Bit-DIGITS + 10 }
+    ensures { result ≡ types.BIT_DIGITS + 10 }
 {
     let bit = Bit;
     digits_of(&bit);

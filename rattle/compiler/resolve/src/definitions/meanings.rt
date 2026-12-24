@@ -49,7 +49,7 @@ impl Definitions {
     }
 
     /// The module that a path such as `outer::window` means.
-    pub fn module_in(&self, scope: ItemId, path: &str) -> Option<ItemId> {
+    fn module_in(&self, scope: ItemId, path: &str) -> Option<ItemId> {
         let mut within = None;
         for name in path.split("::") {
             let Some(Target::Module(id)) = self.target_in(scope, within, name, Namespace::Types) else {

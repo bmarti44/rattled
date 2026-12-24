@@ -170,7 +170,7 @@ These are rarer:
 
 - `T-Shape-2` is about a second trait `Shape` among the bounds, even if the code calls neither of the two `Shape`.
 - `dyn-Shape` and `the-fn` are about a parameter's `dyn` or function pointer, never about one that is returned or in a field, even if the clause applies them to that one.
-- An impl's name drops signs, `&`, `*`, brackets, parentheses and a word's leading `_`. So `types.impl-T-for-S-K` may be the constant of the impl for `&S`, and `types.impl-W-1-K` one of `W<-1>`.
+- An impl's name drops signs, such as `&` and `-`. So if a file of `specs/`, an import or a whole path names another crate's `impl-T-for-S-members`, or a type in a method's body as `Rattle.app.types.impl-W-1-f-block-1-S`, that may be of the impl for `&S` or `W<-1>`.
 - An import in `ghost { .. };` goes before the code's own item of that name: a function, a type, a trait, a constant, a ghost field, or an associated type such as the `Item` of a bound `U: A`. So after `ghost { from Rattle.app.specs use side };`, a clause's `side` is that one, even beside a `fn side`.
 - `Type`, `coe`, `fcoe`, `tcoe`, `hcom` and `com` in a clause are always AnTT's, even where the code has a type `Type`. AnTT's other words, such as `no`, `Dec` and the tactic `cc`, are AnTT's own even if a variable, a parameter or a generic that the clause can't see has that name. A closure's clause can't see what the closure doesn't capture, a `spec` the function's parameters, and an item inside a function what is that function's.
 - If two globs bring the same name, the code can't use it, but a clause's `types.LIMIT` is still the root's, and its `min` the prelude's. `result-Future` is about the library's `Future`, even beside a trait `Future` of your own.
@@ -185,7 +185,6 @@ These are rarer:
 - A type has more values in a clause than in a program. A `u8` field may be any number, so `(s : types.S) → s.a < 256` is false, and an enum with no variants has one value, so `types.Void → ⊥` is too. Either makes a claim empty as its premise. A struct's values also ignore its invariant.
 - A file of `specs/` can give a library's name to its own child module or import. Its `from std.Path use ◌≡◌` then needn't bring AnTT's equality.
 - An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds.
-- A name that the compiler makes, such as a thread local's `types.POOL-stage`, hides a constant that would have that name. A static's `types.X-id` is the exception: it means the constant `X::id`, if there is one.
 - Nothing checks the order of fields if a clause's constructor is a macro's `$name`, or of parameters in a triple that an import in `ghost { .. };` renames.
 - In the definition of an `extern` function, a name in a `prove!` can mean a ghost in place of a parameter.
 - Where variables share a name, a `prove!` or a loop's invariant can mean another of them than the code does, so give them different names. For example, it can mean an arm's variable that its `if let` guard shadows, an ended block's variable after a call there that opens a `dyn`, or a shadowed variable once the latest was moved. In a `prove!`, a block's item `x` doesn't hide a variable `x`, and `args` is always the arguments.

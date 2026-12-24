@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `stated_name`.
+// Changed by the Rattled project: `stated_name`, an impl's constants have no name, and names that the compiler makes.
 
 //! A scalar constant is an item of its crate's `types`, so that a clause or a spec can name it.
 //!
@@ -26,6 +26,9 @@ use types::{Head, Initializer, IntTy, Item, ItemKind, Owner, Parameter, ProofVie
 
 const HIDDEN: &str =
     "a type or a variant has this name in `types` too, and a macro may have declared it; rename one of them";
+
+const MADE: &str =
+    "in `types`, this has a name that the compiler makes for something else, as `POOL-stage` is for a thread local `POOL`; rename one of them";
 
 #[derive(Drop)]
 struct Constant {
@@ -159,8 +162,6 @@ pub fn ends_a_name(character: char) -> bool {
 #[never_panics]
 fn define(headers: &Headers, named: &BTreeSet<String>, types: &mut Module) {
     let (mut taken, mut constants) = (names_in(types), BTreeMap::new());
-    add_namesakes(headers, &mut taken);
-
     let (variants, mut seen) = (variants_in(headers), BTreeSet::new());
     for (id, location) in &headers.locations {
         let Some(item) = headers.definitions.items().find(*id) else {
@@ -199,14 +200,19 @@ fn define(headers: &Headers, named: &BTreeSet<String>, types: &mut Module) {
 /// A type or a variant would keep the name, even one that a macro declares, and a clause would be misread.
 /// Another crate's clause may cite a public one. Only a scalar beside a variant has a name of its own, and
 /// can't pass for it.
+///
+/// `module` has the names that the compiler makes so far, such as a thread local's `POOL-stage`.
 #[never_panics]
 pub fn refuse_hidden(
     source: &Crate<'_>,
     specs: &[File],
     headers: &Headers,
+    module: &mut Module,
 ) -> Result<(), Vec<Error>> {
     let has_claims = !specs.is_empty() || may_claim(source);
     let (types, variants) = (types_in(headers), variants_in(headers));
+    let mut made = names_in(module);
+    static_ids::add_all(headers, &mut made);
 
     let mut errors = Vec::new();
     for (id, location) in &headers.locations {
@@ -224,6 +230,8 @@ pub fn refuse_hidden(
                 || variants.contains(&written) && !(is_stated && name == written)
             {
                 errors.push(Error::NoRule(*location, String::from(HIDDEN)));
+            } else if made.contains(&name) && (is_stated || is_in_impl(item)) {
+                errors.push(Error::NoRule(*location, String::from(MADE)));
             }
         }
     }
@@ -275,72 +283,6 @@ fn names_in(module: &mut Module) -> BTreeSet<String> {
     names
 }
 
-/// The impls for `P` and `&P` differ only by a count, so reordering them would swap their constants' names.
-#[never_panics]
-fn add_namesakes(headers: &Headers, names: &mut BTreeSet<String>) {
-    let (counted, mut first_named) = (counted_impls(headers), BTreeMap::new());
-    'items: for item in headers.definitions.items().added() {
-        if item.constant().is_none() && !matches!(item.kind(), ItemKind::Static(_)) {
-            continue;
-        }
-
-        let name = name_of(item.path());
-        'impls: for it in &counted {
-            let Some(below) = item.path().as_str().strip_prefix(it.prefix.as_str()) else {
-                continue;
-            };
-            // The other impl of the trait has this constant too, even if it keeps the default.
-            if it.is_of_trait && !below.contains("::") {
-                names.insert(name.clone());
-            }
-            if let Some(first) = first_named.insert(format!("{}{below}", it.shared), name.clone())
-                && first != name
-            {
-                names.insert(first);
-                names.insert(name.clone());
-            }
-        }
-    }
-}
-
-/// An impl whose path another one has too, but for a count.
-#[derive(Drop)]
-struct Counted {
-    /// What its items' paths start with.
-    prefix: String,
-    /// The same for the first of them.
-    shared: String,
-    is_of_trait: bool,
-}
-
-/// An impl's own name may end in a number, so one may be listed as the first and as a later one.
-#[never_panics]
-fn counted_impls(headers: &Headers) -> Vec<Counted> {
-    let mut impls = BTreeMap::new();
-    'impls: for item in headers.definitions.items().added() {
-        if let ItemKind::Impl(it) = item.kind() {
-            impls.insert(item.path().as_str(), it.implements().is_some());
-        }
-    }
-
-    let mut counted = Vec::new();
-    'later: for (path, is_of_trait) in &impls {
-        if let Some((first, count)) = path.rsplit_once("-")
-            && count.bytes().all(|it| it.is_ascii_digit())
-            && impls.contains_key(&first)
-        {
-            for own in [*path, first] {
-                counted.push(Counted {
-                    prefix: format!("{own}::"),
-                    shared: format!("{first}::"),
-                    is_of_trait: *is_of_trait,
-                });
-            }
-        }
-    }
-    counted
-}
-
 /// What `types` calls a constant or a static. It is `None` for any other item, and for one that no clause can name.
 #[never_panics]
 pub(crate) fn stated_name(
@@ -353,8 +295,19 @@ pub(crate) fn stated_name(
     Some(constant_name(item, variants))
 }
 
+/// An impl's name leaves out signs and brackets, so `impl-W-1-K` could be of `W<1>` or of `W<-1>`. So what is in one has
+/// no name.
+#[never_panics]
+pub(super) fn is_in_impl(item: &Item) -> bool {
+    let path = item.path().as_str();
+    path.starts_with("impl-") || path.contains("::impl-")
+}
+
 #[never_panics]
 fn value_of(item: &Item, location: Location, headers: &Headers) -> Option<Constant> {
+    if is_in_impl(item) {
+        return None;
+    }
     let (held_in, written) = match (item.kind(), item.constant()) {
         (ItemKind::Static(ty), _) => (item.id(), *ty),
         (_, Some((Owner::Trait(..), _))) => return None,
@@ -532,8 +485,9 @@ fn method_as_member(message: &str) -> Option<&str> {
         .then_some(name)
 }
 
+/// What to write for a constant or a static that `types` lacks.
 #[never_panics]
-fn advice_in_types(missing: &str, headers: &Headers) -> Option<String> {
+pub(crate) fn advice_in_types(missing: &str, headers: &Headers) -> Option<String> {
     for (id, location) in &headers.locations {
         if let Some(item) = headers.definitions.items().find(*id)
             && (item.constant().is_some() || matches!(item.kind(), ItemKind::Static(_)))
@@ -541,6 +495,12 @@ fn advice_in_types(missing: &str, headers: &Headers) -> Option<String> {
             && name_of(item.path()).as_str() == missing
             && value_of(item, *location, headers).is_none()
         {
+            if is_in_impl(item) {
+                let name = item.name();
+                return Some(format!(
+                    "`types` has no `{missing}` that can be named, since an impl's name leaves out signs such as `&`; write a constant of the module, as in `const {name}: u8 = 1;`, give the impl's that value, and name that one"
+                ));
+            }
             return Some(format!(
                 "`types` lacks `{missing}`, since it has only constants and statics that are one known integer, `bool` or `char`, or an array of up to {MAX_PROVED_ELEMENTS} of those; only a proof can name another value, as `{missing}-value`"
             ));

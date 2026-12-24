@@ -140,6 +140,21 @@ refused '`Queue-ghosts` could be about several `Queue`s here' \
   "$queues pub fn f(y: &a::Queue<u8>) { let g = |x: &a::Queue<u16>| $sided"
 accepted "$queues pub fn f(y: &a::Queue<u8>) { let g = |x: &a::Queue<u8>| $sided"
 
+# An impl's name leaves out signs, so nothing in one has a name.
+refused "since an impl's name leaves out signs such as \`&\`; write a constant of the module, as in \`const SIZE: u8 = 1;\`" \
+  'pub struct S; impl S { pub const SIZE: u8 = 3; } pub fn f(n: u8) requires { n ≡ types.impl-S-SIZE } {}'
+refused "since an impl's name leaves out signs such as \`&\`; write that type in the module" \
+  'pub struct W<const N: i8>; impl W<1> { pub fn f() { struct S { a: u8 } } } impl W<-1> { pub fn f() { struct S { b: u8 } } }
+  pub fn g() requires { (x : types.impl-W-1-f-block-1-S) → x.a ≡ x.a } {}'
+accepted 'pub const SIZE: u8 = 3; pub struct S; impl S { pub const SIZE: u8 = SIZE; } pub fn f(n: u8) requires { n ≡ types.SIZE } {}'
+
+# Neither is there a name that the compiler makes and a constant has too.
+refused 'has a name that the compiler makes for something else' \
+  'pub static X: u8 = 1; pub mod X { pub const id: u8 = 2; pub fn f(n: u8) requires { n ≡ types.X-id } {} }'
+refused 'has a name that the compiler makes for something else' \
+  'pub struct S; impl S { pub fn g() { trait P { const id: u8; } } } pub fn f(n: u8) requires { n ≡ types.impl-S-g-block-1-P-id } {}'
+accepted 'pub static X: u8 = 1; pub mod Y { pub const id: u8 = 2; pub fn f(n: u8) requires { n ≡ types.Y-id } {} }'
+
 
 # types.X
 refused "\`types.LIMIT\` isn't what the code here calls \`LIMIT\`, which is \`app::window::LIMIT\`; write \`types.window-LIMIT\`" \
@@ -173,18 +188,6 @@ accepted "$nearer $other pub fn f() requires { types.b-window-LIMIT ≡ 2 } {} }
 accepted "$nearer $other } mod user { use crate::window; pub fn f() requires { types.window-LIMIT ≡ true } {} }"
 accepted "$nearer $other } pub fn f() requires { types.window-LIMIT ≡ true } {}"
 accepted 'pub mod window { pub const LIMIT: bool = true; pub fn window() {} pub fn f() requires { types.window-LIMIT ≡ true } {} }'
-whole='pub struct W; impl W { pub const ALL: u8 = 1; }'
-refused '`impl-W-ALL` is about `app::W`, but the code here calls `app::m::W` `W`' \
-  "$whole mod m { pub struct W; pub fn f(n: u8) requires { n ≡ types.impl-W-ALL } {} }"
-accepted "$whole mod m { use crate::W; pub fn f(n: u8) requires { n ≡ types.impl-W-ALL } {} }"
-nearer='pub mod window { pub struct Size; impl Size { pub const LIMIT: bool = true; } }'
-other='pub mod outer { pub mod window { pub struct Size; impl Size { pub const LIMIT: u8 = 2; } }'
-says='but the code here calls another module `window`'
-refused "$says" "$nearer $other pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
-refused "$says" "$nearer $other } mod user { use crate::outer::window; pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
-accepted "$nearer $other pub fn f() requires { types.outer-window-impl-Size-LIMIT ≡ 2 } {} }"
-accepted "$nearer $other } mod user { use crate::window; pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
-accepted "$nearer $other } mod user { pub fn f() requires { types.window-impl-Size-LIMIT ≡ true } {} }"
 
 # The prelude's words.
 refused 'the code here calls `app::min` `min`; no clause can name that one' 'pub fn min() {} pub fn f() requires { min 1 2 ≡ 1 } {}'

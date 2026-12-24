@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Scalar::COUNT` has its number from a constant of the module.
 
 //! What a type is, apart from its children and lifetimes.
 
@@ -190,14 +191,16 @@ pub enum Scalar {
     Char,
 }
 
+const SCALARS: usize = 19;
+
 impl Scalar {
-    pub(crate) const COUNT: usize = 19;
+    pub(crate) const COUNT: usize = SCALARS;
 
     /// It is different for each scalar.
     #[inline]
     pub fn index(self) -> usize
         ensures value { result ≡ scalar_index self }
-        ensures fits { result < types.head-impl-Scalar-COUNT }
+        ensures fits { result < types.head-SCALARS }
     {
         match self {
             Scalar::Unit => 0,

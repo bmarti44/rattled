@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a table is checked once each function has its summary, and
 // covers an allocator that the program sets. A definition may need `#[partial]`. A clause's names
-// that look like others are refused.
+// that look like others are refused, and so is a constant whose name in `types` isn't its own.
 
 //! States a crate's items.
 
@@ -238,7 +238,7 @@ pub fn state(
         earlier,
     };
     constants::state(&mut headers, &source.computed, below, &mut stated)?;
-    constants::scalars::refuse_hidden(source, specs, &headers)?;
+    constants::scalars::refuse_hidden(source, specs, &headers, &mut stated.values)?;
     constants::scalars::state_for_source(
         source,
         stated.declared.imports(),
