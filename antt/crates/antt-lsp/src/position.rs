@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a carriage return ends a line too.
+// Changed by the Rattled project: a carriage return ends a line too, and a position is as large as the editor says.
 
 //! Byte offsets ↔ the protocol's positions (zero-based line, UTF-16 code-unit column).
 
@@ -66,18 +66,18 @@ impl<'a> LineIndex<'a> {
     }
 
     /// The byte offset of a protocol position (clamped to the line's end).
-    pub fn offset(&self, line: u32, character: u32) -> usize {
-        let line = line as usize;
+    pub fn offset(&self, line: u64, character: u64) -> usize {
+        let line = usize::try_from(line).unwrap_or(usize::MAX);
         if line >= self.starts.len() {
             return self.text.len();
         }
         let (start, end) = self.line_span(line);
-        let mut units = 0u32;
+        let mut units = 0;
         for (i, c) in self.text[start..end].char_indices() {
             if units >= character {
                 return start + i;
             }
-            units += c.len_utf16() as u32;
+            units += c.len_utf16() as u64;
         }
         end
     }

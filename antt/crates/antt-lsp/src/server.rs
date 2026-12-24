@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a position is as large as the editor says.
 
 //! The request loop and the open-document store.
 
@@ -430,7 +431,7 @@ impl<'f> Server<'f> {
     fn offset(doc: &Document, params: &Value) -> Result<u32, RpcError> {
         let p = &params["position"];
         match (p["line"].as_u64(), p["character"].as_u64()) {
-            (Some(l), Some(c)) => Ok(LineIndex::new(&doc.text).offset(l as u32, c as u32) as u32),
+            (Some(l), Some(c)) => Ok(LineIndex::new(&doc.text).offset(l, c) as u32),
             _ => Err((INVALID_PARAMS, "missing position".to_owned())),
         }
     }

@@ -408,6 +408,26 @@ fn a_diagnostic_on_the_cr_of_crlf_covers_the_line_break() {
     assert_eq!(idx.range_json(2, 2), idx.range_json(1, 1));
 }
 
+/// Line 2³² + 3 is not line 3, where `use` stands, nor is character 2³² its first.
+#[test]
+fn a_position_past_32_bits_is_clamped_and_not_wrapped() {
+    for (line, character) in [((1u64 << 32) + 3, 1), (3, 1u64 << 32)] {
+        let (out, _) = session(&[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+                "textDocument": {"uri": URI, "languageId": "antt", "version": 1, "text": "def x\n\n\nuse \n"}}}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
+                   "params": {"textDocument": {"uri": URI}, "position": {"line": line, "character": character}}}),
+        ]);
+        let answer = out.iter().find(|m| m["id"] == 2).expect("a response");
+        assert_eq!(
+            answer["result"],
+            Value::Null,
+            "{line}:{character}: {answer}"
+        );
+    }
+}
+
 /// A name declared in a text that is compiled into the front end: the command line says where in that
 /// text, and the server, which has no file to send an editor to, answers as for a name with no place.
 #[test]
