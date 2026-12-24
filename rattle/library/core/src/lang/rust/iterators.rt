@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `min` and `max` compare as Rust's do.
 
-use super::{LooseOrd, LoosePartialEq, LoosePartialOrd};
+use super::{LooseOrd, LoosePartialEq, LoosePartialOrd, max, min};
 use crate::cmp::Ordering;
 use crate::iter::Peeking;
 use crate::marker::Unconditional;
@@ -161,9 +162,7 @@ pub trait LooseIterator: Iterator {
     {
         let mut least = self.next()?;
         while let Some(item) = self.next() {
-            if let Ordering::Greater = LooseOrd::cmp(&least, &item) {
-                least = item;
-            }
+            least = min(least, item);
         }
         Some(least)
     }
@@ -176,9 +175,7 @@ pub trait LooseIterator: Iterator {
     {
         let mut greatest = self.next()?;
         while let Some(item) = self.next() {
-            if let Ordering::Less | Ordering::Equal = LooseOrd::cmp(&greatest, &item) {
-                greatest = item;
-            }
+            greatest = max(greatest, item);
         }
         Some(greatest)
     }
@@ -222,7 +219,7 @@ where
     let mut best = (key_of(&first), first);
     while let Some(item) = iter.next() {
         let next = (key_of(&item), item);
-        if K::cmp(&best.0, &next.0).is_gt() == wants_least {
+        if K::lt(&next.0, &best.0) == wants_least {
             best = next;
         }
     }

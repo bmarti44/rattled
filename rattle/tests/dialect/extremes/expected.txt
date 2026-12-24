@@ -1,0 +1,14 @@
+partial_cmp ba drop b partial_cmp ca drop c partial_cmp da drop d Some(Loud(1, 'a'))
+drop a partial_cmp ba drop a partial_cmp cb drop b partial_cmp dc drop d Some(Loud(2, 'c'))
+drop c key a key b partial_cmp BA drop B drop b key c partial_cmp CA drop C drop c key d partial_cmp DA drop D drop d drop A Some(Loud(1, 'a'))
+drop a key a key b partial_cmp BA drop A drop a key c partial_cmp CB drop B drop b key d partial_cmp DC drop D drop d drop C Some(Loud(2, 'c'))
+drop c cmp ab drop b cmp ac drop c cmp ad drop d Some(Loud(1, 'a'))
+drop a cmp ab drop a cmp bc drop b cmp cd drop d Some(Loud(2, 'c'))
+drop c partial_cmp ba drop b partial_cmp ca drop c partial_cmp da drop d Some((Loud(1, 'a'), 0))
+drop a drop b drop c drop d drop a drop b drop c drop d Some(Loud(1, 'a')) None
+drop a partial_cmp ba drop b Loud(1, 'a')
+drop a partial_cmp ba drop a Loud(1, 'b')
+drop b partial_cmp ba drop a Loud(1, 'b')
+drop b partial_cmp ba drop b Loud(2, 'a')
+drop a partial_cmp bc partial_cmp ab partial_cmp ac drop c drop b Loud(1, 'a')
+drop a 
