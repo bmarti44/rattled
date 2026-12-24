@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: here every bound says what is expected.
 
 //! Functions and constructors as values. One that is used as a closure becomes `|a, b| path(a, b)`.
 
@@ -12,6 +13,7 @@ ghost { from RattleLemmas.Quantifiers use All };
 
 use super::is_unsafe;
 use crate::checker::Checker;
+use crate::checker::closures::Teller;
 use crate::tree::count;
 use crate::{Callee, Closure, Error, Expr, ExprKind, Run, reads_variant};
 use base::{ItemId, SmallVec, Span};
@@ -58,7 +60,7 @@ impl Checker<'_> {
     {
         if let Some(closure) = self.closure_of_long_name(name) {
             self.solve();
-            self.expectation(Some(expected))?;
+            self.expectation(Some(expected), &Teller::Anybody)?;
             return Some(closure);
         }
         let ExprKind::Function(id, instance) = self.cx.kind(name) else {
@@ -70,7 +72,7 @@ impl Checker<'_> {
         }
 
         self.solve();
-        let bound = self.expectation(Some(expected))?;
+        let bound = self.expectation(Some(expected), &Teller::Anybody)?;
 
         // The closure has the bound's lifetimes, which may be less general than the function's.
         let types = self.cx.tuple_fields(bound.parameters);

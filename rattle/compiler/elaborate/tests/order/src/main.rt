@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `.cast()` in place of a cast to `*mut _`.
+// Changed by the Rattled project: `.cast()` in place of a cast to `*mut _`, and a closure from a `do` block.
 
 //! Prints a digit at each drop. Don't regenerate `expected.txt` with the compiler that it tests.
 
@@ -147,6 +147,16 @@ fn read_first(pin digit: u8, flag: bool) -> u8 { (digit, if flag { digit = 5; })
 
 fn pinned_operand(flag: bool) { say(read_first(1, flag)); }
 
+fn give<F: FnOnce()>(f: Option<F>) -> Option<F> { f }
+
+/// `Some` doesn't ask for an `FnOnce`, so the call leaves what the closure holds.
+fn closure_from_finally(_flag: bool) {
+    let a = Loud(1);
+    let f = give(Some(do { move || say(a.get()) } finally {})).unwrap();
+    f();
+    say(5);
+}
+
 fn both_ways(case: fn(bool)) { case(true); print(32); case(false); print(10); }
 
 fn main() -> u8 { both_ways(one_variant); both_ways(guard); both_ways(captured_field); both_ways(uncalled_closure); both_ways(if_let_temporary); both_ways(let_else_temporary); both_ways(tail_temporary); both_ways(exit_between_operands); both_ways(parameters); both_ways(moved_in_loop); both_ways(two_phases); both_ways(operands_go_first); both_ways(exit_before_call);
@@ -164,4 +174,5 @@ fn main() -> u8 { both_ways(one_variant); both_ways(guard); both_ways(captured_f
     both_ways(receiver_in_element);
     both_ways(drop_in_guard);
     both_ways(constant_lasts);
-    both_ways(pinned_operand); 0 }
+    both_ways(pinned_operand);
+    both_ways(closure_from_finally); 0 }

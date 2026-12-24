@@ -38,7 +38,8 @@ pub from Rattle.typeck.crate.invariants.Checker.Closures.Expectations {𝓁} use
     checker-closures-expectations-impl-Checker-src-bounds_on,
     checker-closures-expectations-impl-Checker-src-expectation,
     checker-closures-expectations-impl-Checker-src-with_supertraits,
-    checker-closures-expectations-impl-Checker-src-with_bounds
+    checker-closures-expectations-impl-Checker-src-with_bounds,
+    checker-closures-expectations-impl-Checker-src-witnesses_in
 pub from Rattle.typeck.crate.invariants.Checker.Closures.Futures {𝓁} use
     checker-closures-futures-impl-Checker-src-take_arguments
 pub from Rattle.typeck.crate.invariants.Checker.Closures {𝓁} use

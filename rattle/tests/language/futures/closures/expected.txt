@@ -22,4 +22,8 @@ drop 8
 drop 9
 Some(Err(0)) Some(Ok(8))
 Some(5)
+Some(7)
+(Some(8), Some(9))
+Some(6)
+6
 Some(27) Some(5)

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a contract for `waiting_at`.
 
 //! The forms that wait for a part to be checked.
 
@@ -30,9 +31,13 @@ impl<'src> Context<'src> {
             .get(self.kept.waiting_count.checked_sub(1)?)
     }
 
-    pub(crate) fn waiting_at(&self, depth: usize) -> Option<&Waiting<'src>> {
-        let innermost = self.kept.waiting_count.checked_sub(1)?;
-        self.kept.waiting.get(innermost.checked_sub(depth)?)
+    pub(crate) fn waiting_at(&self, depth: usize) -> Option<&Waiting<'src>>
+        ensures { IfSome result (λ it. HasWaiting self.now it.now) }
+    {
+        let further = depth.checked_add(1)?;
+        self.kept
+            .waiting
+            .get(self.kept.waiting_count.checked_sub(further)?)
     }
 
     /// Nothing waits for the outermost expression, and then this pops nothing.

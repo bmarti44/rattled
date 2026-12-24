@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: in checked code, no `unsafe` block rests on a contract.
+// Changed by the Rattled project: in checked code, no `unsafe` block rests on a contract; who tells a closure its trait.
 
 //! The function itself, and closures.
 
@@ -29,6 +29,7 @@ use crate::tree::{Filling, count};
 use crate::{Closure, Error, Expr, ExprKind, Pattern, Run};
 use base::{ItemId, SmallVec, Span, checked};
 use destructors::Lender;
+pub(super) use expectations::Teller;
 pub(super) use futures::OpenFuture;
 use syntax::{Block, List, Parameter};
 use types::location::is_location;
@@ -391,7 +392,7 @@ impl<'src> Checker<'src> {
         ensures { Continues self.old.cx self.new.cx result }
     {
         let is_kept_as_dyn = self.is_in_value() && self.expectation_of_dyn(span).is_some();
-        let expectation = self.expectation_of_closure(span, expected);
+        let expectation = self.expectation_of_closure(span, expected, false);
         let (kind, mut binds, known_result) = match expectation {
             Some(it) => (Some(it.kind), it.binds, it.result),
             None => (None, 0, None),

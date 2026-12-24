@@ -1,0 +1,103 @@
+some: called -v
+direct: -v called
+parentheses: -v called
+block: -v called
+block with statement: -v called
+unsafe block: -v called
+some of block: called -v
+if: called -v
+else: called -v
+match: called -v
+some of if: called -v
+if of some: called -v
+labeled block: -v called
+break of block: -v called
+break of loop: -v called
+box: called -v
+vec: called -v
+some of some: called -v
+tuple: -v called
+tuple, last: -v called
+tuple in some: called -v
+tuple of parentheses: -v called
+array: called -v
+array of two: called -v
+some in a tuple: called -v
+tuple of a block: -v called
+tuple struct: called -v
+named struct: called -v
+struct with bound: -v called
+enum: called -v
+ok: called -v
+own function: called -v
+same: called -v
+bound of another: called -v
+library bound of another: called -v
+bound of its own: -v called
+lifetime bound: called -v
+method: called -v
+new: called -v
+no bound: called -v
+later: called -v
+typed let: called -v
+receiver: called -v
+map: called -v
+returned: -v called
+bound of an impl: -v called
+supertrait: -v called
+some for a supertrait: called -v
+bound of another field: called -v
+labeled block in some: called -v
+written by a macro: called -v
+function in a variable: -v called
+function in a field: -v called
+function in parentheses: -v called
+function through same: -v called
+function by a branch: -v called
+own function in a field: called -v
+own function by reference: called -v
+push to a queue: called -v
+push after a need: called -v
+need after the push: called -v
+insert in a slot: called -v
+assigned to a slot: called -v
+replace in a slot: called -v
+jobs: called -v
+jobs in a chain: called -v
+bound of the struct: called -v
+assigned element: called -v
+queue in a cell: called -v
+unwrap_or: called -v
+same in give_one: called -v
+array of functions: -v called
+reference to a function: -v called
+boxed function: -v called
+constructor in a variable: -v called
+made tuple: -v called
+made some: called -v
+made block: -v called
+made if: called -v
+made match: called -v
+made free: called -v
+made inside made: called -v
+break in a let: called -v
+trait's parameter: -v called
+trait's method: -v called
+trait's path: -v called
+result of another: -v called
+return in made if: -v called
+nested break: -v called
+bound of the first argument: called -v
+break in some: called -v
+made: -v called
+made by a return: -v called
+no bound on either: called -v
+bound of a variable: called -v
+assigned: called -v
+told: -v called
+told by a return: -v called
+impl argument: -v called
+beside a bare let: called again -v
+bound beside a bare let: -v called
+reference in some: -v called
+called twice: called again -v

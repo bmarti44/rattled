@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `async` closures in a `Some`.
 
 //! An `async` closure's future owns the arguments until it ends, and runs the body when it is polled.
 
@@ -36,6 +37,14 @@ fn once<F: FnOnce(u8) -> R, R: Future>(call: F) -> Option<R::Output> {
     let future = call(3);
     println!("called");
     run(future)
+}
+
+fn once_in_some<F: FnOnce() -> R, R: Future<Output = usize>>(call: Option<F>) -> R {
+    call.unwrap()()
+}
+
+fn same_in_some<F: FnOnce(u8) -> R, R>(call: Option<F>) -> F {
+    call.unwrap()
 }
 
 async fn double(x: u8) -> u8 {
@@ -78,6 +87,23 @@ fn captures() {
     run(future);
 }
 
+/// Its future borrows nothing from it, though `Some` doesn't ask for an `FnOnce`.
+fn in_some() {
+    let text = String::from("seven c");
+    println!("{:?}", run(once_in_some(Some(async move || text.len()))));
+}
+
+/// Without `move`, its futures borrow what the closure borrows, so it can be called again.
+fn in_some_twice() {
+    let text = String::from("seven c");
+    let call = same_in_some(Some(async |x| text.len() as u8 + x));
+    println!("{:?}", twice(call));
+
+    let mut total = 0u8;
+    println!("{:?}", run(once_in_some(Some(async || { total += 6; total as usize }))));
+    println!("{total}");
+}
+
 fn results() {
     let early = async |x: u8| -> Result<u8, u8> {
         if x == 0 {
@@ -110,5 +136,7 @@ fn main() {
     arguments();
     captures();
     results();
+    in_some();
+    in_some_twice();
     println!("{:?} {:?}", run(nested()), run(adder!(2)(3)));
 }

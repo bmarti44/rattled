@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: every bound tells an `async` closure its trait.
 
 //! `async` blocks, `async` closures and `await`.
 
@@ -66,7 +67,7 @@ impl<'src> Checker<'src> {
             return done(self.reject(span, Error::Unsupported(Feature::AsyncClosureClause)));
         }
 
-        let expectation = self.expectation_of_closure(span, expected);
+        let expectation = self.expectation_of_closure(span, expected, source.is_move());
         let (kind, mut binds, known_result) = match expectation {
             Some(it) => (Some(it.kind), it.binds, it.result),
             None => (None, 0, None),

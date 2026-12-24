@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a contract for `waiting_rest`.
 
 //! Checking nested expressions without recursion.
 //!
@@ -307,7 +308,9 @@ impl<'src> Checker<'src> {
     }
 
     /// What is left of a form that waits. The innermost is at depth 0.
-    pub(super) fn waiting_rest(&self, depth: usize) -> Option<Rest<'src>> {
+    pub(super) fn waiting_rest(&self, depth: usize) -> Option<Rest<'src>>
+        ensures { IfSome result (HasRest self.now.cx) }
+    {
         Some(self.cx.waiting_at(depth)?.rest)
     }
 

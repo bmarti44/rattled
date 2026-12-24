@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a literal says where it is, and whether it is a tuple.
 
 //! Structs, enums, tuples and arrays: their literals and their fields.
 
@@ -71,6 +72,18 @@ pub(super) enum ElementTypes {
     Shared(Ty),
     /// A tuple's.
     Each(Run),
+}
+
+impl OpenVariant<'_> {
+    pub(super) fn span(&self) -> Span {
+        self.span
+    }
+}
+
+impl Elements<'_> {
+    pub(super) fn is_tuple(&self) -> bool {
+        matches!(self.types, ElementTypes::Each(_))
+    }
 }
 
 impl<'src> Checker<'src> {

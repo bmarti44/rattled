@@ -87,6 +87,14 @@ pub(super) struct OpenCall {
     operands: Filling,
 }
 
+impl OpenCall {
+    pub(super) fn callee(&self) -> Callee
+        ensures { result ≡ self.now.callee }
+    {
+        self.callee
+    }
+}
+
 impl<'src> Checker<'src> {
     pub(super) fn path(&mut self, span: Span, path: syntax::Path<'src>) -> Expr
         ensures { Builds self.old.cx self.new.cx result }

@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the walk over a callee's witnesses.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Expectations {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.crate.given {𝓁} as goal
-from Rattle.typeck.specs.Ids use Grows, HasExpectation, HasTy
+from Rattle.typeck.specs.Ids use Grows, HasExpectation, HasTy, HasTys
 from RattleLemmas.Options use IfSome
 from RattleLemmas.Quantifiers use All
 
@@ -40,4 +41,10 @@ checker-closures-expectations-impl-Checker-src-with_supertraits = record {
       Grows now.self-initial.old.cx now.self.old.cx
       × IfSome now.found (HasExpectation now.self.old.cx)
       × All (λ it. HasTy now.self.old.cx it.0 × HasTy now.self.old.cx it.1) now.pending;
+}
+
+abbrev pub checker-closures-expectations-impl-Checker-src-witnesses_in :
+    goal.checker-closures-expectations-impl-Checker-src-witnesses_in-given {0}
+checker-closures-expectations-impl-Checker-src-witnesses_in = record {
+  loop-walk = λ now. HasTys now.self.now.cx now.walk;
 }

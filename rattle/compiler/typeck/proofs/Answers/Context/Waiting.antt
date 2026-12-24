@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the answer for `waiting_at`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Waiting {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -139,3 +140,14 @@ context-waiting-impl-Context-src-push_waiting_pattern-invariant_of-self known = 
         known.invariant_of-self.invariant.1, known.invariant_of-self.invariant.2,
         known.invariant_of-self.invariant.3, known.invariant_of-self.invariant.4);
 }
+
+pub context-waiting-impl-Context-src-waiting_at-returns :
+    goal.context-waiting-impl-Context-src-waiting_at-returns-goal
+unfolding HasAllWaiting
+context-waiting-impl-Context-src-waiting_at-returns known =
+    let stored =
+      rw (sym known.fields_of-self.is) at
+        (stored_ids _ _ _ _ known.invariant_of-self.invariant.0) in
+    lent_has (HasWaiting known.args.self.now) (known).fields_of-self.kept.waiting
+      known.in_ok-checked_sub.field-0 known.get.result
+      (rw (known).deref.ensures.value at (known).get.ensures.value) stored.1.waiting
