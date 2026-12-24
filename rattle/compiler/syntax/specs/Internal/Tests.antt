@@ -37,6 +37,9 @@ at_further_segment = at ColonColon and non (second_is OpenBrace or second_is Sta
 abbrev pub at_turbofish : Test
 at_turbofish = at ColonColon and (second_is Lt or second_is Shl)
 
+abbrev pub at_inputs : Test
+at_inputs = at OpenParen or at ColonColon and second_is OpenParen
+
 abbrev pub at_type_arguments : Test
 at_type_arguments = at Lt or at Shl or at OpenParen
 

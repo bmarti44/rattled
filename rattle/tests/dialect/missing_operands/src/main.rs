@@ -32,6 +32,10 @@ fn starts_at_two(range: RangeFrom<u8>) -> bool {
     true
 }
 
+fn twice(f: &dyn Fn::(u8) -> u8) -> u8 {
+    f(f(3))
+}
+
 fn main() {
     let mut found = 0;
     returns_before_as(&mut found);
@@ -45,4 +49,5 @@ fn main() {
     assert!(kind!(a .. b = 1) == "assignment");
     assert!(kind!(a .. b == 1) == "value" && kind!(break as u8) == "value");
     assert!(kind!(return _) == "tokens");
+    assert!(twice(&|x| x + 1) == 5);
 }

@@ -22,8 +22,8 @@ ghost {
 ghost { from Rattle.syntax.specs.Internal.Tasks use rank };
 ghost {
   from Rattle.syntax.specs.Internal.Tests use
-    at_angle_end, at_bound, at_clause, at_clause_word, at_further_segment, at_input_name, at_name,
-    at_path, at_pin, at_plain_path, at_turbofish, at_type_arguments
+    at_angle_end, at_bound, at_clause, at_clause_word, at_further_segment, at_input_name, at_inputs,
+    at_name, at_path, at_pin, at_plain_path, at_turbofish, at_type_arguments
 };
 ghost { from Rattle.syntax.specs.Internal.TypeProductions use after_type_arguments };
 
@@ -170,6 +170,13 @@ pub(super) fn segment(parser: &mut Parser<'_>, is_type: bool)
     segment_arguments(parser, start, is_type);
 }
 
+/// As in `Fn(A)` or `Fn::(A)`.
+fn at_inputs(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes at_inputs parser.now }
+{
+    parser.at(OpenParen) || (parser.at(ColonColon) && parser.second_is(OpenParen))
+}
+
 fn at_type_arguments(parser: &Parser<'_>) -> bool
     ensures { result ≡ passes at_type_arguments parser.now }
 {
@@ -188,7 +195,8 @@ pub(super) fn segment_arguments(parser: &mut Parser<'_>, start: Mark, is_type: b
         Extends start (segment_arguments start.stack_len is_type) (rank 2) parser.old parser.new
     }
 {
-    if is_type && parser.at(OpenParen) {
+    if is_type && at_inputs(parser) {
+        parser.eat(ColonColon);
         parser.later(&[Task::ResultType, Task::Close(start, Form::FnSegment)]);
         type_list(parser);
     } else if at_turbofish(parser) {

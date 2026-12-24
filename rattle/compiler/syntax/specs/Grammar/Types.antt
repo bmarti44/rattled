@@ -128,8 +128,8 @@ angle_arguments =
 -- Outside a type, arguments follow a `::`.
 abbrev pub segment : (in_type : Bool) → Rule (Ast Sort.segment)
 segment in_type = name >>= λ it.
-    when (holds in_type and next "(")
-      (is (Ast.fn_segment it) ~ "(" · list type ")" · optional "->" type)
+    when (holds in_type and (next "(" or next "::" and second "("))
+      (is (Ast.fn_segment it) <· flag "::" ~ "(" · list type ")" · optional "->" type)
     ∣ when (next "::" and (second "<" or second "<<"))
         (is (Ast.plain_segment it) ~ "::" · angle_arguments)
     ∣ when (holds in_type and (next "<" or next "<<")) (

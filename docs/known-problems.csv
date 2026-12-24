@@ -781,7 +781,7 @@ I332,encoding: `Keys::finds_all` is false whenever a key is `u64::MAX` (F21),iss
 I333,rattle_test: accept data files (D17),issue #333,no,no,3,fixed,rattle/tests/runner/checked/src/lib.rt
 I335,Rattle: warn when an inherent method silently shadows a user trait (Vec::try_push) (F19/F2),issue #335,yes,yes,3,refused,rattle/tests/errors/dialect/hidden_methods.rs
 I346,x86-user: guard iovec Param.buffer by UIO_MAXIOV to match importIovec (S18),PR #346,no,no,3,fixed,x86-model/x86-run/check.sh
-I347,[parser] Parenthesized arguments after `::` are refused: `&dyn Fn::(u8) -> u8` and `k::(a)` (F12),issue #347,no,no,3,open,
+I347,[parser] Parenthesized arguments after `::` are refused: `&dyn Fn::(u8) -> u8` and `k::(a)` (F12),issue #347,no,no,3,fixed,rattle/compiler/syntax/tests/src/patterns.rt (`k::(a)` is refused in Rust too)
 I353,x86-run: prefer checked-parameter EINVAL over forced EFAULT on non-required faulted outputs (S18),PR #353,no,no,3,fixed,x86-model/x86-run/check.sh
 I361,nesting-floor: let floor.py --cases pass in an Ubuntu 26.04 desktop session (B15),PR #361,no,no,3,fixed,antt/tools/nesting-floor/floor.py (its own --cases)
 I363,x86-run: handle pidfd_open failure in fork_child and close /dev/null FD in host_yield (S17),PR #363,no,no,3,fixed,"x86-model/x86-run/host.c (no test, since the child has to die at one exact moment)"

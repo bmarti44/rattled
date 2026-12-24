@@ -13,8 +13,8 @@ from Rattle.syntax.specs.Internal.Roles use is_present, is_type, part_fits
 use Rattle.syntax.specs.Internal.Steps as S
 from Rattle.syntax.specs.Internal.Tests use
     at_angle_end, at_binding, at_block, at_bound, at_bound_without_plus, at_constant,
-    at_further_segment, at_input_name, at_literal, at_name, at_path, at_pin, at_plain_path,
-    at_plus_bound, at_range, at_rest, at_turbofish, at_type_arguments
+    at_further_segment, at_input_name, at_inputs, at_literal, at_name, at_path, at_pin,
+    at_plain_path, at_plus_bound, at_range, at_rest, at_turbofish, at_type_arguments
 from Rattle.syntax.specs.Internal.Tree use Role, Shape, list_in, text_in
 from Rattle.syntax.specs.Lemmas.Grammar.Building use
     Makes, end_is_no_other, name_is_no_other, one, one_list, one_of, promise_of, sign_is_no_other
@@ -288,7 +288,8 @@ generic_argument_list = node Form.List (skip_byte >> generic_arguments >> closin
 
 abbrev pub segment_arguments : (start : Mark) (is_type : Bool) → Rule
 segment_arguments start is_type =
-    holds is_type and at OpenParen ⇒ type_list >> result_type >> close start Form.FnSegment
+    holds is_type and at_inputs
+      ⇒ eat ColonColon >> type_list >> result_type >> close start Form.FnSegment
     ∣ at_turbofish ⇒ skip >> generic_argument_list >> close start Form.Segment
     ∣ holds is_type and at_type_arguments
       ⇒ generic_argument_list

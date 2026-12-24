@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
 
 use crate::show::{Parts, show};
 use syntax::{Pattern, PatternKind, StatementKind, Type, TypeKind};
@@ -129,4 +130,6 @@ fn types() {
     check("_: (A,)", "Tuple [A]");
     check("_: for<'a> unsafe fn(&'a A) -> !", "Fn [&'a A] [!]");
     check("_: dyn Fn(A) -> B + Send + 'a", "Dyn");
+    check("_: &dyn Fn::(A) -> B", "Reference [dyn Fn::(A) -> B]");
+    check("_: impl ::a::FnOnce::() -> B", "Impl");
 }
