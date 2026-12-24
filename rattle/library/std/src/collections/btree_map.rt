@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clone checks its keys, and a program that goes wrong hears why.
+// Changed by the Rattled project: a clone checks its keys, a program that goes wrong hears why, and an empty map has no backward range either.
 
 //! A map whose keys are kept in order.
 
@@ -292,7 +292,7 @@ impl<K: Ord, V> BTreeMap<K, V> {
         self.get(key).is_some()
     }
 
-    /// Panics if the range starts above its end, unless the map is empty.
+    /// Panics if the range starts above its end.
     #[inline]
     pub fn range<R: KeyRange<K> + Drop>(&self, range: R) -> Range<'_, K, V>
         ensures all {

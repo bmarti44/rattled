@@ -1,0 +1,22 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A backward range panics, also on an empty map or set.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::Excluded;
+
+#[unconfined]
+fn main() {
+    let mut map: BTreeMap<u8, u8> = BTreeMap::new();
+    let set: BTreeSet<u8> = BTreeSet::new();
+    println!("{} {} {}", map.range(2..2).count(), map.range_mut(2..=3).count(), set.range(4..).count());
+
+    let way = std::env::args().nth(1);
+    let count = match way.as_deref() {
+        Some("map") => map.range(3..2).count(),
+        Some("map_mut") => map.range_mut(3..=2).count(),
+        _ => set.range((Excluded(2), Excluded(2))).count(),
+    };
+    println!("it went on: {count}");
+}

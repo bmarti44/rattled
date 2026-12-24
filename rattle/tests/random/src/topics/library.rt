@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: more of the library's own methods, paths from a reference, and `eq` by value.
+// Changed by the Rattled project: more of the library's own methods, paths from a reference, `eq` by value, and no backward range on an empty map, which only we refuse if it never had an entry.
 
 //! The methods of `core` and `std`, on values that log, and against a trait's methods of the same names.
 //!
@@ -199,14 +199,14 @@ method_map: $call1-entry($item).$entry_use $call1-entry($item).$entry_use $call0
     let mut r = $other; r = $owning.zip($owning).collect()
 key_range: $item..$item $item..=$item $item.. ..$item ..=$item (Bound::$bound_kind($item),Bound::$bound_kind($item))
 bound_kind: Included Excluded
-method_tree_map: $call1-range($key_range) $call1-range($key_range).rev() $call0-first_key_value() $call0-last_key_value() $call0-pop_first() $call0-pop_last() $method_map $method_map $method_map $call0-iter() $call0-keys() $call0-values() $call1-range(..$item)
+method_tree_map: x.insert($item,$item);$call1-range($key_range) x.insert($item,$item);$call1-range($key_range).rev() $call0-first_key_value() $call0-last_key_value() $call0-pop_first() $call0-pop_last() $method_map $method_map $method_map $call0-iter() $call0-keys() $call0-values() $call1-range(..$item)
 type_tree_set: BTreeSet<T>
 new_tree_set: $filled_set-BTreeSet
 filled_set: {mute();~::<T>::new()} {mute();$owning.collect::<~<T>>()}
 look_tree_set: drain(x.iter());
 set_operation: union intersection difference symmetric_difference
 method_set: $call1-is_subset(&$other) $call1-is_superset(&$other) $call1-is_disjoint(&$other) $call1-retain($predicate) $call1-get(&$item) $call1-@set_operation(leak($other)) $method_collection $call0-len() $call1-contains(&$item) $call1-insert($item) $call1-insert($item) $call1-remove(&$item)
-method_tree_set: $call1-range($key_range) $call0-first() $call0-last() $call0-pop_first() $call0-pop_last() $method_set $method_set $method_set $call0-iter() $call1-extend($owning)
+method_tree_set: x.insert($item);$call1-range($key_range) $call0-first() $call0-last() $call0-pop_first() $call0-pop_last() $method_set $method_set $method_set $call0-iter() $call1-extend($owning)
 type_hash_map: HashMap<T,T>
 new_hash_map: {shuffle();$filled_map-HashMap}
 look_hash_map: drain_sorted(x.iter());

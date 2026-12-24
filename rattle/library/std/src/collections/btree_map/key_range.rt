@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an empty map checks the range too.
 
 //! The ranges that select some of a `BTreeMap`'s keys.
 
@@ -168,7 +169,6 @@ fn at_key<K, E: End<K>>(bound: &Bound<E>) -> Bound<&K>
 }
 
 impl<K: Ord, V> RawMap<K, V> {
-    /// An empty map doesn't check the range.
     #[inline(always)]
     pub(super) fn range<R: KeyRange<K>>(&self, range: &R) -> super::Range<'_, K, V>
         ensures {
@@ -180,11 +180,11 @@ impl<K: Ord, V> RawMap<K, V> {
             (is_backward K-Ord.cmp (R-KeyRange.start range.now) (R-KeyRange.end range.now) ≡ true) ⊎ bounds-panic
         }
     {
-        let ends = if self.len() == 0 { Ends { start: Unbounded, end: Unbounded } } else { checked_ends(range) };
+        let _len = self.len();
+        let ends = checked_ends(range);
         self.range_by(ends.start, ends.end, &|key: &K, stored: &K| K::cmp(key, stored))
     }
 
-    /// An empty map doesn't check the range.
     #[inline]
     pub(super) fn gaps_of<R: KeyRange<K>>(&self, range: &R) -> (Position, Position)
         ensures {
@@ -197,9 +197,7 @@ impl<K: Ord, V> RawMap<K, V> {
             (is_backward K-Ord.cmp (R-KeyRange.start range.now) (R-KeyRange.end range.now) ≡ true) ⊎ bounds-panic
         }
     {
-        if self.len() == 0 {
-            return (self.first_gap(), self.first_gap());
-        }
+        let _len = self.len();
         let ends = checked_ends(range);
         (self.start_at(ends.start), self.end_at(ends.end))
     }

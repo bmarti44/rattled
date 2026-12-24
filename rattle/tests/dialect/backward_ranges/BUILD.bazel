@@ -1,0 +1,25 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "PANICKED", "program_test")
+
+[
+    program_test(
+        name = way,
+        srcs = ["src/main.rs"],
+        arguments = [way],
+        interpret = False,
+        output = "expected.txt",
+        root = "src/main.rs",
+        status = PANICKED,
+        deps = ["//library/std"],
+    )
+    for way in [
+        "map",
+        "map_excluded",
+        "map_mut",
+        "map_mut_excluded",
+        "set",
+        "set_excluded",
+    ]
+]

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it says how a key is cloned.
+// Changed by the Rattled project: it says how a key is cloned, and an empty map has no backward range either.
 
 //! What the dialect means by `btree_map`.
 
@@ -144,14 +144,9 @@ impl<K: LooseOrd, V> BTreeMap<K, V> {
         self.0.range_mut_between(start, end)
     }
 
-    /// An empty map accepts any range.
     #[partial]
     #[inline]
     fn check_range<E: LooseOrd>(&self, start: Bound<&E>, end: Bound<&E>) {
-        if self.is_empty() {
-            return;
-        }
-
         let is_backward = match (start, end) {
             (Excluded(start), Excluded(end)) => LooseOrd::cmp(start, end).is_ge(),
             (Included(start) | Excluded(start), Included(end) | Excluded(end)) => {

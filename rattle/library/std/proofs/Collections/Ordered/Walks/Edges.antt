@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an empty map checks a range as any other does.
 
 -- The functions of `btree_map/edges.rt`.
 from RattleGenerated.Prelude use ThisTarget
@@ -33,7 +34,7 @@ from Rattle.std.specs.Collections.RawTree use RawMap, Searches, place, within
 from RattleGenerated.Prelude use Err
 from RattleOwnership.References use RefValue
 from native.Bits use two-pow-pos
-from native.List use length, lengths
+from native.List use length
 from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
@@ -338,18 +339,9 @@ as_read Unbounded = refl
 pub collections-btree_map-key_range-impl-RawMap-K-V-range-returns :
     needs.collections-btree_map-key_range-impl-RawMap-K-V-range-returns-goal
 collections-btree_map-key_range-impl-RawMap-K-V-range-returns g it valid =
-    let all = it.args.self.now.entries in
-    let range = it.args.range.now in
     let found = it.range_by.ensures.value g.K-Ord.cmp now
         (λ key. by_order g.K-Ord.cmp g.K-Ord.total key λ _ _ call. grind only call.lower) valid in
-    elim it.if-len-eq0.branch [
-      | inl way ↦
-          let empty : length all ≡ 0 = grind valid.counts in
-          is_nil it.range_by.result (grind only (found, empty, lengths))
-          ∙ sym (is_nil (in_range g.K-Ord.cmp all (g.R-KeyRange.start range) (g.R-KeyRange.end range))
-              (grind only (empty, lengths)))
-      | inr way ↦ grind (found, as_read it.fields_of-ends.start, as_read it.fields_of-ends.end)
-    ]
+    grind (found, as_read it.fields_of-ends.start, as_read it.fields_of-ends.end)
 
 -- ---- The leaves at a map's two ends
 

@@ -1,10 +1,10 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests that a map's seed differs between runs, and of keys that an attacker picks.
+# Changed by the Rattled project: tests that a map's seed differs between runs, of keys that an attacker picks, and of backward ranges.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:rules.bzl", "rattle_binary")
-load("//tests:defs.bzl", "program_test")
+load("//tests:defs.bzl", "PANICKED", "program_test")
 
 # Don't regenerate an output with the compiler that it tests.
 [
@@ -92,6 +92,24 @@ program_test(
     root = "tree_hashes.rt",
     deps = ["//library/std"],
 )
+
+[
+    program_test(
+        name = "backward_ranges." + way,
+        srcs = ["backward_ranges.rt"],
+        arguments = [way],
+        interpret = False,
+        output = "backward_ranges.stdout",
+        root = "backward_ranges.rt",
+        status = PANICKED,
+        deps = ["//library/std"],
+    )
+    for way in [
+        "map",
+        "map_mut",
+        "set",
+    ]
+]
 
 # Its impls owe laws, and it has no proofs.
 program_test(
