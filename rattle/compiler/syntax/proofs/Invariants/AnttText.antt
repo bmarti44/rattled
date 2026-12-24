@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a search takes `«a»` for `a`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod AnttText {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌, ◌<◌, ◌≤◌
+use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.syntax.crate.given {𝓁} as goal
 from Rattle.syntax.specs.AnttText use matched_len
 from Rattle.syntax.specs.Internal.Cursor use open_comments
@@ -15,6 +17,11 @@ abbrev pub antt_text-has_name : goal.antt_text-has_name-given {0}
 antt_text-has_name = record {
   loop-index = λ now. record { comments_fit : open_comments now.mode ≤ now.index };
   loop-index-measure = λ now. length now.text - now.index;
+}
+
+abbrev pub antt_text-end_of_name : goal.antt_text-end_of_name-given {0}
+antt_text-end_of_name = record {
+  loop-byte = λ now. loops.Counted now.byte-iterator-initial now.byte-iterator λ byte-index. Unit;
 }
 
 abbrev pub antt_text-close_brace : goal.antt_text-close_brace-given {0}

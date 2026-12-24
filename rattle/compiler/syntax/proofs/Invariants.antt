@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a search takes `«a»` for `a`.
 
 mod invariants {𝓁} where
 pub mod View
@@ -14,7 +15,8 @@ pub mod Glance
 pub mod Escapes
 pub mod AnttText
 pub from Rattle.syntax.crate.invariants.AnttText {𝓁} use
-    antt_text-antt_without_comments, antt_text-close_brace, antt_text-has_name
+    antt_text-antt_without_comments, antt_text-close_brace, antt_text-end_of_name,
+    antt_text-has_name
 pub from Rattle.syntax.crate.invariants.Escapes {𝓁} use escapes-hexadecimal
 pub from Rattle.syntax.crate.invariants.Glance {𝓁} use glance-impl-Words-a-next
 pub from Rattle.syntax.crate.invariants.Input {𝓁} use

@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure,
-// operators beside a triple, and the names in a closure's spec, also by a `let` or a λ, and IO with
-// no limit.
+// operators beside a triple, the names in a closure's spec, also by a `let` or a λ, IO with no
+// limit, and escaped names.
 
 //! Sections as in `refused.rt`, about marks, `main` and a function's `spec`.
 
@@ -35,6 +35,23 @@ pub fn f(n: u8)
 pub fn f(a: u8, b: u8)
     spec {
         λ run. total_triple (λ _ _ a b. panics_only_if (Lift (a < b))) (λ _ _ a b. b < 9) run
+          λ _ _ _ _ _ _. ⊤
+    }
+{
+}
+
+// ---- It does under an escaped name: MisplacedBinder
+
+pub fn f(n: u8)
+    spec { λ run. «total_triple» (λ _ _ _. panics_only_if ⊥) (λ _ n _. ⊤) run λ _ _ _ _ _. ⊤ }
+{
+}
+
+// ---- And each parameter may be in its place: accepted
+
+pub fn f(a: u8, b: u8)
+    spec {
+        λ run. «total_triple» (λ _ _ a b. panics_only_if (Lift (a < b))) (λ _ _ a b. b < 9) run
           λ _ _ _ _ _ _. ⊤
     }
 {
@@ -659,6 +676,15 @@ pub fn f(x: u8) -> u8
     x
 }
 
+// ---- A limit has to spell `this-clauses` with no escape: has no description
+
+pub fn f(x: u8) -> u8
+    ensures { result ≡ x }
+    spec { λ run. limited_to (λ _ _. no_effects) «this-clauses» run }
+{
+    x
+}
+
 // ---- A limit may stand beside a panics_only_if: accepted
 
 pub fn f()
@@ -764,6 +790,16 @@ pub fn f(n: u8) -> u8
     requires { 0 < n }
     ensures { result ≡ n }
     spec { λ run. total (λ _ _. no_effects) requires run ensures }
+{
+    n
+}
+
+// ---- It has to spell them with no escape: NotOneTripleOfClauses
+
+pub fn f(n: u8) -> u8
+    requires { 0 < n }
+    ensures { result ≡ n }
+    spec { λ run. total (λ _ _. no_effects) «requires» run ensures }
 {
     n
 }

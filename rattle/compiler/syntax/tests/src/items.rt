@@ -321,6 +321,28 @@ fn a_clause_ends_where_antt_ends_it() {
     check_clause(" a // b ");
 }
 
+fn mentions(text: &str) -> bool {
+    syntax::antt_mentions(text.as_bytes(), b"a.b")
+}
+
+#[test]
+fn a_search_finds_a_name_as_antt_does() {
+    for text in [
+        "a.b", "f a.b x", "(a.b)", "λ a.b. x", "⦃x = a.b⦄", "⦃a.b⦃", "a.b\"\"", "a.b@x",
+        "«a».«b»", "f a.«b»;", "«a».b)", "a.«b»--x", "«--» a.b",
+    ] {
+        assert!(mentions(text), "{text}");
+    }
+    for text in [
+        "a.b.c", "x.a.b", "a.bc", "-- a.b", "{- a.b -}", "\"a.b\"",
+        "«a».«b».c", "x.«a».b", "a.«bc»", "«ab»", "◌«a».b",
+    ] {
+        assert!(!mentions(text), "{text}");
+    }
+    assert!(syntax::antt_reads("f «a».«b».c".as_bytes(), b"a.b"));
+    assert!(!syntax::antt_reads("f x.«a».b.c".as_bytes(), b"a.b"));
+}
+
 #[test]
 fn a_clause_of_several_lines_starts_below_its_brace() {
     check(

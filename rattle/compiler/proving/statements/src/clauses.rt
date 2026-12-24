@@ -417,9 +417,7 @@ fn add_fields(keyword: &str, fields: &[Clause<'_>], all: &mut Vec<Wording>)
 
 /// Whether a clause's text has this variable or path, alone or before more fields. Its names may be escaped.
 pub(crate) fn reads(text: &str, path: &str) -> bool {
-    let unescaped = text.replace("«", "").replace("»", "");
-    let plain = unescaped.replace("⦃", " ").replace("⦄", " ");
-    syntax::antt_reads(plain.as_bytes(), path.as_bytes())
+    syntax::antt_reads(text.as_bytes(), path.as_bytes())
 }
 
 /// A line that may have a comment keeps its end, or that comment would take in the later lines.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a search finds a name in `«»`, and before each sign that ends one.
 
 //! Finds where a piece of antt text ends, by antt's own rules for comments and strings.
 
@@ -92,7 +93,8 @@ fn close_brace(text: &[u8]) -> Option<usize>
     None
 }
 
-/// Whether the text has this name outside comments and strings, and not as part of a longer dotted one.
+/// Whether the text has this name outside comments and strings, and not as part of a longer dotted one. AnTT takes
+/// `«a».b` for `a.b`, and so does this.
 pub fn antt_mentions(text: &[u8], name: &[u8]) -> bool {
     has_name(text, name, false)
 }
@@ -107,13 +109,8 @@ fn has_name(text: &[u8], name: &[u8], may_have_fields: bool) -> bool {
     let mut index = 0;
     while index < text.len() {
         if matches!(mode, Mode::Gap)
-            && text.split_at(index).1.starts_with(name)
-            && is_whole_name(
-                text,
-                index,
-                index.saturating_add(name.len()),
-                may_have_fields,
-            )
+            && let Some(end) = end_of_name(text, index, name)
+            && is_whole_name(text, index, end, may_have_fields)
         {
             return true;
         }
@@ -131,20 +128,49 @@ fn has_name(text: &[u8], name: &[u8], may_have_fields: bool) -> bool {
     false
 }
 
-fn is_whole_name(text: &[u8], start: usize, end: usize, may_have_fields: bool) -> bool {
-    let next = byte_at(text, end);
-
-    // The dot of `λ x. ` is no part of a name.
-    let may_have_dot = may_have_fields || ends_name(byte_at(text, end.saturating_add(1)));
-    (start == 0 || byte_at(text, start - 1) != b'.')
-        && (ends_name(next) || next == b'.' && may_have_dot)
+/// The end of the name, but for a last `»`, if the text has it at `start`.
+fn end_of_name(text: &[u8], start: usize, name: &[u8]) -> Option<usize> {
+    let mut end = start;
+    for &byte in name {
+        end = after_quote(text, end);
+        if byte_at(text, end) != byte {
+            return None;
+        }
+        end = end.saturating_add(1);
+    }
+    Some(end)
 }
 
-fn ends_name(byte: u8) -> bool {
-    matches!(
-        byte,
-        0 | b' ' | b'\n' | b'\r' | b'(' | b')' | b'{' | b'}' | b';' | b','
-    )
+/// The place behind the `«` or `»` that may be here.
+fn after_quote(text: &[u8], index: usize) -> usize {
+    let quote = (byte_at(text, index), byte_at(text, index.saturating_add(1)));
+    if matches!(quote, (0xc2, 0xab | 0xbb)) {
+        index.saturating_add(2)
+    } else {
+        index
+    }
+}
+
+fn is_whole_name(text: &[u8], start: usize, end: usize, may_have_fields: bool) -> bool {
+    let next = after_quote(text, end);
+    if start > 0 && byte_at(text, start - 1) == b'.' {
+        false
+    } else if byte_at(text, next) == b'.' {
+        // The dot of `λ x. ` is no part of a name.
+        may_have_fields || ends_name(text, next.saturating_add(1))
+    } else {
+        next != end || ends_name(text, end)
+    }
+}
+
+fn ends_name(text: &[u8], index: usize) -> bool {
+    let first = byte_at(text, index);
+    matches!(first, 0 | b'\r')
+        || ends_word(
+            first,
+            byte_at(text, index.saturating_add(1)),
+            byte_at(text, index.saturating_add(2)),
+        )
 }
 
 /// The text with spaces in place of its comments. Its lines stay as they are.
