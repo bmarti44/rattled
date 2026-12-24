@@ -492,7 +492,9 @@ fn earlier_end(
     requires { AreRead arguments.now × HasToken arguments.now first }
     ensures { IfOk result (λ end. IfSome end (CanCut arguments.now)) }
 {
-    use TokenKind::{Bang, DotDot, Gt, OpenBrace, OpenParen, Or, Pound, Shr};
+    use TokenKind::{
+        Bang, Break, DotDot, DotDotEq, Gt, OpenBrace, OpenParen, Or, Pound, Return, Shr,
+    };
 
     let is_pattern = matches!(nonterminal, Nonterminal::Pattern | Nonterminal::Alternative);
     let mut token = first;
@@ -516,6 +518,11 @@ fn earlier_end(
             (Open(Path), Plain(OpenBrace)) => is_in_expression,
             // The parser would take a lone `..` for the start of a range.
             (Open(Pat | PatParam), after) if is_pattern => after != Plain(Or),
+            // This attribute is the operand's.
+            (
+                Plain(Return | Break | TokenKind::Lifetime | DotDot | DotDotEq),
+                Plain(Pound),
+            ) if is_in_expression => false,
             // The parser may not have been shown this attribute.
             (_, Plain(Pound)) => nonterminal != Nonterminal::Item,
             (before, after) => {

@@ -162,6 +162,11 @@ fn a_range_or_a_break_ends_before_what_can_not_belong_to_it() {
     for arguments in ["a .. b == c", "break as u8", "x = a .. == b"] {
         assert_eq!(expand(rules, arguments), Ok("struct Expr ;".to_string()), "{arguments}");
     }
+    for start in ["..", "a ..", "return", "break", "break 'a"] {
+        let arguments = format!("{start} #[allow(unused)] a");
+        assert_eq!(expand(rules, &arguments), Ok("struct Expr ;".to_string()), "{arguments}");
+    }
+    assert_eq!(expand(rules, "a #[allow(unused)] a"), Ok("struct Other ;".to_string()));
     // Rust may read these as expressions, so no other rule can be right.
     for arguments in ["return gen", "break gen", "0 .. gen", "..= gen"] {
         assert!(expand(rules, arguments).is_err(), "{arguments}");
