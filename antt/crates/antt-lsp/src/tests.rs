@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: tests of a message's header, of positions and of addresses.
+// Changed by the Rattled project: tests of a message's header, of positions, of addresses and of a hover's format.
 
 //! A scripted editor session against a stub front end: framing, the request loop, position
 //! and token encoding, and the protocol shapes the editor relies on.
@@ -274,12 +274,21 @@ impl Analysis for StubAnalysis {
             let (span, site) = (Span::new(0, w.len()), self.definition(offset).remove(0));
             declared_names.insert(0, antt_ide::NameInText { span, site });
         }
+        // (the word `quoted` has a use's type, a context and a doc as well)
+        let (instantiated, context, doc) = match w {
+            "quoted" => (
+                Some(format!("{w} : Word")),
+                Some("x : Word".to_owned()),
+                Some("the doc".to_owned()),
+            ),
+            _ => (None, None, None),
+        };
         Some(Hover {
             span,
             declared: format!("{w} : Word"),
-            instantiated: None,
-            context: None,
-            doc: None,
+            instantiated,
+            context,
+            doc,
             declared_names,
             instantiated_names: Vec::new(),
             // (a word of the stub's that begins with `long` counts as cut, by the bound that its next letter names)
@@ -744,6 +753,33 @@ fn importing_session(
 fn hover_request() -> Value {
     json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
         "params": {"textDocument": {"uri": URI}, "position": {"line": 0, "character": 1}}})
+}
+
+/// A hover comes in the first format of the editor's that the server knows, and in Markdown if there
+/// is none. Plain text has every part of it, and no code fences.
+#[test]
+fn a_hover_comes_in_the_format_that_the_editor_prefers() {
+    let plain = "quoted : Word\n\nat this use:\nquoted : Word\n\ncontext:\nx : Word\n\nthe doc";
+    let fenced = "```antt\nquoted : Word\n```\n\nat this use:\n```antt\nquoted : Word\n```\n\ncontext:\n```antt\nx : Word\n```\n\nthe doc";
+    let plain = json!({"kind": "plaintext", "value": plain});
+    let markdown = json!({"kind": "markdown", "value": fenced});
+    for (formats, expected) in [
+        (json!(["plaintext", "markdown"]), &plain),
+        (json!(["html", "plaintext"]), &plain),
+        (json!(["markdown", "plaintext"]), &markdown),
+        (json!([]), &markdown),
+        (Value::Null, &markdown),
+    ] {
+        let capabilities = json!({"textDocument": {"hover": {"contentFormat": formats}}});
+        let (out, _) = session(&[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": capabilities}}),
+            json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+                "textDocument": {"uri": URI, "languageId": "antt", "version": 1, "text": "quoted"}}}),
+            hover_request(),
+        ]);
+        let reply = out.iter().find(|msg| msg["id"] == 2).expect("hover");
+        assert_eq!(&reply["result"]["contents"], expected, "{formats}");
+    }
 }
 
 fn save_notification() -> Value {

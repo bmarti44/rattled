@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a position is as large as the editor says, and all forms of a local file's address are one.
+// Changed by the Rattled project: a position is as large as the editor says, all forms of a local file's address are one, and a hover can be plain text.
 
 //! The request loop and the open-document store.
 
@@ -50,6 +50,8 @@ pub struct Server<'f> {
     front_ends: &'f [&'f dyn FrontEnd],
     docs: HashMap<String, Document>,
     initialized: bool,
+    /// Whether the editor prefers a hover in plain text to one in Markdown.
+    plaintext_hover: bool,
     shutdown: bool,
     /// When the files the open documents' analyses read were last checked for changes on disk.
     looked: Option<std::time::Instant>,
@@ -153,6 +155,7 @@ impl<'f> Server<'f> {
             front_ends,
             docs: HashMap::new(),
             initialized: false,
+            plaintext_hover: false,
             shutdown: false,
             looked: None,
             look_every: std::time::Duration::from_secs(1),
@@ -205,6 +208,11 @@ impl<'f> Server<'f> {
             )),
             "initialize" => {
                 self.initialized = true;
+                // (the formats that it takes, the preferred one first)
+                let formats = &params["capabilities"]["textDocument"]["hover"]["contentFormat"];
+                let known = |it: &&Value| **it == "plaintext" || **it == "markdown";
+                let first = formats.as_array().and_then(|all| all.iter().find(known));
+                self.plaintext_hover = first.is_some_and(|it| it == "plaintext");
                 Ok(self.capabilities())
             }
             "shutdown" => {
@@ -490,6 +498,10 @@ impl<'f> Server<'f> {
     }
 
     fn hover(&mut self, params: &Value) -> Result<Value, RpcError> {
+        let (kind, open, close) = match self.plaintext_hover {
+            true => ("plaintext", "", ""),
+            false => ("markdown", "```antt\n", "\n```"),
+        };
         let Some((doc, analysis, offset)) = self.doc_at(params)? else {
             return Ok(Value::Null);
         };
@@ -498,18 +510,18 @@ impl<'f> Server<'f> {
         };
         let idx = LineIndex::new(&doc.text);
         let (declared, instantiated) = h.shown();
-        let mut md = format!("```antt\n{declared}\n```");
+        let mut value = format!("{open}{declared}{close}");
         if let Some(inst) = &instantiated {
-            md += &format!("\n\nat this use:\n```antt\n{inst}\n```");
+            value += &format!("\n\nat this use:\n{open}{inst}{close}");
         }
         if let Some(cx) = &h.context {
-            md += &format!("\n\ncontext:\n```antt\n{cx}\n```");
+            value += &format!("\n\ncontext:\n{open}{cx}{close}");
         }
         if let Some(doc) = &h.doc {
-            md += &format!("\n\n{doc}");
+            value += &format!("\n\n{doc}");
         }
         Ok(json!({
-            "contents": {"kind": "markdown", "value": md},
+            "contents": {"kind": kind, "value": value},
             "range": idx.range_json(h.span.start as usize, h.span.end as usize),
         }))
     }
