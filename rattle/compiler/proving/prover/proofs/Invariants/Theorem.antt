@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Dangling` is new.
 
 pub mod Assembly
 pub mod Checking
 pub mod Claims
+pub mod Dangling
 pub mod HiddenErrors
 pub mod Laws
 pub mod Sizes

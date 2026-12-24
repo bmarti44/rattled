@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Dangling` is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Theorem {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -7,6 +8,7 @@ pub mod Stating
 pub mod Sizes
 pub mod Laws
 pub mod HiddenErrors
+pub mod Dangling
 pub mod Claims
 pub mod Checking
 pub mod Assembly

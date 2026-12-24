@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: dangling.rt reads `file_of`.
 
 //! Refuses a `prove!` that nothing would check. This is trusted.
 //!
@@ -230,7 +231,7 @@ fn claims_in(body: Ranged<'_>) -> Vec<(u32, Span)> {
 }
 
 #[never_panics]
-fn file_of(source: &Crate<'_>, headers: &Headers, function: ItemId) -> u32 {
+pub(super) fn file_of(source: &Crate<'_>, headers: &Headers, function: ItemId) -> u32 {
     match headers.locations.get(&function) {
         Some(header) => source.file_of_body(function, *header),
         None => 0,

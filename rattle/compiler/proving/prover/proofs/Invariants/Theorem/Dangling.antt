@@ -1,0 +1,20 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Dangling {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.prover.crate.given {𝓁} as goal
+
+abbrev pub theorem-dangling-any_needs : goal.theorem-dangling-any_needs-given {0}
+theorem-dangling-any_needs = record {
+  loop-term = λ now. loops.Counted now.term-iterator-initial now.term-iterator λ term-index. Unit;
+}
+
+abbrev pub theorem-dangling-calls_in : goal.theorem-dangling-calls_in-given {0}
+theorem-dangling-calls_in = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+}

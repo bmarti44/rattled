@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
-// clauses.rt is new, and names are refused that look like others, in a closure or for a library's.
+// clauses.rt and dangling.rt are new, and names are refused that look like others, in a closure or for a library's.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -10,6 +10,7 @@ mod authored;
 mod checking;
 mod claims;
 mod clauses;
+mod dangling;
 pub(crate) mod foreign;
 pub(crate) mod hidden_errors;
 mod homes;
@@ -375,6 +376,7 @@ impl Prover {
             pool,
         );
 
+        let dangling = dangling::check(source, solved, &plan, &headers);
         let claims = Claims::new(source, solved, &selected, &headers, &generated, &mut given);
         let mut theorems = cite_proofs(
             &plan,
@@ -471,6 +473,7 @@ impl Prover {
         std::mem::forget((plan, hiding, debts, answers, words, owed, laws));
         std::mem::forget((headers, known, inferred));
         let (checked, machine_code) = outcome?;
+        dangling?;
         match layers {
             Some(layers) => Ok(Some((completed(layers, machine_code, foreign), checked))),
             None => Ok(None),

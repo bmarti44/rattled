@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: marks on a default body and on a closure, and an unproved module's name.
+# Changed by the Rattled project: marks on a default body and on a closure, and an unproved module's
+# name, and calls that `#[may_dangle]` rules out.
 
 # Only a generated proof checks a prove!, so one that it doesn't reach is refused.
 source "$(dirname "$0")/steps.sh"
@@ -114,6 +115,47 @@ refused "fn f(n: u8) -> u8 {
 }" "$unchecked" 2 Invariants.antt
 
 refused 'fn f() { return; prove! { ⊥ }; }' "$unchecked" 1
+
+# The generator refuses such a call, but a block that is proved by hand has any statement. This one is never reached.
+cat > "$work/Invariants.antt" << 'END'
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.app.crate.given use f-step-given
+abbrev pub f-step {𝓁} : (generics : _) → f-step-given {𝓁, _} generics
+f-step _ = record { requires = λ _. ⊥; ensures = λ _ _. Unit {0} }
+END
+cat > "$work/Lib.antt" << 'END'
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.app.crate.needs {𝓁} as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSep.Obtaining use learn
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepScript {𝓁} use ◌>>=◌
+from RattleTypes.Observing use observed_possible
+from RattleTyping.Entry {𝓁} use Entry
+from std.List use [], ◌∷◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
+  pub f-step : (e : Entry needs.f-subject) → needs.f-step-goal e
+  f-step e h _ _ = do
+    asked ← learn [ "requires" ] (observed_possible _)
+    absurd asked.1.lower
+END
+marked='is safe if its type mentions one that is marked'
+stop='fn stop() ensures { ⊥ } { loop {} } trait Visit<T> { fn visit(&self, it: &T); }
+fn apply<#[may_dangle] T, F: Fn(&T) + Unconditional>(visit: &F, it: &T) {}'
+for case in 'visit: fn(&T), it: &T|visit(it);' 'visit: &dyn Visit<T>, it: &T|visit.visit(it);' \
+  'visit: fn(&T), it: &T|apply(&visit, it);'; do
+  refused "$stop fn f<#[may_dangle] T>(${case%|*}) { stop(); 'step: { ${case#*|} } }" "$marked" 1 Invariants.antt Lib.antt
+done
+echo "$stop fn f<#[may_dangle] T>(it: &T, visit: fn(&u8)) { stop(); 'step: { visit(&0); let _same = it; } }" > "$work/app.rt"
+proving_step theorem app --interface "$work/core.interface" --contracts "$work/core.contracts" \
+  --antt "Invariants.antt=$work/Invariants.antt" --antt "Lib.antt=$work/Lib.antt" "$work/app.rt"
 
 # This closure is elaborated once for each pattern, and its claim is an ordinary goal.
 refused 'fn f(p: (u8, u8)) { match p { (1, x) | (x, 2) if (|| { prove! { ⊥ }; true })() => {} _ => {} } }' 'goal prove' 1

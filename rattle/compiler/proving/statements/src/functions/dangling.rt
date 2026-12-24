@@ -1,14 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `marked_parameters` was the generator's.
 
 //! A function asks no token for a type parameter that it or its impl marks `#[may_dangle]`, nor does the default
 //! of a supplied method.
 
+use crate::scope::implicit::enclosing_function;
 use crate::{Located, Summaries};
 use base::{Name, checked};
 use std::collections::BTreeMap;
 use syntax::ItemKind;
-use types::{KindRef, OwnerRef, Parameter};
+use types::{ItemRef, KindRef, OwnerRef, Parameter};
 
 pub(crate) fn note_marks(all: &[Located<'_>], summaries: &mut Summaries) {
     let mut of_impls = BTreeMap::new();
@@ -38,6 +40,21 @@ pub(crate) fn note_marks(all: &[Located<'_>], summaries: &mut Summaries) {
             }
         }
     }
+}
+
+/// The marked types of the function, or of the one that a closure or an `async` block is in. A `drop` adds
+/// the bounds that mention one, for their associated types.
+pub fn marked_parameters(summaries: &Summaries, written: ItemRef<'_>) -> Vec<u32> {
+    let function = match enclosing_function(written) {
+        Ok(Some(outer)) => outer.item(),
+        _ => written,
+    };
+
+    let mut marked = summaries.dangling(function.id());
+    if function.is_of_written_drop() {
+        marked.append(&mut function.dangling_parameters());
+    }
+    marked
 }
 
 fn marked_in(item: syntax::Item<'_>) -> Vec<Name> {

@@ -1,0 +1,152 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Refuses a call through a function pointer or a `dyn` whose type mentions one that its function marks
+//! `#[may_dangle]`. This is trusted.
+//!
+//! The logic asks for no proof that the types of such a call still live, but what it calls may read their values.
+//! The generator refuses it too, but doesn't see what is proved by hand.
+
+ghost { from Rattle.body.specs.Ranges use CalleeIn, OperandIn };
+ghost { from Rattle.types.specs.Table use Has };
+ghost { from RattleLemmas.Quantifiers use All };
+
+use super::claims::file_of;
+use crate::generated::SolvedItem;
+use crate::headers::Headers;
+use crate::{Crate, Error};
+use antt::Location;
+use base::Span;
+use body::{Callee, Operand, Point, Ranged, Statement};
+use goals::Plan;
+use types::{Head, Items, LangItem, Table, Ty};
+
+const REFUSED: &str =
+    "nothing shows that a call through a pointer or a `dyn` is safe if its type mentions one that is marked `#[may_dangle]`";
+
+#[never_panics]
+pub(super) fn check(
+    source: &Crate<'_>,
+    solved: &[SolvedItem<'_>],
+    plan: &Plan<'_>,
+    headers: &Headers,
+) -> Result<(), Vec<Error>> {
+    let mut errors = Vec::new();
+    for it in solved {
+        for ((id, _), body) in it.item.bodies().iter().zip(it.ranged.iter()) {
+            let Some(callee) = plan.callee(plan.items().in_mir(*id)) else {
+                continue;
+            };
+            let marked = statements::marked_parameters(plan.summaries(), callee.function.item());
+            for span in &calls_in(plan.items(), *body, &marked) {
+                let place = Location::new(file_of(source, headers, *id), *span);
+                errors.push(Error::NoRule(place, String::from(REFUSED)));
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+#[never_panics]
+fn calls_in(items: &Items, body: Ranged<'_>, marked: &[u32]) -> Vec<Span> {
+    let mut found = Vec::new();
+    for index in 0..body.on_cancel().end().index() {
+        let point = Point::from_index(index);
+        if let Statement::Call(_, id, operands) = *body.statement(point)
+            && needs_marked(
+                items,
+                body,
+                body.callee(id),
+                body.operands(operands),
+                marked,
+            )
+        {
+            found.push(body.site(point).span());
+        }
+    }
+    found
+}
+
+#[never_panics]
+fn needs_marked(
+    items: &Items,
+    body: Ranged<'_>,
+    callee: Callee,
+    operands: &[Operand],
+    marked: &[u32],
+) -> bool
+    requires callee { CalleeIn body.function.now callee }
+    requires operands { All (OperandIn body.function.now) operands.now }
+{
+    let table = body.table();
+    match callee {
+        Callee::Indirect(pointer) => mentions(table, body.declaration(pointer).ty, marked),
+        Callee::DynMethod { .. } => match operands.first() {
+            Some(object) => mentions(table, body.operand_type(*object), marked),
+            None => false,
+        },
+        Callee::Function(id, arguments) => {
+            let is_opening = matches!(
+                items.find(id).and_then(|it| it.lang()),
+                Some(LangItem::OpenRef | LangItem::OpenMut | LangItem::OpenBox)
+            );
+            any_needs(table, body.terms(arguments), is_opening, marked)
+        }
+        Callee::Method {
+            witness,
+            arguments,
+            ..
+        } => {
+            any_needs(table, &[witness], false, marked)
+                || any_needs(table, body.terms(arguments), false, marked)
+        }
+    }
+}
+
+/// An opening calls what its `dyn` hides. Any other callee may call a pointer that it is given as a closure.
+#[never_panics]
+fn any_needs(table: &Table, terms: &[Ty], is_opening: bool, marked: &[u32]) -> bool
+    requires { All (Has table.now) terms.now }
+{
+    for &term in terms {
+        if needs(table, term, is_opening, marked) {
+            return true;
+        }
+    }
+    false
+}
+
+#[never_panics]
+fn needs(table: &Table, term: Ty, is_opening: bool, marked: &[u32]) -> bool
+    requires { Has table.now term }
+{
+    (is_opening || table.any_part(term, |part| is_called_pointer(table, part)))
+        && mentions(table, term, marked)
+}
+
+/// Whether it is a pointer's witness for an `Fn`, `FnMut` or `FnOnce` bound.
+#[never_panics]
+fn is_called_pointer(table: &Table, part: Ty) -> bool
+    requires { Has table.now part }
+{
+    matches!(table.head_at(part), Head::BuiltIn(_))
+        && matches!(
+            table.children_at(part).first().map(|it| table.head_at(*it)),
+            Some(Head::Function { .. })
+        )
+}
+
+#[never_panics]
+fn mentions(table: &Table, ty: Ty, marked: &[u32]) -> bool
+    requires { Has table.now ty }
+{
+    table.any_part(
+        ty,
+        |part| matches!(table.head_at(part), Head::Parameter(index) if marked.contains(&index)),
+    )
+}

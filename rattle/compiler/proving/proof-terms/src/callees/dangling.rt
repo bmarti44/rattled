@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `marked_parameters` is in `statements`, where the theorem's check reads it too.
 
 //! Refuses the uses of what a function marks `#[may_dangle]`.
 
@@ -77,7 +78,9 @@ impl<'a> Builder<'a> {
 
     /// The logic asks no token for the types of such a call, but code that has no proof may still read them.
     pub(crate) fn check_unmarked(&self, code: &Type<'a>) -> Result<(), Unsupported> {
-        let (marked, mut walk) = (self.marked_parameters()?, Preorder::of(code));
+        let written = self.written_function().item();
+        let marked = statements::marked_parameters(self.plan.summaries(), written);
+        let mut walk = Preorder::of(code);
         while let Some(it) = walk.next() {
             if matches!(it.head, Head::Parameter(index) if marked.contains(&index)) {
                 return self.unsupported(
@@ -102,21 +105,5 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(())
-    }
-
-    /// The marked types of the function, or of the one that a closure or an `async` block is in. A `drop` adds
-    /// the bounds that mention one, for their associated types.
-    fn marked_parameters(&self) -> Result<Vec<u32>, Unsupported> {
-        let own = self.written_function().item();
-        let function = match self.stated(statements::enclosing_function(own))? {
-            Some(outer) => outer.item(),
-            None => own,
-        };
-
-        let mut marked = self.plan.summaries().dangling(function.id());
-        if function.is_of_written_drop() {
-            marked.append(&mut function.dangling_parameters());
-        }
-        Ok(marked)
     }
 }

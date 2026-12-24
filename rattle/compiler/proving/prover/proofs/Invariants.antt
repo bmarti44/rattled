@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Theorem.Dangling` is new.
 
 mod invariants {𝓁} where
 pub mod Theorem
@@ -118,6 +119,8 @@ pub from Rattle.prover.crate.invariants.Theorem.Assembly {𝓁} use
 pub from Rattle.prover.crate.invariants.Theorem.Checking {𝓁} use theorem-checking-explain_missing
 pub from Rattle.prover.crate.invariants.Theorem.Claims {𝓁} use
     theorem-claims-claims_in, theorem-claims-impl-Claims-add_item
+pub from Rattle.prover.crate.invariants.Theorem.Dangling {𝓁} use
+    theorem-dangling-any_needs, theorem-dangling-calls_in
 pub from Rattle.prover.crate.invariants.Theorem.HiddenErrors {𝓁} use
     theorem-hidden_errors-advice_for
 pub from Rattle.prover.crate.invariants.Theorem.Laws {𝓁} use theorem-laws-explain_missing
