@@ -1,0 +1,131 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("//tests:defs.bzl", "OVERFLOWED", "program_test")
+
+# In both dialects and at each level, they die of SIGTRAP and say why.
+[
+    program_test(
+        name = "%s_%s" % (program, extension),
+        srcs = [
+            "src/recursion.rt",
+            "src/%s.%s" % (program, extension),
+        ],
+        interpret = False,
+        optimize_too = True,
+        proved = False,
+        root = "src/%s.%s" % (program, extension),
+        status = OVERFLOWED,
+        ulimits = [
+            "-s 8192",
+            "-v 1000000",
+        ],
+        deps = ["//library/std"],
+    )
+    for program in [
+        "heap",
+        "request",
+        "stack",
+        "thread",
+    ]
+    for extension in [
+        "rs",
+        "rt",
+    ]
+]
+
+# Proved ones die of the same signal and say nothing, also with a conditional verdict.
+program_test(
+    name = "proved",
+    srcs = [
+        "src/recursion.rt",
+        "src/stack.rt",
+    ],
+    interpret = False,
+    optimize_too = True,
+    root = "src/stack.rt",
+    status = OVERFLOWED,
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "conditional",
+    srcs = [
+        "src/conditional.rt",
+        "src/recursion.rt",
+    ],
+    axioms = ["conditional"],
+    cc_deps = [],
+    interpret = False,
+    optimize_too = True,
+    root = "src/conditional.rt",
+    status = OVERFLOWED,
+)
+
+program_test(
+    name = "hosted",
+    srcs = [
+        "src/recursion.rt",
+        "src/stack.rt",
+    ],
+    cc_deps = [],
+    interpret = False,
+    optimize_too = True,
+    proved = False,
+    root = "src/stack.rt",
+    status = OVERFLOWED,
+    deps = ["//library/std"],
+)
+
+rattle_library(
+    name = "library",
+    srcs = [
+        "src/library.rt",
+        "src/recursion.rt",
+    ],
+    proved = False,
+    root = "src/library.rt",
+    rust_deps = [],
+    deps = ["//library/std"],
+)
+
+rattle_exports(
+    name = "exports",
+    crate = ":library",
+)
+
+cc_binary(
+    name = "image",
+    srcs = ["main.c"],
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+rattle_join(
+    name = "joined",
+    crate = ":library",
+    image = ":image",
+)
+
+sh_test(
+    name = "ends_test",
+    size = "small",
+    srcs = ["ends.sh"],
+    args = [
+        "$(rootpath stack_rt)",
+        "$(rootpath hosted)",
+        "$(rootpath joined)",
+    ],
+    data = [
+        ":hosted",
+        ":joined",
+        ":stack_rt",
+        "//tests:ran_out.txt",
+    ],
+    tags = [
+        "runs_program",
+    ],
+)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the overflow routine is an argument.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Root {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -44,6 +45,7 @@ object-returns known =
       simp (known.has_clock.ensures.value, known.symbol.ensures.value,
           known.stack_size.ensures.value, same)
         at known.start-start.ensures.value)
+      known.breakpoint.ensures.value
 
 pub routine-returns : goal.routine-returns-goal
 routine-returns known = λ _ meets. record {

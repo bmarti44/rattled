@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the executable gets the runtime of a build with no proofs.
 
-//! Builds an executable from all its crates' MIR, as a verdict does, but with no proofs.
+//! Builds an executable from all its crates' MIR, as a verdict does, but with no proofs. A second link
+//! gives the same code the runtime that says why a program ends.
 
 use crate::{config, proved};
 use backend::Program;
@@ -42,7 +44,13 @@ pub fn write_executable(
         runtime: arguments.runtime(),
     };
     let message = match proved::build(arguments, program, config::of(arguments), pool) {
-        Ok(built) => return disk::write_executable(arguments.output, &built.bytes),
+        Ok(built) => {
+            let executable = built
+                .unlinked
+                .link(arguments.limits, arguments.runtime(), pool)
+                .map_err(|error| steps::link_error(arguments, &error))?;
+            return disk::write_executable(arguments.output, &executable);
+        }
         Err(message) => message,
     };
 

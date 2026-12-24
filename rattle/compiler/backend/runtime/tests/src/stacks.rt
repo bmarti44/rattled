@@ -1,35 +1,56 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of what a program says that runs out of stack or memory.
 
-//! Which mappings rule out huge pages. The compiler's theorem allows either choice.
+//! What some routines hold. The compiler's theorem allows huge pages for a stack or not, and lets no
+//! program say that it ran out.
 
 use crate::declare;
-use object::{Contents, Runtime, Symbol};
-use runtime::{Calls, RuntimeConfig};
+use object::{Contents, Object, Runtime, Symbol};
+use runtime::{Calls, RuntimeConfig, Starter};
 
-/// Whether the routine's code has these flags as an immediate.
-fn has_flags(routine: Runtime, flags: u32) -> bool {
-    let wanted = flags.to_le_bytes();
-    let object = runtime::object(
+fn proved_object() -> Object {
+    runtime::object(
         declare("main"),
         &Calls::all(),
         &runtime::Fills::new(),
         RuntimeConfig::new(0),
         0,
-    );
+    )
+}
 
+fn unproved_object(starter: Starter, is_proved: bool) -> Object {
+    runtime::unproved_object(
+        declare("main"),
+        starter,
+        is_proved,
+        &Calls::all(),
+        &runtime::Fills::new(),
+        RuntimeConfig::new(0),
+        0,
+    )
+}
+
+fn code_of(object: &Object, routine: Runtime) -> Vec<u8> {
     for batch in object.batches() {
         for definition in batch.definitions() {
             if definition.symbol() != Symbol::Runtime(routine) {
                 continue;
             }
             if let Contents::Code(code) = definition.contents() {
-                for bytes in code.bytes().windows(4) {
-                    if bytes == wanted.as_slice() {
-                        return true;
-                    }
-                }
+                return code.bytes().to_vec();
             }
+        }
+    }
+    Vec::new()
+}
+
+/// Whether the routine's code has these flags as an immediate.
+fn has_flags(routine: Runtime, flags: u32) -> bool {
+    let wanted = flags.to_le_bytes();
+    for bytes in code_of(&proved_object(), routine).windows(4) {
+        if bytes == wanted.as_slice() {
+            return true;
         }
     }
     false
@@ -43,4 +64,18 @@ fn a_stack_has_no_huge_pages() {
 #[test]
 fn the_heap_may_have_them() {
     assert!(has_flags(Runtime::MapPages, 0x22));
+}
+
+#[test]
+fn a_proved_program_runs_out_in_silence() {
+    let silent = vec![0xcc, 0x0f, 0x0b];
+    assert!(code_of(&proved_object(), Runtime::Overflow) == silent);
+    assert!(code_of(&unproved_object(Starter::Libc, true), Runtime::Overflow) == silent);
+}
+
+#[test]
+fn an_unproved_program_says_that_it_ran_out() {
+    let text = b"ran out of stack or memory\n";
+    assert!(code_of(&unproved_object(Starter::Linux, false), Runtime::Overflow).ends_with(text));
+    assert!(code_of(&unproved_object(Starter::Libc, false), Runtime::Overflow).ends_with(text));
 }

@@ -1,0 +1,9 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+mod recursion;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn descend() -> u8 {
+    recursion::descend(&0)
+}

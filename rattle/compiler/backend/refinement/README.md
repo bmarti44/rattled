@@ -1,5 +1,7 @@
 # What the compiler proves
 
+<!-- Changed by the Rattled project: it says that an overflow has no message. -->
+
 Rattle's contracts are proven about MIR, but we ultimately care about the executable. This folder defines `IsCompiledFrom`, the theorem that each backend's source proves about a verified build's executable, which carries those contracts down to a process on our model of x86-64 and Linux.
 
 ## The theorem
@@ -10,7 +12,7 @@ The theorem only applies to programs whose MIR can't fault, which is what verify
 
 ## Limits
 
-- **Overflows**: The executable may abort for lack of stack at any call, or for lack of room for generic code's tables. An executable that overflows immediately therefore satisfies the theorem, and only running it shows that it doesn't.
+- **Overflows**: The executable may abort for lack of stack at any call, or for lack of room for generic code's tables. An executable that overflows immediately therefore satisfies the theorem, and only running it shows that it doesn't. It aborts by a `SIGTRAP`, with no message.
 - **Memory and threads**: Linux may refuse a request for either one. The theorem bounds how much the executable asks for, but only as totals over the whole run.
 - **Signals**: The process may be killed at any time, and `main`'s `ensures` says nothing about that. Its safety properties hold until it dies for signals like `SIGKILL` and `SIGTERM`, but only until the signal is sent for some others, such as `SIGQUIT` in a program with threads.
 - **System calls**: The theorem describes the calls that a program makes and not their effect on the world, such as what a file ends up containing. A call may also hang, unless the claim assumes that it returns.

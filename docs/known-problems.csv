@@ -554,7 +554,7 @@ S18,The model runner and Linux disagree in some socket and syscall validation/er
 S19,Full x86-64 Linux support is the only upstream native target. Existing community ARM and Darwin work has varying verification scope.,"inventory; Root README, Mac port; reports #3 #228 #1659",no,yes,6,open,
 S20,"Windows, other operating systems, freestanding environments and additional processor families lack supported targets.",inventory; Root open questions; reports #42 #49 #57 #120 #212 #336 #381 #1445 #1659,no,no,-,limit,Three targets for 1.0. Others can plug in as adapters
 R1,A verified executable may overflow its stack at any call. A program that aborts immediately can satisfy its contract. There is no general stack-bound proof.,"inventory; Guarantee limits, backend refinement, threat model",no,yes,-,limit,"A proved program can still run out of stack, and then ends by `SIGTRAP`. Its statement says what that means, and `rattle-run` prints it (Phase 4)"
-R2,Stack exhaustion produces a silent `SIGTRAP`.,inventory; Panic behavior; reports #68,no,no,3,open,
+R2,Stack exhaustion produces a silent `SIGTRAP`.,inventory; Panic behavior; reports #68,no,no,3,split,"R12, R13"
 R3,"Heap, thread and allocator exhaustion can abort a program. Safety proofs do not generally bound memory usage, allocation volume or leaks.","inventory; What is not claimed, standard library; reports #1469",no,yes,-,limit,A proved program can still run out of memory and stop
 R4,"Runtime generic layout, recursive types and depth limits can abort verified programs. Type tables reserve 256 MiB by default, are never freed and can exhaust their reservation.","inventory; Generic code and limits, guarantee limits",no,yes,5,open,
 R5,Panic means process termination by `SIGILL`. No unwinding or normal destructor cleanup. `catch_unwind` cannot recover.,"inventory; Guide, standard library, ts-rattle recovery",no,no,-,limit,"A panic ends the program, by design"
@@ -564,6 +564,8 @@ R8,"No general proof of progress, response times or deadlock freedom for I/O pro
 R9,"Thread exit, detached work, signal handling, panic reporting and process termination can produce incomplete or surprising observable behavior.","inventory; Machine and claim limits, standard library, FFI runtime",no,no,4,open,
 R10,"Thread creation, stack reuse and thread-local initialization have significant resource costs. `thread::join(first, second)` starts a thread on each invocation.","inventory; Standard library, backend resource limits; reports #1449",no,no,5,open,
 R11,"Runtime arithmetic, casts and bounds behavior differs materially between plain Rattle, its Rust dialect and unproved builds.","inventory; Operator rules, dialect and follow-up, ts-rattle migration; reports #281 #340",yes,yes,3,fixed,rattle/tests/unproved/checks.sh (what still differs is meant: rattle/docs/REFERENCE.md)
+R12,"A program without proofs that runs out of stack or memory, or asks for more memory than there can be, dies of a silent `SIGTRAP`.","R2, RT8; issue #68",no,no,3,fixed,rattle/tests/running_out/BUILD.bazel
+R13,"A proved program that runs out of stack or memory dies of `SIGTRAP`, with no message.","R2, RT8; issue #68",no,yes,-,limit,"The theorem covers each system call that a proved program makes. One more for a message would weaken it, and could block. rattle/docs/REFERENCE.md says what the signal means"
 L1,"Some reachable library modules prevent a verdict altogether. Examples include uninitialized storage, some vector capacity operations, object handling, error downcasts and mutable string access.","inventory; Core library, std, std build exclusions, alloc exclusions",no,yes,5,open,
 L2,"Functional contracts are sparse across much of the library, despite broad safety coverage.","inventory; Guide, missing features, core, std",no,no,5,open,
 L3,"File and directory operations exist, but failed-operation effects, some metadata and positional/vectored I/O lack suitable contracts or API support.","inventory; Filesystem source, std filesystem limits",no,no,5,open,
@@ -645,7 +647,7 @@ I45,Fix AnTT LSP positions at CR and CRLF line breaks (D15),PR #45,no,no,3,open,
 I52,check prebuilt crate files once per poll (P2),PR #52,no,no,5,open,
 I53,"[parser] `trait Shown: spec {}` is refused, since `spec` before a `{` is taken for a clause (F11/F12)",issue #53; fix offered in #233,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I61,skip dependency walks for prebuilt crates (P2),PR #61,no,no,5,open,
-I68,[Bug] Stack overflow ends with SIGTRAP and prints nothing (R2),issue #68,no,no,3,open,
+I68,[Bug] Stack overflow ends with SIGTRAP and prints nothing (R2),issue #68,no,no,3,split,"R12, R13"
 I69,[Bug] Index-out-of-bounds panic omits the index and length (R6),issue #69; fix offered in #91,no,no,5,fixed,rattle/tests/dialect/messages/messages.txt
 I78,AnTT LSP resolves equivalent local file URIs to different paths (D15),issue #78; fix offered in #79,no,no,3,open,
 I82,stop argument lookup at any operator (V2),PR #82,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs

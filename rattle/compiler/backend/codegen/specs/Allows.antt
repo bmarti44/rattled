@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an entry for `Unlinked::link`, and one with a new name.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -48,7 +49,7 @@ allowances = [
   ("program::hosted_reserve", no_more),
   ("program::impl-Program::link", unrestricted),
   ("program::impl-Program::link_shared", unrestricted),
-  ("program::link_calling", unrestricted),
+  ("program::link_filled", unrestricted),
   ("program::link_hosted", unrestricted),
   ("program::link_program", unrestricted),
   ("program::link_with_libc", unrestricted),
@@ -70,5 +71,6 @@ allowances = [
   ("unit::impl-Unit::functions", no_more),
   ("unit::impl-Unit::is_same", fallible_allocations),
   ("unit::impl-Unit::new", no_more),
+  ("unlinked::impl-Unlinked::link", unrestricted),
   ("unlinked::impl-Unlinked::link_hosted", unrestricted),
 ]

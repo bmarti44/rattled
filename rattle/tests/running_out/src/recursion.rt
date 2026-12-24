@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+/// Each call lends its frame to the next, so it stays a call at every level.
+pub fn descend(above: &u8) -> u8 {
+    let here = above.wrapping_add(1);
+    descend(&here) ^ *above
+}

@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! It calls foreign code, so its verdict is conditional and libc starts it.
+
+mod recursion;
+
+unsafe extern "C" {
+    safe fn htons(x: u16) -> u16;
+}
+
+fn main() -> u8 {
+    htons(1);
+    recursion::descend(&0)
+}

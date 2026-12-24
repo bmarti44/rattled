@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the overflow routine is an argument.
 
 from RattleGenerated.Prelude use ThisTarget
 mod WithStart {𝓁 ≥ 1} ⦃this_target : ThisTarget⦄ where
@@ -39,7 +40,7 @@ unfolding call_table
 with_start-system_calls-requires known = refl
 
 pub with_start-returns : goal.with_start-returns-goal
-with_start-returns known = λ _ meets counts.
+with_start-returns known = λ _ meets is_breakpoint counts.
     let first = known.vec!from_array-definitions.ensures.value 1 in
     let report = known.report_if_wanted.result in
     rw (known.new.ensures.value, known.append-2.ensures.elements, known.append.ensures.elements,
@@ -52,7 +53,7 @@ with_start-returns known = λ _ meets counts.
         start = (0, known.vec!routine.result, omega, refl, known.vec!routine.ensures.value _ meets);
         overflow = (1, known.vec!routine-2.result, omega, refl,
             known.vec!routine-2.ensures.value _
-              (rw known.vec!breakpoint.ensures.value (contains_itself breakpoint)));
+              (rw is_breakpoint (contains_itself breakpoint)));
         map = (2, known.vec!routine-3.result, omega, refl,
             known.vec!routine-3.ensures.value _ known.vec!map.ensures.value);
         unmap = (3, known.vec!routine-4.result, omega, refl,

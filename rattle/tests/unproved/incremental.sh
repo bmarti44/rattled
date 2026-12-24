@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: one of its programs runs out of stack.
 
 # After each edit, checks that an incremental build prints what a fresh one does, and that their
 # programs exit alike. It runs those programs, so it needs a sandbox. Its last argument may be `--baseline`.
@@ -184,6 +185,14 @@ rebuild 22
 edit inner.rs '&u8 = &BITS[0]' '&u8 = &BITS[1]' 23
 edit inner.rs 'Some(&BITS[0]), None, None' 'None, Some(&BITS[1]), Some(&BITS[2])' 63
 edit inner.rs 'align(16)' 'align(4096)' 63
+cp plain inner.rs
+rebuild 46
+
+# It runs out of stack, and says so.
+echo 'pub fn get() -> u8 { deep(&0) } fn deep(above: &u8) -> u8 { let here = *above; deep(&here) | *above }' > inner.rs
+rebuild 133
+./app 2> said || true
+[[ $(< said) == 'ran out of stack or memory' ]]
 cp plain inner.rs
 rebuild 46
 

@@ -1,6 +1,6 @@
 # Threat model
 
-<!-- Changed by the Rattled project: what a foreign contract is in a theorem, a program without proofs has checks, and only verdict.sh gives a verdict that counts. -->
+<!-- Changed by the Rattled project in many places. The history says what and why. -->
 
 Given a correct trusted base, Rattle is designed so that you can trust a program without reading its proofs, even if their author is careless or looking for a shortcut. Proofs can't contain holes or add their own axioms, and specifications can't depend on `proofs/`.
 
@@ -20,7 +20,7 @@ Assuming that the trusted base is correct, every run of a verified executable:
 - Meets `main`'s contract, including never panicking if the contract says so.
 - Terminates if `main` is total, no thread is starved, and Linux answers the runtime's calls. A system call may block, so a total program does no IO.
 
-A verified program can still abort by running out of a resource, such as stack, heap or threads, and the backend's theorem allows a stack overflow at any call. This means that a program that overflows its stack immediately satisfies any contract, so you still need to run it to know that it makes progress.
+A verified program can still abort by running out of a resource, such as stack, heap or threads, and the backend's theorem allows a stack overflow at any call. This means that a program that overflows its stack immediately satisfies any contract, so you still need to run it to know that it makes progress. It then dies by `SIGTRAP` without a message, because the theorem allows no system call for one.
 
 We make no claims about time, memory usage or side channels, and a contract about IO describes a program's system calls rather than what ends up on disk. A program that's built without proofs [checks itself while it runs](REFERENCE.md#a-program-without-proofs). That is only tested, and [some safe code can still corrupt its memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
 

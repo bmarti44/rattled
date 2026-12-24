@@ -1,6 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `code_of` has loops too.
 
 mod ForTests {𝓁} where
 pub mod Stacks
+pub from Rattle.runtime_example.crate.invariants.ForTests.Stacks {𝓁} use stacks-code_of
 pub from Rattle.runtime_example.crate.invariants.ForTests.Stacks {𝓁} use stacks-has_flags

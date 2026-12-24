@@ -1,6 +1,6 @@
 # Threat model
 
-<!-- Changed by the Rattled project: bugs that are fixed here are taken out, a verdict can take whole crates, only verdict.sh gives one that counts, and `--explain` shows a contract. -->
+<!-- Changed by the Rattled project in many places. The history says what and why. -->
 
 **Only what [`verdict.sh TARGET`](../verdict.sh) calls a `VERDICT` counts, and every other build is a development build.** This page is about such a verdict, unless it says otherwise.
 
@@ -22,7 +22,7 @@ Provided that everything under "What is trusted" is right, each run of the execu
 
 Undefined behavior here is MIR's, which has no aliasing rules and treats the heap as ordinary library code. So an access past the end of a heap allocation, a use after free or a double free is ruled out by the contracts of `core`, `alloc`, `heap`, `global` and `std`, and not by this list.
 
-Any run may still abort if it runs out of memory, stack, threads or room for generic code's tables, or if it uses a type that is too large or too deeply nested. A `Vec`, or a `Box` from `new_in`, counts as out of memory whenever its allocator refuses. No proof shows that Linux refused anything before an abort for memory or threads. The compiler's theorem also allows a stack overflow at any call, even when the stack has room. So an executable that reports one at once satisfies it. There is no way to state or prove a program's stack requirements.
+Any run may still abort if it runs out of memory, stack, threads or room for generic code's tables, or if it uses a type that is too large or too deeply nested. A `Vec`, or a `Box` from `new_in`, counts as out of memory whenever its allocator refuses. No proof shows that Linux refused anything before an abort for memory or threads. The compiler's theorem also allows a stack overflow at any call, even when the stack has room. So an executable that reports one at once satisfies it. There is no way to state or prove a program's stack requirements. Such an abort is a `SIGTRAP` with no message, because the theorem allows no system call for one. A program built without proofs says that it ran out.
 
 That happens in practice, and depends on the build. At O3, some short programs overflow at a recursion depth of about 100, where a dev build goes far deeper, and one local array of 5 MB can overflow. In a dev build, a frame grows with its function's length.
 

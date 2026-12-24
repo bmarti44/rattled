@@ -471,7 +471,7 @@ A destructor is `fn drop(&mut self) { .. }`. Only the compiler calls it, and it 
 
 Nothing unwinds, no destructor runs, and the process dies by `SIGILL`. Most of the library's panics print a message to standard error. `panic!` and `assert!` print one only in [an unconfined crate](#contracts), and only there do `expect` and `unwrap` show a value. `#[unconfined]` on `main` doesn't make a crate one.
 
-A stack overflow prints nothing, and dies by `SIGTRAP`.
+A program that runs out of stack or memory, or needs a type that is too large or too deeply nested, dies by `SIGTRAP`. So do a full table space and a thread that can't start. If it was built without proofs, it first writes `ran out of stack or memory` to standard error. If that is a full pipe that nobody reads, the program waits there and doesn't end, as after a panic's message. A proved program writes nothing, since its theorem covers each system call that it makes, and allows none for a message.
 
 ### Generic code is compiled once
 

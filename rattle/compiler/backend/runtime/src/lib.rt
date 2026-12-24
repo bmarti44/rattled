@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program with no theorem says that it ran out of stack or memory.
 
 //! What a program needs in order to run on x86-64 Linux with no libc: a way to start, and a routine
 //! for each MIR operation that calls the kernel.
@@ -88,13 +89,15 @@ pub fn object(
         reserve as i32,
         fills,
     );
-    with_start(main, calls, fills, start, tables, reserve)
+    with_start(main, calls, fills, start, breakpoint(), tables, reserve)
 }
 
-/// The same for a link with no theorem, whose program libc may start.
+/// The same for a link with no theorem, whose program libc may start. Unless it was proved before
+/// that link, it says that it ran out of stack or memory before it dies.
 pub fn unproved_object(
     main: Declaration,
     starter: Starter,
+    is_proved: bool,
     calls: &Calls,
     fills: &Fills,
     defaults: RuntimeConfig,
@@ -122,7 +125,8 @@ pub fn unproved_object(
             fills,
         ),
     };
-    with_start(main, calls, fills, start, tables, reserve)
+    let overflow = if is_proved { breakpoint() } else { message_and_breakpoint() };
+    with_start(main, calls, fills, start, overflow, tables, reserve)
 }
 
 /// At least a page. The linker refuses a size that is too large.
@@ -137,6 +141,7 @@ fn with_start(
     calls: &Calls,
     fills: &Fills,
     start: Code,
+    overflow: Code,
     tables: u64,
     reserve: u32,
 ) -> Object
@@ -149,6 +154,7 @@ fn with_start(
               main.symbol defaults.stack_size tables
               (pos reserve)
               (FillsTables fills.now.ids fills.now.holes))
+        → overflow ≡ breakpoint
         → CountsReserve defaults reserve
         → IsRuntimeWith fills.now.ids fills.now.holes
             (wanted_by calls.now)
@@ -157,7 +163,7 @@ fn with_start(
 {
     let mut definitions = vec![
         routine(Runtime::Start, "_start", start),
-        routine(Runtime::Overflow, "_overflow", breakpoint()),
+        routine(Runtime::Overflow, "_overflow", overflow),
         routine(Runtime::MapPages, "_map_pages", pages::map(reserve as i32)),
         routine(Runtime::UnmapPages, "_unmap_pages", pages::unmap()),
         routine(Runtime::Spawn, "_spawn", thread::spawn(reserve as i32)),
@@ -227,6 +233,23 @@ fn breakpoint() -> Code
     ensures { result ≡ breakpoint }
 {
     Code::new(vec![0xcc, 0x0f, 0x0b], Vec::new())
+}
+
+/// The same after one line on standard error. Whatever that `write` answers, the process dies.
+///
+/// It uses no stack, since `rsp` may be below the stack here. The theorem allows no such call.
+fn message_and_breakpoint() -> Code {
+    let mut bytes = vec![
+        0xbf, 2, 0, 0, 0, // mov edi, 2
+        0x48, 0x8d, 0x35, 15, 0, 0, 0, // lea rsi, [rip + 15], where the text starts
+        0xba, 27, 0, 0, 0, // mov edx, 27
+        0xb8, 1, 0, 0, 0, // mov eax, 1, which is `write`
+        0x0f, 0x05, // syscall
+        0xcc, // int3
+        0x0f, 0x0b, // ud2
+    ];
+    bytes.extend_from_slice(b"ran out of stack or memory\n");
+    Code::new(bytes, Vec::new())
 }
 
 /// A `struct sigaction` whose handler is `SIG_IGN`. It lies among the code, which never changes.

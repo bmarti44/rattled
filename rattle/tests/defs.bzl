@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name its edition.
+# Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name
+# its edition, and what a program that runs out of stack or memory says is checked.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -24,11 +25,13 @@ wait $!"""
 
 def _run_test_impl(ctx):
     program = ctx.executable.program
+
+    # In a subshell, since a shell's own report of a signal may follow the redirections of the command that it ran.
     text = """
-{limits}{variables}{program} {arguments} < {input} > $TEST_TMPDIR/output{signal}
+{limits}({variables}exec {program} {arguments} < {input} > $TEST_TMPDIR/output{errors}){signal}
 status=$?
 echo "exited with $status"
-[ $status = {status} ] && cmp {output} $TEST_TMPDIR/output
+[ $status = {status} ] && cmp {output} $TEST_TMPDIR/output{same_errors}
 """.format(
         limits = "".join(["ulimit %s || exit\n" % limit for limit in ctx.attr.ulimits]),
         variables = "".join(["%s='%s' " % it for it in ctx.attr.variables.items()]),
@@ -36,15 +39,18 @@ echo "exited with $status"
         arguments = " ".join(["'%s'" % word for word in ctx.attr.arguments]) or "$TEST_TMPDIR",
         input = ctx.file.input.short_path if ctx.file.input else "/dev/null",
         output = ctx.file.output.short_path if ctx.file.output else "/dev/null",
+        errors = " 2> $TEST_TMPDIR/errors" if ctx.file.errors else "",
+        same_errors = " && cmp %s $TEST_TMPDIR/errors" % ctx.file.errors.short_path if ctx.file.errors else "",
         signal = _SIGNAL.format(ctx.attr.signal) if ctx.attr.signal else "",
         status = ctx.attr.status,
     )
-    return _script(ctx, text, [program] + ctx.files.input + ctx.files.output)
+    return _script(ctx, text, [program] + ctx.files.input + ctx.files.output + ctx.files.errors)
 
 _run_test = rule(
     implementation = _run_test_impl,
     attrs = {
         "arguments": attr.string_list(),
+        "errors": attr.label(allow_single_file = True),
         "input": attr.label(allow_single_file = True),
         "output": attr.label(allow_single_file = True),
         "program": attr.label(executable = True, cfg = "target"),
@@ -146,7 +152,11 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     With `loopback`, its tests need a network of their own, so they run only when named.
     So do those of a program that names a `processor`, which the machine may lack.
     With a `signal`, they send the program that one once it has printed something.
+    An unproved program that is `OVERFLOWED` has to say so on standard error, and a proved one says nothing.
     """
+    errors = None
+    if status == OVERFLOWED:
+        errors = "//tests:silent.txt" if kwargs.get("proved", True) else "//tests:ran_out.txt"
     rattle_binary(name = name, **({"fallback": False} | kwargs))
     kwargs.pop("fuel", None)
     programs = [name]
@@ -164,6 +174,7 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
             status = status,
             input = input,
             output = output,
+            errors = errors,
             ulimits = ulimits,
             arguments = arguments,
             variables = variables,

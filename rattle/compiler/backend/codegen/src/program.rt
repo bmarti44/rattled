@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a proved build's code can be linked with the unproved runtime.
 
 //! Linking a whole program.
 
@@ -82,25 +83,29 @@ pub fn link_program(
     config: RuntimeConfig,
     pool: &Pool,
 ) -> Result<Rope, BuildError> {
-    link_calling(objects, declare_main(main_crate), limits, config, pool)
+    let fills = fills::unproved(&[fills::holders(&objects, pool)])?;
+    link_filled(objects, declare_main(main_crate), &fills, limits, config, pool)
 }
 
 #[never_panics]
-pub(crate) fn link_calling(
+pub(crate) fn link_filled(
     mut objects: Vec<Object>,
     main: Declaration,
+    fills: &Fills,
     limits: CompilationConfig,
     config: RuntimeConfig,
     pool: &Pool,
-) -> Result<Rope, BuildError> {
-    let fills = fills::unproved(&[fills::holders(&objects, pool)])?;
+) -> Result<Rope, BuildError>
+    requires { AreFew fills.now.ids fills.now.holes }
+{
     let reserve = tables::stack_reserve();
     let calls = system_calls::in_objects(&objects, pool);
     objects.append(&mut unproved_runtime(
         main,
         Starter::Linux,
+        false,
         &calls,
-        &fills,
+        fills,
         limits,
         config,
         reserve,
@@ -128,13 +133,14 @@ pub fn link_hosted(
 ) -> Result<Rope, BuildError> {
     let fills = hosted_fills(objects.as_slice(), main_crate.is_some())?;
     let main = main_crate.map(|name| declare_main(name));
-    link_with_libc(objects, main, &fills, limits, config, foreign_stack, pool)
+    link_with_libc(objects, main, false, &fills, limits, config, foreign_stack, pool)
 }
 
 #[never_panics]
 pub(crate) fn link_with_libc(
     mut objects: Vec<Object>,
     main: Option<Declaration>,
+    is_proved: bool,
     fills: &Fills,
     limits: CompilationConfig,
     config: RuntimeConfig,
@@ -145,7 +151,16 @@ pub(crate) fn link_with_libc(
 {
     let reserve = hosted_reserve(foreign_stack)?;
     let (entry, calls) = (hosted::entry(), Calls::all());
-    let standalone = unproved_runtime(entry, Starter::Libc, &calls, fills, limits, config, reserve);
+    let standalone = unproved_runtime(
+        entry,
+        Starter::Libc,
+        is_proved,
+        &calls,
+        fills,
+        limits,
+        config,
+        reserve,
+    );
     let mut runtime = match main {
         Some(main) => hosted::runtime(&standalone, main, reserve as i32),
         None => hosted::library_runtime(&standalone, config, reserve as i32),
@@ -212,6 +227,7 @@ impl Program {
         self.runtime = link::share(unproved_runtime(
             main,
             Starter::Linux,
+            false,
             &Calls::all(),
             &fills,
             self.limits,
@@ -300,6 +316,7 @@ fn note_depth(limits: CompilationConfig)
 fn unproved_runtime(
     main: Declaration,
     starter: Starter,
+    is_proved: bool,
     calls: &Calls,
     fills: &Fills,
     limits: CompilationConfig,
@@ -310,7 +327,7 @@ fn unproved_runtime(
     requires few { AreFew fills.now.ids fills.now.holes }
 {
     vec![
-        runtime::unproved_object(main, starter, calls, fills, config, reserve),
+        runtime::unproved_object(main, starter, is_proved, calls, fills, config, reserve),
         tables::object(limits),
         byte_routines(),
     ]
