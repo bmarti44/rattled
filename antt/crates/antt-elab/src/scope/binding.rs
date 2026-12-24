@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: notes on odd names of variables.
+// Changed by the Rattled project: notes on odd names of variables, and the patterns of a block are known to the warnings.
 
 //! Binding a local name, and what is noted of binders and of what they hide.
 
@@ -89,20 +89,24 @@ impl<'a, 't> Scoper<'a, 't> {
         }
     }
 
-    /// The signatures at the file's top level that are marked `pattern`.
+    /// The signatures of the file that are marked `pattern`, those in its blocks too: behind a header's line `mod M Γ where` everything stands in one.
     pub(super) fn marked_here(&self) -> &[TokIx] {
-        let marked = |mut d: DeclId| {
-            let mut is = false;
-            while let cst::Decl::Marked { mark, inner, .. } = self.whole.decl(d) {
-                (is, d) = (is || matches!(mark, cst::Mark::Pattern), *inner);
+        let marked = || {
+            let (mut found, mut left) = (Vec::new(), Vec::from_iter(self.whole.file.iter().rev()));
+            while let Some(&(mut d)) = left.pop() {
+                let mut is = false;
+                while let cst::Decl::Marked { mark, inner, .. } = self.whole.decl(d) {
+                    (is, d) = (is || matches!(mark, cst::Mark::Pattern), *inner);
+                }
+                match self.whole.decl(d) {
+                    cst::Decl::Sig { name, .. } if is => found.push(*name),
+                    cst::Decl::Module { body, .. } => left.extend(body.items.iter().rev()),
+                    _ => {}
+                }
             }
-            match self.whole.decl(d) {
-                cst::Decl::Sig { name, .. } if is => Some(*name),
-                _ => None,
-            }
+            found
         };
-        (self.marked_here)
-            .get_or_init(|| self.whole.file.iter().filter_map(|&d| marked(d)).collect())
+        self.marked_here.get_or_init(marked)
     }
 
     /// The definition that an unused pattern variable `name` may have been meant to match, in words, and the definition that is to be a constant for that. It is the one that
@@ -110,6 +114,7 @@ impl<'a, 't> Scoper<'a, 't> {
     pub(super) fn may_have_been_meant(
         &self,
         name: &str,
+        at: Span,
         hides: Option<GlobalId>,
     ) -> Option<(String, Option<GlobalId>)> {
         use crate::names::shown;
@@ -123,7 +128,7 @@ impl<'a, 't> Scoper<'a, 't> {
             let why = format!("`{name}` is not a `pattern abbrev`, so it is not matched");
             return Some((why, hides));
         }
-        if here.iter().any(|&t| self.text(t) == name) {
+        if (here.iter()).any(|&t| self.text(t) == name && self.span(t).start > at.start) {
             let why = "To match the `pattern abbrev` of that name, declare it above this";
             return Some((why.to_string(), None));
         }
@@ -208,7 +213,7 @@ impl<'a, 't> Scoper<'a, 't> {
                 let why = format!("To match the `pattern abbrev` of that name, write `{path}`");
                 Some((why, Some(g)))
             };
-            let meant = self.may_have_been_meant(&name, hides);
+            let meant = self.may_have_been_meant(&name, at, hides);
             let settled = hides.is_some() || matches!(meant, Some((_, None)));
             let modules = if settled { &[] } else { &modules[..] };
             for (why, of_a_constant) in modules.iter().filter_map(behind).chain(meant) {

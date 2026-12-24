@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of the names of a block's patterns.
 
 //! `pattern abbrev`: a marked definition heads a pattern, which is read as what its call computes to.
 
@@ -684,6 +685,26 @@ fn an_unused_variable_that_may_have_been_meant_as_a_pattern_is_warned_of() {
         assert!(c.accepted(), "{text}");
         assert_eq!(at, warnings, "{text}");
     }
+}
+
+#[test]
+fn a_pattern_of_a_block_is_as_near_as_one_of_the_file() {
+    let uses = "from Low use ℕ, Bit, i\n";
+    let rest = "\npattern abbrev Lit1 : Bit\nLit1 = i\n\nf : Bit → ℕ → ℕ\nf Lit2 n = n\n";
+    let within = rest.replace('\n', "\n  ");
+    for text in [
+        format!("{uses}mod Top (k : ℕ) where\n{rest}"),
+        format!("{uses}\nmod _ (k : ℕ) where\n{}\n", within.trim_end()),
+        format!("{uses}\nmod Inner where\n{}\n", within.trim_end()),
+    ] {
+        let (c, at) = warned(&text);
+        assert!(c.accepted(), "{text}");
+        assert_eq!(at, ["Lit2"], "{text}");
+    }
+    // (from outside, what a named block has isn't told of as if it stood further down)
+    let after = "\nmod Inner where\n  pattern abbrev Lit1 : Bit\n  Lit1 = i\n\nf : Bit → ℕ → ℕ\nf Lit1 n = n\n";
+    let (c, at) = warned(&format!("{uses}{after}"));
+    assert!(c.accepted() && at.is_empty(), "{at:?}");
 }
 
 const SPECS: &str = "pub data K : Type 0 where\n  good bad : K\n  wrap : K → K
