@@ -6,7 +6,13 @@ drop c cmp ab drop b cmp ac drop c cmp ad drop d Some(Loud(1, 'a'))
 drop a cmp ab drop a cmp bc drop b cmp cd drop d Some(Loud(2, 'c'))
 drop c partial_cmp ba drop b partial_cmp ca drop c partial_cmp da drop d Some((Loud(1, 'a'), 0))
 drop a drop b drop c drop d drop a drop b drop c drop d Some(Loud(1, 'a')) None
-drop a partial_cmp ba drop b Loud(1, 'a')
+drop a drop i drop f None
+drop i drop f None
+drop i None
+key i drop I key f drop F key i drop I key f drop F drop f drop i Some(0)
+key i drop I key f drop F key i drop I key f drop F drop f drop i Some(1)
+key i drop I key i drop I drop i Some(1)
+partial_cmp ba drop b Loud(1, 'a')
 drop a partial_cmp ba drop a Loud(1, 'b')
 drop b partial_cmp ba drop a Loud(1, 'b')
 drop b partial_cmp ba drop b Loud(2, 'a')

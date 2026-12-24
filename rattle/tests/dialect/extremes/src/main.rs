@@ -39,6 +39,17 @@ fn key(item: &Loud) -> Loud {
     Loud(item.0, item.1.to_ascii_uppercase())
 }
 
+/// A function that owns a `Loud`, so that its drop shows.
+fn owned(name: char) -> impl FnMut(&u8) -> u8 {
+    let held = Loud(0, name);
+    move |item| *item + key(&held).0
+}
+
+fn owning(len: u8, name: char) -> impl Iterator<Item = u8> {
+    let mut held = owned(name);
+    (0..len).map(move |item| held(&item))
+}
+
 fn main() {
     println!("{:?}", all().min());
     println!("{:?}", all().max());
@@ -48,6 +59,12 @@ fn main() {
     println!("{:?}", all().max_by(|one, other| one.cmp(other)));
     println!("{:?}", all().map(|it| (it, 0)).min());
     println!("{:?} {:?}", all().take(1).max(), all().take(0).min());
+
+    for len in [0, 2] {
+        println!("{:?}", owning(len, 'i').min_by_key(owned('f')));
+        println!("{:?}", owning(len, 'i').max_by_key(owned('f')));
+        println!("{:?}", owning(len, 'i').max());
+    }
 
     println!("{:?}", Loud(1, 'a').min(Loud(1, 'b')));
     println!("{:?}", Loud(1, 'a').max(Loud(1, 'b')));

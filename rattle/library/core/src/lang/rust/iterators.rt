@@ -215,7 +215,11 @@ where
     I: Iterator<Item = T> + Drop,
     F: FnMut(&T) -> K + Unconditional + Drop,
 {
-    let first = iter.next()?;
+    let Some(first) = iter.next() else {
+        // Before the closure, as Rust's `map` drops them.
+        drop(iter);
+        return None;
+    };
     let mut best = (key_of(&first), first);
     while let Some(item) = iter.next() {
         let next = (key_of(&item), item);
