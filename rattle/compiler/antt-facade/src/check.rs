@@ -68,7 +68,7 @@ use crate::project::Project;
 use crate::records::IN_CACHE;
 use crate::report::Accepted;
 use crate::report::Error;
-use crate::report::NO_LOCATION;
+use crate::report::Origin;
 use crate::report::Paths;
 use crate::report::Report;
 use crate::report::errors_in;
@@ -405,16 +405,16 @@ impl<T: Send + 'static> Drop for FreedAside<T> {
     }
 }
 
-/// Returns the modules to check, each with its location id if it is a file.
-fn own_modules(libraries: &[Library]) -> BTreeMap<String, u32> {
+/// Returns the modules to check, each with its origin if it is a file.
+fn own_modules(libraries: &[Library]) -> BTreeMap<String, Origin> {
     let mut modules = BTreeMap::new();
     for library in libraries {
-        modules.extend(library.files().map(|(name, file)| (name, file.location_id)));
+        modules.extend(library.files().map(|(name, file)| (name, Origin::of(file))));
         if let Source::Pieces(_) = library.source {
-            modules.insert(library.name.clone(), NO_LOCATION);
+            modules.insert(library.name.clone(), Origin::NONE);
         }
         for name in library.generated().into_keys() {
-            modules.insert(name.to_string(), NO_LOCATION);
+            modules.insert(name.to_string(), Origin::NONE);
         }
     }
     modules
@@ -498,10 +498,12 @@ fn options(
 }
 
 /// Whether the module of this name is of a crate's `specs/`, which states what its contracts mean.
-/// Its library's name has `specs` behind the crate's, and may go on after that.
+/// Behind `Rattle` and the crate's name, its library's has `specs`, or `crate` and `impls` for
+/// `specs/Impls.antt` and the files below it. It goes on after that for files that are for tests.
 fn is_in_specs(module: &str) -> bool {
     let library = module.split('.').next().unwrap_or_default();
-    library.split(JOINER).skip(1).any(|name| name == "specs")
+    let names = Vec::from_iter(library.split(JOINER).skip(2));
+    names.starts_with(&["specs"]) || names.starts_with(&["crate", "impls"])
 }
 
 /// Another process can't get the same one.
@@ -526,7 +528,7 @@ const ABOVE_ALL: &str = "project-'";
 /// One run of antt.
 struct Attempt {
     leaves: Leaves,
-    modules: BTreeMap<String, u32>,
+    modules: BTreeMap<String, Origin>,
     names: Paths,
     checked: FreedAside<LibraryChecked>,
     libraries: Libraries,

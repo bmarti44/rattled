@@ -1,0 +1,9 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A tactic may choose data in `lemmas/`.
+
+from Prim.Native.Nat use ℕ
+
+pub found : ℕ → ℕ
+found n = search

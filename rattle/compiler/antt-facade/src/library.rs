@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a file knows whether it is from `lemmas/`.
 
 //! The libraries that antt gets from memory, each as a plug-in.
 
@@ -242,12 +243,16 @@ pub struct Files(BTreeMap<String, Vec<File>>);
 pub(crate) struct File {
     pub(crate) text: String,
     pub(crate) location_id: u32,
+    /// Whether it is from the crate's `lemmas/`. Those are modules below `Lemmas`, like those of
+    /// `specs/Lemmas/`, but no clause and no spec should name one.
+    pub(crate) is_lemma: bool,
 }
 
 /// Stands in for a missing `Lib.antt`.
 static EMPTY: File = File {
     text: String::new(),
     location_id: NO_LOCATION,
+    is_lemma: false,
 };
 
 impl Default for Files {
@@ -257,9 +262,12 @@ impl Default for Files {
 }
 
 impl Files {
-    /// Adds the file at `path` within the library, like `Lib.antt` or `Lists/Sorted.antt`.
+    /// Adds the file at `path` within the library, like `Lib.antt` or `Lists/Sorted.antt`. The crate's
+    /// `lemmas/Sorted.antt` comes by its path from `specs/`, and is the module `Lemmas.Sorted`.
     pub fn add(&mut self, path: &str, text: &str, location_id: u32) {
         let path = path.strip_suffix(".antt").unwrap_or(path);
+        let lemma = path.strip_prefix("../lemmas/").map(|it| format!("Lemmas/{it}"));
+        let (path, is_lemma) = (lemma.as_deref().unwrap_or(path), lemma.is_some());
         let suffix = format!(".{}", path.replace('/', "."));
         let suffix = suffix.strip_suffix(".Lib").unwrap_or(&suffix);
 
@@ -267,7 +275,7 @@ impl Files {
         self.0
             .entry(suffix.to_string())
             .or_default()
-            .push(File { text, location_id });
+            .push(File { text, location_id, is_lemma });
     }
 
     /// Returns the modules that have two files, like `A.antt` and `A/Lib.antt`.

@@ -1,8 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clause named `Value` or `Members` is no declaration, and an error of the
-// table comes with its own text. A member that could be another's, or has a signed parameter, stands in its
-// impl. No child module or import has a library's name.
+// Changed by the Rattled project: a clause named `Value` or `Members` is no declaration, and an
+// error of the table comes with its own text. A member that could be another's, or has a signed
+// parameter, stands in its impl. No child module or import has a library's name, and a file of
+// `lemmas/` with a path of its own.
 
 //! `specs/Impls.antt` and `proofs/Impls.antt`, which give the ghost members that impls leave out.
 //!
@@ -27,6 +28,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The contracts step is given the second by its path from `specs/`.
 const FROM_SPECS: &str = "../proofs/";
+
+/// So are those of `lemmas/`, which antt takes for `Lemmas/`. No file of `specs/` can have such a path.
+const LEMMAS: &str = "../lemmas/";
 
 /// The limits of a crate's functions.
 pub const TABLE: &str = "Allows.antt";
@@ -69,7 +73,7 @@ pub fn check_spec_paths(files: &[File]) -> Result<(), Vec<Error>> {
         }
         let is_clear = match path.strip_prefix(FROM_SPECS) {
             Some(in_proofs) => is_plain(in_proofs) && path_in_impls(in_proofs).is_some(),
-            None => is_plain(path),
+            None => is_plain(path.strip_prefix(LEMMAS).unwrap_or(path)),
         };
         if !is_clear {
             return Err(unclear(file));
@@ -215,7 +219,8 @@ pub fn list_functions(specs: &[File]) -> Vec<Name>
     let (mut listed, aliases) = (Vec::new(), module_aliases(specs));
     for file in specs {
         let is_root = file.path() == "Lib.antt";
-        let module = file.path().trim_end_matches(".antt").replace("/", ".");
+        let path = file.path().replace(LEMMAS, "Lemmas/");
+        let module = path.trim_end_matches(".antt").replace("/", ".");
         if !is_root && !aliases.iter().any(|it| it.1 == module) {
             continue;
         }

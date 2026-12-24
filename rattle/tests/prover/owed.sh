@@ -285,6 +285,8 @@ refused "isn't a module's path" whole --spec "Impls.Lib.antt=$unowed"
 refused "isn't a module's path" whole --spec "../proofs/Impls.antt2.antt=$unowed"
 refused "isn't a module's path" whole --spec "../proofs/Other.antt=$unowed"
 refused "isn't a module's path" whole --antt "Impls.antt2.antt=$unowed"
+refused "isn't a module's path" whole --spec "../lemmas/Other.Lib.antt=$unowed"
+refused "isn't a module's path" whole --antt "../lemmas/Other.antt=$unowed"
 refused 'has to be specs/Allows.antt' whole --antt "Allows.antt=$table"
 refused 'has to be specs/Allows.antt' proving_step contracts app "$work/app.rt" --interface "$work/lib.interface" \
   --contracts "$work/lib.contracts" --tests --antt "ForTests/Allows.antt=$table"

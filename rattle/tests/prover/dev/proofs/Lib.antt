@@ -1,4 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has a folder `lemmas/` of its own.
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mod lemmas

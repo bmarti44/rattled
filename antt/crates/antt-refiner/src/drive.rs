@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that chooses a value for others is noted.
 
 //! One group: the run that decides, then the runs for a refusal's words, for a guess at what is left open, and for the first run's
 //! own words; limits.
@@ -765,6 +766,11 @@ impl<'a, 'h> El<'a, 'h> {
             Some(skipped) if blames_the_text(&no) => skipped,
             _ => no,
         });
+        match found {
+            Ok(()) if !self.guessing && !self.sketch => self.note_what_others_read(),
+            Ok(()) => {}
+            Err(_) => self.forget_choices_for_others(),
+        }
         if self.lifts.answered {
             self.told.back_to(told);
             (made.rows, made.opened) = (Vec::new(), self.lifts.opened.take());

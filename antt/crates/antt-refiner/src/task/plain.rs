@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: whether a part of a type is data.
 
 //! Which goals are data.
 
+use antt_values::data::ConInfo;
+use antt_values::globals::{Con, Data};
 use antt_values::term::Terms;
 use antt_values::{Cx, Lenv, Machine, Node, Scope, Tm, Val, View};
 
@@ -11,7 +14,7 @@ use antt_values::{Cx, Lenv, Machine, Node, Scope, Tm, Val, View};
 /// Its head is computed; its parts are taken at sight, and what lies too deep counts as data.
 pub fn is_plainly_data(m: &mut Machine, cx: Cx, ty: Val) -> bool {
     let ty = m.former(ty);
-    at_sight(m, cx, ty, &mut 64)
+    at_sight(m, cx, ty, false, &mut 64)
 }
 
 /// Whether it is, or is a sum or a variable, or a record or a type of one constructor of which a field is, at any depth; or a function into such.
@@ -23,6 +26,15 @@ pub fn holds_data(m: &mut Machine, cx: Cx, ty: Val) -> bool {
 pub fn may_hold_data(m: &mut Machine, cx: Cx, ty: Val) -> bool {
     in_a_part(m, cx, ty, true, &mut 64)
 }
+
+/// The same as `has_data` reads a type: its parts are computed too, and these can be data as well: a family, a type with paths, a mutual
+/// one, and a path between types. Only what lies much deeper counts as data unseen.
+pub fn is_nothing_but_data(m: &mut Machine, cx: Cx, ty: Val) -> bool {
+    at_sight(m, cx, ty, true, &mut { DEEP })
+}
+
+/// The parts of a type that a look for others' sake takes in.
+const DEEP: u32 = 4096;
 
 fn under_its_arguments(m: &mut Machine, mut cx: Cx, mut ty: Val) -> (Cx, Val) {
     loop {
@@ -93,14 +105,14 @@ fn in_a_part(m: &mut Machine, cx: Cx, ty: Val, wide: bool, left: &mut u32) -> bo
                 }
                 [_, _, ..] => return true,
                 [_] if wide => return true,
-                _ => return at_sight(m, cx, ty, left),
+                _ => return at_sight(m, cx, ty, false, left),
             }
         }
         (_, View::Data(..)) if wide => return true,
         (_, View::Ext(1, ..)) if wide => return holds_types(m, cx, ty, left),
-        (_, View::Rigid(..)) => return at_sight(m, cx, ty, left),
+        (_, View::Rigid(..)) => return at_sight(m, cx, ty, false, left),
         _ if wide && ty.stuck() => return true,
-        _ => return at_sight(m, cx, ty, left),
+        _ => return at_sight(m, cx, ty, false, left),
     };
     let Some(less) = left.checked_sub(1) else {
         return true;
@@ -116,8 +128,8 @@ fn in_a_part(m: &mut Machine, cx: Cx, ty: Val, wide: bool, left: &mut u32) -> bo
     })
 }
 
-/// `is_plainly_data`, as far as it shows without running a match.
-fn at_sight(m: &mut Machine, mut cx: Cx, ty: Val, left: &mut u32) -> bool {
+/// `is_plainly_data`, as far as it shows without running a match; or in full, `is_nothing_but_data`.
+fn at_sight(m: &mut Machine, mut cx: Cx, ty: Val, in_full: bool, left: &mut u32) -> bool {
     m.meter.probe();
     let mut ty = m.open(ty);
     while let View::Call(d, ..) = m.view(ty) {
@@ -136,12 +148,18 @@ fn at_sight(m: &mut Machine, mut cx: Cx, ty: Val, left: &mut u32) -> bool {
                 | Node::RecTy(..)
                 | Node::Type(_)
         );
+        if !stands_for && in_full {
+            break;
+        }
         if !stands_for || *left == 0 {
             return stands_for;
         }
         *left -= 1;
         ty = m.step(ty);
         ty = m.open(ty);
+    }
+    if in_full {
+        ty = m.former(ty);
     }
     let Some(less) = left.checked_sub(1).filter(|_| !ty.waits()) else {
         return !ty.waits();
@@ -152,7 +170,10 @@ fn at_sight(m: &mut Machine, mut cx: Cx, ty: Val, left: &mut u32) -> bool {
             let mut cx = cx;
             tele.iter().enumerate().all(|(k, &field)| {
                 let field = m.eval_in(at, field);
-                let plain = recursive(k) || at_sight(m, cx, field, left);
+                // (evidence shows even where a large field before it has used up what is left)
+                let plain = recursive(k)
+                    || (!in_full || has_data(m, cx, field))
+                        && at_sight(m, cx, field, in_full, left);
                 let x;
                 (cx, x) = m.assume(cx, field);
                 at = m.push_on(at, x);
@@ -175,7 +196,20 @@ fn at_sight(m: &mut Machine, mut cx: Cx, ty: Val, left: &mut u32) -> bool {
             let end = m.pi_cod(ty, x);
             // (binders that are written in a row are one part)
             *left += u32::from(matches!(m.node(cod), Node::Pi(..)));
-            at_sight(m, cx, end, left)
+            at_sight(m, cx, end, in_full, left)
+        }
+        View::Data(d, sort, lv, args) if in_full => {
+            if !has_data(m, cx, ty) {
+                return false;
+            }
+            let (data, terms) = (m.data(d), m.terms);
+            let at = m.push_all(Scope::empty(lv), args.to(data.params.len()).iter());
+            let sorts = sorts_within(data, sort);
+            let mut all = data.cons.iter().zip(&data.info().cons);
+            all.all(|(con, it)| {
+                let own = |k: usize| it.recs[k].is_some() || is_told(terms, con, it, k);
+                !sorts.contains(&con.sort) || each(m, at, &it.fields, &own)
+            })
         }
         View::Data(d, sort, lv, params) if m.data(d).info().plain => {
             let (data, at) = (m.data(d), m.push_all(Scope::empty(lv), params.iter()));
@@ -189,6 +223,13 @@ fn at_sight(m: &mut Machine, mut cx: Cx, ty: Val, left: &mut u32) -> bool {
                 && (cons.iter())
                     .all(|(_, info)| each(m, at, &info.fields, &|k| info.recs[k].is_some()))
         }
+        View::Interval | View::CofSort => in_full,
+        View::Ext(n, _, faces) if in_full => {
+            let family;
+            (cx, family) = under_dimensions(m, cx, ty, n);
+            faces.is_empty() && at_sight(m, cx, family, true, left)
+                || ends_in_a_universe(m, cx, family, left)
+        }
         _ => false,
     }
 }
@@ -201,6 +242,163 @@ pub fn is_plainly_a_statement(m: &mut Machine, cx: Cx, ty: Val) -> bool {
 /// `is_plainly_a_statement`, as far as it shows without running a match.
 pub fn is_a_statement_at_sight(m: &mut Machine, cx: Cx, ty: Val) -> bool {
     of_level(m, cx, ty, (false, true, false), &mut 64)
+}
+
+/// Whether a part of it is data, so that another element could mean something else: a universe; a type with two constructors of which
+/// one holds nothing, or with one that holds data; a record with such a field, or a function into such; a path between types. A match
+/// whose outcome is known is run, and a field of a known record read. Evidence is none: a path between elements, a type that is stuck or
+/// a variable, or a sealed one, whose body a check may not have been handed. Of a family two constructors have to hold nothing, and
+/// `Fin n` has the shape of `x ∈ xs`, so it passes for evidence. So does a family with a field whose type only its index would compute.
+/// What lies too deep counts as data.
+pub fn has_data(m: &mut Machine, cx: Cx, ty: Val) -> bool {
+    a_part_is_data(m, cx, ty, &mut { DEEP })
+}
+
+/// The head form, and whether a match or a field had to be computed for it. If a body is not to be seen, whether it lies too deep.
+fn head_of_a_part(m: &mut Machine, cx: Cx, ty: Val, left: &mut u32) -> Result<(Val, bool), bool> {
+    let mut ty = m.open(ty);
+    loop {
+        *left = left.checked_sub(1).ok_or(true)?;
+        let View::Call(d, ..) = m.view(ty) else {
+            return Ok((m.former(ty), ty.waits()));
+        };
+        let mut body = m.body_text(d, cx.held()).ok_or(false)?;
+        while let Node::Lam(_, of) | Node::App(of, _) | Node::Let(_, _, of) = m.node(body) {
+            body = of;
+        }
+        use Node::{Data, Def, Ext, Pi, RecTy, Record, Type};
+        let shows = matches!(
+            m.node(body),
+            Def(..) | Data(..) | Record(..) | Pi(..) | RecTy(..) | Ext(..) | Type(_)
+        );
+        if !shows {
+            return Ok((m.former(ty), true));
+        }
+        ty = m.step(ty);
+        ty = m.open(ty);
+    }
+}
+
+/// The index of its type shows the field: it stands there under constructors alone.
+fn is_told(terms: &Terms, con: &Con, it: &ConInfo, k: usize) -> bool {
+    let later = it.recs[k + 1..].iter().filter(|it| it.is_none()).count();
+    tells(terms, &con.indices, later as u32)
+}
+
+/// Two constructors without dimensions make elements of one type, and one of them holds nothing that its type does not show. In a
+/// family neither does, since `x ∈ xs` has one that holds nothing and one that goes on.
+fn has_a_bare_choice(terms: &Terms, data: &Data, sort: u32) -> bool {
+    let all = data.cons.iter().zip(&data.info().cons);
+    let all = Vec::from_iter(all.filter(|it| it.0.sort == sort && it.0.dims == 0));
+    if data.sorts[sort as usize].indices.is_empty() {
+        return all.len() > 1 && all.iter().any(|it| it.1.recs.iter().all(Option::is_some));
+    }
+    let bare = |it: &&(&Con, &ConInfo)| {
+        let mut fields = it.1.recs.iter().enumerate();
+        fields.all(|(k, rec)| rec.is_none() && is_told(terms, it.0, it.1, k))
+    };
+    let bare = Vec::from_iter(all.iter().filter(bare));
+    let apart = |a: usize, b: usize| are_apart(terms, &bare[a].0.indices, &bare[b].0.indices);
+    bare.len() > 64 || (0..bare.len()).any(|a| (0..a).any(|b| !apart(a, b)))
+}
+
+/// The sort, and those of a mutual type that its elements can hold.
+fn sorts_within(data: &Data, sort: u32) -> Vec<u32> {
+    let (mut found, mut next) = (vec![sort], 0);
+    while let Some(&of) = found.get(next) {
+        let all = data.cons.iter().zip(&data.info().cons);
+        for rec in all
+            .filter(|it| it.0.sort == of)
+            .flat_map(|it| it.1.recs.iter().flatten())
+        {
+            if !found.contains(&rec.sort) {
+                found.push(rec.sort);
+            }
+        }
+        next += 1;
+    }
+    found
+}
+
+fn a_part_is_data(m: &mut Machine, mut cx: Cx, ty: Val, left: &mut u32) -> bool {
+    m.meter.probe();
+    if is_a_statement_at_sight(m, cx, ty) {
+        return false;
+    }
+    let ty = match head_of_a_part(m, cx, ty, left) {
+        Ok((ty, true)) if is_a_statement_at_sight(m, cx, ty) => return false,
+        Ok((ty, _)) => ty,
+        Err(too_deep) => return too_deep,
+    };
+    let mut any = |m: &mut Machine, mut at: Scope, tele: &[Tm], own: &dyn Fn(usize) -> bool| {
+        let mut cx = cx;
+        tele.iter().enumerate().any(|(k, &field)| {
+            let field = m.eval_in(at, field);
+            let found = !own(k) && a_part_is_data(m, cx, field, left);
+            let x;
+            (cx, x) = m.assume(cx, field);
+            at = m.push_on(at, x);
+            found
+        })
+    };
+    if let Some((at, tele, _)) = m.record_fields(ty) {
+        return any(m, at, tele, &|_| false);
+    }
+    match m.view(ty) {
+        View::Type(_) | View::Interval | View::CofSort => true,
+        View::Pi(..) => {
+            let (dom, x);
+            dom = m.pi_dom(ty);
+            (cx, x) = m.assume(cx, dom);
+            let end = m.pi_cod(ty, x);
+            a_part_is_data(m, cx, end, left)
+        }
+        View::Ext(n, _, faces) => {
+            let family;
+            (cx, family) = under_dimensions(m, cx, ty, n);
+            faces.is_empty() && a_part_is_data(m, cx, family, left)
+                || ends_in_a_universe(m, cx, family, left)
+        }
+        View::Sub(of, ..) => a_part_is_data(m, cx, of, left),
+        View::Data(d, sort, lv, args) => {
+            let (data, info, terms) = (m.data(d), m.data(d).info(), m.terms);
+            let at = m.push_all(Scope::empty(lv), args.to(data.params.len()).iter());
+            let sorts = sorts_within(data, sort);
+            let mut cons = data.cons.iter().zip(&info.cons);
+            sorts.iter().any(|&it| has_a_bare_choice(terms, data, it))
+                || cons.any(|(con, it)| {
+                    let own = |k: usize| it.recs[k].is_some() || is_told(terms, con, it, k);
+                    sorts.contains(&con.sort) && any(m, at, &it.fields, &own)
+                })
+        }
+        _ => false,
+    }
+}
+
+/// What a path or a cube is in, where its dimensions are variables.
+fn under_dimensions(m: &mut Machine, mut cx: Cx, ty: Val, n: u32) -> (Cx, Val) {
+    let dims = m.new_dims(cx.depth, ty);
+    let family = m.family(ty, dims);
+    for _ in 0..n {
+        cx = m.assume(cx, Val::INTERVAL).0;
+    }
+    (cx, family)
+}
+
+fn ends_in_a_universe(m: &mut Machine, mut cx: Cx, mut ty: Val, left: &mut u32) -> bool {
+    loop {
+        ty = match head_of_a_part(m, cx, ty, left) {
+            Ok((ty, _)) => ty,
+            Err(too_deep) => return too_deep,
+        };
+        let View::Pi(..) = m.view(ty) else {
+            return matches!(m.view(ty), View::Type(_));
+        };
+        let (dom, x);
+        dom = m.pi_dom(ty);
+        (cx, x) = m.assume(cx, dom);
+        ty = m.pi_cod(ty, x);
+    }
 }
 
 /// The same with no path and no family: η makes its elements equal.

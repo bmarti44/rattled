@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions.
+// Changed by the Rattled project: a check can describe some of its definitions, and a tactic
+// can't choose a value in `specs/`, but it can in `lemmas/`.
 
 //! The result of a check.
 
@@ -11,6 +12,7 @@ use std::ops::Range;
 use antt_elab::elab::error::ElabError;
 use antt_elab::elab::error::ElabErrorKind;
 use antt_elab::report::INTERNAL_NOTE;
+use antt_elab::report::chooses_for_others;
 use antt_elab::report::is_a_warning;
 use antt_elab::session::ModuleReport;
 use antt_elab::session::Placed;
@@ -21,6 +23,7 @@ use antt_elab::span::Span;
 use crate::explain::explain;
 use crate::explain::explain_hole;
 use crate::handles::Handles;
+use crate::library::File;
 use crate::outline::Names;
 use crate::pieces::without_pieces;
 use crate::project::JOINER;
@@ -172,15 +175,32 @@ impl Paths {
     }
 }
 
+/// Where one of the project's own modules is from.
+#[derive(Clone, Copy)]
+pub(crate) struct Origin {
+    location_id: u32,
+    is_lemma: bool,
+}
+
+impl Origin {
+    /// Of a generated module.
+    pub(crate) const NONE: Origin = Origin { location_id: NO_LOCATION, is_lemma: false };
+
+    pub(crate) fn of(file: &File) -> Origin {
+        Origin { location_id: file.location_id, is_lemma: file.is_lemma }
+    }
+}
+
 /// Returns the errors in `module`, but not those that only follow from others. `file` is the
-/// module's location id, if it is a file.
+/// module's origin, if it is one of the project's own.
 pub(crate) fn errors_in(
     module: &ModuleReport,
-    file: Option<u32>,
+    file: Option<Origin>,
     libraries: &Paths,
     handles: &Handles,
 ) -> Vec<Error> {
-    let (is_own, file) = (file.is_some(), file.unwrap_or(NO_LOCATION));
+    let (is_own, origin) = (file.is_some(), file.unwrap_or(Origin::NONE));
+    let file = origin.location_id;
     let error_at = |span: Span, message: String| {
         let (location_id, range) = match module.placed(span) {
             Placed::Host(handle) => (handles.location_id(handle.0), None),
@@ -243,7 +263,9 @@ pub(crate) fn errors_in(
     }
 
     if is_own {
-        let refused = notes_of(module).filter(|(_, note)| is_refused(note));
+        // What a tactic finds in a lemma misleads nobody, since no clause and no spec should cite one.
+        let passes = |note: &str| origin.is_lemma && chooses_for_others(note);
+        let refused = notes_of(module).filter(|(_, note)| is_refused(note) && !passes(note));
         errors.extend(refused.map(|(span, note)| error_at(*span, note.clone())));
     }
 
@@ -266,9 +288,10 @@ fn notes_of(module: &ModuleReport) -> impl Iterator<Item = &(Span, String)> {
 }
 
 /// antt only warns of a pattern that binds a variable where a constructor was likely meant. After a
-/// fault of its own, it may accept a definition and lose that warning.
+/// fault of its own, it may accept a definition and lose that warning. It also only notes a tactic
+/// that chooses a value in `specs/`.
 fn is_refused(note: &str) -> bool {
-    is_a_warning(note) || note.starts_with(INTERNAL_NOTE)
+    is_a_warning(note) || chooses_for_others(note) || note.starts_with(INTERNAL_NOTE)
 }
 
 fn is_level(blank: &str) -> bool {

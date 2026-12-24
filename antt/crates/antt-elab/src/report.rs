@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: notes on odd names of variables.
+// Changed by the Rattled project: notes on odd names of variables, and on a call that chooses a value for others.
 
 //! The report's data (docs/elaborator/s7-report-and-formatter.md §7.1–§7.2): what one run of
 //! the checker says about each declaration — the goals its holes left, the obligations its
@@ -2813,7 +2813,7 @@ pub fn note_kind(note: &str) -> Option<&'static str> {
         && note.contains(" part of what others read")
     {
         Some("tactic-read-by-others")
-    } else if after_a_name(note).starts_with(CHOSE_DATA_NOTE) {
+    } else if after_a_name(note).starts_with(CHOSE_DATA_NOTE) || chooses_for_others(note) {
         Some("tactic-chose-data")
     } else {
         let more = note.ends_with(WAITING_MORE.0) || note.ends_with(WAITING_MORE.1);
@@ -2823,6 +2823,35 @@ pub fn note_kind(note: &str) -> Option<&'static str> {
 
 /// What follows the tactic's name in a note of the kind [`NoteKind::TacticChoseData`].
 pub const CHOSE_DATA_NOTE: &str = " has chosen a term of a type that is data";
+
+/// What follows the tactic's name in the note of that kind at a call that chooses a value in a text that others read all of
+/// ([`crate::session::CheckOptions::read_by_others`]).
+pub const CHOOSES_FOR_OTHERS_NOTE: &str = " chooses a value that others read";
+
+/// Whether `note` begins as that one does.
+pub fn chooses_for_others(note: &str) -> bool {
+    after_a_name(note).starts_with(CHOOSES_FOR_OTHERS_NOTE)
+}
+
+/// That note, at a call of the tactic `name`, which is [`crate::names::shown`].
+pub(crate) fn chooses_for_others_note(name: &str, how: antt_tree::made::Choice) -> String {
+    use antt_tree::made::Choice;
+    let how = match how {
+        Choice::InAType => {
+            "it stands in a type, and its goal isn't known to be a proposition. Write the term out"
+        }
+        Choice::Finds => {
+            "a part of its goal is data, and another term would mean something else. Write the data out, as in `(3, search)`, so that the tactic only proves the rest. In a case that can't happen, call it inside `absurd (…)`"
+        }
+        Choice::Changes => {
+            "what it changes is nothing but data, and another place would mean something else. Write the term out"
+        }
+        Choice::ClosesABlank => {
+            "what it goes by still has a `_` or an implicit argument that nothing else settles, so it may choose that. Write that argument out"
+        }
+    };
+    format!("`{name}`{CHOOSES_FOR_OTHERS_NOTE}: {how}")
+}
 
 /// What follows the name in backquotes with which `note` begins; nothing if it begins otherwise.
 fn after_a_name(note: &str) -> &str {
@@ -10299,6 +10328,10 @@ mod tests {
             (
                 NoteKind::TacticChoseData,
                 format!("`grind`{}", super::CHOSE_DATA_NOTE),
+            ),
+            (
+                NoteKind::TacticChoseData,
+                super::chooses_for_others_note("rw", antt_tree::made::Choice::Changes),
             ),
         ];
         for (kind, words) in &fixed {

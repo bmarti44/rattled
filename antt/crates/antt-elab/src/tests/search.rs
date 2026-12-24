@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of calls that choose a value for others.
 
 //! `search L` (spec §4.13), end to end.
 
@@ -3758,6 +3759,251 @@ big : ℕ\nbig = search (kk ({dups}))
         let said = &shut.notes[0].1;
         assert!(said.contains("that is data, `(n, n)`, where"), "{said}");
     });
+}
+
+/// Where a host says that others read all of a module's text, a call that chooses a value there draws a note, by the types alone.
+#[test]
+fn a_call_that_chooses_a_value_for_others_is_noted() {
+    use crate::session::{CheckOptions, MemoryModules, check_with};
+    let many = Vec::from_iter((0..70).map(|k| format!("x{k}"))).join(" ");
+    let doubled = |n: u32| {
+        let half = n - 1;
+        format!("record B{n} : Type 0 where\n  p{n} : B{half}\n  q{n} : B{half}\n\n")
+    };
+    // (its last has more parts than the look for data takes in)
+    let large = String::from_iter((2..=13).map(doubled));
+    let src = format!(
+        "{PRE}
+data Or (A B : Type 0) : Type 0 where\n  l : A → Or A B\n  r : B → Or A B
+
+data Maybe (A : Type 0) : Type 0 where\n  none : Maybe A\n  some : A → Maybe A
+
+infix 4 ◌∈◌
+data ◌∈◌ {{A : Type 0}} (x : A) : Maybe A → Type 0 where\n  here : x ∈ some x
+
+record Holds : Type 1 where\n  T : Type 0\n  n : ℕ
+
+a-value : ℕ → ℕ × ℕ\na-value n = search
+
+a-universe : Type 0 → Type 0\na-universe A = search
+
+a-function : ℕ → (Holds → ℕ)\na-function n = search
+
+a-pair : (n : ℕ) → (k : ℕ) × (k ≡ n)\na-pair n = search
+
+a-sum : ℕ → Or ℕ ℕ\na-sum n = search (l)
+
+nothing-in-it : (A : Type 0) → A → Maybe A\nnothing-in-it A a = search (some)
+
+a-path-of-types : (A B : Type 0) → A ≡ B → A ≡ B\na-path-of-types A B p = search
+
+abbrev Pair : ℕ → Type 0\nPair n = (k : ℕ) × (k ≡ n)
+
+a-name : (n : ℕ) → Pair n\na-name n = search
+
+inside : (n : ℕ) → n ≡ n\ninside n = let x : ℕ × ℕ = search in λ i. n
+
+in-a-type : (A : Type 0) (a : A) (P : a ≡ a → Type 0) → P search → ℕ\nin-a-type A a P p = zero
+
+module _ (A : Type 0) (a : A) (P : a ≡ a → Type 0) (p : P search) where\n  in-a-header : ℕ\n  in-a-header = zero
+
+record In-a-field (A : Type 0) (a : A) (P : a ≡ a → Type 0) : Type 0 where\n  p : P search
+
+with-no-goal : (a b : ℕ) → a ≡ b → a ≤ a → ℕ\nwith-no-goal a b e h = let h' = rw e at h in a
+
+data Tagged (n : ℕ) : Type 0 where\n  tag : ℕ → Tagged n
+
+over-data : (a b : ℕ) → a ≡ b → Tagged b → Tagged a\nover-data a b e x = rw e x
+
+unfoldable Hidden : Type 0\nHidden = ℕ
+
+under-a-seal : Hidden → Hidden\nunder-a-seal x = search
+
+outside : (a b c : ℕ) → b ≡ a → a ≡ c → (k : ℕ) × (b ≡ k)\noutside a b c e p = (_, rw e p)
+
+outside-many : ({many} : ℕ) → x1 ≡ x0 → x0 ≡ x2 → (k : ℕ) × (x1 ≡ k)\noutside-many {many} e p = (_, rw e p)
+
+in-a-circle : (a b c : ℕ) → c ≡ b → a ≤ b → ℕ × (a ≤ suc c)\nin-a-circle a b c e p = let it = ≤-step a _ (search (p)) in (a, rw e it)
+
+in-a-circle-of-many : ({many} : ℕ) → x2 ≡ x1 → x0 ≤ x1 → ℕ × (x0 ≤ suc x2)\nin-a-circle-of-many {many} e p = let it = ≤-step x0 _ (search (p)) in (x0, rw e it)
+
+in-a-circle-of-evidence : (a b c : ℕ) → c ≡ b → a ≤ b → a ≤ suc c\nin-a-circle-of-evidence a b c e p = let it = ≤-step a _ (search (p)) in rw e it
+
+data Flag : Type 0 where\n  on : Flag\n  off : Flag
+
+abbrev Value : Flag → Type 0\nValue on = ℕ\nValue off = zero ≤ zero
+
+computed : ℕ → Value on\ncomputed n = search
+
+computed-inside : ℕ → Maybe (Value on)\ncomputed-inside n = search (some)
+
+computed-evidence : ℕ → Value off\ncomputed-evidence n = search (≤-refl)
+
+abbrev plain : Holds\nplain = record {{ T = ℕ; n = zero }}
+
+abbrev proven : Holds\nproven = record {{ T = zero ≤ zero; n = zero }}
+
+abbrev pick : Flag → Holds\npick on = plain\npick off = proven
+
+a-field : ℕ → plain.T\na-field n = search
+
+a-field-of-a-match : ℕ → (pick on).T\na-field-of-a-match n = search
+
+a-field-inside : ℕ → plain.T × (zero ≤ zero)\na-field-inside n = search (≤-refl)
+
+a-field-of-evidence : ℕ → (pick off).T\na-field-of-evidence n = search (≤-refl)
+
+a-field-of-any : (h : Holds) → h.T → h.T\na-field-of-any h x = search
+
+data Part (n : ℕ) : Type 0 where\n  part : Value on → plain.T → Part n
+
+over-what-is-computed : (a b : ℕ) → a ≡ b → Part b → Part a\nover-what-is-computed a b e x = rw e x
+
+data Row : ℕ → Type 0 where\n  row : (n : ℕ) → ℕ → Row n
+
+over-a-family : (a b : ℕ) → a ≡ b → Row b → Row a\nover-a-family a b e x = rw e x
+
+over-a-member : (m : Maybe ℕ) (a b : ℕ) → a ≡ b → b ∈ m → a ∈ m\nover-a-member m a b e h = rw e h
+
+data Holding : Flag → Type 0 where\n  held : (f : Flag) → Value f → Holding f
+
+computed-from-an-index : ℕ → Holding on\ncomputed-from-an-index n = search (held)
+
+data Bits : ℕ → Type 0 where\n  no-bit : Bits zero\n  low : (n : ℕ) → Bits n → Bits (suc n)\n  high : (n : ℕ) → Bits n → Bits (suc n)
+
+told-by-length : (n : ℕ) → Bits n → Bits (suc n)\ntold-by-length n b = search (high, low)
+
+record B1 : Type 0 where\n  p1 : Flag\n  q1 : Flag
+
+{large}
+data Small : ℕ → Type 0 where\n  small : (n : ℕ) → B2 → n ≤ n → Small n
+
+over-a-small-field : (a b : ℕ) → a ≡ b → Small b → Small a\nover-a-small-field a b e x = rw e x
+
+data Large-first : ℕ → Type 0 where\n  large-first : (n : ℕ) → B13 → n ≤ n → Large-first n
+
+past-a-large-field : (a b : ℕ) → a ≡ b → Large-first b → Large-first a\npast-a-large-field a b e x = rw e x
+
+data Large-last : ℕ → Type 0 where\n  large-last : (n : ℕ) → n ≤ n → B13 → Large-last n
+
+before-a-large-field : (a b : ℕ) → a ≡ b → Large-last b → Large-last a\nbefore-a-large-field a b e x = rw e x
+
+record First (n : ℕ) : Type 0 where\n  much : B13\n  less : n ≤ n
+
+past-one-in-a-record : (a b : ℕ) → a ≡ b → First b → First a\npast-one-in-a-record a b e x = rw e x
+
+record Last (n : ℕ) : Type 0 where\n  less : n ≤ n\n  much : B13
+
+before-one-in-a-record : (a b : ℕ) → a ≡ b → Last b → Last a\nbefore-one-in-a-record a b e x = rw e x
+
+data Large : ℕ → Type 0 where\n  large : (n : ℕ) → B13 → ℕ → Large n
+
+over-large-data : (a b : ℕ) → a ≡ b → Large b → Large a\nover-large-data a b e x = rw e x
+
+not-computed-yet : (f : Flag) → Value f → Value f\nnot-computed-yet f x = search
+
+data Shade : Flag → Type 0 where\n  red : Shade on\n  blue : Shade on
+
+in-a-family : Flag → Shade on\nin-a-family f = search (blue, red)
+
+data Turn : Type 0 where\n  west : Turn\n  east : Turn\n  turn : (i : 𝕀) → Turn [ i = 0 ↦ west | i = 1 ↦ east ]
+
+beside-a-path : Flag → Turn\nbeside-a-path f = search (west)
+
+mutual\n  data Tree : Type 0 where\n    node : Forest → Tree
+  data Forest : Type 0 where\n    no-tree : Forest\n    tree : Tree → Forest → Forest
+
+in-a-mutual-type : Tree → Tree\nin-a-mutual-type t = search
+
+mutual\n  data Even : ℕ → Type 0 where\n    even-zero : Even zero\n    even-suc : (n : ℕ) → Odd n → Even (suc n)
+  data Odd : ℕ → Type 0 where\n    odd-suc : (n : ℕ) → Even n → Odd (suc n)
+
+mutual-evidence : (n : ℕ) → Even n → Even n\nmutual-evidence n h = search
+
+data Fin : ℕ → Type 0 where\n  fz : (n : ℕ) → Fin (suc n)\n  fs : (n : ℕ) → Fin n → Fin (suc n)
+
+shaped-like-a-member : (n : ℕ) → Fin n → Fin n\nshaped-like-a-member n k = search
+
+written-out : (n : ℕ) → (k : ℕ) × (k ≡ n)\nwritten-out n = (n, search)
+
+a-proposition : (n : ℕ) → n ≤ suc n\na-proposition n = search (≤-step, ≤-refl)
+
+a-proposition-in-a-type : (n : ℕ) (P : n ≡ n → Type 0) → P search → ℕ\na-proposition-in-a-type n P p = zero
+
+evidence : (A : Type 0) (a b : A) → a ≡ b → b ≡ a → a ≡ b\nevidence A a b p q = search
+
+a-member : (A : Type 0) (a : A) → a ∈ some a\na-member A a = search here
+
+a-choice-of-proofs : (A : Type 0) (a b : A) → a ≡ b → Or (a ≡ b) (b ≡ a)\na-choice-of-proofs A a b p = search l
+
+a-hypothesis : (A : Type 0) (P : A → Type 0) (a b : A) → a ≡ b → P a → P b\na-hypothesis A P a b e h = rw e at h
+
+over-a-witness : (a b : ℕ) (P : ℕ → Type 0) → a ≡ b → P b → (k : ℕ) × P a\nover-a-witness a b P e p = rw e (a, p)
+"
+    );
+    let noted = |asked: Option<fn(&str) -> bool>| {
+        let src = src.clone();
+        antt_terms::with_large_stack(move |stack| {
+            let options = CheckOptions {
+                read_by_others: asked,
+                ..CheckOptions::on(stack)
+            };
+            let mut none = MemoryModules(Default::default());
+            let c = check_with(&src, "lib.App", &mut none, options);
+            assert!(c.stopped.is_none(), "{:?}", c.stopped);
+            let told = |d: &crate::session::DeclReport| {
+                let notes = d.notes.iter().map(|it| &it.1);
+                let count = notes.filter(|it| crate::report::chooses_for_others(it));
+                (d.name.clone(), (d.status, count.count()))
+            };
+            Vec::from_iter(c.decls.iter().map(told))
+        })
+    };
+    let (asked, not_asked) = (noted(Some(|it| it == "lib.App")), noted(None));
+    // (what only the call would tell, no call tells, whoever reads it)
+    for (name, found) in &not_asked {
+        let expected = match name.starts_with("outside") {
+            true => Status::Rejected,
+            false => Status::Admitted,
+        };
+        assert_eq!(*found, (expected, 0), "{name}");
+    }
+    assert_eq!(noted(Some(|it| it == "lib.Other")), not_asked);
+    for (name, found) in asked {
+        let expected = match &*name {
+            "outside" | "outside-many" => (Status::Rejected, 0),
+            "a-value"
+            | "a-universe"
+            | "a-function"
+            | "a-pair"
+            | "a-sum"
+            | "nothing-in-it"
+            | "a-path-of-types"
+            | "a-name"
+            | "inside"
+            | "in-a-type"
+            | "in-a-header"
+            | "In-a-field"
+            | "with-no-goal"
+            | "over-data"
+            | "computed"
+            | "computed-inside"
+            | "a-field"
+            | "a-field-of-a-match"
+            | "a-field-inside"
+            | "over-what-is-computed"
+            | "over-a-family"
+            | "over-large-data"
+            | "in-a-family"
+            | "beside-a-path"
+            | "in-a-mutual-type"
+            | "in-a-circle"
+            | "in-a-circle-of-many" => (Status::Admitted, 1),
+            // (known limits among them: `computed-from-an-index`, `told-by-length` and `shaped-like-a-member`)
+            _ => (Status::Admitted, 0),
+        };
+        assert_eq!(found, expected, "{name}");
+    }
 }
 
 /// A bundle that unfolds may be met in the type of an argument, too.

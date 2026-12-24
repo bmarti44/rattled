@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the note at a call that chooses a value for others.
 
 //! What tactics have said: a refusal is made of its parts as the finding of its code, and a note by its sentence.
 
@@ -830,6 +831,10 @@ impl Teller<'_, '_, '_, '_> {
                 "`{}` is bound to a hole, so the call knows its type alone: if it needs the value, fill that hole first",
                 name(self, 1)
             ),
+            OfACall::ChoosesForOthers(how) => {
+                let said = crate::report::chooses_for_others_note(&name(self, 0), how);
+                return Note::new(span(it.place), NoteKind::TacticChoseData, said);
+            }
         };
         Note::new(span(it.place), NoteKind::Tactic, said)
     }

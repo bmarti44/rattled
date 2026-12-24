@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests of a clause's variables, of a tactic in a clause, and of an unproved
-# module's name.
+# Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, and of
+# a tactic in a clause or in specs/.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -63,6 +63,14 @@ step theorem --contracts "$work/contracts"
 echo "fn f(it: &Shape, width: u8, height: u8) requires { it.now ≡ specs.shape.Oblong height width } {} $shape" > "$work/main.rt"
 step contracts "${specs[@]}"
 refused "named fields in order"
+
+# The same goes for a module of lemmas/.
+printf 'pub mod Sizes\n' > "$work/Lemmas.antt"
+printf 'pub mod Lemmas\npub use Rattle.app.specs.Lemmas.Sizes as sizes\n' > "$work/Specs.antt"
+echo "fn f(a: u8, b: u8) requires { specs.sizes.Oblong a b } {} $shape" > "$work/main.rt"
+step contracts --antt "Lib.antt=$work/Specs.antt" --antt "Lemmas.antt=$work/Lemmas.antt" \
+  --antt "../lemmas/Sizes.antt=$work/Sizes.antt"
+step theorem --contracts "$work/contracts"
 
 # Takes a clause, and the advice that its error has.
 advised() {
@@ -244,6 +252,54 @@ for tactic in cc omega; do
   fails step theorem
   grep -qE "may not be called here|not in scope" "$work/errors"
 done
+
+# In specs/, a tactic can't choose a value that a contract may speak of. It may prove what is evidence.
+# Takes the end of a file of specs/, and then words of its error. With none, it has to be fine.
+chooses() {
+  printf 'from Prim.Native.Nat use suc, ℕ, ◌<◌\nfrom std.Path use ◌≡◌\n%b\n' "$1" > "$work/Specs.antt"
+  echo 'fn main() {}' > "$work/main.rt"
+  if [ $# = 1 ]; then
+    step theorem --spec "Lib.antt=$work/Specs.antt"
+    return
+  fi
+  if ! fails step theorem --spec "Lib.antt=$work/Specs.antt" || ! grep -qF "$2" "$work/errors"; then
+    echo "expected an error with: $2, for: $1"
+    cat "$work/errors"
+    exit 1
+  fi
+}
+chosen="chooses a value that others read"
+chooses 'pub one : ℕ → ℕ\none n = search' "$chosen: a part of its goal is data"
+chooses 'pub near : (n : ℕ) → (k : ℕ) × (k ≡ n)\nnear n = search' "$chosen: a part of its goal is data"
+chooses 'pub of : (A : Type 0) (a : A) (P : a ≡ a → Type 0) → P search → ℕ\nof A a P p = 1' "$chosen: it stands in a type"
+chooses 'pub data Tagged (n : ℕ) : Type 0 where\n  tag : ℕ → Tagged n\npub moved : (a b : ℕ) → a ≡ b → Tagged b → Tagged a\nmoved a b e x = rw e x' "$chosen: what it changes is nothing but data"
+step='pub step : (x y : ℕ) → x < y → x < suc y\nstep x y p = omega p\n'
+chooses "$step"'pub near : (a b c : ℕ) → c ≡ b → a < b → ℕ × (a < suc c)\nnear a b c e p = let it = step a _ (omega p) in (a, rw e it)' "$chosen: what it goes by still has a \`_\`"
+
+chooses "$step"'pub near : (a b c : ℕ) → c ≡ b → a < b → ℕ × (a < suc c)\nnear a b c e p = let it = step a b (omega p) in (a, rw e it)'
+chooses 'pub grows : (n : ℕ) → n < suc n\ngrows n = omega'
+chooses 'pub back : (a b c : ℕ) → a ≡ b → c ≡ b → a ≡ c\nback a b c p q = cc'
+chooses 'pub near : (n : ℕ) → (k : ℕ) × (k ≡ n)\nnear n = (n, search)'
+
+# Impls.antt and the files below it state what an impl's members are, so they go by the same rule.
+echo 'pub mod Below' > "$work/Impls.antt"
+echo 'fn main() {}' > "$work/main.rt"
+for files in "--spec Impls.antt=$work/Specs.antt" \
+  "--spec Impls.antt=$work/Impls.antt --spec Impls/Below.antt=$work/Specs.antt"; do
+  printf 'from Prim.Native.Nat use ℕ\npub one : ℕ → ℕ\none n = n\n' > "$work/Specs.antt"
+  step theorem $files
+  printf 'from Prim.Native.Nat use ℕ\npub one : ℕ → ℕ\none n = search\n' > "$work/Specs.antt"
+  if ! fails step theorem $files || ! grep -qF "$chosen: a part of its goal is data" "$work/errors"; then
+    echo "expected a tactic to be refused in: $files"
+    cat "$work/errors"
+    exit 1
+  fi
+done
+
+# What proofs/ choose, no contract speaks of.
+printf 'from Prim.Native.Nat use ℕ\npub one : ℕ → ℕ\none n = search\n' > "$work/Proofs.antt"
+step contracts
+step theorem --contracts "$work/contracts" --antt "Lib.antt=$work/Proofs.antt"
 
 # A clause's variable would match anything, so its name can't read as a value.
 cat > "$work/Specs.antt" << 'END'

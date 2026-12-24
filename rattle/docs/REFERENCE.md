@@ -168,6 +168,15 @@ larger x y = cond (ltb x y) y x
 
 AnTT's `docs/primer.md` teaches that language. In this module, `bazel build @antt_src//:antt` builds the `antt` command. A clause gets [the prelude's names](../logic/generated/src/Prelude.antt), such as `⊤`, but a file of `specs/` imports what it uses, such as `length` from `native.List`.
 
+In `specs/`, a tactic can't choose a value that others read, since the text wouldn't say which one it found:
+
+- **In a type, it has to prove a proposition.** That includes the types of fields and of a block's parameters.
+- **It can't find a whole term if a part of its goal is data.** So `(k : ℕ) × (k ≡ n)` can't be `search`. Write the data out, as in `(n, search)`. `reify` may, since what it finds comes with the proof that it means the same.
+- **It can't change what is nothing but data,** as `rw same x` would from `Tagged b` to `Tagged a` if a `Tagged` only holds numbers. An `rw .. at` is refused only in a definition whose own type holds nothing but data.
+- **It can't settle a `_` or an implicit argument** that nothing else does, if a part of the definition's type is data. Write that argument out.
+
+A definition that states a proposition can call any tactic, and so can all of `lemmas/` and `proofs/`. To close a case that can't happen, call one inside `absurd`, as in `absurd (omega never)`.
+
 | Written | Means |
 |---|---|
 | Nothing | The function has no undefined behavior and does no IO of its own. It may panic, or never return. |

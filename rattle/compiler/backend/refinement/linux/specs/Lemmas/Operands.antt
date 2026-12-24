@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a tactic no longer chooses data.
 
 -- What a system call's registers stand for, by its row in the table.
 
@@ -312,7 +313,7 @@ with_start [] whole _ = (whole, refl)
 with_start (first ∷ start) (n ∷ whole) starts =
     let same : n ≡ first = grind_qf only starts in
     let later = with_start start whole (grind_qf only starts) in (later.0, λ i. same i ∷ later.1 i)
-with_start _ [] never = cc only never
+with_start _ [] never = absurd (cc only never)
 
 -- The first `count` items of a list, and then these.
 abbrev pub with_tail : (count : ℕ) (whole tail : List ℕ) → List ℕ

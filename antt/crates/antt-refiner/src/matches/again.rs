@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the calls that a group has read can be listed.
 
 //! The second reading of a body (s6 §6.8): in the context of the clause's statement (clauses.rs), or else where its leaf read it, and
 //! then it must meet the first. Calls, `where` functions and subjects are read here; tactics' terms, inner forms and constants are the
@@ -120,6 +121,13 @@ impl State {
 }
 
 impl El<'_, '_> {
+    /// Each term of a leaf that has become one, with its type, each time that it was read.
+    pub fn all_that_became(&self) -> Vec<(TmId, Cx, Val)> {
+        let all = self.matches.again.became.sorted().into_iter();
+        all.flat_map(|(&(_, e), all)| all.iter().map(move |it| (e, it.0, it.2)))
+            .collect()
+    }
+
     pub fn a_new_leaf(&mut self, cx: Cx) -> Cx {
         let around = self.ambient(cx).leaf;
         (self.matches.again.read_in).push((around, None));

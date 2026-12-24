@@ -1,0 +1,9 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Not the `lemmas/` beside `proofs/`, so it is the module `lemmas`.
+
+from Prim.Native.Nat use ℕ
+
+pub other : ℕ → ℕ
+other n = search

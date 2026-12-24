@@ -1,0 +1,9 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A folder of `specs/`, whatever its name, is held to what `specs/` is.
+
+from Prim.Native.Nat use ℕ
+
+pub same : ℕ → ℕ
+same n = n

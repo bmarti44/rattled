@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a refused group loses the notes at calls that choose a value for others.
 
 //! What a group tells: the terms that findings show, goals, hovers, notes, and what is left open. Nothing is read back before the group
 //! ends.
@@ -465,6 +466,12 @@ impl El<'_, '_> {
 
     pub fn note(&mut self, place: Place, kind: NoteKind, of: Vec<Thing>) {
         self.told.notes.push(Note { place, kind, of });
+    }
+
+    /// Where a group is refused, its refusal is enough.
+    pub fn forget_choices_for_others(&mut self) {
+        let is = |it: &Note| matches!(it.kind, NoteKind::Call(OfACall::ChoosesForOthers(_)));
+        self.told.notes.retain(|it| !is(it));
     }
 
     /// `work` is done when the run has ended, unless a trial that asked for it is dropped.

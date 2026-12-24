@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask which calls choose a value.
 
 //! The core in the session: what it is asked, its door to the kernel, and what the session makes of its answer.
 
@@ -1219,6 +1220,8 @@ impl Elaborating {
                 } else {
                     0
                 },
+                read_by_others: (self.table.read_by_others)
+                    .is_some_and(|it| it(self.kernel_prefix.trim_end_matches('.'))),
             },
             advice: !(group.sealing.no_help || self.no_advice),
             probe: (self.judging_a_probe).map(|(at, notes)| (lower::place(at), notes)),

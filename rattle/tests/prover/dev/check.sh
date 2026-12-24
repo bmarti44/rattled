@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `--explain` prints what the step writes.
+# Changed by the Rattled project: `--explain` prints what the step writes. Only `lemmas/`
+# itself may let a tactic choose data.
 
 # check.sh SCRIPT SOURCE: the cache that a crate's .dev target keeps must not hide an edit.
 set -eu
@@ -40,6 +41,15 @@ fails 'a body that breaks its contract' 's/^    1$/    2/' '`one` has goals'
 passes 'that edit undone' ''
 fails "a contract that breaks its caller's proof" '5s/≡ 1/≡ 2/; s/^    1$/    2/' '`same` has goals'
 passes 'a new function' '$a pub fn added() {}'
+
+# Of the folders named `lemmas`, only the crate's own is left out of the rule on tactics.
+passes 'the source as it is' ''
+own=${source%/src/*}/specs/lemmas/Lib.antt
+text=$(cat "$own")
+rm "$own"
+sed 's/^same n = n$/same n = search/' <<< "$text" > "$own"
+fails 'a tactic that chooses data in specs/lemmas/' '' 'chooses a value that others read'
+echo "$text" > "$own"
 
 # What --explain writes is printed, and nothing is proved.
 "./$script" --only one --explain > "$TEST_TMPDIR/log"

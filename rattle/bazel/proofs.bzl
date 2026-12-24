@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests on, and what
-# `unproved` may name.
+# Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
+# on, and what `unproved` may name, and antt-facade hears which files are from lemmas/.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -187,12 +187,14 @@ def read_by_contracts(ctx):
     ]
 
 def antt_name(ctx, folder, file):
-    """A file's path from specs/ or from proofs/. lemmas/ stands for specs/Lemmas/."""
-    if folder == "specs" and file not in ctx.files.specs:
-        return "../" + _in_package(file)
-    if _in_package(file).startswith("lemmas/"):
-        return "Lemmas/" + _in_package(file).removeprefix("lemmas/")
-    return _in_package(file).removeprefix(folder + "/")
+    """A file's path from specs/ or from proofs/, neither of which can hold `..`.
+
+    antt-facade takes `../lemmas/` for specs/Lemmas/, and refuses less there.
+    """
+    path = _in_package(file)
+    if folder == "specs" and (path.startswith("lemmas/") or file not in ctx.files.specs):
+        return "../" + path
+    return path.removeprefix(folder + "/")
 
 def selection(ctx):
     """The options that say which of the rule's functions to prove."""

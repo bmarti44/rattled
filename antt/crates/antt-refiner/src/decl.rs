@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: whether a body gives data that others read.
 
 //! Functions: signature, skeleton, body, items (s4 §4.9).
 
@@ -45,6 +46,8 @@ pub struct State {
     /// the types of the functions whose bodies are read; whether all are statements, once that is asked
     pub typed: Vec<(Cx, Val)>,
     pub proves: Option<bool>,
+    /// whether others read the bodies, and a part of one of those types is data
+    pub chosen_for_others: bool,
 }
 
 /// The places of a declared telescope, as they are written.
@@ -360,6 +363,7 @@ impl El<'_, '_> {
             let own = |it: &Stated| (it.d, self.eval(cx, self.beneath(it.ty, shared.len()).1));
             let typed = Vec::from_iter(all.iter().map(own));
             self.decls.typed = Vec::from_iter(typed.iter().map(|it| (cx, it.1)));
+            self.decls.chosen_for_others = self.bodies_give_data();
             let read = match alone {
                 true => {
                     vec![self.unread(|el| el.body(cx, group, typed[0].1, &el.decls.first.clone()))?]

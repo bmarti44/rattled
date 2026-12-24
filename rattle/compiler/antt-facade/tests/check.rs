@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: tests of how a contract's text is read, and of a variable's name.
+// Changed by the Rattled project: tests of how a contract's text is read, of a variable's name,
+// and of a tactic in `lemmas/`.
 
 //! A build in three steps: the first states a claim, the second proves it, and the last uses it.
 
@@ -361,14 +362,69 @@ fn rejects_an_odd_name_in_specs() {
             format!("pub same : Type 0 → Type 0\nsame {name} = Unit {{0}}"),
             format!("pub same : ({name} : Type 0) → Type 1\nsame _ = Type 0"),
         ] {
-            let error = check_passing_on("specs", &text).map(drop).expect_err(&text);
-            assert!(error.message().contains("needs spaces around it"), "{error:?}");
-            assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+            for library in ["specs", "crate.impls"] {
+                let error = check_passing_on(library, &text).map(drop).expect_err(&text);
+                assert!(error.message().contains("needs spaces around it"), "{error:?}");
+                assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+            }
             check_passing_on("proofs", &text).unwrap();
         }
     }
     let plain = "infix 50 ◌⊞◌\npub ◌⊞◌ : {A : Type 0} → A → A → A\nN' ⊞ _ = N'";
     check_passing_on("specs", plain).unwrap();
+}
+
+#[test]
+fn a_tactic_may_choose_a_value_in_the_folder_lemmas_alone() {
+    let check_in = |folder: &str, module: &str, text: &str| {
+        let mut files = Files::default();
+        files.add("Lib.antt", &format!("pub mod {module}"), NO_LOCATION);
+        files.add(&format!("{module}.antt"), "pub mod Use", NO_LOCATION);
+        files.add(&format!("{folder}/Use.antt"), text, PROOF_FILE);
+
+        let mut project = Project::default();
+        project.add_files(&path(&["Rattle", "host", "specs"]), files);
+        check(project, "tactic")
+    };
+    let chosen = "pub same : Type 0 → Type 0\nsame A = search";
+    check_in("../lemmas", "Lemmas", chosen).unwrap();
+    for folder in ["Lemmas", "lemmas"] {
+        check_in(folder, folder, "pub same : Type 0 → Type 0\nsame A = A").unwrap();
+        let error = check_in(folder, folder, chosen).unwrap_err();
+        assert!(error.message().contains("chooses a value that others read"), "{error:?}");
+        assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+    }
+    let wrong = check_in("../lemmas", "Lemmas", "one : Type 0\none = Type 0").unwrap_err();
+    assert_eq!(wrong.location_id(), PROOF_FILE);
+}
+
+#[test]
+fn a_tactic_may_choose_no_value_in_specs_with_its_impls() {
+    let check_in = |library: &str, text: &str| {
+        let mut files = Files::default();
+        files.add("Lib.antt", "pub mod Below", NO_LOCATION);
+        files.add("Below.antt", text, PROOF_FILE);
+
+        let mut project = Project::default();
+        project.add_files(&path(&Vec::from_iter(library.split('.'))), files);
+        check(project, "members")
+    };
+    let chosen = "pub same : Type 0 → Type 0\nsame A = search";
+    for library in [
+        "Rattle.host.specs",
+        "Rattle.host.specs.ForTests",
+        "Rattle.host.crate.impls",
+        "Rattle.host.crate.impls.ForTests",
+    ] {
+        check_in(library, "pub same : Type 0 → Type 0\nsame A = A").unwrap();
+        let error = check_in(library, chosen).map(drop).expect_err(library);
+        assert!(error.message().contains("chooses a value that others read"), "{error:?}");
+        assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+    }
+    // The last is the `proofs/` of a crate that is called `specs`.
+    for library in ["host.crate.impl_proofs", "host.crate.proofs", "specs.crate.proofs"] {
+        check_in(&format!("Rattle.{library}"), chosen).unwrap();
+    }
 }
 
 #[test]
@@ -417,6 +473,7 @@ fn rejects_such_a_pattern_in_text_that_never_names_the_module() {
 /// Checks a file beside a generated type, which has a constructor of two fields and one of none.
 /// Another generated module uses the library `specs`.
 fn check_passing_on(library: &str, line: &str) -> Result<Vec<u8>, Error> {
+    let passes_on = library == "specs";
     let types = path(&["Host", "types"]);
     let shape = || Term::global(types.clone(), "Shape");
     let mut constructors = Fields::default();
@@ -433,10 +490,12 @@ fn check_passing_on(library: &str, line: &str) -> Result<Vec<u8>, Error> {
 
     let mut project = Project::default();
     project.add_module(&types, module);
-    project.add_files(&path(&["Host", library]), files);
-    if library == "specs" {
+    let names = ["Rattle", "host"].into_iter().chain(library.split('.'));
+    let library = path(&Vec::from_iter(names));
+    project.add_files(&library, files);
+    if passes_on {
         let mut user = Module::default();
-        user.use_module(path(&["Host", library]));
+        user.use_module(library);
         project.add_module(&path(&["Host", "contracts"]), user);
     }
     check(project, "passing")

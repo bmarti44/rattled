@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that chooses a value for others is always told.
 
 //! What the core refused, left open or noted, as reports.
 
@@ -534,7 +535,8 @@ fn with_the_unworded(
 ) {
     use crate::report::{CHOSE_DATA_NOTE, LIKE_A_CONSTRUCTOR_NOTE};
     use antt_tree::call::Remark;
-    use antt_tree::made::NoteKind as Of;
+    use antt_tree::finding::Thing;
+    use antt_tree::made::{NoteKind as Of, OfACall};
     use antt_tree::syntax::{Tm, TmId};
     for it in &made.notes {
         let (kind, what) = match it.kind {
@@ -545,6 +547,16 @@ fn with_the_unworded(
                     &*it.code,
                 ),
             },
+            // (that kind of note may stand here already, but a host goes by the words)
+            Of::Call(OfACall::ChoosesForOthers(how)) => {
+                let Some(&Thing::Item(tactic)) = it.of.first() else {
+                    continue;
+                };
+                let said = crate::report::chooses_for_others_note(&name(tactic), how);
+                let note = Note::new(span(it.place), NoteKind::TacticChoseData, said);
+                note.joins(notes);
+                continue;
+            }
             Of::Call(_) => (NoteKind::Tactic, "it tells of this call"),
             Of::VariableLikeAConstructor { .. } | Of::VariableAtADearType(_) => {
                 (NoteKind::VariableLikeAConstructor, "")

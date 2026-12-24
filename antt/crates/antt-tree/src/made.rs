@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a host can ask which calls choose a value.
 
 //! What a group is asked for, what it puts to the kernel, and what it gives back.
 
@@ -45,6 +46,8 @@ pub struct Asked {
     pub goals: bool,
     /// the work that reading one type back may take, if more than a message's term gets
     pub work: u64,
+    /// others read all of the module's text, so a call that chooses a value there is noted ([`OfACall::ChoosesForOthers`])
+    pub read_by_others: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -413,6 +416,21 @@ pub enum OfACall {
     NotRead,
     /// at a refused call whose text names a variable, the second of `of`, that is bound to a hole
     BoundToAHole,
+    /// at a call whose value others read, which `Asked::read_by_others` asks for
+    ChoosesForOthers(Choice),
+}
+
+/// How a tactic's call chooses a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// it stands in a type, at a goal that isn't known to be a proposition
+    InAType,
+    /// it finds a whole term, and a part of its goal is data
+    Finds,
+    /// it changes what is nothing but data
+    Changes,
+    /// its goal has a blank that nothing else settles, in a definition that gives data
+    ClosesABlank,
 }
 
 /// What is passed over under a face that can never hold.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call that chooses a value for others is noted.
 
 //! A tactic's call (s4 §4.13): what is read when it is met, when it is made, and what becomes of its answer.
 
@@ -27,7 +28,7 @@ use antt_tree::finding::{
     BlankOrigin, CannotInfer, DependsOnUnadmitted, ExpectedType, Internal, Limit, Matter,
     RewriteUndetermined, Thing, TypeMismatch,
 };
-use antt_tree::made::{About, Ask, Hovered, Made, NoteKind, OfACall, Shows};
+use antt_tree::made::{About, Ask, Choice, Hovered, Made, NoteKind, OfACall, Shows};
 use antt_tree::rows::{self, Kernel};
 use antt_tree::syntax::{CallId, DeclId, DeclKind, Marks, Passes, Tm as Text, TmId};
 use antt_tree::{Finding, Item, Place};
@@ -623,6 +624,74 @@ impl El<'_, '_> {
         };
         let chooses = self.tactic_of(call).is_some_and(|it| !it.chooses_nothing);
         !self.is_in_a_shut_body(cx) && chooses && !holes()
+    }
+
+    /// Whether others read the group's bodies, and a part of a type that it declares is data.
+    pub fn bodies_give_data(&mut self) -> bool {
+        let (m, mut all) = (&mut *self.m, self.decls.typed.iter());
+        self.mode.asked.read_by_others
+            && self.tree.calls() > 0
+            && all.any(|it| plain::has_data(m, it.0.k, it.1))
+    }
+
+    /// Notes a call that is made though something is open that it goes by, since nothing else has settled that: its answer may.
+    fn note_an_open_call(&mut self, met: &Met) {
+        let chooses = self.decls.chosen_for_others && !met.tactic(self).chooses_nothing;
+        if chooses && !self.guessing && !self.sketch && self.call_waits_for(met).is_some() {
+            self.note_a_choice_for_others(met.e, met.call, Choice::ClosesABlank);
+        }
+    }
+
+    fn note_a_choice_for_others(&mut self, e: TmId, call: CallId, choice: Choice) {
+        let kind = NoteKind::Call(OfACall::ChoosesForOthers(choice));
+        self.note(
+            self.tree.at(e),
+            kind,
+            vec![Thing::Item(self.tree[call].tactic)],
+        );
+    }
+
+    /// Notes each call that chooses a value, where others read all of the text. It goes by what the whole group has made of the goals, so
+    /// it doesn't matter when a call has run.
+    pub fn note_what_others_read(&mut self) {
+        if !self.mode.asked.read_by_others {
+            return;
+        }
+        let (typed, mut gives_data) = (self.decls.typed.clone(), None);
+        let mut seen = Set::default();
+        for (e, cx, goal) in self.all_that_became() {
+            let Text::Call(call) = self.tree[e] else {
+                continue;
+            };
+            let Some(tactic) = self.tactic_of(call).filter(|it| !it.chooses_nothing) else {
+                continue;
+            };
+            let shape = &tactic.shapes[self.tree[call].shape as usize];
+            let states = shape.states;
+            // (what `reify` finds comes with the proof that it means the same as the goal)
+            let finds = tactic.name != "reify"
+                && (tactic.form != Form::Task || shape.takes.iter().all(|&it| it == Takes::List));
+            let k = cx.k;
+            let choice = match () {
+                _ if self.stands(cx).signature => {
+                    let proves = !states && is_a_statement_at_sight(self.m, k, goal);
+                    (!proves).then_some(Choice::InAType)
+                }
+                _ if states => {
+                    let mut all = typed.iter();
+                    let is_data = |it: &(Cx, Val)| plain::is_nothing_but_data(self.m, it.0.k, it.1);
+                    let gives_data = *gives_data.get_or_insert_with(|| all.any(is_data));
+                    gives_data.then_some(Choice::Changes)
+                }
+                _ if finds => plain::has_data(self.m, k, goal).then_some(Choice::Finds),
+                _ => plain::is_nothing_but_data(self.m, k, goal).then_some(Choice::Changes),
+            };
+            if let Some(choice) = choice
+                && seen.insert(e)
+            {
+                self.note_a_choice_for_others(e, call, choice);
+            }
+        }
     }
 
     pub fn is_in_a_shut_body(&self, cx: Cx) -> bool {
@@ -1269,7 +1338,10 @@ impl El<'_, '_> {
         };
         match open {
             Some(open) => Err(self.waits_in_the_end(met.cx, (met.e, met.call), met.goal, open)),
-            None => go(self, met, if last { When::Last } else { When::Ready }),
+            None => {
+                self.note_an_open_call(met);
+                go(self, met, if last { When::Last } else { When::Ready })
+            }
         }
     }
 
