@@ -1,0 +1,71 @@
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rt:28:5
+   |
+28 |     node.count = 1;
+   |     ^^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rt:32:5
+   |
+32 |     node.text.clear();
+   |     ^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rt:36:25
+   |
+36 |     if let Some(ref mut node) = *slot {
+   |                         ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rt:43:5
+   |
+43 |     node.count = 1;
+   |     ^^^^^^^^^^^^^^
+note: it is pinned at pinned_parts.rt:42:5
+   |
+42 |     node.register();
+   |     ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rt:48:5
+   |
+48 |     pair.0 = 1;
+   |     ^^^^^^^^^^
+note: it is pinned at pinned_parts.rt:47:10
+   |
+47 |     keep(&pin mut pair);
+   |          ^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rt:53:9
+   |
+53 |         node.count = 1;
+   |         ^^^^^^^^^^^^^^
+note: it is pinned at pinned_parts.rt:54:14
+   |
+54 |         keep(&pin mut node);
+   |              ^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rt:61:5
+   |
+61 |     pair.0.count = 1;
+   |     ^^^^^^^^^^^^^^^^
+note: it is pinned at pinned_parts.rt:60:10
+   |
+60 |     keep(&pin mut pair);
+   |          ^^^^^^^^^^^^^
+
+error: can't take a `&mut` of this pinned place, since its type isn't `Unpin`
+  --> pinned_parts.rt:66:19
+   |
+66 |     let _anchor = &mut pair.0;
+   |                   ^^^^^^^^^^^
+
+error: can't move out of a pinned place
+  --> pinned_parts.rt:70:17
+   |
+70 |     let _node = pair.0;
+   |                 ^^^^^^
+
+found 9 errors

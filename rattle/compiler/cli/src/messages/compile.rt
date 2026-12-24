@@ -382,6 +382,8 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
             "can't take a pinned reference to this place, since it isn't pinned and its type isn't `Unpin`",
         Error::PinsCaptured =>
             "a closure can't pin a variable that it captures, so take the `&pin mut` outside and `move` it in",
+        Error::ChangesPinned =>
+            "can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change",
         Error::AssignOverLinear => "this assignment would lose a value that can't be dropped",
         Error::LosesLinear =>
             "a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound",

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a site says if its variable mustn't be pinned.
 
 //! Stores what statements mention, and gives a handle to each.
 
@@ -43,6 +44,7 @@ impl Builder {
                 start,
                 end: to_u32(self.tables.names.len()),
             },
+            needs_unpinned: false,
         }
     }
 

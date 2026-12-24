@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no part of a variable that a borrow has pinned can be assigned, if it has to stay.
 
 //! Checks that a place has a value when it is used, and has none left when it goes away.
 //!
@@ -45,7 +46,7 @@ const UNPACKED: u8 = 8;
 
 const PINNED: u8 = 16;
 
-/// Set beside `MOVED` or `UNPACKED`, if [`blame`] is watching that move.
+/// Set beside `MOVED`, `UNPACKED` or `PINNED`, if [`blame`] is watching that move or that pin.
 const WATCHED: u8 = 32;
 
 const EMPTY: u8 = UNASSIGNED | MOVED | UNPACKED;
@@ -464,7 +465,7 @@ impl Moves {
             Operand::Move(variable) => {
                 let place = function.places().of(variable);
                 self.check_all(function, place, EMPTY | PINNED);
-                self.set_all(self.slots_of(place), MOVED | self.watch.mark_at(self.point));
+                self.set_all(self.slots_of(place), MOVED | self.watch.mark_at(self.point, MOVED));
             }
             Operand::Constant(..) => {}
         }
@@ -476,7 +477,7 @@ impl Moves {
         ensures { Keeps self.old self.new }
     {
         self.check(context, place, forbidden);
-        self.set_all(self.slots_of(place), MOVED | self.watch.mark_at(self.point));
+        self.set_all(self.slots_of(place), MOVED | self.watch.mark_at(self.point, MOVED));
     }
 
     fn pin(&mut self, context: &Context<'_>, place: Place)
@@ -490,8 +491,9 @@ impl Moves {
             return;
         }
         let slots = self.slots_of(place);
+        let mark = PINNED | self.watch.mark_at(self.point, PINNED);
         for slot in slots.start..slots.end {
-            self.set(slot, self.get(slot) | PINNED);
+            self.set(slot, self.get(slot) | mark);
         }
     }
 
@@ -526,6 +528,7 @@ impl Moves {
         let (function, slots) = (context.function, self.slots_of(place));
         if let Some((parent, _)) = function.places().split(place) {
             self.check_path_to(context, parent, UNASSIGNED | MOVED);
+            self.check_pin(context, place);
         } else if slots.start < slots.end && self.get(slots.start) != UNASSIGNED {
             let declaration = function.declaration(function.places().root(place));
             if !declaration.is_mutable {
@@ -555,7 +558,7 @@ impl Moves {
         self.set(
             slots.start,
             if unpacked.is_some() {
-                UNPACKED | self.watch.mark_at(self.point)
+                UNPACKED | self.watch.mark_at(self.point, MOVED)
             } else {
                 FULL
             },
@@ -640,6 +643,28 @@ impl Moves {
         let found = self.get(slots.start);
         if found & mask != 0 {
             self.report_use(function, nearest, found & (mask | WATCHED));
+        }
+    }
+
+    /// Refuses to write a part that has to stay as it is, now that a borrow has pinned its variable.
+    fn check_pin(&mut self, context: &Context<'_>, part: Place)
+        requires ready { IsFor (body_of context.now) self.old }
+        requires part { HasPlace (body_of context.now) part }
+        ensures { Keeps self.old self.new }
+    {
+        let function = context.function;
+        if !function.site(self.point).needs_unpinned() {
+            return;
+        }
+        let variable = function.places().root(part);
+        let slots = self.slots_of(function.places().of(variable));
+        if slots.start < slots.end {
+            let found = self.get(slots.start);
+            if found & PINNED != 0 {
+                let site = function.site(self.point).span();
+                self.watch.note_use(self.visit, found);
+                self.report(function, Error::WritesPinned { site });
+            }
         }
     }
 

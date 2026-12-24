@@ -1,0 +1,17 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Pins {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+from Rattle.elaborate.crate.given {𝓁} use pins-has_to_stay-given
+from Rattle.elaborate.specs.Internal.Ends use Holds
+from Rattle.elaborate.specs.Internal.Typing use Extends
+
+abbrev pub pins-has_to_stay : pins-has_to_stay-given {0}
+pins-has_to_stay = record {
+  loop-places = λ now.
+      Extends now.cx-initial.old.types now.cx.old.types
+      × Holds now.places.now now.current
+      × (now.places.now.terms ≤ now.cx.old.types.terms);
+}

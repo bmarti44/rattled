@@ -1,0 +1,123 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A pinned value that isn't `Unpin` can change only where its type marks other fields with `pin`.
+
+use ported::Node;
+use std::marker::PhantomPinned;
+
+mod ported {
+    #![dialect(Rust)]
+    use std::marker::PhantomPinned;
+    use std::pin::Pin;
+
+    pub struct Node {
+        pub text: String,
+        pub count: u8,
+        pub pinned: PhantomPinned,
+    }
+
+    impl Node {
+        pub fn register(self: Pin<&mut Self>) {}
+    }
+}
+
+fn keep<T>(_: &pin mut T) {}
+
+fn assigned(node: &pin mut Node) {
+    node.count = 1;
+}
+
+fn lent(node: &pin mut Node) {
+    node.text.clear();
+}
+
+fn matched(slot: &pin mut Option<Node>) {
+    if let Some(ref mut node) = *slot {
+        node.count = 1;
+    }
+}
+
+fn of_a_variable(mut node: Node) {
+    node.register();
+    node.count = 1;
+}
+
+fn of_a_pair(mut pair: (u8, PhantomPinned)) {
+    keep(&pin mut pair);
+    pair.0 = 1;
+}
+
+fn in_the_next_turn(mut node: Node) {
+    loop {
+        node.count = 1;
+        keep(&pin mut node);
+    }
+}
+
+/// The reference stays, but Rust refuses this too.
+fn behind_a_reference(mut pair: (&mut Node, PhantomPinned)) {
+    keep(&pin mut pair);
+    pair.0.count = 1;
+}
+
+/// The part is pinned itself, which is all that the error says.
+fn lent_itself(pair: &pin mut (PhantomPinned, u8)) {
+    let _anchor = &mut pair.0;
+}
+
+fn moved_itself(pin pair: (Node, u8)) {
+    let _node = pair.0;
+}
+
+#[derive(Drop)]
+struct Tagged {
+    pin anchor: PhantomPinned,
+    tag: u8,
+    node: Node,
+    pin data: (u8, u8),
+}
+
+// These are accepted.
+
+fn of_a_marked_part_that_is_unpin(tagged: &pin mut Tagged) {
+    tagged.data.0 = 1;
+}
+
+fn of_the_same_in_a_variable(mut tagged: Tagged) {
+    keep(&pin mut tagged);
+    tagged.data.0 = 1;
+}
+
+fn one(tagged: &pin mut Tagged) {
+    tagged.tag = 1;
+}
+
+fn array(all: &pin mut [Tagged; 1]) {
+    all[0].tag = 1;
+}
+
+fn slice(all: &pin mut [Tagged]) {
+    if all.len() != 0 {
+        all[0].tag = 1;
+    }
+}
+
+fn of_a_free_part(mut tagged: Tagged) {
+    keep(&pin mut tagged);
+    tagged.node.count = 1;
+    tagged.anchor = PhantomPinned;
+}
+
+fn before_it_is_pinned(mut node: Node) {
+    node.count = 1;
+    keep(&pin mut node);
+}
+
+fn after_it_is_replaced(mut node: Node, other: Node) {
+    keep(&pin mut node);
+    node = other;
+    node.count = 1;
+}
+
+fn main() {}

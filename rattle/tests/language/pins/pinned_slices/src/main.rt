@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a type that isn't `Unpin` says what stays.
 
 //! Pinned slices. This exits with 0, or with the number of the case that failed.
 
-#[derive(Clone, Copy)]
-struct Fixed(u8);
+use core::marker::PhantomPinned;
 
-impl !Unpin for Fixed {}
+#[derive(Clone, Copy)]
+struct Fixed(u8, pin PhantomPinned);
 
 impl Fixed {
     fn get(&pin const self) -> u8 {
@@ -52,7 +53,7 @@ fn may_move() -> bool {
 }
 
 fn main() -> u8 {
-    let mut all = [Fixed(1), Fixed(2)];
+    let mut all = [Fixed(1, PhantomPinned), Fixed(2, PhantomPinned)];
     if !is_reborrowed(&pin mut all) {
         1
     } else if first(&pin mut all) != 3 {

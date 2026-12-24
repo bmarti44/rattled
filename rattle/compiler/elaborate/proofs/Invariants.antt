@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: an arm that can never run is an error.
+-- Changed by the Rattled project: an arm that can never run is an error, and the loops of
+-- raw_writes.rt, pins.rt and place.rt that are new.
 
 mod invariants {𝓁} where
 pub mod Frame
@@ -12,6 +13,7 @@ pub mod Revealed
 pub mod Returned
 pub mod Promoted
 pub mod Place
+pub mod Pins
 pub mod Op
 pub mod Exhaustive
 pub mod Emit
@@ -200,6 +202,7 @@ pub from Rattle.elaborate.crate.invariants.Frame.Sizes {𝓁} use
 pub from Rattle.elaborate.crate.invariants.Frame.Unreached {𝓁} use
     frame-unreached-impl-Reader-note_await, frame-unreached-unreached
 pub from Rattle.elaborate.crate.invariants.Op {𝓁} use op-in_declared_order
+pub from Rattle.elaborate.crate.invariants.Pins {𝓁} use pins-has_to_stay
 pub from Rattle.elaborate.crate.invariants.Place {𝓁} use
     place-impl-Places-all_children, place-impl-Places-children, place-impl-Places-first_addressed,
     place-impl-Places-is_changed, place-impl-Places-is_in_payload, place-impl-Places-is_within,

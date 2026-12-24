@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error for a part of a pinned variable that is assigned.
 
 //! What a body can do wrong.
 
@@ -57,6 +58,11 @@ pub enum Error {
     MovesPinned {
         variable: Span,
     },
+    /// A part that has to stay as it is.
+    WritesPinned {
+        /// Where its variable is pinned, or else the write itself.
+        site: Span,
+    },
     WritesImmutable {
         variable: Span,
     },
@@ -94,6 +100,8 @@ impl Error {
             Error::NotConsumed { .. } =>
                 "a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound",
             Error::MovesPinned { .. } => "a pinned value can't be moved or borrowed as `&mut`",
+            Error::WritesPinned { .. } =>
+                "can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change",
             Error::WritesImmutable { .. } => "this place isn't mutable",
             Error::BorrowsImmutable { .. } => "this place can't be borrowed as mutable",
             Error::Conflict { attempt, kind, .. } => conflict_message(attempt, kind),

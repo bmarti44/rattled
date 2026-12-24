@@ -1,0 +1,149 @@
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:20:9
+   |
+20 |         self.count = 1;
+   |         ^^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:23:9
+   |
+23 |         self.count += 1;
+   |         ^^^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:29:19
+   |
+29 |         mem::take(&mut self.text)
+   |                   ^^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:32:9
+   |
+32 |         self.text.push('a');
+   |         ^^^^^^^^^
+
+error: can't take a `&mut` of this pinned place, since its type isn't `Unpin`
+  --> pinned_parts.rs:35:33
+   |
+35 |         let Node { text, .. } = self.get_mut();
+   |                                 ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:39:29
+   |
+39 |         let mut change = || self.text.clear();
+   |                             ^^^^^^^^^
+
+error: can't take a `&mut` of this pinned place, since its type isn't `Unpin`
+  --> pinned_parts.rs:49:11
+   |
+49 |     match slot.get_mut() {
+   |           ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:56:5
+   |
+56 |     pair.0.clear();
+   |     ^^^^^^
+
+error: `PinBox<Node>` doesn't implement `DerefMut`
+  --> pinned_parts.rs:60:5
+   |
+60 |     node.count = 2;
+   |     ^^^^
+
+error: `PinBox<Node>` doesn't implement `DerefMut`
+  --> pinned_parts.rs:61:5
+   |
+61 |     node.text.clear();
+   |     ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:62:5
+   |
+62 |     node.as_mut().text.clear();
+   |     ^^^^^^^^^^^^^^^^^^
+
+error: a pinned value can't be moved or borrowed as `&mut`
+  --> pinned_parts.rs:67:5
+   |
+67 |     node.text.clear();
+   |     ^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:72:5
+   |
+72 |     node.count = 1;
+   |     ^^^^^^^^^^^^^^
+note: it is pinned at pinned_parts.rs:71:5
+   |
+71 |     node.register();
+   |     ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:77:9
+   |
+77 |         node.count += 1;
+   |         ^^^^^^^^^^^^^^^
+note: it is pinned at pinned_parts.rs:78:9
+   |
+78 |         node.register_shared();
+   |         ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:86:5
+   |
+86 |     node.count = 1;
+   |     ^^^^^^^^^^^^^^
+note: it is pinned at pinned_parts.rs:84:9
+   |
+84 |         node.register();
+   |         ^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+  --> pinned_parts.rs:94:5
+   |
+94 |     node.text = String::new();
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+note: it is pinned at pinned_parts.rs:93:5
+   |
+93 |     node.register();
+   |     ^^^^
+
+error: can't take a pinned reference to this place, since it isn't pinned and its type isn't `Unpin`
+   --> pinned_parts.rs:102:5
+    |
+102 |     holder.node.register();
+    |     ^^^^^^^^^^^
+
+error: can't take a pinned reference to this place, since it isn't pinned and its type isn't `Unpin`
+   --> pinned_parts.rs:107:5
+    |
+107 |     holder.node.register();
+    |     ^^^^^^^^^^^
+
+error: can't take a pinned reference to this place, since it isn't pinned and its type isn't `Unpin`
+   --> pinned_parts.rs:108:5
+    |
+108 |     holder.node.register_shared();
+    |     ^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+   --> pinned_parts.rs:112:5
+    |
+112 |     all[0].count = 1;
+    |     ^^^^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+   --> pinned_parts.rs:116:5
+    |
+116 |     all[0].count = 1;
+    |     ^^^^^^^^^^^^^^^^
+
+error: can't change this part of a pinned value, since a type around it isn't `Unpin` and marks no field; mark those that have to stay with `pin`, and the others can change
+   --> pinned_parts.rs:122:5
+    |
+122 |     node.text.clear();
+    |     ^^^^^^^^^
+
+found 22 errors

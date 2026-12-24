@@ -1,6 +1,8 @@
 <!-- Changed by the Rattled project: what a closure, a block or a returned type gives counts. -->
 # The borrow checker
 
+<!-- Changed by the Rattled project: what a pin does to later assignments. -->
+
 It checks one typed body's moves, mutability, loans and lifetimes, and changes nothing. It isn't trusted: a mistake here costs a good program or a missing proof, never a false theorem. `specs/` has the rules, which the code isn't proved to follow, and `src/lib.rt` the interface.
 
 ## Big ideas
@@ -18,7 +20,7 @@ It checks one typed body's moves, mutability, loans and lifetimes, and changes n
 It is strict about these:
 
 - Equal parts of one witness share their lifetimes, if each would have over 2,048.
-- A value that can't be dropped has to be moved, and a local that a borrow has pinned can't be, unless its type is `Unpin`.
+- A value that can't be dropped has to be moved, and a local that a borrow has pinned can't be, unless its type is `Unpin`. Some of its parts can't be assigned then either. The elaborator marks the writes to those, by the rule for pinned values in [the reference](../../docs/REFERENCE.md), and the borrow checker refuses the marked ones once the variable is pinned.
 - A `for<'a>` ranges only over the lifetimes at which its types are well formed. What they need to outlive `'a` is invariant, as `T` is in `fn(&T)` and `fn(&[T])`. In a field's type, so is every other argument of a struct that has `'a`.
 - A function that becomes a pointer has to get each bound that its signature implies from the same place in the pointer's type, if the result rests on it.
 - A value keeps its type's `for<..>`, and the order of the lifetimes there. So an `fn(&u8)` isn't an `fn(&'static u8)` or an `fn(A)`, and the same holds of a `dyn Fn`. A function's name or a closure coerces to any of them.

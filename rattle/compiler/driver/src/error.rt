@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: constants that read a static with a cell, and `?Sized` parameters
-// that are passed on.
+// Changed by the Rattled project: constants that read a static with a cell, `?Sized` parameters
+// that are passed on, and where a variable was pinned before a write.
 
 //! What can be wrong with a crate.
 
@@ -190,6 +190,14 @@ impl Error {
         }
     }
 
+    /// Where the borrow is that pinned the variable before this write.
+    pub fn earlier_pin(&self) -> Option<Span> {
+        match self {
+            Error::Borrows(borrowck::Error::WritesPinned { site }) => Some(*site),
+            _ => None,
+        }
+    }
+
     /// Where the move is that this use comes after.
     pub fn earlier_move(&self) -> Option<Span> {
         match self {
@@ -212,7 +220,7 @@ impl Error {
             | MovesPinned { variable }
             | WritesImmutable { variable }
             | BorrowsImmutable { variable } => variable,
-            UseOfMoved { site } => site,
+            UseOfMoved { site } | WritesPinned { site } => site,
             Conflict { borrow, .. } => borrow,
             MustOutlive { .. }
             | NotGeneralEnough
@@ -233,6 +241,7 @@ impl Error {
         Error::Borrows(match *error {
             UseOfUnassigned { variable } => UseOfUnassigned { variable: span },
             UseOfMoved { site } => UseOfMoved { site: span },
+            WritesPinned { site } => WritesPinned { site: span },
             AssignedTwice { variable } => AssignedTwice { variable: span },
             NotConsumed { variable } => NotConsumed { variable: span },
             MovesPinned { variable } => MovesPinned { variable: span },

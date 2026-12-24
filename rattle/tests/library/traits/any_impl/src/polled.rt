@@ -1,16 +1,16 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! A poll may change its future in any way. In plain Rattle that needs no `Unpin`.
+//! A poll may change what isn't marked `pin` in any way, also if its future isn't `Unpin`.
 
 #![dialect(Rattle)]
 
 use std::future::Future;
-use std::marker::Unconditional;
+use std::marker::{PhantomPinned, Unconditional};
 use std::task::{Context, Poll};
 
 #[derive(Drop)]
-pub struct Polled<F>(pub F);
+pub struct Polled<F>(pub F, pin PhantomPinned);
 
 impl<T, F: FnMut(&mut Context<'_>) -> Poll<T> + Unconditional + Drop> Future for Polled<F> {
     type Output = T;

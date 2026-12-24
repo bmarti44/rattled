@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it refuses an arm that can never run, a constant that may hold a
 // function pointer as a pattern, and a `transmute` between functions that are called in different
-// ways, and an impl with a name is used only where the name is written.
+// ways, and an impl with a name is used only where the name is written, and errors for pinned
+// values and for places that unsafe code may replace.
 
 //! What can be wrong with a body whose types are right.
 
@@ -56,6 +57,8 @@ pub enum Error {
     NotPinned,
     /// A closure takes a `&pin mut` of a variable that it captures, whose type isn't `Unpin`.
     PinsCaptured,
+    /// A part of a pinned value is changed, and its type isn't `Unpin` and marks no field `pin`.
+    ChangesPinned,
     /// `&raw` of a value that has no place of its own.
     AddressOfTemporary,
     AssignOverLinear,

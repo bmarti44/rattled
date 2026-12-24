@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `Borrows`.
+// Changed by the Rattled project: `Borrows`, and a module for pinned parts.
 
 //! Elaboration, which turns a typed tree into typed bodies.
 //!
@@ -34,6 +34,7 @@ mod error;
 mod exhaustive;
 mod frame;
 mod op;
+mod pins;
 mod place;
 mod promoted;
 mod returned;

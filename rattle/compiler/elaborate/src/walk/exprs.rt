@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: plain Rattle assigns a constant in one step in checked code too.
+// Changed by the Rattled project: plain Rattle assigns a constant in one step in checked code too;
+// no part of a pinned value can be assigned.
 
 //! Expressions as values.
 
@@ -544,6 +545,7 @@ impl<'a> Walk<'a> {
         ensures { Keeps self.old self.new }
     {
         self.used(value);
+        self.check_changeable(span, place);
         if is_trivial {
             self.assign(span, place, Rvalue::Value(value));
         } else {
@@ -593,6 +595,7 @@ impl<'a> Walk<'a> {
         let rvalue = self.construct_nested(span, ty, variant, in_declared_order(values).as_slice());
         let value = self.computed(span, ty, rvalue);
         self.used(value);
+        self.check_changeable(span, place);
         self.replace(span, place, value);
     }
 
@@ -610,6 +613,7 @@ impl<'a> Walk<'a> {
         requires known { IsReady self.old × HasExpr self.old target × HasExpr self.old source }
         ensures { Keeps self.old self.new }
     {
+        self.check_changeable(span, place);
         let (ty, name) = (self.tree.ty(target), self.name_of(target));
         let right = (self.tree.ty(source), value);
         let rvalue = self.compound_rvalue(span, op, (ty, Value::Copy(place)), right);

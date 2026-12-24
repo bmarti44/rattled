@@ -1,44 +1,48 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it also finds the borrow that pinned a variable.
 
-//! Finds the move that left a place empty for a use.
+//! Finds the move that left a place empty for a use, or the borrow that pinned it before a write.
 //!
-//! A state doesn't say where a place was moved, since only an error needs that. So this walks the body
-//! again, watching the moves before some point, and bisects for the first one that reaches the use.
+//! A state doesn't say where that was, since only an error needs it. So this walks the body again,
+//! watching the moves or the pins before some point, and bisects for the first one that reaches the use.
 
 ghost { from Rattle.body.specs.Ranges use CanStart };
 ghost { from Rattle.borrowck.specs.Ids.Body use body_of };
 
-use super::{Moves, Visit, WATCHED};
+use super::{MOVED, Moves, PINNED, Visit, WATCHED};
 use crate::Error;
 use crate::context::Context;
 use base::{Diagnostics, Span};
 use body::Point;
 
-/// Asks whether a move at one of the first `count` points reaches a visit's use.
+/// Asks whether a move, or a pin, at one of the first `count` points reaches a visit's use.
 #[derive(Clone, Copy)]
 pub(super) struct Watch {
     visit: Visit,
+    /// `MOVED` or `PINNED`.
+    cause: u8,
     count: u32,
     is_reached: bool,
 }
 
 impl Watch {
     pub(super) fn none() -> Self {
-        Watch::new(Visit::Parameters, 0)
+        Watch::new(Visit::Parameters, MOVED, 0)
     }
 
-    fn new(visit: Visit, count: u32) -> Self {
+    fn new(visit: Visit, cause: u8, count: u32) -> Self {
         Watch {
             visit,
+            cause,
             count,
             is_reached: false,
         }
     }
 
     #[inline(always)]
-    pub(super) fn mark_at(&self, point: Point) -> u8 {
-        if point.index() < self.count {
+    pub(super) fn mark_at(&self, point: Point, cause: u8) -> u8 {
+        if cause == self.cause && point.index() < self.count {
             WATCHED
         } else {
             0
@@ -52,7 +56,7 @@ impl Watch {
     }
 }
 
-/// Only the first use of a moved value gets its move, since each one takes many walks.
+/// Only the first use of a moved value gets its move, since each one takes many walks. So does the first write to a pinned one.
 #[cold]
 pub(super) fn report(
     context: &Context<'_>,
@@ -61,26 +65,32 @@ pub(super) fn report(
 )
     requires { CanStart (body_of context.now) }
 {
-    let mut is_first = true;
+    let (mut is_first_use, mut is_first_write) = (true, true);
     for &(visit, span, error) in errors {
-        if is_first && matches!(error, Error::UseOfMoved { .. }) {
-            let site = first_move(context, visit).unwrap_or(span);
-            out.report(span, Error::UseOfMoved { site });
-            is_first = false;
-        } else {
-            out.report(span, error);
+        match error {
+            Error::UseOfMoved { .. } if is_first_use => {
+                let site = first_cause(context, visit, MOVED).unwrap_or(span);
+                out.report(span, Error::UseOfMoved { site });
+                is_first_use = false;
+            }
+            Error::WritesPinned { .. } if is_first_write => {
+                let site = first_cause(context, visit, PINNED).unwrap_or(span);
+                out.report(span, Error::WritesPinned { site });
+                is_first_write = false;
+            }
+            _ => out.report(span, error),
         }
     }
 }
 
-fn first_move(context: &Context<'_>, visit: Visit) -> Option<Span>
+fn first_cause(context: &Context<'_>, visit: Visit, cause: u8) -> Option<Span>
     requires { CanStart (body_of context.now) }
 {
     let point_count = context.function.on_cancel().end().index();
     let (mut low, mut high) = (0, point_count);
     while low < high {
         let middle = low + (high - low) / 2;
-        if is_reached(context, Watch::new(visit, middle + 1)) {
+        if is_reached(context, Watch::new(visit, cause, middle + 1)) {
             high = middle;
         } else {
             low = middle + 1;

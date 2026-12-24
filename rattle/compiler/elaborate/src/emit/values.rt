@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts can be checked.
+// Changed by the Rattled project: casts can be checked; writes that a pin forbids are marked.
 
 //! Operands, destinations and callees. One that isn't a local goes through a temporary.
 
@@ -156,7 +156,9 @@ impl Emitter {
     {
         if self.in_local(place).is_none() {
             let target = self.place(cx, place);
-            self.push(Statement::Write(target, Operand::Move(destination)));
+            let site = self.site_of_write(cx, place, Site::at(self.span));
+            self.builder
+                .push(site, Statement::Write(target, Operand::Move(destination)));
         }
     }
 

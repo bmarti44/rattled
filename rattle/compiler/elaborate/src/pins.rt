@@ -1,0 +1,80 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which parts of a pinned value have to stay as they are.
+
+ghost { from Rattle.elaborate.specs.Internal.Ends use Holds };
+ghost { from Rattle.elaborate.specs.Internal.Typing use Extends, HasTy };
+
+use crate::context::Context;
+use crate::context::fields::{field_of, has_pinned_field};
+use crate::place::{Origin, Place, Places, Step, Use};
+use types::{Access, Head, LangItem, Ty};
+
+/// Whether unsafe code may count on a part of a pinned value to stay as it is, since a type around it isn't `Unpin`
+/// and marks no field. What a raw pointer or a shared reference leads to isn't a part, and an element is a pinned
+/// value of its own. `once_pinned` asks what holds as soon as the part's variable is pinned.
+pub(crate) fn has_to_stay(
+    cx: &mut Context<'_>,
+    places: &Places,
+    part: Place,
+    once_pinned: bool,
+) -> bool
+    requires part { Holds places.now part }
+    requires known { places.now.terms ≤ cx.old.types.terms }
+    ensures typed { Extends cx.old.types cx.new.types }
+{
+    let (mut current, mut stays) = (part, false);
+    while let Origin::Inside(whole, step) = places.origin(current) {
+        let (ty, is_pinned) = (places.ty(whole), places.is(whole, Use::Pinned));
+        if step == Step::Deref
+            && matches!(
+                cx.types.head(ty),
+                Head::Pointer { .. } | Head::Reference(Access::Shared)
+            )
+        {
+            return false;
+        }
+        if is_pinned || once_pinned {
+            stays = stays && cx.pins_part(ty, step) || cx.keeps_its_parts(ty);
+        }
+        if is_pinned && stays {
+            return true;
+        }
+        current = whole;
+    }
+    once_pinned && stays
+}
+
+impl Context<'_> {
+    /// Whether a pinned value of this type keeps each part as it is.
+    fn keeps_its_parts(&mut self, ty: Ty) -> bool
+        requires known { HasTy self.old.types ty }
+        ensures typed { Extends self.old.types self.new.types }
+    {
+        self.types.head(ty) != Head::Array
+            && !matches!(self.definition(ty), Some(it) if has_pinned_field(it))
+            && self.witness(LangItem::Unpin, ty).is_none()
+    }
+
+    /// Whether a value of this type pins that part while it is pinned itself.
+    pub(crate) fn pins_part(&mut self, ty: Ty, step: Step) -> bool
+        requires known { HasTy self.old.types ty }
+        ensures typed { Extends self.old.types self.new.types }
+    {
+        let (variant, index) = match step {
+            Step::Deref => return false,
+            Step::Element(_) => (0, 0),
+            Step::Field(index) => (0, index),
+            Step::Payload { variant, index } => (variant, index),
+        };
+        let Some(definition) = self.definition(ty) else {
+            return true;
+        };
+        let Some(field) = field_of(definition, variant, index) else {
+            self.wrong_shape();
+            return false;
+        };
+        field.is_pinned()
+    }
+}

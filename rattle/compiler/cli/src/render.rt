@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error in a pinned variable says where that was pinned.
 
 //! Shows an error in its source.
 
@@ -31,6 +32,7 @@ fn error(session: &Session, found: &Diagnostic) -> String {
 
     text.push_str(&note_at(session, found, found.error().borrow(), "the borrow is"));
     text.push_str(&note_at(session, found, found.error().earlier_move(), "the move is"));
+    text.push_str(&note_at(session, found, found.error().earlier_pin(), "it is pinned"));
     if !found.imports().is_empty() {
         text.push_str(&format!("note: you may mean `{}`\n", found.imports().join("` or `")));
     }

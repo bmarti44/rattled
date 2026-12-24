@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts can be checked.
+// Changed by the Rattled project: casts can be checked; writes that a pin forbids are marked.
 
 //! From a finished draft to a typed body.
 
@@ -46,6 +46,7 @@ use crate::draft::{Declared, Draft, ScopeId};
 use crate::drops::{Plan, may_be_empty, needs_memory};
 use crate::frame::{Contents, Liveness, Slots};
 use crate::op::{Name, Op, Rvalue, Value};
+use crate::pins::has_to_stay;
 use crate::place::{Local, Place, Use};
 use crate::writer::openings::prepare_body;
 use crate::{Error, Flaw, TypedBody};
@@ -382,6 +383,7 @@ impl Emitter {
             Op::Assign(place, Rvalue::Value(value)) if self.in_local(place).is_none() => {
                 let operand = self.operand(cx, value);
                 let target = self.place(cx, place);
+                let site = self.site_of_write(cx, place, site);
                 self.builder.push(site, Statement::Write(target, operand));
             }
             Op::Assign(place, Rvalue::Cast(value))
@@ -515,6 +517,21 @@ impl Emitter {
             Name::Question => "?",
         };
         self.builder.named(self.span, written)
+    }
+
+    /// Tells the borrow checker of a write that a pin forbids, since only it knows when the variable is pinned.
+    pub(crate) fn site_of_write(&self, cx: &mut Context<'_>, place: Place, site: Site) -> Site
+        requires place { Has self.now.draft place }
+        requires known { CanEmit self.now cx.old.types }
+        ensures typed { Extends cx.old.types cx.new.types }
+    {
+        let places = self.draft.places();
+        let is_pinned_later = places.is(places.root(place), Use::PinnedLater);
+        if is_pinned_later && has_to_stay(cx, places, place, true) {
+            site.needing_unpinned()
+        } else {
+            site
+        }
     }
 
     fn written_site(&mut self, cx: &Context<'_>, span: Span, name: Span) -> Site
@@ -703,15 +720,17 @@ impl Emitter {
     {
         let operand = self.operand(cx, value);
         let target = self.place(cx, place);
+        let site = self.site_of_write(cx, place, Site::at(self.span));
         if may_be_empty(cx, self.draft.places(), place) {
             self.drop_parts(cx);
-            return self.push(Statement::Write(target, operand));
+            return self.builder.push(site, Statement::Write(target, operand));
         }
 
         match cx.witness(LangItem::Drop, self.draft.places().ty(place)) {
             Some(witness) => {
                 let evidence = self.ty(cx, witness);
-                self.push(Statement::Replace(target, operand, evidence));
+                self.builder
+                    .push(site, Statement::Replace(target, operand, evidence));
             }
             None => cx.report(self.span, Error::AssignOverLinear),
         }
