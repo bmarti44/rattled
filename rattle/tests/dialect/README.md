@@ -290,13 +290,19 @@ Once a later element has weakened an array's type, the rest are expected to have
 
 A `char` has no spare values for an enum's tag, so an `Option<char>` takes 8 bytes. Nor has a `Duration`, an `Instant`, a `SystemTime`, a `Layout`, a `ThreadId` or a type that holds a file descriptor.
 
-What is left of an array after a pattern has moved some of its elements is dropped from first to last, on every path.
+What is left of an array after a pattern has moved some of its elements is dropped from first to last, on every path. Rust's Reference says so too, but older versions of `rustc`, such as 1.100, have another order.
+
+An array pattern's variables are dropped from last to first, also after a `..`, as Rust's Reference has it. `rustc` turns the elements after a `..` around, though not the variables inside each. So for `let [.., (a, b), (c, d)] = all;` it drops `b`, `a`, `d` and `c`, and Rattle `d`, `c`, `b` and `a`.
+
+A derived `==` compares the fields in their written order, and stops at the first that differs. Rust doesn't promise an order, and `rustc` can compare in another one. That shows only if a field's own `==` does more than compare.
 
 A derived `clone` copies, and calls no field's `clone`, if the type derives `Copy` too and has no type parameter. An earlier `#[derive]` than that of `Copy` can't have `Clone`.
 
 Moving the value out of a `Box` frees the box at once, so a raw pointer into it dangles. Moving one field moves the others to the stack and frees the box too, so a raw pointer to one of them dangles, if another function made it and this function has no `unsafe` code and no type that names a raw pointer. So does one into an array, once a pattern moves one of its elements.
 
 A function's own types have to show a raw pointer that may replace a box or a reference in it, as one to more than a number, unless the function has a `transmute`. They don't if it is given the pointer as a `*mut u8`, if a function that it calls keeps it or gives it so, if a struct of another name holds it, or if a function gives a second reference to the same place, such as a `&mut`, which breaks Rust's own rules too, or a `&Cell`. Then this function can use another target than in Rust. The [threat model](../../docs/THREAT_MODEL_DETAILS.md) says who answers for that.
+
+A closure that isn't `move`, and writes through a `&mut` whose variable `p` has no `mut`, holds a reborrow of what `p` points to, and not a borrow of `p`. So `&p` in it is the address of the closure's own field. With `let mut p` it is that of the variable, as in Rust.
 
 A borrowed constant whose type names a closure, such as `&None`, lasts only for its scope if that function has generic parameters, so a raw pointer to it dangles after that.
 

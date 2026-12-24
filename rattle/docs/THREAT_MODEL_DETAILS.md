@@ -293,13 +293,14 @@ Such a program can get a verdict, which is about the code that runs.
 - A function that is given a named impl can [still run the default](../tests/programs/orders/README.md#using), where its header doesn't show it: by the impl of another type parameter, a function that is passed in, a returned `impl Trait`, or a `dyn` in a struct's field.
 - Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.
 - A `Copy` closure that is `FnOnce` only by the supertrait of a `for<'a>` bound is taken for `FnMut`, so it keeps its state between calls.
-- An array pattern's variables are dropped from last to first, even after a `..`.
+- An array pattern's variables are dropped from last to first, also after a `..`. Rust's Reference says so too, but `rustc` turns the elements after a `..` around.
 - A `Display` impl's `fmt` is gathered whole before a writer sees it. So a writer that caps its output can't stop that impl from filling memory, and one that acts on each write, as an indenter does, gives other output. An impl that writes nothing hands it one empty text.
 - If only later code shows an operand's type, as in `|x, y| x < y`, it gets the other's. So a later `Deref` coercion can pass over your impl for the two types. That goes for a value whose type comes from a cast to `*const _` too, in safe code as well.
-- In a closure that writes through a `&mut` whose variable `p` has no `mut`, `&p` is the address of the closure's own copy.
 - `stringify!` spaces a few tokens in its own way, and breaks no long line. `column!` counts in bytes what a `cfg` erased from its line. `stringify!` keeps the carriage return of a line break inside a literal, and a macro's rule can fail to match such a literal or doc comment, so that another rule runs.
-- What is left of an array after a pattern is dropped from first to last, and a derived `==` compares fields in their written order.
+- What is left of an array after a pattern is dropped from first to last. Rust's Reference says so too, but older versions of `rustc`, such as 1.100, have another order.
 - A `.rs` file that was written for edition 2021 gets [some of the rules of 2024](../tests/dialect/README.md#older-editions), such as what an `$e:expr` matches and what the prelude has, and those for when temporaries are dropped unless the build names its edition. A macro's temporaries follow its caller's edition.
+- In a closure that isn't `move`, and writes through a `&mut` whose variable `p` has no `mut`, `&p` is the address of the closure's own reborrow. Give `p` a `mut` if its address matters.
+- A derived `==` compares fields in their written order. Rust promises none, and `rustc` can compare in another one.
 - A closure that is passed to another closure, to a constructor in a variable or a field, or to a function through a pointer, such as a variable with a written `fn` type or an element of `[wrap, wrap]`, is `FnOnce` if any bound asks for that, though the callee has none. So calling it can drop its captures early.
 - A derive macro sees its type's own doc only as a comment below the derive, so elsewhere another of its rules can match. Rust has no stable `macro_rules!` derive.
 - A `where` clause can decide a number differently: one about a type with no parameter, as `P: Into<u64>`, is taken as a hint, and one about `<W<T> as A>::Out` isn't, if an impl gave a callee's result that type. Write the number's type.
