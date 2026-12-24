@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: says an instance that a type may yet name.
 
 //! The findings that are no match's and did not wait, in words.
 
@@ -2309,6 +2310,10 @@ fn implicit_required(t: &mut T<'_, '_, '_, '_>, at: Span, it: &f::ImplicitRequir
             }
         }
         W::GoalNamesAnother { instance, premise } => N::GoalNamesAnother {
+            instance: t.bare(instance),
+            premise: t.whole(premise),
+        },
+        W::MayNameAPremise { instance, premise } => N::MayNameAPremise {
             instance: t.bare(instance),
             premise: t.whole(premise),
         },

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a row for a fit that the type may yet name.
 
 //! The look-up of an omitted `⦃x⦄` (spec §4.11a): the words of its refusals, what `use` brings, and what the cache goes by.
 //! (What is admitted and refused in one file: `fixtures/surface/*/core/AnOmittedInstance*.antt`.)
@@ -80,6 +81,41 @@ fn two_that_fit_are_shown_as_the_text_can_write_them() {
     assert!(said.contains("`a x y` and `e {x = x} {y = y}`"), "{said}");
 }
 
+/// `a` needs a `C U`, and `p` would be one where that is spelled `C (V n)`: the look-up for `Box` is told, and takes no other instance either.
+#[test]
+fn a_premise_that_may_yet_fit_is_told_to_the_look_up_above() {
+    let head = "data No : Type 0 where\n\nrecord U : Type 0 where\n  u : N\n\nV : (N → No) → Type 0\nV _ = U\n\n\
+        record Box (A : Type 0) : Type 0 where\n  value : N\n\nbox : {A : Type 0} ⦃b : Box A⦄ → N\nbox ⦃b⦄ = b.value\n\n\
+        record One : Type 0 where\n  one : N\n\nof_one : ⦃o : One⦄ → N\nof_one ⦃o⦄ = o.one\n\n\
+        instance p : ⦃n : N → No⦄ → C (V n)\np = record { tag = z }\n\n\
+        instance a : {A : Type 0} ⦃x : C A⦄ → Box A\na = record { value = z }\n\ninstance b : Box U\nb = record { value = s z }\n\n\
+        instance c : ⦃x : C U⦄ → One\nc = record { one = z }\n\ninstance d : One\nd = record { one = s z }\n\n";
+    let refused = "instance-is-not-filled may-name-a-premise";
+    let cases = [
+        ("t : (N → No) → N\nt h = box {A = V h}\n", ""),
+        (
+            "t : (N → No) → N\nunfolding V\nt h = box {A = V h}\n",
+            refused,
+        ),
+        // (`c` needs a `C U` whatever the goal is. Where `V` is shut, another text may spell that otherwise)
+        ("t : N\nunfolding V\nt = of_one\n", refused),
+    ];
+    let found = cases.map(|(text, _)| {
+        let src = format!("{CLASS}{head}{text}");
+        let c = check(src.clone());
+        let (t, before) = c.decls.split_last().expect("t");
+        for d in before {
+            assert!(d.errors.is_empty(), "{d:?}");
+        }
+        let said = t.errors.first().map(|e| {
+            let it = short(e, &src);
+            [&it["code"], &it["why"]["form"]].map(|it| it.as_str().unwrap_or_default().to_string())
+        });
+        (text, said.map_or(String::new(), |it| it.join(" ")))
+    });
+    assert_eq!(found, cases.map(|(text, is)| (text, is.to_string())));
+}
+
 /// Each row: a text after [`CLASS`], which ends in `t`; the form of the reason; the words between "is left out, and" and the advice.
 #[test]
 fn each_reason_has_its_words() {
@@ -124,6 +160,12 @@ fn each_reason_has_its_words() {
             "record P (n : N) : Type 0 where\n  p : N\n\nshut : C N → N\nshut c = z\n\ninstance p : ⦃c : C N⦄ → P (shut c)\np = record { p = z }\n\nf : (n : N) ⦃p : P n⦄ → N\nf n = z\n\nt : C N → N\nt c = f (shut c)\n",
             "goal-names-another",
             "the instance `p` needs `C N`, for which that type names something that is not the instance in scope",
+        ),
+        (
+            "data No : Type 0 where\n\nrecord U : Type 0 where\n  u : N\n\nV : (N → No) → Type 0\nV _ = U\n\ninstance p : ⦃n : N → No⦄ → V n\nunfolding V\np = record { u = z }\n\n\
+             instance q : U\nq = record { u = s z }\n\nf : ⦃u : U⦄ → N\nf = z\n\nt : N\nunfolding V\nt = f\n",
+            "may-name-a-premise",
+            "another instance fits, but `p` would too where that type is spelled so that it names the `N → No` that it needs",
         ),
         (
             "t : ⦃a : (i : 𝕀) → C N⦄ → N\nt = tag N\n",

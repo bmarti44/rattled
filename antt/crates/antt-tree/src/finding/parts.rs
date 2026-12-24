@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `MayNameAPremise` is new.
 
 //! The types of findings' fields.
 
@@ -226,6 +227,8 @@ super::shapes! {
         DiffersFromTheTypes { found: Shown },
         /// the goal says what stands for a premise of the instance, and the look-up finds another or none
         GoalNamesAnother { instance: Thing, premise: Shown },
+        /// another instance fits, and this one would, if the goal were spelled so that it names this premise
+        MayNameAPremise { instance: Thing, premise: Shown },
         /// what fits holds a private instance, and other modules read the text; `holds`: the instance unfolds, to text that names this private item
         IsPrivate { instance: Thing, holds: Option<Thing> },
         /// the instance fits the goal, an enclosing `elim` with no motive takes it apart, and no other fit equals it

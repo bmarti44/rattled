@@ -2,6 +2,8 @@
 
 ## 4. The bidirectional rules
 
+<!-- Changed by the Rattled project: rules of look-ups are stricter. -->
+
 `e ⇐ A` checks, `e ⇒ A` synthesizes, `↝ t` is the kernel's term.
 "`A` is `H`" speaks of the head form of `A`, definitions unfolded; "as it stands" unfolds none.
 A type is *open* if its head form is stuck on an unsolved blank or hole (s5 §5.9, B3).
@@ -379,7 +381,8 @@ An omitted `⦃x⦄` is the one fit in scope: no priorities, no backtracking.
 - K8 A candidate that is out of reach as the subject of an `elim` (R4.10.5) is tried as any other, last; if it fits, another fit has to convert with it, and that is taken. It does not count for a look-up that a tactic asks for.
 
 So a text that is substituted into, unfolds more or is spelled otherwise keeps its fills or is refused, while the candidates stay in scope.
-A known fault is left: where a premise whose type has at most one element has no fit, its candidate may fit a goal that names the premise and be apart for one that does not.
+Where a premise whose type has at most one element has no fit, its candidate may fit a goal that names the premise and be apart for one that does not: if its end has the premise's variable and another candidate fits, neither is taken ✗ `may-name-a-premise`.
+So with a candidate that needs such a one for a premise.
 
 ### 4.12 `where`, blocks, `open`, `mutual`
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a fit that the type may yet name is not passed over.
 
 //! The look-up of an instance argument (s4 §4.11a).
 
@@ -181,6 +182,8 @@ enum Answer {
     /// nothing fits; a candidate would, but for this premise, and whether that speaks of other terms than its goal
     Apart(Option<(Shown, bool)>),
     Undecided(NotFilled),
+    /// as [`Answer::Apart`], but the goal may name such a premise where it is spelled otherwise: that one of this candidate, or of one for a premise of it
+    Unless((Thing, Shown), (Shown, bool)),
     /// of a candidate: it asks what the others give
     Later,
 }
@@ -901,7 +904,7 @@ impl El<'_, '_> {
                 NotFilled::NoneFits { premise }
             }
             Answer::Undecided(why) => why,
-            Answer::Later => unreachable!("no goal's answer"),
+            Answer::Later | Answer::Unless(..) => unreachable!("no goal's answer"),
         };
         Err(self.not_filled(cx, ty, at, of, why, said))
     }
@@ -929,6 +932,7 @@ impl El<'_, '_> {
         if let ArgumentLeftOpen { instance, .. }
         | EndsInAnArgument { instance, .. }
         | GoalNamesAnother { instance, .. }
+        | MayNameAPremise { instance, .. }
         | IsTakenApart { instance, .. }
         | PremiseNotFollowed { instance, .. } = &mut why
             && let Thing::Position(level) = *instance
@@ -1008,7 +1012,10 @@ impl El<'_, '_> {
         let goal = self.enter(cx, ty);
         let found = self.answer(goal, (None, None), (None, Vec::new()), at);
         self.m.forgets_late = false;
-        found
+        Ok(match found? {
+            Answer::Unless(_, lacks) => Answer::Apart(Some(lacks)),
+            found => found,
+        })
     }
 
     /// With what has been solved put in, so that equal goals are one value.
@@ -1108,6 +1115,7 @@ impl El<'_, '_> {
         }
         let seen = self.see(inner.depth(), end, true);
         let (mut first, mut lacks) = (None::<Val>, None::<(_, bool)>);
+        let mut unless = None::<(Thing, Shown)>;
         let head = if PLAIN { 0 } else { self.head_seen(seen) };
         let all = self.in_sight(cx, head, at);
         let near = |&(it, keys): &(_, Option<u32>)| {
@@ -1137,6 +1145,10 @@ impl El<'_, '_> {
                         found = Answer::Undecided(NotFilled::ArgumentLeftOpen { goal, instance });
                     }
                 }
+            }
+            if let Answer::Unless(it, premise) = found {
+                unless = Some(it);
+                found = Answer::Apart(Some(premise));
             }
             match (found, first) {
                 (Answer::Later, _) => all.push_back((candidate, true)),
@@ -1179,9 +1191,13 @@ impl El<'_, '_> {
                 (undecided, _) => return Ok(undecided),
             }
         }
-        Ok(match first {
-            Some(fit) => Answer::Fits(self.wrapped(cx, inner, &steps, fit)),
-            None => Answer::Apart(lacks),
+        Ok(match (first, unless.zip(lacks)) {
+            (Some(_), Some(((instance, premise), _))) => {
+                Answer::Undecided(NotFilled::MayNameAPremise { instance, premise })
+            }
+            (Some(fit), None) => Answer::Fits(self.wrapped(cx, inner, &steps, fit)),
+            (None, Some((it, lacks))) => Answer::Unless(it, lacks),
+            (None, None) => Answer::Apart(lacks),
         })
     }
 
@@ -1766,6 +1782,7 @@ impl El<'_, '_> {
             if said.is_some() && Conv::new(self.m).is_read(cx.depth(), dom) == Reads::AtMostOne {
                 continue;
             }
+            let after = (c.base + c.len - place) as u32;
             let agrees = match self.premise(it, place, dom)? {
                 Answer::Fits(fit) => match (said, which) {
                     (Some(said), _) => self.convert(cx, Some(dom), said, fit),
@@ -1779,8 +1796,17 @@ impl El<'_, '_> {
                         !refuted(self.horizon(mark, Ends::ATry))?
                     }
                 },
-                Answer::Apart(_) if said.is_some() => false,
-                found @ (Answer::Apart(_) | Answer::Later) => return Ok(found),
+                Answer::Apart(_) | Answer::Unless(..) if said.is_some() => false,
+                // (named, it would not have been looked up)
+                Answer::Apart(Some(premise))
+                    if self.m.terms.mentions(c.cod, after - 1, after)
+                        && Conv::new(self.m).is_read(cx.depth(), dom) == Reads::AtMostOne =>
+                {
+                    return Ok(Answer::Unless((instance, premise.0), premise));
+                }
+                found @ (Answer::Apart(_) | Answer::Unless(..) | Answer::Later) => {
+                    return Ok(found);
+                }
                 found => {
                     undecided = undecided.or(Some(found));
                     true
@@ -1939,6 +1965,9 @@ impl El<'_, '_> {
                 // (of a ladder of classes over the same terms the first step is told)
                 Answer::Apart(None | Some((_, false))) => {
                     Answer::Apart(Some((self.show(cx, ty), leads != Leads::Level)))
+                }
+                Answer::Unless(it, (_, false)) => {
+                    Answer::Unless(it, (self.show(cx, ty), leads != Leads::Level))
                 }
                 found => found,
             },

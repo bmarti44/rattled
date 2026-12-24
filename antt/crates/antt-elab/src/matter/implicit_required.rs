@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an instance may fit where the type is spelled otherwise.
 
 //! `ImplicitRequired`: an implicit argument must be written where it stands.
 
@@ -53,6 +54,8 @@ pub enum NotFilled {
     PremiseNotFollowed { instance: NamedItem, premise: ShownTerm, of: NamedItem, ring: Vec<NamedItem>, fits: Option<ShownTerm> },
     /// the goal says what stands for a premise of the instance, and the look-up finds another or none
     GoalNamesAnother { instance: NamedItem, premise: ShownTerm },
+    /// another instance fits, and this one would, if the goal were spelled so that it names this premise
+    MayNameAPremise { instance: NamedItem, premise: ShownTerm },
     /// the goal or the instance binds a dimension, a cofibration or a proof of one
     BindsADimension { goal: ShownTerm },
     /// the goal is a function type, and the result type of the instance is one of its arguments or is computed from one, so it may fit the whole or only what that returns
@@ -132,6 +135,10 @@ impl Worded for Finding {
                     NotFilled::GoalNamesAnother { instance, premise } => {
                         to.words("the instance `").name(instance).words("` needs `").term(premise);
                         to.words("`, for which that type names something that is not the instance in scope")
+                    }
+                    NotFilled::MayNameAPremise { instance, premise } => {
+                        to.words("another instance fits, but `").name(instance).words("` would too where that type is spelled so that it names the `").term(premise);
+                        to.words("` that it needs")
                     }
                     NotFilled::BindsADimension { goal } => {
                         to.words("`").term(goal).words("`, or an instance that may fit it, binds a dimension or a cofibration, which the look-up does not enter")
