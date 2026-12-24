@@ -106,9 +106,9 @@ pub use opaque::{
 pub use scope::outlives::{HiddenPart, has_hidden_lifetime, is_relied_on};
 pub use scope::related::{related_in_dyn, related_in_pointer};
 pub use scope::{
-    Arguments, Form, Level, LevelVariable, Picked, Region, Scope, Shape, Slot, Sort, TypeFamily,
-    TypeSlot, Value, ValuesWithin, bindings, ghosts_variable, level_count, names_made_in,
-    opened_variable, own_levels, part_of_impl, picked_lifetimes, picked_variable, type_parameters, unwritten_level,
+    Arguments, Form, Level, LevelVariable, Made, Picked, Region, Scope, Shape, Slot, Sort,
+    TypeFamily, TypeSlot, Value, ValuesWithin, bindings, ghosts_variable, level_count,
+    names_made_in, opened_variable, own_levels, part_of_impl, picked_lifetimes, picked_variable, type_parameters, unwritten_level,
 };
 pub use sources::{MAX_FLAT_FIELDS, bundle_id, never_id, tuple_id, tuple_path};
 pub use stating::{

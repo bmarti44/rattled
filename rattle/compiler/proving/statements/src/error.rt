@@ -241,7 +241,7 @@ impl Error {
             Error::AmbiguousName =>
                 "two things would have the same name in a clause, where `result` and `tt` are taken, and only a variable or a field may hide `specs`, `types` or `contracts`",
             Error::Namesakes =>
-                "a `result-Trait` or `dyn-Trait` here could mean several bounds, counting supertraits; rename a trait, or put the `dyn` that it means first",
+                "a `result-Trait` here could mean several bounds, counting supertraits; rename a trait",
             Error::BoundsOutOfOrder => "a bound mentions an associated type of a later bound",
             Error::EndlessBound => "a trait's associated types have bounds that lead back to it",
             Error::AtSearchLimit =>

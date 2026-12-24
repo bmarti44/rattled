@@ -43,7 +43,7 @@ use types::{
     ClosedItems, Head, Item, ItemKind, ItemRef, KindRef, Lifetime, Outlives, Owner, Table, Ty,
 };
 
-const CALLING_TRAITS: [&str; 3] = ["Fn", "FnMut", "FnOnce"];
+pub(crate) const CALLING_TRAITS: [&str; 3] = ["Fn", "FnMut", "FnOnce"];
 
 /// The items that one function's closures are made of.
 #[derive(Drop)]

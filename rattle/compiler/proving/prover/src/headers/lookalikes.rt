@@ -12,12 +12,16 @@
 //! | `types.Shape`, `types.window-Shape` | It is refused. |
 //! | `T-Shape`, `dyn-Shape`, `result-Shape`, `Shape-ghosts` | It is refused. |
 //!
+//! Where a header has two `dyn Shape`s that differ, two such function pointers or types with ghost parameters, or
+//! two returned `impl Shape`s, a clause can name neither by `dyn-Shape` and the like.
+//!
 //! The standard library's own `Option`, `min` and so on are what the prelude's words stand for. A closure may be in
 //! any block of its function, so a name has to pass in each.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 use crate::Error;
+use crate::closures::CALLING_TRAITS;
 use crate::constants::scalars::{ends_a_name, stated_name};
 use crate::constants::variants::variants_in;
 use crate::headers::Headers;
@@ -25,7 +29,7 @@ use antt::{Import, Location};
 use base::{ItemId, Name, Span};
 use descriptions::{Written, texts_of};
 use resolve::Meaning;
-use statements::{Closure, Stated, Summaries, name_of, names_made_in};
+use statements::{Closure, Made, Stated, Summaries, name_of, names_made_in};
 use std::collections::{BTreeMap, BTreeSet};
 use types::{Head, Item, ItemKind, ItemRef, KindRef, LangItem, Lifetime, OwnerRef, Parameter, TypeRef};
 
@@ -43,7 +47,7 @@ struct Clauses {
     /// Each name in them, with the fields after it.
     paths: BTreeSet<String>,
     /// See `statements::names_made_in`.
-    made: Result<Vec<(String, ItemId)>, statements::Error>,
+    made: Result<Made, statements::Error>,
 }
 
 #[derive(Drop)]
@@ -104,7 +108,7 @@ impl Lookalikes {
                 item: function.id(),
                 is_closure: true,
                 location,
-                made: made_in(function, &paths),
+                made: made_in(header_of(closure).unwrap_or(function), &paths),
                 paths,
             });
         }
@@ -146,7 +150,10 @@ impl Lookalikes {
                     continue;
                 }
                 if let Ok(made) = &it.made {
-                    found.extend(around.refuse_made(word, made));
+                    found.extend(match refuse_shared(word, &made.shared) {
+                        Some(text) => Some(text),
+                        None => around.refuse_made(word, &made.names),
+                    });
                 }
 
                 if let Some(other) = around.another_item(word)
@@ -547,8 +554,34 @@ fn is_brought(imports: &[Import], location: Location, name: &str) -> bool
     false
 }
 
+/// A name that several things of one header would get, also with a count.
+#[never_panics]
+fn refuse_shared(word: &str, shared: &[String]) -> Option<String> {
+    let name = shared.iter().find(|name| {
+        word.strip_prefix(name.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+    })?;
+    let advice = if let Some(shape) = name.strip_prefix("dyn-") {
+        format!(
+            "several `dyn`s here; make the type of all but one a parameter, as in `P: {shape}`, whose members are `P-{shape}`, with an `impl {shape} for &dyn {shape}` or, if the trait is another crate's, for a type of yours around it"
+        )
+    } else if let Some(shape) = name.strip_prefix("result-") {
+        format!(
+            "several `impl {shape}`s here; write the real type of all but one, or return one whose type has no name, such as a closure, from a function of its own"
+        )
+    } else if let Some(ty) = name.strip_suffix("-ghosts") {
+        format!(
+            "several `{ty}`s here; take all but one by a type parameter, with a trait of yours for what the clause says"
+        )
+    } else {
+        String::from(
+            "function pointers of several types here; name one by its parameter, as in `step-fn`, or take it by a type parameter, as in `F: Fn(u8) -> u8`, whose contract is `F-Fn`",
+        )
+    };
+    Some(format!("`{word}` could be about {advice}"))
+}
+
 /// Whether a name is made from another, as `T-Shape-witness` is from `T-Shape`. A name with a count, such as
-/// `T-Shape-2`, isn't refused, since the code may have no other for it. The threat model's details say so.
+/// `T-Shape-2`, isn't refused here, since the code may have no other for it. The threat model's details say so.
 #[never_panics]
 fn is_made_from(word: &str, name: &str) -> bool {
     if name.rsplit_once("-").is_some_and(|(_, last)| last.bytes().all(|it| it.is_ascii_digit())) {
@@ -562,17 +595,22 @@ fn is_made_from(word: &str, name: &str) -> bool {
 }
 
 #[never_panics]
-fn made_in(
-    item: ItemRef<'_>,
-    paths: &BTreeSet<String>,
-) -> Result<Vec<(String, ItemId)>, statements::Error> {
+fn made_in(item: ItemRef<'_>, paths: &BTreeSet<String>) -> Result<Made, statements::Error> {
     for path in paths {
         let (word, _) = split_path(path);
         if word.contains('-') && word != "this-call" {
             return names_made_in(item);
         }
     }
-    Ok(Vec::new())
+    Ok(Made { names: Vec::new(), shared: Vec::new() })
+}
+
+/// An impl of the closure's own, in which its function's header counts too. One that is never used has none.
+#[never_panics]
+fn header_of<'a>(closure: &Closure<'a>) -> Option<ItemRef<'a>> {
+    let (items, id) = (closure.ty.item().items(), closure.ty.id());
+    let own = CALLING_TRAITS.iter().find_map(|name| items.get().find_child(id, name))?;
+    items.find(own.id())
 }
 
 /// A name of an impl's parameter that its trait gives to another, if the trait's method has a clause. It may be a

@@ -801,48 +801,6 @@ pub trait Conv<A> {
     }
 }
 
-// ---- A `dyn`'s supertrait would take a later `dyn`'s name: Namesakes
-
-pub mod flat {
-    pub trait Shape {
-        ghost sides: { ℕ } = { 3 };
-    }
-}
-
-pub mod deep {
-    pub trait Shape {
-        ghost faces: { ℕ } = { 4 };
-    }
-}
-
-pub trait Solid: deep::Shape {}
-
-pub fn f(solid: &dyn Solid, shape: &dyn flat::Shape)
-    requires { dyn-Shape.faces ≡ 4 }
-{
-}
-
-// ---- A written `dyn` comes before such a supertrait: accepted
-
-pub mod flat {
-    pub trait Shape {
-        ghost sides: { ℕ } = { 3 };
-    }
-}
-
-pub mod deep {
-    pub trait Shape {
-        ghost faces: { ℕ } = { 4 };
-    }
-}
-
-pub trait Solid: deep::Shape {}
-
-pub fn f(shape: &dyn flat::Shape, solid: &dyn Solid)
-    requires { dyn-Shape.sides ≡ 3 }
-{
-}
-
 // ---- A field has its type parameter's name: accepted
 
 pub struct Held<F> {

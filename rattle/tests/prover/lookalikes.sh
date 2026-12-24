@@ -28,11 +28,16 @@ proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.
 } > "$work/Specs.antt"
 misses=0
 
+below=(--interface "$work/core.interface" --contracts "$work/core.contracts")
+
+state() {
+  echo "$1" > "$work/app.rt"
+  proving_step contracts app "${below[@]}" --antt "Lib.antt=$work/Specs.antt" "$work/app.rt"
+}
+
 # Runs both steps on a crate's source.
 prove() {
-  echo "$1" > "$work/app.rt"
-  local below=(--interface "$work/core.interface" --contracts "$work/core.contracts")
-  proving_step contracts app "${below[@]}" --antt "Lib.antt=$work/Specs.antt" "$work/app.rt" &&
+  state "$1" &&
     proving_step theorem app "${below[@]}" --contracts "$work/app.contracts" "$work/app.rt"
 }
 
@@ -53,6 +58,11 @@ refused() {
 
 accepted() {
   prove "$1" > "$work/errors" 2>&1 || missed "refused" "$1"
+}
+
+# For one with an `ensures`, since no proofs come with it.
+stated() {
+  state "$1" > "$work/errors" 2>&1 || missed "refused" "$1"
 }
 
 i='ghost { from Rattle.app.specs use LIMIT, side, Item, T, lid };'
@@ -76,6 +86,60 @@ queue='mod a { pub struct Queue {} unsafe impl<level l> core::marker::Owns for Q
 refused 'the code here calls `app::Queue` `Queue`' \
   "$queue pub struct Queue; pub fn f(x: &a::Queue) requires { Queue-ghosts.side this-call.ends x.now } {}"
 accepted "$queue pub fn f(x: &a::Queue) requires { Queue-ghosts.side this-call.ends x.now } {}"
+
+# Two things that would share such a name have none.
+shapes='mod a { pub trait Shape { ghost side: { Self → ℕ }; } } mod b { pub trait Shape { ghost side: { Self → ℕ }; } }
+  impl a::Shape for u8 { ghost side = { λ _. 0 }; } impl b::Shape for u8 { ghost side = { λ _. 1 }; }'
+several='`dyn-Shape` could be about several `dyn`s here; make the type of all but one a parameter, as in `P: Shape`'
+refused "$several" "$shapes pub fn f(x: &dyn a::Shape, y: &dyn b::Shape) requires { dyn-Shape.side x.now ≡ 0 } {}"
+refused "$several" "$shapes pub fn f(x: &dyn b::Shape, y: &dyn a::Shape) requires { dyn-Shape.side x.now ≡ 0 } {}"
+refused '`dyn-Shape-2` could be' "$shapes pub fn f(x: &dyn a::Shape, y: &dyn b::Shape) requires { dyn-Shape-2.side y.now ≡ 0 } {}"
+accepted "$shapes pub fn f(x: &dyn a::Shape, y: &dyn b::Shape) {}"
+accepted "$shapes pub fn f(x: &dyn a::Shape, y: &dyn a::Shape) requires { dyn-Shape.side x.now ≡ dyn-Shape.side y.now } {}"
+accepted "$shapes impl b::Shape for &dyn b::Shape { ghost side = { λ it. dyn-Shape.side it.now }; }
+  pub fn f<P: b::Shape>(x: &dyn a::Shape, y: &P) requires { dyn-Shape.side x.now ≡ P-Shape.side y.now } {}
+  pub fn g(x: &dyn a::Shape, y: &dyn b::Shape) { h(x, &y) } fn h<P: b::Shape>(x: &dyn a::Shape, y: &P) {}"
+
+deep='mod a { pub trait Shape { ghost sides: { ℕ } = { 3 }; } } mod b { pub trait Shape { ghost faces: { ℕ } = { 4 }; } }
+  pub trait Solid: b::Shape {}'
+refused "$several" "$deep pub fn f(x: &dyn Solid, y: &dyn a::Shape) requires { dyn-Shape.faces ≡ 4 } {}"
+refused "$several" "$deep pub fn f(x: &dyn a::Shape, y: &dyn Solid) requires { dyn-Shape.sides ≡ 3 } {}"
+accepted "$deep pub fn f(x: &dyn Solid) requires { dyn-Shape.faces ≡ 4 } {}"
+
+pointers='pub fn f(step: fn(u8) -> u8, last: fn(u16) -> u16)'
+refused '`the-fn` could be about function pointers of several types here; name one by its parameter, as in `step-fn`' \
+  "$pointers requires { (arguments : _) → the-fn.pre step arguments } {}"
+accepted "$pointers requires { (arguments : _) → step-fn.pre step arguments } requires more { (arguments : _) → last-fn.pre last arguments } {}"
+accepted 'pub fn f(step: fn(u8) -> u8, last: fn(u8) -> u8) requires { (arguments : _) → the-fn.pre step arguments × the-fn.pre last arguments } {}'
+
+refused '`result-Shape` could be about several `impl Shape`s here; write the real type of all but one' \
+  "$shapes pub fn f() -> (impl a::Shape, impl b::Shape) ensures { result-Shape.side result.0 ≡ 0 } { (1u8, 1u8) }"
+accepted "$shapes pub fn f() -> (impl a::Shape, impl b::Shape) { (1u8, 1u8) }"
+stated "$shapes pub fn f() -> (impl a::Shape, u8) ensures { result-Shape.side result.0 ≡ 0 } { (1u8, 1u8) }"
+
+queues='mod a { pub struct Queue<T> { first: T } unsafe impl<level l, T> core::marker::Owns for Queue<T> logic l {
+  ghost side: { (ℕ → specs.Model) → specs.Model → Type l }; ghost Value = { specs.Model };
+  ghost decode = { λ _ it. it }; ghost definition = { specs.nothing {l} }; } }'
+refused '`Queue-ghosts` could be about several `Queue`s here; take all but one by a type parameter' \
+  "$queues pub fn f(x: &a::Queue<u8>, y: &a::Queue<u16>) requires { Queue-ghosts.side this-call.ends x.now } {}"
+accepted "$queues pub fn f(x: &a::Queue<u8>, y: &a::Queue<u16>) {}"
+accepted "$queues pub trait Sided { ghost value: { Self → ℕ }; } impl Sided for a::Queue<u16> { ghost value = { λ _. 0 }; }
+  pub fn f<T: Sided>(x: &a::Queue<u8>, y: &T) requires { Queue-ghosts.side this-call.ends x.now } requires more { T-Sided.value y.now ≡ 0 } {}"
+
+# In a closure's clause, its own header counts and its function's too.
+refused "$several" "$shapes pub fn f(y: &dyn a::Shape) { let g = |x: &dyn b::Shape| requires { dyn-Shape.side x.now ≡ 0 } {}; }"
+refused "$several" "$shapes pub fn f() { let g = |x: &dyn a::Shape, y: &dyn b::Shape| requires { dyn-Shape.side y.now ≡ 0 } {}; }"
+refused '`dyn-Shape-2` could be' "$shapes pub fn f(y: &dyn a::Shape) { let g = |x: &dyn b::Shape| requires { dyn-Shape-2.side x.now ≡ 0 } {}; }"
+accepted "$shapes pub fn f() { let g = |x: &dyn b::Shape| requires { dyn-Shape.side x.now ≡ 0 } {}; }"
+last='requires { (arguments : _) → the-fn.pre last arguments } {}; }'
+refused '`the-fn` could be about function pointers of several types here' \
+  "pub fn f(step: fn(u8) -> u8) { let g = |last: fn(u16) -> u16| $last"
+accepted "pub fn f(step: fn(u8) -> u8) { let g = |last: fn(u8) -> u8| $last"
+sided='requires { (ends : _) → Queue-ghosts.side ends x.now } {}; }'
+refused '`Queue-ghosts` could be about several `Queue`s here' \
+  "$queues pub fn f(y: &a::Queue<u8>) { let g = |x: &a::Queue<u16>| $sided"
+accepted "$queues pub fn f(y: &a::Queue<u8>) { let g = |x: &a::Queue<u8>| $sided"
+
 
 # types.X
 refused "\`types.LIMIT\` isn't what the code here calls \`LIMIT\`, which is \`app::window::LIMIT\`; write \`types.window-LIMIT\`" \

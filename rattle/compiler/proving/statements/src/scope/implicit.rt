@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `stem_of` is a function of its own.
 
 //! The generics that source doesn't declare.
 //!
@@ -9,7 +10,7 @@
 //!
 //! | Name | What it is |
 //! |---|---|
-//! | `step-fn.pre`, `.post`, `.allows` | The contract of the function pointer `step`, as for `Fn`. The first such type's is also `the-fn`, and the next `the-fn-2`. |
+//! | `step-fn.pre`, `.post`, `.allows` | The contract of the function pointer `step`, as for `Fn`. If it is the only such type, that is also `the-fn`. |
 //! | `step-fn-is_total` | Whether every call through `step` ends, given its `pre`. |
 //! | `dyn-Show.shows` | A ghost member of a `dyn Show` among the parameters, unless it lists `Unconditional`. |
 //! | `Queue-ghosts.is_ready` | A ghost parameter of `Queue`, which is a predicate on models. |
@@ -23,7 +24,7 @@
 //! Anywhere else, such as in a field, a trait or an impl's associated type, code has the default contract of `code.rt`.
 //! So has a function pointer that a closure's header mentions, and its function's doesn't.
 
-ghost { from Rattle.statements.specs.Slots use HasPath, is_implicit };
+ghost { from Rattle.statements.specs.Slots use HasPath, is_implicit, least_outer, least_path };
 ghost { from Rattle.statements.specs.Subjects use Backs, HasSubject };
 ghost { from RattleLemmas.Tests use IsTrue };
 
@@ -237,18 +238,7 @@ impl<'a> Scope<'a> {
             return Ok(());
         }
 
-        let (stem, sort) = match value.form() {
-            Form::Other(HeadRef::Named(it)) => (
-                format!("{}-ghosts", it.item().name()),
-                Sort::TypeGhosts,
-            ),
-            Form::Other(HeadRef::Bound { of, .. }) => (
-                format!("dyn-{}", of.item().name()),
-                Sort::Contract,
-            ),
-            _ => (String::from("the-fn"), Sort::Contract),
-        };
-
+        let (stem, sort) = stem_of(value);
         let name = self.unused_name(stem);
         let index = base::checked::to_u32(self.slots.subjects().len());
         self.slots.add_subject(&name, sort, written, value.clone())?;
@@ -265,6 +255,24 @@ impl<'a> Scope<'a> {
             self.add_slot(&format!("{}-decode", slot.name), Sort::Decoder, &slot.path)?;
         }
         Ok(())
+    }
+}
+
+/// The name that a subject has unless another has it, and what it is for.
+pub(super) fn stem_of(value: &Value<'_>) -> (String, Sort)
+    ensures no_outer { least_outer result.1 ≡ 0 }
+    ensures short_path { least_path result.1 ≤ 1 }
+{
+    match value.form() {
+        Form::Other(HeadRef::Named(it)) => (
+            format!("{}-ghosts", it.item().name()),
+            Sort::TypeGhosts,
+        ),
+        Form::Other(HeadRef::Bound { of, .. }) => (
+            format!("dyn-{}", of.item().name()),
+            Sort::Contract,
+        ),
+        _ => (String::from("the-fn"), Sort::Contract),
     }
 }
 

@@ -3,13 +3,23 @@
 
 //! The names that a clause has for what belongs to a trait or a type, such as `T-Shape`.
 
+use super::implicit::stem_of;
 use super::{Form, Scope, Sort};
 use crate::Error;
+use crate::names::is_of_closure;
 use base::ItemId;
-use types::{HeadRef, ItemRef, KindRef};
+use types::{Head, HeadRef, ItemRef, KindRef, returned_impl_name, returned_type_name};
 
-/// Each such name, with the trait or the type that it is made from. One like `Queue-Shape` comes with each of the two.
-pub fn names_made_in(item: ItemRef<'_>) -> Result<Vec<(String, ItemId)>, Error> {
+#[derive(Drop)]
+pub struct Made {
+    /// Each such name, with the trait or the type that it is made from. One like `Queue-Shape` comes with each of
+    /// the two.
+    pub names: Vec<(String, ItemId)>,
+    /// Those that several things in the header would get.
+    pub shared: Vec<String>,
+}
+
+pub fn names_made_in(item: ItemRef<'_>) -> Result<Made, Error> {
     let (mut scope, mut made) = (Scope::with_bounds(item, false)?, Vec::new());
     for slot in &scope.slots_of(Sort::Members) {
         let witness = scope.follow(&slot.path, &scope.own())?;
@@ -22,7 +32,13 @@ pub fn names_made_in(item: ItemRef<'_>) -> Result<Vec<(String, ItemId)>, Error> 
         }
     }
 
+    let (mut stems, mut shared) = (Vec::new(), Vec::new());
     for subject in scope.slots.subjects() {
+        let (stem, _) = stem_of(&subject.value);
+        if stems.contains(&stem) {
+            shared.push(stem.clone());
+        }
+        stems.push(stem);
         match subject.value.form() {
             Form::Other(HeadRef::Named(it)) => made.push((
                 subject.slot.name.clone(),
@@ -36,12 +52,59 @@ pub fn names_made_in(item: ItemRef<'_>) -> Result<Vec<(String, ItemId)>, Error> 
         }
     }
 
+    if stems.iter().any(|it| it == "the-fn") && has_other_pointer(item, &mut scope)? {
+        shared.push(String::from("the-fn"));
+    }
+
     if let KindRef::Function(function) = item.kind() {
         for real in function.returned_witnesses() {
             let witness = scope.evaluate(real, &scope.own())?;
             let (of, _) = scope.bound_of(&witness)?;
             made.push((format!("result-{}", of.item().name()), of.item().id()));
         }
+        shared.append(&mut returned_twice(item, &mut scope)?);
     }
-    Ok(made)
+    Ok(Made { names: made, shared })
+}
+
+/// Whether a closure's header has a function pointer that no name is about, since its function's has no such type.
+fn has_other_pointer<'a>(item: ItemRef<'a>, scope: &mut Scope<'a>) -> Result<bool, Error> {
+    let own = scope.own();
+    if is_of_closure(item.path())
+        && let KindRef::Impl(it) = item.kind()
+        && let Some(header) = it.implements()
+    {
+        let mut parts = header.parts();
+        while let Some(ty) = parts.next() {
+            if matches!(ty.head(), Head::Function { .. }) {
+                let pointer = scope.evaluate(ty, &own)?;
+                if scope.slot_for(&pointer).is_none() {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// The `result-Trait`s for which two of a function's returned `impl Trait`s have a trait, supertraits included.
+fn returned_twice<'a>(function: ItemRef<'a>, scope: &mut Scope<'a>) -> Result<Vec<String>, Error> {
+    let (items, at) = (function.items(), scope.own());
+    let (mut earlier, mut shared) = (Vec::<String>::new(), Vec::new());
+    for index in 0..limits::MAX_RETURNED_TYPES {
+        let ty = function.id().child(&returned_type_name(index));
+        let mut own = Vec::new();
+        while let Some(real) = items.real_of(ty.child(&returned_impl_name(own.len()))) {
+            let witness = scope.evaluate(real, &at)?;
+            let (of, _) = scope.bound_of(&witness)?;
+            own.push(format!("result-{}", of.item().name()));
+        }
+        for name in &own {
+            if earlier.contains(name) {
+                shared.push(name.clone());
+            }
+        }
+        earlier.append(&mut own);
+    }
+    Ok(shared)
 }

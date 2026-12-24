@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `ExactClone` is gone.
+-- Changed by the Rattled project: `ExactClone` and `mentioned_dyn_bounds` are gone.
 
 mod invariants {𝓁} where
 pub mod Witnesses
@@ -8,7 +8,6 @@ pub mod Values
 pub mod Traits
 pub mod Terms
 pub mod Positions
-pub mod Namesakes
 pub mod Named
 pub mod Modules
 pub mod Implicit
@@ -106,7 +105,6 @@ pub from Rattle.descriptions.crate.invariants.Modules {𝓁} use modules-module_
 pub from Rattle.descriptions.crate.invariants.Named {𝓁} use
     named-impl-Values-a-check_inner_types, named-impl-Values-a-draft_named,
     named-impl-Values-a-with_inner_parts
-pub from Rattle.descriptions.crate.invariants.Namesakes {𝓁} use namesakes-mentioned_dyn_bounds
 pub from Rattle.descriptions.crate.invariants.Positions {𝓁} use
     positions-check_function, positions-constructors_in, positions-has_fields_out_of_order,
     positions-is_from_elsewhere, positions-texts_of
