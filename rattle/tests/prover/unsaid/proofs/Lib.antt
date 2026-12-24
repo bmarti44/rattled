@@ -1,0 +1,11 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.unsaid.crate.needs use impossible-needs
+from std.Path use refl
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub impossible {𝓁} : impossible-needs {𝓁}
+impossible = record { returns = λ _. (record { percent = 1000 } , refl) }

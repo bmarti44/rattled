@@ -1,0 +1,189 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Contracts that say less than one may think. Each is proved, which shows the limits that the threat model's
+//! details list under "What a contract doesn't say", and two under "Contracts that mislead".
+
+use std::cell::{Cell, OnceCell, Ref, RefCell};
+use std::fmt::{self, Display, Formatter};
+use std::marker::{Model, Unconditional};
+use std::mem::MaybeUninit;
+use std::rc::Weak;
+use std::sync::atomic::AtomicU8;
+use std::sync::{Mutex, OnceLock, RwLock};
+
+// Mathematical values
+
+/// Natural numbers stop at 0, `^` is a power, and a division by 0 gives 0.
+pub fn arithmetic()
+    ensures { (2 - 3 ≡ 0) × (2 ^ 3 ≡ 8) × (7 / 0 ≡ 0) }
+{
+}
+
+pub struct Level {
+    pub percent: u8,
+    ghost is_percent: { percent ≤ 100 },
+}
+
+/// No program can build such a `Level`: no `u8` is 1,000, and the invariant allows 100.
+pub fn impossible()
+    ensures { (it : types.Level) × it.percent ≡ 1000 }
+{
+}
+
+// What other code can change, or what has no name
+
+pub fn same_cells(
+    a: &Cell<u8>, b: &Cell<u8>,
+    c: &RefCell<u8>, d: &RefCell<u8>,
+    e: &OnceCell<u8>, f: &OnceCell<u8>,
+)
+    ensures cells { a.now ≡ b.now }
+    ensures ref_cells { c.now ≡ d.now }
+    ensures once_cells { e.now ≡ f.now }
+{
+}
+
+pub fn same_shared(
+    a: &AtomicU8, b: &AtomicU8,
+    c: &Mutex<u8>, d: &Mutex<u8>,
+    e: &RwLock<u8>, f: &RwLock<u8>,
+    g: &OnceLock<u8>, h: &OnceLock<u8>,
+)
+    ensures atomics { a.now ≡ b.now }
+    ensures mutexes { c.now ≡ d.now }
+    ensures locks { e.now ≡ f.now }
+    ensures once_locks { g.now ≡ h.now }
+{
+}
+
+pub fn same_handles(
+    a: &extern "C" fn(u8) -> u8, b: &extern "C" fn(u8) -> u8,
+    c: &Weak<u8>, d: &Weak<u8>,
+    e: &Ref<'_, dyn Fn() -> u8>, f: &Ref<'_, dyn Fn() -> u8>,
+)
+    ensures pointers { a.now ≡ b.now }
+    ensures weaks { c.now ≡ d.now }
+    ensures guards { e.now ≡ f.now }
+{
+}
+
+/// It takes one cell and gives back another.
+pub fn swapped<'a>(it: &'a Cell<u8>, other: &'a Cell<u8>) -> &'a Cell<u8>
+    ensures { result.now ≡ it.now }
+{
+    other
+}
+
+pub fn same_bytes() -> [MaybeUninit<u8>; 2]
+    ensures { result ≡ [ None, None ] }
+{
+    [MaybeUninit::uninit(), MaybeUninit::uninit()]
+}
+
+// IO
+
+/// Only its mark shows that it writes.
+#[unconfined]
+pub fn noisy() -> u8
+    ensures { result ≡ 1 }
+{
+    println!("noisy");
+    1
+}
+
+// What a generic function's callers owe
+
+pub trait Step {
+    fn step(&self);
+}
+
+pub struct Endless;
+
+impl Step for Endless {
+    fn step(&self) {
+        loop {}
+    }
+}
+
+/// It doesn't end for an `Endless`.
+#[total]
+pub fn step_twice<S: Step>(it: &S) {
+    it.step();
+    it.step();
+}
+
+/// It isn't total in a destructor that runs after the allocator's thread locals are gone.
+#[total]
+pub fn boxed() -> Box<u8> {
+    Box::new(1)
+}
+
+pub struct Silent;
+
+/// It doesn't state its `shows`, so its contract asks for nothing.
+impl Display for Silent {
+    fn fmt(&self, _: &mut Formatter<'_>) -> fmt::Result {
+        Err(fmt::Error)
+    }
+}
+
+/// The closure has a `requires`, which such a bound rules out.
+pub fn picky() -> impl Fn(u8) -> u8 + Unconditional {
+    |n: u8| requires { n < 10 } { n + 1 }
+}
+
+/// No caller can know the last value yet, so none can meet this. The body leaves a 2.
+pub fn too_early(it: &mut u8)
+    requires { ( it ).new ≡ 1 }
+    ensures { it.new ≡ 1 }
+{
+    *it = 2;
+}
+
+/// Nobody can call it.
+pub fn uncallable() -> u8
+    spec {
+        λ run. partial_triple (λ _ _. any_effects) (λ account _. (account.owes ≡ []) × (account.owes ≢ [])) run
+          λ account _ result account_after. (result ≡ 4) × (account ≡ account_after)
+    }
+{
+    3
+}
+
+pub struct Slot<T> {
+    pub it: T,
+    pub level: u8,
+}
+
+/// This is every slot's model, whatever `T` is.
+impl<T: Copy> Model for Slot<T> {
+    ghost Value = { ℕ };
+    ghost Slot = { λ _ level. level };
+}
+
+pub fn level(slot: &Slot<String>) -> u8
+    ensures { result ≡ slot.now }
+{
+    slot.level
+}
+
+// Constants
+
+pub const fn half(n: u8) -> u8
+    requires { n < 10 }
+{
+    n / 2
+}
+
+/// The build runs this call, which nothing checks.
+pub const HALF_OF_100: u8 = half(100);
+
+pub fn half_of_100() -> u8
+    ensures { result ≡ 50 }
+{
+    HALF_OF_100
+}
+
+/// Unproved safe code can call it with 100.
+pub static HALF: fn(u8) -> u8 = half;

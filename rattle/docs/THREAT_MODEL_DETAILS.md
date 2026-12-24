@@ -119,9 +119,7 @@ If you don't trust its author, state what you need yourself:
 The compiler accepts each of these with no warning. They are easy to write by accident:
 
 - In `specs/`, a name in a pattern that nothing has, such as `LIMIT` in `f LIMIT = 1`, binds a variable, so it matches anything. Only one that is nearly a constructor's is refused there. In a clause each is, unless something uses the variable.
-- A clause is AnTT: `--` starts a comment, `^` is a power, `-` stops at 0 and a division by 0 gives 0.
 - A name or an operator that a clause imports means whatever its crate defines. What stands beside the triples in an ordinary function's `spec` can still have a `λ` with a parameter's name, if a function or an operator takes it.
-- `types.LIMIT` is whatever the code defines, so editing that constant changes each claim that cites it, with no edit to a contract.
 - `take` and `drop` in a clause are always AnTT's, which are about lists, even where the code imports `mem::take`.
 - An impl for `str` or `[T]` needn't meet its trait's supertraits from the library, the bounds on its parameters, or those of a returned `impl Trait`. Only its own members can be used.
 - A mark on a trait's default body is about that body, as an attribute is in Rust. An impl that writes the method has marks of its own. A `#[total]` or `#[never_panics]` caller needs those of the impl that it calls, also through a bound. Under `#![total]` or `#![never_panics]`, an impl may also inherit another crate's default that has no such mark, without a word. A caller with the mark has an open goal.
@@ -129,39 +127,12 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - In a crate's `specs/`, [a tactic can't choose data](REFERENCE.md#contracts), but it can choose evidence. That may hold a witness, as `(n : ℕ) × P n` does, or be one of several, as for `P ⊎ Q` or a path in a type with loops, and a definition can read which one it is. That can turn on the place that an `rw` changes, on what `search` finds for `P ⊎ Q`, or on the order of the list that `reify` makes. The `--explain` above prints what a clause became, but not what is in a definition that it cites. The rule doesn't cover a crate's `lemmas/`, which none of our clauses and specs names, nor the logic and AnTT's libraries. Those libraries are fixed texts, each step of a build checks their hashes, and we [read them twice](#how-it-has-been-tested). A library that a `rattle_logic` adds is neither covered nor read twice, so read it as you would `lemmas/`.
 - For that rule, a type that is a variable, that waits for one or that is sealed, as an `unfoldable` name is, counts as evidence too, whatever it holds. So does a path between records that hold types. A family, which is a type with an index, counts as data only if one of its constructors holds data, or if two that fit one index hold nothing. So `Fin n`, which has the same shape as `x ∈ xs`, bit strings by their length, and an equality between types that is a family all pass. So does a family with a field whose type depends on the index, as in `held : (b : Bool) → Value b → Holding b`, even at `Holding true`.
 - A spec with operators can be read another way than it looks, where one of them is hidden, shadowed or refused at that place, or where levels clash inside a longer one.
-- A reference's `.new` in a precondition or an invariant can make a contract empty. That isn't caught in a `spec`, a closure or a ghost field, through `let`, `elim` or a function, or later on a line where a string or a name contains `--`. Nor is it on a `&pin mut`, by comparing the whole reference, through a model that renames it, or inside a struct that has a field `new` of its own. The check reads only the text, so it misses other forms too, such as a trait's ghost member, `( x ).new` and `max (x.new)(y)`.
-- An existential over a struct ignores its invariant. So a proof of `(it : types.Tally) × ..` can make up a value that no program could hold, and a wrong body may then meet the claim. State the invariant beside it.
+- A reference's `.new` in a precondition or an invariant can make a contract empty. That isn't caught in a `spec`, a closure or a ghost field, through `let`, `elim` or a function, or later on a line where a string or a name contains `--`. Nor is it on a `&pin mut`, by comparing the whole reference, through a model that renames it, or inside a struct that has a field `new` of its own. The check reads only the text, so it misses other forms too, such as a trait's ghost member, `( x ).new` and `max (x.new)(y)`. A proved caller can't meet such a `requires`, since it can't know that value yet, but for a `&mut` behind a `&`, whose `.new` a proof by hand can pick. It isn't refused everywhere, because a callback's precondition may need the whole reference, as in `F-FnOnce.pre work (slot, 3)`.
 - Files of `specs/`, a constructor in a closure's clause, another crate's variants and rings, a variant that is imported from `specs/` or passed to a macro's `$name`, and an `impl Owns` take parameters and fields by position. Reread them after reordering any.
 - `specs/Allows.antt` doesn't limit an `async` block, a closure in a static or the methods of a `dyn`. A call of one counts as doing anything, so [a limited function](../compiler/proving/statements/README.md#a-modules-limit) can't make it.
 - Nor does any line limit a function in its path whose own contract says what it may do, such as an IO contract or a whole `spec`, or a closure with a `spec`. A line that is only for such functions is refused. And only a line that names an impl or its method is compared with the defaults that the impl inherits, so one for a module, a crate or a function with the impl in its body isn't. Each may do more than the line says, without a word. Its callers do see what it may do.
 - A closure's `spec` may allow a panic, even in a crate with `#![total]` or `#![never_panics]`, and with no `#[partial]` on the function around it. A function with either mark still can't call it.
-
-Equality can say less than it does in code:
-
-- A clause sees nothing inside a `Cell`, `RefCell`, `OnceCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyCell`, `LazyLock`, `TakeOnce`, atomic or `Weak`, even as a field, except for a lock's level. So `result ≡ a` holds of a function that takes two cells and returns `b`. The `.field-0` of an `Rc` or `Arc` of a cell of a `dyn` reads as that `dyn`, but isn't what the cell holds.
-- Any two C function pointers are equal too, as are any two `Waker`s, and any two `Weak`s of a `dyn`.
-- Any two `MaybeUninit`s that a clause sees as `None` are equal, whatever bytes they hold. That holds in an import's clause too.
-- Equal `dyn`s behind a reference, a `Box`, an `Rc` or an `Arc` have the same impls. But a proof by hand picks how their hidden values are read, so those may differ, even if they are functions. Any two guards of a `dyn`, such as `Ref`s or `MutexGuard`s, are equal.
-- Equal function pointers are the same function, but a proof by hand can show that two pointers to one function differ. Likewise two values of [some recursive types](../compiler/proving/statements/README.md#recursive-types) may differ though their fields are equal.
-- A `KeyedCell`'s or `KeyedMutex`'s `.first` is the value that it was made with, and only its key is true of what it holds. A `KeyedOnce` is seen as its key, so two with equal keys are equal, whatever they hold. A `Seen` owns nothing, so a proof by hand can pick what it saw. Behind a `&`, it can also pick an `UnsafeCell`'s content, the `.new` of a `&mut` or an `IoSliceMut`, a guard's `.debt`, a future's state and, by our reading, a B-tree `OccupiedEntry`'s `.map.old`. A `File`'s history means nothing unless it was opened under a claim.
-
-Some claims cover less than they seem to:
-
-- `proofs/Invariants.antt` may describe a static or a thread local of its crate. The compiler holds that to the item's type, but its author picks the model. So read those descriptions, if you rely on a library's theorem with no verdict of your own.
-- Describing a static that nothing uses also puts it in the executable. So `proofs/` can change the executable's size and addresses, and so whether it has room to start, though the verdict covers the executable that results.
 - In a function with a level parameter, a static whose name clashes with a loop's generated name can be described wrongly, even as another crate's private static. A library's theorem accepts that, but a program that calls the function gets a verdict only if the description is true.
-- If `main`'s contract allows it, as it does by default in the dialect, a function whose own contract shows no IO can do some, or exit.
-- `always io` says nothing of a `File` that its function is given, so one that allows no IO may still close it.
-- `main`'s `always io` holds after each call that completes, so it says nothing of one that never returns. A proof may also share the calls out among sessions in any way, so a claim about one session says nothing of the others. It may even add starts of sessions that never happened, so a run that makes no call can show several in `own_calls`. Use `Own`, or `Kept` with a claim about every session.
-- `main`'s `ensures` sees an exit's status modulo 256, and covers only arguments and environments that fit in memory beside the statics.
-- `bytes_in` and `bytes_out` miss calls like `pwrite64`, and a descriptor that is opened again. Use `Transfers`, or rule out every other call.
-- A total function also needs the thread locals that it reaches to be alive, which fails only in a destructor.
-- A generic function's `#[total]` or `#[never_panics]` holds only if its bounds' methods have that mark, and implied bounds count. Under `trait Finds<K: Tr>`, a `#[total]` function with `Q: Finds<u8>` may loop at every `Q`, if `Tr` has clauses and a method of `impl Tr for u8` lacks the mark.
-- A `const fn`'s `requires` doesn't bind a constant that calls it, and an invariant doesn't bind a value that a constant drops. A constant can also call an unproved function, and the verdict doesn't refuse it. No theorem assumes any of these, or that call's `ensures`: proofs see only the constant's final value, which has to meet its invariants. A read-only static, or a constant of a trait or an impl, owes that only where proved code uses it, so a proved library can give unproved code one that breaks it.
-- A library's theorem doesn't show the `requires` of a function that one of its statics, or an impl's constant, points to. Proved code can't call it that way, but unproved safe code can.
-- A precondition on the locks that a thread holds can contradict itself, and then any body meets the contract.
-- An impl of `Display` can meet its contract by returning an error.
-- A function needn't prove the `Unconditional` on its returned `impl Trait`. A proved caller that relies on it has to.
 
 These are rarer:
 
@@ -176,12 +147,58 @@ These are rarer:
 - If a clause leaves out an instance, an imported one that is generic is passed over with no word, so another import can fill it. Pass the instance.
 - A variable named `types` or `specs` hides that module only in the clauses that can see the variable. Nor can a closure's clause see a variable that the closure doesn't capture, but it can bind that name, and then it reads as if it spoke of the variable.
 - In a closure's clause, `x` can be a shadowed variable, if a macro that is declared before the later `x` captures it.
-- A type has more values in a clause than in a program. A `u8` field may be any number, so `(s : types.S) → s.a < 256` is false, and an enum with no variants has one value, so `types.Void → ⊥` is too. Either makes a claim empty as its premise. A struct's values also ignore its invariant.
-- An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds.
+- An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds, so put its bounds on the type too.
 - In the definition of an `extern` function, a name in a `prove!` can mean a ghost in place of a parameter.
 - Where variables share a name, a `prove!` or a loop's invariant can mean another of them than the code does, so give them different names. For example, it can mean an arm's variable that its `if let` guard shadows, an ended block's variable after a call there that opens a `dyn`, or a shadowed variable once the latest was moved. In a `prove!`, a block's item `x` doesn't hide a variable `x`, and `args` is always the arguments.
 
 [The reference](../compiler/proving/statements/README.md) has more on many of them.
+
+### What a contract doesn't say
+
+These follow from what a contract is, so they stay. [This crate](../tests/prover/unsaid/src/lib.rt) has a proved contract for each one that a short test can show.
+
+**A contract is about mathematical values, not machine words.**
+
+- A clause is AnTT, so `--` starts a comment, `-` on natural numbers stops at 0, `^` is a power and a division by 0 gives 0. State a difference as a sum, as in `a ≡ b + c`.
+- A struct's values in a contract are more than a program can build. A `u8` field may be any number, and an invariant isn't part of the value, so `(s : types.S) → s.a < 256` is false. A claim that some such value exists, as `(it : types.Tally) × ..`, can be met by one that no program could hold. So state the bounds and the invariant beside each quantifier.
+- An enum with no variants has one value in a contract, so `types.Void → ⊥` is false.
+- `types.LIMIT` is that constant, whatever its value. So editing it changes each claim that cites it. If the number matters, write the number.
+
+**The logic doesn't look into what other code can change at any time, or what has no name.** So if two of these are equal, that says little or nothing of their content:
+
+- A `Cell`, `RefCell`, `OnceCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyCell`, `LazyLock`, `TakeOnce`, atomic or `Weak` is seen as nothing, even as a field, but for a lock's level. So `result ≡ a` holds of a function that takes two cells and returns `b`. The `.field-0` of an `Rc` or `Arc` of a cell of a `dyn` reads as that `dyn`, but isn't what the cell holds. To say something of the content, give its type an invariant, or use a `KeyedCell`.
+- Any two C function pointers are equal, as are any two guards of a `dyn`, such as `Ref`s or `MutexGuard`s. Of a `Waker` or a `Weak` of a `dyn`, a contract sees only whether it refers to anything, so any two that do are equal.
+- Any two `MaybeUninit`s that a clause sees as `None` are equal, whatever bytes they hold. That holds in an import's clause too.
+- Equal `dyn`s behind a reference, a `Box`, an `Rc` or an `Arc` have the same impls. But a proof by hand picks how their hidden values are read, so those may differ, even if they are functions.
+- Equal function pointers are the same function, but a proof by hand can show that two pointers to one function differ. Likewise two values of [some recursive types](../compiler/proving/statements/README.md#recursive-types) may differ though their fields are equal.
+- A `KeyedCell`'s or `KeyedMutex`'s `.first` is the value that it was made with, and only its key is true of what it holds. A `KeyedOnce` is seen as its key, so two with equal keys are equal, whatever they hold. A `Seen` owns nothing, so a proof by hand can pick what it saw. Behind a `&`, it can also pick an `UnsafeCell`'s content, the `.new` of a `&mut` or an `IoSliceMut`, a guard's `.debt`, a future's state and, by our reading, a B-tree `OccupiedEntry`'s `.map.old`.
+
+**A static's description in `proofs/Invariants.antt` is its author's.** The compiler holds it to the static's type, and its author picks the model, where a tactic can choose data too.
+
+- A verdict checks that it is true of the first value, and that all code keeps it. So read those descriptions only if you rely on a library's theorem with no verdict of your own.
+- Describing a static that nothing uses also puts it in the executable. So `proofs/` can change the executable's size and addresses, and so whether it has room to start, though the verdict covers the executable that results.
+
+**A claim about IO is about the system calls in the log, as they complete.**
+
+- If `main`'s contract allows it, as it does by default in the dialect, a function whose own contract shows no IO can do some, or exit. To rule that out, state `main`'s `always io`, or an `always io` on the function.
+- `always io` says nothing of a `File` that its function is given, so one that allows no IO may still close it. A `File`'s history means nothing unless it was opened under a claim.
+- `main`'s `always io` holds after each call that completes, so it says nothing of one that never returns. A proof may also share the calls out among sessions in any way, so a claim about one session says nothing of the others. It may even add starts of sessions that never happened, so a run that makes no call can show several in `own_calls`. Use `Own`, or `Kept` with a claim about every session.
+- `main`'s `ensures` sees an exit's status modulo 256, and covers only arguments and environments that fit in memory beside the statics.
+- `bytes_in` and `bytes_out` miss calls like `pwrite64`, and a descriptor that is opened again. Use `Transfers`, or rule out every other call.
+
+**A function promises what its bounds and its `requires` let it.** Whoever calls it owes the rest, and proved callers prove that.
+
+- A generic function's `#[total]` or `#[never_panics]` holds only if its bounds' methods have that mark, and implied bounds count. Under `trait Finds<K: Tr>`, a `#[total]` function with `Q: Finds<u8>` may loop at every `Q`, if `Tr` has clauses and a method of `impl Tr for u8` lacks the mark.
+- A total function also needs the thread locals that it reaches to be alive, which fails only in a destructor.
+- A library's theorem doesn't show the `requires` of a function that one of its statics, or an impl's constant, points to. Proved code can't call it that way, but unproved safe code can.
+- A precondition on the locks that a thread holds can contradict itself, and then any body meets the contract. So can any other `requires`. A proved caller shows that it can be met.
+- An impl of `Display` that doesn't state its `shows` promises nothing, so it may return an error. One that does returns an error only if its writer fails, and a `String` never does.
+- A function needn't prove the `Unconditional` on its returned `impl Trait`. A proved caller that relies on it has to.
+
+**A constant's value is computed when the crate is built, and proofs see only that value.** It has to meet its type's invariants.
+
+- A `const fn`'s `requires` doesn't bind a constant that calls it, and an invariant doesn't bind a value that a constant drops. A constant can also call an unproved function, and the verdict doesn't refuse it. No theorem assumes any of these, or that call's `ensures`. To have such a call checked, make it in a `const fn`.
+- A read-only static, or a constant of a trait or an impl, owes its invariants only where proved code uses it, so a proved library can give unproved code one that breaks them.
 
 ## What is trusted
 
