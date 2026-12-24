@@ -291,7 +291,7 @@ The compiler's rules are `matches/` §12; these are the elaborator's part.
   A blank of its own is then an obligation; an older one, or a level of its own with no such blank beside it ✗ `term-for-the-kernel-mentions-something-open`; an older level may stay.
   A case is not: what waits or is open in it goes on to the end of the text around, and a face check that waits is owed behind a stand-in; it solves no blank that is older than the form, unless a case was left open.
   But a copy of a catch-all case leaves no level of its own open, since a level that is left out is one level.
-  All else in a copy waits as in any case, so later text may tell each copy another thing (a known fault).
+  All else in a copy waits as in any case, so later text may tell each copy another thing, as if the case were written out for each.
   Inside a call, what a case leaves open from outside the form is first the call's to decide: the later cases wait for it, by choice.
   In a sketch (a group with a hole) clauses are left open too.
 - R4.10.10 What a served call TAKES (the part on which it descends, the columns that it passes on, all beyond them) may not hang on a hidden subject that it names, nor come to hang on it through a blank or an omitted argument.

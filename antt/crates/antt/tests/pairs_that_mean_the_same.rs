@@ -47,6 +47,32 @@ mod R1 where
   proved : (n m : ℕ) → one n m ≡ two n m
   proved n m = unfold one in (unfold two in (unfold g in refl {a = suc n}))
 
+-- A text that stands for several cases or names is read for each of them, as if it were written out.
+mod R3 where
+  data Light : Type 0 where
+    red green blue : Light
+  first : (x y : ℕ) → x ≡ y → ℕ
+  first x _ _ = x
+  catch-all : Light → ℕ
+  catch-all l =
+      first (elim l [ red ↦ zero | _ ↦ _ ]) (elim l [ red ↦ zero | green ↦ zero | blue ↦ suc zero ])
+        refl
+  written : Light → ℕ
+  written l = elim l [ red ↦ zero | green ↦ zero | blue ↦ suc zero ]
+  by-refl : (l : Light) → catch-all l ≡ written l
+  unfolding catch-all written first
+  by-refl l = refl
+  data Is : ℕ → Type 0 where
+    is : (n : ℕ) → Is n
+  rel : Is zero → Is (suc zero) → Type 0
+  rel _ _ = ℕ
+  abbrev group : Type 0
+  group = (x y : Is _) → rel x y
+  abbrev for-each : Type 0
+  for-each = (x : Is zero) (y : Is (suc zero)) → rel x y
+  names-by-refl : group ≡ for-each
+  names-by-refl = refl
+
 -- A term under `φ ∨ ψ` is its two sides, so a blank that the sides force is the term with what each forces. `ends` has the sides told.
 mod R5 where
   data Is : ℕ → Type 0 where
