@@ -305,7 +305,6 @@ Such a program can get a verdict, which is about the code that runs.
 - A derived `==` compares fields in their written order. Rust promises none, and `rustc` can compare in another one.
 - A closure that is passed to another closure, to a constructor in a variable or a field, or to a function through a pointer, such as a variable with a written `fn` type or an element of `[wrap, wrap]`, is `FnOnce` if any bound asks for that, though the callee has none. So calling it can drop its captures early.
 - A derive macro sees its type's own doc only as a comment below the derive, so elsewhere another of its rules can match. Rust has no stable `macro_rules!` derive.
-- A `where` clause can decide a number differently: one about a type with no parameter, as `P: Into<u64>`, is taken as a hint, and one about `<W<T> as A>::Out` isn't, if an impl gave a callee's result that type. Write the number's type.
 
 The library has a few more. Some collections drop in an unusual order, forgetting a `drain` also loses the items before its range, and `zip` may take an extra item. An impossible atomic ordering from a variable doesn't panic. An exit can lose an unfinished line that another thread is slow to write out.
 

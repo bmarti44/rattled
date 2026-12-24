@@ -1,0 +1,31 @@
+error: types that a generic bound suggests but doesn't force aren't supported yet
+  --> global_bounds.rs:45:16
+   |
+45 |     number = P.into();
+   |                ^^^^
+
+error: types that a generic bound suggests but doesn't force aren't supported yet
+  --> global_bounds.rs:53:20
+   |
+53 |     println!("{}", or(P, 1));
+   |                    ^^^^^^^^
+
+error: types that a generic bound suggests but doesn't force aren't supported yet
+  --> global_bounds.rs:60:20
+   |
+60 |     println!("{}", or(P, 1));
+   |                    ^^^^^^^^
+
+error: types that a generic bound suggests but doesn't force aren't supported yet
+  --> global_bounds.rs:67:20
+   |
+67 |     println!("{}", or(W(1u8), 1));
+   |                    ^^^^^^^^^^^^^
+
+error: types that a generic bound suggests but doesn't force aren't supported yet
+  --> global_bounds.rs:74:20
+   |
+74 |     println!("{}", or(P, 1));
+   |                    ^^^^^^^^
+
+found 5 errors

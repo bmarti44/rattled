@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a bound without a type parameter doesn't decide a type that a fallback leaves open.
 
 //! Finding the assumption that meets a bound, or that a witness is taken from.
 
@@ -20,6 +21,7 @@ use crate::assumed::{Assumed, add, arguments_fit, bounds_on, refers_to_unknown};
 use crate::bounds::{are_alike, are_equal, as_part, may_be_alike, taken_from, trait_in};
 use crate::impls::implemented;
 use crate::matching::Fit;
+use crate::probing::has_parameter;
 use crate::proved::Solver;
 use crate::solver::pending::{Finding, Outcome};
 use crate::solver::{Asked, Found, has_self_again};
@@ -359,6 +361,9 @@ pub(super) fn choose(
         Some(_) if solver.may_fit_impl(inference, trait_id, bound) => Found::Unsure,
         // `&_` could be read as a slice or a `dyn`, so a rival still counts.
         Some(_) if has_rival && refers_to_unknown(inference, bound) => Found::Unsure,
+        // In Rust, an impl comes before a bound without a type parameter. A fallback isn't among the impls above.
+        Some(it) if !has_parameter(inference, it.bound)
+            && solver.impls().fallback(trait_id).is_some() => Found::Unsure,
         Some(it) => it.apply(inference, bound),
         None if solver.is_contested_marker(inference, trait_id, bound) => Found::Unsure,
         None => Found::Nothing,
