@@ -36,11 +36,12 @@ def query(expression, *options):
 
 def all_targets(targets):
     """Bazel's rule for each target, by its label."""
-    wanted = f"set({' '.join(targets or ['//...'])})"
     named = f"set({' '.join(target for target in targets if not target.endswith(('...', ':all', ':*', ':all-targets')))})"
     # Like Bazel, this passes over a manual target unless it is named. A group has nothing of its own to build.
-    skipped = f"attr(tags, '\\bmanual\\b', {wanted}) + kind('^(filegroup|alias) ', {wanted}) except {named}"
-    chosen = f"tests({wanted}) + (kind(' rule$', {wanted}) except ({skipped}) except kind('^test_suite ', {wanted}))"
+    skipped = f"attr(tags, '\\bmanual\\b', $wanted) + kind('^(filegroup|alias) ', $wanted) except {named}"
+    chosen = f"tests($wanted) + (kind(' rule$', $wanted) except ({skipped}) except kind('^test_suite ', $wanted))"
+    # It would be too long for a command with a list of hundreds of targets in each place.
+    chosen = f"let wanted = set({' '.join(targets or ['//...'])}) in {chosen}"
     if not targets:
         chosen += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else
     rules = [json.loads(line)["rule"] for line in query(chosen, "--output=streamed_jsonproto")]
