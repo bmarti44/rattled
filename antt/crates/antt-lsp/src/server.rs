@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a position is as large as the editor says.
+// Changed by the Rattled project: a position is as large as the editor says, and all forms of a local file's address are one.
 
 //! The request loop and the open-document store.
 
@@ -773,10 +773,19 @@ pub fn token_type_name(k: TokenKind) -> &'static str {
     }
 }
 
-/// `file:///a/b%20c.antt` → `/a/b c.antt`; anything else is returned unchanged (the front end
-/// only looks at the extension).
+/// `file:///a/b%20c.antt` → `/a/b c.antt`, and so for `file:/a` and `file://localhost/a`; anything
+/// else is returned unchanged (the front end only looks at the extension).
 pub fn uri_to_path(uri: &str) -> String {
-    let Some(rest) = uri.strip_prefix("file://") else {
+    let local = uri.split_once(':').and_then(|(scheme, rest)| {
+        let is_here = |host: &str| host.eq_ignore_ascii_case("localhost");
+        let path = match rest.strip_prefix("//") {
+            Some(it) if it.get(..9).is_some_and(is_here) => &it[9..],
+            Some(it) => it,
+            None => rest,
+        };
+        (scheme.eq_ignore_ascii_case("file") && path.starts_with('/')).then_some(path)
+    });
+    let Some(rest) = local else {
         return uri.to_owned();
     };
     let bytes = rest.as_bytes();

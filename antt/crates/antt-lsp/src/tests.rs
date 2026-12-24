@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: tests of a message's header and of positions.
+// Changed by the Rattled project: tests of a message's header, of positions and of addresses.
 
 //! A scripted editor session against a stub front end: framing, the request loop, position
 //! and token encoding, and the protocol shapes the editor relies on.
@@ -1757,7 +1757,16 @@ fn what_a_glob_brings_has_a_key_of_its_own() {
 fn uris_and_paths() {
     use crate::server::{path_to_uri, uri_to_path};
     assert_eq!(uri_to_path("file:///a/b%20c.antt"), "/a/b c.antt");
-    assert_eq!(uri_to_path("untitled:Untitled-1"), "untitled:Untitled-1");
+    for local in ["file:", "file://localhost", "FiLe://LocalHost"] {
+        assert_eq!(uri_to_path(&format!("{local}/A/b%20c.antt")), "/A/b c.antt");
+    }
+    for other in [
+        "file://remote/a.antt",
+        "file://localhosts/a.antt",
+        "untitled:Untitled-1",
+    ] {
+        assert_eq!(uri_to_path(other), other);
+    }
     assert_eq!(path_to_uri("/a/b c.antt"), "file:///a/b%20c.antt");
     assert_eq!(uri_to_path(&path_to_uri("/tmp/λ.antt")), "/tmp/λ.antt");
 }

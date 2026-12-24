@@ -663,7 +663,7 @@ I53,"[parser] `trait Shown: spec {}` is refused, since `spec` before a `{` is ta
 I61,skip dependency walks for prebuilt crates (P2),PR #61,no,no,5,open,
 I68,[Bug] Stack overflow ends with SIGTRAP and prints nothing (R2),issue #68,no,no,3,split,"R12, R13"
 I69,[Bug] Index-out-of-bounds panic omits the index and length (R6),issue #69; fix offered in #91,no,no,5,fixed,rattle/tests/dialect/messages/messages.txt
-I78,AnTT LSP resolves equivalent local file URIs to different paths (D15),issue #78; fix offered in #79,no,no,3,open,
+I78,AnTT LSP resolves equivalent local file URIs to different paths (D15),issue #78; fix offered in #79,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (uris_and_paths)
 I82,stop argument lookup at any operator (V2),PR #82,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I84,[resolve] Raw string literals are rejected in attribute and ABI string positions (F13),issue #84; fix offered in #329,no,no,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 I85,[cli] Repeated --env values make the input checksum depend on argument order and multiplicity (B11),issue #85; fix offered in #114,no,no,3,fixed,rattle/tests/prover/files/inputs.sh
