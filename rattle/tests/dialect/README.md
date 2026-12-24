@@ -311,6 +311,8 @@ In a few places the library does something else than Rust's, whose documentation
 - **`take(n).rev()` drops the elements that it skips from last to first,** also those of an array.
 - **An iterator's `eq` compares elements until two differ,** even if both lengths are known and differ.
 
+A collection's capacity fits an `isize`, also for elements without a size, such as `()`. The contracts of `capacity` and `reserve_exact` promise that. So `Vec::<()>::with_capacity(usize::MAX)` counts as out of memory, where Rust allows it.
+
 The threat model lists the [known bugs in the front end](../../docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end).
 
 It also accepts these:
