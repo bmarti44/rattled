@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of a misplaced binder, and of a spec under a mark.
+// Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, and of an
+// import's letters.
 
 //! Why an item has no statement.
 
@@ -26,6 +27,7 @@ pub enum Error {
     ImplForLinkedType,
     UnclearAllowances,
     UnclearImport,
+    LettersInImport,
     ImportOfProofs,
     UnknownLevelInImport,
     LevelHidesImport,
@@ -141,6 +143,8 @@ impl Error {
                 "`ensures io` says nothing of a run that doesn't end, so `main` also needs `always io`",
             Error::UnclearImport =>
                 "expected one import in antt's syntax, like `from M use a, b as c` or `use M {0} as N`; it can't have a glob, a mark or a dash in its path",
+            Error::LettersInImport =>
+                "a name that an import brings can have only ASCII's characters, Greek letters that look like none of those, such as `δ`, and signs such as `ℕ` and `₁`; give it another name by `as`",
             Error::ImportOfProofs =>
                 "of a crate, an import can name only `Rattle.NAME.specs` and `Rattle.NAME.types`",
             Error::UnknownLevelInImport =>

@@ -191,7 +191,6 @@ These are rarer:
 - In a closure's clause, `Self` is the closure's own type, `x` can be a shadowed variable that a macro captures, and `x.now` can be the captured reference's and not a field of that name.
 - A type has more values in a clause than in a program. A `u8` field may be any number, so `(s : types.S) → s.a < 256` is false, and an enum with no variants has one value, so `types.Void → ⊥` is too. Either makes a claim empty as its premise. A struct's values also ignore its invariant.
 - A file of `specs/` can give a library's name to its own child module or import. Its `from std.Path use ◌≡◌` then needn't bring AnTT's equality.
-- An import's name can look like another, such as `result`, by a letter from another alphabet.
 - An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds.
 - A name that the compiler makes, such as a thread local's `types.POOL-stage`, hides a constant that would have that name. A static's `types.X-id` is the exception: it means the constant `X::id`, if there is one.
 - Nothing checks the order of fields if a clause's constructor is a macro's `$name`, or of parameters in a triple that an import in `ghost { .. };` renames.

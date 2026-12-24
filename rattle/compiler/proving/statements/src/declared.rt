@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the names around an item in a body.
+// Changed by the Rattled project: the names around an item in a body, and an import's letters.
 
 //! The names that the source declares around each clause. This is trusted.
 //!
@@ -186,6 +186,9 @@ impl Declared {
     ) -> Result<Vec<String>, Error> {
         if !may_be_imported(&import.path) {
             return Err(Error::ImportOfProofs);
+        }
+        if !has_plain_names(&import.text) {
+            return Err(Error::LettersInImport);
         }
 
         let (only_levels, mut named) = (import.terms.is_empty(), Vec::new());
@@ -379,6 +382,32 @@ fn import_text(item: syntax::Item<'_>) -> Option<(String, Span)> {
         return None;
     }
     Some((String::from(text.as_str()), text.span()))
+}
+
+/// The Greek letters that look like no letter of ASCII's, and a few signs that don't either.
+const BEYOND_ASCII: &str = "ΓΔΘΛΞΠΣΦΨΩδεζθλξπφψℕℤ₀₁₂₃₄₅₆₇₈₉";
+
+/// Whether no name that an import brings could pass for another by its letters. An operator may have any.
+fn has_plain_names(import: &str) -> bool {
+    // A comment is made of whole characters, so this is always text.
+    let kept = String::from_utf8(syntax::antt_without_comments(import.as_bytes()))
+        .unwrap_or_else(|_| String::from(import));
+    let words: Vec<&str> = kept.split_whitespace().collect();
+    let text = words.join(" ");
+    let brought = match text.rsplit_once(" use ") {
+        Some((_, names)) => names,
+        None => text.as_str(),
+    };
+    for each in brought.split(',') {
+        let name = match each.rsplit_once(" as ") {
+            Some((_, alias)) => alias,
+            None => each,
+        };
+        if !name.contains('◌') && !name.chars().all(|it| it.is_ascii() || BEYOND_ASCII.contains(it)) {
+            return false;
+        }
+    }
+    true
 }
 
 /// A contract may not depend on a crate's proofs or code.

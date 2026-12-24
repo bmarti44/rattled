@@ -67,6 +67,13 @@ refused '`side` is not in scope' "$i pub fn f() { let h = |side: u8| { fn g() re
 refused '`min` is not in scope' 'pub fn f(min: u8) { fn g() requires { min 1 2 ≡ 1 } {} }'
 accepted "$i pub fn f(other: u8) { fn g(side: u8) requires { side ≡ 5 } {} fn h() requires { lid ≡ 5 } {} }"
 
+# Letters.
+refused "can have only ASCII's characters" 'ghost { from Rattle.app.specs use Е }; pub fn f() requires { Е ≡ 5 } {}'
+refused "can have only ASCII's characters" \
+  'ghost { from Rattle.app.specs use Е {- x as lid -} }; pub fn f() requires { Е ≡ 5 } {}'
+accepted 'ghost { from Rattle.app.specs use {- Е -} lid }; pub fn f() requires { lid ≡ 5 } {}'
+accepted 'ghost { from Rattle.app.specs use Е as δ₁ }; pub fn f() requires { δ₁ ≡ 5 } {}'
+
 if ((misses)); then
   echo "$misses programs were not judged as expected"
   exit 1
