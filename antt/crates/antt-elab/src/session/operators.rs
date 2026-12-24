@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it finds the names that may be tactics too.
 
 //! The operators that a text's header brings, with their fixities, for `antt fmt`. They are read off the texts of the modules that the header names. Nothing is checked.
 
@@ -9,6 +10,7 @@ use super::tree::{Found, Header, Heads, Tree, UsePath};
 use super::{
     AXIOM_MODULE_NAME, AXIOM_SRC, DERIVE_MODULE_NAME, DERIVE_SRC, Modules, NoModules,
     PRIM_MODULE_NAME, PRIM_SRC, ProjectModules, Resolve, is_builtin_module, native_modules,
+    prim_tactics,
 };
 use crate::cst::{ConDecl, Cst, Decl, Expr, FieldDecl, Item};
 use crate::hash::{TextMap, TextSet};
@@ -22,7 +24,7 @@ use antt_text::show::{Assoc, Fixity};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-/// An operator's name, and its fixity if it has one. Written behind a module, its first part includes the module: `◌X.*◌`. An entry with no hole is a dotted name of which it is not known whether it begins an operator.
+/// An operator's name, and its fixity if it has one. Written behind a module, its first part includes the module: `◌X.*◌`. An entry with no hole is a name that may be a tactic, or a dotted one of which it is not known whether it begins an operator.
 pub type Operator = (String, Option<Fixity>);
 
 /// Whether the dotted `name` is the first part of one of `all`, or may be.
@@ -476,7 +478,7 @@ impl<'r, 'm> Reader<'r, 'm> {
     }
 
     /// The operators that the leaves of a text's header bring and of which some part is `spelled`; then those that its globs bring, which the leaves cover; then the prelude's.
-    /// A glob brings those of its module, and those that the module's `pub` lines bring.
+    /// A glob brings those of its module, and those that the module's `pub` lines bring. The names among all these that may be tactics count too.
     fn passed_on(
         &mut self,
         text: Rc<Said>,
@@ -530,6 +532,10 @@ impl<'r, 'm> Reader<'r, 'm> {
                                     == Ok(true)
                     };
                     all.push((path.local.clone(), fixity.filter(sure)));
+                } else if spelled(&path.local)
+                    && (said.ways(path, found)).map_or(true, |it| self.may_be_a_tactic(it))
+                {
+                    all.push((path.local.clone(), None));
                 }
             }
         }
@@ -601,14 +607,16 @@ impl<'r, 'm> Reader<'r, 'm> {
             let first = antt_text::show::first_name(&path.whole);
             // (what leads to no module is a value's field, if the text can have bound the value)
             let a_value = !path.rooted && !named.contains(first) && names.contains(first);
-            let those = match with.ways(path, found) {
+            let ways = with.ways(path, found);
+            let a_tactic = (ways.clone()).is_ok_and(|it| self.may_be_a_tactic(it));
+            let those = match ways {
                 _ if text.blocks.contains(first) || late(first, path) => None,
                 Ok(mut ways) => self.at_the_end_of(ways.swap_remove(0)),
                 Err(_) => a_value.then(Vec::new),
             };
             let part = path.whole.rsplit('.').next().expect("a name");
             let whole = |(name, fixity): Operator| (name.replacen(part, &written, 1), fixity);
-            let unsure = those.is_none() || self.may_stray(path);
+            let unsure = those.is_none() || a_tactic || self.may_stray(path);
             all.extend(those.into_iter().flatten().map(whole));
             all.extend(unsure.then_some((written, None)));
         }
@@ -662,6 +670,50 @@ impl<'r, 'm> Reader<'r, 'm> {
             }
         }
         (all.is_empty() || !a_name).then_some(all)
+    }
+
+    /// Whether one of these ways may lead to a tactic: to one of the prelude's, under whatever name it is passed on, or into a module whose text can't be read, which may be a plug-in's.
+    fn may_be_a_tactic(&mut self, mut todo: Vec<Way>) -> bool {
+        let mut seen = TextSet::default();
+        while let Some((module, rest)) = todo.pop() {
+            let (Some(first), Some(name)) = (rest.first(), rest.last()) else {
+                continue;
+            };
+            let row = format!("{module}.{first}");
+            // (modules may pass a name round in a circle)
+            if !seen.insert(format!("{row}.{name}")) {
+                continue;
+            }
+            if rest.len() > 1 && self.built_in(&row).is_some() {
+                todo.push((row, rest[1..].to_vec()));
+                continue;
+            }
+            if module == PRIM_MODULE_NAME && prim_tactics().any(|it| it.0 == first) {
+                return true;
+            }
+            let Some(said) = (self.of(&module).ok()).filter(|it| !it.unseen) else {
+                return true;
+            };
+            if said.blocks.contains(first) {
+                return true;
+            }
+            for (path, found) in said.rows() {
+                let ways = if path.local == *first {
+                    let on = |(to, there): Way| (to, [&there, &rest[1..]].concat());
+                    (said.ways(path, found)).map(|it| it.into_iter().map(on).collect())
+                } else if path.local.is_empty() && !said.declares.contains(first) {
+                    let below = self.globbed(&said, found);
+                    below.map(|it| Vec::from_iter(it.map(|it| (it, rest.clone()))))
+                } else {
+                    continue;
+                };
+                match ways {
+                    Ok(ways) => todo.extend(ways),
+                    Err(_) => return true,
+                }
+            }
+        }
+        false
     }
 
     /// Whether every fixity line that could be meant for what a leaf names has this association: each line for the name that it has in a module, in each module on any way.

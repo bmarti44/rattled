@@ -1,5 +1,7 @@
 # AnTT: a primer for an agent that writes proofs
 
+*Changed by the Rattled project.*
+
 AnTT is a proof checker: a dependent type theory with Agda-like syntax and a Cartesian cubical core.
 A proof is a term that you write.
 You leave a hole, `?`, and AnTT tells you the hole's context and goal.
@@ -333,7 +335,6 @@ A declaration inside `mod _ (…) where` or a named block, or under a header lin
 - `antt report [flags] FILE` is the check as one JSON document, with each declaration's cost.
 - `antt fmt FILE` formats in place, within 100 columns: break lines as you like.
   It also merges and sorts `use` lines, drops needless brackets and joins binders.
-  Joining can change a type that calls a tactic which another module has renamed (a known fault).
 
 ## 4. The language
 

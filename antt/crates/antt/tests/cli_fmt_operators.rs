@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a test of what a file keeps when it is written.
+// Changed by the Rattled project: tests of what a file keeps when it is written, and of tactics that another module
+// passes on.
 
 //! `antt fmt` breaks a long line at its loosest operator, and reads the fixities off the modules that the file's `use` lines name.
 
@@ -619,6 +620,50 @@ fn a_hosts_use_trees_bring_operators_too() {
 }
 
 /// A flag counts wherever it stands, and one that `antt fmt` does not know stops it before a file is written.
+/// A tactic's call in the second type sees the first binder, under whatever name the tactic comes.
+#[test]
+fn binders_whose_type_calls_a_tactic_of_another_module_stay_apart() {
+    let files = [
+        ("antt-project.json", r#"{"name": "l"}"#),
+        (
+            "src/Lib.antt",
+            "pub mod T\npub mod Pass\npub mod Broken\nmod Use\n",
+        ),
+        (
+            "src/T.antt",
+            "pub mod Own\npub from Own use *\npub from Prim use search as find\n\npub F : A\n",
+        ),
+        ("src/T/Own.antt", "pub from Prim use rw as turn\n"),
+        ("src/Pass.antt", "pub from l.T use find as look, F\n"),
+        ("src/Broken.antt", "x = (\n"),
+    ];
+    let dir = project("tactics", &files);
+    for (header, ty, joined) in [
+        ("from l.T use F, find", "F find", false),
+        ("from l.Pass use F, look", "F look", false),
+        ("from l.Pass use F, look as F'", "F F'", false),
+        ("from l.T use F, turn", "F turn", false),
+        ("use l.Pass", "Pass.F Pass.look", false),
+        ("from l.Broken use F", "F", false),
+        ("from l.Pass use F, look", "F F", true),
+        ("use l.Pass", "Pass.F Pass.F", true),
+        ("from Prim.Native.Nat use ℕ", "ℕ", true),
+    ] {
+        let apart = format!("{header}\n\nx : (a : {ty}) (b : {ty}) → A\n");
+        let laid = match joined {
+            true => format!("{header}\n\nx : (a b : {ty}) → A\n"),
+            false => apart.clone(),
+        };
+        let file = dir.join("src/Use.antt");
+        std::fs::write(&file, apart).expect("a file");
+        let ran = (Command::new(common::antt_program()).arg("fmt").arg(&file)).output();
+        let ran = ran.expect("antt runs");
+        assert!(ran.status.success(), "{header}: {ran:?}");
+        assert_eq!(std::fs::read_to_string(&file).expect("a file"), laid);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_flag_behind_the_file_leaves_the_file_alone() {
     let text = "x  =  y\n";

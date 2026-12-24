@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a tactic may come from another module.
 
 //! The tokens that a text does not need (spec §7.5): parentheses round a λ, a `let`, an `unfold` or a `do` block that ends its term, round a whole term, a list or one word, and doubled ones; and
 //! what [`super::binders`] finds.
@@ -20,7 +21,7 @@ pub(crate) fn without_the_needless(
     (cst, brought): (&Cst, &[Operator]),
     stack: antt_terms::StackBudget,
 ) -> Option<(Tokens, Cst)> {
-    let words = Words::of(src, toks, cst);
+    let words = Words::of(src, toks, (cst, brought));
     let mut done: Option<(Tokens, Cst)> = None;
     // (what goes can leave more to go)
     loop {
@@ -44,12 +45,16 @@ pub(super) struct Words<'s> {
     pub reserved: Option<TextSet<&'s str>>,
     /// It may be a tactic, which at the head of an application would take what follows it.
     pub imported: TextSet<&'s str>,
-    /// the prelude's tactics, also under the names that the file gives them
+    /// the prelude's tactics, also under the names that the file gives them, and the names that may be tactics of other modules
     tactics: TextSet<&'s str>,
 }
 
 impl<'s> Words<'s> {
-    pub(super) fn of(src: &'s str, toks: &'s Tokens, cst: &Cst) -> Words<'s> {
+    pub(super) fn of(
+        src: &'s str,
+        toks: &'s Tokens,
+        (cst, brought): (&Cst, &'s [Operator]),
+    ) -> Words<'s> {
         let names = (0..toks.len() as u32).map(|k| toks.text(src, TokIx(k)));
         let names = names.chain(crate::session::PRIM_SRC.split_whitespace());
         let operators = (names.flat_map(|it| it.split('.'))).filter(|it| atoms::has_a_hole(it));
@@ -69,6 +74,12 @@ impl<'s> Words<'s> {
         let renamed = leaves.iter().filter(|it| tactics.contains(last(it.path)));
         let renamed = Vec::from_iter(renamed.map(|it| last(it.local())));
         tactics.extend(renamed);
+        tactics.extend(
+            brought
+                .iter()
+                .map(|it| &*it.0)
+                .filter(|it| !atoms::has_a_hole(it)),
+        );
         let a_star = (toks.toks.windows(2))
             .any(|it| it[0].kind == TokKind::Rw(Rw::Use) && it[1].span.text(src) == "*");
         let unseen = a_star || leaves.iter().any(|it| it.glob(src, toks));

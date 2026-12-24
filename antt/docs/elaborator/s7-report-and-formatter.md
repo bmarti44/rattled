@@ -1,6 +1,6 @@
 *Part of the AnTT elaborator specification; [`README.md`](README.md) in this directory is the entry and indexes the chapters.*
 
-<!-- Changed by the Rattled project: a note at a call that chooses a value for others. -->
+<!-- Changed by the Rattled project: a note at a call that chooses a value for others, and what `antt fmt` leaves as it is. -->
 
 ## 7. The report, the info tree, `explain`, `fmt`
 
@@ -614,7 +614,7 @@ It also removes, where no comment touches them:
 Those round several items beside others stay, whatever the fixities.
 Binders are joined where no comment stands between and no name would be bound twice:
 - `(x : A) → (y : B) → C` to `(x : A) (y : B) → C`, but not between two dimensions or beside a face;
-- `(x : A) (y : A)` to `(x y : A)`, but not a λ's binders or instance binders, nor in a clause that names its own function, defines `◌∷◌` or `[]`, or stands in a `mutual` block, nor where the type names the binder or holds a hole, an `unfold`, syntax, a section (so counts any name that is written with `◌`), a constructor of the file that is written by a path or a tactic of the prelude (one that another module passes on under a new name, or a plug-in's, is not seen);
+- `(x : A) (y : A)` to `(x y : A)`, but not a λ's binders or instance binders, nor in a clause that names its own function, defines `◌∷◌` or `[]`, or stands in a `mutual` block, nor where the type names the binder or holds a hole, an `unfold`, syntax, a section (so counts any name that is written with `◌`), a constructor of the file that is written by a path, a tactic of the prelude under whatever name it comes, or a name of a module that cannot be read, such as a plug-in's;
 - `λ x. λ y. e` to `λ x y. e`; the labels in its binders count as names.
 
 A chain `a ∷ b ∷ []` is written `[ a, b ]` if it is a whole term with no other operator or section outside its brackets and no comment or block in it, `◌∷◌` associates to the right and is the one operator with that part, one `data` of the file or one module brings `◌∷◌` and `[]`, and neither an `open` nor a `use` line among the declarations lists one of them; not as the head of a clause, behind `:`, before `→` or in parentheses that would stay, nor under a glob or `use *`. (Not seen: a pattern's `[]` that is no constructor there, and so a variable, and a variable named `∷` where `◌∷◌` is not yet in scope. The list is then refused.)

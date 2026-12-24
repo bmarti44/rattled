@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a tactic may come from another module.
 
 //! The tokens between binders that a text does not need (spec §7.5): `(x : A) → (y : B) → C` is `(x : A) (y : B) → C`, `(x : A) (y : A)` is `(x y : A)`, and `λ x. λ y. e` is `λ x y. e`.
 
@@ -189,10 +190,9 @@ pub(super) fn needless(src: &str, toks: &Tokens, cst: &Cst, tactics: &TextSet<&s
                     !bound.contains(antt_text::show::first_name(text(t)))
                         && !antt_text::atoms::has_a_hole(last(t))
                         && (last(t) == text(t) || !constructors.contains(last(t)))
-                        && !text(t)
-                            .rsplit('.')
-                            .next()
-                            .is_some_and(|it| tactics.contains(it))
+                        && ![last(t), text(t)]
+                            .into_iter()
+                            .any(|it| tactics.contains(it))
                 }
                 kind => !kind.is_virtual(),
             };

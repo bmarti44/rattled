@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it hands on what the header brings.
 
 //! `a ∷ b ∷ []` is written `[ a, b ]` (spec §7.5).
 
@@ -38,7 +39,7 @@ fn in_brackets(
     brought: Option<&[Operator]>,
 ) -> Option<Tokens> {
     let text = |t: TokIx| toks.text(src, t);
-    let words = super::brackets::Words::of(src, toks, cst);
+    let words = super::brackets::Words::of(src, toks, (cst, brought.unwrap_or_default()));
     let reserved = words.reserved.as_ref()?;
     // (both names come from one place: in a pattern a `[]` that is no constructor would be a variable)
     let leaves = cst.uses();
