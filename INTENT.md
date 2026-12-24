@@ -13,7 +13,8 @@ code it produces.
    checked while the program runs, and what can't be checked isn't built. Only an explicit choice
    turns that off.
 3. **Proved, not only tested.** Machine code is proved on every supported target, including ARM64
-   and Apple Silicon.
+   and Apple Silicon. Unsafe code and code with a contract have to be proved, unless the source says
+   openly that they aren't.
 4. **Parts that swap.** A new processor or operating system plugs in without a change to shared
    code. Other parts follow the same pattern once there are two real versions of them.
 5. **Clean, polished and simple.** Well architected, with one clear place for each thing. Find
