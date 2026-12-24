@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `instances S = …` is a declaration.
 
 // antt's grammar for tree-sitter: tokens, brackets and declarations. A term is a flat run of items, since
 // operators are grouped only by what is in scope. It reads a file, or one term that another language holds.
@@ -49,6 +50,7 @@ module.exports = grammar({
     $._instance,
     $._pattern,
     $._from,
+    $._instances,
     $.block_comment,
     $._error_sentinel,
   ],
@@ -91,6 +93,7 @@ module.exports = grammar({
         $.fixity_declaration,
         $.unfolding_declaration,
         $.ruleset_declaration,
+        $.instances_declaration,
         $.signature,
         $.clause,
       ),
@@ -159,6 +162,14 @@ module.exports = grammar({
       seq(
         optional($._marks),
         keyword($, "ruleset"),
+        field("name", $.name),
+        $._rest,
+      ),
+
+    instances_declaration: ($) =>
+      seq(
+        optional($._marks),
+        alias($._instances, $.keyword),
         field("name", $.name),
         $._rest,
       ),

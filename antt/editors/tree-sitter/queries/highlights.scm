@@ -1,5 +1,6 @@
 ; Copyright 2026 Anthropic PBC
 ; SPDX-License-Identifier: Apache-2.0
+; Changed by the Rattled project: `instances S = …` is a declaration.
 
 ; Of two patterns for one node the later wins.
 
@@ -26,6 +27,7 @@
   name: (name) @function
   (#not-match? @function "^[A-Zℕℤℚℝ]"))
 (ruleset_declaration name: (name) @function)
+(instances_declaration name: (name) @function)
 (data_declaration name: (name) @type)
 (record_declaration name: (name) @type)
 (module_declaration name: (name) @module)

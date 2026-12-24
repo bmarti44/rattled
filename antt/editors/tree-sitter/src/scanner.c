@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `instances S = …` is a declaration.
 
 // The offside rule for blocks of declarations (crates/antt-elab/src/layout.rs), comments that nest, and the
 // words that are not reserved. A 'do' block is left flat: its lines continue the declaration around it.
@@ -10,7 +11,7 @@
 #include <string.h>
 
 // The order is that of 'externals' in grammar.js.
-enum Token { BLOCK_OPEN, SEPARATOR, BLOCK_CLOSE, INSTANCE, PATTERN, FROM, BLOCK_COMMENT, ERROR_SENTINEL };
+enum Token { BLOCK_OPEN, SEPARATOR, BLOCK_CLOSE, INSTANCE, PATTERN, FROM, INSTANCES, BLOCK_COMMENT, ERROR_SENTINEL };
 
 enum { MAX_BLOCKS = 64, WORD_SIZE = 16 };
 
@@ -113,7 +114,7 @@ static void eat_word(TSLexer *lexer, char *word, bool ends_the_token) {
 
 static bool is(const char *word, const char *other) { return strcmp(word, other) == 0; }
 
-// 'pattern' before 'abbrev', and 'instance' before another mark or a signature.
+// 'pattern' before 'abbrev', 'instance' before another mark or a signature, and 'instances' before a name and '='.
 static bool scan_mark(TSLexer *lexer) {
     char first[WORD_SIZE], second[WORD_SIZE], third[WORD_SIZE];
     eat_word(lexer, first, true);
@@ -124,6 +125,10 @@ static bool scan_mark(TSLexer *lexer) {
         while (is_blank(lexer->lookahead)) advance(lexer);
     }
     eat_word(lexer, third, false);
+    if (is(first, "instances")) {
+        lexer->result_symbol = INSTANCES;
+        return *second && is(third, "=");
+    }
     if (is(first, "pattern")) {
         lexer->result_symbol = PATTERN;
         return is(second, "abbrev") || (is(second, "unfoldable") && is(third, "abbrev"));
