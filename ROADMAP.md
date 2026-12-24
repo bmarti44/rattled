@@ -4,16 +4,19 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 
 ## Now
 
-**Phase 2: fast answers that agents can trust.**
+**Phase 3: no silent failures, and memory safe by default.**
 
-- [x] 1. A failing test script no longer counts as a pass
-- [x] 2. All of upstream's tests and proofs run on free machines, and have to pass before a change to its folders goes in
-- [x] 3. The proof checker's cache and memory limit work on macOS
-- [x] 4. `./dev test`, `./dev diff`, `rattle explain`, the compiler's map, and no promise taken back without a judge
-- [ ] 5. Random programs each night: they run, and the first week's results will set how many a night needs
-- [x] 6. The compiler of an edited commit within minutes
+- [ ] 1. The community's fixes for what blocks 1.0 are in, but for one that comes with the next batch (`I1595`)
+- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, and need `unsafe` where only a proof can tell. Left: the listed ways past the compiler's own checks, in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) and in [unsafe code](rattle/docs/THREAT_MODEL_DETAILS.md#unsafe-code-can-use-freed-memory-where-you-wouldnt-expect-it), the need for a proof of unsafe code and contracts, and a message when stack or memory runs out
+- [ ] 3. Safe defaults
+- [ ] 4. The other rows that are open and silent
+- [ ] 5. No verdict that says too much
+- [ ] 6. No contract that says less than it seems to
+- [ ] 7. The library's locks, in many orders of their threads
 
-**Next step:** Astra's last review of Phase 2, once a week of random tests has set how many a night needs. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours. Meanwhile, [Phase 3](#phase-3-no-silent-failures-and-memory-safe-by-default) has begun: most of the community's fixes are in, and work on the checks for builds without proofs is under way.
+**Next step:** a second batch for steps 2 to 7, which fixes, refuses or states as a limit over 100 rows of [the known problems](docs/KNOWN_PROBLEMS.md). Each part has an independent judge, and all of it gets one full run.
+
+[Phase 2](#phase-2-fast-answers-that-agents-can-trust) waits only for a week of random tests, which sets how many a night needs, and for Astra's last review. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
 
 [Phase 1](#phase-1-a-public-repository-that-runs-itself) is done. Built from source on a clean machine, upstream's commit gave the expected hash `f33002fb…`, with `antt/mathlib` and without it. [What the main steps take](docs/WORKING.md#fast) is measured. Astra reviewed the phase in three rounds and gave it 96 of 100, with no medium, high or critical issue open.
 
