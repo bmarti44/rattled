@@ -47,6 +47,20 @@ mod R1 where
   proved : (n m : ℕ) → one n m ≡ two n m
   proved n m = unfold one in (unfold two in (unfold g in refl {a = suc n}))
 
+-- A term under `φ ∨ ψ` is its two sides, so a blank that the sides force is the term with what each forces. `ends` has the sides told.
+mod R5 where
+  data Is : ℕ → Type 0 where
+    is : (n : ℕ) → Is n
+  pick : {n : ℕ} → Is n → ℕ
+  pick {n = n} _ = n
+  abbrev late : (x : Is zero) (y : Is (suc zero)) → Type 0
+  late x y = (i : 𝕀) → ℕ [ i = 0 ∨ i = 1 ↦ pick {n = _} ([ i = 0 ↦ x | i = 1 ↦ y ]) ]
+  abbrev ends : Type 0
+  ends = (i : 𝕀) → ℕ [ i = 0 ↦ zero | i = 1 ↦ suc zero ]
+  by-refl : (x : Is zero) (y : Is (suc zero)) → late x y ≡ ends
+  unfolding pick
+  by-refl x y = refl
+
 -- Two functions that satisfy the same clauses are equal, by induction.
 mod R60 where
   right : {n : ℕ} → Vec n → ℕ → ℕ
