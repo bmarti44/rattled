@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a tuple of one is refused wherever it stands.
+// Changed by the Rattled project: a tuple of one is refused wherever it stands, and an open type under another
+// bound's `for<..>` is refused.
 
 //! Refuses clauses that would mean something other than they seem to.
 
@@ -11,7 +12,7 @@ use crate::{Error, Written};
 use drafts::names_an_isize;
 use limits::TUPLE_WIDTH;
 use std::collections::BTreeSet;
-use types::{Access, Head, HeadRef, ItemRef, KindRef, LangItem, ProofView, TypeRef};
+use types::{Access, Head, HeadRef, ItemRef, KindRef, LangItem, Lifetime, ProofView, TypeRef};
 
 /// It would be the parameter's bits, which are never negative.
 pub fn sees_an_isize_parameter(written: Written<'_>) -> bool {
@@ -129,6 +130,43 @@ fn may_be_a_tuple(ty: TypeRef<'_>) -> bool {
         HeadRef::Named(it) => it.get().proof_view() != ProofView::Plain,
         head => head.get() == Head::Tuple,
     }
+}
+
+/// Whether it has a type like `<P as Parse<'a>>::Out` at a lifetime that some `for<..>` binds, other than in a bound
+/// whose `for<..>` binds just the lifetimes that the type takes, in order. It would be described at `'static`, or at
+/// another binder's.
+pub fn misplaces_an_open_type(item: ItemRef<'_>) -> bool {
+    for binder in item.types() {
+        let mut in_order = Vec::new();
+        match binder.head() {
+            Head::Bound {
+                binds,
+                has_self: true,
+                ..
+            } => {
+                for index in 0..binds {
+                    in_order.push(Lifetime::HigherRanked { depth: 0, index });
+                }
+            }
+            // A `dyn` leaves out `Self`.
+            head if head.binds_lifetimes() => {}
+            _ => continue,
+        }
+
+        let mut walk = binder.parts();
+        while let Some(part) = walk.next() {
+            let taken = part.lifetimes();
+            if part.head().binds_lifetimes() && !part.is(binder) {
+                walk.skip_children();
+            } else if matches!(part.head(), Head::Part(_))
+                && taken.iter().any(|it| matches!(*it, Lifetime::HigherRanked { .. }))
+                && taken != in_order.as_slice()
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Refuses a path like `x.new` or `x.now.part.new` from this parameter. Before the call it is nearly always

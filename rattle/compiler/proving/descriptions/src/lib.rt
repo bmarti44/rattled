@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `has_a_single_tuple` is exported.
+// Changed by the Rattled project: `has_a_single_tuple` is exported, and an open type under another bound's
+// `for<..>` is refused.
 
 //! Writes each item's header in antt, much as its source has it. This is trusted.
 //!
@@ -70,9 +71,10 @@ pub enum Error {
     NotDescribedYet,
     AtSearchLimit,
     Reached(Limit),
-    /// See `clauses/misread.rt` for these two.
+    /// See `clauses/misread.rt` for these three.
     LastValueTooEarly,
     SingleTuple,
+    OpenTypeInBound,
     SignedParameter,
     /// See `clauses/triples.rt`.
     MoreThanTriple,

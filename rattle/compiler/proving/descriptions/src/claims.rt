@@ -1,12 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: any function's clauses about IO are checked alike.
+// Changed by the Rattled project: any function's clauses about IO are checked alike, and an open
+// type under another bound's `for<..>` is refused, and the prover's `lookalikes` checks the names
+// of `dyn`s.
 
 //! What has to be checked of a crate's statements. Every item is described, skipped or said to need nothing.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
-use crate::clauses::misread::{sees_an_isize_parameter, sees_a_single_tuple};
+use crate::clauses::misread::{misplaces_an_open_type, sees_an_isize_parameter, sees_a_single_tuple};
 use crate::clauses::special::with_io;
 use crate::clauses::triples::claim_of_main;
 use crate::clauses::beside::{BESIDE, marks_of, with_reading_checked};
@@ -244,6 +246,7 @@ impl<'a> Described<'a> {
             _ if hides_family_members(written.item, plain_traits) => Err(
                 Error::FamilyMembersInDyn,
             ),
+            _ if misplaces_an_open_type(written.item) => Err(Error::OpenTypeInBound),
             // Its `async fn`'s claim covers it.
             _ if is_of_future(written.item) => Ok(()),
             // The trait or the impl that it is written in does.

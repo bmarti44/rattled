@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: each function about IO has an `always io`, and a `dyn` that would hide
-// `Self-name` is refused.
+// Changed by the Rattled project: each function about IO has an `always io`, a `dyn` that would hide `Self-name`
+// is refused, and an open type under another bound's `for<..>` is refused.
 
 //! Each section is a crate over core. Most once had a statement that said less than its source does.
 //! A heading ends with what the error has to mention, or with `accepted`.
@@ -594,6 +594,30 @@ pub trait Heap {
 
 pub fn f<H: Heap>(heap: &H)
     ensures { ⊤ }
+{
+}
+
+// ---- A bound has an open type at a lifetime that its `for<..>` doesn't bind: OpenTypeInBound
+
+pub trait Parse<'a, 'b> { type Out; }
+pub trait Sink<T> { ghost takes: { Self → ℕ }; }
+
+pub fn f<'b, P: for<'x, 'y> Parse<'x, 'y>, S>(sink: &S, byte: &'b u8)
+where
+    S: for<'a> Sink<<P as Parse<'a, 'b>>::Out>,
+    requires { S-Sink.takes sink.now ≡ 1 }
+{
+}
+
+// ---- It binds both: accepted
+
+pub trait Parse<'a, 'b> { type Out; }
+pub trait Sink<T> { ghost takes: { Self → ℕ }; }
+
+pub fn f<P: for<'x, 'y> Parse<'x, 'y>, S>(sink: &S)
+where
+    S: for<'a, 'b> Sink<<P as Parse<'a, 'b>>::Out>,
+    requires { S-Sink.takes sink.now ≡ 1 }
 {
 }
 

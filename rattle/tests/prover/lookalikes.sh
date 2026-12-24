@@ -299,6 +299,13 @@ for owned in 'fown Self-name' 'fown Self-source.name' 'fown «Self-name»' 'fown
   accepted "$heap pub fn f<H: Heap>(heap: &H) {}"
 done
 
+# An open type at a lifetime that no `for<..>` of its bound has.
+open="pub trait Parse<'a, 'b> { type Out; } pub trait Sink<T> { ghost takes: { Self → ℕ }; }"
+refused 'only if its own `for<..>` binds each of those lifetimes' \
+  "$open pub fn f<'b, P: for<'x, 'y> Parse<'x, 'y>, S: for<'a> Sink<<P as Parse<'a, 'b>>::Out>>(s: &S, b: &'b u8) requires { S-Sink.takes s.now ≡ 1 } {}"
+accepted \
+  "$open pub fn f<P: for<'x, 'y> Parse<'x, 'y>, S: for<'a, 'b> Sink<<P as Parse<'a, 'b>>::Out>>(s: &S) requires { S-Sink.takes s.now ≡ 1 } {}"
+
 if ((misses)); then
   echo "$misses programs were not judged as expected"
   exit 1

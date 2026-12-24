@@ -162,7 +162,6 @@ Some claims cover less than they seem to:
 - A precondition on the locks that a thread holds can contradict itself, and then any body meets the contract.
 - An impl of `Display` can meet its contract by returning an error.
 - A function needn't prove the `Unconditional` on its returned `impl Trait`. A proved caller that relies on it has to.
-- Under a `for<..>` bound on `P`, a header that names `<P as Parse<..>>::Out` inside another bound, a field or an impl's associated type may have it at `'static`, or at another binder's lifetime. The function's theorem then doesn't cover a call as the source reads. It can be empty there, or false if unsafe code that is proved by hand takes the two types for one. A proved caller is refused. A parameter, a result or a function pointer can't name such a type or hold it in a field, but may have a type with that impl, and nothing checks how that is read.
 
 These are rarer:
 

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, of an import's
-// letters, of IO with no limit, of tuples of one, and of a hidden `Self-name`.
+// letters, of IO with no limit, of tuples of one, of a hidden `Self-name`, and of open types.
 
 //! Why an item has no statement.
 
@@ -359,6 +359,7 @@ pub enum Feature {
     FamiliesUnderBinder,
     BoundOfFamily,
     BoundAtOtherLifetimes,
+    OpenTypeInBound,
     FamilyInDyn,
     FamilyInHeader,
     DeriveOnField,
@@ -427,6 +428,8 @@ impl Feature {
                 "proofs don't support a bound on a generic associated type that is higher-ranked, leaves an associated type open, or has starred clauses or a `spec` yet",
             Feature::BoundAtOtherLifetimes =>
                 "proofs don't support a type that keeps a bound with lifetimes, in or around a generic associated type that takes types, yet",
+            Feature::OpenTypeInBound =>
+                "proofs support a bound on a type like `<P as Parse<'a, 'b>>::Out` only if its own `for<..>` binds each of those lifetimes and no other, in that order, as in `S: for<'a, 'b> Sink<..>`",
             Feature::FamilyInDyn =>
                 "proofs don't support a `dyn` of a trait with an associated type that takes types yet",
             Feature::FamilyInHeader =>
