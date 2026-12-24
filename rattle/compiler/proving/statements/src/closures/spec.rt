@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a condition binds each parameter by its name, or as `_`.
 
 //! A closure's `spec`, which is one triple. Its conditions bind a first name that stands for nothing, then
 //! the closure's parameters, and in the last one the result.
@@ -129,8 +130,8 @@ fn fields_of<'a>(tuple: &Value<'a>) -> Vec<Value<'a>> {
     fields
 }
 
-/// A condition binds by position, so a parameter's name anywhere else would mislead. So would an
-/// operator around the triple.
+/// A condition binds by position, so another name than the parameter's there would mislead, and so would that name
+/// anywhere else. So would an operator around the triple.
 pub(super) fn check_binders(
     closure: Closure<'_>,
     text: syntax::Term<'_>,
@@ -143,25 +144,55 @@ pub(super) fn check_binders(
     }
 
     let parameters = closure.syntax.ok_or(Error::MisplacedSpec)?.parameters();
+    let mut names = Vec::new();
     for index in 0..parameters.len() {
-        if let Parameter::Pattern { pattern, .. } = parameters.element(index)
-            && name_of_pattern(pattern) != "_"
-            && antt::binds_elsewhere(
-                text.as_str(),
-                name_of_pattern(pattern),
-                index.saturating_add(first),
-            )
+        names.push(match parameters.element(index) {
+            Parameter::Pattern { pattern, .. } => name_of_pattern(pattern),
+            _ => "_",
+        });
+    }
+    names.push("result");
+
+    if are_in_place(text.as_str(), &names, first) {
+        Ok(())
+    } else {
+        Err(Error::MisplacedBinder)
+    }
+}
+
+fn are_in_place(text: &str, names: &[&str], first: usize) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    for (index, &name) in names.iter().enumerate() {
+        let at = index.saturating_add(first);
+        if name != "_"
+            && (antt::binds_elsewhere(text, name, at) || !each_condition_binds(text, name, at))
         {
-            return Err(Error::MisplacedBinder);
+            return false;
         }
     }
+    true
+}
 
-    if antt::binds_elsewhere(
-        text.as_str(),
-        "result",
-        parameters.len().saturating_add(first),
-    ) {
-        return Err(Error::MisplacedBinder);
+/// Whether this name or `_` is at this position of each condition, which only the last has for `result`. A
+/// text with other factors than one triple is refused later.
+fn each_condition_binds(text: &str, name: &str, at: usize) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    let product = Product::new(text);
+    let [triple] = product.factors.as_slice() else {
+        return true;
+    };
+    for place in [0, 1, 3] {
+        if name == "result" && place != 3 {
+            continue;
+        }
+        for condition in &antt::arguments(text, triple.head.as_str(), place) {
+            match antt::binders(condition).get(at) {
+                Some(binder) if binder.as_str() == name || binder.as_str() == "_" => {}
+                _ => return false,
+            }
+        }
     }
-    Ok(())
+    true
 }

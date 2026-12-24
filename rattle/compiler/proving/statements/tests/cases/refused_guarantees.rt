@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure, and a `let`
-// or a λ that takes a parameter's name in a closure's spec.
+// Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure, operators
+// beside a triple, and the names in a closure's spec, also by a `let` or a λ.
 
 //! Sections as in `refused.rt`, about marks, `main` and a function's `spec`.
 
@@ -466,6 +466,43 @@ fn f(limit: u8) -> u8 {
         if limit == 0 { 0 } else { x }
     };
     g(1)
+}
+
+// ---- A closure's clause would give its parameters other names: MisplacedBinder
+// Described: a closure has no description to lack.
+
+fn f() -> u8 {
+    let g = |x: u8, y: u8| -> u8
+        spec { λ run. partial (λ _ _ _. any_effects) (λ _ _ _. ⊤) run (λ _ a b result. result ≡ b) }
+    {
+        y
+    };
+    g(1, 1)
+}
+
+// ---- So it would its result: MisplacedBinder
+// Described: a closure has no description to lack.
+
+fn f() -> u8 {
+    let g = |x: u8, y: u8| -> u8
+        spec { λ run. partial (λ _ _ _. any_effects) (λ _ _ _. ⊤) run (λ _ x _ other. other ≡ x) }
+    {
+        x
+    };
+    g(1, 1)
+}
+
+// ---- Each has its own name there, or none: accepted
+
+fn f() -> u8 {
+    let g = |x: u8, y: u8| -> u8
+        spec { λ run. partial (λ _ _ _. any_effects) (λ _ _ y. y ≤ 9) run (λ _ x _ result. result ≡ x) }
+    {
+        x
+    };
+    g(1, 1)
+}
+
 // ---- An operator could rewrite any function's triple: OperatorOnTriple
 // Described: antt reads it as it is written.
 
