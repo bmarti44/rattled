@@ -104,7 +104,7 @@ def with_ended(ours, rust):
 # this finds, and what to put there so that both sides are the same. Or a function makes them so, from ours and Rust's.
 KNOWN = {
     "FE29": (r"\[\.\., [^\]\n]+, [^\]\n]+\]", *DROPS),
-    "FE40": (r"(^|\{ )\[.*\].*=>|\blet \[", *DROPS),
+    "FE40": (r"(^|\{ |\)\] )\[.*\].*=>|\blet \[", *DROPS),
     "RT1": (r"\.strip_(prefix|suffix)\(", r"^eq (#\d+) (#\d+)$", lambda eq: "eq " + " ".join(sorted(eq.groups()))),
     "RT2": (r"\bArc::new[^\0]*\w==\w", r"^eq (#\d+) \1\n", ""),
     "RT3": (r"\bBinaryHeap::", r"^(partial_)?cmp #\d+ #\d+\n", ""),

@@ -140,7 +140,8 @@ class Explaining(unittest.TestCase):
         random_tests.STANDING = set(random_tests.KNOWN)
 
     def test_a_known_problem(self):
-        self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST), "FE40")
+        for source in (self.ARRAY, "match x { #[allow(unreachable_patterns)] [_, v, _] if f(&v) => {}"):
+            self.assertEqual(random_tests.explain(source, self.RATTLE, self.RUST), "FE40")
         both = self.ARRAY + "\nx.strip_prefix(&y);"
         self.assertEqual(random_tests.explain(both, self.RATTLE + "eq #2 #1\n", self.RUST + "eq #1 #2\n"), "FE40 and RT1")
 

@@ -39,7 +39,7 @@ input: $sample_@favorite_fragment $sample_@favorite_fragment $sample_@fragment $
     $input $token
     $sample_ident $token
 sample_tt: $token (a) [a,b] {} () ... -> <- <<= 1.0.1 a.0.1
-sample_ident: a b self Self crate fn async union dyn ghost spec pin gen own requires ensures final finally
+sample_ident: a b self Self crate fn async union dyn ghost spec gen own requires ensures final finally
 sample_literal: 1 -1 1u8 1.5 -1.5 1e3 true 'c' b'c' \"s\" b\"s\" r\"s\" 0x1f 1. 1_f32
 sample_lifetime: 'a 'static '_
 sample_path: a a::b ::a a<b> a::<b> a::b<c<d>> Fn(a)->b self::a

@@ -21,6 +21,9 @@ on:
 permissions:
   contents: read
 
+env:
+  RUST: 1.100.0 # a stable one, since we follow those. AnTT's is a nightly one, and older.
+
 defaults:
   run:
     shell: bash # which also fails if a command before a pipe does
@@ -43,9 +46,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/get-compiler .
 
-      - name: Build the library and the generator, and get the Rust that AnTT names
+      - name: Build the library and the generator, and get Rust
         run: |
-          (cd antt && rustup toolchain install)
+          rustup toolchain install --profile minimal "$RUST"
           cd rattle
           # This test makes what the interpreter reads.
           bazelisk test --noshow_progress //tests/random/sample:app_interpreter_test
@@ -60,9 +63,8 @@ jobs:
           TOPIC: ${{ inputs.topic }}
           MINUTES: ${{ inputs.minutes || 90 }}
           NEW_SEED: ${{ github.run_number }}${{ matrix.machine }}000 # no other run has it
+          RUSTUP_TOOLCHAIN: ${{ env.RUST }}
         run: |
-          RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' antt/rust-toolchain.toml)
-          export RUSTUP_TOOLCHAIN
           # Or Ubuntu's crash reporter starts at each panic, and its processes fill the memory in 10 minutes.
           sudo sysctl kernel.core_pattern=core
           if [ "$SEED" ]; then
@@ -89,9 +91,9 @@ jobs:
 
       - name: Ask Rust which methods it lacks
         env:
-          RUSTUP_TOOLCHAIN: 1.100.0 # a stable one, since AnTT's is older and lacks methods that are stable by now
+          RUSTUP_TOOLCHAIN: ${{ env.RUST }}
         run: |
-          rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+          rustup toolchain install --profile minimal "$RUST"
           tools/ci/library_methods.py | tee -a "$GITHUB_STEP_SUMMARY"
 
   sum:
