@@ -93,7 +93,7 @@ unread=$(cd "$root" && find -L "${rests_on[@]:1}" -mindepth 1 -maxdepth 1 -type 
   refuse "a folder that the proof rests on can't be read"
 if [ -n "$unread" ]; then
   echo "$unread" >&2
-  echo "AnTT seems to have needed another attempt at a step. Run this again, which starts from empty caches, or report it." >&2
+  echo "AnTT seems to have needed another attempt at a step. Please report it." >&2
   refuse "a step has files that the kernels don't read"
 fi
 
