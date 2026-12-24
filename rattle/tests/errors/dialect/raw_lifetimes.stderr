@@ -1,0 +1,7 @@
+error: `r#` can only come before a name that is a keyword, such as `type`, and not in a lifetime
+ --> raw_lifetimes.rs:7:12
+  |
+7 | fn keyword<'r#type>(text: &'r#type str) {}
+  |            ^
+
+found 1 error

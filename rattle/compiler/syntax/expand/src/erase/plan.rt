@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an arm that can never run is an error.
+// Changed by the Rattled project: an arm that can never run is an error, and one names a misplaced `r#`.
 
 //! The first step, which edits only attributes.
 
@@ -70,10 +70,14 @@ impl Plan {
         if !plan.is_left_out
             && let Some(position) = misread
         {
-            errors.push((
-                Stretch::one(position).span(),
-                Error::Syntax(syntax::Error::UnknownCharacter),
-            ));
+            let rest = text.input.as_str().as_bytes().get(position..).unwrap_or(b"");
+            let name = rest.strip_prefix(b"'").unwrap_or(rest);
+            let error = if name.starts_with(b"r#") && !syntax::starts_raw(name) {
+                syntax::Error::Unsupported(syntax::Feature::RawName)
+            } else {
+                syntax::Error::UnknownCharacter
+            };
+            errors.push((Stretch::one(position).span(), Error::Syntax(error)));
         }
         if errors.is_empty() {
             Ok(plan)
