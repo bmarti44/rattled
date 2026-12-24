@@ -305,6 +305,130 @@ pub fn f(x: u8) -> u8
     x
 }
 
+// ---- A triple beside the function's own is about any other call: OtherRun
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤)
+            × ((other : _) → (other ≡ run → ⊥)
+                → partial (λ _ _. any_effects) (λ _ _. ⊤) (other) (λ _ x result. result ≡ x)
+                → partial (λ _ _. any_effects) (λ _ _. ⊤) (other) (λ _ x result. result ≡ x))
+    }
+{
+    0
+}
+
+// ---- It is about a call of another function: OtherRun
+
+ghost { from RattleDescriptions.Spec use SourceRun };
+ghost { from RattleOwnership.Source use SourceType };
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. (kind : SourceType) → (other : SourceRun (kind ∷ []) kind)
+            → partial (λ _ _. any_effects) (λ _ _. ⊤) (other) (λ _ x result. result ≡ x)
+            → partial (λ _ _. any_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤)
+    }
+{
+    0
+}
+
+// ---- It reads as `total`, but is about a call that needn't end: OtherRun
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. ⊤ → total (λ _ _. any_effects) (λ _ _. ⊤) (record run { has_total_bounds = false }) (λ _ x result. result ≡ x)
+    }
+{
+    x
+}
+
+// ---- The same for one with an account: OtherRun
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. ⊤ → total_triple (λ _ _ _. any_effects) (λ _ _ _. ⊤) (record run { has_total_bounds = false }) (λ _ _ x result _. result ≡ x)
+    }
+{
+    x
+}
+
+// ---- `performs_only` is about another call: OtherRun
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. (other : _) → (other ≡ run → ⊥) → performs_only (λ _ x. no_effects) (other)
+    }
+{
+    x
+}
+
+// ---- So is `releasing`: OtherRun
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. (other : _) → (other ≡ run → ⊥) → releasing (λ _ x. no_effects) (λ _ x. specs.debt x) (other)
+    }
+{
+    x
+}
+
+// ---- Its run is a name for the call by a `let`: OtherRun
+
+pub fn f(x: u8) -> u8
+    spec {
+        λ run. let other = run in partial (λ _ _. any_effects) (λ _ _. ⊤) (other) (λ _ x result. result ≡ x)
+    }
+{
+    x
+}
+
+// ---- Its run is left for antt to find: OtherRun
+
+pub fn f(x: u8) -> u8
+    spec { λ _. ⊤ → partial (λ _ _. any_effects) (λ _ _. ⊤) _ (λ _ x result. result ≡ x) }
+{
+    x
+}
+
+// ---- Another call can't have the name of the first variable: hide what is called `it`
+
+pub fn f(x: u8) -> u8
+    spec { λ it. (it : _) → partial (λ _ _. any_effects) (λ _ _. ⊤) it (λ _ x result. result ≡ x) }
+{
+    x
+}
+
+// ---- Nor by a `let`, in another spelling: hide what is called `it`
+
+pub fn f(x: u8) -> u8
+    spec { λ it. let «it» = record it { has_total_bounds = false } in partial (λ _ _. any_effects) (λ _ _. ⊤) it (λ _ x result. result ≡ x) }
+{
+    x
+}
+
+// ---- Nor by a pattern: hide what is called `it`
+
+pub fn f(x: u8) -> u8
+    spec { λ it. elim (Some it) [ Some it ↦ partial (λ _ _. any_effects) (λ _ _. ⊤) it (λ _ x result. result ≡ x) | None ↦ ⊤ ] }
+{
+    x
+}
+
+// ---- The call may have any name, also in parentheses: accepted
+
+pub fn f(x: u8) -> u8
+    spec { λ it. partial (λ _ _. any_effects) (λ _ _. ⊤) it (λ _ x result. result ≡ x) × performs_only (λ _ _. any_effects) (it) }
+{
+    x
+}
+
+pub fn g(x: u8) -> u8
+    spec { λ this-run. partial (λ _ _. any_effects) (λ _ _. ⊤) (this-run) (λ _ x result. result ≡ x) → partial (λ _ _. any_effects) (λ _ _. ⊤) this-run (λ _ x result. result ≡ x) }
+{
+    x
+}
+
 // ---- A condition is defined elsewhere: MisplacedBinder
 
 pub fn f(x: u8, y: u8) -> u8

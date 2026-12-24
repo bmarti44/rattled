@@ -102,18 +102,17 @@ fn are_joined_plainly(text: syntax::Term<'_>, product: &Product) -> bool
     true
 }
 
-/// Whether it applies a triple's name to as many arguments as it takes, with the run in its place.
+/// Whether it applies a triple's name to as many arguments as it takes. A description looks at the run.
 fn is_whole_triple(part: Part<'_>) -> bool {
     let Form::Applied(head, arguments) = part.form() else {
         return false;
     };
-    let (run, count) = match head {
-        "total_if" | "acquiring" => (3, 5),
-        "releasing" => (2, 3),
-        _ => (2, 4),
+    let count = match head {
+        "total_if" | "acquiring" => 5,
+        "releasing" => 3,
+        _ => 4,
     };
     arguments.len() == count
-        && arguments.get(run).is_some_and(|it: &Part<'_>| matches!(it.form(), Form::Variable(0)))
 }
 
 pub(crate) fn only_triple(product: &Product) -> Option<&Factor> {

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of misplaced fields, names that look like others, and open types.
+// Changed by the Rattled project: what is said of misplaced fields, names that look like others,
+// open types and another run.
 
 //! Checks each statement against its item's description, so that `compiler/proving/statements` isn't trusted.
 
@@ -118,6 +119,10 @@ pub fn validate<'a>(
             descriptions::Error::MisplacedBinder => Error::Statement(
                 location,
                 statements::Error::MisplacedBinder,
+            ),
+            descriptions::Error::OtherRun => Error::Statement(
+                location,
+                statements::Error::OtherRun,
             ),
             descriptions::Error::MisplacedField => Error::Statement(
                 location,

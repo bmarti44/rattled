@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what tells an operator's word from an argument.
+-- Changed by the Rattled project: what tells an operator's word from an argument, and which call a triple is about.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -70,6 +70,7 @@ allowances = [
   ("positions::each_binds", unrestricted),
   ("positions::each_is_operand", unrestricted),
   ("positions::each_run_is_operand", unrestricted),
+  ("positions::each_run_is_the_calls", unrestricted),
   ("positions::has_another_count", unrestricted),
   ("positions::has_part", unrestricted),
   ("positions::is_from_elsewhere", unrestricted),

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: no operator that is a word may pass for an argument.
+// Changed by the Rattled project: no operator that is a word may pass for an argument, and a triple is about the
+// call itself.
 
 //! antt takes parameters and fields by position, so reordering them could change a contract. A header
 //! therefore has to spell each one with its own name or `_`, and after a reordering it is refused.
@@ -194,6 +195,9 @@ fn check_function(
         let clause = clauses.element(index);
         let (text, is_spec) = (clause.text().as_str(), clause.keyword().as_str() == "spec");
 
+        if kind_of(&clause).as_str() == "spec" && !each_run_is_the_calls(text) {
+            return Err(Error::OtherRun);
+        }
         let is_bound = if kind_of(&clause).as_str() == LIMIT {
             each_binds(&antt::arguments(text, "limited_to", 0), 1, &names)
         } else if kind_of(&clause).as_str() == BESIDE {
@@ -279,18 +283,49 @@ fn each_binds(conditions: &[String], first: usize, names: &[String]) -> bool
     true
 }
 
+/// What takes a condition and a run, and at which position the run.
+const TAKE_A_RUN: [(&str, usize); 8] = [
+    ("partial", 2),
+    ("total", 2),
+    ("partial_triple", 2),
+    ("total_triple", 2),
+    ("total_if", 3),
+    ("acquiring", 3),
+    ("releasing", 2),
+    ("performs_only", 1),
+];
+
+/// The conditions have the names of this function's parameters, so they would mislead about another run, or about
+/// this one with a field changed. So each run is what the text's first λ binds. antt lets nothing else in the text
+/// bind that name.
+fn each_run_is_the_calls(text: &str) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    let binders = antt::binders(text);
+    let run = binders.first().map(|it| it.as_str()).unwrap_or_default();
+    let in_parentheses = format!("({run})");
+    for (head, index) in TAKE_A_RUN {
+        for argument in &antt::arguments(text, head, index) {
+            // In a term, `_` is whatever antt infers.
+            let argument = argument.trim();
+            if run == "_" || argument != run && argument != in_parentheses.as_str() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// The conditions behind the call are only these heads' arguments if the call is one too, and a lock's debt.
 fn each_run_is_operand(text: &str, written: Written<'_>, imports: &[Import]) -> bool
     panics_only_if { AnttMayPanic }
 {
-    for head in ["partial", "total", "partial_triple", "total_triple"] {
-        if !each_is_operand(text, head, 2, written, imports) {
+    for (head, index) in TAKE_A_RUN {
+        if !each_is_operand(text, head, index, written, imports) {
             return false;
         }
     }
-    each_is_operand(text, "total_if", 3, written, imports)
-        && each_is_operand(text, "acquiring", 1, written, imports)
-        && each_is_operand(text, "acquiring", 3, written, imports)
+    each_is_operand(text, "acquiring", 1, written, imports)
 }
 
 /// A word may be an operator, so that what follows it is no argument of the head. In parentheses it is none, and

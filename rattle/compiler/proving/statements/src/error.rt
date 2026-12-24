@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, of an import's
-// letters, of IO with no limit, of tuples of one, of a hidden `Self-name`, and of open types.
+// Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, of an
+// import's letters, of IO with no limit, of tuples of one, of a hidden `Self-name`, of open types,
+// and of a triple about another call.
 
 //! Why an item has no statement.
 
@@ -44,6 +45,7 @@ pub enum Error {
     UnknownClause,
     SpecNotAlone,
     MisplacedBinder,
+    OtherRun,
     MisplacedSpec,
     NotOneTripleOfClauses,
     MisplacedSpecOfClauses,
@@ -188,6 +190,8 @@ impl Error {
                 "a `spec` takes the place of every other clause and mark, its crate's and its impls' too; under `#![total]`, add `#[partial]`",
             Error::MisplacedBinder =>
                 "each condition of a `spec` must be one λ that has the parameters and any `result` in order, each by its own name or `_`, and nothing else there may have such a name; only a triple may be called `partial` or `total`; what stands before a condition, such as `run`, needs parentheses if it isn't bound by the first λ, or if an operator may have a part of that name",
+            Error::OtherRun =>
+                "a triple in a `spec` is about the call itself, so its run has to be the variable that the first λ binds, as in `λ run. partial .. .. run ..`; the same goes for `performs_only`",
             Error::MisplacedSpec =>
                 "an `async fn` can't have a `spec`; a trait's method may have only `partial` and `total`, `main` or a closure only one of those, and an impl's method one of those, `total_if`, or `releasing` if it is a `drop`",
             Error::NotOneTripleOfClauses =>

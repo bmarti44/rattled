@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `has_a_single_tuple` is exported, and an open type under another bound's
-// `for<..>` is refused.
+// Changed by the Rattled project: `has_a_single_tuple` is exported, an open type under another
+// bound's `for<..>` is refused, and so is a triple about another run.
 
 //! Writes each item's header in antt, much as its source has it. This is trusted.
 //!
@@ -82,8 +82,9 @@ pub enum Error {
     FamilyMembersInDyn,
     /// See `namesakes.rt`.
     Namesakes,
-    /// See `positions.rt` for these four.
+    /// See `positions.rt` for these five.
     MisplacedBinder,
+    OtherRun,
     /// In a model's function.
     MisplacedField,
     /// In a use of that type's variant.

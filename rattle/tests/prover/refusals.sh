@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
-# tactic in a clause or in specs/, and of a folder that can't be read.
+# tactic in a clause or in specs/, of a folder that can't be read, and of a triple about another call.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -619,6 +619,10 @@ fn f() { any::<u8>() }" \
   "a method whose lifetimes differ from its trait's" "main.rt:4:10"
 
 told 'fn f(x: u8) spec { λ run. terminates run } {}' "this spec has more than triples" "f-spec-by_hand"
+
+# It would read as `total`, and let the call run for good.
+told 'fn f(x: u8) spec { λ run. ⊤ → total (λ _ _. any_effects) (λ _ _. ⊤) (record run { has_total_bounds = false }) (λ _ _ _. ⊤) } {}' \
+  'a triple in a `spec` is about the call itself'
 
 # Declaring its clauses makes a labeled block one that is proved by hand.
 cat > "$work/Invariants.antt" << 'END'
