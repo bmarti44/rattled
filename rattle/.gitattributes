@@ -1,0 +1,5 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Git keeps the line endings of every file, whatever a user has set. AnTT refuses a carriage return, and the locks have sums.
+* -text

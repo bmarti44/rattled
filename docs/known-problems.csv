@@ -447,7 +447,7 @@ M6,"No independently distributed, reproducible AnTT checker suitable for a downs
 M7,No official signed release artifacts or published build provenance. The existing bootstrap does compare successive compiler builds.,"inventory; Bootstrap, independent matching builds; reports #13",no,yes,4,open,
 M8,External projects depend on Bazel configuration and a manually located Rattle checkout. No standard portable project/dependency workflow.,"inventory; External module, guide, OpenRattle project; reports #1678",no,no,4,open,
 M9,No upstream registry or package manager. Community alternatives already exist.,"inventory; Root open questions, Crotalus comparison; reports #160",no,no,-,limit,Left to community projects. Phase 4 documents how to use a library as a pinned Bazel module
-M10,Source archives must preserve symlinks and suitable line endings. CRLF checkouts break AnTT.,"inventory; AnTT README, trusted build inputs; reports #19 #40 #57",no,no,3,open,
+M10,Source archives must preserve symlinks and suitable line endings. CRLF checkouts break AnTT.,"inventory; AnTT README, trusted build inputs; reports #19 #40 #57",no,no,3,split,"I19. Archives of git and GitHub keep symlinks. A checkout on Windows without them stays unsupported, as does Windows"
 M11,"The guarantees are hard to find. What a verdict promises and what it assumes is spread over long lists of special cases, with no page of general statements.",rattle/docs/THREAT_MODEL.md and THREAT_MODEL_DETAILS.md; public discussion,no,yes,4,open,
 M12,"Proofs are hard to write without an AI, which ties users to whoever sells one. The compiler proves too little by itself.",inventory; public discussion,no,no,5,open,
 M13,"The language is hard to learn. Contracts and proofs use a second language, AnTT, and no guide takes one example from running to proved.",inventory; public discussion,no,no,4,open,
@@ -650,7 +650,7 @@ I8,"antt primer: Snippets.antt has 3 unused imports, so the sample project print
 I9,"Concurrency bugs in host.c. Two of three are fixed (`x86-model/x86-run/test.c`). Left: the runner and its stand-in call fork while other threads run, and go on without execve, which only glibc makes safe (S17)",issue #9; fix offered in #102,no,no,3,open,
 I17,stop argument lookup at the product sign (V2),PR #17,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I18,"rattle/logic/floats: project file misses the char and string extensions, so antt check . fails on 354 modules (B15)",issue #18; fix offered in #39,no,no,3,fixed,rattle/bazel/check_antt.sh
-I19,"antt: no .gitattributes, so a CRLF checkout (Git for Windows default) can't check any file (M10)",issue #19; fix offered in #40 #57,no,no,3,open,
+I19,"antt: no .gitattributes, so a CRLF checkout (Git for Windows default) can't check any file (M10)",issue #19; fix offered in #40 #57,no,no,3,fixed,antt/.gitattributes (`git check-attr text` shows it; rattle/ and x86-model/ have the same)
 I20,antt help NAME exits 0 and prints the full usage when NAME is no command (D8),issue #20; fix offered in #41,no,no,3,fixed,antt/crates/antt/tests/cli_flags.rs (a_word_that_is_no_command_is_named)
 I21,preserve float spelling in concat! (F5),PR #21,yes,yes,3,fixed,rattle/tests/dialect/scopes/src/literals.rs
 I22,allow bare carriage returns in plain Rust comments (F13/F5),PR #22,no,yes,3,fixed,rattle/compiler/syntax/expand/tests/src/characters.rt
