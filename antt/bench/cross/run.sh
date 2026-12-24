@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it stops at once if OUT_TSV can't be written.
+# Changed by the Rattled project: it stops at once if OUT_TSV can't be written, and its usage text is whole.
 
 # Run the cross-system benchmarks (bench/cross/README.md): the conversion/evaluation cases (gen.py)
 # and the elaboration files (gen_elab.py).
@@ -30,7 +30,7 @@
 # than reloads a cached interface.
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-[[ $# -ge 3 ]] || { sed -n '2,22p' "$0"; exit 2; }
+[[ $# -ge 3 ]] || { sed '1,/^$/d; /^set -u/,$d' "$0"; exit 2; }
 # absolute, because the Agda runs cd into the case directory before appending their row
 CASE_DIR=$(realpath -e "$1") || exit 2; OUT=$(realpath -m "$2"); REPS=$3; shift 3
 TIMEOUT=${TIMEOUT:-600}

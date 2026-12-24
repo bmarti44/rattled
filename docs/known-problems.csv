@@ -623,7 +623,7 @@ D4,"Incremental proof development and incremental execution are separate workflo
 D5,"Large functions and crates can exceed proof budgets. The normal Rattle interface cannot raise all AnTT limits. Some compiler inputs can hang, panic or exhaust memory.","inventory; Reference, known holes, slow checks",no,yes,-,limit,"AnTT's step limit has no option. Its error says to split the proof, the function or the crate (rattle/tests/config/effort.sh), and a crate of 40,000 functions that only return their argument is proved without reaching it. HO18 has the rest"
 D6,"Incomplete or misleading compiler errors, missing source locations and generic internal-proof failure messages.","inventory; Error rendering, proof generator; reports #1519",no,no,-,limit,"The case that was reported is fixed (I1519). An error shows its place in the source, or names the item if its step reads no source, as `typing` and `verdict` do. ""compiler bug: the proof generated for .. doesn't check"" stays for valid functions that get no proof yet, with the function's place, antt's words and what to write meanwhile"
 D7,"No complete stable, machine-readable diagnostic interface covering builds, proofs and verdicts.",inventory; RattleKit; reports #64 #108,no,no,3,open,
-D8,AnTT failure reporting truncates useful witness information. Some CLI help and status paths are incorrect.,inventory; reports #20 #41 #161 #189 #201 #285 #287 #1427,no,no,3,open,
+D8,AnTT failure reporting truncates useful witness information. Some CLI help and status paths are incorrect.,inventory; reports #20 #41 #161 #189 #201 #285 #287 #1427,no,no,3,split,I20 I161 I285 I1427
 D9,"No normal source-line, unwind or complete inline-frame information in executable output.","inventory; Debug limitations, TypeScript port",no,no,5,open,
 D10,"Upstream tracer and frame reconstruction tools use instrumented copies, miss some execution and provide approximate attribution. General application profile collection for O3 is incomplete.","inventory; Tracer, frames, backend",no,no,5,open,
 D11,"Compiler, checker and generation tools can overwrite input or unrelated files through insufficient destination validation.",inventory; reports #89 #115 #143 #150 #210 #276 #290 #291 #298 #330 #1592 #1602,no,yes,3,fixed,antt/crates/antt/tests/cli_interface.rs and the tests of the reports' own rows
@@ -795,7 +795,7 @@ I382,"1,004.5% faster O3 build planning and dispatch on 209 jobs (P2)",PR #382,n
 I385,"AnTT mathlib targets: Mathlib's public cache gives 532,619 and stops client/held at the roots guard (source build matches); plus aarch64 results (K28)",issue #385,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I392,260.39% faster on a 393 KB eager byte-static fixture in rattle interpret (P4),PR #392,no,no,5,open,
 I1165,227% faster crate-argument planning on Rattle’s 209-crate compiler graph (P2),PR #1165,no,no,5,open,
-I1427,"print the usage text again, not the license header (D8)",PR #1427,no,no,3,open,
+I1427,"print the usage text again, not the license header (D8)",PR #1427,no,no,3,fixed,antt/tools/test_tools.py (test_scripts_print_their_usage_and_not_the_license)
 I1428,check alloc's intrinsics too (B4),PR #1428,yes,yes,3,fixed,rattle/reference/stage0/check-library.sh
 I1429,let find.py -w and -S run on macOS (K28),PR #1429,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1439,allow TcpListener to request a backlog larger than 128 (L11),PR #1439,no,no,5,open,

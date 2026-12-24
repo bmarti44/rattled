@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it stops at once if OUT_TSV can't be written.
+# Changed by the Rattled project: it stops at once if OUT_TSV can't be written, and its usage text is whole.
 
 # The cross table's antt-over-time rows (bench/cross/README.md, the `real.sh` entry): antt alone on
 # three pieces of real code in this tree — the surface library lib/, the cubical port's
@@ -24,7 +24,7 @@
 # one session: the row is "this module and what it needs", the unit a user waits for.
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-[[ $# -ge 3 ]] || { sed -n '2,20p' "$0"; exit 2; }
+[[ $# -ge 3 ]] || { sed '1,/^$/d; /^set -u/,$d' "$0"; exit 2; }
 ANTT=$(realpath -e "$1") || exit 2; OUT=$(realpath -m "$2"); REPS=$3; LABEL=${4:-antt-real}
 ROOT=${ANTT_ROOT:-$(realpath "$HERE/../..")}
 TIMEOUT=${TIMEOUT:-600}

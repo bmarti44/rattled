@@ -1,13 +1,13 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a check that fails is no pass.
+# Changed by the Rattled project: a check that fails is no pass, and its usage text is whole.
+# shellcheck disable=SC2086 # FLAGS and the list of files are words
 
 # fresh.sh ANTT WORK DIR… : what a check leaves in the cache does not turn on what was kept from group to group. ANTT is built with
 # tools/cfg/second-reading.toml. Each DIR is checked twice, the second time under the flip `fresh`; the files must be equal byte for byte.
-# shellcheck disable=SC2086 # FLAGS and the list of files are words
 set -u
-[[ $# -ge 3 ]] || { sed -n 2,3p "$0"; exit 2; }
+[[ $# -ge 3 ]] || { sed '1,/^$/d; /^set -u/,$d' "$0"; exit 2; }
 A=$(realpath "$1"); mkdir -p "$2"; W=$(realpath "$2"); shift 2; bad=0
 # (a program with flips stops at a name that it does not know)
 (cd "$1" && ANTT_FLIP=none-such "$A" check --no-cache . 2>&1) | grep -q "no flip is called" || { echo "$A has no flips"; exit 2; }

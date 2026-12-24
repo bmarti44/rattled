@@ -98,6 +98,13 @@ exit $STATUS
                 status, said = self.run_tool(f"bench/cross/{script}", *arguments)
                 self.assertEqual((status, "wrote" in said), (2, False), said)
 
+    def test_scripts_print_their_usage_and_not_the_license(self):
+        for script in ("tools/second-reading/fresh.sh", *(f"bench/cross/{name}.sh" for name in ("real", "run", "run_negpath"))):
+            with self.subTest(script):
+                status, said = self.run_tool(script)
+                usage = f"# {Path(script).name} " in said.replace("#   ", "# ")
+                self.assertEqual((status, usage, "Copyright" in said, "set -u" in said), (2, True, False, False), said)
+
     def test_tools_leave_no_bytecode(self):
         for tool, *arguments in (
             ("paste-back/paste_back.py", "--cases"),

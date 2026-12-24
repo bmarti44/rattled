@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it stops at once if OUT_TSV can't be written.
+# Changed by the Rattled project: it stops at once if OUT_TSV can't be written, and its usage text is whole.
 
 # Run the negPath benchmark (bench/cross/README.md) on antt, cctt and cubical Agda.
 #
@@ -18,7 +18,7 @@
 # merely checked; cctt_base; agda_base).
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-[[ $# -ge 4 ]] || { sed -n '2,12p' "$0"; exit 2; }
+[[ $# -ge 4 ]] || { sed '1,/^$/d; /^set -u/,$d' "$0"; exit 2; }
 # absolute, because the cctt and Agda runs cd into their directories before appending their row
 CASE_DIR=$(realpath -e "$1") || exit 2; CCTT_BENCH=$(realpath -e "$2") || exit 2; OUT=$(realpath -m "$3"); REPS=$4; shift 4
 TIMEOUT=${TIMEOUT:-600}
