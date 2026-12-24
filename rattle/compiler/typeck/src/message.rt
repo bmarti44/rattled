@@ -1,7 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: errors for checked code, for a capital name that a pattern would
-// bind, and for a boxed slice's `into_iter()` in edition 2021.
+// Changed by the Rattled project: the errors of our own checks.
 
 //! Errors in words.
 
@@ -93,6 +92,8 @@ impl Error {
 
             Error::GenericConstant =>
                 "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)".to_string(),
+            Error::GenericClosure =>
+                "a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs".to_string(),
             Error::VariableInConstant =>
                 "a `const` block can't use a variable from outside it".to_string(),
             Error::NotConstant =>

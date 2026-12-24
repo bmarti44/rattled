@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`.
+// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures in constants.
 
 //! The walk over a body. Each submodule has one family of forms.
 
@@ -184,8 +184,6 @@ struct Checker<'src> {
     named_functions: Vec<(Expr, Expr)>,
     /// The values of such types that pointers have replaced, and so are no part of the body.
     replaced_names: Vec<Expr>,
-    /// Whether any closure depends on a generic parameter, once that has been asked.
-    has_generic_closure: Option<bool>,
     /// Whether some `let` so far has no value.
     has_bare_let: bool,
     /// The pointers that `through_closure` and `without_location` made.
@@ -224,7 +222,6 @@ impl<'src> Checker<'src> {
             lookup_calls: false,
             named_functions: Vec::new(),
             replaced_names: Vec::new(),
-            has_generic_closure: None,
             has_bare_let: false,
             long_names: Vec::new(),
         }

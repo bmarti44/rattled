@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the `const` block isn't in generic code.
 
 //! A value whose type names a closure has that closure's generic parameters, so no static holds it.
 
@@ -24,7 +25,7 @@ fn point_to<F>(closure: &F, measured: &(usize, PhantomData<F>)) -> *const F {
     closure
 }
 
-fn with_const_block<T: 'static>(value: T) {
+fn with_const_block(value: [u64; 4]) {
     point_to(&move || drop(value), &const { measure() });
 }
 

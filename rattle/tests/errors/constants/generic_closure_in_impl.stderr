@@ -1,0 +1,19 @@
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closure_in_impl.rs:25:38
+   |
+25 |     const SIZE: usize = size_of_val(&async {
+   |                                      ^^^^^^^
+
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closure_in_impl.rs:10:38
+   |
+10 |     const SIZE: usize = size_of_val(&async {
+   |                                      ^^^^^^^
+
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closure_in_impl.rs:21:46
+   |
+21 |     const HOOK: &'static dyn Fn(u8) -> u8 = &|it| it + 1;
+   |                                              ^^^^^^^^^^^
+
+found 3 errors

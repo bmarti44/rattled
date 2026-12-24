@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: closures in constants.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Constants {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -19,6 +20,14 @@ checker-constants-impl-Checker-closure_spans = record {
         now.index λ index-at. Unit;
 }
 
+abbrev pub checker-constants-impl-Checker-first_generic_closure :
+    goal.checker-constants-impl-Checker-first_generic_closure-given {0}
+checker-constants-impl-Checker-first_generic_closure = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+}
+
 abbrev pub checker-constants-impl-Checker-first_uncomputable :
     goal.checker-constants-impl-Checker-first_uncomputable-given {0}
 checker-constants-impl-Checker-first_uncomputable = record {
@@ -33,14 +42,6 @@ abbrev pub checker-constants-impl-Checker-follow :
 checker-constants-impl-Checker-follow = record {
   constants =
       λ now. (now.self.old.cx ≡ now.self-initial.old.cx) × HasTys now.self.old.cx now.arguments;
-}
-
-abbrev pub checker-constants-impl-Checker-find_generic_closure :
-    goal.checker-constants-impl-Checker-find_generic_closure-given {0}
-checker-constants-impl-Checker-find_generic_closure = record {
-  loop-index = λ now.
-      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
-        now.index λ index-at. now.self.old.cx ≡ now.self-initial.old.cx;
 }
 
 abbrev pub checker-constants-impl-Checker-has_parameter :

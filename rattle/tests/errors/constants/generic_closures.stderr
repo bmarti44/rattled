@@ -1,0 +1,31 @@
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closures.rs:18:44
+   |
+18 |     compare(&move || drop(value), &const { measure() });
+   |                                            ^^^^^^^^^
+
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closures.rs:26:31
+   |
+26 |     compare(&future, &const { measure() });
+   |                               ^^^^^^^^^
+
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closures.rs:35:35
+   |
+35 |     two_of_a_kind(&hook, [const { Vec::with_capacity(1) }; 2]);
+   |                                   ^^^^^^^^^^^^^^^^^^^^^
+
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closures.rs:44:35
+   |
+44 |         compare(&future, &const { measure() });
+   |                                   ^^^^^^^^^
+
+error: a constant can't use a closure or an `async` block of generic code, whose type depends on each generic parameter there; use a pointer to a separate function, with a written type, or compute this as the code runs
+  --> generic_closures.rs:54:31
+   |
+54 |     compare(&future, &const { measure() });
+   |                               ^^^^^^^^^
+
+found 5 errors

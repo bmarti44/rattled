@@ -1,0 +1,21 @@
+error: a value is dropped while it is borrowed
+  --> generic_closure_for_good.rs:16:25
+   |
+16 |     is_set(future, &None)
+   |                         ^
+note: the borrow is at generic_closure_for_good.rs:16:20
+   |
+16 |     is_set(future, &None)
+   |                    ^^^^^
+
+error: a borrowed value doesn't live long enough
+  --> generic_closure_for_good.rs:20:23
+   |
+20 |     is_set(|| 1, &None)
+   |                       ^
+note: the borrow is at generic_closure_for_good.rs:20:18
+   |
+20 |     is_set(|| 1, &None)
+   |                  ^^^^^
+
+found 2 errors

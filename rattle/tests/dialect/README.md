@@ -285,7 +285,7 @@ What is left of an array after a pattern has moved some of its elements is dropp
 
 A derived `clone` copies, and calls no field's `clone`, if the type derives `Copy` too and has no type parameter. That holds even if `Clone` is in an earlier `#[derive]` than `Copy`.
 
-Moving a field out of a `Box` moves the others to the stack and frees the box, so a raw pointer to one of them dangles, if another function made it or it came from a named reference. So does any raw pointer into an array, once a pattern moves one of its elements. A borrowed constant whose type names a closure, such as `&None`, lasts only for its scope if any closure in that function uses a generic parameter, so a raw pointer to it dangles after that.
+Moving a field out of a `Box` moves the others to the stack and frees the box, so a raw pointer to one of them dangles, if another function made it or it came from a named reference. So does any raw pointer into an array, once a pattern moves one of its elements. A borrowed constant whose type names a closure, such as `&None`, lasts only for its scope if that function has generic parameters, so a raw pointer to it dangles after that.
 
 A `Display` impl's `fmt` is gathered whole before your own `fmt::Write` sees it, as one piece. So a writer that caps its output can't stop that impl, and endless or huge text fills memory. One that acts on each write, as an indenter does, gives other output. An impl that writes nothing hands it one empty text.
 

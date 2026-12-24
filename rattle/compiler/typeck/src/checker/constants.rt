@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: closures in constants.
 
 //! What a use of a constant stands for, and what a constant's own body may do.
 
@@ -133,6 +134,27 @@ impl Checker<'_> {
                 && !is_in_any(span, &uncomputed)
             {
                 return Some((span, Error::NotConstant));
+            }
+        }
+        if purpose != Purpose::Function
+            && let Some(span) = self.first_generic_closure(within)
+        {
+            return Some((span, Error::GenericClosure));
+        }
+        None
+    }
+
+    fn first_generic_closure(&self, within: Span) -> Option<Span> {
+        if self.cx.closures().is_empty() || !self.is_generic_item() {
+            return None;
+        }
+        for index in 0..self.cx.len() {
+            let expr = self.cx.nth(index);
+            if is_in(self.cx.span(expr), within)
+                && !self.replaced_names.contains(&expr)
+                && self.involves_closure(expr)
+            {
+                return Some(self.cx.span(expr));
             }
         }
         None
@@ -354,24 +376,28 @@ impl Checker<'_> {
         ) || self.has_parameter(&[self.cx.ty(expr)], searched)
     }
 
-    /// A closure may depend on the parameters of the function around it, though its type doesn't show them.
-    fn is_generic_by_closure(&mut self, expr: Expr) -> bool
-        requires { HasExpr self.old.cx expr }
-        ensures { self.new.cx ≡ self.old.cx }
+    /// The type of a closure or an `async` block doesn't show the parameters of the function around it, but
+    /// is another for each of their values. A variable that is never assigned can decide its size.
+    fn is_generic_by_closure(&self, expr: Expr) -> bool
+        requires { HasExpr self.now.cx expr }
     {
-        if !self.involves_closure(expr) {
-            return false;
-        }
-        if self.has_generic_closure.is_none() {
-            self.has_generic_closure = Some(self.find_generic_closure());
-        }
-        self.has_generic_closure == Some(true)
+        self.is_generic_item() && self.involves_closure(expr)
+    }
+
+    fn is_generic_item(&self) -> bool {
+        !self
+            .cx
+            .item(self.cx.own_id())
+            .generics()
+            .parameters()
+            .is_empty()
     }
 
     fn involves_closure(&self, expr: Expr) -> bool
         requires { HasExpr self.now.cx expr }
     {
         if let ExprKind::Call(Callee::Item(_, types), _)
+        | ExprKind::Const(_, types)
         | ExprKind::Function(_, types)
         | ExprKind::Table(types) = self.cx.kind(expr)
             && self.any_names_closure(self.cx.types(types))
@@ -379,23 +405,6 @@ impl Checker<'_> {
             return true;
         }
         self.names_closure(self.cx.ty(expr))
-    }
-
-    /// Any of them counts, since one may capture another.
-    fn find_generic_closure(&mut self) -> bool
-        ensures { self.new.cx ≡ self.old.cx }
-    {
-        let (mut searched, closures) = (Seen::new(), self.closure_spans());
-        for index in 0..self.cx.len() {
-            let expr = self.cx.nth(index);
-            if is_in_any(self.cx.span(expr), &closures)
-                && !self.points_to_closure(expr)
-                && self.is_generic(expr, &mut searched)
-            {
-                return true;
-            }
-        }
-        false
     }
 
     fn closure_spans(&self) -> Vec<Span> {

@@ -303,7 +303,6 @@ Such a program can get a verdict, which is about the code that runs.
 - A function that is given a named impl can [still run the default](../tests/programs/orders/README.md#using), by way of a blanket impl, another parameter, a bound that has the type only as its trait's argument, or an impl's bound beside its method's.
 - A parameter's default, such as `O = <T as Widen>::Wide`, takes a blanket impl's type even if `T` is given a named impl.
 - A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
-- In a generic function, a call through a borrowed table of functions, as in `&[block_on]`, can trap if one is used at a closure's or an async block's type. No case that we tried gets a theorem.
 - On a `Box<F>` or a `&mut F`, `Future::poll` runs in place of `F`'s own `poll`.
 - A constant may read a writable static through a raw pointer, and one that isn't a scalar can then see later writes.
 - If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.
@@ -330,7 +329,6 @@ Such a program can get a verdict, which is about the code that runs.
 - An imported named impl can be passed over for the default one: inside a default impl, even a derived one, for a type with the same outermost constructor, as `W<u8>` has with `W<u16>`; for `as_ref` from a `String` to `&str`; and for `==` between two different types of text or of sequences, as in `String == &str`. Call it by its name. Conversely, an imported impl that compares a `&str`, a `&[T]` or a `&Path` with its own type also runs for their other forms, as in `string == "a"`.
 - A `.rs` file that was written for edition 2021 gets [some of the rules of 2024](../tests/dialect/README.md#older-editions), such as what an `$e:expr` matches and what the prelude has, and those for when temporaries are dropped unless the build names its edition. A macro's temporaries follow its caller's edition.
 - A closure that is passed inside `Some(..)`, `Box::new(..)`, an array or a struct is only `FnOnce` if the callee's bound, or a supertrait of it, says so. If the callee gives it back, calling it drops its captures early.
-- A borrowed `const` block may compute the size of an `async` block without the function's type parameters, if only a variable that is never assigned names them.
 - A derive macro can miss its type's own doc, so another of its rules can match.
 - An ambiguous call of a macro, after a `#[macro_use] mod` that redefines it in one expansion, can run the older macro.
 - In a `.rs` file, `r#gen` matches a macro rule's `gen`, and a `$t:ty` takes `gen`, so another rule can run.
@@ -344,8 +342,6 @@ This is about programs with [checks](REFERENCE.md#a-program-without-proofs). One
 
 - A trait method's returned `impl Trait` can meet a bound by way of itself, if the method returns what a helper function makes of that same method, named by way of a bound. The helper can be one that returns `impl Gives<T = X> + use<X>`, where `Gives` asks `T: 'static`. Then any borrow can pass as `'static`, so safe code can read freed memory.
 - An impl can do the same if its trait's generic associated type takes a parameter with that trait as its bound, as in `trait A { type M<U: A>: Shares<T = Cell<u8>>; }`. Then any type can pass as `Sync`, so safe code can share a `Cell` between threads.
-- A borrowed constant whose type names an `async` block is laid out without the function's type parameters, if only a variable that is never assigned names them. Safe code can then read past it.
-- A `const` block whose type names a closure is checked as if its function's type parameters had no size. So repeating a crafted one can give two `Vec`s one buffer.
 - The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable or a field for a method that takes `Pin<&mut Self>`, and safe code can still change its parts afterward.
 
 We know no way to misuse the other programs that it wrongly accepts. Those have an unchecked bound or lifetime. They can get a verdict.

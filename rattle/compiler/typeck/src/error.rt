@@ -1,7 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: errors for checked code, for a capital name that a pattern would
-// bind, and for a boxed slice's `into_iter()` in edition 2021.
+// Changed by the Rattled project: the errors of our own checks.
 
 //! Type errors. Their types are in the body's [`types::Inference`].
 
@@ -114,6 +113,8 @@ pub enum Error {
     OffsetBehindPointer,
     ExplicitDrop,
     GenericConstant,
+    /// Its type depends on the parameters of the function around it.
+    GenericClosure,
     NotConstant,
     VariableInConstant,
     AddressInConstant,
