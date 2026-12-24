@@ -1,4 +1,4 @@
-error: this would use the default impl of `Shown`, which bypasses the named one
+error: this would use the default impl of `Shown`, which bypasses the named one; wrap the type in a struct with its own impls
   --> subjects.rt:21:5
    |
 21 |     with_both::<Tersely>();

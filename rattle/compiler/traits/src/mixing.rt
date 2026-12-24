@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a name is refused where the default would run too.
 
 //! Refusing to let generic code mix a named impl with another.
 //!
@@ -32,7 +33,9 @@ use crate::parts::trait_of_part;
 use crate::proved::Solver;
 use base::{ItemId, SmallVec};
 use types::proved::Inference;
-use types::{Goal, Head, Item, ItemKind, Items, LangItem, Parameter, Sort, Table, Ty, UnknownKind};
+use types::{
+    Goal, Head, Item, ItemKind, Items, LangItem, Parameter, Part, Sort, Table, Ty, UnknownKind,
+};
 use walk::{Preorder, Seen};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +50,8 @@ pub enum Mixing {
     Replaced(ItemId),
     /// A name meets a bound of this trait, at types for which its operation is built in.
     BuiltIn(ItemId),
+    /// A `dyn` of this trait has the type as an argument, and hides which impl that has.
+    Hidden(ItemId),
 }
 
 impl<'a> Solver<'a> {
@@ -254,6 +259,13 @@ impl<'a> Solver<'a> {
             }
         }
 
+        if let Some(trait_id) = hiding_dyn(items, inference, item.table(), own) {
+            return Some(Mixing::Hidden(trait_id));
+        }
+        if let Some(trait_id) = self.passed_over(inference, own, witness, bounds, met) {
+            return Some(Mixing::Bypassed(trait_id));
+        }
+
         for &(other, rival) in met {
             if self.are_at_odds(inference, item, (own, witness), (other, rival)) {
                 return Some(Mixing::TwoImpls(own.trait_id()));
@@ -268,6 +280,32 @@ impl<'a> Solver<'a> {
                 && self.may_follow_by_blanket(own.trait_id(), bounds))
         {
             return Some(Mixing::Bypassed(own.trait_id()));
+        }
+        None
+    }
+
+    /// A trait that the witness's name implements too, if code with these bounds can get that trait only
+    /// from a blanket impl.
+    fn passed_over(
+        &self,
+        inference: &Inference,
+        own: Assumed,
+        witness: Ty,
+        bounds: &[Assumed],
+        met: &[(Assumed, Ty)],
+    ) -> Option<ItemId>
+        requires own { HasAssumption inference.now.table own }
+        requires has { Has inference.now.table witness }
+        requires met { HasMet inference.now.table met.now }
+    {
+        for &id in impl_of(self.items(), inference, witness)?.namesakes() {
+            if let Some(trait_id) = trait_of_impl(self.items(), id)
+                && !asks_of_subject(inference, met, own, trait_id)
+                && (self.may_follow_by_blanket(trait_id, bounds)
+                    || matches!(self.impls().fallback(trait_id), Some(it) if asks_for(bounds, it.needs())))
+            {
+                return Some(trait_id);
+            }
         }
         None
     }
@@ -292,7 +330,7 @@ impl<'a> Solver<'a> {
             if let &Parameter::Witness(bound) = parameter
                 && let Some(needed) = trait_in(blanket.table().head_at(bound))
                 && !self.may_be_derived(needed)
-                && !bounds.iter().any(|it| it.trait_id() == needed)
+                && !asks_for(bounds, needed)
             {
                 return false;
             }
@@ -429,6 +467,28 @@ impl<'a> Solver<'a> {
     }
 }
 
+fn asks_for(bounds: &[Assumed], trait_id: ItemId) -> bool {
+    bounds.iter().any(|it| it.trait_id() == trait_id)
+}
+
+/// Whether a bound asks this trait of the subject of `own`.
+fn asks_of_subject(
+    inference: &Inference,
+    met: &[(Assumed, Ty)],
+    own: Assumed,
+    trait_id: ItemId,
+) -> bool
+    requires met { HasMet inference.now.table met.now }
+    requires own { HasAssumption inference.now.table own }
+{
+    for &(other, _) in met {
+        if other.trait_id() == trait_id && are_equal(inference, other.subject(), own.subject()) {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_repeat(inference: &Inference, met: &[(Assumed, Ty)], own: Assumed) -> bool
     requires met { HasMet inference.now.table met.now }
     requires own { HasAssumption inference.now.table own }
@@ -480,14 +540,105 @@ fn has_other_impls(inference: &Inference, assumed: Assumed) -> bool
     }
 }
 
-/// Whether `other` asks something else of the subject of `own`, or asks anything of a type that contains it.
+/// Whether `other` asks something else of the subject of `own`, or mentions it anywhere else.
 fn is_beside(inference: &Inference, other: Assumed, own: Assumed) -> bool
     requires { HasAssumption inference.now.table other × HasAssumption inference.now.table own }
 {
     if are_equal(inference, other.subject(), own.subject()) {
         other.trait_id() != own.trait_id()
     } else {
-        has_subterm(inference, other.subject(), own.subject())
+        has_subterm(inference, other.bound(), own.subject())
+    }
+}
+
+/// The trait of a `dyn` that has the bound's subject as an argument.
+fn hiding_dyn(
+    items: &Items,
+    inference: &Inference,
+    table: &Table,
+    own: Assumed,
+) -> Option<ItemId>
+    requires own { HasAssumption inference.now.table own }
+    requires closed { IsClosed items.now }
+{
+    let subject = inference.head(own.subject());
+    if !matches!(subject, Head::Parameter(_)) {
+        return None;
+    }
+    for index in 0..table.len() {
+        let bound = Ty::from_index(index);
+        // Only a `dyn`'s bounds lack `Self`.
+        if let Head::Bound {
+            has_self: false,
+            trait_id,
+            ..
+        } = table.head_at(bound)
+            && has_argument_with(items, trait_id, table, bound, subject)
+        {
+            return Some(trait_id);
+        }
+    }
+    None
+}
+
+/// Whether one of the trait's arguments contains this. The type of an `Item = T` counts if the trait has a
+/// bound on it, since the `dyn` then hides that bound's impl too.
+fn has_argument_with(
+    items: &Items,
+    trait_id: ItemId,
+    table: &Table,
+    bound: Ty,
+    part: Head,
+) -> bool
+    requires has { Has table.now bound }
+    requires closed { IsClosed items.now }
+{
+    for &argument in table.children_at(bound) {
+        if (!matches!(table.head_at(argument), Head::Binding(_))
+            || is_bounded(items, trait_id, table, argument))
+            && table.contains_at(argument, part)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the trait has a bound on the associated type that this fixes, perhaps one of a supertrait.
+/// `Drop` doesn't count, as no name meets it.
+fn is_bounded(items: &Items, trait_id: ItemId, table: &Table, binding: Ty) -> bool
+    requires has { Has table.now binding }
+    requires closed { IsClosed items.now }
+{
+    let (dropped, mut owner, mut fixed) = (items.lang(LangItem::Drop), trait_id, binding);
+    while let Head::Binding(index) = table.head_at(fixed)
+        && items.has(owner, Sort::Trait)
+    {
+        let bounds = bounds_on(items, owner, index);
+        if bounds.as_slice().iter().any(|it| dropped != Some(it.1)) {
+            return true;
+        }
+        let (Some(base), Some(&inner)) =
+            (trait_at(items, owner, index), table.children_at(fixed).first())
+        else {
+            return false;
+        };
+        (owner, fixed) = (base, inner);
+    }
+    false
+}
+
+/// The trait of a trait's part, if that is a witness.
+fn trait_at(items: &Items, trait_id: ItemId, index: u32) -> Option<ItemId>
+    requires { IsClosed items.now }
+{
+    let item = items.find_known(trait_id)?;
+    let ItemKind::Trait(it) = item.kind() else {
+        return None;
+    };
+    match it.parts().get(index as usize)? {
+        Part::Witness(bound) => trait_in(item.table().head_at(*bound)),
+        _ => None,
     }
 }
 

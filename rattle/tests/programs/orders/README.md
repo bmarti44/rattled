@@ -29,19 +29,19 @@ A named impl is used only where its name is written. A `use orders::ByX;` just b
 | `ByX::cmp`, `<ByX as Ord>::cmp` | One of its functions, constants or associated types. |
 | `max::<ByX>(a, b)`, `Set<Reversed<ByX>>` | The parameter is `Point`, and the name meets each of its bounds that it can. It has to meet one, so `Vec<ByX>` is an error. |
 
-A function or an impl can't be used where these would mix a name with a default, as when `T: Ord + PartialOrd` infers `Ord` from a `Set<ByX>`. Writing `f::<ByX>` meets both. That goes for an impl that no call shows, such as one behind `[]`, a derive or a supertrait. The bounds that count are those on `T` or on a type that contains it, with those that their traits declare. So `bool: Run<T>` doesn't count, and a trait method's bounds aren't compared with its impl's.
+A name reaches a function only through its bounds. A function or an impl can't be used where these would mix a name with a default, as when `T: Ord + PartialOrd` infers `Ord` from a `Set<ByX>`. Writing `f::<ByX>` meets both. That goes for an impl that no call shows, such as one behind `[]`, a derive or a supertrait. The bounds that count are those that mention `T`, as `bool: Run<T>` does, with those that their traits declare and those of the method that is called.
 
 These are refused too, as they would run another impl than the one that was chosen:
 
 - A `dyn`, a returned `impl Trait` or an `into_iter`, if its impl rests on another impl than a search would find.
+- A name for `T` in a function that has a `dyn Run<T>` in its header, since a `dyn` hides which impls it was made with.
+- A name that also has an impl of a trait that the callee doesn't ask for, but could get from a blanket impl.
 - A name for a bound on anything but a parameter or an associated type, as in `where Point: Ord`.
 - A name for a bound that the callee may also get from a blanket impl.
 - A name for a bound whose operation is built in, such as `u8: PartialEq` or `E: From<E>`.
 - A name behind an associated type that a bound fixes, as in `T: IntoIterator<IntoIter = Counter>`.
 
-A name reaches a function only through its bounds. So another parameter's impl, a function that is passed in, and a blanket impl of a trait that no bound asks for all run what was chosen for them, which may be the default.
-
-A `dyn` hides the impls that its trait's arguments were given. A method's own bound on such an argument, or generic code that is given the `dyn`, gets the caller's impl, which may be another, so that both run. Such a program can get a verdict, which is about the code that runs.
+**A limit:** what the header doesn't show runs what was chosen for it, which may be the default, such as the impl of another type parameter, a function that is passed in, a returned `impl Trait`, or a `dyn` in a struct's field.
 
 ## Types
 

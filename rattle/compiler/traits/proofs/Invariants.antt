@@ -117,13 +117,15 @@ pub from Rattle.traits.crate.invariants.Lifetimes {𝓁} use
 pub from Rattle.traits.crate.invariants.Matching {𝓁} use
     matching-fit_together, matching-match_all, matching-match_children, matching-matched_by
 pub from Rattle.traits.crate.invariants.Mixing {𝓁} use
-    mixing-any_name_implements, mixing-bounds_on_fixed_types, mixing-chooses_named_impl,
-    mixing-chosen_impls, mixing-differ_by_name, mixing-has_named_impl,
+    mixing-any_name_implements, mixing-asks_of_subject, mixing-bounds_on_fixed_types,
+    mixing-chooses_named_impl, mixing-chosen_impls, mixing-differ_by_name,
+    mixing-has_argument_with, mixing-has_named_impl, mixing-hiding_dyn,
     mixing-impl-Solver-a-bypasses, mixing-impl-Solver-a-follow,
     mixing-impl-Solver-a-may_follow_by_blanket, mixing-impl-Solver-a-may_meet_bounds_of,
     mixing-impl-Solver-a-mixing_at, mixing-impl-Solver-a-mixing_in_bounds,
     mixing-impl-Solver-a-mixing_within, mixing-impl-Solver-a-name_for_fixed_type,
-    mixing-impl-Solver-a-replaced_part, mixing-impl-Solver-a-with_witnesses, mixing-is_held_by_type,
+    mixing-impl-Solver-a-passed_over, mixing-impl-Solver-a-replaced_part,
+    mixing-impl-Solver-a-with_witnesses, mixing-is_held_by_type, mixing-is_bounded,
     mixing-is_repeat, mixing-missing_default, mixing-replaces_default, mixing-rival_default
 pub from Rattle.traits.crate.invariants.Named {𝓁} use
     named-best_namesake, named-impl-Solver-a-confirm, named-name_implements, named-named_impl_in,

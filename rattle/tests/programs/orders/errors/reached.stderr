@@ -1,0 +1,61 @@
+error: this would use the default impl of `Show`, which bypasses the named one; wrap the type in a struct with its own impls
+  --> reached.rt:55:5
+   |
+55 |     keyed::<Two>(&0)
+   |     ^^^^^^^^^^^^^^^^
+
+error: this would use the default impl of `Run`, which bypasses the named one; wrap the type in a struct with its own impls
+  --> reached.rt:74:5
+   |
+74 |     run_with::<Three>(&0)
+   |     ^^^^^^^^^^^^^^^^^^^^^
+
+error: this would use the default impl of `Run`, which bypasses the named one; wrap the type in a struct with its own impls
+  --> reached.rt:82:5
+   |
+82 |     run_by::<Three, bool>(&0, &true)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a `dyn Run` here hides which impl a type has, so that can't be a named one; wrap the type in a struct with its own impls
+  --> reached.rt:96:5
+   |
+96 |     boxed::<Three>().run(&0)
+   |     ^^^^^^^^^^^^^^^^
+
+error: a `dyn Run` here hides which impl a type has, so that can't be a named one; wrap the type in a struct with its own impls
+   --> reached.rt:100:5
+    |
+100 |     run_hidden::<Three>(&0, &true)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this would use the default impl of `Show`, which bypasses the named one; wrap the type in a struct with its own impls
+   --> reached.rt:147:5
+    |
+147 |     beside::<Two, u8>(&0, &0)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this would use the default impl of `Show`, which bypasses the named one; wrap the type in a struct with its own impls
+   --> reached.rt:158:5
+    |
+158 |     beside_a_fixed_type::<Two>(&0)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this would use the default impl of `Show`, which bypasses the named one; wrap the type in a struct with its own impls
+   --> reached.rt:167:5
+    |
+167 |     both::<Two>(&0)
+    |     ^^^^^^^^^^^^^^^
+
+error: a `dyn Holds` here hides which impl a type has, so that can't be a named one; wrap the type in a struct with its own impls
+   --> reached.rt:204:5
+    |
+204 |     held_by::<Three>(&0, &true)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a `dyn Keeps` here hides which impl a type has, so that can't be a named one; wrap the type in a struct with its own impls
+   --> reached.rt:212:5
+    |
+212 |     kept_by::<Three>(&0, &true)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 10 errors

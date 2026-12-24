@@ -1,0 +1,218 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! In each of these, a function would run both the named impl and the default.
+
+trait Key {
+    fn key(&self) -> u8;
+}
+
+trait Show {
+    fn show(&self) -> u8;
+}
+
+trait Run<T> {
+    fn run(&self, value: &T) -> u8;
+}
+
+impl Key for u8 {
+    fn key(&self) -> u8 {
+        1
+    }
+}
+
+impl Key for u8 as Two {
+    fn key(&self) -> u8 {
+        2
+    }
+}
+
+impl Key for u8 as Three {
+    fn key(&self) -> u8 {
+        3
+    }
+}
+
+impl Show for u8 as Two {
+    fn show(&self) -> u8 {
+        2
+    }
+}
+
+// ---- A blanket impl gives another trait that the name has.
+
+impl<T: Key> Show for T {
+    fn show(&self) -> u8 {
+        self.key() + 10
+    }
+}
+
+fn keyed<T: Key>(value: &T) -> u8 {
+    value.show()
+}
+
+fn through_a_blanket_impl() -> u8 {
+    keyed::<Two>(&0)
+}
+
+// ---- An impl for another type rests on the default.
+
+impl<T: Key> Run<T> for bool {
+    fn run(&self, value: &T) -> u8 {
+        value.key()
+    }
+}
+
+fn run_with<T: Key>(value: &T) -> u8
+where
+    bool: Run<T>,
+{
+    value.key() + true.run(value)
+}
+
+fn through_an_argument() -> u8 {
+    run_with::<Three>(&0)
+}
+
+fn run_by<T: Key, R: Run<T>>(value: &T, by: &R) -> u8 {
+    value.key() + by.run(value)
+}
+
+fn through_a_parameter() -> u8 {
+    run_by::<Three, bool>(&0, &true)
+}
+
+// ---- A `dyn` hides what its impl rests on.
+
+fn boxed<T: Key + 'static>() -> Box<dyn Run<T> + Drop> {
+    Box::new(true)
+}
+
+fn run_hidden<T: Key>(value: &T, by: &dyn Run<T>) -> u8 {
+    value.key() + by.run(value)
+}
+
+fn into_a_dyn() -> u8 {
+    boxed::<Three>().run(&0)
+}
+
+fn through_a_dyn() -> u8 {
+    run_hidden::<Three>(&0, &true)
+}
+
+// ---- These are fine.
+
+impl<T> Run<T> for char {
+    fn run(&self, _value: &T) -> u8 {
+        0
+    }
+}
+
+fn by_an_impl_of_its_own() -> u8 {
+    run_by::<Three, char>(&0, &'a')
+}
+
+trait Plain {}
+
+impl Plain for u8 as Three {}
+
+fn next_key<T: Key + Drop>(values: &mut dyn Iterator<Item = T>) -> u8 {
+    match values.next() {
+        Some(value) => value.key(),
+        None => 0,
+    }
+}
+
+fn by_other_names(values: &mut dyn Iterator<Item = u8>) -> u8 {
+    next_key::<Three>(values) + keyed::<Three>(&0)
+}
+
+fn by_the_default() -> u8 {
+    keyed(&0u8) + run_with(&0u8) + run_by(&0u8, &true) + run_hidden(&0u8, &true)
+}
+
+// ---- Another type's bound doesn't make the name reach this one.
+
+impl Show for bool {
+    fn show(&self) -> u8 {
+        0
+    }
+}
+
+fn beside<T: Key, U: Show>(value: &T, other: &U) -> u8 {
+    value.show() + other.show()
+}
+
+fn past_a_parameter() -> u8 {
+    beside::<Two, u8>(&0, &0)
+}
+
+fn beside_a_fixed_type<T: Key>(value: &T) -> u8
+where
+    bool: Show,
+{
+    value.show() + true.show()
+}
+
+fn past_a_fixed_type() -> u8 {
+    beside_a_fixed_type::<Two>(&0)
+}
+
+// Asking for both doesn't help, as `T` then has `Show` in two ways.
+fn both<T: Key + Show>(value: &T) -> u8 {
+    value.show()
+}
+
+fn by_its_own_bound() -> u8 {
+    both::<Two>(&0)
+}
+
+// These are fine.
+fn beside_the_default() -> u8 {
+    beside(&0u8, &0u8) + beside_a_fixed_type(&0u8) + both(&0u8)
+}
+
+// ---- A `dyn` also hides the impls that its associated types have.
+
+trait Holds {
+    type Out: Key + Drop;
+
+    fn out(&self) -> Self::Out;
+
+    fn held(&self) -> u8 {
+        self.out().key()
+    }
+}
+
+impl Holds for bool {
+    type Out = u8;
+
+    fn out(&self) -> u8 {
+        0
+    }
+}
+
+trait Keeps: Holds {}
+
+impl Keeps for bool {}
+
+fn held_by<T: Key + Drop>(value: &T, by: &dyn Holds<Out = T>) -> u8 {
+    value.key() + by.held()
+}
+
+fn through_a_held_type() -> u8 {
+    held_by::<Three>(&0, &true)
+}
+
+fn kept_by<T: Key + Drop>(value: &T, by: &dyn Keeps<Out = T>) -> u8 {
+    value.key() + by.held()
+}
+
+fn through_a_supertrait() -> u8 {
+    kept_by::<Three>(&0, &true)
+}
+
+// These are fine.
+fn held_by_the_default() -> u8 {
+    held_by(&0u8, &true) + kept_by(&0u8, &true)
+}

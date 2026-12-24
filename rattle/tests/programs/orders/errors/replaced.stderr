@@ -1,10 +1,10 @@
-error: this would use the default impl of `Key`, which bypasses the named one
+error: this would use the default impl of `Key`, which bypasses the named one; wrap the type in a struct with its own impls
   --> replaced.rt:45:5
    |
 45 |     with_a_fixed_type(source)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: this would use the default impl of `Base`, which bypasses the named one
+error: this would use the default impl of `Base`, which bypasses the named one; wrap the type in a struct with its own impls
   --> replaced.rt:94:5
    |
 94 |     keyed
@@ -22,7 +22,7 @@ error: an impl here rests on another impl of `Iterator` than a search would find
 122 |     for _ in stock {}
     |              ^^^^^
 
-error: this would use the default impl of `Base`, which bypasses the named one
+error: this would use the default impl of `Base`, which bypasses the named one; wrap the type in a struct with its own impls
    --> replaced.rt:122:14
     |
 122 |     for _ in stock {}

@@ -201,8 +201,12 @@ pub fn mixed(items: &Items, mixing: Mixing) -> String {
             "`{}` is built in for the types of a bound here, so a named impl can't meet it",
             name_of(items, id)
         ),
+        Mixing::Hidden(id) => format!(
+            "a `dyn {}` here hides which impl a type has, so that can't be a named one; wrap the type in a struct with its own impls",
+            name_of(items, id)
+        ),
         Mixing::Bypassed(id) => format!(
-            "this would use the default impl of `{}`, which bypasses the named one",
+            "this would use the default impl of `{}`, which bypasses the named one; wrap the type in a struct with its own impls",
             name_of(items, id)
         ),
         Mixing::DefaultOnly(id, trait_id) => format!(

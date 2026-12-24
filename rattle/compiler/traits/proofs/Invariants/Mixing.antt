@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a name is refused where the default would run too.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Mixing {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -13,6 +14,12 @@ from Rattle.types.specs.Table use Has
 
 abbrev pub mixing-any_name_implements : goal.mixing-any_name_implements-given {0}
 mixing-any_name_implements = record { loop-walk = λ now. HasAll now.inference.now.table now.walk }
+
+abbrev pub mixing-asks_of_subject : goal.mixing-asks_of_subject-given {0}
+mixing-asks_of_subject = record {
+  loop-other =
+      λ now. loops.Counted now.other-iterator-initial now.other-iterator λ other-index. Unit;
+}
 
 abbrev pub mixing-bounds_on_fixed_types : goal.mixing-bounds_on_fixed_types-given {0}
 mixing-bounds_on_fixed_types = record {
@@ -37,9 +44,22 @@ mixing-chosen_impls = record {
 abbrev pub mixing-differ_by_name : goal.mixing-differ_by_name-given {0}
 mixing-differ_by_name = record { loop-pairs = λ now. HasPairs now.inference.now.table now.pairs }
 
+abbrev pub mixing-has_argument_with : goal.mixing-has_argument_with-given {0}
+mixing-has_argument_with = record {
+  loop-argument =
+      λ now. loops.Counted now.argument-iterator-initial now.argument-iterator λ argument-index. Unit;
+}
+
 abbrev pub mixing-has_named_impl : goal.mixing-has_named_impl-given {0}
 mixing-has_named_impl = record {
   loop-ty = λ now. loops.Counted now.ty-iterator-initial now.ty-iterator λ ty-index. Unit;
+}
+
+abbrev pub mixing-hiding_dyn : goal.mixing-hiding_dyn-given {0}
+mixing-hiding_dyn = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
 }
 
 abbrev pub mixing-impl-Solver-a-bypasses : goal.mixing-impl-Solver-a-bypasses-given {0}
@@ -78,6 +98,11 @@ mixing-impl-Solver-a-mixing_at = record {
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. Unit;
+}
+
+abbrev pub mixing-impl-Solver-a-passed_over : goal.mixing-impl-Solver-a-passed_over-given {0}
+mixing-impl-Solver-a-passed_over = record {
+  loop-id = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
 }
 
 abbrev pub mixing-impl-Solver-a-with_witnesses : goal.mixing-impl-Solver-a-with_witnesses-given {0}
@@ -126,6 +151,9 @@ mixing-is_held_by_type = record {
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. Unit;
 }
+
+abbrev pub mixing-is_bounded : goal.mixing-is_bounded-given {0}
+mixing-is_bounded = record { loop-table = λ now. Has now.table.now now.fixed }
 
 abbrev pub mixing-is_repeat : goal.mixing-is_repeat-given {0}
 mixing-is_repeat = record {
