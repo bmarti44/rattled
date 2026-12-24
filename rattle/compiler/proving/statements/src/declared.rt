@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the names around an item in a body.
 
 //! The names that the source declares around each clause. This is trusted.
 //!
 //! A clause that doesn't bind such a name would get the prelude's item of that name, like `length` or
 //! `max`. So the prelude's is withheld there, and no form of clause has to hide it.
-//! The same goes for what an import brings.
+//! The same goes for what an import brings, and for the names of a function around an item in its body,
+//! which has a file of its own.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 ghost { from Rattle.body.specs.Internal.Readers use HasNames };
@@ -26,6 +28,8 @@ pub struct Declared {
     names: Vec<(Location, Vec<Name>)>,
     /// Each function's body, with the function's names.
     bodies: BTreeMap<ItemId, (Location, Vec<Name>)>,
+    /// Each item in a body, after the function that has the body.
+    inner: Vec<(ItemId, Location)>,
     /// Each variable, as a child of its function.
     variables: BTreeSet<ItemId>,
     imports: Vec<Import>,
@@ -48,6 +52,7 @@ impl Declared {
         Declared {
             names: Vec::new(),
             bodies: BTreeMap::new(),
+            inner: Vec::new(),
             variables: BTreeSet::new(),
             imports: Vec::new(),
             levels: Vec::new(),
@@ -60,6 +65,10 @@ impl Declared {
         let mut names = Vec::new();
         add_members(summaries, item, &mut names);
         add_raw_generics(item, &mut names);
+        for around in functions_around(item) {
+            self.inner.push((around, Location::new(file, written.span())));
+            add_outer(summaries, item, around, &mut names);
+        }
 
         // A derived or inherited function has its type's or its impl's syntax.
         if let syntax::ItemKind::Function(function) = written.kind() {
@@ -76,7 +85,10 @@ impl Declared {
             }
         } else {
             add_fields(item, &mut names);
-            if matches!(written.kind(), syntax::ItemKind::Const { .. }) {
+            if matches!(
+                written.kind(),
+                syntax::ItemKind::Const { .. } | syntax::ItemKind::Static { .. }
+            ) {
                 self.bodies.insert(
                     item.id(),
                     (Location::new(file, written.span()), names.clone()),
@@ -130,6 +142,7 @@ impl Declared {
     /// Takes what `add_item` gave another.
     pub(crate) fn append_items(&mut self, other: &mut Declared) {
         self.names.append(&mut other.names);
+        self.inner.append(&mut other.inner);
         self.levels.append(&mut other.levels);
         self.generics.append(&mut other.generics);
         for (id, body) in std::mem::replace(&mut other.bodies, BTreeMap::new()) {
@@ -256,7 +269,8 @@ impl Declared {
         self.imports.as_slice()
     }
 
-    /// A variable counts throughout its function's body. A body with macros is all of another file.
+    /// A variable counts throughout its function's body, and in the items there. A body with macros is all of
+    /// another file.
     pub fn add_variables(&mut self, function: ItemId, file: u32, body: Ranged<'_>)
         requires { HasNames (read body) }
     {
@@ -273,12 +287,22 @@ impl Declared {
                 self.variables.insert(function.child(name));
             }
         }
+        self.withhold_from_inner(function, &names);
         self.names.push((scope, names));
+    }
+
+    fn withhold_from_inner(&mut self, function: ItemId, names: &[Name]) {
+        for (around, location) in &self.inner {
+            if *around == function {
+                self.names.push((*location, names.to_vec()));
+            }
+        }
     }
 
     pub(crate) fn has_variable(&self, function: ItemId, name: &str) -> bool {
         self.variables.contains(&function.child(name))
     }
+
 
     pub fn withhold_in(self, project: &mut antt::Project) {
         let Declared {
@@ -388,6 +412,45 @@ fn add_raw_generics(item: ItemRef<'_>, names: &mut Vec<Name>) {
         {
             names.push(Name::new(name));
         }
+    }
+}
+
+/// Those whose bodies an item is in, by its path. A constant or a static with a block counts too.
+fn functions_around(item: ItemRef<'_>) -> Vec<ItemId> {
+    let (mut around, mut found): (Option<ItemId>, _) = (None, Vec::new());
+    for name in item.path().as_str().split("::") {
+        if let Some(outer) = around {
+            if is_block(name) {
+                found.push(outer);
+            }
+            around = Some(outer.child(name));
+        } else {
+            around = Some(ItemId::root(name));
+        }
+    }
+    found
+}
+
+/// Like `block-1`, which no name in source is.
+fn is_block(name: &str) -> bool {
+    name.starts_with("block-")
+}
+
+/// The generics and the parameters of a function around an item. As in Rust, the item can't name them.
+fn add_outer(summaries: &Summaries, item: ItemRef<'_>, around: ItemId, names: &mut Vec<Name>) {
+    add_summarized(summaries, around, names);
+    if let Some(outer) = item.items().find(around) {
+        let generics = outer.get().generics();
+        names.extend(generics.level().cloned());
+        for level in generics.levels() {
+            names.push(level.name().clone());
+        }
+        for parameter in &outer.parameters() {
+            if let ParameterRef::Type(name) | ParameterRef::Const(name) = *parameter {
+                names.push(Name::new(name));
+            }
+        }
+        add_members(summaries, outer, names);
     }
 }
 

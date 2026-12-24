@@ -125,7 +125,6 @@ The compiler accepts each of these with no warning. They are easy to write by ac
 - `T-Trait` and `result-Trait` go by a trait's declared name. So with a renamed import they can mean another bound than the one that is written so.
 - A clause is AnTT: `--` starts a comment, `^` is a power, `-` stops at 0 and a division by 0 gives 0.
 - A name or an operator that a clause imports means whatever its crate defines. In an ordinary function's `spec`, an operator can take a whole triple and give it another meaning.
-- An item inside a function sees none of the generics, parameters or variables around it. In its clauses and imports, such a name can be the prelude's or an import's.
 - `types.SAFE` doesn't name a constant that the root only imports, nor one in a module, an impl or a body, nor one that runs at each use, as with a `Vec`. It can then be a variant, even one that a macro declares. After `struct SAFE`, a `const SAFE` that no clause can name, such as a reference or a float, leaves it meaning the struct.
 - `types.LIMIT` is whatever the code defines, so editing that constant changes each claim that cites it, with no edit to a contract.
 - Inside a module, `types.LIMIT` is still the crate root's. Write `types.window-LIMIT`. That is the module's constant, even if a function `window` has one inside it.

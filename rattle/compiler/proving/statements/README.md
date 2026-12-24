@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: where a spec or a variant needs parentheses, what a table or a mark may say, and `ExactClone` is gone. -->
+<!-- Changed by the Rattled project in many places. The history says what and why. -->
 # Contracts
 
 A function's contract is one `spec`, which is any predicate on its run. The other clauses are sugar for one.
@@ -542,7 +542,7 @@ A crate's `types` has its structs, its enums and all their variants. If a type a
 
 Every clause has the names of `logic/generated/src/Prelude.antt`, such as `length` and `max`, except those that the source declares around it. Those are its item's parameters and fields, the parameters of its trait or of what it defines, the ghost members of each trait that it is in or names, and, in a body, any of that body's variables. Such a name means what the clause binds it to, or is an error. To use the prelude's item there, rename the other, or export the item from `specs/`.
 
-A clause can't name the crate's own functions or types, so `max` and `Option` are the prelude's even if the crate defines them. Nor does a name count if it is a ghost field's, or a parameter that a trait has in a pattern or from a macro. A variable of dead code doesn't count, nor does a variable or a generic of an enclosing function, since no live code there can name it. AnTT's own names, such as `tt` and `Unit`, can't be withheld.
+A clause can't name the crate's own functions or types, so `max` and `Option` are the prelude's even if the crate defines them. Nor does a name count if it is a ghost field's, or a parameter that a trait has in a pattern or from a macro. A variable of dead code doesn't count. In an item inside a function, that function's generics, parameters and variables do, since the item can't name them. AnTT's own names, such as `tt` and `Unit`, can't be withheld.
 
 A variable or a field called `specs`, `types` or `contracts` hides that module from each clause that binds it. A field may be called `result`. So may a function's parameter, unless one of its clauses has `result` or a name like `result-model`. A ghost may have none of those names, and nothing that a clause binds may be called `tt`. In a function with a clause, a function pointer can't be called `the`, since its contract would be `the-fn`.
 

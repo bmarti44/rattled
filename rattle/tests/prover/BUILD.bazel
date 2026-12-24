@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: clauses.sh is new.
+# Changed by the Rattled project: the tests `clauses` and `lookalikes`.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -35,6 +35,7 @@ _CORE = ["//library/core:core_files"]
         ("inherited", "medium", []),
         ("large", "medium", []),
         ("linking", "large", ["//tests/language/linked/low:low_files"]),
+        ("lookalikes", "large", _CORE),
         ("owed", "large", []),
         ("paths", "medium", _CORE),
         ("printing", "large", []),
