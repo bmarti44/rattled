@@ -52,8 +52,56 @@ CLEAR = ("returned ", "panicked")  # those that the topic "faults" allows
 with (ROOT / "docs/known-problems.csv").open(encoding="utf-8") as rows:
     STANDING = {row["id"] for row in csv.DictReader(rows) if row["status"] in ("open", "limit")}
 DROPS = r"(?:^drop #\d+\n)+", lambda drops: "".join(sorted(drops[0].splitlines(keepends=True)))
+
+
+def drop_of(clone):
+    """The line that a clone's drop logs."""
+    return f"drop #{int(clone.partition('#')[2]) + 1000}" if clone.startswith("clone #") else None
+
+
+def without_comparing(ours, rust):
+    """Leaves out what an iterator's `eq` or `ne` does before it knows the result, if Rust compared no elements there.
+
+    That is each `eq`, and each clone with its drop. The other drops may come in another order.
+    """
+    before = r"^(?:(?:clone|eq|drop) #.*\n)+(?=false: bool\n(?:true|false): bool\n)"
+
+    def rest(events):
+        lines = [line for line in events[0].splitlines() if not line.startswith("eq #")]
+        for clone in [line for line in lines if drop_of(line) in lines]:
+            lines.remove(clone)
+            lines.remove(drop_of(clone))
+        return "".join(f"{line}\n" for line in sorted(lines))
+
+    if any("eq #" in events[0] for events in re.finditer(before, rust, re.MULTILINE)):
+        return ours, rust
+    return [re.sub(before, rest, text, flags=re.MULTILINE) for text in (ours, rust)]
+
+
+def without_unused_clones(ours, rust):
+    """Leaves out each clone of ours, or pair of clones, that is dropped at once, where Rust doesn't have the same."""
+    lines, others, kept = ours.split("\n"), rust.split("\n"), []
+    while lines:
+        for count in (1, 2):
+            unused = lines[: 2 * count]
+            if unused[count:] == [drop_of(clone) for clone in unused[:count]] and others[: 2 * count] != unused:
+                del lines[: 2 * count]
+                break
+        else:
+            kept.append(lines.pop(0))
+            others = others[1:]
+    return "\n".join(kept), rust
+
+
+def with_ended(ours, rust):
+    """Takes Rust's text for ours if it only shows an iterator where ours has a `Fuse` that dropped it."""
+    ended = re.escape("Fuse { iter: None }")
+    same = re.fullmatch(re.escape(ours).replace(ended, r"Fuse \{ iter: (?:None|Some\(.*\)) \}"), rust)
+    return (rust, rust) if same else (ours, rust)
+
+
 # For each known problem, what a program has to have for it to show, and what it changes in the output: the text that
-# this finds, and what to put there so that both sides are the same.
+# this finds, and what to put there so that both sides are the same. Or a function makes them so, from ours and Rust's.
 KNOWN = {
     "FE29": (r"\[\.\., [^\]\n]+, [^\]\n]+\]", *DROPS),
     "FE40": (r"(^|\{ )\[.*\].*=>|\blet \[", *DROPS),
@@ -63,7 +111,10 @@ KNOWN = {
     "RT4": (r"\{x:#?\?\}", r'^".*\b(Once|FlattenCompat) \{.*": String$|^".*\bItem \{ opt: .*": String$', "an iterator"),
     "RT5": (r"\.split_inclusive\(.*\)\.rev\(\)", r"^'.+': char\n", ""),
     "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
-    "RT7": (r"\bx\.eq\(", r"^(clone|eq|drop) #.*\n", ""),
+    # An argument that is a reference is none of an iterator's. No program has `(&mut x).eq(..)`.
+    "RT7": (r"\bx\.(eq|ne)\((?![&\"])", without_comparing),
+    "RT12": (r"\brepeat_n\([^\0]*\.(count|nth|skip|step_by)\(", without_unused_clones),
+    "RT11": (r"\.fuse\(\)", with_ended),  # the last, since it compares all of both texts
 }
 ASKS_TOO_MUCH = re.compile(r"(\b(reserve|repeat|with_capacity)\(|\bvec!\[[^;\n]*; )(i\()?usize::MAX")
 
@@ -363,7 +414,8 @@ def explain(source, first, second):
     for some in [*([row] for row in rows), rows]:  # one alone, if that is enough
         alike = [first, second]
         for row in some:
-            alike = [re.sub(*KNOWN[row][1:], text, flags=re.MULTILINE) for text in alike]
+            change = KNOWN[row][1:]
+            alike = change[0](*alike) if callable(change[0]) else [re.sub(*change, text, flags=re.MULTILINE) for text in alike]
         if alike[0] == alike[1]:
             return " and ".join(some)
     return ""

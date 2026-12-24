@@ -323,7 +323,10 @@ In a few places the library does something else than Rust's, whose documentation
 - **The `Debug` text of some iterators is another,** as of those from `iter::once`, `flat_map` and `flatten`.
 - **`split_inclusive(f).rev()` on text doesn't call `f` on the last character.**
 - **`take(n).rev()` drops the elements that it skips from last to first,** also those of an array.
-- **An iterator's `eq` compares elements until two differ,** even if both lengths are known and differ.
+- **An iterator's `eq` and `ne` compare elements until two differ,** even if both lengths are known and differ. So less can be left in `x` after `(&mut x).ne(y)`.
+- **`nth`, `skip`, `step_by` and `count` clone each element of `repeat_n` that they pass over,** and drop the clone. So does `take(n).count()` after `repeat`.
+
+In one place it does something else than Rust's documentation says. There, `Fuse` is a no-op on a `FusedIterator`. Here `fuse()` drops every iterator as soon as that ends, so what it holds is dropped earlier, and its `Debug` text is then `Fuse { iter: None }`. It gives the same elements.
 
 A collection's capacity fits an `isize`, also for elements without a size, such as `()`. The contracts of `capacity` and `reserve_exact` promise that. So `Vec::<()>::with_capacity(usize::MAX)` counts as out of memory, where Rust allows it.
 

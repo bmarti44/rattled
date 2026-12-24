@@ -149,6 +149,67 @@ class Explaining(unittest.TestCase):
         for new in ("drop #1\n", "eq #1 #2\n", "1: u8\n"):
             self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST + new), "")
 
+    def only_explains(self, row, source, ours, rust, *others):
+        """The row explains the case that was found, and none where ours is one of the others instead."""
+        self.assertEqual(random_tests.explain(source, ours, rust), row)
+        for other in others:
+            self.assertNotEqual(other, ours)
+            self.assertEqual(random_tests.explain(source, other, rust), "", other)
+
+    def test_an_iterator_that_compares_its_length_first(self):
+        result = "false: bool\nfalse: bool\n10 live\n"
+        ours = "new 0#13\nclone #7\nclone #8\neq #1007 #11\ndrop #11\ndrop #12\ndrop #1007\ndrop #1008\ndrop #13\n" + result
+        rust = "new 0#13\ndrop #11\ndrop #12\ndrop #13\n" + result
+        for call in ("x.eq(vec![(loud(0),loud(1))].into_iter())", "x.ne([loud(0)].into_iter())"):
+            self.only_explains(
+                "RT7",
+                call,
+                ours,
+                rust,
+                ours.replace("drop #1008\n", ""),  # a leak
+                ours.replace("drop #1008\n", "drop #1008\ndrop #1008\n"),
+                ours.replace("drop #12\n", ""),
+                ours.replace("false: bool\n10", "true: bool\n10"),
+                ours.replace("new 0#13\n", "new 0#13\nclone #1\ndrop #1001\n1: u8\n"),  # before the call
+            )
+            # Rust compared elements too, but with the sides swapped.
+            self.assertEqual(random_tests.explain(call, ours, ours.replace("#1007 #11", "#11 #1007")), "")
+        for call in ("x.eq(&loud(0))", "(&mut x).ne([loud(0)].into_iter())"):
+            self.assertEqual(random_tests.explain(call, ours, rust), "")
+
+    def test_an_iterator_that_keeps_what_has_ended(self):
+        ours = 'false: bool\n"(2, Fuse { iter: None })": String\n0 live\n'
+        rust = ours.replace("None", "Some(5..=3)")
+        self.only_explains(
+            "RT11",
+            "(3..=3u8).fuse()",
+            ours,
+            rust,
+            ours.replace("None", "Some(4..=3)"),
+            ours.replace("2", "3"),
+            ours.replace("0 live", "1 live"),
+        )
+        self.assertEqual(random_tests.explain("(3..=3u8).fuse()", rust, ours), "")
+
+    def test_clones_that_are_passed_over(self):
+        source = "let mut x = std::iter::repeat_n((loud(1),loud(1)),2).cycle().take(7).fuse(); x.count()"
+        used = "clone #1001\nclone #1002\n{}drop #2001\ndrop #2002\n6: usize\n"
+        ours, rust = used.format("clone #2001\nclone #2002\ndrop #3001\ndrop #3002\n"), used.format("")
+        self.only_explains(
+            "RT12",
+            source,
+            ours,
+            rust,
+            ours.replace("drop #3001\ndrop #3002\n", "drop #3002\ndrop #3001\n"),
+            ours.replace("clone #2002\n", ""),
+            ours.replace("drop #3002\n", ""),
+            ours.replace("6", "5"),
+        )
+        self.assertEqual(random_tests.explain(source, rust, ours), "")  # ours lacks some
+        one = "clone #1\ndrop #1001\n1: usize\n"
+        self.only_explains("RT12", "repeat_n(loud(1),2).count()", one, "1: usize\n", one.replace("1001", "1"))
+        self.assertEqual(random_tests.explain("vec![loud(1)].into_iter().count()", one, "1: usize\n"), "")
+
     def test_a_fixed_problem_explains_nothing(self):
         random_tests.STANDING.remove("FE40")
         self.assertEqual(random_tests.explain(self.ARRAY, self.RATTLE, self.RUST), "")
