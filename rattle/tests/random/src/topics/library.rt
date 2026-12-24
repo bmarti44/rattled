@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: more of the library's own methods, paths from a reference, `eq` by value, and no backward range on an empty map, which only we refuse if it never had an entry.
+// Changed by the Rattled project: more of the library's own methods, paths from a reference, `eq` by value, and no backward range on an empty map, which only we refuse if it has no node.
 
 //! The methods of `core` and `std`, on values that log, and against a trait's methods of the same names.
 //!
@@ -224,7 +224,7 @@ source: std::iter::repeat_n($item,$small) std::iter::repeat_with(||$item).take($
 owning: source(vec![$items]) source(vec![$items]) vec![$items].into_iter() [$items].into_iter() $new_option.into_iter() std::iter::once($item)
 adapter: fuse() cycle().take(7) inspect(|v|show(v)) map_while($partial-bare) scan(0,|n,v|{*n+=1;(*n!=2).then_some(v)}) map($mapping-bare) filter($predicate-bare) filter_map($partial-bare) take_while($predicate-bare) skip_while($predicate-bare) enumerate() take($small) skip({mute();$small}) step_by({mute();$small+1}) chain($owning) zip({mute();$owning}) flat_map({mute();$partial-bare}) map({mute();|v|vec![Some(v),None]}).flatten() rev() peekable()
 method_iterator: $call1-next_if($predicate-bare) $call1-next_if_eq(&$item) $call0-peek_mut() $call1-rposition($predicate-bare) $call2-try_fold(loud(7),|_,v|(key($N,&v)>0).then(||loud(8))) $call1-try_for_each(|v|(key($N,&v)>0).then_some(()).ok_or(v)) $call0-next() $call0-next() $call0-next() $call0-next_back() $call0-next_back() $call0-len() $call0-peek() $call0-by_ref().$adapter mute();$call1-nth($small) mute();$call1-nth_back($small) $call1-find($predicate-bare) $call1-rfind($predicate-bare) $call1-find_map($partial-bare) $call1-position($predicate-bare) $call1-any($predicate-bare) $call1-all($predicate-bare) $consumer $consumer $consumer $consumer $consumer $consumer $consumer
-consumer: $by_value-eq($owning) $by_value-ne($owning) $call1-cmp($owning) $call0-is_sorted() $call2-rfold(loud(7),|_,_|loud(8)) $call1-map($mapping-bare) $call1-take($small) $call0-rev() $call2-fold(loud(7),|_,_|loud(8)) $call1-reduce(|v,_|v) $call1-for_each(|v|show(&v)) $call0-count() mute();$call0-last() $call0-min() $call0-max() $call1-min_by($ordering-bare) $call1-max_by($ordering-bare) mute();$call1-min_by_key($keyed-bare) mute();$call1-max_by_key($keyed-bare)
+consumer: $by_value-eq($owning) $by_value-ne($owning) $call1-cmp($owning) $call0-is_sorted() $call2-rfold(loud(7),|_,_|loud(8)) $call1-map($mapping-bare) $call1-take($small) $call0-rev() $call2-fold(loud(7),|_,_|loud(8)) $call1-reduce(|v,_|v) $call1-for_each(|v|show(&v)) $call0-count() mute();$call0-last() $call0-min() $call0-max() $call1-min_by($ordering-bare) $call1-max_by($ordering-bare) $call1-min_by_key($keyed-bare) $call1-max_by_key($keyed-bare)
     let r = x.collect::<Vec<_>>()
     let r: (Vec<_>, Vec<_>) = x.partition($predicate-bare)
     let r: (Vec<_>, Vec<_>) = x.enumerate().unzip()
