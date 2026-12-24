@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a check can describe some of its definitions.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -97,6 +98,8 @@ pub struct Project {
     pub(crate) indirect: BTreeSet<String>,
     /// The definitions whose bytes are wanted, each after antt's name for its module.
     pub(crate) computed: Vec<(String, String)>,
+    /// Those that [`Report::described`] is to have.
+    pub(crate) described: Vec<(String, String)>,
     pub(crate) handles: Handles,
     redirects: BTreeMap<Path, Path>,
     /// Those of the interfaces' items.
@@ -317,6 +320,11 @@ impl Project {
     /// Has the check compute a generated definition, whose type is `Option (List ℕ)`.
     pub fn compute(&mut self, path: &Path, item: &str) {
         self.computed.push((path.0.join(JOINER), item.to_string()));
+    }
+
+    /// Has the check describe a generated definition, for [`crate::Report::described`].
+    pub fn describe(&mut self, path: &Path, item: &str) {
+        self.described.push((path.0.join(JOINER), item.to_string()));
     }
 
     /// A copy with no file, generated module or interface.

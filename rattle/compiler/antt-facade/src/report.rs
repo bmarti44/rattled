@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a check can describe some of its definitions.
 
 //! The result of a check.
 
@@ -39,7 +40,7 @@ pub struct Report(pub(crate) Result<Accepted, Vec<Error>>);
 pub(crate) struct Accepted {
     pub(crate) interface: Vec<u8>,
     pub(crate) computed: Vec<Vec<u8>>,
-    pub(crate) axioms: Vec<String>,
+    pub(crate) described: Vec<String>,
 }
 
 impl Report {
@@ -62,9 +63,11 @@ impl Report {
         bytes.map_or(&[], Vec::as_slice)
     }
 
-    /// Each accepted axiom's name, where its library is, and its statement. A check gives none.
-    pub fn axioms(&self) -> Names {
-        Names(self.0.as_ref().map_or(Vec::new(), |it| it.axioms.clone()))
+    /// Of [`crate::Project::describe_axioms`], each accepted axiom's name, where its library is, and its statement.
+    /// Of a check, each definition that it was told to describe, as antt's kernel holds it: a line with its type, and
+    /// one with its body.
+    pub fn described(&self) -> Names {
+        Names(self.0.as_ref().map_or(Vec::new(), |it| it.described.clone()))
     }
 
     pub fn error_count(&self) -> usize {
@@ -157,7 +160,7 @@ impl Paths {
     }
 
     /// It goes in the libraries' order, since one's name may begin another's.
-    fn put_in(&self, message: String) -> String {
+    pub(crate) fn put_in(&self, message: String) -> String {
         let mut found = BTreeSet::new();
         for (at, _) in self.starts.iter().flat_map(|it| message.match_indices(it)) {
             let names = self.lengths.iter().filter_map(|it| message.get(at..at + it));

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a description names no piece.
 
 //! A generated module that is large enough to be divided, as an author's file sees it.
 
@@ -189,6 +190,31 @@ fn an_author_neither_sees_nor_names_a_piece() {
     assert!(!error.message().contains("piece"), "{error:?}");
 
     assert_eq!(refusal("from Own.piece'0 use Number").location_id(), FILE);
+}
+
+/// A private module of this size has pieces, and an exported one has layers. The last check takes those from its cache.
+#[test]
+fn a_description_finds_its_piece_and_names_none() {
+    let described = |is_exported: bool, item: &str| {
+        let mut module = large(|_| None);
+        for index in 0..512 {
+            let ty = Term::pi("_", own("N9"), Term::Universe(0));
+            module.define(&format!("more{index}"), ty, Term::lambda("given", own("N7")), false, index);
+        }
+        let mut project = project_of(module);
+        if is_exported {
+            project.export(&path(&["Own"]));
+        }
+        project.describe(&path(&["Own"]), item);
+        let cache = std::env::temp_dir().join(format!("antt-facade-{}-described", std::process::id()));
+        antt_facade::check(project, cache.to_str().unwrap(), 4)
+    };
+
+    let expected = "\"Own.more7\" {𝓁} : \"Own.N9\" {𝓁} → Type 0\n\"Own.more7\" = λ given. \"Own.N7\" {𝓁}\n\n";
+    for is_exported in [false, true, true] {
+        assert_eq!(described(is_exported, "more7").described().get(0), expected);
+    }
+    assert!(described(false, "missing").error(0).message().contains("`missing` isn't there"));
 }
 
 #[test]

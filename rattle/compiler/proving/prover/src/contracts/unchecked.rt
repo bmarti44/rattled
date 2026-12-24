@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `contracts` is new.
 
 //! Lets a theorem step check its crate's contracts too, which saves loading the crates below it twice.
 
@@ -120,6 +121,11 @@ impl Unchecked {
             specified: IdVec::new(),
         };
         Ok((unchecked, own, debts))
+    }
+
+    #[never_panics]
+    pub fn contracts(&self) -> &Module {
+        &self.contracts
     }
 
     /// `hiding` must not have revealed the crate yet.

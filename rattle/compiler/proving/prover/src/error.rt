@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no clause may have the name that `--explain` is given.
 
 //! Why a step failed.
 
@@ -29,6 +30,8 @@ pub enum Error {
     WrongLangItem(Name, &'static str),
     /// No function's name starts with this root.
     NoSuchFunction(Name),
+    /// No clause's definition has such a name.
+    NoSuchClause(Name),
     /// This is listed as an unproved module, and another kind of item has that path.
     NotOnlyAModule(Name),
     /// A closure's text doesn't parse on its own.

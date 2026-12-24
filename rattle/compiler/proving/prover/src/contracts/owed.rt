@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause named `Value` or `Members` is no declaration.
 
 //! `specs/Impls.antt` and `proofs/Impls.antt`, which give the ghost members that impls leave out.
 //!
@@ -446,8 +447,9 @@ const BEFORE_A_NAME: [&str; 9] = [
     "impl",
 ];
 
+/// For what a crate's `types` cite, which is never a clause. Of a definition, [`is_declaration`] knows.
 #[never_panics]
-pub(crate) fn is_declaration(name: &Name) -> bool {
+pub(crate) fn names_a_declaration(name: &Name) -> bool {
     let Some((owner, part)) = name.as_str().rsplit_once("-") else {
         return false;
     };
@@ -455,21 +457,16 @@ pub(crate) fn is_declaration(name: &Name) -> bool {
     (part == "Members" || part == "Value") && !BEFORE_A_NAME.contains(&last)
 }
 
-/// An impl for a type such as `Box<Value>` has a declaration's name too.
+/// Whether this is a trait's `Members` or a type's `Value`, which have these sorts. A clause may have such a name
+/// too, but is of the sort of its body. An impl for a type such as `Box<Value>` may, and gives no type.
 #[never_panics]
-fn gives_a_type(mut ty: &Term) -> bool {
+pub(crate) fn is_declaration(definition: &Definition) -> bool {
+    let mut ty = &definition.ty;
     while let Term::Pi(_, _, result) | Term::InstancePi(_, _, result) = ty {
         ty = result;
     }
-    matches!(
-        ty,
-        Term::Universe(_)
-            | Term::UniverseAboveLevel(_)
-            | Term::UniverseAt(_)
-            | Term::UniverseOfBody
-            | Term::OwnUniverse
-            | Term::UniverseAboveBothLevels
-    )
+    names_a_declaration(&definition.name)
+        && matches!(ty, Term::UniverseAboveLevel(1) | Term::Universe(0))
 }
 
 /// Their names, with all that they cite.
@@ -477,7 +474,7 @@ fn gives_a_type(mut ty: &Term) -> bool {
 fn find_declarations(library: &ItemPath, definitions: &[Definition]) -> BTreeSet<Name> {
     let (mut unread, mut pending) = (BTreeMap::new(), Vec::new());
     for definition in definitions {
-        if is_declaration(&definition.name) && gives_a_type(&definition.ty) {
+        if is_declaration(definition) {
             pending.push(definition.name.clone());
         }
         unread.insert(definition.name.clone(), definition);

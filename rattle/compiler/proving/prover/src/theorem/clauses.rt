@@ -1,0 +1,217 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Shows a reader what antt made of each clause, since its text can read as something else.
+
+ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+
+use super::{
+    StatedCrate, begin_project, check_inputs, dispensable, empty_library, first_refusals, state_crate,
+};
+use crate::closures::returned::Hidden;
+use crate::contracts::owed::is_declaration;
+use crate::contracts::reaching::Step;
+use crate::generated::solve_all;
+use crate::headers::validating::Validation;
+use crate::select::Selection;
+use crate::{Contracts, Crate, Error, Interfaces, Prover};
+use antt::{File, Location, Module, Subterms, Term};
+use base::{ItemPath, Name, Span, checked};
+use codegen::Unit;
+use elaborate::Elaborated;
+use pool::Pool;
+use resolve::Definitions;
+use statements::{Library, Stated};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A definition's library, and its name there.
+type Cited = (ItemPath, Name);
+
+/// An author's text: its file, where it ends there, and how long it is.
+type Text = (u32, u32, u32);
+
+impl Prover {
+    /// Gives each clause that the selection picks, in the order of the source: where it is, and the definition
+    /// that it became, as antt's kernel holds it. A trial of a crate that isn't given its own contracts can do
+    /// this, and it proves nothing.
+    pub fn describe_clauses(
+        &self,
+        source: &Crate<'_>,
+        mut definitions: Definitions,
+        whole: &Unit,
+        bodies: &[Elaborated],
+        known: Vec<Contracts>,
+        interfaces: &Interfaces,
+        specs: Vec<File>,
+        selection: Selection<'_>,
+        pool: &Pool,
+    ) -> Result<Vec<(Location, String)>, Vec<Error>>
+        panics_only_if { AnttMayPanic }
+    {
+        let krate = source.name;
+        check_inputs(&definitions, whole, &known)?;
+        let hidden = Hidden::reveal(&mut definitions, &known)?;
+        let solved = solve_all(definitions.items(), bodies, pool)?;
+        let StatedCrate {
+            known,
+            headers,
+            stated,
+            validation,
+            private,
+            unchecked,
+            ..
+        } = state_crate(
+            source,
+            definitions,
+            &hidden,
+            whole,
+            &solved,
+            known,
+            specs,
+            pool,
+        )?;
+        let Validation {
+            errors: undescribed,
+            ..
+        } = validation;
+        let Stated {
+            private_contracts,
+            closures,
+            declared,
+            errors,
+            ..
+        } = stated;
+        let refused = first_refusals(selection.statement_errors(&headers, &errors), undescribed);
+        if !refused.is_empty() {
+            return Err(refused);
+        }
+
+        let (in_private, in_closures) = (
+            Library::PrivateContracts.path(krate),
+            Library::Closures.path(krate),
+        );
+        let mut modules = vec![
+            (in_private.clone(), &private_contracts),
+            (goals::Library::Private.path(krate), &private.definitions),
+            (in_closures.clone(), &closures),
+        ];
+        if let Some(exported) = &unchecked {
+            modules.push((Library::Contracts.path(krate), exported.contracts()));
+        }
+        let (places, clauses) = clauses_in(modules, selection.only)?;
+
+        let (mut project, mut hiding) = begin_project(
+            self.project_over(&known, interfaces, Step::Trial),
+            &headers,
+            &known,
+            krate,
+            unchecked,
+            private,
+            selection,
+            pool,
+        );
+        declared.withhold_in(&mut project);
+        hiding.add_on(&mut project, in_private, private_contracts, pool);
+        hiding.add_on(&mut project, in_closures, closures, pool);
+        project.add_module(empty_library(krate), Module::new());
+        if let Some(mut mentions) = dispensable(krate, selection) {
+            for (library, name) in &clauses {
+                mentions.add_item(library, name);
+            }
+            project.drop_unmentioned(mentions, pool);
+        }
+        let described = self.describe(project, &clauses, pool)?;
+        let mut all = Vec::new();
+        for ((place, has_type), held) in places.into_iter().zip(described) {
+            let shown = if has_type { held } else { without_type(&held) };
+            all.push((place, shown));
+        }
+        Ok(all)
+    }
+}
+
+/// A type is a line of its own, and tells a reader nothing unless its author wrote some of it.
+#[never_panics]
+fn without_type(held: &str) -> String {
+    String::from(held.split_once("\n").map_or(held, |(_, body)| body))
+}
+
+#[never_panics]
+fn texts_in(term: &Term) -> BTreeSet<Text> {
+    let mut texts = BTreeSet::new();
+    for subterm in Subterms::of(term) {
+        if let Term::Snippet(snippet) = subterm {
+            let (file, span) = (snippet.location().file(), snippet.location().span());
+            let len = checked::to_u32(snippet.text().trim_end().len());
+            texts.insert((file, span.start().saturating_add(len), len));
+        }
+    }
+    texts
+}
+
+/// The definitions whose names start with one of these and that have an author's text, in the order of the source:
+/// where that is, and whether it is in the type. One with fewer texts comes before one that repeats them, so
+/// `f-requires-NAME` is there and `f-io-requires` only for the rest. Last are those with none in the body, such as
+/// `T-only-ghosts`, whose type repeats all of a trait. A text ends at one place, so `f-specified` only repeats
+/// `f-triple-0-as-written`. A type's or a trait's declaration is no clause, and may move to another library.
+#[never_panics]
+fn clauses_in(
+    modules: Vec<(ItemPath, &Module)>,
+    only: &[&str],
+) -> Result<(Vec<(Location, bool)>, Vec<Cited>), Vec<Error>> {
+    let mut found = BTreeMap::new();
+    for (library, module) in modules {
+        for definition in module.definitions() {
+            let name = definition.name.as_str();
+            if is_declaration(definition) || !only.iter().any(|it| name.starts_with(*it)) {
+                continue;
+            }
+            let (in_type, in_body) = (texts_in(&definition.ty), texts_in(&definition.body));
+            let count = in_type.len().saturating_add(in_body.len());
+            if count > 0 {
+                let position = (in_body.is_empty(), count, found.len());
+                let clause = (library.clone(), definition.name.clone());
+                found.insert(position, (in_type, in_body, clause));
+            }
+        }
+    }
+
+    let mut errors = Vec::new();
+    for prefix in only {
+        if !found.values().any(|it| it.2.1.as_str().starts_with(*prefix)) {
+            errors.push(Error::NoSuchClause(Name::new(prefix)));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    let (mut shown, mut in_order) = (BTreeSet::new(), BTreeMap::new());
+    for (_, (in_type, in_body, clause)) in found {
+        let of_type = first_new(in_type, &mut shown);
+        let of_body = first_new(in_body, &mut shown);
+        if let Some(text) = of_type.or(of_body) {
+            in_order.insert(text, (of_type.is_some(), clause));
+        }
+    }
+
+    let (mut places, mut clauses) = (Vec::new(), Vec::new());
+    for ((file, end, len), (has_type, clause)) in in_order {
+        let place = Location::new(file, Span::new(end.saturating_sub(len), len));
+        places.push((place, has_type));
+        clauses.push(clause);
+    }
+    Ok((places, clauses))
+}
+
+/// The first of these that ends where none in `shown` does, which then has them all.
+#[never_panics]
+fn first_new(texts: BTreeSet<Text>, shown: &mut BTreeSet<(u32, u32)>) -> Option<Text> {
+    let mut first = None;
+    for text in texts {
+        if shown.insert((text.0, text.1)) && first.is_none() {
+            first = Some(text);
+        }
+    }
+    first
+}

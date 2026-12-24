@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
-// however it is spelled, a step that shows MIR, and checks in code that no theorem covers.
+// however it is spelled, a step that shows MIR, checks in code that no theorem covers, and `--explain`.
 
 //! The command line.
 
@@ -91,6 +91,9 @@ options:
   --trial                   report what is unproved, and write no theorem; the full step can still
                             fail after it, as on an asm fn's bytes
   --no-callees              with --trial and --only, leave the functions that those use unproved
+  --explain                 with --trial and --only, prove nothing, and write what antt made of each
+                            clause of those functions, with whole names and no operator or hidden
+                            argument; it takes the crate's specs, and not its own contracts
   --records FILE            the .contracts.records of each crate below, even indirectly, which make a
                             trial over its cache faster
   --unproved-module MODULE  prove only as much of it as the other modules use
@@ -222,6 +225,7 @@ pub struct Arguments<'a> {
     pub takes_all: bool,
     pub is_trial: bool,
     pub skips_callees: bool,
+    pub explains: bool,
     pub writes_mir: bool,
     pub refuses_fallback: bool,
     asks_for_notes: bool,
@@ -282,6 +286,7 @@ impl<'a> Arguments<'a> {
             profile: None,
             is_trial: false,
             skips_callees: false,
+            explains: false,
             writes_mir: false,
             refuses_fallback: false,
             asks_for_notes: false,
@@ -344,6 +349,8 @@ impl<'a> Arguments<'a> {
                 arguments.is_trial = true;
             } else if word.as_str() == "--no-callees" {
                 arguments.skips_callees = true;
+            } else if word.as_str() == "--explain" {
+                arguments.explains = true;
             } else if word.as_str() == "--no-fallback" {
                 arguments.refuses_fallback = true;
             } else if let Some(value) = words.next() {
@@ -379,6 +386,9 @@ impl<'a> Arguments<'a> {
         }
         if arguments.skips_callees && (!arguments.is_trial || arguments.only.is_empty()) {
             return Err(String::from("error: `--no-callees` needs `--trial` and `--only`"));
+        }
+        if arguments.explains && (!arguments.is_trial || arguments.only.is_empty()) {
+            return Err(String::from("error: `--explain` needs `--trial` and `--only`"));
         }
         if !arguments.records.is_empty() && !arguments.is_trial {
             return Err(String::from("error: `--records` needs `--trial`"));

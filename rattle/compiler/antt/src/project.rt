@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a check can describe some of its definitions.
 
 //! What one check takes and gives.
 
@@ -290,7 +291,7 @@ impl Project {
         }
         let report = facade::describe_axioms(&self.raw, cache, threads);
         if facade::is_accepted(&report) {
-            return Ok(crate::positions::strings(&facade::described_axioms(&report)));
+            return Ok(crate::positions::strings(&facade::described(&report)));
         }
         Err(vec![read_error(&facade::error_at(&report, 0), None)])
     }
@@ -653,6 +654,27 @@ impl Project {
             all.push(facade::computed_at(&report, index).to_vec());
         }
         Ok(all)
+    }
+
+    /// The same check, which gives each of these generated definitions as antt's kernel holds it, with whole
+    /// names and no operator or hidden argument: a line with its type, and one with its body.
+    #[partial]
+    pub fn describe(
+        mut self,
+        items: &[(ItemPath, Name)],
+        cache: &str,
+        threads: usize,
+        pool: &Pool,
+    ) -> Result<Vec<String>, Vec<Error>>
+        panics_only_if { AnttMayPanic }
+    {
+        for (library, item) in items {
+            facade::describe(&mut self.raw, &raw_path(library), item.as_str());
+        }
+        let ahead = self.send_ahead(pool);
+        pool.dismiss_workers();
+        let report = self.run(cache, threads, ahead)?;
+        Ok(crate::positions::strings(&facade::described(&report)))
     }
 
     fn run(

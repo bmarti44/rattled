@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a report no longer describes only axioms.
 
 //! antt finds an axiom behind an interface, though that leaves out the proof that uses it. A description
 //! says what the axiom states, however it is spelled.
@@ -95,7 +96,7 @@ fn statement(test: &str, text: &str, axiom: &str) -> Result<String, String> {
         return Err(report.error(0).message().to_string());
     }
 
-    let descriptions = report.axioms();
+    let descriptions = report.described();
     let (heading, statement) = descriptions.get(0).split_once('\n').unwrap();
     assert!(heading.starts_with(&format!("axiom {axiom}, in ")));
     Ok(statement.trim().to_string())

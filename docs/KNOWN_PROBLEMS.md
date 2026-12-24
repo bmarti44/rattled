@@ -56,7 +56,7 @@ A new problem gets a row before anyone works on it.
 
 These limits stay. Each is stated with its reason, and in every verdict that it affects:
 
-- **From source text to intermediate code** the compiler is tested, not proved. A verdict is about the program as the compiler understood it, which `rattle explain` shows.
+- **From source text to intermediate code** the compiler is tested, not proved. A verdict is about the program and its contracts as the compiler understood them, which `rattle explain` and [`--explain`](WORKING.md#seeing-what-the-code-does) show.
 - **Foreign code:** a program that calls it is proved only down to the intermediate code.
 - **Resources:** a proved program can still run out of stack or memory and stop, and a panic ends it. Nothing is promised about time or side channels.
 - **What the proofs rest on:** the processor and the system as modelled, and the two proof kernels. Anthropic hasn't published its proof of the second one.

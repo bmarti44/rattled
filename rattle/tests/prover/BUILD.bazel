@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: clauses.sh is new.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -22,6 +23,7 @@ _CORE = ["//library/core:core_files"]
         ("advice", "large", _CORE),
         ("assembly", "large", []),
         ("claims", "large", _CORE),
+        ("clauses", "medium", []),
         ("collisions", "medium", _CORE),
         ("cutoff", "large", []),
         ("doubled", "large", []),

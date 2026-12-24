@@ -1,6 +1,6 @@
 # A guide to Rattle
 
-<!-- Changed by the Rattled project: a program without proofs has checks, and only verdict.sh gives a verdict that counts. -->
+<!-- Changed by the Rattled project: a program without proofs has checks, only verdict.sh gives a verdict that counts, and `--explain` shows a contract. -->
 
 Rattle should feel familiar if you know Rust. Each value has a single owner, who can lend it to many readers with `&` or to one writer with `&mut`, and the language has structs, enums, pattern matching, generics, traits, closures and `async`.
 
@@ -34,6 +34,7 @@ Building a crate also verifies it, including its [`#[test]` functions](../tests/
 Every build is a development build. Once you are done, `rattle/verdict.sh //PACKAGE:NAME` says whether a program or a library has [a verdict that counts](THREAT_MODEL.md#which-build-counts).
 
 - **Incremental checking**: `bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific functions. You still need a normal build to check the whole program.
+- **Seeing what a contract means**: `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain` proves nothing, and prints each clause of those functions as AnTT holds it, with whole names and no operator or hidden argument. So you see whose operator it is, and what a `--` cut off. A PREFIX has `-` for `::`, such as `lists-find`.
 - **Skipping proofs**: `proved = False` in a rule skips its proofs, and a verified crate can't depend on it. `rattle build --unproved` skips all proofs, works without Bazel, and supports `--incremental` and `--watch`. Such a program [checks each index, sum, division and cast while it runs](REFERENCE.md#a-program-without-proofs) instead, but no contract, so those are yours to keep.
 
 ## Starting without proofs

@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: which `repr`s there are, a verdict can take whole crates, a program without proofs has checks, and only verdict.sh gives a verdict that counts. -->
+<!-- Changed by the Rattled project: which `repr`s there are, a verdict can take whole crates, a program without proofs has checks, only verdict.sh gives a verdict that counts, and `--explain` shows a contract. -->
 # Rattle reference
 
 In Rattle each value has one owner, who can lend it to many readers with `&`, or to one writer with `&mut`. It has structs, enums, pattern matching, generics, traits, closures and `async`.
@@ -40,7 +40,7 @@ To import another AnTT library there, list it in a `rattle_logic`, and give that
 
 Such a library can't share a name with one that our logic uses, which [`bazel/BUILD.bazel`](../bazel/BUILD.bazel) lists. One of those is `collections`, AnTT's `port/collections`. [The recheck's scripts](../bootstrap/recheck/README.md) don't mount it, so they fail on a claim or a spec that imports it directly. The name `mathlib` is free, but these rules have no target for the full Mathlib translation.
 
-A build proves a crate afresh after any edit. While you work on a large one, `bazel run //PACKAGE:NAME.dev` rechecks only what changed. It gives no verdict. Add `-- --only PREFIX` to check just some functions, and run `NAME.tests.dev` for its tests.
+A build proves a crate afresh after any edit. While you work on a large one, `bazel run //PACKAGE:NAME.dev` rechecks only what changed. It gives no verdict. Add `-- --only PREFIX` to check just some functions, or `-- --only PREFIX --explain` to [see what their clauses mean](THREAT_MODEL_DETAILS.md#checking-what-a-contract-says), and run `NAME.tests.dev` for its tests.
 
 A crate's root may list the targets that it supports, as in `#![targets("x86_64-linux")]`, and each of its dependencies has to support those too. That is the only target so far. Without the line a crate still builds for it, but its goals have to hold for a 32-bit `usize` too.
 

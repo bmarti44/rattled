@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what tells an operator's word from an argument.
+// Changed by the Rattled project: what tells an operator's word from an argument, and
+// `describe`.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or aborts. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -470,6 +471,11 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
+    #[rust_name = "Project::describe"]
+    pub safe fn describe(project: &mut Project, library: &Path, item: &str)
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
     pub safe fn check(project: Project, cache: &str, threads: usize) -> Report
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
@@ -621,8 +627,8 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
-    #[rust_name = "Report::axioms"]
-    pub safe fn described_axioms(report: &Report) -> Names
+    #[rust_name = "Report::described"]
+    pub safe fn described(report: &Report) -> Names
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: other crates can read its text.
 
 //! antt inside a Rattle file.
 
@@ -52,7 +53,7 @@ impl Snippet {
         self.level.as_str()
     }
 
-    pub(crate) fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         self.text.as_str()
     }
 

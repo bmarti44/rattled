@@ -1,6 +1,6 @@
 # Threat model
 
-<!-- Changed by the Rattled project: bugs that are fixed here are taken out, a verdict can take whole crates, and only verdict.sh gives one that counts. -->
+<!-- Changed by the Rattled project: bugs that are fixed here are taken out, a verdict can take whole crates, only verdict.sh gives one that counts, and `--explain` shows a contract. -->
 
 **Only what [`verdict.sh TARGET`](../verdict.sh) calls a `VERDICT` counts, and every other build is a development build.** This page is about such a verdict, unless it says otherwise.
 
@@ -107,7 +107,9 @@ These are out of scope:
 
 An author can arrange a clause's names so that it means something other than it reads. The compiler refuses many such clauses, and [the next section](#contracts-that-mislead) lists others, but neither is complete.
 
-No command prints what a clause resolves to, and an open goal repeats the clause's own text. So if you don't trust its author, state what you need yourself:
+An open goal repeats a clause's own text. `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain` prints what AnTT made of each clause of those functions, private ones too, with whole names and no operator or hidden argument. What a clause cites, such as a definition of `specs/`, stays a name there, so read that too. It shows neither marks, such as `#[total]`, `#[never_panics]`, those of the crate and a [`spec` that says just what one does](../compiler/proving/statements/README.md#naming-the-other-clauses), nor `specs/Allows.antt`, nor what an `impl Model` or an `impl Owns` says of its type with `ghost Value` or a flag such as `agrees` or `is_elastic`. A function in an unproved module has no entry if [proofs don't support](../compiler/proving/proof-terms/README.md#what-is-unsupported) it. An impl's method has the clauses of its trait, and a type's second `impl` has a number in its name: `lists-impl-List` also finds `lists-impl-List-2-pop`.
+
+If you don't trust its author, state what you need yourself:
 
 - **For a program,** write its claim in AnTT, and prove by `refl` that `main-guarantee` equals it, as [this file](../tests/programs/allowing/frugal/proofs/Guarantee.antt) does. If they differ, the error shows what the program's claim computes to at that place. Use only the logic's names, and don't rely on the author's copy of that file.
 - **For a library,** write a program that calls the function, with an `ensures` of your own, and get its verdict. That checks only the uses that you wrote.

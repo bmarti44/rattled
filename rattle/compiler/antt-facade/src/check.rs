@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a check can describe some of its definitions.
 
 //! Runs antt on a project.
 
@@ -42,6 +43,7 @@ use antt_terms::StackBudget;
 use antt_terms::native::NativeRegistry;
 use antt_terms::native::NativeSet;
 
+use crate::axioms::as_held;
 use crate::check::filed::Filed;
 use crate::check::renames::renamed_constructors;
 use crate::compute::bytes_of;
@@ -58,6 +60,7 @@ use crate::pieces::layers::LAYERS;
 use crate::pieces::layers::is_set_apart;
 use crate::pieces::stand_ins::add_stand_ins;
 use crate::pieces::stand_ins::stands_in_for;
+use crate::pieces::without_pieces;
 use crate::project::DAMAGED;
 use crate::project::JOINER;
 use crate::project::Project;
@@ -253,6 +256,7 @@ fn run(
         records,
         reported_alone,
         computed: wanted,
+        described,
         handles,
         axioms,
         ..
@@ -321,6 +325,16 @@ fn run(
         .iter()
         .map(|(module, item)| bytes_of(items, &format!("{module}.{item}")));
     let computed = computed.map(Option::unwrap_or_default).collect();
+    let described = described.iter().map(|(library, item)| {
+        let pieces = checked.modules.iter().filter(|it| without_pieces(&it.name) == *library);
+        let names_there = pieces.map(|it| format!("{}.{item}", it.name));
+        // Of an `abbrev` that leaves out some of its module's parameters, antt keeps the body in a second item.
+        let both = names_there.flat_map(|name| [format!("{name}.@abbrev"), name]);
+        let found = both.filter_map(|name| checked.globals.lookup(&name)).next();
+        let held = as_held(&checked.globals, found.ok_or(format!("`{item}` isn't there to describe"))?, stack)?;
+        Ok(names.put_in(without_pieces(&held)))
+    });
+    let described = described.collect::<Result<_, _>>().map_err(fail)?;
 
     let names = matches!(leaves, Leaves::Cache).then(|| checked.modules.iter().map(|it| it.name.clone()));
     let names = Vec::from_iter(names.into_iter().flatten());
@@ -354,7 +368,7 @@ fn run(
     Ok(Accepted {
         interface,
         computed,
-        ..Accepted::default()
+        described,
     })
 }
 
@@ -476,7 +490,7 @@ fn options(
             antt_meter::left(u64::MAX)
         }))),
         keeps_records,
-        session_wanted: !project.computed.is_empty(),
+        session_wanted: !project.computed.is_empty() || !project.described.is_empty(),
         ..CheckOptions::on(stack)
     }
 }

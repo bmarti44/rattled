@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
-// A verdict can take whole crates, and then lists what their theorems leave out.
+// A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
 
 //! What each proving step reads and writes.
 
@@ -344,7 +344,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let proofs = sources.read_library(&arguments.antt_files, arguments.tests)?;
     let mut inputs = Inputs::new(arguments, &session, &summed, &sources)?;
     let (contracts, interfaces) = read_contracts(arguments, &known, &mut inputs, pool)?;
-    if !specs.is_empty()
+    if (!specs.is_empty() || arguments.explains)
         && contracts.iter().any(
             |it|
                 panics_only_if { ⊥ }
@@ -352,10 +352,40 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         )
     {
         return Err(String::from(
-            "error: give the crate's own contracts or its specs, and not both",
+            "error: give the crate's own contracts or its specs, and not both; `--explain` takes the specs",
         ));
     }
     inputs.add_own_interfaces(arguments, pool)?;
+
+    let selection = Selection {
+        only: &arguments.only,
+        unproved: &arguments.unproved_modules,
+        is_sliced: arguments.is_sliced,
+        uses_avx512: arguments.uses_avx512,
+        is_trial: arguments.is_trial,
+        skips_callees: arguments.skips_callees,
+        has_records: !arguments.records.is_empty(),
+    };
+    if arguments.explains {
+        let clauses = prover
+            .describe_clauses(
+                sources.krate(),
+                session.take_definitions(),
+                &mir,
+                &bodies,
+                contracts,
+                &interfaces,
+                specs,
+                selection,
+                pool,
+            )
+            .map_err(
+                |errors|
+                    panics_only_if { ⊥ }
+                { sources.render(&errors) },
+            )?;
+        return disk::write(arguments.output, sources.listed(&clauses).as_bytes());
+    }
 
     let proved = prover
         .check_theorem(
@@ -367,15 +397,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             &interfaces,
             specs,
             proofs,
-            Selection {
-                only: &arguments.only,
-                unproved: &arguments.unproved_modules,
-                is_sliced: arguments.is_sliced,
-                uses_avx512: arguments.uses_avx512,
-                is_trial: arguments.is_trial,
-                skips_callees: arguments.skips_callees,
-                has_records: !arguments.records.is_empty(),
-            },
+            selection,
             arguments.limits.max_type_depth(),
             pool,
         )

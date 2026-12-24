@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: other crates can read its definitions.
 
 //! The modules that the compiler generates.
 
@@ -335,7 +336,7 @@ impl Module {
         self.passed_on.as_slice()
     }
 
-    pub(crate) fn definitions(&self) -> &[Definition] {
+    pub fn definitions(&self) -> &[Definition] {
         self.definitions.as_slice()
     }
 }

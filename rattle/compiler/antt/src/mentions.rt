@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a caller can name a definition to keep.
 
 //! Finds the definitions of some generated libraries that a project can do without.
 
@@ -38,6 +39,13 @@ impl Mentions {
     pub fn add_definitions(&mut self, definitions: &[Definition], pool: &Pool) {
         for mentioned in self.in_each(definitions, pool) {
             self.found.extend(mentioned);
+        }
+    }
+
+    /// Says that something else mentions this definition.
+    pub fn add_item(&mut self, library: &ItemPath, name: &Name) {
+        if let Some(position) = self.position_of(library) {
+            self.found.insert((name.clone(), Some(position)));
         }
     }
 

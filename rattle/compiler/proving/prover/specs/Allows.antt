@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: clauses.rt is new.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -121,6 +122,7 @@ allowances = [
   ("theorem::begin_project", unrestricted),
   ("theorem::checking::check_and_assemble", unrestricted),
   ("theorem::claims::Written::impl-Clone::clone", no_more),
+  ("theorem::clauses::impl-Prover", unrestricted),
   ("theorem::export_statements", unrestricted),
   ("theorem::foreign::add", unrestricted),
   ("theorem::homes::impl-Homes::new", unrestricted),

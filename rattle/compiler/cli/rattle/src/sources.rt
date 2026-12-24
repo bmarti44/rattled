@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it lists what `--explain` found.
 
 //! The files that a proving step's errors can be in.
 
@@ -103,6 +104,20 @@ impl<'a> Sources<'a> {
             }
         }
         found
+    }
+
+    /// Each text, after the line of the source that it is about.
+    #[never_panics]
+    pub fn listed(&self, texts: &[(Location, String)]) -> String {
+        let mut list = String::new();
+        for (location, text) in texts {
+            let place = self.krate.place(*location);
+            if let Some((path, source)) = self.files.get(&place.file()) {
+                list.push_str(&format!("{path}:{}\n", source.line(0, place.span())));
+            }
+            list.push_str(text);
+        }
+        list
     }
 
     #[never_panics]
@@ -219,6 +234,10 @@ impl<'a> Sources<'a> {
                 Error::WrongLangItem(item, lang) => format!(
                     "error: `{}` is the wrong kind of item for `#[lang = \"{lang}\"]`\n\n",
                     item.as_str()
+                ),
+                Error::NoSuchClause(root) => format!(
+                    "error: no clause is named `{}` or begins so; an impl's method has those of its trait\n\n",
+                    root.as_str()
                 ),
                 Error::NoSuchFunction(root) => format!(
                     "error: no function's name starts with `{}`\n\n",

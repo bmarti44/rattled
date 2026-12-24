@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `is_declaration` has another name.
 
 //! Contracts and goals take the target as an instance. What is checked for just the build's target gives that one.
 
 ghost { from Rattle.antt.specs.Term use term_of };
 ghost { from Rattle.prover.specs.Verdict use for_the_build };
 
-use crate::contracts::owed::is_declaration;
+use crate::contracts::owed::names_a_declaration;
 use crate::headers::crate_attribute;
 use crate::{Crate, Error};
 use antt::{Location, Module, Signature, SubtermsMut, Term};
@@ -91,7 +92,7 @@ fn needs_it(term: &mut Term, own: &ItemPath, taking: &BTreeSet<Name>) -> bool {
     while let Some(subterm) = subterms.next() {
         if let Term::Global(path, name) | Term::GlobalAt(path, name, _) = &*subterm {
             let is_contract = matches!(path.names().last(), Some(it) if it.as_str() == "contracts");
-            if is_contract && !is_declaration(name) || *path == *own && taking.contains(name) {
+            if is_contract && !names_a_declaration(name) || *path == *own && taking.contains(name) {
                 return true;
             }
         }

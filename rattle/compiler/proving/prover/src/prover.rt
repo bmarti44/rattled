@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `describe` is new.
 
 //! What every step shares.
 
@@ -11,7 +12,7 @@ ghost { from RattleLemmas.Results use IfOk, result_ok };
 
 use crate::error::{Error, from_antt};
 use antt::{Interface, Project};
-use base::{IdVec, Name};
+use base::{IdVec, ItemPath, Name};
 use encoding::{DecodeError, Decoder};
 use pool::Pool;
 
@@ -157,6 +158,21 @@ impl Prover {
     {
         project
             .into_bytes(&self.cache, self.threads)
+            .map_err(from_antt)
+    }
+
+    /// See [`Project::describe`].
+    pub(crate) fn describe(
+        &self,
+        mut project: Project,
+        items: &[(ItemPath, Name)],
+        pool: &Pool,
+    ) -> Result<Vec<String>, Vec<Error>>
+        panics_only_if { AnttMayPanic }
+    {
+        project.split_off(FOR_TESTS);
+        project
+            .describe(items, &self.cache, self.threads, pool)
             .map_err(from_antt)
     }
 

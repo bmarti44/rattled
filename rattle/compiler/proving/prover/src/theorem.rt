@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a theorem says of what sort each item is that it leaves out.
+// Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
+// and clauses.rt is new.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -8,6 +9,7 @@ pub(crate) mod assembly;
 mod authored;
 mod checking;
 mod claims;
+mod clauses;
 pub(crate) mod foreign;
 pub(crate) mod hidden_errors;
 mod homes;

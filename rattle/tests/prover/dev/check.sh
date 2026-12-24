@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: `--explain` prints what the step writes.
 
 # check.sh SCRIPT SOURCE: the cache that a crate's .dev target keeps must not hide an edit.
 set -eu
@@ -39,3 +40,8 @@ fails 'a body that breaks its contract' 's/^    1$/    2/' '`one` has goals'
 passes 'that edit undone' ''
 fails "a contract that breaks its caller's proof" '5s/≡ 1/≡ 2/; s/^    1$/    2/' '`same` has goals'
 passes 'a new function' '$a pub fn added() {}'
+
+# What --explain writes is printed, and nothing is proved.
+"./$script" --only one --explain > "$TEST_TMPDIR/log"
+grep -q 'one-ensures-as-written' "$TEST_TMPDIR/log"
+! grep -q 'passes its trial' "$TEST_TMPDIR/log"

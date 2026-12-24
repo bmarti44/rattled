@@ -3,7 +3,7 @@ name: rattle
 description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
-<!-- Changed by the Rattled project: where a goal's facts are listed, and it names `unchecked` too. -->
+<!-- Changed by the Rattled project: where a goal's facts are listed, and it names `unchecked` and `--explain` too. -->
 
 # Writing and proving Rattle
 
@@ -14,7 +14,7 @@ Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide l
 ## The loop
 
 1. Write the spec, the code and its contracts. Put the default tactic's line in `proofs/Lib.antt`.
-2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions. A small crate takes seconds, so run it after each edit.
+2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions. A small crate takes seconds, so run it after each edit. To see what a contract means and not how it reads, run `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain`. A PREFIX has `-` where the path has `::`, and `impl-` before the type of an impl's method: `lists-find`, `lists-impl-List-len`.
 3. The output names each open goal, the facts that it may use, and the text to paste. Never guess a name: copy it. For long output, first filter with `grep -E '^error|^    goal'`.
 4. Give every loop its invariant first. Then see what the tactic leaves.
 5. For each goal that is left, ask whether it is true from the printed facts. If not, strengthen an invariant or a callee's `ensures`, since a caller never sees a body. If so, add a lemma to the tactic's rule set, or answer that one goal.

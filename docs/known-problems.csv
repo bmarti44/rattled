@@ -467,7 +467,7 @@ V4,"Equality and modeled values can omit important state, including hidden types
 V5,"Quantifiers, invariants and reference end values can describe invalid or unintended states.","inventory; Misleading contracts, reference contract semantics",no,yes,3,split,CT1-CT78
 V6,"Trait, implementation, generic, default-method, closure, ghost-member and starred-clause specifications can apply more narrowly or differently than expected.","inventory; Misleading contracts, statement generation",no,yes,3,split,CT1-CT78
 V7,"Effects, allowlists, totality and panic restrictions can apply to unexpected items or omit operations.","inventory; Misleading contracts, guarantee definitions",no,yes,3,split,CT1-CT78
-V8,No direct compiler command shows the fully resolved Rattle contract. Macro expansion and AnTT printing cover parts of the problem.,inventory; Checking a contract; reports #63,no,yes,3,open,
+V8,No direct compiler command shows the fully resolved Rattle contract. Macro expansion and AnTT printing cover parts of the problem.,inventory; Checking a contract; reports #63,no,yes,3,fixed,rattle/tests/prover/clauses.sh
 V9,"A library can pass checks with unproved modules, assumed extern bodies, incomplete dependency information or statics that have not been type-checked.","inventory; Known holes, reference",no,yes,3,split,HO1-HO18
 V10,"Library theorems can conflate `dyn` contracts, ghost members or hidden types, including through closures and async blocks.",inventory; Known holes,no,yes,3,split,HO1-HO18
 V11,"Inconsistent trait bounds, lifetime assumptions, `Send`/`Sync`, marker traits and `may_dangle` handling can make library theorems vacuous.","inventory; Known holes, trusted closure assumptions",no,yes,3,split,HO1-HO18

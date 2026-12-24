@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it can describe any definition, and not only an axiom.
 
 //! The axioms that a check accepts.
 
@@ -10,6 +11,7 @@ use antt_elab::session::RestedOn;
 use antt_terms::StackBudget;
 use antt_terms::globals::Globals;
 use antt_terms::globals::ItemRef;
+use antt_terms::syntax::DefId;
 use antt_text::session::print_items;
 
 use crate::check::load;
@@ -36,13 +38,13 @@ impl Project {
         }
     }
 
-    /// Gives [`Report::axioms`], or fails if an accepted name isn't an axiom's. It checks no proof.
+    /// Gives [`Report::described`], or fails if an accepted name isn't an axiom's. It checks no proof.
     pub fn describe_axioms(&self, cache: &str, threads: usize) -> Report {
         let (project, cache) = (self.folders_alone(), PathBuf::from(cache));
         report_of(move |stack| {
             let described = describe(project, cache, threads, stack);
             Ok(Accepted {
-                axioms: described.map_err(|message| vec![Error::without_location(message)])?,
+                described: described.map_err(|message| vec![Error::without_location(message)])?,
                 ..Accepted::default()
             })
         })
@@ -80,23 +82,22 @@ fn describe(
     let mut descriptions = Vec::new();
     for (axiom, place) in &axioms {
         let name = axiom.whole_name();
-        let statement = statement_of(&loaded.globals, &name, stack)?;
+        let is_axiom = |id: &_| loaded.globals.def(*id).is_some_and(|it| it.body.is_assumed());
+        let Some(found) = loaded.globals.lookup(&name).filter(is_axiom) else {
+            return Err(undeclared(&name));
+        };
+        let statement = as_held(&loaded.globals, found, stack)?;
         let lines = statement.trim_end().replace('\n', "\n    ");
         descriptions.push(format!("axiom {name}, in {place}\n    {lines}\n"));
     }
     Ok(descriptions)
 }
 
-/// The axiom as antt's kernel holds it: with whole names and its module's parameters, and with no operator
+/// The definition as antt's kernel holds it: with whole names and its module's parameters, and with no operator
 /// or hidden argument. Its source could read as another statement.
-fn statement_of(globals: &Globals, name: &str, stack: StackBudget) -> Result<String, String> {
-    let is_axiom = |id: &_| globals.def(*id).is_some_and(|it| it.body.is_assumed());
-    let Some(axiom) = globals.lookup(name).filter(is_axiom) else {
-        return Err(undeclared(name));
-    };
-
-    print_items(globals, &[ItemRef::Def(axiom)], stack)
-        .map_err(|refusal| format!("can't print the axiom `{name}`: {refusal}"))
+pub(crate) fn as_held(globals: &Globals, item: DefId, stack: StackBudget) -> Result<String, String> {
+    print_items(globals, &[ItemRef::Def(item)], stack)
+        .map_err(|refusal| format!("can't print a definition: {refusal}"))
 }
 
 fn undeclared(name: &str) -> String {

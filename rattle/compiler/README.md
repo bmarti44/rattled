@@ -116,6 +116,6 @@ If you add, remove or rename a loop, check its crate's theorem too, as in `./dev
 | Machine code is wrong, dev | `backend/passes/quick-specialize/`, `backend/codegen/quick/` | `//compiler/backend/codegen/quick/tests/runs:flat_runs_test` |
 | Machine code is wrong, O3 | `backend/passes/optimize/`, `backend/codegen/optimizing/` | `//compiler/backend/codegen/optimizing/tests/runs:o3_runs_test` |
 | A foreign call or an exported symbol is wrong | `resolve/src/headers/extern_function.rt` reads an export's name, `backend/abi/ffi/hosted/src/boundary.rt` refuses reserved ones | `//tests/ffi/library:c_main_test` |
-| A contract means the wrong thing | `proving/statements/`, `proving/descriptions/` | `//compiler/proving/statements/tests/check:cases_test` |
+| A contract means the wrong thing | `proving/statements/`, `proving/descriptions/`. `.dev` with `--explain` [shows what AnTT made of it](../docs/THREAT_MODEL_DETAILS.md#checking-what-a-contract-says). | `//compiler/proving/statements/tests/check:cases_test` |
 | A proof isn't found, or a goal is odd | `proving/derivation/`, `proving/proof-terms/` | `//compiler/proving/derivation/tests:derivation_tests_run` |
 | A build after an edit differs from a fresh one | `driver/src/scope/`, `engine/` | `//compiler/driver/tests:driver_tests_run` |
