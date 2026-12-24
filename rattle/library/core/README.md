@@ -1,6 +1,6 @@
 # core
 
-<!-- Changed by the Rattled project: `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, and a map's seed differs from run to run. -->
+<!-- Changed by the Rattled project: `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, a map's seed differs from run to run, and a range has its extremes at once. -->
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
@@ -215,7 +215,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 - Ranges, `bytes` and a slice's `iter` jump, as do `iter_mut`, a `Vec`'s `into_iter` and `repeat` for `nth`, and `repeat_n`, `chars` and `char_indices` for `last`. The `nth` of `chars` and `char_indices` counts many bytes at a time. `rev`, `copied`, `peekable`, `skip`, a `&mut` and a `Box` pass `nth` on, and `fuse` passes `count` and `last` too. Windows and chunks jump from both ends. All others, such as `enumerate` and a `dyn`, take one step for each item. So a `dyn` never calls its hidden type's `nth` or `nth_back`.
 - A hint is `(0, None)` for splits, matches, encodings, set operations, a B-tree's `range` and a hash map's or set's `extract_if`. `flatten`'s doesn't count an array that it hasn't started.
 - `zip` always advances its first iterator before it finds that the second has ended, even where both lengths are known. So `a.by_ref().zip(0..2).count()` takes three items from `a`. `fuse` and `flatten` never call a `zip` again once it has ended. A skipped item is made and dropped in turn, and a part of a chain is dropped once iteration has gone past it to the other.
-- There is no `advance_by`, and an adapter's `count` or `last` can't tell that its source may be dropped. So `Chain`, `Enumerate` and `Take` go item by item in `nth`, and these, `Copied`, `Skip` and `Peekable` in `count` and `last`. `min` and `max` always do. The `count`, `nth` and `nth_back` of `repeat_n` clone the items that they pass.
+- There is no `advance_by`, and an adapter's `count` or `last` can't tell that its source may be dropped. So `Chain`, `Enumerate` and `Take` go item by item in `nth`, and these, `Copied`, `Skip` and `Peekable` in `count` and `last`. `min`, `max` and `is_sorted` always do. In the dialect, a range answers these three at once if the call names its type, but not through a generic `I: Iterator` or an adapter such as `rev`. The `count`, `nth` and `nth_back` of `repeat_n` clone the items that they pass.
 - `next_if_eq` compares only with a value of the item's own type.
 - `collect` into a collection with a `start_collecting` takes one item at a time, and doesn't call `from_iter`. `partition` and `unzip` need items that can be dropped.
 - `Flatten` has a second parameter, which is the iterator that each item turns into.

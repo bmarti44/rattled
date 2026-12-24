@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `min`, `max` and `is_sorted` of a range take no walk.
 
-use super::LoosePartialOrd;
+use super::{LooseOrd, LoosePartialOrd};
+use crate::iter::Step;
 use crate::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
 impl<T: LoosePartialOrd> Range<T> {
@@ -41,3 +43,24 @@ impl<T: LoosePartialOrd> RangeToInclusive<T> {
         T::le(item, &self.end)
     }
 }
+
+/// These hide `LooseIterator`'s methods, which take a step for each value.
+macro_rules! ascends {
+    ($($Range:ident)*) => {$(
+        impl<T: Step + LooseOrd> $Range<T> {
+            pub fn min(mut self) -> Option<T> {
+                self.next()
+            }
+
+            pub fn max(self) -> Option<T> {
+                self.last()
+            }
+
+            pub fn is_sorted(self) -> bool {
+                true
+            }
+        }
+    )*};
+}
+
+ascends!(Range RangeInclusive);

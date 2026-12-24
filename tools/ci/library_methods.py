@@ -65,6 +65,7 @@ IN_RUST = {
     "Merged": "std::collections::btree_set::Union<'_,u8>",
     "LooseMap": "std::collections::HashMap<u8,u8>",
     "$T $Signed $Unsigned": "i32 u32 f64",
+    "$Range": "std::ops::Range<u8> std::ops::RangeInclusive<u8>",
     "$pointer": "*const+u8 *mut+u8",
     "$Handle": "std::io::Stdout std::io::Stderr",
     "LooseIterator $Walk": "Iterator",

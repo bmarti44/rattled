@@ -1,0 +1,10 @@
+Some(3) Some(1099511627775) true
+Some(3) Some(1099511627776) true
+Some(-170141183460469231731687303715884105728) Some(170141183460469231731687303715884105727)
+Some(18446744073709551614) Some('\u{10ffff}') Some('\u{d7ff}')
+None None true
+None None None None
+Some(1) Some(3) Some(1) Some(1)
+None None true
+Some(8) None true
+Some(3) 4..4 Some(3)
