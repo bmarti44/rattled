@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Iterating over a range.
 
@@ -110,7 +111,7 @@ impl<T: Step> Iterator for Range<T> {
         let (reached, count) = T::forward(self.start, self.end, !0);
         let has_more = T::is_before(reached, self.end);
         if has_more {
-            abort();
+            crate::panicking::abort("count overflowed usize");
         }
         count
     }
@@ -222,7 +223,7 @@ impl<T: Step> Iterator for RangeInclusive<T> {
         let jump = T::forward(self.start, self.end, most);
         let steps = jump.1;
         if most <= steps {
-            abort();
+            crate::panicking::abort("count overflowed usize");
         }
         let count = steps + 1;
         count
@@ -296,7 +297,7 @@ impl<T: Step> Iterator for RangeFrom<T> {
     #[partial]
     fn next(&mut self) -> Option<T> {
         let value = self.start;
-        let Some(next) = T::successor(value, T::greatest()) else { abort() };
+        let Some(next) = T::successor(value, T::greatest()) else { crate::panicking::abort("attempt to add with overflow") };
         self.start = next;
         Some(value)
     }
@@ -309,7 +310,7 @@ impl<T: Step> Iterator for RangeFrom<T> {
     fn nth(&mut self, index: usize) -> Option<T> {
         let (reached, passed) = T::forward(self.start, T::greatest(), index);
         if passed < index {
-            abort();
+            crate::panicking::abort("attempt to add with overflow");
         }
         self.start = reached;
         self.next()

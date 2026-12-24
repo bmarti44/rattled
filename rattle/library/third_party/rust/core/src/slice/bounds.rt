@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Indexing by a pair of bounds.
 
@@ -55,7 +56,7 @@ impl<'a, T> SliceIndex<&'a [T]> for Bounds {
     fn index(self, slice: &'a [T]) -> &'a [T] {
         match range_of(self, slice.len()) {
             Some(range) => range.index(slice),
-            None => unreachable!(),
+            None => crate::panicking::abort("range out of bounds"),
         }
     }
 }
@@ -84,7 +85,7 @@ impl<'a, T> SliceIndex<&'a mut [T]> for Bounds {
     fn index(self, slice: &'a mut [T]) -> &'a mut [T] {
         match range_of(self, slice.len()) {
             Some(range) => range.index(slice),
-            None => unreachable!(),
+            None => crate::panicking::abort("range out of bounds"),
         }
     }
 }

@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 use core::marker::Model;
 use core::result;
@@ -472,7 +473,9 @@ impl<W: Write> Write for LineWriter<W> {
         }
         let kept = rest.split_at(self.0.room().min(rest.len())).0;
         self.0.gather(kept);
-        core::assert!(written <= !0 - kept.len());
+        if written > !0 - kept.len() {
+            core::panicking::abort("the writer claims more bytes than it was given");
+        }
         Ok(written + kept.len())
     }
 

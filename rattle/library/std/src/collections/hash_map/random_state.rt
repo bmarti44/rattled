@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder, and a
+// program that goes wrong hears why.
 
 //! A builder of hashers that has random keys.
 
@@ -41,7 +42,7 @@ fn random_key() -> u64 {
         match linux::getrandom(&mut bytes, 0) {
             8 => return u64::from_le_bytes(bytes),
             INTERRUPTED => {}
-            _ => abort(),
+            _ => core::panicking::abort("failed to generate random data"),
         }
     }
 }

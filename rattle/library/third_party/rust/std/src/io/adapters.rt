@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: the module `read` is `reading`.
+// Changed by the Rattled project: the module `read` is `reading`, and a program that goes wrong hears why.
 
 //! What `Read`'s and `BufRead`'s methods wrap a reader in.
 
@@ -482,7 +482,9 @@ impl<R: Read> Read for Take<R> {
         }
         let allowed = at_most(buffer.len(), self.limit);
         let count = self.inner.read(buffer.split_at_mut(allowed).0)?;
-        core::assert!(widen(count) <= self.limit);
+        if widen(count) > self.limit {
+            core::panicking::abort("number of read bytes exceeds limit");
+        }
         self.limit -= widen(count);
         Ok(count)
     }

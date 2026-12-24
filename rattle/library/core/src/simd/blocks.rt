@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Runs of neighboring lanes.
 
@@ -39,7 +40,7 @@ where
         panics_only_if { N < START + LEN }
     {
         if START > N {
-            abort();
+            crate::panicking::abort("the vector ends before the lanes to extract");
         }
         Simd::from_slice(self.to_array().as_slice().split_at(START).1)
     }
@@ -58,7 +59,7 @@ where
         panics_only_if { K ≡ 0 ⊎ N % K ≢ 0 }
     {
         if K == 0 || N % K != 0 {
-            abort();
+            crate::panicking::abort("the blocks are larger than the vector");
         }
 
         let (table, order) = (self.to_array(), indices.to_array());

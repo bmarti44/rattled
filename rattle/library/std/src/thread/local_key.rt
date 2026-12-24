@@ -1,11 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Thread locals that can be borrowed.
 
 use core::cell::{Cell, RefCell};
 use core::marker::{PhantomData, Unconditional};
-use core::process::abort;
 use crate::error::Error;
 use crate::fmt::{self, Debug, Display, Formatter};
 
@@ -159,7 +159,7 @@ impl<T: Drop, D: Declaration<T>> LocalKey<T, D> {
     fn initialize(&self) -> Lent<T> {
         match self.try_initialize() {
             Ok(value) => value,
-            Err(_) => abort(),
+            Err(_) => core::panicking::abort("cannot access a Thread Local Storage value during or after destruction"),
         }
     }
 

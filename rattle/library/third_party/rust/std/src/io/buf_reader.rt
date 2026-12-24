@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: the module `read` is `reading`.
+// Changed by the Rattled project: the module `read` is `reading`, and a program that goes wrong hears why.
 
 use core::marker::Model;
 use crate::fmt::{self, Debug, Formatter};
@@ -237,7 +237,9 @@ impl<R: Read> Read for BufReader<R> {
         Vec::extend_from_bytes(bytes, self.buffer());
         self.discard();
         let more = self.get_mut().read_to_end(bytes)?;
-        core::assert!(more <= bytes.len());
+        if more > bytes.len() {
+            core::panicking::abort("the reader claims more bytes than it added");
+        }
         Ok(buffered + more)
     }
 
@@ -338,7 +340,9 @@ impl<R: Read> BufRead for BufReader<R> {
             self.start = 0;
             self.end = 0;
             let count = self.inner.read(self.storage.as_mut_slice())?;
-            core::assert!(count <= self.storage.len());
+            if count > self.storage.len() {
+                core::panicking::abort("the reader claims more bytes than there is room for");
+            }
             self.end = count;
         }
         Ok(self.buffer())
@@ -385,7 +389,9 @@ impl<R: Seek> Seek for BufReader<R> {
         panics_only_if { ⊤ }
     {
         let (inside, unread) = (self.inner.stream_position()?, widen(self.unread()));
-        core::assert!(unread <= inside);
+        if unread > inside {
+            core::panicking::abort("overflow when subtracting remaining buffer size from inner stream position");
+        }
         Ok(inside - unread)
     }
 

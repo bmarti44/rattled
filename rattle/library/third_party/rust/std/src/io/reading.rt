@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 use core::str;
 use crate::boxed::Box;
@@ -122,11 +123,19 @@ pub(crate) fn fill_by_reading<R: Read>(reader: &mut R, buffer: &mut [u8]) -> Res
         match reader.read(rest) {
             Ok(0) => return Err(ended_early()),
             Ok(count) if count <= rest.len() => rest = rest.split_at_mut(count).1,
-            Ok(_) => abort(),
+            Ok(count) => claims_too_much(count, rest.len()),
             Err(error) => error.unless_interrupted()?,
         }
     }
     Ok(())
+}
+
+/// For a reader or a writer that claims more bytes than it was given.
+pub(crate) fn claims_too_much(count: usize, len: usize) -> !
+    ensures { ⊥ }
+    panics_only_if { ⊤ }
+{
+    core::panicking::abort_bounds("range start index ", count, " out of range for slice of length ", len, "")
 }
 
 pub(super) fn ended_early() -> Error

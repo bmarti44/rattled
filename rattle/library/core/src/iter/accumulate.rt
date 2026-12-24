@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a variable has a name that nothing else has.
+// Changed by the Rattled project: a variable has a name that nothing else has, and a program that goes wrong hears why.
 
 //! Sums and products. Those of integers panic on overflow.
 
@@ -26,7 +26,7 @@ pub trait Sum<A = Self> {
     fn sum_one(so_far: &mut Self, term: A) -> bool
         ensures { step_gives so_far.old term result so_far.new }
     {
-        abort()
+        crate::panicking::abort("`start_sum` gives a value, but `sum_one` is missing")
     }
 }
 
@@ -49,7 +49,7 @@ pub trait Product<A = Self> {
     fn product_one(so_far: &mut Self, factor: A) -> bool
         ensures { step_gives so_far.old factor result so_far.new }
     {
-        abort()
+        crate::panicking::abort("`start_product` gives a value, but `product_one` is missing")
     }
 }
 

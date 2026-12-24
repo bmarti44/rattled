@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! The traits beside `Iterator`.
 
@@ -120,7 +121,7 @@ pub trait ExactSizeIterator: Iterator {
     {
         match self.size_hint() {
             (least, Some(most)) if least == most => least,
-            _ => abort(),
+            _ => crate::panicking::abort("the iterator's `size_hint` isn't exact"),
         }
     }
 }

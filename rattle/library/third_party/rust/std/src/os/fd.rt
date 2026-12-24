@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Descriptors. No proof says that one is open, or that it has one owner.
 
@@ -48,7 +49,9 @@ impl<'a> BorrowedFd<'a> {
     /// It panics on -1.
     #[partial]
     pub const unsafe fn borrow_raw(descriptor: RawFd) -> BorrowedFd<'a> {
-        core::assert!(descriptor != -1);
+        if descriptor == -1 {
+            core::panicking::abort("fd != -1");
+        }
         BorrowedFd::new(descriptor)
     }
 

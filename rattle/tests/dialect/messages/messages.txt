@@ -1,21 +1,34 @@
-panicked at tests/dialect/messages/src/main.rs:16:18:
+panicked at tests/dialect/messages/src/main.rs:64:18:
 attempt to add with overflow
-panicked at tests/dialect/messages/src/main.rs:17:27:
+panicked at tests/dialect/messages/src/main.rs:65:27:
 RefCell already borrowed
-panicked at tests/dialect/messages/src/main.rs:18:21:
+panicked: fd != -1
+panicked: range end index 3 out of range for slice of length 2
+panicked: count overflowed usize
+panicked at tests/dialect/messages/src/main.rs:72:21:
 attempt to divide by zero
-panicked at tests/dialect/messages/src/main.rs:19:20:
+panicked: attempt to add with overflow
+panicked: extension cannot contain path separators
+panicked: the reader claims more bytes than there is room for
+panicked at tests/dialect/messages/src/main.rs:76:20:
 index out of bounds: the len is 2 but the index is 2
 panicked: no entry found for key
+panicked: the iterator's `size_hint` isn't exact
+panicked: reentrant init
+panicked: fd != -1
 panicked: the radix is out of range
-panicked at tests/dialect/messages/src/main.rs:22:20:
+panicked at tests/dialect/messages/src/main.rs:88:20:
 range out of bounds, or not on a char boundary
-panicked at tests/dialect/messages/src/main.rs:23:27:
+panicked: range start index 3 out of range for slice of length 2
+panicked at tests/dialect/messages/src/main.rs:93:27:
 removal index (is 2) should be < len (is 2)
 panicked: attempt to add with overflow
-panicked at tests/dialect/messages/src/main.rs:25:33:
+panicked: attempt to add with overflow
+panicked at tests/dialect/messages/src/main.rs:96:33:
 called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
-panicked at tests/dialect/messages/src/main.rs:27:19:
+panicked: a waker's task must have the size and alignment of a pointer
+panicked at tests/dialect/messages/src/main.rs:99:19:
 range out of bounds
-panicked at tests/dialect/messages/src/main.rs:30:25:
+panicked: range start index 3 out of range for slice of length 2
+panicked at tests/dialect/messages/src/main.rs:106:25:
 the size must not be zero

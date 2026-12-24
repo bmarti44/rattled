@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Building a collection from items.
 
@@ -29,7 +30,7 @@ pub trait FromIterator<A> {
     fn collect_one(collected: &mut Self, item: A, _more: usize) -> bool
         ensures { collect_one_gives collected.old item result collected.new }
     {
-        abort()
+        crate::panicking::abort("`start_collecting` gives a value, but `collect_one` is missing")
     }
 }
 

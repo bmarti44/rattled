@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: `orders`.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:rules.bzl", "rattle_binary")
@@ -35,6 +36,29 @@ sh_test(
     srcs = ["check.sh"],
     args = ["$(rootpath %s)" % name for name in BUILDS],
     data = BUILDS + ["messages.txt"],
+    tags = [
+        "runs_program",
+    ],
+)
+
+# Its key owes laws, and it breaks them.
+rattle_binary(
+    name = "orders",
+    srcs = ["orders.rt"],
+    proved = False,
+    root = "orders.rt",
+    deps = ["//library/std"],
+)
+
+sh_test(
+    name = "orders_test",
+    size = "small",
+    srcs = ["orders.sh"],
+    args = ["$(rootpath orders)"],
+    data = [
+        "orders",
+        "orders.txt",
+    ],
     tags = [
         "runs_program",
     ],

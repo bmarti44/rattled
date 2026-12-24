@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Linux's clocks, and its forms of a time.
 
@@ -80,7 +81,7 @@ impl Reading {
             linux::clock_gettime(CLOCK_REALTIME, &mut bytes)
         };
         if answer != 0 {
-            abort();
+            core::panicking::abort("Linux refused to read the clock");
         }
         Reading::decode(bytes)
     }

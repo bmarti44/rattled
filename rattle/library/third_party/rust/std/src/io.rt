@@ -34,7 +34,7 @@ use crate::os::linux;
 use vectored::lists;
 pub(crate) use error::{Message, described, message};
 pub(crate) use output::write_whole;
-pub(crate) use reading::{append_rest, append_rest_as_text, append_text, fill_by_reading};
+pub(crate) use reading::{append_rest, append_rest_as_text, append_text, claims_too_much, fill_by_reading};
 pub(crate) use seek::seek_descriptor;
 pub(crate) use to_end::read_to_end;
 pub(crate) use vectored::lists::first_filled;

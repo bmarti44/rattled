@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Vectors of integers. `specs/Numbers/Simd.antt` says what each operation does in one lane.
 
@@ -33,7 +34,7 @@ macro_rules! integers {
                 panics_only_if { 64 < N ⊎ (specs.simd.any (specs.simd.zip_with ( $lane ).lt high low) ≡ true) }
             {
                 if low.simd_gt(high).any() {
-                    abort();
+                    crate::panicking::abort("each element in `min` must be less than or equal to the corresponding element in `max`");
                 }
                 intrinsics::simd_min(intrinsics::simd_max(self, low), high)
             }

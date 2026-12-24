@@ -1,8 +1,9 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 use crate::fs::File;
 use crate::fs::control::to_offset;
-use crate::io::{self, Errno, Error, message};
+use crate::io::{self, Errno, Error, claims_too_much, message};
 use crate::os::linux;
 
 const INTERRUPTED: u16 = 4;
@@ -28,7 +29,7 @@ pub trait FileExt {
                     rest = rest.split_at_mut(count).1;
                     offset = after(offset, count);
                 }
-                Ok(_) => abort(),
+                Ok(count) => claims_too_much(count, rest.len()),
                 Err(error) => error.unless_interrupted()?,
             }
         }

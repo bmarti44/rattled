@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! What an executor and a future say to each other.
 
 use crate::lang::rust;
+use crate::mem::{align_of, size_of};
 
 mod handle;
 
@@ -137,6 +139,10 @@ impl Waker {
     #[partial]
     #[inline]
     pub fn new<T: Task + Drop + Send + Sync + 'static>(task: T) -> Waker {
+        let is_word = size_of::<T>() == size_of::<*const ()>() && align_of::<T>() == align_of::<*const ()>();
+        if !is_word {
+            crate::panicking::abort("a waker's task must have the size and alignment of a pointer");
+        }
         Waker(Some(OneWord(task)))
     }
 

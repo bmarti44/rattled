@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 use core::cmp::Ordering;
 use core::convert::Infallible;
@@ -135,7 +136,9 @@ impl PathBuf {
         ensures lacks { specs.parts.Lacks 47 extension.now }
         panics_only_if { ¬ (specs.parts.Lacks 47 extension.now) }
     {
-        assert!(find_byte(b'/', extension).is_none());
+        if find_byte(b'/', extension).is_some() {
+            core::panicking::abort("extension cannot contain path separators");
+        }
         if self.as_path().file_name().is_none() {
             return false;
         }

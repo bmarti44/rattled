@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Thread locals that are dropped when their thread ends.
 //!
@@ -80,7 +81,7 @@ pub unsafe fn replace<T: 'static>(
         let state = (*slot).state;
         if state > IN_USE {
             if state == DESTROYED {
-                abort();
+                core::panicking::abort("cannot access a Thread Local Storage value during or after destruction");
             }
             return content(Some(new));
         }

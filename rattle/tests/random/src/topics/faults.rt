@@ -16,7 +16,7 @@ pub const RULES: &str = "
 part:
     pub mod below { $dialect_@favorite_dialect use support::*; $nothing*0 use std::ops::{Add, Div, Index, IndexMut, Mul, Neg, Rem, Shl, Shr, Sub}; $helpers*1 $odd_@favorite_dialect*1 }
 run:
-    mod here { $dialect_@favorite_dialect use support::*; $nothing*0 use crate::part~::below::*; $nothing*0 use std::cell::{Cell, OnceCell, RefCell}; $nothing*0 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, BTreeSet, VecDeque}; $nothing*0 use std::rc::Rc; $nothing*0 use std::sync::Mutex; $nothing*0 use std::time::Duration; $nothing*0 $late*1 $casts_@favorite_dialect*1 $spelling_@favorite_dialect*1 pub fn run() { let t: [u8; 4] = [1, 2, 200, 250]; let mut j: usize = 1; say(~); $body_@favorite_dialect } } here::run();
+    mod here { $dialect_@favorite_dialect use support::*; $nothing*0 use crate::part~::below::*; $nothing*0 use std::cell::{Cell, OnceCell, RefCell}; $nothing*0 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, BTreeSet, VecDeque}; $nothing*0 use std::io::{BufRead, BufReader, BufWriter, Read, Write}; $nothing*0 use std::ops::Bound; $nothing*0 use std::path::PathBuf; $nothing*0 use std::rc::Rc; $nothing*0 use std::sync::Mutex; $nothing*0 use std::time::{Duration, Instant}; $nothing*0 $late*1 $casts_@favorite_dialect*1 $spelling_@favorite_dialect*1 pub fn run() { let t: [u8; 4] = [1, 2, 200, 250]; let mut j: usize = 1; say(~); $body_@favorite_dialect } } here::run();
 favorite_dialect: rust rattle
 dialect_rust:
 dialect_rattle: #![dialect(Rattle)]
@@ -28,7 +28,9 @@ favorite_rust_kind: list list list list number number number text called called 
 favorite_rattle_kind: list list list list number number number text called called
 
 helpers:
-    $lookups*1 $reaching*1 $operators*1 $shelf*1
+    $lookups*1 $reaching*1 $operators*1 $shelf*1 $boast*1
+boast:
+    pub struct Boast(pub usize); $nothing*0 impl std::io::Write for Boast { fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> { Ok(bytes.len().wrapping_add(self.0)) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } } $nothing*0 impl std::io::Read for Boast { fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> { Ok(bytes.len().wrapping_add(self.0)) } }
 shelf:
     pub struct Shelf(std::cell::RefCell<Vec<u8>>); $nothing*0 pub fn shelf() -> Shelf { Shelf(std::cell::RefCell::new(vec![1, 2])) } $nothing*0 impl Shelf { pub fn first(&self) -> u8 { self.0.borrow()[0] } pub fn add(&self, other: &Shelf) -> usize { let mut v = self.0.borrow_mut(); v.push(other.first()); v.len() } }
 lookups:
@@ -244,6 +246,8 @@ step_byte: $sort
     show(&t[x[$index] as usize]);
     show(&x.iter().sum::<u8>());
     show(&x.iter().product::<u8>());
+    show(&x.iter().map(|v| v.checked_sub($few)).sum::<Option<u8>>());
+    show(&x.iter().map(|v| v.checked_sub($few)).product::<Option<u8>>());
     show(&x.iter().fold(0u8, |v, w| v $operator w));
     x.iter_mut().for_each(|v| *v $operator= $byte); show(&x[0]);
     show(&std::str::from_utf8(&x[$range]).unwrap());
@@ -341,6 +345,12 @@ method:
     show(&$integer::try_from($number).unwrap());
     show(&F::clamp($float, $float, $float));
     show(&F::$rounding($float));
+    show(&($number..).next().unwrap());
+    show(&($number..).nth($few as usize).unwrap());
+    show(&($number..).take($few as usize).last());
+    show(&(0..u128::MAX >> $width).count());
+    show(&(1..=u128::MAX >> $width).count());
+    show(&(Instant::now() $time_operator Duration::from_secs($long)).elapsed().is_zero());
     show(&(Duration::from_secs($seconds) $time_operator Duration::from_secs($seconds)).as_secs());
     show(&(Duration::from_secs($seconds) $time_scale $few).as_secs());
     show(&Duration::from_secs_f64($float as f64).as_secs());
@@ -354,6 +364,8 @@ wrapping: wrapping_add wrapping_sub wrapping_mul wrapping_div wrapping_rem
 overflowing: overflowing_add overflowing_sub overflowing_mul overflowing_div overflowing_rem
 rounding: sqrt floor round trunc abs
 seconds: 0 1 5 u64::MAX
+long: 0 u64::MAX
+width: 0 63 64 65 127
 time_operator: + -
 time_scale: * /
 
@@ -437,6 +449,17 @@ called_step:
     { let mut v = r.borrow_mut(); v.push(r.try_borrow().map_or(7, |w| w[0])); show(&v[$index]); }
     { let mut y = Rc::new(shelf()); let z = $shelves; show(&z.first()); show(&y.add(&z)); show(&Rc::get_mut(&mut y).unwrap().first()); }
     { let y = Mutex::new(1u8); let v = y.try_lock().unwrap(); show(&*v); show(&*y.try_lock().unwrap()); }
+    show(&t[(Bound::Excluded($index), Bound::Unbounded)].len());
+    show(&t[(Bound::Included($index), Bound::Excluded($index))].len());
+    show(&Boast($boasted).write_all(&t).is_ok());
+    { let mut y = BufWriter::with_capacity(2, Boast($boasted)); show(&y.write_all(&t[..$right]).is_ok()); show(&y.flush().is_ok()); }
+    { let mut y = [0u8; 3]; show(&Boast($boasted).read_exact(&mut y).is_ok()); }
+    { let mut y = [0u8; 3]; show(&Boast($boasted).take(2).read(&mut y).is_ok()); }
+    show(&BufReader::with_capacity(4, Boast($boasted)).fill_buf().is_ok());
+    { let mut y = &t[..]; y.consume($index); show(&y); }
+    { let mut y = VecDeque::from(t); y.consume($index); show(&y.len()); }
+    { let mut y = PathBuf::from(\"a.b\"); show(&y.set_extension($extension)); }
+    { let c = OnceCell::new(); show(&c.get_or_init(|| { let v = t[$index]; if v > 1 { c.set(v).unwrap(); } 1u8 })); }
     { let c = OnceCell::new(); c.set(1u8).unwrap(); show(&c.get_or_init(|| t[$index])); c.set(2u8).unwrap(); }
     { let c = Cell::new(200u8); c.set(c.get() + t[$index]); show(&c.get()); }
     show(&m[&$few]);
@@ -461,6 +484,8 @@ called_step:
     { let y: Reaches = Box::new(t); show(&y.reach($index)); show(&y.less($few)); }
     { let y: Calls = vec![Box::new(move |k| t[k]), Box::new(|k| 255 - int!(k, u8))]; show(&y[$index]($index)); }
 mut: $nothing _mut
+boasted: 0 0 1 2 usize::MAX
+extension: \"c\" \"\" \"c/d\" \"/\"
 shelves: y.clone() Rc::new(shelf())
 
 odd_rattle:

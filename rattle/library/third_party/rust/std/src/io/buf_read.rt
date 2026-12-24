@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: the module `read` is `reading`.
+// Changed by the Rattled project: the module `read` is `reading`, and a program that goes wrong hears why.
 
 use crate::boxed::Box;
 use crate::collections::VecDeque;
@@ -279,7 +279,15 @@ impl BufRead for VecDeque<u8> {
     fn consume(&mut self, count: usize)
         panics_only_if { length self.old < count }
     {
-        core::assert!(count <= self.len());
+        if count > self.len() {
+            core::panicking::abort_bounds(
+                "range end index ",
+                count,
+                " out of range for slice of length ",
+                self.len(),
+                "",
+            );
+        }
         discard_front(self, count);
     }
 }

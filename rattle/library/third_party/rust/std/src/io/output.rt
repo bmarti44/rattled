@@ -1,12 +1,12 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: the module `read` is `reading`.
+// Changed by the Rattled project: the module `read` is `reading`, and a program that goes wrong hears why.
 
 use crate::fmt;
 use crate::fmt::pieces::Takes;
 use core::mem;
 use crate::boxed::Box;
 use crate::collections::VecDeque;
-use crate::io::reading::copy_start;
+use crate::io::reading::{claims_too_much, copy_start};
 use crate::io::{Error, ErrorKind, IoSlice, Message, Result, lists};
 use crate::object::MutDyn;
 use crate::vec::Vec;
@@ -133,7 +133,7 @@ pub(super) fn write_from<W: Write>(
         match writer.write(bytes) {
             Ok(0) => return Err(Error::with_message(failure)),
             Ok(count) if count <= bytes.len() => *rest = bytes.split_at(count).1,
-            Ok(_) => abort(),
+            Ok(count) => claims_too_much(count, bytes.len()),
             Err(error) => error.unless_interrupted()?,
         }
     }

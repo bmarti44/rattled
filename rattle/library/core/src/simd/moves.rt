@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Moving lanes within and between vectors.
 
@@ -123,7 +124,7 @@ where
         while i < M {
             let index = indices[i];
             if index >= N {
-                abort();
+                crate::panicking::abort("index out of bounds");
             }
             to[i] = from[index];
             i += 1;
@@ -146,7 +147,7 @@ where
         while i < M {
             let index = indices[i];
             if index >= 2 * N {
-                abort();
+                crate::panicking::abort("index out of bounds");
             }
             to[i] = in_pair(&first, &second, index);
             i += 1;

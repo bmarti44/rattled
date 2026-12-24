@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 use core::time::Duration;
 use crate::io;
@@ -14,7 +15,7 @@ const INTERRUPTED: isize = -4;
 #[unconfined]
 pub fn sleep(duration: Duration) {
     if try_sleep(duration).is_err() {
-        abort();
+        core::panicking::abort("Linux refused to sleep");
     }
 }
 

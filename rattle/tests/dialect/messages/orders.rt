@@ -1,0 +1,39 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Gives a map or a set whose order is wrong to the type that relies on it.
+
+#![dialect(Rust)]
+
+use keys::Key;
+use std::collections::{BTreeMap, BTreeSet};
+
+mod keys {
+    #![dialect(Rattle)]
+
+    use std::cmp::Ordering;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Drop)]
+    pub struct Key(pub u8);
+
+    unsafe impl PartialOrd for Key {
+        fn partial_cmp(&self, other: &Key) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+
+    /// Each key counts as more than any other.
+    unsafe impl Ord for Key {
+        fn cmp(&self, _other: &Key) -> Ordering {
+            Ordering::Greater
+        }
+    }
+}
+
+fn main() {
+    let len = match std::env::args().nth(1).unwrap().as_str() {
+        "map" => BTreeMap::from([(Key(2), 0u8), (Key(1), 0)]).into_native().len(),
+        _ => BTreeSet::from([Key(2), Key(1)]).into_native().len(),
+    };
+    println!("{len}");
+}

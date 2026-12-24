@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that goes wrong hears why.
 
 //! Making a vector, and reading its lanes.
 
@@ -94,7 +95,7 @@ where
         panics_only_if { length slice.now < N }
     {
         if slice.len() < N {
-            abort();
+            crate::panicking::abort("slice length must be at least the number of elements");
         }
         T::from_array(read_array(slice.split_at(N).0))
     }
@@ -106,7 +107,7 @@ where
         panics_only_if { length slice.old < N }
     {
         if slice.len() < N {
-            abort();
+            crate::panicking::abort("slice length must be at least the number of elements");
         }
         *chunk_at_mut(slice, 0) = T::to_array(self);
     }

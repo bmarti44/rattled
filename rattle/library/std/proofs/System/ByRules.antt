@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a goal of a program that hears why it goes wrong has another name.
 
 -- Goals that the default tactic leaves, or proves only after its first try has failed slowly.
 from RattleGenerated.Prelude use ThisTarget
@@ -14,9 +15,9 @@ fs-extended-status-of_extended-requires known = grind auto
 pub fs-metadata-impl-File-metadata_of-returns : needs.fs-metadata-impl-File-metadata_of-returns-goal
 fs-metadata-impl-File-metadata_of-returns _ known = grind auto
 
-pub io-adapters-impl-Read-for-Take-R-read-assert!abort-else-widen-limit-allowed :
-    needs.io-adapters-impl-Read-for-Take-R-read-assert!abort-else-widen-limit-allowed-goal
-io-adapters-impl-Read-for-Take-R-read-assert!abort-else-widen-limit-allowed _ known = grind bytes
+pub io-adapters-impl-Read-for-Take-R-read-abort-allowed :
+    needs.io-adapters-impl-Read-for-Take-R-read-abort-allowed-goal
+io-adapters-impl-Read-for-Take-R-read-abort-allowed _ known = grind bytes
 
 pub io-adapters-impl-Read-for-Take-R-read-returns :
     needs.io-adapters-impl-Read-for-Take-R-read-returns-goal
@@ -36,9 +37,9 @@ io-buf_read-append_until-returns _ known = grind bytes
 pub io-buf_read-skip_past-returns : needs.io-buf_read-skip_past-returns-goal
 io-buf_read-skip_past-returns _ known = grind bytes
 
-pub io-buf_reader-impl-BufRead-for-BufReader-R-fill_buf-assert!abort-else-count-len-allowed :
-    needs.io-buf_reader-impl-BufRead-for-BufReader-R-fill_buf-assert!abort-else-count-len-allowed-goal
-io-buf_reader-impl-BufRead-for-BufReader-R-fill_buf-assert!abort-else-count-len-allowed _ known =
+pub io-buf_reader-impl-BufRead-for-BufReader-R-fill_buf-abort-allowed :
+    needs.io-buf_reader-impl-BufRead-for-BufReader-R-fill_buf-abort-allowed-goal
+io-buf_reader-impl-BufRead-for-BufReader-R-fill_buf-abort-allowed _ known =
     grind bytes
 
 pub io-buf_reader-impl-Read-for-BufReader-R-read_exact-fill_by_reading-allowed :

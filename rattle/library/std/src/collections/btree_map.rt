@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clone checks its keys.
+// Changed by the Rattled project: a clone checks its keys, and a program that goes wrong hears why.
 
 //! A map whose keys are kept in order.
 
@@ -107,7 +107,9 @@ impl<K: Ord, V> BTreeMap<K, V> {
         ensures { result ≡ raw.entries }
         panics_only_if { ¬ (specs.raw_tree.IsValid K-Ord.cmp raw) ⊎ bounds-panic }
     {
-        core::assert!(raw.is_valid());
+        if !raw.is_valid() {
+            core::panicking::abort("user-provided comparison function does not correctly implement a total order");
+        }
         BTreeMap { sorted: Sorted { raw } }
     }
 

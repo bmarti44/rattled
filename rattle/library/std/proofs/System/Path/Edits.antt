@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a goal of a program that hears why it goes wrong has another name.
 
 -- What the tactic leaves of `PathBuf`'s edits.
 from RattleGenerated.Prelude use ThisTarget
@@ -43,10 +44,10 @@ is_found : (byte : ℕ) (text : Text) (found : Option ℕ)
 is_found byte text (some index) place _ = is_there byte index text place.1
 is_found _ _ none _ never = absurd (never grind)
 
-pub path-buffer-impl-PathBuf-replace_end-assert!abort-else-is_none-allowed :
-    needs.path-buffer-impl-PathBuf-replace_end-assert!abort-else-is_none-allowed-goal
-path-buffer-impl-PathBuf-replace_end-assert!abort-else-is_none-allowed it _ =
-    is_found 47 it.args.extension.now _ it.assert!find_byte.ensures.value grind
+pub path-buffer-impl-PathBuf-replace_end-abort-allowed :
+    needs.path-buffer-impl-PathBuf-replace_end-abort-allowed-goal
+path-buffer-impl-PathBuf-replace_end-abort-allowed it _ =
+    is_found 47 it.args.extension.now _ it.find_byte.ensures.value grind
 
 pub path-buffer-impl-PathBuf-set_file_name-returns : needs.path-buffer-impl-PathBuf-set_file_name-returns-goal
 path-buffer-impl-PathBuf-set_file_name-returns _ it =
@@ -97,9 +98,9 @@ is_missing byte text none place _ =
 pub path-buffer-impl-PathBuf-replace_end-returns-then-is_none-clause-lacks :
     needs.path-buffer-impl-PathBuf-replace_end-returns-then-is_none-clause-lacks-goal
 path-buffer-impl-PathBuf-replace_end-returns-then-is_none-clause-lacks it =
-    is_missing 47 it.args.extension.now _ it.assert!find_byte.ensures.value grind
+    is_missing 47 it.args.extension.now _ it.find_byte.ensures.value grind
 
 pub path-buffer-impl-PathBuf-replace_end-returns-clause-lacks :
     needs.path-buffer-impl-PathBuf-replace_end-returns-clause-lacks-goal
 path-buffer-impl-PathBuf-replace_end-returns-clause-lacks it =
-    is_missing 47 it.args.extension.now _ it.assert!find_byte.ensures.value grind
+    is_missing 47 it.args.extension.now _ it.find_byte.ensures.value grind
