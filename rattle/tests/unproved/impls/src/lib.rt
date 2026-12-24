@@ -3,6 +3,8 @@
 
 //! What code that no theorem covers may implement. `tests/errors/checked` has what it may not.
 
+#![allow(unproved_code)]
+
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;

@@ -3,6 +3,8 @@
 
 //! C with a frame larger than the guard below a thread's stack still hits the guard.
 
+#![allow(unproved_code)]
+
 unsafe extern "C" {
     safe fn leap() -> u32;
 }

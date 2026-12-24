@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the tests can use the crates `lent` and `pairs`, and an error test can
-# name its edition.
+# name its edition, and nothing proves the crates in unproved/.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -12,6 +12,7 @@ load("//tests:defs.bzl", "errors_test")
         src = src,
         crate_edition = "2021" if src.startswith("edition_2021/") else "",
         expected = src.rpartition(".")[0] + ".stderr",
+        proved = not src.startswith("unproved/"),
         deps = [
             "//library/core",
             "//library/std",

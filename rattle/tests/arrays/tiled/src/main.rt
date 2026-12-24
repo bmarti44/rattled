@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Arrays that repeat a small value that isn't a scalar, or one with no byte set. Each line counts
 //! the elements that are right.
+
+#![allow(unproved_code)]
 
 use std::hint::black_box;
 use std::mem::MaybeUninit;

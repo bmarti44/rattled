@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Bounds that a header leaves out, or meets by an impl. The exit status is the first check that fails.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use std::cell::UnsafeCell;
 use std::iter::{Peekable, Rev, Take};

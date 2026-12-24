@@ -3,6 +3,8 @@
 
 //! Ordinary functions with raw pointers or `unsafe` code that can't replace a box or a reference.
 
+#![allow(unproved_code)]
+
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::future::Future;

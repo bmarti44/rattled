@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a scope knows where in the output each call is, and a `.rs` file's
-// fragments have only Rust's grammar.
+// Changed by the Rattled project: a scope knows where in the output each call is, a `.rs` file's
+// fragments have only Rust's grammar, and the lint `unproved_code` uses `has_contract` too.
 
 //! Replaces the calls in an item, and then those in what they write.
 
@@ -29,7 +29,8 @@ use appending::{Expansion, InnerCall};
 use base::{ItemId, Name, Span};
 pub(crate) use eager::text_of;
 use limits::EffortConfig;
-use marks::{has_contract, is_partial_call};
+pub(crate) use marks::has_contract;
+use marks::is_partial_call;
 use std::collections::{HashMap, HashSet};
 use syntax::{
     Bracket, Call, Fragment, Input, Nonterminal, Origin, ParsedFile, Path, TokenBuf, TokenKind,

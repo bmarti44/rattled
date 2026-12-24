@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: errors of the lint `unsafe_code`, and for a foreign `char`, and a
+// Changed by the Rattled project: errors of the lints, and for a foreign `char`, and a
 // definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies,
 // and an impl with a name is used only where the name is written, and errors for what it refuses,
 // and an error for an import of a macro that is defined after it.
@@ -97,6 +97,7 @@ pub enum Error {
     LevelInMacro,
     LevelWithoutEffect,
     AllowsForbidden,
+    UnprovedCode,
 
     UnknownAttribute,
     ReservedHelper,
@@ -370,11 +371,13 @@ impl Error {
                 "this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here",
             Error::MacroWritesUnsafeCode =>
                 "this macro of the crate can write unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` in this module or around it refuses",
-            Error::LevelInMacro => "a macro can't write a `forbid` or `deny` of `unsafe_code`",
+            Error::LevelInMacro => "a macro can't write a `forbid` or `deny` of this lint",
             Error::LevelWithoutEffect =>
-                "a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this",
+                "a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this",
             Error::AllowsForbidden =>
-                "a `forbid(unsafe_code)` is around this; only a `deny` can be lifted",
+                "a `forbid` of this lint is around this; only a `deny` can be lifted",
+            Error::UnprovedCode =>
+                "nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate",
             Error::UnknownAttribute => "unknown attribute",
             Error::ReservedHelper =>
                 "a derive's helper can't have the name of a built-in attribute",

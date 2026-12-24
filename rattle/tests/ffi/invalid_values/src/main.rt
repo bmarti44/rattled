@@ -5,6 +5,7 @@
 
 // So a failed `assert!` prints its condition.
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use std::ffi::c_char;
 use std::ptr::NonNull;

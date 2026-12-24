@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`, and the crate
+// says that nothing proves it.
 
 //! One stream writes a file, seeks in it and reads it.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use std::env;
 use std::fs::OpenOptions;

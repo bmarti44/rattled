@@ -1,0 +1,13 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> handed.rs:20:39
+   |
+20 | noted!(#[deny(unproved_code)] first { unsafe { *(&1 as *const u8) } });
+   |                                       ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> handed.rs:21:26
+   |
+21 | leveled!(forbid second { unsafe { *(&2 as *const u8) } });
+   |                          ^^^^^^
+
+found 2 errors

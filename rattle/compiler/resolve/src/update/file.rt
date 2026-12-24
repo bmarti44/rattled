@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a crate with levels of the lint `unsafe_code` is resolved again,
+// Changed by the Rattled project: a crate with levels of the lints is resolved again,
 // and an impl with a name is used only where the name is written.
 
 //! Resolving one file again, against the rest of its crate as it stands.

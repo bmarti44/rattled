@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step says that its crate has a proof.
 
 # Editing a proof that a crate's contracts rest on changes nothing that another crate reads. In return, the
 # verdict has to refuse steps from two builds.
@@ -9,7 +10,7 @@ mkdir -p "$work"/{first,second,third}
 
 # step BUILD STEP CRATE ARGUMENT...
 step() {
-  "$RATTLE" "$2" --crate-name "$3" --library-crates lib --threads 8 --output "$work/$1/$3.$2" "${@:4}"
+  "$RATTLE" "$2" --crate-name "$3" --proved --library-crates lib --threads 8 --output "$work/$1/$3.$2" "${@:4}"
 }
 
 proving_step() {

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step says that its crate has a proof.
 
 # A crate with so many contracts that they are checked in pieces hides and passes on what a small one does.
 set -euo pipefail
@@ -16,7 +17,7 @@ mkdir -p "$work"/{first,second}
 
 # step BUILD STEP CRATE ARGUMENT...
 step() {
-  "$RATTLE" "$2" --crate-name "$3" --library-crates lib --threads 8 --output "$work/$1/$3.$2" "${@:4}"
+  "$RATTLE" "$2" --crate-name "$3" --proved --library-crates lib --threads 8 --output "$work/$1/$3.$2" "${@:4}"
 }
 
 proving_step() {

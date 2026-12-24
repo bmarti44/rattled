@@ -1,15 +1,20 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: nothing proves the `core` that it builds.
 
 # Builds programs with other limits than the build's, at each level and with no proofs, and runs them.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
 here=$(realpath -s "$(dirname "$0")")
-core=$here/../../library/core/src/lib.rt
 mkdir -p "$1"
 cd "$1"
+
+# Nothing proves `core` here, and this copy of it says so.
+cp -rL "$here/../../library/core/src" core_source
+sed -i '1s/^/#![allow(unproved_code)] /' core_source/lib.rt
+core=core_source/lib.rt
 
 # step STEP CRATE ARGUMENT...
 step() {

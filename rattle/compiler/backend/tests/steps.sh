@@ -1,14 +1,20 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: nothing proves the `core` that it builds.
 
 # Checks the steps of a dev build. It runs no code that they emit.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
-core=$(realpath -s "$(dirname "$0")/../../../library/core/src/lib.rt")
+here=$(realpath -s "$(dirname "$0")")
 mkdir -p "$1"
 cd "$1"
+
+# Nothing proves `core` here, and this copy of it says so.
+cp -rL "$here/../../../library/core/src" core_source
+sed -i '1s/^/#![allow(unproved_code)] /' core_source/lib.rt
+core=$PWD/core_source/lib.rt
 
 # step STEP CRATE ARGUMENT...
 step() {
@@ -144,7 +150,7 @@ echo 'use middle::Weigh; fn main() -> u8 { Some(0u8).weight() }' > top.rt
 step build top --unproved core=core.rti low=low.rt,core middle=middle.rt,core,low top=top.rt,core,middle
 
 # Each build names a function that no crate defines, whether a call or a static leads to it.
-echo 'unsafe extern "Rattle" { pub safe fn hook(x: u8) -> u8; } pub fn seven() -> u8 { 7 }' > hooks.rt
+echo '#![allow(unproved_code)] unsafe extern "Rattle" { pub safe fn hook(x: u8) -> u8; } pub fn seven() -> u8 { 7 }' > hooks.rt
 echo 'fn main() -> u8 { hooks::hook(1) }' > calls.rt
 echo 'static HOOK: fn(u8) -> u8 = hooks::hook; fn main() -> u8 { HOOK(hooks::seven()) }' > points.rt
 undefined='no object defines `hooks::extern-hook`'

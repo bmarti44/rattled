@@ -28,7 +28,7 @@ What a false `cfg` marks is [erased](../../compiler/syntax/expand/src/erase.rt) 
 
 A `cfg` can't leave out a tuple's element. In a fragment that a macro parses, such as an `$e:expr`, it goes only on an item, a field, a variant or a generic parameter. A macro's rule can't write both a contract and a `cfg`. A `cfg_attr` of several attributes shifts the columns after it on its line.
 
-The only lint is [`unsafe_code`](../../docs/REFERENCE.md#lints). In any file, an `allow`, `deny`, `forbid` or the like of any other is erased too. Two of Rust's warnings are errors here, since what they warn of is mostly a mistake that runs:
+The lints are [`unsafe_code` and `unproved_code`](../../docs/REFERENCE.md#lints). In any file, an `allow`, `deny`, `forbid` or the like of any other is erased too. Two of Rust's warnings are errors here, since what they warn of is mostly a mistake that runs:
 
 - **An arm of a `match` that can never run,** unless a macro wrote it. `#[allow(unreachable_patterns)]` counts only right before the arm, and not on a function, a module or the crate. The check may miss such an arm, for instance in a very long `match`, but never refuses one that can run. It says nothing of a single alternative of a `|`.
 - **A new variable with a capital first letter, also after a `_`, in a pattern that tests a value,** as in a `match`, an `if let` or a `matches!`. It is most likely a constant or a variant that isn't in scope. In a plain `let` or a parameter it is fine, and so is a field's short form, as in `Point { X }`.

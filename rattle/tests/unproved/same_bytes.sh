@@ -10,7 +10,7 @@ root=$(realpath -s "$(dirname "$0")/../../library/core/src/lib.rt")
 mkdir -p "$1"
 cd "$1"
 
-words=(--crate-name core --library-crates core "$root")
+words=(--crate-name core --proved --library-crates core "$root")
 for run in 1 2 3 4 5; do
     "$rattle" interface --output $run.rti --codegen-output $run.rtc "${words[@]}"
     "$rattle" object --baseline --output $run.rto "${words[@]}"

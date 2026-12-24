@@ -3,6 +3,8 @@
 
 //! A function that makes a raw pointer keeps each constant that it borrows, however the pointer is made.
 
+#![allow(unproved_code)]
+
 use std::hint::black_box;
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicPtr, Ordering};

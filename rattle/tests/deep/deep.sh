@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it says that `core` has a proof.
 
 # Checks that no step runs out of stack on source that nests deeply. It runs no code that the compiler emits.
 set -euo pipefail
@@ -26,7 +27,7 @@ compile() {
   step export "$1" rtg "$1.rtb"
 }
 
-compile core "$here/../../library/core/src/lib.rt"
+compile core --proved "$here/../../library/core/src/lib.rt"
 core=(--interface core.rti --codegen-interface core.rtc)
 
 for source in accepted_*.rt; do

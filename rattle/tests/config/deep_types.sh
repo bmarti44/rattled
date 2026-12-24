@@ -1,15 +1,21 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: nothing proves the `core` that it builds.
 
 # Checks that the searches through types go as deep as `--max-type-depth` allows.
 # It runs no code that the compiler emits.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
-core=$(realpath -s "$(dirname "$0")/../../library/core/src/lib.rt")
+here=$(realpath -s "$(dirname "$0")")
 mkdir -p "$1"
 cd "$1"
+
+# Nothing proves `core` here, and this copy of it says so.
+cp -rL "$here/../../library/core/src" core_source
+sed -i '1s/^/#![allow(unproved_code)] /' core_source/lib.rt
+core=core_source/lib.rt
 
 # repeated TEXT
 repeated() { printf "%0.s$1" $(seq 200); }

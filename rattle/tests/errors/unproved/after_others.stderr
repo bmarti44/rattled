@@ -1,0 +1,7 @@
+error: nothing named `Missing` is in scope
+ --> after_others.rs:6:22
+  |
+6 | unsafe fn wrong() -> Missing {}
+  |                      ^^^^^^^
+
+found 1 error

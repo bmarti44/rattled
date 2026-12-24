@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A thread local with nothing to drop is still there for another's destructor.
+
+#![allow(unproved_code)]
 
 use std::cell::UnsafeCell;
 use std::mem::needs_drop;

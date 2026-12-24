@@ -1,0 +1,58 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// Nothing proves this crate, so what a reader takes for proved is an error. Each item has one, for its first.
+
+ghost { from native.List use length };
+
+use core::marker::Model;
+
+fn asks(n: u8) requires { n < 9 } {}
+
+fn gives() -> u8 ensures { result ≡ 1 } ensures { result < 9 } { 1 }
+
+#[total]
+fn ends() {}
+
+#[never_panics]
+fn goes_on() {}
+
+struct Small { it: u8, ghost is_small: { it < 9 } }
+
+enum Side { Left { at: u8, ghost is_near: { at < 9 } }, Right }
+
+trait Weigh { ghost weight: { Self → ℕ }; }
+
+trait Give { fn give(&self) -> u8 ensures { result < 9 }; }
+
+impl Weigh for u8 { ghost weight = { λ it. it }; }
+
+struct Bit(u8);
+
+impl Model for Bit { ghost Value = { ℕ }; ghost Bit = { λ it. it % 2 }; ghost facts = { λ it. it < 2 }; }
+
+impl Bit { fn low(&self) -> u8 ensures { result < 9 } { 1 } }
+
+fn closure() -> u8 { (|| -> u8 ensures { result ≡ 1 } { 1 })() }
+
+fn block() { let _it = async requires { 1 < 9 } {}; }
+
+fn inner() { fn hidden() ensures { 1 < 9 } {} }
+
+fn step() { prove! { 1 < 9 } }
+
+mod below { pub fn asks(n: u8) requires { n < 9 } {} }
+
+// These promise nothing, or their trait has the promise.
+
+impl Give for u8 { fn give(&self) -> u8 { 1 } }
+
+struct Plain(u8);
+
+impl Model for Plain { ghost Value = { ℕ }; ghost Plain = { λ it. it }; }
+
+#[partial]
+fn may_run_on() { loop {} }
+
+#[unconfined]
+fn acts() {}

@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A program starts with its `main`, so a call from one of C's constructors panics.
+
+#![allow(unproved_code)]
 
 #[unsafe(no_mangle)]
 pub extern "C" fn too_soon() {}

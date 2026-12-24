@@ -1,9 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and `ByY`
-// keeps its trait's laws, and an impl with a name is used only where the name is written.
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and `ByY` keeps
+// its trait's laws, and an impl with a name is used only where the name is written, and the crate says
+// that nothing proves it.
 
 //! Each way to use a named impl. It aborts if one runs another impl.
+
+#![allow(unproved_code)]
 
 use core::cmp::Ordering;
 

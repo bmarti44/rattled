@@ -1,6 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`.
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and the crate
+// says that nothing proves it.
+
+#![allow(unproved_code)]
 
 // What a hash map's clauses can't say, so a proof would miss it.
 

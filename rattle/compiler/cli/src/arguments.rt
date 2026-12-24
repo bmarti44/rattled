@@ -1,13 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
-// however it is spelled, a step that shows MIR, checks in code that no theorem covers, `--explain`, and
-// no edition before 2021.
+// however it is spelled, a step that shows MIR, checks in code that no theorem covers, `--explain`,
+// `--proved`, and no edition before 2021.
 
 //! The command line.
 
 use crate::disk;
-use driver::Tests;
+use driver::{Proofs, Tests};
 use limits::{CompilationConfig, EffortConfig};
 use runtime::RuntimeConfig;
 
@@ -42,9 +42,11 @@ options:
   --unproved                allow an executable with no verdict; build and link require this
   --unchecked               leave out what code has if no theorem covers it: the checks of indexes,
                             overflow, division and casts, and the need for `unsafe` where only a
-                            proof can show something. The Rust dialect keeps its own checks. Each
-                            step for a program needs this if one does, and a proof reads interfaces
-                            that were made with it
+                            proof can show something, and for `#[allow(unproved_code)]`. The Rust
+                            dialect keeps its own checks. Each step for a program needs this if one
+                            does, and a proof reads interfaces that were made with it
+  --proved                  say that steps of their own check this crate's proofs, so its unsafe code
+                            and contracts need no `#[allow(unproved_code)]`; build has no such steps
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
   --watch                   the same, but each time that one of its files changes
@@ -201,6 +203,7 @@ pub enum Level {
 pub struct Arguments<'a> {
     pub step: Step,
     pub is_unchecked: bool,
+    is_proved: bool,
     pub crate_name: &'a str,
     pub library_crates: Vec<&'a str>,
     /// Each with its crate's name first.
@@ -263,6 +266,7 @@ impl<'a> Arguments<'a> {
         let mut arguments = Arguments {
             step: parse_step(words.next().map_or("", |word| word.as_str()))?,
             is_unchecked: false,
+            is_proved: false,
             crate_name: "",
             library_crates: Vec::new(),
             features: Vec::new(),
@@ -328,6 +332,8 @@ impl<'a> Arguments<'a> {
                 allows_unproved = true;
             } else if word.as_str() == "--unchecked" {
                 arguments.is_unchecked = true;
+            } else if word.as_str() == "--proved" {
+                arguments.is_proved = true;
             } else if word.as_str() == "--incremental" {
                 arguments.is_incremental = true;
             } else if word.as_str() == "--watch" {
@@ -411,6 +417,7 @@ impl<'a> Arguments<'a> {
     /// It proves nothing, and finds a built crate's files beside its interface.
     fn check_build(&self) -> Result<(), String> {
         let unused = [
+            ("--proved", self.is_proved),
             ("--tests", self.tests == Tests::Kept),
             ("--interface", !self.interfaces.is_empty()),
             ("--codegen-interface", !self.codegen_interfaces.is_empty()),
@@ -622,6 +629,17 @@ impl<'a> Arguments<'a> {
     /// Whether the crate's code has to say that it has none of these checks.
     pub fn lacks_checks(&self) -> bool {
         self.is_unchecked && !has_name(&self.library_crates, self.crate_name)
+    }
+
+    /// Who checks the crate's proofs. The steps `contracts` and `theorem` do that themselves.
+    pub fn proofs(&self) -> Proofs {
+        if self.is_proved || matches!(self.step, Step::Contracts | Step::Theorem) {
+            Proofs::Checked
+        } else if self.is_unchecked {
+            Proofs::Waived
+        } else {
+            Proofs::Missing
+        }
     }
 
     /// The last one that was given counts.

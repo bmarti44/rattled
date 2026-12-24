@@ -1,0 +1,11 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// So no macro that a macro wrote can hide a contract.
+
+macro_rules! make {
+    ($name:ident $($body:tt)*) => { macro_rules! $name { () => { $($body)* } } };
+}
+
+make!(promises fn one() -> u8 ensures { 0 < 1 } { 1 });
+promises!();

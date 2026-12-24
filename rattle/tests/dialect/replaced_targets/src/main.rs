@@ -3,6 +3,8 @@
 
 //! Boxes and references that unsafe code replaces while a place that leads through them is in use.
 
+#![allow(unproved_code)]
+
 use std::mem;
 use std::ops::{Deref, DerefMut, Index, IndexMut};
 use std::ptr::{self, NonNull};

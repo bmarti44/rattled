@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
-# program has checks, ../verdict.sh finds what it needs, and no edition before 2021 is taken.
+# program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, and no edition
+# before 2021 is taken.
 
 """Rules for the crates that this compiler builds.
 
@@ -107,6 +108,8 @@ def _run_source_step(ctx, mode, step, extension, codegen_interfaces = [], other_
     interfaces = [dep.interface for dep in _dependencies(ctx, mode)]
 
     arguments = ctx.actions.args().add_all(options)
+    if ctx.attr.proved:
+        arguments.add("--proved")
     arguments.add_all(interfaces, before_each = "--interface")
     arguments.add_all(codegen_interfaces, before_each = "--codegen-interface")
     for option, file in other_outputs.items():

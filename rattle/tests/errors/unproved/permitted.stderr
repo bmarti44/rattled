@@ -1,0 +1,37 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> permitted.rs:14:9
+   |
+14 |     pub unsafe fn denied() {}
+   |         ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> permitted.rs:26:9
+   |
+26 |         unsafe { crate::inner::permitted() }
+   |         ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> permitted.rs:31:1
+   |
+31 | unsafe fn another_lint() {}
+   | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> permitted.rs:34:1
+   |
+34 | unsafe fn only_in_a_string() {}
+   | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> permitted.rs:37:1
+   |
+37 | unsafe fn only_in_a_comment() {}
+   | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> permitted.rs:41:5
+   |
+41 |     unsafe {
+   |     ^^^^^^
+
+found 6 errors

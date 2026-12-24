@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it exports `Proofs`.
 
 //! Compiles one crate, by running the passes as the engine's queries.
 //!
@@ -42,6 +43,7 @@ mod testing;
 pub use bodies::{Edited, KeptBodies, add_crossings};
 pub use codegen_interface::without_signatures;
 pub use error::{Diagnostic, Error, LackingField, Rule, Stop};
+pub use expansion::Proofs;
 pub use imports::Loaded;
 pub use modules::{Change, LoadError, Module};
 pub use query::Key;

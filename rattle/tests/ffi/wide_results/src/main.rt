@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a number is cut off before a cast that would lose bits.
+// Changed by the Rattled project: a number is cut off before a cast that would lose bits, and the crate
+// says that nothing proves it.
 
 //! Results of 17 to 57 bytes from C's functions, and to C from ours.
+
+#![allow(unproved_code)]
 
 #[repr(C)]
 #[derive(Clone, Copy)]

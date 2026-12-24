@@ -42,11 +42,14 @@ fn only_quoted_field_docs_stay_for_a_derive() {
 }
 
 #[test]
-fn only_the_lint_for_unsafe_code_stays() {
-    let source = "#![deny(missing_docs)] #![cfg_attr(unix, forbid(unused, unsafe_code))] fn f() {}";
+fn only_the_lints_that_count_stay() {
+    let source = "#![deny(missing_docs)] #![cfg_attr(unix, forbid(unused, unsafe_code))]
+        #![allow(unproved_code)] #![allow(unused, reason = \"not unproved_code\")] fn f() {}";
     let file = erase(source, true).unwrap().unwrap();
     assert!(file.text.contains("forbid(unused, unsafe_code)"));
+    assert!(file.text.contains("allow(unproved_code)"));
     assert!(!file.text.contains("missing_docs"));
+    assert!(!file.text.contains("reason"));
 }
 
 #[test]

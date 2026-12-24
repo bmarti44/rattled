@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: without a proof, such an impl is `unsafe`.
+// Changed by the Rattled project: without a proof, such an impl is `unsafe`, and the crate says that
+// nothing proves it.
 
 //! A wrong `Zeroable` gives a wrong vector, but nothing is written outside it.
+
+#![allow(unproved_code)]
 
 use std::vec::Zeroable;
 

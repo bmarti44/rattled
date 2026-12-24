@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Another crate's `repr(C)` struct lies in its written order. This exits with 0 if so.
+
+#![allow(unproved_code)]
 
 use records::{Record, record};
 

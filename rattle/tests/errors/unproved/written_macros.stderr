@@ -1,0 +1,19 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> written_macros.rs:14:16
+   |
+14 | make!(sends () unsafe impl Send for Pointer {});
+   |                ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> written_macros.rs:15:20
+   |
+15 | make!(exports () #[unsafe(no_mangle)] extern "C" fn exported() {});
+   |                    ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> written_macros.rs:16:24
+   |
+16 | make!(reads ($it:expr) unsafe { *$it });
+   |                        ^^^^^^
+
+found 3 errors

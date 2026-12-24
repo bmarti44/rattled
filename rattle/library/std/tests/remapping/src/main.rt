@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`, and the crate
+// says that nothing proves it.
 
 //! A block that grows keeps its bytes and its alignment, and one that can't grow is left as it was.
+
+#![allow(unproved_code)]
 
 use core::operations::{addr, load, store, with_addr};
 use std::alloc::{Allocator, Global};

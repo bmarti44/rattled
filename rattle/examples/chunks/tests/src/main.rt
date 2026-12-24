@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: calls that ask for something are in an `unsafe` block.
+// Changed by the Rattled project: calls that ask for something are in an `unsafe` block, and the crate
+// says that nothing proves it.
 
 //! Each chunk gets one call, with its own number and elements.
+
+#![allow(unproved_code)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

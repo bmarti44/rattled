@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: it checks for unsafe code where a lint refuses that, and exports
+// Changed by the Rattled project: it checks for unsafe and unproved code where a lint refuses it, exports
 // `impl_name`, and a macro can't write `local_inner_macros`.
 
 //! Finding a crate's items and giving them their names.
@@ -22,7 +22,8 @@ use crate::attributes::{
     refuse_inner, string,
 };
 use crate::collect::lints::{
-    Level, Levels, check_item, is_level, level_in, level_of_module, mentions_lint,
+    Level, Levels, Lints, check_item, is_level, levels_in, levels_of_module, may_need_proof,
+    mentions_lint,
 };
 use crate::collect::nested::Nested;
 use crate::collect::options::{Extension, is_option, written_dialect};
@@ -35,7 +36,7 @@ use crate::names::{Binding, Bindings, NAMESPACES, Names, Namespace, Target};
 use crate::{Definitions, Diagnostic, Error, Feature};
 use base::{ItemId, Name, checked};
 pub(crate) use checks::check_attributes;
-use expansion::{Home as MacroHome, Macro, Writers};
+use expansion::{Home as MacroHome, Macro, Proofs, Writers};
 pub use impl_name::impl_name;
 pub(crate) use source::FileId;
 pub use source::{Source, Unread};
@@ -108,6 +109,8 @@ pub(crate) struct Collector<'a, 's> {
     /// Whether its items are a body's, which were checked with that.
     is_hoisted: bool,
     mentions_lint: bool,
+    may_need_proof: bool,
+    proofs: Proofs,
     input: syntax::Input<'s>,
     /// The names of the files before it, and of the dependencies.
     outer: &'a Names,
@@ -145,6 +148,11 @@ impl<'a, 's> Collector<'a, 's> {
             is_expansion: source.is_expansion,
             is_hoisted: outer.names().is_block(module.path.id()),
             mentions_lint: mentions_lint(source.text()),
+            may_need_proof: may_need_proof(source.text()),
+            proofs: source
+                .configuration()
+                .unwrap_or(&outer.settings.configuration)
+                .proofs,
             input: source.file.input(),
             outer: outer.names(),
             writers: &outer.writers,
@@ -205,7 +213,7 @@ impl<'a, 's> Collector<'a, 's> {
         if self.add_sites(module, item)? {
             return Ok(None);
         }
-        self.check_unsafe_code(module.id(), item);
+        self.check_lints(module.id(), item);
 
         if let ItemKind::Extern { abi, .. } = item.kind() {
             self.collect_extern(module, item, abi, &origin.members())?;
@@ -248,42 +256,50 @@ impl<'a, 's> Collector<'a, 's> {
 
     /// An expansion has no such attribute.
     fn read_level_of_file(&mut self, module: ItemId, source: Source<'s>) {
-        let outer = level_in(&self.names, &[self.levels], module);
+        let outer = levels_in(&self.names, &[self.levels], module, Lints::of(self.proofs));
         let mut errors = Vec::new();
         let items = Some(source.file.items());
-        let level = level_of_module(self.input, None, items, outer, &mut errors);
-        if level != outer {
-            self.found.levels.set(module, level);
+        let lints = levels_of_module(self.input, None, items, outer, &mut errors);
+        if lints != outer {
+            self.found.levels.set(module, lints);
         }
-        self.report_unsafe_code(errors);
+        self.report_lints(errors);
     }
 
     /// For an item that no expansion takes the place of.
-    fn check_unsafe_code(&mut self, module: ItemId, item: Item<'s>) {
-        let outer = level_in(&self.names, &[&self.found.levels, self.levels], module);
-        if outer == Level::Allowed && !self.mentions_lint {
+    fn check_lints(&mut self, module: ItemId, item: Item<'s>) {
+        let all = [&self.found.levels, self.levels];
+        let outer = levels_in(&self.names, &all, module, Lints::of(self.proofs));
+        let may_refuse = outer.unsafe_code != Level::Allowed
+            || outer.unproved_code != Level::Allowed && self.may_need_proof;
+        if !may_refuse && !self.mentions_lint {
             return;
         }
 
         let mut errors = Vec::new();
         if let ItemKind::Module { name, items } = item.kind() {
             let attributes = Some(item.attributes());
-            let level = level_of_module(self.input, attributes, items, outer, &mut errors);
-            if level != outer {
+            let lints = levels_of_module(self.input, attributes, items, outer, &mut errors);
+            if lints != outer {
                 self.found
                     .levels
-                    .set(module.child(name.as_str()), level);
+                    .set(module.child(name.as_str()), lints);
             }
-        } else if let Some(level) = check_item(self.input, item.span(), outer, &mut errors) {
+        } else if let Some(level) =
+            check_item(self.input, item.span(), outer, self.is_rs, &mut errors)
+        {
             self.found.levels.note_item(module, level);
         }
         if !self.is_hoisted {
-            self.report_unsafe_code(errors);
+            self.report_lints(errors);
         }
     }
 
-    fn report_unsafe_code(&mut self, errors: Vec<(base::Span, Error)>) {
+    fn report_lints(&mut self, errors: Vec<(base::Span, Error)>) {
         for (span, error) in errors {
+            if error == Error::UnprovedCode && self.proofs == Proofs::Checked {
+                continue;
+            }
             self.found
                 .errors
                 .push(Diagnostic::new(self.file, span, error));

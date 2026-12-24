@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A `MaybeUninit` is copied, repeated, transmuted and shortened, and has no niche.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use std::cell::Cell;
 use std::mem::{MaybeUninit, align_of, size_of, transmute};

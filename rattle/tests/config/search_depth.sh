@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it says that `core` has a proof.
 
 # Checks that `--search-depth` decides only whether a crate compiles, and never its MIR.
 # It runs no code that the compiler emits.
@@ -10,7 +11,7 @@ rattle=$(realpath -s "$RATTLE")
 core=$(realpath -s "$(dirname "$0")/../../library/core/src/lib.rt")
 mkdir -p "$1"
 cd "$1"
-"$rattle" interface --library-crates core --crate-name core --output core.rti \
+"$rattle" interface --proved --library-crates core --crate-name core --output core.rti \
     --codegen-output core.rtc "$core"
 
 # nested COUNT BEFORE INNER AFTER

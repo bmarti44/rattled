@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Threads that race to build tables use as many bytes as one thread does.
+
+#![allow(unproved_code)]
 
 use core::mem::size_of;
 use std::thread;

@@ -1,0 +1,97 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:10:16
+   |
+10 | fn asks(n: u8) requires { n < 9 } {}
+   |                ^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:12:18
+   |
+12 | fn gives() -> u8 ensures { result ≡ 1 } ensures { result < 9 } { 1 }
+   |                  ^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:14:3
+   |
+14 | #[total]
+   |   ^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:17:3
+   |
+17 | #[never_panics]
+   |   ^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:20:24
+   |
+20 | struct Small { it: u8, ghost is_small: { it < 9 } }
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:22:28
+   |
+22 | enum Side { Left { at: u8, ghost is_near: { at < 9 } }, Right }
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:24:15
+   |
+24 | trait Weigh { ghost weight: { Self → ℕ }; }
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:26:35
+   |
+26 | trait Give { fn give(&self) -> u8 ensures { result < 9 }; }
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:28:21
+   |
+28 | impl Weigh for u8 { ghost weight = { λ it. it }; }
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:32:73
+   |
+32 | impl Model for Bit { ghost Value = { ℕ }; ghost Bit = { λ it. it % 2 }; ghost facts = { λ it. it < 2 }; }
+   |                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:34:32
+   |
+34 | impl Bit { fn low(&self) -> u8 ensures { result < 9 } { 1 } }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:36:32
+   |
+36 | fn closure() -> u8 { (|| -> u8 ensures { result ≡ 1 } { 1 })() }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:38:30
+   |
+38 | fn block() { let _it = async requires { 1 < 9 } {}; }
+   |                              ^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:40:26
+   |
+40 | fn inner() { fn hidden() ensures { 1 < 9 } {} }
+   |                          ^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:42:13
+   |
+42 | fn step() { prove! { 1 < 9 } }
+   |             ^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> promises.rt:44:32
+   |
+44 | mod below { pub fn asks(n: u8) requires { n < 9 } {} }
+   |                                ^^^^^^^^^^^^^^^^^^
+
+found 16 errors

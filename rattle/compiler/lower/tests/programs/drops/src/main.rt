@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! The drops that no source declares. It exits with 0, or with the number of the case that failed.
+
+#![allow(unproved_code)]
 
 /// Dropping one appends its digit to a log.
 struct Loud(*mut u64, u64);

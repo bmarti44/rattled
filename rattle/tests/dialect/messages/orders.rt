@@ -4,6 +4,7 @@
 //! Gives a map or a set whose order is wrong to the type that relies on it.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use keys::Key;
 use std::collections::{BTreeMap, BTreeSet};

@@ -4,6 +4,8 @@
 //! How code that no theorem covers may use another crate's type that claims more than its fields' types
 //! do. `tests/errors/checked` has how it may not.
 
+#![allow(unproved_code)]
+
 use defaults::Halves;
 use pairs::{Pair, Small};
 

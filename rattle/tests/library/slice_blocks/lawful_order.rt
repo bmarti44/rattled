@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`.
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and the crate
+// says that nothing proves it.
 
 //! The lawful `cmp` and `partial_cmp`, on runs of every length around a block's.
+
+#![allow(unproved_code)]
 
 use std::cmp::Ordering;
 use std::sync::atomic::{self, AtomicU32};

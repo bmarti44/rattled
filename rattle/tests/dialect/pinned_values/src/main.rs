@@ -3,6 +3,8 @@
 
 //! What may still change behind a pin: a type that is `Unpin`, a field that isn't marked, a `Cell`, and all of the value.
 
+#![allow(unproved_code)]
+
 use std::cell::Cell;
 use std::marker::PhantomPinned;
 use std::pin::{Pin, pin};

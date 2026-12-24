@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Linux refuses these stacks, and the program goes on. Each check gives its own status.
+
+#![allow(unproved_code)]
 
 use core::operations::addr;
 use std::array;

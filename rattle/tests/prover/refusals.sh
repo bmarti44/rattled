@@ -133,7 +133,7 @@ grep -qF '`BYTES` is a method' "$work/errors"
 rules='macro_rules! m { ($n:literal) => { fn main() -> u8 ensures { result ≡ $n } { 7 } }; }'
 echo "$rules m!(7);" > "$work/main.rt"
 step contracts
-step expand
+step expand --proved
 grep -qF '{ result ≡ $n } /* $n = 7 */' "$work/expand"
 
 echo "$rules m!(3);" > "$work/main.rt"
@@ -145,7 +145,7 @@ grep -q "match anything" "$work/errors"
 
 # Erasing a doc comment leaves each argument with its contract.
 echo "${rules/'$n:literal) => {'/'#[$doc:meta] $n:literal) => { #[$doc]'} m!(/** Seven. */ 7);" > "$work/main.rt"
-step expand
+step expand --proved
 grep -qF '{ result ≡ $n } /* $n = 7 */' "$work/expand"
 
 # A rename changes the program, so the last run's files and caches don't prove it. Only a .rs root is unconfined.

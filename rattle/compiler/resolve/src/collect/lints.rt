@@ -1,23 +1,25 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! `forbid(unsafe_code)` and the other levels of that lint, which is the only one that we have.
+//! The levels of the lints `unsafe_code` and `unproved_code`, such as `forbid(unsafe_code)`. We have no other.
 //!
-//! It is for what the crate itself writes. As in Rust, what another crate's macro writes doesn't count. A
-//! macro of the crate may not write unsafe code at all where a module, or an item in it, refuses that. If a
-//! macro wrote that macro, its unsafe code counts where it stands in the source.
+//! They are for what the crate itself writes. As in Rust, what another crate's macro writes doesn't count. A
+//! macro of the crate may not write unsafe code at all where a module, or an item in it, refuses that. For
+//! `unproved_code`, which is also about contracts, what it can write counts where the macro is defined. If a
+//! macro wrote that macro, its unsafe code counts where it stands in the source. It can have no contract.
+//!
+//! In a crate that nothing proves, `unproved_code` starts at `deny`.
 
 use crate::collect::Source;
 use crate::names::Names;
 use crate::{Definitions, Error};
 use base::checked::to_u32;
 use base::{ItemId, Span};
+use expansion::Proofs;
 use std::collections::HashMap;
 use syntax::{
     AnyNode, Attribute, Form, Input, Item, ItemKind, List, Nonterminal, Origin, Step, TokenKind,
 };
-
-const LINT: &str = "unsafe_code";
 
 type Errors = Vec<(Span, Error)>;
 
@@ -28,10 +30,31 @@ pub(crate) enum Level {
     Forbidden,
 }
 
-/// Any other module has the level of the one around it.
+/// The level of each lint.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Lints {
+    pub(crate) unsafe_code: Level,
+    pub(crate) unproved_code: Level,
+}
+
+impl Lints {
+    /// Those of a crate that doesn't say.
+    pub(crate) fn of(proofs: Proofs) -> Self {
+        Lints {
+            unsafe_code: Level::Allowed,
+            unproved_code: if proofs == Proofs::Missing {
+                Level::Denied
+            } else {
+                Level::Allowed
+            },
+        }
+    }
+}
+
+/// Any other module has the levels of the one around it.
 #[derive(Drop)]
 pub(crate) struct Levels {
-    by_module: HashMap<ItemId, Level>,
+    by_module: HashMap<ItemId, Lints>,
     /// For each module with an item that refuses unsafe code, though the module doesn't, that item's.
     of_items: HashMap<ItemId, Level>,
 }
@@ -44,8 +67,8 @@ impl Levels {
         }
     }
 
-    pub(crate) fn set(&mut self, module: ItemId, level: Level) {
-        self.by_module.insert(module, level);
+    pub(crate) fn set(&mut self, module: ItemId, lints: Lints) {
+        self.by_module.insert(module, lints);
     }
 
     pub(crate) fn note_item(&mut self, module: ItemId, level: Level) {
@@ -53,8 +76,8 @@ impl Levels {
     }
 
     pub(crate) fn add(&mut self, other: &Levels) {
-        for (&module, &level) in other.by_module.iter() {
-            self.by_module.insert(module, level);
+        for (&module, &lints) in other.by_module.iter() {
+            self.by_module.insert(module, lints);
         }
         for (&module, &level) in other.of_items.iter() {
             self.of_items.insert(module, level);
@@ -70,8 +93,8 @@ impl Levels {
     }
 }
 
-/// The level that one of these gives to the module, where the first counts more.
-pub(crate) fn level_in(names: &Names, all: &[&Levels], module: ItemId) -> Level {
+/// The levels that one of these gives to the module, where the first counts more, or else the crate's.
+pub(crate) fn levels_in(names: &Names, all: &[&Levels], module: ItemId, krate: Lints) -> Lints {
     let mut next = Some(module);
     while let Some(current) = next {
         for levels in all {
@@ -81,7 +104,7 @@ pub(crate) fn level_in(names: &Names, all: &[&Levels], module: ItemId) -> Level 
         }
         next = names.parent(current);
     }
-    Level::Allowed
+    krate
 }
 
 impl Definitions {
@@ -104,17 +127,28 @@ impl Definitions {
                 None
             };
         }
-        level_in(names, &[levels], module) != Level::Allowed
+        let krate = Lints::of(self.settings.configuration.proofs);
+        levels_in(names, &[levels], module, krate).unsafe_code != Level::Allowed
     }
 
     /// An edit to such a crate is checked as a whole.
     pub(crate) fn has_levels(&self, new: Source<'_>) -> bool {
-        !self.settings.levels.is_empty() || mentions_lint(new.text())
+        !self.settings.levels.is_empty()
+            || mentions_lint(new.text())
+            || self.settings.configuration.proofs == Proofs::Missing && may_need_proof(new.text())
     }
 }
 
 pub(crate) fn mentions_lint(text: &str) -> bool {
-    text.contains(LINT)
+    text.contains("unsafe_code") || text.contains("unproved_code")
+}
+
+/// This is true of every text that has unsafe code or a contract.
+pub(crate) fn may_need_proof(text: &str) -> bool {
+    text.contains("unsafe")
+        || text.contains("total")
+        || text.contains("never_panics")
+        || syntax::may_have_antt(text)
 }
 
 /// The expander erases the attributes of any other lint.
@@ -164,46 +198,53 @@ fn attribute_after(text: &str, from: usize) -> Option<&str> {
     None
 }
 
-/// The level after an attribute, where `outer` is the one before it. The spans count from `input`'s start.
-fn after(input: Input<'_>, attribute: Span, name: Span, outer: Level, errors: &mut Errors) -> Level {
+/// The levels after an attribute, where `outer` has those before it. The spans count from `input`'s start.
+fn after(input: Input<'_>, attribute: Span, name: Span, outer: Lints, errors: &mut Errors) -> Lints {
     let Some(written) = input.part(attribute) else {
         return outer;
     };
     let Some(level) = input.part(name).and_then(|it| level_named(it.as_str())) else {
         return outer;
     };
-    if !has_word(written.as_str(), LINT) {
-        return outer;
-    }
+    let is_for_unsafe = has_word(written.as_str(), "unsafe_code");
+    let is_for_unproved = has_word(written.as_str(), "unproved_code");
     if input.origin_at(name.start()) != Origin::Source {
         // A macro's `allow` is for what it writes itself.
-        if level != Level::Allowed {
+        if level != Level::Allowed && (is_for_unsafe || is_for_unproved) {
             errors.push((attribute, Error::LevelInMacro));
         }
         return outer;
     }
-    if outer == Level::Forbidden {
-        if level == Level::Allowed {
-            errors.push((attribute, Error::AllowsForbidden));
-        }
-        return outer;
+
+    let mut lints = outer;
+    if is_for_unsafe && outer.unsafe_code != Level::Forbidden {
+        lints.unsafe_code = level;
     }
-    level
+    if is_for_unproved && outer.unproved_code != Level::Forbidden {
+        lints.unproved_code = level;
+    }
+    if level == Level::Allowed
+        && (is_for_unsafe && outer.unsafe_code == Level::Forbidden
+            || is_for_unproved && outer.unproved_code == Level::Forbidden)
+    {
+        errors.push((attribute, Error::AllowsForbidden));
+    }
+    lints
 }
 
-/// The level in a module with these attributes, and with these items if they are in the same file.
-pub(crate) fn level_of_module(
+/// The levels in a module with these attributes, and with these items if they are in the same file.
+pub(crate) fn levels_of_module(
     input: Input<'_>,
     attributes: Option<List<'_, Attribute<'_>>>,
     items: Option<List<'_, Item<'_>>>,
-    outer: Level,
+    outer: Lints,
     errors: &mut Errors,
-) -> Level {
-    let mut level = outer;
+) -> Lints {
+    let mut lints = outer;
     if let Some(attributes) = attributes {
         for index in 0..attributes.len() {
             if let Some(it) = attributes.get(index) {
-                level = after(input, it.span(), it.name().span(), level, errors);
+                lints = after(input, it.span(), it.name().span(), lints, errors);
             }
         }
     }
@@ -212,30 +253,33 @@ pub(crate) fn level_of_module(
             if let Some(item) = items.get(index)
                 && let ItemKind::InnerAttribute(it) = item.kind()
             {
-                level = after(input, it.span(), it.name().span(), level, errors);
+                lints = after(input, it.span(), it.name().span(), lints, errors);
             }
         }
     }
-    level
+    lints
 }
 
-/// Reports the unsafe code in an item, whose span counts from `input`'s start. It gives the level of an
-/// item in it, or of the item itself, that refuses such code where `outer` doesn't.
+/// Reports what the lints refuse in an item, whose span counts from `input`'s start. It gives the level of
+/// `unsafe_code` on an item in it, or on the item itself, that refuses such code where `outer` doesn't.
 pub(crate) fn check_item(
     input: Input<'_>,
     item: Span,
-    outer: Level,
+    outer: Lints,
+    is_rs: bool,
     errors: &mut Errors,
 ) -> Option<Level> {
     let mut search = Search {
         input,
         outer,
+        is_rs,
         parts: vec![Part {
             span: item,
             nonterminal: Nonterminal::Item,
-            level: outer,
+            lints: outer,
         }],
         stricter: None,
+        unproved: None,
         used: Vec::new(),
         errors: Vec::new(),
     };
@@ -243,6 +287,9 @@ pub(crate) fn check_item(
         search.read(part);
     }
     search.refuse_unused(item);
+    if let Some(span) = search.unproved {
+        search.errors.push((span, Error::UnprovedCode));
+    }
     errors.append(&mut search.errors);
     search.stricter
 }
@@ -252,15 +299,19 @@ pub(crate) fn check_item(
 struct Part {
     span: Span,
     nonterminal: Nonterminal,
-    level: Level,
+    lints: Lints,
 }
 
 #[derive(Drop)]
 struct Search<'a> {
     input: Input<'a>,
-    outer: Level,
+    outer: Lints,
+    /// Whether it is in a file that can't have a contract.
+    is_rs: bool,
     parts: Vec<Part>,
     stricter: Option<Level>,
+    /// The first code that needs a proof, or an `allow(unproved_code)`. One error for each item is enough.
+    unproved: Option<Span>,
     /// Where each attribute starts that could set a level.
     used: Vec<u32>,
     errors: Errors,
@@ -277,7 +328,8 @@ impl Search<'_> {
             return;
         };
 
-        let (mut reader, mut levels) = (piece.reader(), vec![part.level]);
+        let (mut reader, mut levels) = (piece.reader(), vec![part.lints]);
+        let mut is_model = false;
         while let Some(step) = reader.step() {
             let Step::Enter { node, .. } = step else {
                 if matches!(step, Step::Leave(node) if node.form() == Form::Item) {
@@ -286,32 +338,59 @@ impl Search<'_> {
                 continue;
             };
 
-            let level = levels.last().copied().unwrap_or(part.level);
+            let lints = levels.last().copied().unwrap_or(part.lints);
             let span = moved(node.span(), part.span);
             let skipped = match node.form() {
                 _ if step.body().is_some() => Some(Nonterminal::Block),
                 Form::ItemStatement => Some(Nonterminal::Item),
                 Form::Item => {
-                    levels.push(self.enter_item(node, part.span, level));
+                    levels.push(self.enter_item(node, part.span, lints));
                     continue;
                 }
                 Form::Unsafe => {
-                    self.report(Span::new(span.start(), UNSAFE_BYTES), level);
+                    self.report(Span::new(span.start(), UNSAFE_BYTES), lints);
                     continue;
                 }
                 Form::Attribute => {
                     if let Some(last) = levels.last_mut() {
-                        *last = self.enter_attribute(node, part.span, level);
+                        *last = self.enter_attribute(node, part.span, lints);
+                    }
+                    None
+                }
+                Form::Impl | Form::Trait => {
+                    let name = text_of(self.input, node, 2, part.span);
+                    is_model = node.form() == Form::Impl && name.rsplit("::").next() == Some("Model");
+                    continue;
+                }
+                Form::GhostMacro => {
+                    self.report_unproved(span, lints);
+                    None
+                }
+                Form::Clause | Form::GhostField => {
+                    // A macro's `for` or `pub` passes for the source's, but not the words after it.
+                    let name = node.children().get(2).map_or(span, |it| moved(it.span(), part.span));
+                    let before = Span::new(name.start().saturating_sub(1), 0);
+                    if self.is_source(name) && self.is_source(before) {
+                        self.report_unproved(span, lints);
+                    }
+                    None
+                }
+                // Apart from its `facts`, a model only says what clauses see of a type.
+                Form::Ghost => {
+                    if !is_model || text_of(self.input, node, 0, part.span) == "facts" {
+                        self.report_unproved(span, lints);
                     }
                     None
                 }
                 Form::MacroRules => {
-                    if let Some(rules) = node.children().get(1) {
-                        let span = moved(rules.span(), part.span);
-                        if let Some(rules) = self.input.part(span) {
-                            for found in &expansion::unsafe_code_in_rules(rules) {
-                                self.report(moved(*found, span), level);
-                            }
+                    if let Some(rules) = node.children().get(1)
+                        && let Some(text) = self.input.part(moved(rules.span(), part.span))
+                    {
+                        if expansion::needs_proof(text, self.is_rs) {
+                            self.report_unproved(span, lints);
+                        }
+                        for found in &expansion::unsafe_code_in_rules(text) {
+                            self.report(moved(*found, moved(rules.span(), part.span)), lints);
                         }
                     }
                     None
@@ -319,7 +398,7 @@ impl Search<'_> {
                 Form::Macro | Form::MacroItem | Form::MacroPattern | Form::MacroType => {
                     if let Some(call) = self.input.part(span) {
                         for found in &expansion::unsafe_code_in(call) {
-                            self.report(moved(*found, span), level);
+                            self.report(moved(*found, span), lints);
                         }
                     }
                     None
@@ -332,52 +411,54 @@ impl Search<'_> {
                 self.parts.push(Part {
                     span,
                     nonterminal,
-                    level,
+                    lints,
                 });
             }
             reader.pass();
         }
     }
 
-    /// Gives the level in the item. Its attributes come first, so they count for its own `unsafe` too.
-    fn enter_item(&mut self, item: AnyNode<'_>, origin: Span, outer: Level) -> Level {
-        let (parts, mut level) = (item.children(), outer);
+    /// Gives the levels in the item. Its attributes come first, so they count for its own `unsafe` too.
+    fn enter_item(&mut self, item: AnyNode<'_>, origin: Span, outer: Lints) -> Lints {
+        let (parts, mut lints) = (item.children(), outer);
         if let Some(attributes) = parts.get(0) {
             let attributes = attributes.children();
             for index in 0..attributes.len() {
                 if let Some(it) = attributes.get(index) {
-                    level = self.level_after(it, origin, level);
+                    lints = self.levels_after(it, origin, lints);
                 }
             }
         }
-        if level != Level::Allowed && self.outer == Level::Allowed {
-            self.stricter = Some(level);
+        if lints.unsafe_code != Level::Allowed && self.outer.unsafe_code == Level::Allowed {
+            self.stricter = Some(lints.unsafe_code);
         }
 
         if let Some(modifier) = parts.get(UNSAFE_MODIFIER)
             && modifier.form() != Form::Absent
         {
-            self.report(moved(modifier.span(), origin), level);
+            self.report(moved(modifier.span(), origin), lints);
         }
-        level
+        lints
     }
 
-    /// For `#[unsafe(..)]`, and for the `#![..]` of a module in a body.
-    fn enter_attribute(&mut self, attribute: AnyNode<'_>, origin: Span, level: Level) -> Level {
+    /// For `#[unsafe(..)]` and `#[total]`, and for the `#![..]` of a module in a body.
+    fn enter_attribute(&mut self, attribute: AnyNode<'_>, origin: Span, lints: Lints) -> Lints {
         let parts = attribute.children();
         if let Some(name) = parts.get(1) {
             let name = moved(name.span(), origin);
-            if matches!(self.input.part(name), Some(it) if it.as_str() == "unsafe") {
-                self.report(name, level);
+            match text_of(self.input, attribute, 1, origin) {
+                "unsafe" => self.report(name, lints),
+                "never_panics" | "total" => self.report_unproved(name, lints),
+                _ => {}
             }
         }
         match parts.get(0) {
-            Some(bang) if bang.form() != Form::Absent => self.level_after(attribute, origin, level),
-            _ => level,
+            Some(bang) if bang.form() != Form::Absent => self.levels_after(attribute, origin, lints),
+            _ => lints,
         }
     }
 
-    fn level_after(&mut self, attribute: AnyNode<'_>, origin: Span, outer: Level) -> Level {
+    fn levels_after(&mut self, attribute: AnyNode<'_>, origin: Span, outer: Lints) -> Lints {
         let Some(name) = attribute.children().get(1) else {
             return outer;
         };
@@ -410,16 +491,40 @@ impl Search<'_> {
             let refuses = has_word(attribute, "deny") || has_word(attribute, "forbid");
             let span = Span::new(to_u32(start), to_u32(attribute.len()).saturating_add(1));
             let span = moved(span, item);
-            if refuses && has_word(attribute, LINT) && !self.used.contains(&span.start()) {
+            let names = has_word(attribute, "unsafe_code") || has_word(attribute, "unproved_code");
+            if refuses && names && !self.used.contains(&span.start()) {
                 self.errors.push((span, Error::LevelWithoutEffect));
             }
         }
     }
 
-    fn report(&mut self, span: Span, level: Level) {
-        if level != Level::Allowed && self.input.origin_at(span.start()) == Origin::Source {
-            self.errors.push((span, Error::UnsafeCode));
+    fn report(&mut self, unsafe_code: Span, lints: Lints) {
+        if lints.unsafe_code != Level::Allowed && self.is_source(unsafe_code) {
+            self.errors.push((unsafe_code, Error::UnsafeCode));
         }
+        self.report_unproved(unsafe_code, lints);
+    }
+
+    fn report_unproved(&mut self, span: Span, lints: Lints) {
+        if lints.unproved_code != Level::Allowed
+            && self.is_source(span)
+            && self.unproved.is_none_or(|it| span.start() < it.start())
+        {
+            self.unproved = Some(span);
+        }
+    }
+
+    fn is_source(&self, span: Span) -> bool {
+        self.input.origin_at(span.start()) == Origin::Source
+    }
+}
+
+/// The text of one of the node's parts.
+fn text_of<'s>(input: Input<'s>, node: AnyNode<'_>, part: usize, origin: Span) -> &'s str {
+    let part = node.children().get(part);
+    match part.and_then(|it| input.part(moved(it.span(), origin))) {
+        Some(text) => text.as_str(),
+        None => "",
     }
 }
 

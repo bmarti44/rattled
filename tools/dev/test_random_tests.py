@@ -61,6 +61,20 @@ class Pruning(unittest.TestCase):
         with self.assertRaises(random_tests.Stuck):
             random_tests.blank_refused(self.program, self.error(random_tests.DIALECT))
 
+    def test_a_line_that_wants_a_proof_stays(self):
+        before = list(self.lines)
+        report = self.error("a();").replace("no", "nothing proves this crate, so this needs `#[allow(unproved_code)]`", 1)
+        with self.assertRaises(random_tests.Stuck):
+            random_tests.blank_refused(self.program, report)
+        self.assertEqual(self.lines, before)
+
+    def test_each_crate_says_that_nothing_proves_it(self):
+        plain = Program.parse(1, PLAIN, "pub fn a() {}\nuse library::{a, base};\nfn main() {}\n")
+        topic = (random_tests.RANDOM / "support.rt").read_text(encoding="utf-8").split("\n")
+        for lines in [*self.program.crates.values(), *plain.crates.values(), topic]:
+            self.assertTrue(any(line in (random_tests.ALLOWED, random_tests.DIALECT) for line in lines))
+        self.assertEqual(random_tests.in_rust(random_tests.DIALECT), "")
+
     def test_other_cases_go(self):
         self.assertEqual(self.program.cases(), [101, 102])
         self.assertEqual(self.program.only([102]).cases(), [102])

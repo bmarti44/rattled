@@ -1,0 +1,7 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+ --> crate_wide.rt:4:4
+  |
+4 | #![total(derives)]
+  |    ^^^^^
+
+found 1 error

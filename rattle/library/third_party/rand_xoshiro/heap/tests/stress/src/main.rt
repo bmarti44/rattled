@@ -6,12 +6,15 @@
 // option. This file may not be copied, modified, or distributed
 // except according to those terms.
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`, and the crate
+// says that nothing proves it.
 
 //! Reads "scenario seed threads rounds", for 1 to 16 threads, and prints `B` and the bytes that it allocated.
 //! On a fault it aborts, after a letter and the block's address, size (`s`) and alignment (`a`): `A` if it
 //! was misaligned, `O` if it was overwritten, and `N` if it was null or `F` if it wasn't, wrongly.
 //! `measure.sh` runs it, and checks its peak memory.
+
+#![allow(unproved_code)]
 
 use core::operations;
 use std::thread_local::{self, ThreadLocal};

@@ -1,0 +1,19 @@
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+ --> words.rs:9:9
+  |
+9 |     pub unsafe fn refused() {}
+  |         ^^^^^^
+
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> words.rs:12:9
+   |
+12 |     pub unsafe fn refused_too() {}
+   |         ^^^^^^
+
+error: a `forbid` of this lint is around this; only a `deny` can be lifted
+  --> words.rs:30:5
+   |
+30 |     #[allow(unproved_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`.
+// Changed by the Rattled project: a call that only a proof can vouch for is `unsafe`, and the crate
+// says that nothing proves it.
 
 //! An allocator with no room gives `Err`, and the caller's values survive.
+
+#![allow(unproved_code)]
 
 use arena::Arena;
 use std::alloc::{Allocator, Global};

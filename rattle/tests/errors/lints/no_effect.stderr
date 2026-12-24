@@ -1,52 +1,52 @@
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
  --> no_effect.rs:7:5
   |
 7 |     #[deny(unsafe_code)]
   |     ^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:14:5
    |
 14 |     #![forbid(unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:19:5
    |
 19 |     #[deny(unused, unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:21:5
    |
 21 |     #[forbid(unsafe_code, reason = "it is a block")]
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:25:5
    |
 25 |     #[deny(unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:28:9
    |
 28 |         #[deny(unsafe_code)]
    |         ^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:35:5
    |
 35 |     #[deny(unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:41:5
    |
 41 |     #[deny(unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:47:9
    |
 47 |         #[cfg_attr(all(), deny(unsafe_code))]
@@ -58,13 +58,13 @@ error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)`
 59 |             unsafe { *pointer }
    |             ^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:74:5
    |
 74 |     #[deny(reason = "]", unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> no_effect.rs:76:5
    |
 76 |     #[deny(/* ] */ unsafe_code)]

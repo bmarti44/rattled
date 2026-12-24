@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a list whose last line doesn't end has all its tests run.
+# Changed by the Rattled project: a list whose last line doesn't end has all its tests run, and it says that
+# the crates have proofs.
 
 # Tests the test runner, in the folder that it is given. It runs unproved programs, so it needs a sandbox.
 set -eu
@@ -16,12 +17,12 @@ below=(--interface core.rti --codegen-interface core.rtc --interface std.rti --c
 library() {
   mkdir -p "$1"
   for step in interface:rti codegen-interface:rtc mir:rtm 'object --baseline:rto'; do
-    $RATTLE ${step%:*} --crate-name "$2" --library-crates "$2" --output "$1/$2.${step#*:}" "${@:3}"
+    $RATTLE ${step%:*} --crate-name "$2" --proved --library-crates "$2" --output "$1/$2.${step#*:}" "${@:3}"
   done
 }
 
 test_list() {
-  $RATTLE test-list --crate-name "$1" --output "$1.tests" "${below[@]}" "$2"
+  $RATTLE test-list --crate-name "$1" --proved --output "$1.tests" "${below[@]}" "$2"
 }
 
 # harness CRATE ROOT

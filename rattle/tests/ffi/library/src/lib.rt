@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A library for a foreign `main`. It needs the heap, tables, a static's pointers and a thread.
+
+#![allow(unproved_code)]
 
 use std::alloc::Heap;
 use std::thread;

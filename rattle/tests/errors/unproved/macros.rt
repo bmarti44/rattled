@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// What the crate's own macros can write counts where they are defined, and so does the permission.
+
+macro_rules! read { ($it:expr) => { unsafe { *$it } }; }
+
+macro_rules! promise { ($name:ident) => { fn $name() -> u8 ensures { result ≡ 1 } { 1 } }; }
+
+macro_rules! mark { ($it:item) => { #[total] $it }; }
+
+#[allow(unproved_code)]
+macro_rules! permitted { ($name:ident) => { unsafe fn $name() requires { 1 < 9 } {} }; }
+
+macro_rules! same { ($it:expr) => { $it }; }
+
+promise!(first);
+permitted!(second);
+
+fn calls(pointer: *const u8) -> u8 { read!(pointer) }
+
+// A caller's own code is the caller's.
+fn passes(pointer: *const u8) -> u8 { same!(unsafe { *pointer }) }

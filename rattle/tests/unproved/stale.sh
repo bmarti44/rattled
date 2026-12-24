@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: nothing proves its crates.
 
 # Edits a library without rebuilding all of its files or the program, and checks that this is refused.
 set -euo pipefail
@@ -68,7 +69,10 @@ unchanged() {
   cmp "$work/app.rto" "$work/before.rto"
 }
 
-build core "$(dirname "$0")/../../library/core/src/lib.rt"
+# Nothing proves `core` here, and this copy of it says so.
+cp -rL "$(dirname "$0")/../../library/core/src" "$work"/core_source
+sed -i '1s/^/#![allow(unproved_code)] /' "$work"/core_source/lib.rt
+build core "$work/core_source/lib.rt"
 
 refused '#[derive(Clone, Copy)] pub enum Side { Left, Right } pub fn left() -> Side { Side::Left }' \
   'match b::it::left() { b::it::Side::Left => 1, b::it::Side::Right => 2 }' 'Left, Right' 'Right, Left'
@@ -141,7 +145,7 @@ link_specialized() {
 }
 
 # Either level links over either, from all bodies or from the exported ones.
-specialize core "$(dirname "$0")/../../library/core/src/lib.rt" '' rtg
+specialize core "$work/core_source/lib.rt" '' rtg
 echo 'fn main() -> u8 { c::pick(0u8) }' > "$work/app.rt"
 for below in '' -O3; do
   for above in '' -O3; do
@@ -193,7 +197,8 @@ refused_by_build 'pub fn get(it: &u64) -> u8 { *it as u8 }' 'c::get(&1)' \
   'pub fn get(it: &u8) -> u8 { *it }' 'c::get(&1)'
 refused_by_build 'pub struct It; impl It { pub fn get(it: &u8) -> u8 { *it } }' 'c::It::get(&1)' \
   'pub struct It; impl It { pub fn get(it: u8) -> u8 { it } }' 'c::It::get(1)'
-refused_by_build 'pub unsafe fn get() -> u8 { 1 }' 'unsafe { c::get() }' 'pub fn get() -> u8 { 1 }' 'c::get()'
+refused_by_build '#[allow(unproved_code)] pub unsafe fn get() -> u8 { 1 }' \
+  'get() } #[allow(unproved_code)] fn get() -> u8 { unsafe { c::get() }' 'pub fn get() -> u8 { 1 }' 'c::get()'
 
 # Or whose code is older than a signature below it.
 echo 'fn main() -> u8 { d::get() }' > "$work/app.rt"
@@ -214,7 +219,7 @@ echo 'fn main() -> u8 { b::it::Point::new().x }' > "$work/app.rt"
 
 # Each step and a build refuse a `std` over another `core`.
 mkdir -p "$work/other"
-cp -rL "$(dirname "$0")/../../library/core/src" "$work/other"
+cp -r "$work/core_source" "$work/other/src"
 echo 'pub fn added() {}' >> "$work/other/src/lib.rt"
 "$RATTLE" interface --crate-name core --library-crates core --output "$work/other/core.rti" \
   --codegen-output "$work/other/core.rtc" "$work/other/src/lib.rt"

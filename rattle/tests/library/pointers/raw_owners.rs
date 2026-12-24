@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! An owner goes through a raw pointer and back, whatever its value's size and alignment.
+
+#![allow(unproved_code)]
 
 use std::fmt::Debug;
 use std::{rc, sync};

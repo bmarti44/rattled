@@ -1,0 +1,25 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+ --> macros.rt:6:1
+  |
+6 | macro_rules! read { ($it:expr) => { unsafe { *$it } }; }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+ --> macros.rt:8:1
+  |
+8 | macro_rules! promise { ($name:ident) => { fn $name() -> u8 ensures { result ≡ 1 } { 1 } }; }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> macros.rt:10:1
+   |
+10 | macro_rules! mark { ($it:item) => { #[total] $it }; }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> macros.rt:23:45
+   |
+23 | fn passes(pointer: *const u8) -> u8 { same!(unsafe { *pointer }) }
+   |                                             ^^^^^^
+
+found 4 errors

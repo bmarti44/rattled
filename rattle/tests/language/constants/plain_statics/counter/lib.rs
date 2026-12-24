@@ -3,6 +3,8 @@
 
 //! Private statics that another crate's constants read, through a `const fn`.
 
+#![allow(unproved_code)]
+
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static COUNT: AtomicU32 = AtomicU32::new(4);

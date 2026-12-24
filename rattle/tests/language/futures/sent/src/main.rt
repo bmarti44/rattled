@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Futures that start on one thread and finish on another.
+
+#![allow(unproved_code)]
 
 use jobs::{Job, adds, counted, delayed, passes, pause, run};
 use std::cell::Cell;

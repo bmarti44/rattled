@@ -3,6 +3,8 @@
 
 //! Casts to `*const _` and `*mut _`.
 
+#![allow(unproved_code)]
+
 fn is_null(pointer: *const std::ffi::c_void) -> bool {
     pointer.is_null()
 }

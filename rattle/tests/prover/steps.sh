@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step says that its crate has a proof.
 
 # What the scripts here share. Each sources it, with a scratch folder and each library's name and folder as arguments.
 set -euo pipefail
@@ -16,7 +17,7 @@ mkdir -p "$work"
 
 # step STEP CRATE ARGUMENT..., where $library names the crates that count as the library's.
 step() {
-  "$RATTLE" "$1" --crate-name "$2" --library-crates "$library" --threads 8 --output "$work/$2.$1" "${@:3}"
+  "$RATTLE" "$1" --crate-name "$2" --proved --library-crates "$library" --threads 8 --output "$work/$2.$1" "${@:3}"
 }
 
 # fails COMMAND...: it has to exit with 1, and not for a fault of the compiler's. Its errors go to $work/errors.

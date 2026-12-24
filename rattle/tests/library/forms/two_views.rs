@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl that only a proof can vouch for is `unsafe`, which Rust itself would refuse here.
+// Changed by the Rattled project: an impl that only a proof can vouch for is `unsafe`, which Rust
+// itself would refuse here, and the crate says that nothing proves it.
 
 //! A function reads an argument through the trait that its bound names.
+
+#![allow(unproved_code)]
 
 use std::env;
 use std::ffi::{OsStr, OsString};

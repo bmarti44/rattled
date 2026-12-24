@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! The order in which slicing and struct update evaluate and drop. It exits with 0.
+
+#![allow(unproved_code)]
 
 /// Appends its digit to a log when it is dropped.
 struct Noisy(*mut u64, u64);

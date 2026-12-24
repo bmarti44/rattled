@@ -39,7 +39,9 @@ NAMED = ["core", "std", "access"]  # those that a program may name
 PLAIN = "plain"  # the programs of two crates, which have no topic
 # Not foreign: its functions need Rust's linker, and the interpreter runs no foreign code.
 TOPICS = re.findall(r"^mod (?!foreign;)(\w+);", (RANDOM / "src/topics.rt").read_text(encoding="utf-8"), re.MULTILINE)
-DIALECT = "#![dialect(Rust)]"
+# Nothing proves these programs. It is on the line of the dialect, so a crate's other lines keep their numbers.
+ALLOWED = "#![allow(unproved_code)]"
+DIALECT = f"#![dialect(Rust)] {ALLOWED}"
 ONLY_RATTLE = "// only Rattle"
 
 BUILDS = {"unoptimized": ["--baseline"], "dev": [], "O3": ["-O3"], "unchecked": ["-O3", "--unchecked"]}
@@ -142,7 +144,7 @@ class Program:
     def parse(cls, seed, topic, text):
         if topic == PLAIN:
             library, start, app = text.partition("use library::{a, base};")
-            return cls(seed, topic, {"library": library.split("\n"), "app": (start + app).split("\n")})
+            return cls(seed, topic, {"library": [ALLOWED, *library.split("\n")], "app": [ALLOWED, *(start + app).split("\n")]})
         # A case's part lies in either crate, and is `pub` in the lower one.
         library, cases, only_rattle = [DIALECT], [DIALECT, "use library::*;"], set()
         for piece in re.split(r"^(?=(?:pub )?mod (?:part|case)\d+ \{)", text, flags=re.MULTILINE):
@@ -201,8 +203,8 @@ class Program:
 
 
 def in_rust(line):
-    """A line's twin, if it has one. Rust has no dialects and no named impls, so a name's impls there are a type's."""
-    line = line.partition("// twin: ")[2] or re.sub(r"#!\[dialect\(\w+\)\]", "", line)
+    """A line's twin, if it has one. Rust has no dialects, no such lint and no named impls, so a name's impls there are a type's."""
+    line = line.partition("// twin: ")[2] or re.sub(r"#!\[(dialect\(\w+\)|allow\(unproved_code\))\] ?", "", line)
     line = re.sub(r"\bpub (impl(?:<[^{]*?>)? [^{]*? for) P as (\w+)", r"\1 \2", line)
     return re.sub(r"\bpub (impl<[^{]*?> [^{]*? for) T as (\w+)", r"\1 \2<T>", line)
 
@@ -251,8 +253,15 @@ def refused_lines(report):
 
 
 def blank_refused(program, report):
+    if "#[allow(unproved_code)]" in report:  # Else each line with unsafe code would go, and nothing would say so.
+        raise Stuck("Rattle wants a proof of a line", report)
     blamed = {(Path(file).stem, line - 1) for file, line in refused_lines(report)}
-    lines = {(name, index) for name, text in program.crates.items() for index, line in enumerate(text) if line not in ("", DIALECT)}
+    lines = {
+        (name, index)
+        for name, text in program.crates.items()
+        for index, line in enumerate(text)
+        if line not in ("", ALLOWED, DIALECT)
+    }
     if not blamed & lines:
         raise Stuck("refused", report)
     for name, index in blamed & lines:

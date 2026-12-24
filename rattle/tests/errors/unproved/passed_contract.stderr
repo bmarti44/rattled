@@ -1,0 +1,7 @@
+error: a contract can't be passed to a macro
+  --> passed_contract.rt:10:1
+   |
+10 | make!(promises fn one() -> u8 ensures { 0 < 1 } { 1 });
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 1 error

@@ -3,6 +3,8 @@
 
 //! A closure captures what its patterns compare, and not what a `_` stands for.
 
+#![allow(unproved_code)]
+
 struct Loud(&'static str);
 
 impl Drop for Loud {

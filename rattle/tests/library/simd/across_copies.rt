@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A vector of 32 bytes and a float keep their values while bytes are copied and filled.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use std::hint::black_box;
 use std::ptr;

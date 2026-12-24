@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Endless recursion through C overflows its stack, and doesn't go on in a new one.
+
+#![allow(unproved_code)]
 
 unsafe extern "C" {
     safe fn descend_in_c() -> i32;

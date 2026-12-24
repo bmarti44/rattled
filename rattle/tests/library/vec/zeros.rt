@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: calls that only a proof can vouch for are `unsafe`.
+// Changed by the Rattled project: calls that only a proof can vouch for are `unsafe`, and the crate
+// says that nothing proves it.
 
 //! `vec!` asks the allocator for zeros, however its literal is spelled.
+
+#![allow(unproved_code)]
 
 use std::alloc::{AllocError, Allocator, Heap};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

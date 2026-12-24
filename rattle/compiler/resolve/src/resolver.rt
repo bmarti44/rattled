@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: nobody but the library implements `DerefMove`, for any type, and
-// an impl with a name is used only where the name is written.
+// an impl with a name is used only where the name is written, and an error for unproved code comes after those of names.
 
 //! The steps of resolving a crate, in order.
 
@@ -541,7 +541,14 @@ impl<'s> Resolver<'s> {
     pub(crate) fn report_all(&mut self, errors: &[Diagnostic])
         ensures { KeepsItems self.old self.new }
     {
-        self.errors.extend_from_slice(errors);
+        for it in errors {
+            // What the resolver finds comes first. Errors in bodies come later still, without this one.
+            if it.error == Error::UnprovedCode {
+                self.late_errors.push(*it);
+            } else {
+                self.errors.push(*it);
+            }
+        }
     }
 
     fn check_negative_impls(&mut self)

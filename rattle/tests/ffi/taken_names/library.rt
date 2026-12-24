@@ -3,6 +3,8 @@
 
 //! The name counts, and not the function's.
 
+#![allow(unproved_code)]
+
 #[unsafe(no_mangle)]
 pub extern "C" fn triple(number: u32) -> u32 {
     number * 3

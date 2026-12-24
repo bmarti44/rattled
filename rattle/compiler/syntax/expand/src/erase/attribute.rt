@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a boolean as an attribute's value, the lint `unsafe_code`, and an arm
+// Changed by the Rattled project: a boolean as an attribute's value, the two lints that count, and an arm
 // that can never run is an error.
 
 //! What becomes of one attribute.
@@ -95,7 +95,7 @@ impl Sifted {
             tokens.spelling(third),
         ) {
             Role::Inert if !is_alone(tokens, part) => return Err(Error::MalformedAttribute),
-            Role::Inert if sets_unsafe_code(tokens, part) => {
+            Role::Inert if sets_a_lint(tokens, part) => {
                 self.kept.push(bytes_of(tokens, part));
             }
             Role::Inert => {
@@ -148,7 +148,7 @@ pub(super) fn role_of(name: &str, next: &str, third: &str) -> Role {
         "cfg" => Role::Condition,
         "cfg_attr" => Role::Conditional,
         "test" => Role::Test,
-        // There is one lint, whose attributes `sift` keeps.
+        // `sift` keeps those of the two lints that count.
         "allow" | "automatically_derived" | "deny" | "deprecated" | "expect" | "forbid" | "warn" =>
             Role::Inert,
         // The build sets the limits.
@@ -157,8 +157,8 @@ pub(super) fn role_of(name: &str, next: &str, third: &str) -> Role {
     }
 }
 
-/// Whether it is an `allow`, a `deny` or the like, and names that lint.
-fn sets_unsafe_code(tokens: &Tokens, part: Stretch) -> bool {
+/// Whether it is an `allow`, a `deny` or the like, and names one of those lints.
+fn sets_a_lint(tokens: &Tokens, part: Stretch) -> bool {
     let name = next_plain(tokens, part.start);
     if !matches!(
         tokens.spelling(name),
@@ -166,12 +166,7 @@ fn sets_unsafe_code(tokens: &Tokens, part: Stretch) -> bool {
     ) {
         return false;
     }
-    for index in part.start..part.end {
-        if tokens.spelling(index) == "unsafe_code" {
-            return true;
-        }
-    }
-    false
+    mentions(tokens, part, "unsafe_code") || mentions(tokens, part, "unproved_code")
 }
 
 /// The attributes that a `cfg_attr` with these arguments stands for, from the last to the first.

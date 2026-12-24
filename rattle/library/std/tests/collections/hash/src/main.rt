@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`.
+// Changed by the Rattled project: impls that only a proof can vouch for are `unsafe`, and the crate
+// says that nothing proves it.
 
 //! Random steps on maps and sets, and some hashes. Don't regenerate the sums with this library.
+
+#![allow(unproved_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, FoldHasher, Hash, Hasher};

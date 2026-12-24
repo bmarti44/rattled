@@ -16,13 +16,13 @@ error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)`
 41 |         unsafe { *pointer }
    |         ^^^^^^
 
-error: a `forbid(unsafe_code)` is around this; only a `deny` can be lifted
+error: a `forbid` of this lint is around this; only a `deny` can be lifted
   --> denied.rt:44:5
    |
 44 |     #[allow(unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^^
 
-error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
   --> denied.rt:51:5
    |
 51 |     #[deny(unsafe_code)]

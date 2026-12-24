@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A returned `impl Future` acts as the real one does. This exits with 0, or with the number of the case that failed.
+
+#![allow(unproved_code)]
 
 use core::future::Future;
 use core::task::{Context, Poll, Waker};

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step says that its crate has a proof.
 
 # The tactic isn't given the law of a type that neither its goal nor proofs/ mentions.
 set -euo pipefail
@@ -61,7 +62,7 @@ if grep -q Token-agrees-Hidden "$answers"; then
 fi
 
 # A lemma of its set may ask for the law.
-"$RATTLE" interface --crate-name lib --library-crates lib --threads 8 --output "$work/interface" "$work/lib.rt"
+"$RATTLE" interface --crate-name lib --proved --library-crates lib --threads 8 --output "$work/interface" "$work/lib.rt"
 echo 'fn three() -> u8 ensures { result ≡ specs.n } { 3 } fn main() {}' > "$work/app.rt"
 printf 'from Prim.Native.Nat use ℕ\nunfoldable pub n : ℕ\nn = 3\n' > "$work/AppSpecs.antt"
 cat > "$work/AppProofs.antt" << 'END'

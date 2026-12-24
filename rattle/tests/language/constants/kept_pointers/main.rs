@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A constant's value keeps a raw pointer to what it borrows.
+
+#![allow(unproved_code)]
 
 use std::hint::black_box;
 use std::ptr;

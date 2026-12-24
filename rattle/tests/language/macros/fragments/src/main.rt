@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Tokens keep their marks and their fragments, wherever they are parsed again.
+
+#![allow(unproved_code)]
 
 macro_rules! Count {
     derive() (struct $name:ident { $($field:ident: $type:ty,)* }) => {

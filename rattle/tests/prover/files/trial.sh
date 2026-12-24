@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step says that its crate has a proof.
 
 # A trial reports what the theorem step does of the chosen functions, and leaves nothing that a verdict could take.
 set -euo pipefail
@@ -16,7 +17,7 @@ mkdir -p "$work"
 
 # step STEP CRATE ARGUMENT...
 step() {
-  "$RATTLE" "$1" --crate-name "$2" --library-crates low --threads 8 --output "$work/$2.$1" "${@:3}"
+  "$RATTLE" "$1" --crate-name "$2" --proved --library-crates low --threads 8 --output "$work/$2.$1" "${@:3}"
 }
 
 proving_step() {

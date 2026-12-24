@@ -44,7 +44,7 @@ mod transcribe;
 mod unsafe_code;
 mod writers;
 
-pub use conditions::{Conditions, Configuration, TestBelow, Tests};
+pub use conditions::{Conditions, Configuration, Proofs, TestBelow, Tests};
 pub use contracts::{Binding, Constant};
 pub use derive::{Projection, projections_in};
 pub use erase::{ErasedFile, erase_in_file};
@@ -54,7 +54,7 @@ pub use rules::Macro;
 pub use saved::SavedMacro;
 pub use splice::{Expander, Macros, Origins, Question, Scope, names_in};
 pub use trace::{Home, Traced};
-pub use unsafe_code::{unsafe_code_in, unsafe_code_in_rules};
+pub use unsafe_code::{needs_proof, unsafe_code_in, unsafe_code_in_rules};
 pub use writers::{Writers, taken_out};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

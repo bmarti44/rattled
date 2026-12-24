@@ -6,6 +6,7 @@
 #![cfg_attr(debug_assertions, deny(unsafe_code))]
 #![cfg_attr(not(debug_assertions), deny(unused, unsafe_code))]
 #![deny(missing_docs)]
+#![allow(unproved_code)]
 
 fn main() {
     println!("{}", pointers::first_of!([1u8, 2]));

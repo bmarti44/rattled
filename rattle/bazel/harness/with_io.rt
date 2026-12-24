@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says that it may have no proof.
 
 //! The program that runs the tests with `io` clauses.
 //!
@@ -15,6 +16,7 @@ macro_rules! with_io_tests {
     ($callback:ident) => { builtin # with_io_tests };
 }
 
+#[allow(unproved_code)]
 fn main() -> u8
     always io { ⊤ }
 {

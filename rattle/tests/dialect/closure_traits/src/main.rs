@@ -4,6 +4,8 @@
 //! Whether a closure is only `FnOnce`, by when its captures are dropped. The call traits that the callee asks of the
 //! generic parameter it gets the closure for decide that, or those that a literal's type asks for. Else its body does.
 
+#![allow(unproved_code)]
+
 use std::cell::RefCell;
 
 struct Loud(&'static str);

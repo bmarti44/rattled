@@ -22,7 +22,7 @@ Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide l
 
 Open goals are normal, and most proofs come to a few short lemmas by induction. A missing library lemma is no dead end: state it and prove it. Close goals one at a time, and expect twenty runs or more. Under a time limit, read the clock with `date` instead of guessing, and use the time that is left.
 
-Never get a pass by weakening a contract, strengthening a `requires`, or adding `proved = False`, `unproved`, `unchecked` or `axioms`, unless you were asked to. If a claim can't be proved, say which goal is open and why.
+Never get a pass by weakening a contract, strengthening a `requires`, or adding `proved = False`, `unproved`, `unchecked`, `axioms` or `#[allow(unproved_code)]`, unless you were asked to. If a claim can't be proved, say which goal is open and why.
 
 ## A whole crate
 

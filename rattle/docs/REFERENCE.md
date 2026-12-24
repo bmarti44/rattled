@@ -104,6 +104,13 @@ Nothing checks a contract while the program runs. So between crates, what only a
 
 Your own crate's functions, traits and types are checked code, so you may use them freely, even where a contract of yours then fails. That is a bug, but no harm to memory as long as no `unsafe` block counts on the contract. So a function, a closure or an `async` block with a `requires` can't have one. Make it an `unsafe fn`, or check the condition in its body and leave out the `requires`. As in Rust, a crate with `unsafe` code answers for whatever safe code can do with its public items.
 
+**Unsafe code and contracts need a proof of their crate, or `#[allow(unproved_code)]` in the source.** So a crate with `proved = False`, or in `rattle build --unproved`, says it on the item, its module or the crate. That goes for all that is `unsafe`, for each clause, `#[total]` and `#[never_panics]`, and for all that is `ghost` but an import and a plain `Model`. What a macro of the crate can write counts where the macro is defined, so the permission goes there. The permission changes only this: the checks stay, and so does the need for `unsafe`. There are two exceptions:
+
+- `unchecked = True` or `--unchecked` asks for no permission.
+- What another crate's macro writes doesn't count, so read such a macro.
+
+A library's proofs run when you build the library itself, or its theorem test, and not with each program that uses it. Only a verdict shows what was proved for a program. By hand, `--proved` says that other steps check a crate's proofs.
+
 A crate's proofs change none of this, since they are about callers that keep its contracts. What you may call of the standard library without `unsafe` holds up without that. A dozen small modules of it have no proof, and their first lines say why they are safe.
 
 `unchecked = True` in the program's rule, or `--unchecked` by hand, leaves out these four checks, and the need for `unsafe` where only a proof can show something. Then even safe code can corrupt memory. The Rust dialect keeps its own checks. A program is either checked or not, so by hand each of its crates needs that option.
@@ -512,7 +519,9 @@ Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code
 
 ### Lints
 
-The only lint is `unsafe_code`. `#![forbid(unsafe_code)]` and `#![deny(unsafe_code)]` on a crate or a module, or without the `!` on an item, make an error of each `unsafe` in it, except for the type `unsafe fn()`. [As in Rust](../tests/dialect/unsafe_code/src/main.rs), `#[allow(unsafe_code)]` lifts a `deny` but not a `forbid`, and what another crate's macro writes doesn't count. A macro of the crate that can write unsafe code can't be called there, nor anywhere else in the module around such an item. If another macro wrote it, what counts instead is where its unsafe code stands in the source. In a function's body, a `deny` or `forbid` is an error, except on a member of an item there: put it on the whole function or its module. One that a macro's caller hands to it may have no effect: none in a body, and none on `unsafe` that the macro itself writes. An `allow` in a body has no effect either, and nor has any other lint, at any level. The lint reads only the code, so it says nothing of the build's `unproved`, `unchecked` and `axioms`.
+The lints are `unsafe_code` and `unproved_code`. `#![forbid(unsafe_code)]` and `#![deny(unsafe_code)]` on a crate or a module, or without the `!` on an item, make an error of each `unsafe` in it, except for the type `unsafe fn()`. [As in Rust](../tests/dialect/unsafe_code/src/main.rs), `#[allow(unsafe_code)]` lifts a `deny` but not a `forbid`, and what another crate's macro writes doesn't count. A macro of the crate that can write unsafe code can't be called there, nor anywhere else in the module around such an item. If another macro wrote it, what counts instead is where its unsafe code stands in the source. In a function's body, a `deny` or `forbid` is an error, except on a member of an item there: put it on the whole function or its module. One that a macro's caller hands to it may have no effect: none in a body, and none on `unsafe` that the macro itself writes. An `allow` in a body has no effect either, and nor has any other lint, at any level. This lint reads only the code, so it says nothing of the build's `unproved`, `unchecked` and `axioms`.
+
+`unproved_code` has the same levels, and starts at `deny` in a crate that nothing proves. It is about [unsafe code and contracts without a proof](#a-program-without-proofs), so in a proved crate it finds nothing. An item gets one error, for the first. Errors in bodies, such as those of types, show only once there is none of these. A macro that has the permission may be called anywhere: a `deny` or `forbid` around the call, or one that the caller hands to it, is only for what the caller writes.
 
 ### Other rules
 

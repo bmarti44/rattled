@@ -1,4 +1,4 @@
-error: a macro can't write a `forbid` or `deny` of `unsafe_code`
+error: a macro can't write a `forbid` or `deny` of this lint
   --> item_macros.rs:12:9
    |
 12 |         #[deny($lint)]

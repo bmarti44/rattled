@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 const AREA: u16 = unsafe { 255u16.unchecked_mul(257) };
 

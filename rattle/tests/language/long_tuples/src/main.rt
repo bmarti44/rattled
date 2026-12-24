@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a tuple of 17 fields has no `Default`.
+// Changed by the Rattled project: a tuple of 17 fields has no `Default`, and the crate says that
+// nothing proves it.
 
 //! A tuple of over 16 fields keeps the later ones in inner tuples, which none of this can see.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 mod pointers;
 

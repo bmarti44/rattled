@@ -1,0 +1,19 @@
+error: a `forbid` of this lint is around this; only a `deny` can be lifted
+ --> forbidden.rs:6:5
+  |
+6 |     #[allow(unproved_code)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a `forbid` of this lint is around this; only a `deny` can be lifted
+  --> forbidden.rs:12:5
+   |
+12 |     #![allow(unproved_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+  --> forbidden.rs:16:5
+   |
+16 |     #[deny(unproved_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

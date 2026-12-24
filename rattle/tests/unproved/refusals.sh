@@ -2,15 +2,20 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: more outputs that would overwrite an input, and no edition before 2021 is
-# taken.
+# taken, and nothing proves the `core` that it builds.
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
-core=$(realpath -s "$(dirname "$0")/../../library/core/src/lib.rt")
+here=$(realpath -s "$(dirname "$0")")
 mkdir -p "$1"
 cd "$1"
+
+# Nothing proves `core` here, and this copy of it says so.
+cp -rL "$here/../../library/core/src" core_source
+sed -i '1s/^/#![allow(unproved_code)] /' core_source/lib.rt
+core=core_source/lib.rt
 
 # step STEP CRATE ARGUMENT...
 step() {

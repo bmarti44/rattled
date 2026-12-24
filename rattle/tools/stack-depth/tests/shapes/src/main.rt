@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! One recursion of each kind, and a generic driver that only some of its users reenter.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 use std::lang::rust::native;
 

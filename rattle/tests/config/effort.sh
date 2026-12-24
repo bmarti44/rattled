@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it says that `core` has a proof, and that nothing proves a program.
 
 # Checks that each limit on the compiler's work can be raised, that its error names its option, and
 # that raising it further changes nothing. It runs no code that the compiler emits.
@@ -17,8 +18,8 @@ while (($#)); do
 done
 mkdir -p "$work"
 cd "$work"
-"$rattle" interface --crate-name core --library-crates core --output core.rti --codegen-output core.rtc "$core"
-"$rattle" mir --crate-name core --library-crates core --output core.rtm "$core"
+"$rattle" interface --crate-name core --proved --library-crates core --output core.rti --codegen-output core.rtc "$core"
+"$rattle" mir --crate-name core --proved --library-crates core --output core.rtm "$core"
 "$rattle" logic --crate-name app --threads 8 --output logic "${logic[@]}"
 logic+=(--checked-logic logic)
 
@@ -225,7 +226,7 @@ END
 needs mir --max-foreign-types 1000000 << END
 #[repr(C)] struct S0<T>(T);
 $(each 15 '#[repr(C)] struct SThis<T>(SLast<T>, SLast<T>);')
-unsafe extern "C" { fn take(it: S15<u8>); }
+#[allow(unproved_code)] unsafe extern "C" { fn take(it: S15<u8>); }
 END
 
 copies=$(each 15 'it,' | xargs)

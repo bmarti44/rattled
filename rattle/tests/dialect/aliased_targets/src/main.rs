@@ -4,6 +4,8 @@
 //! Boxes and references that a raw pointer replaces, where another reference leads to the place in use, or where only
 //! a longer type of the caller shows the pointer.
 
+#![allow(unproved_code)]
+
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::mem::{self, ManuallyDrop};

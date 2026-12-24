@@ -3,6 +3,8 @@
 
 //! What code that no theorem covers may call. `tests/errors/checked` has what it may not.
 
+#![allow(unproved_code)]
+
 ghost { from native.List use length };
 
 use std::sync::Mutex;

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: nothing proves its crates.
 
 # After each edit to a `main` or to what defines another crate's function, checks that an incremental
 # build prints what a fresh one does. It runs the programs, so it needs a sandbox. Its last argument
@@ -44,6 +45,7 @@ edit() {
 
 # What a `main` brings stands for the default allocator.
 cat > alloc.rt <<'END'
+#![allow(unproved_code)]
 unsafe extern "Rattle" {
     pub safe fn room() -> u8;
     pub safe fn hook() -> u8;
@@ -57,6 +59,7 @@ macro_rules! default_allocator {
 END
 echo 'pub fn get() -> u8 { alloc::both() } // more' > low.rs
 cat > app.rt <<'END'
+#![allow(unproved_code)]
 #[unsafe(defines(alloc::hook))]
 fn first() -> u8 { 2 }
 fn second() -> u8 { 4 }

@@ -1,6 +1,7 @@
 #!/bin/bash
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it says that `core` has a proof.
 
 # Checks that explain writes the chosen functions' MIR, with the names that the given files have.
 set -euo pipefail
@@ -10,8 +11,8 @@ core=$(realpath -s "$(dirname "$0")/../../library/core/src/lib.rt")
 mkdir -p "$1"
 cd "$1"
 
-"$rattle" interface --crate-name core --library-crates core --output core.rti --codegen-output core.rtc "$core"
-"$rattle" mir --crate-name core --library-crates core --output core.rtm "$core"
+"$rattle" interface --crate-name core --proved --library-crates core --output core.rti --codegen-output core.rtc "$core"
+"$rattle" mir --crate-name core --proved --library-crates core --output core.rtm "$core"
 cat > app.rt <<'END'
 pub struct Pair { low: u8, high: Option<u8> }
 fn twice(n: u8) -> u8 { n + n }

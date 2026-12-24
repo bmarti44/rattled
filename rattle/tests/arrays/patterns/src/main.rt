@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Patterns for arrays whose lengths are near or past the largest `u32`.
 
 #![dialect(Rust)]
+#![allow(unproved_code)]
 
 macro_rules! check {
     ($room:expr, $($length:expr),*) => {$({

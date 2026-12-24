@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: raw strings in attributes, which are malformed, and the lint
-// `unsafe_code`, and the index of each path.
+// Changed by the Rattled project: raw strings in attributes, which are malformed, and the lints
+// `unsafe_code` and `unproved_code`, and the index of each path.
 
 //! Reading attributes. Each `cfg`, and those with no meaning, were erased by `expansion`.
 

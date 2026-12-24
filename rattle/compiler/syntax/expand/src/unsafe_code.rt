@@ -1,9 +1,10 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which tokens the lint `unsafe_code` is for.
+//! Which tokens the lints `unsafe_code` and `unproved_code` are for.
 
 use crate::Macro;
+use crate::splice::has_contract;
 use crate::token::Tokens;
 use base::checked::to_u32;
 use base::{ItemId, Span};
@@ -34,6 +35,15 @@ pub fn unsafe_code_in_rules(rules: Input<'_>) -> Vec<Span> {
     match &Macro::new(ItemId::root(""), rules, false) {
         Ok(it) if !it.is_local => it.unsafe_code(),
         _ => Vec::new(),
+    }
+}
+
+/// Whether a macro with these rules can write unsafe code or a contract of its own. In a `.rs` file it
+/// can't write a contract.
+pub fn needs_proof(rules: Input<'_>, is_rs: bool) -> bool {
+    match &Macro::new(ItemId::root(""), rules, false) {
+        Ok(it) => it.writes_unsafe_code() || !is_rs && has_contract(&it.tokens, false),
+        Err(_) => false,
     }
 }
 

@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Transparent structs inside one that goes to C by value.
+
+#![allow(unproved_code)]
 
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;

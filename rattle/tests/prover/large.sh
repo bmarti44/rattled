@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step says that its crate has a proof.
 
 # No number in the logic stops a proof. These programs are wide or deep.
 source "$(dirname "$0")/steps.sh"
@@ -8,7 +9,7 @@ size=260
 
 # step STEP CRATE ARGUMENT...
 step() {
-  "$RATTLE" "$1" --crate-name "$2" --library-crates lib --threads 8 --output "$work/$2.$1" \
+  "$RATTLE" "$1" --crate-name "$2" --proved --library-crates lib --threads 8 --output "$work/$2.$1" \
     --max-type-depth $((size + 2)) "${@:3}"
 }
 

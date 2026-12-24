@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! The order of destructors, in a chain across three crates and with a use that isn't declared.
 //! This isn't proved.
+
+#![allow(unproved_code)]
 
 use bottom::{Log, Marker};
 use std::mem::forget;

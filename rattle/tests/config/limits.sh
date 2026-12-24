@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it says that `core` has a proof.
 
 # Builds and proves programs in each way, at type depths below and above the default. It runs the
 # executables only if its last argument is `run`.
@@ -107,9 +108,9 @@ done
 
 # This program builds a type of depth 300 as it runs, and overflows if that is too deep.
 core=$here/../../library/core/src/lib.rt
-"$rattle" interface --library-crates core --crate-name core --output core.rti "$core"
+"$rattle" interface --proved --library-crates core --crate-name core --output core.rti "$core"
 while read -r depth outcome; do
-  "$rattle" mir --library-crates core --crate-name core --max-type-depth "$depth" --output core.mir "$core"
+  "$rattle" mir --proved --library-crates core --crate-name core --max-type-depth "$depth" --output core.mir "$core"
   step "$depth" mir mir --interface core.rti "$here/nested.rt"
   step "$depth" interpret outcome core.mir mir
   grep -q "^$outcome" outcome

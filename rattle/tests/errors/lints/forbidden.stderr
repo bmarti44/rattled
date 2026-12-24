@@ -64,7 +64,7 @@ error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)`
 47 |     pub const FIRST: u8 = unsafe { *(&7 as *const u8) };
    |                           ^^^^^^
 
-error: a `forbid(unsafe_code)` is around this; only a `deny` can be lifted
+error: a `forbid` of this lint is around this; only a `deny` can be lifted
   --> forbidden.rs:49:5
    |
 49 |     #[allow(unsafe_code)]

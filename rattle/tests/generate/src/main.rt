@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: its maps have fixed seeds.
+// Changed by the Rattled project: its maps have fixed seeds, and the crate says that nothing proves
+// it.
 
 //! Writes a large program with generics, closures and borrows, for benchmarks.
 //!
@@ -9,6 +10,7 @@
 
 #![targets("x86_64-linux")]
 #![total]
+#![allow(unproved_code)]
 
 mod templates;
 

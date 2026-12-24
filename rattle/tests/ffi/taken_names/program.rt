@@ -3,6 +3,8 @@
 
 //! Without an error, libc would call this `close` for its own files.
 
+#![allow(unproved_code)]
+
 #[unsafe(no_mangle)]
 pub extern "C" fn close(_: i32) -> i32 {
     0

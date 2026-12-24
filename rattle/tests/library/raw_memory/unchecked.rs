@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Unsafe views of slices and strings.
+
+#![allow(unproved_code)]
 
 use std::ffi::CString;
 

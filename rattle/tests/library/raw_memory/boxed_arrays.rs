@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A boxed array stays in its block when it becomes a slice or an iterator.
+
+#![allow(unproved_code)]
 
 struct Loud(u8);
 

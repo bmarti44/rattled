@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! A pointer's cast to `usize` gives its address, and exposes it for the cast back.
+
+#![allow(unproved_code)]
 
 fn main() -> u8 {
     let mut pair = [0u32, 0];

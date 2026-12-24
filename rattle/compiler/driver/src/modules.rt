@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a crate's code can check while it runs what a proof would show.
+// Changed by the Rattled project: a crate's code can check while it runs what a proof would show, and a
+// build says whether the crate has proofs.
 
 //! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.rs` or `a/b/mod.rs`, beside the root,
 //! unless a `#[path]` says otherwise.
@@ -20,7 +21,7 @@ use crate::Session;
 use crate::error::Error;
 pub use again::Change;
 use base::{ItemId, SourceFile, Span};
-use expansion::{Conditions, Configuration, ErasedFile};
+use expansion::{Conditions, Configuration, ErasedFile, Proofs};
 use files::Files;
 pub(crate) use paths::Asked;
 use paths::{Declared, children_of};
@@ -325,6 +326,11 @@ impl Session {
     /// And here.
     pub fn set_checked(&mut self, is_checked: bool) {
         self.configuration.is_checked = is_checked;
+    }
+
+    /// And here.
+    pub fn set_proofs(&mut self, proofs: Proofs) {
+        self.configuration.proofs = proofs;
     }
 
     /// And here.

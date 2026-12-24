@@ -4,6 +4,8 @@
 //! A constant may read a static whose type can't hold a cell, also behind a pointer or a private field,
 //! or if the static is another crate's own.
 
+#![allow(unproved_code)]
+
 use counter::Seen;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;

@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `.cast()` in place of a cast to `*mut _`, and a closure from a `do` block.
+// Changed by the Rattled project: `.cast()` in place of a cast to `*mut _`, a closure from a `do` block, and the crate
+// says that nothing proves it.
 
 //! Prints a digit at each drop. Don't regenerate `expected.txt` with the compiler that it tests.
+
+#![allow(unproved_code)]
 
 use std::io;
 

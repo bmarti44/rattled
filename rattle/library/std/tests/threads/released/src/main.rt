@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: calls that only a proof can vouch for are `unsafe`.
+// Changed by the Rattled project: calls that only a proof can vouch for are `unsafe`, and the crate
+// says that nothing proves it.
 
 //! In 272 MiB of address space, the kept blocks are unmapped before a request or a spawn fails.
+
+#![allow(unproved_code)]
 
 use std::sync::promise::{Brand, Branded, Promise, with_brand};
 use std::sync::Condvar;

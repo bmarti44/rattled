@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the crate says that nothing proves it.
 
 //! Raw memory in constants.
+
+#![allow(unproved_code)]
 
 use std::mem::{MaybeUninit, transmute, zeroed};
 

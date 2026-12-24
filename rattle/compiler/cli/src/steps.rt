@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: code that no theorem covers has checks, or says that it has none.
+// Changed by the Rattled project: code that no theorem covers has checks, or says that it has none, and
+// a step says who checks the crate's proofs.
 
 //! What each step reads and writes.
 
@@ -453,6 +454,7 @@ fn load(
     session.set_features(arguments.features_of(arguments.crate_name));
     session.set_debug_assertions(arguments.has_debug_assertions(arguments.crate_name));
     session.set_checked(arguments.is_checked(arguments.crate_name));
+    session.set_proofs(arguments.proofs());
     session.set_edition(arguments.edition_of(arguments.crate_name));
     session.set_variables(arguments.variables_of(arguments.crate_name));
     session.set_may_be_library(has_name(&arguments.library_crates, arguments.crate_name));

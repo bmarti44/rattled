@@ -1,0 +1,61 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+ --> unsafe_code.rs:6:1
+  |
+6 | unsafe fn function(it: u8) -> u8 {
+  | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:11:17
+   |
+11 |     let first = unsafe { function(1) };
+   |                 ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:15:1
+   |
+15 | unsafe trait Plain {
+   | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:19:1
+   |
+19 | unsafe impl Plain for u8 {
+   | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:25:1
+   |
+25 | unsafe extern "C" {
+   | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:29:3
+   |
+29 | #[unsafe(no_mangle)]
+   |   ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:32:20
+   |
+32 | static FIRST: u8 = unsafe { *(&7 as *const u8) };
+   |                    ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:35:20
+   |
+35 |     println!("{}", unsafe { function(3) });
+   |                    ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:40:9
+   |
+40 |         unsafe { *pointer }
+   |         ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> unsafe_code.rs:44:9
+   |
+44 |         unsafe { *pointer }
+   |         ^^^^^^
+
+found 10 errors
