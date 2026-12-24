@@ -58,4 +58,16 @@ error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)`
 59 |             unsafe { *pointer }
    |             ^^^^^^
 
-found 10 errors
+error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+  --> no_effect.rs:74:5
+   |
+74 |     #[deny(reason = "]", unsafe_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+  --> no_effect.rs:76:5
+   |
+76 |     #[deny(/* ] */ unsafe_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 12 errors

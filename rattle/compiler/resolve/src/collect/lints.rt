@@ -4,7 +4,8 @@
 //! `forbid(unsafe_code)` and the other levels of that lint, which is the only one that we have.
 //!
 //! It is for what the crate itself writes. As in Rust, what another crate's macro writes doesn't count. A
-//! macro of the crate may not write unsafe code at all where a module, or an item in it, refuses that.
+//! macro of the crate may not write unsafe code at all where a module, or an item in it, refuses that. If a
+//! macro wrote that macro, its unsafe code counts where it stands in the source.
 
 use crate::collect::Source;
 use crate::names::Names;
@@ -14,8 +15,9 @@ use base::{ItemId, Span};
 use std::collections::HashMap;
 use syntax::{
     AnyNode, Attribute, Form, Input, Item, ItemKind, List, Nonterminal, Origin, Step, TokenKind,
-    Words,
 };
+
+const LINT: &str = "unsafe_code";
 
 type Errors = Vec<(Span, Error)>;
 
@@ -112,7 +114,7 @@ impl Definitions {
 }
 
 pub(crate) fn mentions_lint(text: &str) -> bool {
-    text.contains("unsafe_code")
+    text.contains(LINT)
 }
 
 /// The expander erases the attributes of any other lint.
@@ -123,30 +125,43 @@ pub(crate) fn is_level(attribute: Attribute<'_>) -> bool {
     )
 }
 
-/// The level that the attribute sets for the lint. As `warn` has no effect, it allows the code.
-fn written_level(attribute: &str) -> Option<Level> {
-    let mut words = Words::of(attribute);
-    let level = match words.next()? {
-        "allow" | "expect" | "warn" => Level::Allowed,
-        "deny" => Level::Denied,
-        "forbid" => Level::Forbidden,
-        _ => return None,
-    };
-    while let Some(word) = words.next() {
-        if word == "unsafe_code" {
-            return Some(level);
+/// The level that an attribute of this name sets. As `warn` has no effect, it allows the code.
+fn level_named(attribute: &str) -> Option<Level> {
+    match attribute {
+        "allow" | "expect" | "warn" => Some(Level::Allowed),
+        "deny" => Some(Level::Denied),
+        "forbid" => Some(Level::Forbidden),
+        _ => None,
+    }
+}
+
+/// Whether one of the text's tokens is this word, and not only a part of a string or a comment.
+fn has_word(text: &str, word: &str) -> bool {
+    let mut position = 0;
+    while let (start, Some((_, spelling))) = syntax::token_after(text, position) {
+        if spelling == word {
+            return true;
+        }
+        position = start.saturating_add(spelling.len());
+    }
+    false
+}
+
+/// The brackets and what is in them, if an attribute starts here, after its `#`.
+fn attribute_after(text: &str, from: usize) -> Option<&str> {
+    let (mut position, mut depth) = (from, 0u32);
+    while let (start, Some((_, spelling))) = syntax::token_after(text, position) {
+        position = start.saturating_add(spelling.len());
+        match spelling {
+            "!" if depth == 0 => {}
+            "[" => depth = depth.saturating_add(1),
+            _ if depth == 0 => return None,
+            "]" if depth == 1 => return text.get(from..position),
+            "]" => depth = depth.saturating_sub(1),
+            _ => {}
         }
     }
     None
-}
-
-/// Whether the text after a `#` starts such a `deny` or `forbid`, even in a macro's `cfg_attr`.
-fn is_refusal(attribute: &str) -> bool {
-    let Some((name, _)) = attribute.split_once("unsafe_code") else {
-        return false;
-    };
-    let name = name.trim_start().trim_start_matches('!').trim_start();
-    name.starts_with('[') && (name.contains("deny") || name.contains("forbid"))
 }
 
 /// The level after an attribute, where `outer` is the one before it. The spans count from `input`'s start.
@@ -154,9 +169,12 @@ fn after(input: Input<'_>, attribute: Span, name: Span, outer: Level, errors: &m
     let Some(written) = input.part(attribute) else {
         return outer;
     };
-    let Some(level) = written_level(written.as_str()) else {
+    let Some(level) = input.part(name).and_then(|it| level_named(it.as_str())) else {
         return outer;
     };
+    if !has_word(written.as_str(), LINT) {
+        return outer;
+    }
     if input.origin_at(name.start()) != Origin::Source {
         // A macro's `allow` is for what it writes itself.
         if level != Level::Allowed {
@@ -287,6 +305,17 @@ impl Search<'_> {
                     }
                     None
                 }
+                Form::MacroRules => {
+                    if let Some(rules) = node.children().get(1) {
+                        let span = moved(rules.span(), part.span);
+                        if let Some(rules) = self.input.part(span) {
+                            for found in &expansion::unsafe_code_in_rules(rules) {
+                                self.report(moved(*found, span), level);
+                            }
+                        }
+                    }
+                    None
+                }
                 Form::Macro | Form::MacroItem | Form::MacroPattern | Form::MacroType => {
                     if let Some(call) = self.input.part(span) {
                         for found in &expansion::unsafe_code_in(call) {
@@ -374,11 +403,14 @@ impl Search<'_> {
                 continue;
             }
 
-            let rest = text.get(position..).unwrap_or("");
-            let (attribute, _) = rest.split_once(']').unwrap_or(("", ""));
-            let span = Span::new(to_u32(start), to_u32(attribute.len()).saturating_add(2));
+            // It may be in a macro's `cfg_attr`.
+            let Some(attribute) = attribute_after(text, position) else {
+                continue;
+            };
+            let refuses = has_word(attribute, "deny") || has_word(attribute, "forbid");
+            let span = Span::new(to_u32(start), to_u32(attribute.len()).saturating_add(1));
             let span = moved(span, item);
-            if is_refusal(attribute) && !self.used.contains(&span.start()) {
+            if refuses && has_word(attribute, LINT) && !self.used.contains(&span.start()) {
                 self.errors.push((span, Error::LevelWithoutEffect));
             }
         }

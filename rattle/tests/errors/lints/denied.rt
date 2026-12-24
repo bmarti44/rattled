@@ -52,3 +52,10 @@ fn last(pointer: *const u8) -> u8 {
     let it = unsafe { *pointer };
     it
 }
+
+// A comment says nothing, wherever it is.
+#[/* allow nothing */ deny(unsafe_code)]
+mod commented {
+    #[allow(/* not unsafe_code */ unused)]
+    pub unsafe fn refused() {}
+}

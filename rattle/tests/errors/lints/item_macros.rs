@@ -29,3 +29,21 @@ mod inner {
         }
     }
 }
+
+#[deny(unsafe_code)]
+mod written {
+    // It counts where it stands, even if a macro writes it into another. A pattern is no code.
+    macro_rules! make {
+        ($name:ident ($($pattern:tt)*) $($body:tt)*) => {
+            macro_rules! $name { ($($pattern)*) => { $($body)* } }
+        };
+    }
+
+    make!(first () unsafe fn refused() {});
+    make!(second (unsafe) #[unsafe(no_mangle)] extern "C" fn refused_too() {});
+
+    #[allow(unsafe_code)]
+    mod lower {
+        make!(third () unsafe fn lifted() {});
+    }
+}

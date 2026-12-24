@@ -28,4 +28,10 @@ error: a `deny` or `forbid` of `unsafe_code` has no effect in a body, on a field
 51 |     #[deny(unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^
 
-found 5 errors
+error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+  --> denied.rt:60:9
+   |
+60 |     pub unsafe fn refused() {}
+   |         ^^^^^^
+
+found 6 errors

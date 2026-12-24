@@ -69,3 +69,10 @@ fn others(pointer: *const u8) -> u8 {
     #[allow(unsafe_code)]
     unsafe { *pointer }
 }
+
+fn has_brackets() {
+    #[deny(reason = "]", unsafe_code)]
+    let _first = 1;
+    #[deny(/* ] */ unsafe_code)]
+    let _second = 2;
+}
