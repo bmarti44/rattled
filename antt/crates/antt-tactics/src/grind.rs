@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the rank of a variable among the values of a refusal is public.
 
 //! `grind` and `grind_qf` (s4 §4.13): one search over equality, arithmetic on ℕ, cases and instances of lemmas.
 //!
@@ -68,6 +69,7 @@ use courses::{How, Met};
 use std::rc::Rc;
 
 pub use plain::{asks_for_no_value, is_plainly_a_proposition};
+pub use shown::VARIABLE;
 pub use told::nested_too_deep;
 
 /// How many steps a search has if the call names none. A question of `search`'s never has more.

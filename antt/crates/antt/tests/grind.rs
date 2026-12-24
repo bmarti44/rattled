@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: tests of literals, rules on equations and denials, powers and quotients.
+// Changed by the Rattled project: tests of literals, rules on equations and denials, powers and quotients, and of the values in a refusal.
 
 //! `grind` (spec §4.13, "`grind L`"), through the built binary, over the real libraries: what it proves, what it refutes, and what it says where it does neither.
 
@@ -2045,6 +2045,65 @@ u : (f : ℕ → ℕ) ({names} : ℕ) → 5 ≤ x13 → f ({sum}) + x0 ≡ {sum}
         words.contains(" at `f (") && words.contains("`x13` = `"),
         "{words}"
     );
+}
+
+/// A refusal gives each field's value, also of more than twelve, and before those of the terms that
+/// are made of fields: here the two functions differ in `r.hard` alone.
+#[test]
+fn a_refusal_leaves_out_no_field_that_decides() {
+    let skips = Vec::from_iter((0..11).map(|i| format!("s{i}")));
+    let fields = ["force", "dry", "hard"].map(String::from);
+    let fields = [&fields[..], &skips].concat();
+    let any = Vec::from_iter(skips.iter().map(|it| format!("r.{it}"))).join(" || ");
+    let said = report(
+        "fields-first",
+        &format!(
+            "infixr 2 ◌||◌
+abbrev ◌||◌ : Bool → Bool → Bool
+true || _ = true
+false || b = b
+
+record Request : Type 0 where
+  {} : Bool
+
+old : Request → Bool
+old r = (r.force && not r.dry) || {any}
+
+new : Request → Bool
+new r = (r.force && not r.dry && r.hard) || {any}
+
+same : (r : Request) → new r ≡ false → old r ≡ false
+unfolding old new ◌||◌
+same r h = grind_qf\n",
+            fields.join(" : Bool\n  ")
+        ),
+    );
+    let words = &said["same"].2;
+    assert!(words.contains("`r.hard` = `false`"), "{words}");
+    let made = words.find("`r.force && not r.dry`");
+    for field in fields {
+        let at = words.find(&format!("`r.{field}` = `"));
+        assert!(
+            at.is_some() && made.is_none_or(|made| at < Some(made)),
+            "{field}: {words}"
+        );
+    }
+}
+
+/// Nor does it leave out a call of a variable, whose value follows from no other: here it is why the goal fails.
+#[test]
+fn a_refusal_leaves_out_no_call_of_a_variable() {
+    let more = Vec::from_iter((0..11).map(|i| format!("x{i}")));
+    let said = report(
+        "calls-too",
+        &format!(
+            "numbers : (f : ℕ → ℕ) (a b {} : ℕ) → {} ≤ 100 → f a + a * 2 ≤ f b + b + f (f a)\nnumbers f = grind arith\n",
+            more.join(" "),
+            more.join(" + ")
+        ),
+    );
+    let words = &said["numbers"].2;
+    assert!(words.contains("`f a` = `"), "{words}");
 }
 
 /// A shut definition in the goal or in a hypothesis is tried on an `unfolding` line; in a signature, where no line serves, it is named.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: variables, fields and calls of either come before the terms that are made of them.
 
 //! What a refusal shows of the case that was left open.
 
@@ -27,8 +28,8 @@ const CALL: u32 = 60;
 /// How many values are handed over, and how many terms that were not looked into.
 const ROWS: usize = 24;
 pub const FEW: usize = 3;
-/// The rank after those of the goal's outermost terms.
-const INNER: u32 = LONG + 1;
+/// The rank of a variable, a field or a call of either, whose value no other tells: after those of the goal's outermost terms, and one less if it stands in the goal.
+pub const VARIABLE: u32 = LONG + 2;
 
 fn clipped(it: Part) -> Part {
     Part::Clipped(it.into(), BYTES)
@@ -197,11 +198,13 @@ impl Search<'_, '_, '_> {
             let spelled = self.spelled(term);
             let (size, code) = self.size_shown(spelled, LONG);
             let short = size <= SHORT && !code;
+            let own = matches!(self.head(self.spine(term).0), Head::Var(..) | Head::Proj(_));
             let rank = match (of_the_goal.contains(&term), short) {
                 _ if met.contains(&term) && !inner.contains(&term) => LONG.saturating_sub(size),
-                (true, true) => INNER,
-                (false, true) => INNER + 1,
-                _ => INNER + 2,
+                (asked, true) if own => VARIABLE - u32::from(asked),
+                (true, true) => VARIABLE + 1,
+                (false, true) => VARIABLE + 2,
+                _ => VARIABLE + 3,
             };
             rows.extend((size <= LONG).then_some(Row { term, rank, short }));
         }
@@ -242,7 +245,7 @@ impl Search<'_, '_, '_> {
                 None => Some(self.as_shown(told)),
                 Some(it) => self.at_the_values(it, self.shown(term)),
             };
-            let kept = rank < INNER || short && (checked.is_some() || told.tag() == Tag::Nat);
+            let kept = rank <= LONG || short && (checked.is_some() || told.tag() == Tag::Nat);
             match value {
                 Some(value) => all.push(pair(self.shown_term(term), value, (rank, kept))),
                 None => more += 1,
@@ -263,7 +266,7 @@ impl Search<'_, '_, '_> {
                     && ty.tag() == Tag::Data
                     && let Some(value) = self.at_the_values(it, self.shown(n))
                 {
-                    front.push((n, pair(self.shown_term(n), value, (INNER, true))));
+                    front.push((n, pair(self.shown_term(n), value, (VARIABLE - 1, true))));
                 }
             }
             front.sort_by_key(|it| it.0);
