@@ -41,6 +41,7 @@ mod written {
 
     make!(first () unsafe fn refused() {});
     make!(second (unsafe) #[unsafe(no_mangle)] extern "C" fn refused_too() {});
+    make!(typed () type Function = unsafe fn(););
 
     #[allow(unsafe_code)]
     mod lower {

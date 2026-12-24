@@ -52,7 +52,7 @@ error: a `deny` or `forbid` of this lint has no effect in a body, on a field or 
 47 |         #[cfg_attr(all(), deny(unsafe_code))]
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> no_effect.rs:59:13
    |
 59 |             unsafe { *pointer }

@@ -7,6 +7,16 @@ macro_rules! read {
     ($pointer:expr) => { unsafe { *$pointer } };
 }
 
+// Another macro could take this type apart.
+macro_rules! typed {
+    ($function:expr) => { Some::<unsafe fn() -> u8>($function) };
+}
+
+#[macro_derive(attributes(number))]
+macro_rules! Named {
+    derive() (struct $name:ident(#[number($it:expr)] $ty:ty);) => { impl $name { fn number() -> u8 { $it } } };
+}
+
 fn free(pointer: *const u8) -> u8 {
     read!(pointer)
 }
@@ -15,6 +25,16 @@ fn free(pointer: *const u8) -> u8 {
 mod strict {
     pub fn refused(pointer: *const u8) -> u8 {
         read!(pointer)
+    }
+
+    pub fn has_the_type(function: unsafe fn() -> u8) -> bool {
+        typed!(function).is_some()
+    }
+
+    pub fn derived() -> u8 {
+        #[derive(Named)]
+        struct Holder(#[number(3)] u8);
+        Holder::number()
     }
 
     pub fn own(pointer: *const u8) -> u8 {

@@ -8,22 +8,28 @@ note: in the macro call at item_macros.rs:17:1
 17 | strict!(unsafe_code);
    | ^^^^^^^^^^^^^^^^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> item_macros.rs:23:13
    |
 23 |             unsafe { *pointer }
    |             ^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> item_macros.rs:42:20
    |
 42 |     make!(first () unsafe fn refused() {});
    |                    ^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> item_macros.rs:43:29
    |
 43 |     make!(second (unsafe) #[unsafe(no_mangle)] extern "C" fn refused_too() {});
    |                             ^^^^^^
 
-found 4 errors
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> item_macros.rs:44:36
+   |
+44 |     make!(typed () type Function = unsafe fn(););
+   |                                    ^^^^^^
+
+found 5 errors

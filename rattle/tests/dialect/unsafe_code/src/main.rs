@@ -13,6 +13,7 @@ fn main() {
     println!("{}", raw::second(&[3, 4]));
     println!("{}", Bytes([5, 6]).last());
     println!("{}", call(Bytes::same, 7));
+    println!("{}", raw::first(&[8, 9]));
 }
 
 mod raw {
@@ -25,6 +26,15 @@ mod raw {
     pub fn second(bytes: &[u8; 2]) -> u8 {
         let pointer: *const u8 = &bytes[1];
         read!(pointer)
+    }
+
+    macro_rules! reader {
+        ($name:ident) => { fn $name(pointer: *const u8) -> u8 { unsafe { *pointer } } };
+    }
+
+    pub fn first(bytes: &[u8; 2]) -> u8 {
+        reader!(get);
+        get(&bytes[0])
     }
 }
 

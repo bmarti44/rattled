@@ -368,7 +368,7 @@ impl Error {
             Error::TypeTooLarge =>
                 "written out in full, this type is too large for `--search-depth`",
             Error::UnsafeCode =>
-                "this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here",
+                "a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here",
             Error::MacroWritesUnsafeCode =>
                 "this macro of the crate can write unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` in this module or around it refuses",
             Error::LevelInMacro => "a macro can't write a `forbid` or `deny` of this lint",

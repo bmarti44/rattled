@@ -1,7 +1,8 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which tokens the lints `unsafe_code` and `unproved_code` are for.
+//! Which tokens the lints `unsafe_code` and `unproved_code` are for: each `unsafe`. A macro can take even the
+//! type `unsafe fn()` apart, and write an unsafe block with it.
 
 use crate::Macro;
 use crate::splice::has_contract;
@@ -9,7 +10,7 @@ use crate::token::Tokens;
 use base::checked::to_u32;
 use base::{ItemId, Span};
 use syntax::Input;
-use syntax::TokenKind::{Extern, Fn, OpenParen, Quoted, Unsafe};
+use syntax::TokenKind::Unsafe;
 
 /// Where a macro's arguments have unsafe code.
 pub fn unsafe_code_in(arguments: Input<'_>) -> Vec<Span> {
@@ -22,7 +23,7 @@ pub fn unsafe_code_in(arguments: Input<'_>) -> Vec<Span> {
 
 fn add_unsafe_code(tokens: &Tokens, from: usize, to: usize, found: &mut Vec<Span>) {
     for index in from..to {
-        if starts_unsafe_code(tokens, index) {
+        if tokens.is(index, Unsafe) {
             let start = tokens.at(index).start;
             found.push(Span::new(to_u32(start), to_u32(tokens.spelling(index).len())));
         }
@@ -60,19 +61,4 @@ impl Macro {
         }
         found
     }
-}
-
-/// The type `unsafe fn()` is none.
-fn starts_unsafe_code(tokens: &Tokens, index: usize) -> bool {
-    if !tokens.is(index, Unsafe) {
-        return false;
-    }
-    let mut next = index.saturating_add(1);
-    if tokens.is(next, Extern) {
-        next = next.saturating_add(1);
-        if tokens.is(next, Quoted) {
-            next = next.saturating_add(1);
-        }
-    }
-    !(tokens.is(next, Fn) && tokens.is(next.saturating_add(1), OpenParen))
 }

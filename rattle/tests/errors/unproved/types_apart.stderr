@@ -1,0 +1,19 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> types_apart.rs:10:1
+   |
+10 | macro_rules! own { () => { split!(unsafe fn (*(&3u8 as *const u8))) }; }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> types_apart.rs:13:12
+   |
+13 |     split!(unsafe fn (*(&3u8 as *const u8)))
+   |            ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> types_apart.rs:17:21
+   |
+17 |     matches!(Some::<unsafe fn() -> u8>(function), Some(_))
+   |                     ^^^^^^
+
+found 3 errors

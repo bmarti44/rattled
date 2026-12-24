@@ -1,16 +1,16 @@
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> denied.rt:12:5
    |
 12 |     unsafe { *pointer }
    |     ^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> denied.rt:19:9
    |
 19 |         unsafe { *pointer }
    |         ^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> denied.rt:41:9
    |
 41 |         unsafe { *pointer }
@@ -28,7 +28,7 @@ error: a `deny` or `forbid` of this lint has no effect in a body, on a field or 
 51 |     #[deny(unsafe_code)]
    |     ^^^^^^^^^^^^^^^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> denied.rt:60:9
    |
 60 |     pub unsafe fn refused() {}

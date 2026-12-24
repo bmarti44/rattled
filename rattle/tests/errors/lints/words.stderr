@@ -1,10 +1,10 @@
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
  --> words.rs:9:9
   |
 9 |     pub unsafe fn refused() {}
   |         ^^^^^^
 
-error: this is unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses here
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
   --> words.rs:12:9
    |
 12 |     pub unsafe fn refused_too() {}

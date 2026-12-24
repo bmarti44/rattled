@@ -1,0 +1,13 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> derives.rs:21:19
+   |
+21 |     struct Holder(unsafe fn());
+   |                   ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> derives.rs:27:26
+   |
+27 |     struct Holder(#[code(unsafe { *(&3 as *const u8) })] u8);
+   |                          ^^^^^^
+
+found 2 errors

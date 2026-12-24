@@ -1,0 +1,25 @@
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> types_apart.rs:25:16
+   |
+25 |         split!(unsafe fn (*(&3u8 as *const u8)))
+   |                ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> types_apart.rs:29:18
+   |
+29 |         written!(unsafe fn (*(&3u8 as *const u8)))
+   |                  ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> types_apart.rs:34:25
+   |
+34 |         matches!(Some::<unsafe fn() -> u8>(function), Some(_))
+   |                         ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> types_apart.rs:48:20
+   |
+48 |             split!(unsafe fn (*(&3u8 as *const u8)))
+   |                    ^^^^^^
+
+found 4 errors

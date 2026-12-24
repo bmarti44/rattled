@@ -1,19 +1,25 @@
 error: this macro of the crate can write unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` in this module or around it refuses
-  --> denied_macros.rs:17:9
+  --> denied_macros.rs:27:9
    |
-17 |         read!(pointer)
+27 |         read!(pointer)
    |         ^^^^^^^^^^^^^^
 
 error: this macro of the crate can write unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` in this module or around it refuses
-  --> denied_macros.rs:24:9
+  --> denied_macros.rs:31:9
    |
-24 |         again!(pointer)
+31 |         typed!(function).is_some()
+   |         ^^^^^^^^^^^^^^^^
+
+error: this macro of the crate can write unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` in this module or around it refuses
+  --> denied_macros.rs:44:9
+   |
+44 |         again!(pointer)
    |         ^^^^^^^^^^^^^^^
 
 error: this macro of the crate can write unsafe code, which a `forbid(unsafe_code)` or `deny(unsafe_code)` in this module or around it refuses
-  --> denied_macros.rs:32:9
+  --> denied_macros.rs:52:9
    |
-32 |         read!(pointer)
+52 |         read!(pointer)
    |         ^^^^^^^^^^^^^^
 
-found 3 errors
+found 4 errors

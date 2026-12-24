@@ -271,6 +271,7 @@ pub(crate) fn check_item(
 ) -> Option<Level> {
     let mut search = Search {
         input,
+        item,
         outer,
         is_rs,
         parts: vec![Part {
@@ -294,7 +295,8 @@ pub(crate) fn check_item(
     search.stricter
 }
 
-/// Some text that the parser reads on its own.
+/// Some text that the parser reads on its own. If a type's array length could have an item, that item's part
+/// would have to say whether the type has a derive.
 #[derive(Clone, Copy)]
 struct Part {
     span: Span,
@@ -305,6 +307,7 @@ struct Part {
 #[derive(Drop)]
 struct Search<'a> {
     input: Input<'a>,
+    item: Span,
     outer: Lints,
     /// Whether it is in a file that can't have a contract.
     is_rs: bool,
@@ -329,7 +332,7 @@ impl Search<'_> {
         };
 
         let (mut reader, mut levels) = (piece.reader(), vec![part.lints]);
-        let mut is_model = false;
+        let (mut is_model, mut has_derive) = (false, false);
         while let Some(step) = reader.step() {
             let Step::Enter { node, .. } = step else {
                 if matches!(step, Step::Leave(node) if node.form() == Form::Item) {
@@ -344,6 +347,8 @@ impl Search<'_> {
                 _ if step.body().is_some() => Some(Nonterminal::Block),
                 Form::ItemStatement => Some(Nonterminal::Item),
                 Form::Item => {
+                    let attributes = text_of(self.input, node, 0, part.span);
+                    has_derive = part.span != self.item && has_word(attributes, "derive");
                     levels.push(self.enter_item(node, part.span, lints));
                     continue;
                 }
@@ -351,9 +356,23 @@ impl Search<'_> {
                     self.report(Span::new(span.start(), UNSAFE_BYTES), lints);
                     continue;
                 }
+                // A derive can take it apart like a macro. In a body, nobody checks what that writes.
+                Form::FnType => {
+                    if has_derive
+                        && let Some(it) = node.children().get(1)
+                        && it.form() != Form::Absent
+                    {
+                        self.report(moved(it.span(), part.span), lints);
+                    }
+                    continue;
+                }
                 Form::Attribute => {
                     if let Some(last) = levels.last_mut() {
                         *last = self.enter_attribute(node, part.span, lints);
+                    }
+                    // A derive can write what it holds. The `unsafe` of `#[unsafe(..)]` is reported by now.
+                    if has_derive && text_of(self.input, node, 1, part.span) != "unsafe" {
+                        self.report_each(span, lints);
                     }
                     None
                 }
@@ -396,11 +415,7 @@ impl Search<'_> {
                     None
                 }
                 Form::Macro | Form::MacroItem | Form::MacroPattern | Form::MacroType => {
-                    if let Some(call) = self.input.part(span) {
-                        for found in &expansion::unsafe_code_in(call) {
-                            self.report(moved(*found, span), lints);
-                        }
-                    }
+                    self.report_each(span, lints);
                     None
                 }
                 // Only the block counts, and not its functions.
@@ -494,6 +509,15 @@ impl Search<'_> {
             let names = has_word(attribute, "unsafe_code") || has_word(attribute, "unproved_code");
             if refuses && names && !self.used.contains(&span.start()) {
                 self.errors.push((span, Error::LevelWithoutEffect));
+            }
+        }
+    }
+
+    /// For each `unsafe` in what a macro is given.
+    fn report_each(&mut self, given: Span, lints: Lints) {
+        if let Some(text) = self.input.part(given) {
+            for found in &expansion::unsafe_code_in(text) {
+                self.report(moved(*found, given), lints);
             }
         }
     }

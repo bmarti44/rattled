@@ -1,0 +1,49 @@
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> derives.rs:27:23
+   |
+27 |         struct Holder(unsafe fn());
+   |                       ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> derives.rs:33:28
+   |
+33 |         struct Holder([u8; unsafe { 3 }]);
+   |                            ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> derives.rs:35:11
+   |
+35 |         #[unsafe(no_mangle)]
+   |           ^^^^^^
+
+error: a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this
+  --> derives.rs:38:21
+   |
+38 |         struct Cell(#[deny(unsafe_code)] u8);
+   |                     ^^^^^^^^^^^^^^^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> derives.rs:44:31
+   |
+44 |         struct OnField(#[code(unsafe { *(&3 as *const u8) })] u8);
+   |                               ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> derives.rs:46:16
+   |
+46 |         #[code(unsafe { *(&3 as *const u8) })]
+   |                ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> derives.rs:50:20
+   |
+50 |             #[code(unsafe { *(&3 as *const u8) })]
+   |                    ^^^^^^
+
+error: a `forbid(unsafe_code)` or `deny(unsafe_code)` refuses `unsafe` here
+  --> derives.rs:67:23
+   |
+67 |         struct Holder(unsafe fn());
+   |                       ^^^^^^
+
+found 8 errors
