@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a mutex with a level has a guard of its own.
+// Changed by the Rattled project: a mutex with a level has a guard of its own, and the function about IO has an
+// `always io`.
 
 //! Locks.
 
@@ -85,6 +86,7 @@ pub mod with_io {
     use std::sync::{Leveled, Mutex};
 
     pub fn case(mutex: &Mutex<u8, Leveled>)
+        always io { ⊤ }
         ensures io { io.new ≡ io.old }
     {
         mutex.lock().unlock()

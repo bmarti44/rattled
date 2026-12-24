@@ -131,7 +131,7 @@ A function then does only what its bounds' methods do, at any arguments, and wha
 | `#[total]` | That, and `T` is that every method of its bounds ends, so `⊤` with no bounds |
 | `ghost x: { X }` | `(x : X) → ..` around the whole spec |
 | `requires* { A }` and `ensures* { B }` | The same triples, of `owning A B run` |
-| `requires io`, `always io` and `ensures io` | Starred clauses that own the log of system calls. Beside any of them, a missing one is `⊤`, though `main` has to write its `always io`. Unlike other starred clauses, `ensures io` can name a `&mut`'s `.new`, which is its last value |
+| `requires io`, `always io` and `ensures io` | Starred clauses that own the log of system calls. Beside any of them, `always io` has to be there too. A missing one of the others is `⊤`. Unlike other starred clauses, `ensures io` can name a `&mut`'s `.new`, which is its last value |
 
 A spec in the form of the last three rows isn't read as a triple, so callers need those words.
 

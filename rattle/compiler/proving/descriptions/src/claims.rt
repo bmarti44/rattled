@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: any function's clauses about IO are checked alike.
 
 //! What has to be checked of a crate's statements. Every item is described, skipped or said to need nothing.
 
@@ -563,9 +564,6 @@ impl<'a> Described<'a> {
             &["ensures", "always io", "ensures io", LIMIT, BESIDE]
         };
         clauses.allow_only(allowed)?;
-        if clauses.has_io() && !clauses.has(&["always io"]) {
-            return Err(Error::NoPlace);
-        }
 
         let generics = item.generics();
         if clauses.result_type.head() != Head::Scalar(Scalar::Int(IntTy::U8))

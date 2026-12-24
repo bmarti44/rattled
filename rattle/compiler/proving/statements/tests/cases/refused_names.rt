@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: two cases about a type parameter `bounds`.
+// Changed by the Rattled project: two cases about a type parameter `bounds`, and each function
+// about IO has an `always io`.
 
 //! Sections as in `refused.rt`, about what a name in a clause means.
 
@@ -25,6 +26,7 @@ pub trait Job {
 // ---- A parameter would hide the events: AmbiguousName
 
 pub fn quiet(io: &mut u8)
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
 }

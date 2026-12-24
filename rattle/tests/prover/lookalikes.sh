@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Where a name in a contract looks like one of the code's names, it means that one, or it is refused. Each refused
-# program stands beside one like it that is fine.
+# program stands beside one like it that is fine. At the end are contracts that would say less than they seem to.
 source "$(dirname "$0")/steps.sh"
 library=core
 
@@ -275,6 +275,9 @@ accepted 'pub trait A<const N: usize, const M: usize> { fn f<T>(&self) requires 
 refused "in a closure's clause, \`Self\` would be the closure's own type" \
   'pub struct S(u8); impl S { fn f(&self) { let a = 1u8; let g = move |n: u8| requires { (x : Self) → x ≡ x } { let b = a; }; } }'
 accepted 'pub struct S(u8); impl S { fn f(&self) requires { (x : Self) → x ≡ x } { let g = move |n: u8| requires { (x : types.S) → x ≡ x } {}; } }'
+
+# IO with no limit.
+refused 'write `always io { ⊤ }` to allow any IO' 'pub fn f() ensures io { io.new ≡ io.old } {}'
 
 if ((misses)); then
   echo "$misses programs were not judged as expected"

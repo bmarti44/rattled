@@ -152,7 +152,6 @@ Some claims cover less than they seem to:
 - In a function with a level parameter, a static whose name clashes with a loop's generated name can be described wrongly, even as another crate's private static. A library's theorem accepts that, but a program that calls the function gets a verdict only if the description is true.
 - If `main`'s contract allows it, as it does by default in the dialect, a function whose own contract shows no IO can do some, or exit.
 - `always io` says nothing of a `File` that its function is given, so one that allows no IO may still close it.
-- Outside `main`, a function with `requires io` or `ensures io` may leave out `always io`. So `ensures io { result ≡ 1 }` alone allows any IO.
 - `main`'s `always io` holds after each call that completes, so it says nothing of one that never returns. A proof may also share the calls out among sessions in any way, so a claim about one session says nothing of the others. It may even add starts of sessions that never happened, so a run that makes no call can show several in `own_calls`. Use `Own`, or `Kept` with a claim about every session.
 - `main`'s `ensures` sees an exit's status modulo 256, and covers only arguments and environments that fit in memory beside the statics.
 - `bytes_in` and `bytes_out` miss calls like `pwrite64`, and a descriptor that is opened again. Use `Transfers`, or rule out every other call.

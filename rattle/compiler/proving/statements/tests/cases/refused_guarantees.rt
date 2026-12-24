@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure, operators
-// beside a triple, and the names in a closure's spec, also by a `let` or a λ.
+// Changed by the Rattled project: a spec under its crate's mark, on a function and on a closure,
+// operators beside a triple, and the names in a closure's spec, also by a `let` or a λ, and IO with
+// no limit.
 
 //! Sections as in `refused.rt`, about marks, `main` and a function's `spec`.
 
@@ -178,9 +179,24 @@ fn main() -> u8
     0
 }
 
+// ---- So could another function: IoWithoutAlways
+
+pub fn f()
+    ensures io { io.new ≡ io.old }
+{
+}
+
+// ---- It could do any IO after a promising start: IoWithoutAlways
+
+pub fn f()
+    requires io { io.old ≡ [] }
+{
+}
+
 // ---- Any IO at all: accepted
 
 pub fn f()
+    requires io { io.old ≡ [] }
     always io { ⊤ }
 {
 }

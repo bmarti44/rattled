@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: each function about IO has an `always io`.
 
 //! Functions with clauses about IO.
 
@@ -7,6 +8,7 @@ use crate::{Counter, make, spend};
 
 #[total]
 fn quietly()
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {}
 
@@ -14,6 +16,7 @@ fn quietly()
 fn after_some(byte: u8) -> u8
     ghost count: { ℕ }
     requires io { length io.old ≡ count }
+    always io { ⊤ }
     ensures io { length io.new ≡ count }
 {
     quietly();
@@ -24,6 +27,7 @@ fn after_some(byte: u8) -> u8
 pub fn at_first<T: Drop>(item: T)
     ghost count: { ℕ }
     requires io { length io.old ≡ count + 1 }
+    always io { ⊤ }
     ensures io { length io.new ≡ count + 1 }
 {
     if after_some(0) > 0 {
@@ -33,6 +37,7 @@ pub fn at_first<T: Drop>(item: T)
 
 #[total]
 pub fn count_down<T>(item: &T, left: u8)
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     if left > 0 {
@@ -42,6 +47,7 @@ pub fn count_down<T>(item: &T, left: u8)
 }
 
 pub fn bump(counter: &mut &mut dyn Counter)
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     counter.bump();
@@ -49,6 +55,7 @@ pub fn bump(counter: &mut &mut dyn Counter)
 }
 
 pub fn copy_flag(flag: bool) -> bool
+    always io { ⊤ }
     ensures io { (result ≡ flag) × (io.new ≡ io.old) }
 {
     let mut kept = false;
@@ -60,6 +67,7 @@ pub fn copy_flag(flag: bool) -> bool
 }
 
 pub fn keep_a_ticket(mut again: bool)
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     make();
@@ -75,6 +83,7 @@ pub fn keep_a_ticket(mut again: bool)
 #[unconfined]
 pub fn to_zero(left: u8) -> u8
     ensures { result ≡ 0 }
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     if left > 0 { to_zero(left - 1) } else { 0 }
@@ -82,6 +91,7 @@ pub fn to_zero(left: u8) -> u8
 
 #[unconfined]
 pub fn repeat(mut left: u8)
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     while left > 0 {

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, and of an
-// import's letters.
+// Changed by the Rattled project: what is said of a misplaced binder, of a spec under a mark, of an import's
+// letters, and of IO with no limit.
 
 //! Why an item has no statement.
 
@@ -141,7 +141,7 @@ impl Error {
             Error::ClauseOnUnmarkedMain =>
                 "a `main` that a macro writes is unconfined in this crate, so its clause needs `#[unconfined]`; add that, or write `main` without a macro",
             Error::IoWithoutAlways =>
-                "`ensures io` says nothing of a run that doesn't end, so `main` also needs `always io`",
+                "a function with `requires io` or `ensures io` also needs `always io`, which says what it may do even if it never ends; write `always io { ⊤ }` to allow any IO",
             Error::UnclearImport =>
                 "expected one import in antt's syntax, like `from M use a, b as c` or `use M {0} as N`; it can't have a glob, a mark or a dash in its path",
             Error::LettersInImport =>

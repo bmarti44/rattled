@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: any function's clauses about IO are checked alike.
 
 //! `main`, whose contract is the program's claim.
 
@@ -55,9 +56,6 @@ pub(crate) fn check_clauses(
         && !all_clauses(written.syntax).is_empty()
     {
         return Err(Error::ClauseOnUnmarkedMain);
-    }
-    if summary.has_io && named_clause(written.syntax, "always", "io").is_none() {
-        return Err(Error::IoWithoutAlways);
     }
 
     let generics = written.item.generics();

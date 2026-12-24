@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `bounds-end` and `bounds-panic` are taken.
+// Changed by the Rattled project: `bounds-end` and `bounds-panic` are taken, and `always io` is
+// asked for beside any other clause about IO.
 
 //! A function's clauses, and its plain ones as terms.
 
@@ -174,6 +175,7 @@ impl<'a> Clauses<'a> {
         if is_said_twice
             || clauses.has(&["canceled"]) && !clauses.is_async()
             || clauses.has(&["for"]) && !signature.is_asm()
+            || clauses.has_io() && !clauses.has(&["always io"])
         {
             Err(Error::NoPlace)
         } else {

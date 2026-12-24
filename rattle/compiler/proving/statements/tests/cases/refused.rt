@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: each function about IO has an `always io`.
 
 //! Each section is a crate over core. Most once had a statement that said less than its source does.
 //! A heading ends with what the error has to mention, or with `accepted`.
@@ -135,6 +136,7 @@ pub fn f<M: for<'a> Map<&'a u8, Output = &'a u8>>(map: &M) {}
 
 pub fn f()
     ghost count: { ℕ }
+    always io { ⊤ }
     ensures io { length io.new ≡ count }
 {
 }

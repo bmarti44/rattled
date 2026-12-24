@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a mutex with a level has a guard of its own.
+// Changed by the Rattled project: a mutex with a level has a guard of its own, and the function about IO has an
+// `always io`.
 
 //! Function pointers.
 
@@ -124,6 +125,7 @@ pub mod starred {
 // Error: a pointer to a function with ghosts
 pub mod with_io {
     fn quiet()
+        always io { ⊤ }
         ensures io { io.new ≡ io.old }
     {}
 

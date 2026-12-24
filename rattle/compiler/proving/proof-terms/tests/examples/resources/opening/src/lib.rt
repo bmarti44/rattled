@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: each function about IO has an `always io`.
 
 //! Opening a `dyn` in a function that does IO, takes locks or has starred clauses.
 
@@ -13,16 +14,19 @@ pub trait Shape: Clone + Drop {
 
 #[total]
 fn quietly()
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {}
 
 fn quietly_with<T: Shape>(shape: &T)
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     shape.is_round();
 }
 
 pub fn around_io(shape: &dyn Shape, other: &dyn Shape) -> bool
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     quietly();

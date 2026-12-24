@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `always io` is asked for beside any other clause about IO.
 
 //! Refuses clauses and marks that can't go together.
 
@@ -7,7 +8,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 
 use super::Role;
 use crate::callable::has_traits_spec;
-use crate::clauses::{all_clauses, has_attribute, is_marked, limit_of, plain_clauses};
+use crate::clauses::{all_clauses, has_attribute, is_marked, limit_of, named_clause, plain_clauses};
 use crate::stating::Written;
 use crate::{Error, Summary};
 use types::FunctionRef;
@@ -111,6 +112,9 @@ pub(super) fn check_kinds(
     let is_method = !matches!(role, Role::Function);
     if kinds > 1 || is_method && (kinds > 0 && !summary.has_starred || summary.has_rows) {
         return Err(Error::ClausesConflict);
+    }
+    if summary.has_io && named_clause(written.syntax, "always", "io").is_none() {
+        return Err(Error::IoWithoutAlways);
     }
     Ok(())
 }

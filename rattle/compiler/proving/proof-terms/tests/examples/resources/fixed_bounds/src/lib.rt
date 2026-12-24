@@ -1,17 +1,20 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: each function about IO has an `always io`.
 
 //! Passing a bound that holds at only one lifetime, to a callee with IO or starred clauses.
 
 // IO
 
 fn next_line<'a, I: Iterator<Item = &'a str>>(lines: &mut I) -> Option<&'a str>
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     lines.next()
 }
 
 pub fn second_line<'a, I: Iterator<Item = &'a str>>(lines: &mut I) -> Option<&'a str>
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     next_line(lines)?;
@@ -36,6 +39,7 @@ pub trait Count {
     fn count(&self);
 
     final fn quietly(&self)
+        always io { ⊤ }
         ensures io { io.new ≡ io.old }
     {
         self.count()
@@ -47,6 +51,7 @@ impl Count for &u8 {
 }
 
 pub fn of_a_local()
+    always io { ⊤ }
     ensures io { io.new ≡ io.old }
 {
     let number = 1u8;

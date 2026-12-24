@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the function about IO has an `always io`.
 
 //! Starred clauses, and blocks that `proofs/Invariants.antt` asks to prove by hand.
 
@@ -29,6 +30,7 @@ pub mod flagged {
 // Error: a statement that does IO
 pub mod with_io {
     pub fn case()
+        always io { ⊤ }
         ensures io { io.new ≡ io.old }
     {
         'block: {
