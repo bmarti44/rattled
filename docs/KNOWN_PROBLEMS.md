@@ -47,7 +47,7 @@ A new problem gets a row before anyone works on it.
 | It takes hours to build | No downloads | `D1`, `M3` | 1, 4 |
 | It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
 | Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L1`, `L2`, `L6`, `V18` | 5 |
-| It is hard to debug | No line numbers or backtraces, and a stack overflow prints nothing | `D9`, `R2`, `R6`, `R7` | 4, 5 |
+| It is hard to debug | No line numbers or backtraces, and a stack overflow prints nothing | `D9`, `R2`, `R6`, `R7` | 3, 5 |
 | Slow spots | For example, overflow checks can make a loop [11 times slower](https://github.com/anthropics/rattle/issues/128) | `P2`–`P5`, `R10`, `I128` | 5 |
 | Words such as `spec` are keywords only in some places | [Valid code is refused](https://modulovalue.com/blog/bugs-in-a-verified-parser/) | `F15`, `I100`, `I283` | 3 |
 | Errors are only text, and there are no warnings | A `match` arm that can never run goes unnoticed | `D6`, `D7`, `F19` | 3 |
