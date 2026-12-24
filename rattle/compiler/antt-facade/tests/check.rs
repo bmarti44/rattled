@@ -266,7 +266,7 @@ upright = up";
     }
 }
 
-const ODD_NAMES: [&str; 6] = ["n+1", "1u8", "-1", "'a'", "Color::Red", "x∷[]"];
+const ODD_NAMES: [&str; 7] = ["n+1", "n-1", "1u8", "-1", "'a'", "Color::Red", "x∷[]"];
 
 /// Each would match anything, or hide what a reader takes it for.
 #[test]
@@ -305,6 +305,8 @@ count _ = 1";
     refuse("let Up = specs.start in 1", "a small letter");
     refuse("let (Limit , n) = specs.two in n", "a small letter");
 
+    refuse(&matching("dwon"), "nothing uses: `dwon`");
+    refuse("let n : specs.ℕ = 1 in 1", "nothing uses: `n`");
     refuse("let n : specs.ℕ = 1 in let n : specs.ℕ = n in n", "hide what is called `n`");
     refuse(&format!("let n : specs.ℕ = 1 in (λ (_ : specs.ℕ). n) ({})", matching("n")), "`x ≡ n`");
     refuse("let n : specs.ℕ = 1 in (λ (n : specs.ℕ). n) n", "hide what is called `n`");
@@ -377,7 +379,7 @@ fn rejects_a_macros_variable_in_a_pattern() {
         check_beside(specs, &text)
     };
 
-    matching("a b").unwrap();
+    matching("_a _b").unwrap();
     for names in ["$it _", "$it «|»"] {
         let error = matching(names).unwrap_err();
         assert!(error.message().contains("match anything"), "{error:?}");

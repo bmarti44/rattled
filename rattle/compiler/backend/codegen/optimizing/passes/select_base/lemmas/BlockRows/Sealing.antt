@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no name has a digit behind a hyphen.
 
 -- A block is sealed: with the function's entry, or with no code where nothing reaches it.
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -190,8 +191,8 @@ mod _ {S O C : Type 0} {τ : Target O C} (χ : Chip τ) where
           (Grew-Turned 0 (out cw).ninsts (out c₇) (out c₈) tn.turned) in
       let g_end : Grew 0 row (out c₈) g₂ =
         Grew-then (Grew-Turned 0 row (out c₈) g₁ t) (Grew-Sealed {n = 0} {first = row} omega sl) in
-      let g-6 : Grew 0 row (out c₆) g₂ = rw (← rd.same_out) (Grew-then turned₁ g_end) in
-      let g_w : Grew 0 row (out cw) g₂ = Grew-then (Grew-by low em.rows) g-6 in
+      let g₆ : Grew 0 row (out c₆) g₂ = rw (← rd.same_out) (Grew-then turned₁ g_end) in
+      let g_w : Grew 0 row (out cw) g₂ = Grew-then (Grew-by low em.rows) g₆ in
       let walked₁ = Walked-on π G fr 0 row 0 (out cw) g₂ cd term (live_of cw) code g_w walked₀ in
       let g₀ : Grew 0 row (out c₀) (out cw) =
         subst (λ (x : ℕ). Grew x row (out c₀) (out cw)) eb p.6 in
@@ -230,7 +231,7 @@ mod _ {S O C : Type 0} {τ : Target O C} (χ : Chip τ) where
         Entered-on χ π G fr live₀ enter 0 row g₂.ninsts (out c₆) g₂
           (omega (sl.ninsts, t.count, tn.turned.count, ap (λ (x : Func O C). x.ninsts) rd.same_out,
             em.rows.rows))
-          g-6 e₁)
+          g₆ e₁)
 
   -- a block that is not reached: its row sealed with a trap, and nothing else
   pub skip_closed : (s : Signatures) (c cy : Cx S O C) (f g : Func O C) (b : ℕ) (term : LowTerm C)

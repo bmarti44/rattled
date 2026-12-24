@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no name has a digit behind a hyphen.
 
 -- The two ends of block: with the entry at block 0, and without it elsewhere.
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -340,19 +341,19 @@ mod _ {S O C : Type 0} {τ : Target O C} (χ : Chip τ) where
             (rw (e_tab, e_src, tn.same_tables, tn.same_source, rd.same_source) s₇),
         λ fine.
           let sl = sealed fine.0 in
-          let f-8 : Fine c₈ =
+          let f₈ : Fine c₈ =
             (sym t.same_full ∙ sym sl.full ∙ fine.0, rw (← e_out) fine.1, rw (← e_tab) fine.2) in
-          let f-7 : Fine c₇ = (sym tn.turned.same_full ∙ f-8.0, rw tn.same_outcome at f-8.1,
-            rw tn.same_tables at f-8.2) in
-          let f-6 : Fine c₆ =
-            (rw rd.same_out at f-7.0, rw rd.same_outcome at f-7.1, rw rd.same_full at f-7.2) in
-          let q = en.2 f-6 in
+          let f₇ : Fine c₇ = (sym tn.turned.same_full ∙ f₈.0, rw tn.same_outcome at f₈.1,
+            rw tn.same_tables at f₈.2) in
+          let f₆ : Fine c₆ =
+            (rw rd.same_out at f₇.0, rw rd.same_outcome at f₇.1, rw rd.same_full at f₇.2) in
+          let q = en.2 f₆ in
           let f_w = q.0 in
           let p = w.fine f_w in
           let top = fine_top p.0 in
           let head = w.ready.head f_w.0 in
           let b_w : block_of cw ≡ 0 = ap (λ (l : Label). l.id) in₀.same_block ∙ eb in
-          let h₈ = r₈.head f-8.0 in
+          let h₈ = r₈.head f₈.0 in
           let inside : 0 < (out cy).nblocks =
             omega (sl.count, t.same_nblocks, h₈.count, r₈.in_source) in
           let d =

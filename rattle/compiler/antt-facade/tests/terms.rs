@@ -379,16 +379,16 @@ fn a_macros_variable_is_refused_where_a_value_is_taken_apart() {
 
     // A use of the variable is no pattern, and a field's label binds nothing.
     for text in [
-        "let (a , b) : ℕ × ℕ = ($n , 3) in a",
-        "let f : Id ℕ $n $n × ℕ → ℕ = λ ((a , b) : Id ℕ $n $n × ℕ). b in $n",
-        "let (record { $n = a } , b) : record { $n : ℕ } × ℕ = (record { $n = 2 } , 3) in a",
+        "let (a , _) : ℕ × ℕ = ($n , 3) in a",
+        "let _f : Id ℕ $n $n × ℕ → ℕ = λ ((_ , b) : Id ℕ $n $n × ℕ). b in $n",
+        "let (record { $n = a } , _) : record { $n : ℕ } × ℕ = (record { $n = 2 } , 3) in a",
     ] {
         checked(text).unwrap();
     }
     for text in ["let $n : ℕ = 2 in $n", "let f : ℕ → ℕ = λ $n. $n in f 2"] {
         assert_refused(checked(text), SNIPPET, "hide what is called `$n`");
     }
-    checked(&in_do("(a , b) ← ($n , 3)")).unwrap();
+    checked(&in_do("(_a , _b) ← ($n , 3)")).unwrap();
 
     for text in [
         "let ($n , a) : ℕ × ℕ = (2 , 3) in $n",

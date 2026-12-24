@@ -1,8 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Changed by the Rattled project: one test leaves out a file name that macOS refuses, and one tests
-// that an operator isn't brought with two fixities, and the options have one more.
+// Changed by the Rattled project: one test leaves out a file name that macOS refuses, one tests that
+// an operator isn't brought with two fixities, one that fills the stack goes deeper, and the options
+// have one more.
 
 //! Several modules in one session (docs/packaging.md §1; `session::check_with`): qualified
 //! access, `use` groups with renaming, aliases, what is not `pub`, fixities across files, and the loader's
@@ -24826,9 +24827,9 @@ fn a_declaration_keyed_inside_many_blocks_does_not_overflow_the_stack() {
         inside_blocks(STACK, blocks, &format!("abbrev f : N\nf = {f}\n\n"), &t)
     };
     let followed = most_blocks_followed(1 << 17, |n| run(n, 2).1);
-    assert!(run(2, 8_000).1, "near the top there is stack enough for f");
+    assert!(run(2, 8_500).1, "near the top there is stack enough for f");
     for back in [0, 8, 64, 512] {
-        let (origin, admitted, _) = run(followed - back, 8_000);
+        let (origin, admitted, _) = run(followed - back, 8_500);
         assert!(
             !admitted,
             "f should find too little stack inside the blocks"

@@ -118,7 +118,7 @@ If you don't trust its author, state what you need yourself:
 
 The compiler accepts each of these with no warning. They are easy to write by accident:
 
-- `n-1` is one name, so the pattern `Some n-1` matches any `Some`. So does a name that nothing has, such as a misspelled one, if it begins with a small letter or stands in `specs/`.
+- In `specs/`, a name in a pattern that nothing has, such as `LIMIT` in `f LIMIT = 1`, binds a variable, so it matches anything. Only one that is nearly a constructor's is refused there. In a clause each is, unless something uses the variable.
 - A clause is AnTT: `--` starts a comment, `^` is a power, `-` stops at 0 and a division by 0 gives 0.
 - A name or an operator that a clause imports means whatever its crate defines. In an ordinary function's `spec`, an operator can take a whole triple and give it another meaning. What stands beside the triples there can still have a `λ` with a parameter's name, if a function or an operator takes it.
 - `types.LIMIT` is whatever the code defines, so editing that constant changes each claim that cites it, with no edit to a contract.

@@ -2948,7 +2948,7 @@ pub const NEW_VARIABLE_NOTE: &str = "this would be a new variable";
 pub(crate) fn odd_name_note(name: &str) -> String {
     let name = crate::names::shown(name);
     format!(
-        "{NEW_VARIABLE_NOTE}, which matches anything: `{name}`. An operator needs spaces around it. To compare with a value, write `x ≡ …`. A variable's name has only letters, digits, `_`, `-`, primes and subscripts, and begins with a letter or `_`"
+        "{NEW_VARIABLE_NOTE}, which matches anything: `{name}`. An operator needs spaces around it. To compare with a value, write `x ≡ …`. A variable's name has only letters, digits, `_`, `-`, primes and subscripts, begins with a letter or `_`, and has no digit behind a `-`"
     )
 }
 
@@ -2957,6 +2957,17 @@ pub(crate) fn capital_as_a_variable_note(name: &str) -> String {
     let name = crate::names::shown(name);
     format!(
         "{NEW_VARIABLE_NOTE}, which matches anything: `{name}`. To compare with a value, write `x ≡ …`. A constructor or a constant needs its module's name before it. A variable's name begins with a small letter or `_`"
+    )
+}
+
+/// That warning, at a variable `name` that nothing uses.
+pub(crate) fn unused_name_note(name: &str) -> String {
+    let (name, unused) = (
+        crate::names::shown(name),
+        crate::names::shown(&format!("_{name}")).into_owned(),
+    );
+    format!(
+        "{NEW_VARIABLE_NOTE}, which nothing uses: `{name}`. Write `_` or `{unused}` for what doesn't matter. To compare with a value, write `x ≡ …`. A constructor may be misspelled, or need its module's name before it"
     )
 }
 

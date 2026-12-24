@@ -279,14 +279,23 @@ pub(crate) fn no_level_name(name: &str) -> Option<crate::message::Message> {
     matches!(name, "+" | "⊔" | "≥").then(|| told(name))
 }
 
-/// Whether `name` reads as a word: letters, digits, `_`, `-`, primes and subscripts, with a letter or `_` first. An operator with its holes, such as `◌+◌`, counts too, since its
+/// Whether `name` reads as a word: letters, digits, `_`, `-`, primes and subscripts, with a letter or `_` first and no digit right behind a `-`, as in `n-1`. An operator with its holes, such as `◌+◌`, counts too, since its
 /// holes show what it is; and so does a word behind `$`, by which a host may mark a name that it gives a value.
 pub fn is_a_plain_word(name: &str) -> bool {
     let begins = |c: char| c.is_alphabetic() || c == '_';
     let goes_on =
         |c: char| begins(c) || c.is_ascii_digit() || ('₀'..='₉').contains(&c) || "-'′″".contains(c);
     let word = name.strip_prefix('$').unwrap_or(name);
-    name.contains(atoms::HOLE) || word.starts_with(begins) && word.chars().all(goes_on)
+    let takes_away = |it: &str| it.starts_with(|c: char| c.is_ascii_digit());
+    name.contains(atoms::HOLE)
+        || word.starts_with(begins)
+            && word.chars().all(goes_on)
+            && !word.split('-').skip(1).any(takes_away)
+}
+
+/// Whether a variable of this name may be one that nothing uses: it begins with `_`, or is an operator with its holes. A `do` uses `◌>>◌` where the text has no such name.
+pub(crate) fn may_go_unused(name: &str) -> bool {
+    name.starts_with('_') || name.contains(atoms::HOLE)
 }
 
 /// Whether the plain word `name` begins with no capital: with a small letter or `_`, behind a `$` if it has one. An operator with holes does.

@@ -1,4 +1,4 @@
--- Copyright 2026 The Rattled project
+-- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
 from Prim.Native.Nat use ℕ

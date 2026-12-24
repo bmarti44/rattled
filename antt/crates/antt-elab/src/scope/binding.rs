@@ -225,19 +225,20 @@ impl<'a, 't> Scoper<'a, 't> {
         self.patterns_read.append(&mut read);
     }
 
-    /// Notes each label of [`Self::labels_in_use`] that a later field's type reads.
-    fn note_the_labels_that_are_read(&mut self) {
-        let labels = std::mem::take(&mut self.labels_in_use);
-        if labels.is_empty() {
+    /// Notes each variable of [`Self::to_be_used`] that nothing names, and each label there that something does.
+    fn note_what_nothing_names(&mut self) {
+        let bound = std::mem::take(&mut self.to_be_used);
+        if bound.is_empty() {
             return;
         }
         let uses = (self.resolutions.iter()).filter(|r| r.occurrence != r.site.span);
         let used: Set<Site> = uses.map(|r| r.site).collect();
-        for tok in labels {
-            let at = self.span(tok);
-            if used.contains(&self.site(at)) {
-                let said = crate::report::label_in_use_note(self.text(tok));
-                self.note(at, said, true);
+        for (tok, to_be_used) in bound {
+            let (name, at) = (self.text(tok), self.span(tok));
+            match (to_be_used, used.contains(&self.site(at))) {
+                (true, false) => self.note(at, crate::report::unused_name_note(name), true),
+                (false, true) => self.note(at, crate::report::label_in_use_note(name), true),
+                _ => {}
             }
         }
     }
@@ -260,7 +261,7 @@ impl<'a, 't> Scoper<'a, 't> {
     /// [`crate::session::entry::Entry::term`] calls it: a term is no group, so the notes are kept with the group that the term was read into.
     pub(crate) fn take_patterns_read(&mut self) -> Vec<PatternRead> {
         self.note_the_unused();
-        self.note_the_labels_that_are_read();
+        self.note_what_nothing_names();
         std::mem::take(&mut self.patterns_read)
     }
 
@@ -366,6 +367,16 @@ impl<'a, 't> Scoper<'a, 't> {
 
     /// [`Self::bind_tok`] in a pattern or by a `let`, where a name may be meant to be matched ([`Self::names_are_new`]).
     pub(super) fn bind_in_a_pattern(&mut self, tok: TokIx) -> SResult<Var<'t>> {
+        let x = self.bind_an_instance_in_a_pattern(tok)?;
+        let may_go_unused = crate::names::may_go_unused(self.text(tok));
+        if self.names_are_new && self.is_name_tok(tok) && !may_go_unused {
+            self.to_be_used.push((tok, true));
+        }
+        Ok(x)
+    }
+
+    /// [`Self::bind_in_a_pattern`] of an instance, which a term may use without its name.
+    pub(super) fn bind_an_instance_in_a_pattern(&mut self, tok: TokIx) -> SResult<Var<'t>> {
         let x = self.bind_after_a_lambda(tok)?;
         let name = self.text(tok);
         // (last: of several warnings at one place the first is told)
@@ -419,7 +430,7 @@ impl<'a, 't> Scoper<'a, 't> {
         if self.names_are_new && !crate::names::is_a_plain_word(name) {
             self.note(self.span(tok), crate::report::odd_name_note(name), true);
         } else if self.names_are_new && !has_alias && self.is_in_use(name) {
-            self.labels_in_use.push(tok);
+            self.to_be_used.push((tok, false));
         }
     }
 

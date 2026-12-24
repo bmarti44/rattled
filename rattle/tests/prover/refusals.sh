@@ -265,7 +265,7 @@ binds() {
   done
 }
 new="this would be a new variable"
-for name in 1u8 -1 "'a'" Color::Red n+1; do
+for name in 1u8 -1 "'a'" Color::Red n+1 n-1; do
   binds "elim (Some it) [ Some $name ↦ ⊤ | _ ↦ ⊥ ]" "$new" "needs spaces around it"
   binds "let ($name , n) = specs.two in n ≡ 2" "$new"
 done
@@ -276,6 +276,8 @@ done
 binds 'elim (Some hue.now) [ Some Warm ↦ ⊤ | _ ↦ ⊥ ]' "spelled like a constructor"
 binds 'let (Low , n) = specs.two in n ≡ 2' "$new" "begins with a small letter"
 binds 'elim (Some it) [ Some most ↦ ⊤ | _ ↦ ⊥ ]' "$new" 'hide what is called `most`' 'write `x ≡ most`'
+binds 'elim (Some hue) [ Some wram ↦ ⊤ | _ ↦ ⊥ ]' "$new" 'nothing uses: `wram`. Write `_` or `_wram`'
+binds 'let limit : ℕ = 3 in most ≡ 3' "$new" 'nothing uses: `limit`'
 binds 'elim (Some it) [ Some BY ↦ ⊤ | _ ↦ ⊥ ]' "$new" 'called `BY`'
 binds 'let most : ℕ = 3 in most ≡ 3' "$new" 'called `most`'
 binds '(most : ℕ) → most ≡ most' "$new" 'called `most`'
@@ -292,6 +294,8 @@ binds 'let ◌⊞◌ : ℕ → ℕ → ℕ = λ a b. a + b in ◌⊞◌ 1 2 ≡ 
 binds '(λ (S : Type 0) (s : S). s ≡ s) ℕ most'
 binds 'record { most : ℕ; low : it ≡ it }'
 binds 'record { most as n : ℕ; low : n ≡ most }'
+binds 'elim (Some it) [ Some _other ↦ ⊤ | _ ↦ ⊥ ]'
+binds '(n : ℕ) → (λ (m : ℕ). most ≡ most) 1'
 binds 'elim specs.side [ up ↦ ⊤ | _ ↦ ⊥ ]'
 binds 'elim specs.side [ up ↦ ⊤ ]' "no case of the"
 
@@ -307,7 +311,7 @@ in_specs() {
   step theorem --spec "Lib.antt=$work/Specs.antt"
 }
 in_specs 'abbrev pub same : {S : Type 0} → S → S\nsame N = N\ninfix 50 ◌⊞◌\nabbrev pub ◌⊞◌ : ℕ → ℕ → ℕ\na ⊞ _ = a'
-for name in 1u8 n+1 "'a'" Color::Red 'x∷[]'; do
+for name in 1u8 n+1 n-1 "'a'" Color::Red 'x∷[]'; do
   fails in_specs "abbrev pub same : ℕ → ℕ\nsame $name = 1"
   grep -qF "$new" "$work/errors"
 done

@@ -142,7 +142,7 @@ pub fn max(x: u8, y: u8) -> u8
 
 The text in a clause's braces is AnTT, and is never run. It sees mathematical values, so a `u8` is a natural number and a `Vec` is a list. `≡` is equality, `×` is "and", `⊎` is "or" and `→` is "implies". To write just `larger`, add `ghost { from Rattle.CRATE.specs use larger };` to the file. Unlike an AnTT file, a clause can't skip [the import](#imports) by writing a whole path like `std.List.map`.
 
-A variable that a clause binds, in a pattern or by a `let`, a `λ` or a quantifier, needs a name that nothing else has there. In a pattern or a `let`, it begins with a small letter or `_`. To compare with a constant or a parameter, write `result ≡ Some types.LIMIT`, not a pattern.
+A variable that a clause binds, in a pattern or by a `let`, a `λ` or a quantifier, needs a name that nothing else has there. In a pattern or a `let`, it begins with a small letter or `_`, and with `_` if nothing uses it. To compare with a constant or a parameter, write `result ≡ Some types.LIMIT`, not a pattern.
 
 AnTT reserves some words, so a clause writes a parameter with such a name between marks, as `«data»`. They are `data`, `record`, `module`, `package`, `open`, `elim`, `axiom`, `abbrev`, `unfold`, `unfolding`, `unfoldable`, `ruleset`, `mutual`, `infix`, `infixl`, `infixr`, `Type`, `coe`, `fcoe`, `tcoe`, `com` and `hcom`. No parameter of a proved function can be called `deriving`. A function with a reserved name needs the marks in `proofs/`, as in `abbrev pub «open» {𝓁} : open-given {𝓁, _}`.
 

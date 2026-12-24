@@ -1087,8 +1087,8 @@ pub struct Scoper<'a, 't> {
     /// Pattern variables of that group that may be warned of if nothing uses them: each with the definition that it hides, if any, and with how many rows
     /// `resolutions` had where it was bound.
     if_unused: Vec<(String, Span, Option<GlobalId>, usize)>,
-    /// under `names_are_new`: the labels of record types that have a name in use, which no later field's type may read
-    labels_in_use: Vec<TokIx>,
+    /// under `names_are_new`: what a pattern or a `let` has bound, which something has to name; and, with `false`, a record type's label in use, which nothing may
+    to_be_used: Vec<(TokIx, bool)>,
     /// the tables from which lines took definitions marked `pattern`
     marked: Vec<Arc<ModuleExports>>,
     /// [`Self::marked_here`]
@@ -1505,7 +1505,7 @@ impl<'a, 't> Scoper<'a, 't> {
             bound: Default::default(),
             patterns_read: Vec::new(),
             if_unused: Vec::new(),
-            labels_in_use: Vec::new(),
+            to_be_used: Vec::new(),
             marked: Default::default(),
             marked_here: Default::default(),
             noted_by_a_telescope: Vec::new(),

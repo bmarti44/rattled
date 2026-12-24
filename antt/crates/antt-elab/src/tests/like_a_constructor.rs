@@ -1035,6 +1035,7 @@ fn a_host_can_ask_for_plain_names() {
     };
     for (text, name) in [
         ("p : ℕ → ℕ\np n+1 = z0", "n+1"),
+        ("p : ℕ → ℕ\np n-1 = z0", "n-1"),
         ("p : ℕ → ℕ\np 1u8 = z0", "1u8"),
         ("p : ℕ → ℕ\np -1 = z0", "-1"),
         ("p : ℕ → ℕ\np 'a' = z0", "'a'"),
@@ -1129,6 +1130,13 @@ fn a_host_can_ask_for_new_names() {
             "λ k. elim k [ suc Other ↦ Nat.zero | _ ↦ Nat.zero ]",
             "needs its module's name",
         ),
+        (
+            one,
+            "λ k. elim k [ suc wram ↦ Nat.zero | _ ↦ Nat.zero ]",
+            "nothing uses: `wram`. Write `_` or `_wram`",
+        ),
+        (one, "λ k. let n = k in k", "nothing uses: `n`"),
+        ("ℕ × ℕ → ℕ", "λ (m, n). n", "nothing uses: `m`"),
         (one, "λ k. let K = k in K", "begins with a small letter"),
         ("ℕ × ℕ → ℕ", "λ (K, n). n", "begins with a small letter"),
         (one, "λ k. let k = suc k in k", "hide what is called `k`"),
@@ -1170,6 +1178,9 @@ fn a_host_can_ask_for_new_names() {
     }
     for (ty, body) in [
         (one, "λ k. elim k [ Nat.zero ↦ Nat.zero | suc n ↦ n ]"),
+        (one, "λ k. elim k [ suc _n ↦ Nat.zero | _ ↦ Nat.zero ]"),
+        (one, "λ k. let ◌>>◌ : ℕ → ℕ → ℕ = λ _ n. n in k"),
+        (one, "λ k. (λ (n : ℕ) (f : (m : ℕ) → ℕ). k) k suc"),
         (one, "λ K. K"),
         (one, "λ k. (λ (S : Type 0) (s : S). k) ℕ k"),
         (one, "λ k. let ◌! : ℕ → ℕ = λ n. n in ◌! k"),

@@ -1,4 +1,4 @@
-// Copyright 2026 The Rattled project
+// By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
 //! In each of these an operator of the author's takes what reads as an argument of the name before it.
@@ -59,7 +59,7 @@ mod renamed {
 /// The operator `begin◌end` drops the condition that reads as the last one, and another λ binds `begin`.
 pub fn by_own_word(x: u8, y: u8) -> u8
     spec {
-        λ run. let same : ℕ → ℕ = λ begin. begin in let begin◌end = specs.keep run in
+        λ run. let _same : ℕ → ℕ = λ begin. begin in let begin◌end = specs.keep run in
             total (λ _ _ _. panics_only_if (Lift ⊥)) (λ _ _ _. ⊤) begin (λ _ x y result. result ≡ x) end
                 (λ _ _ other result. result ≡ other)
     }

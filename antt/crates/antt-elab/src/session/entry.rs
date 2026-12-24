@@ -782,7 +782,7 @@ pub struct GuestScope<'t> {
     /// another tactic does inside (`search` also closes goals as `cc` and `omega` do; `simp` and `rw` seek side conditions as `search` does), the bare signs of cofibrations and what a plug-in builds are not held to it.
     pub tactics_refused: Vec<Name>,
     /// For a host whose readers take what the term binds for a new name. A variable that the term binds draws a warning if its name is no plain word ([`crate::names::is_a_plain_word`]), or means
-    /// something in the term already; and if a pattern or a `let` binds it and it doesn't begin like a variable, but with a capital. The names of the λ that the term begins with stand for
+    /// something in the term already; and if a pattern or a `let` binds it and it doesn't begin like a variable, but with a capital, or nothing uses it and it doesn't begin with `_` or have holes. The names of the λ that the term begins with stand for
     /// arguments, by their positions, so they may hide anything.
     pub names_are_new: bool,
     /// The level parameters that the term may name, each with its number as [`crate::build::Level::param`] counts. Goals and refusals show a level by the name that the group gives it, so lend that one.
