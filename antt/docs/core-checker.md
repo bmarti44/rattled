@@ -1,5 +1,7 @@
 # `antt-core`: a checker with no elaborator
 
+*Changed by the Rattled project: what an archive may hold.*
+
 `antt-core` has the proved kernel (`kernels/proved`, `kernel/proved.md`) check finished items again, from an empty kernel, and prints what a theorem states and rests on.
 So it is a second check, though not an independent one, of `antt check`, whose verdicts are the main kernel's (`kernels/judge`).
 With `--kernel new` the main kernel checks them in its place, and with `--kernel both` each does. "The kernel" below is the one that was chosen.
@@ -17,7 +19,7 @@ target/release/antt-core --show std.Nat.add_comm /tmp/empty
 | input | what is read |
 |---|---|
 | a folder | each `.oantt` file in it and in its folder `long/`: a cache folder, or the output of a step of a build |
-| a file `X.a` | each member of a GNU `ar` archive, but for its table of names and what Rattle's driver keeps there (`rests/`, `sum/all`, `/passes`) |
+| a file `X.a` | each member of a GNU `ar` archive, but for its table of names and what Rattle's driver keeps there (`rests/`, `sum/all`, `/passes`). An archive with a table of symbols is refused: `ar` writes one only if a member is an object file, which is refused too |
 | a file `X.core.antt` | core text, such as `antt print FILE.antt` writes; it must follow inputs that have the modules below, and not the module itself. A print with `--standalone` is refused if it copies items of `Prim` |
 
 An input must follow those that it uses. Within a folder or an archive the program finds the order itself. A second file of a module must hold the same items as the first.
