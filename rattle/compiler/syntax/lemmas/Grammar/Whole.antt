@@ -28,7 +28,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Building use
 from Rattle.syntax.specs.Lemmas.Grammar.Calculus use
     Gives, by_steps, expect, group, keep, node, same_steps, ◌>>◌, ◌⇒◌, ◌∣◌
 from Rattle.syntax.specs.Lemmas.Grammar.Calculus.Compound use marked
-from Rattle.syntax.specs.Lemmas.Grammar.Calculus.Single use absent
+from Rattle.syntax.specs.Lemmas.Grammar.Calculus.Single use absent, fail
 from Rattle.syntax.specs.Lemmas.Grammar.Conditions use Agrees, Fitting, Rule, by_fitting
 use Rattle.syntax.specs.Lemmas.Grammar.Depth.Expressions
 use Rattle.syntax.specs.Lemmas.Grammar.Depth.Items
@@ -51,6 +51,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Types use
 from Rattle.syntax.specs.Lemmas.Spelling use source_spelled, trivia_spelled
 from Rattle.syntax.specs.Lookahead use at, same_kind, second_is, spelled, ◌and◌, ◌or◌
 use Rattle.syntax.specs.Notation as N
+from Rattle.syntax.specs.Operators use at_prefixed_range
 from Rattle.syntax.types use
     CloseBrace, End, OpenBrace, OpenBracket, OpenParen, Unsafe, error-Error as Error,
     form-Form as Form, tree-Node as Node, view-macros-Nonterminal as Nonterminal,
@@ -106,7 +107,8 @@ item_list_makes =
 
 abbrev binary_steps : (lowest : ℕ) (structs : Bool) → Rule
 binary_steps lowest structs = marked λ start.
-    at_range ⇒ absent >> range start structs
+    at_prefixed_range lowest ⇒ fail
+    ∣ at_range ⇒ absent >> range start structs
     ∣ unary structs >> operators start lowest structs
 
 binary_gives : (lowest : ℕ) (structs : Bool)

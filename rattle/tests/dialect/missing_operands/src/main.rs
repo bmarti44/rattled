@@ -5,7 +5,7 @@
 
 #![allow(unreachable_code, clippy::all)]
 
-use std::ops::RangeFrom;
+use std::ops::{BitOr, RangeFrom, RangeTo};
 
 macro_rules! kind {
     ($_value:expr) => { "value" };
@@ -32,6 +32,30 @@ fn starts_at_two(range: RangeFrom<u8>) -> bool {
     true
 }
 
+struct Mark;
+
+impl BitOr<Mark> for &RangeTo<()> {
+    type Output = &'static str;
+
+    fn bitor(self, _: Mark) -> &'static str {
+        "range"
+    }
+}
+
+impl BitOr<Mark> for &RangeTo<RangeTo<()>> {
+    type Output = &'static str;
+
+    fn bitor(self, _: Mark) -> &'static str {
+        "range of ranges"
+    }
+}
+
+impl BitOr<Mark> for () {
+    type Output = ();
+
+    fn bitor(self, _: Mark) {}
+}
+
 fn twice(f: &dyn Fn::(u8) -> u8) -> u8 {
     f(f(3))
 }
@@ -50,4 +74,9 @@ fn main() {
     assert!(kind!(a .. b == 1) == "value" && kind!(break as u8) == "value");
     assert!(kind!(return _) == "tokens");
     assert!(twice(&|x| x + 1) == 5);
+
+    let whole = &(..{}) | Mark;
+    let end = &(..({}) | Mark);
+    assert!(whole == "range" && *end == ..());
+    assert!(&(.. ..{}) | Mark == "range of ranges");
 }

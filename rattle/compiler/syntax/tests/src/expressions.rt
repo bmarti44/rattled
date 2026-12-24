@@ -263,6 +263,8 @@ fn an_operand_is_missing_before_a_token_that_starts_none() {
     check("break || a", "Break [|| a]");
     check("..<A>::B", "Range [<A>::B]");
     check("..'a: {}", "Range ['a: {}]");
+    check("&(..{}) | a", "Binary [&(..{})] [a]");
+    check("a & ..{} | b", "Binary [a] [..{} | b]");
     assert!(syntax::parse_body("{ let A = .. else { return }; }").is_ok());
 }
 

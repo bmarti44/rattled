@@ -10,9 +10,10 @@ from Rattle.syntax.specs.Internal.Productions use
     file, initializer, item, item_list_end, items, operators, path, pattern, range, statements, ty,
     unary, unqualified_path, visibility
 from Rattle.syntax.specs.Internal.Steps use
-    Nested, Rule, State, absent, expect, failed, group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
+    Nested, Rule, State, absent, expect, fail, failed, group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
 from Rattle.syntax.specs.Internal.Tests use at_range
 from Rattle.syntax.specs.Lookahead use at, second_is, ◌and◌, ◌or◌
+from Rattle.syntax.specs.Operators use at_prefixed_range
 from Rattle.syntax.types use
     CloseBrace, OpenBrace, OpenBracket, OpenParen, Unsafe, form-Form as Form,
     view-macros-Nonterminal as Nonterminal
@@ -28,7 +29,8 @@ nested_rule Nested.import = any_import
 nested_rule Nested.item_list =
     node Form.List (expect OpenBrace >> items CloseBrace >> item_list_end)
 nested_rule (Nested.binary lowest structs) = marked λ start.
-    at_range ⇒ absent >> range start structs
+    at_prefixed_range lowest ⇒ fail
+    ∣ at_range ⇒ absent >> range start structs
     ∣ unary structs >> operators start lowest structs
 
 unfoldable pub nesting : (depth : ℕ) → Nested → State → State

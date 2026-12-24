@@ -20,7 +20,9 @@ unfoldable pub from Rattle.syntax.specs.Grammar.Types use *
 unfoldable pub from Rattle.syntax.specs.Grammar.Words use *
 from Rattle.syntax.specs.Input use Input, from_source, past_trivia, size
 from Rattle.syntax.specs.Lookahead use at_last_byte, at_list_end
-from Rattle.syntax.specs.Notation use Inner, Rule, only_if, until, when, ◌<·◌, ◌>>=◌, ◌~◌, ◌∣◌
+from Rattle.syntax.specs.Notation use
+    Inner, Rule, fail, only_if, until, when, ◌<·◌, ◌>>=◌, ◌~◌, ◌∣◌
+from Rattle.syntax.specs.Operators use at_prefixed_range
 from Rattle.syntax.types use End
 from RattleLemmas.Tests use if◌then◌else◌
 from std.Bool use Bool
@@ -30,7 +32,9 @@ from std.Option use Option, map, none as None
 
 abbrev pub any_operand : (lowest : ℕ) (structs : Bool) → Rule (Ast Sort.expr)
 any_operand lowest structs =
-    when at_range (range structs Ast.none) ∣ unary structs >>= operators lowest structs
+    when (at_prefixed_range lowest) fail
+    ∣ when at_range (range structs Ast.none)
+    ∣ unary structs >>= operators lowest structs
 
 abbrev pub all_items : Rule (Ast (Sort.many Sort.item))
 all_items = until (at_list_end End) item

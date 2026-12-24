@@ -19,7 +19,7 @@ ghost { from Rattle.syntax.specs.Internal.Tasks use rank };
 ghost {
   from Rattle.syntax.specs.Internal.Tests use at_expression, at_prefix, at_range, at_suffix
 };
-ghost { from Rattle.syntax.specs.Operators use at_operator };
+ghost { from Rattle.syntax.specs.Operators use at_operator, at_prefixed_range };
 
 use crate::error::Error;
 use crate::form::Form;
@@ -56,7 +56,9 @@ pub(super) fn binary(parser: &mut Parser<'_>, lowest: u8, structs: bool)
     requires { 0 < lowest }
     ensures { Begins (binary lowest structs) (rank 11) parser.old parser.new }
 {
-    if at_range(parser) {
+    if at_prefixed_range(parser, lowest) {
+        parser.fail(Error::Expected(OpenParen));
+    } else if at_range(parser) {
         let start = parser.mark();
         parser.absent();
         range(parser, start, structs);
@@ -145,6 +147,13 @@ pub(super) fn at_range(parser: &Parser<'_>) -> bool
     ensures text { result ≡ true → 0 < size parser.now.tokens.rest }
 {
     parser.at(DotDot) || parser.at(DotDotEq)
+}
+
+/// Whether a range follows a prefix. Rust doesn't end `& ..{}` at the same place everywhere.
+fn at_prefixed_range(parser: &Parser<'_>, lowest: u8) -> bool
+    ensures { result ≡ passes (at_prefixed_range lowest) parser.now }
+{
+    at_range(parser) && lowest == PREFIX
 }
 
 fn range(parser: &mut Parser<'_>, start: Mark, structs: bool)

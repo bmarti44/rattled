@@ -20,7 +20,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Fuel use unlimited_unfolds
 from Rattle.syntax.specs.Lemmas.Loops use repeat_down
 from Rattle.syntax.specs.Lemmas.Progress use empty_is_at_end
 from Rattle.syntax.specs.Lookahead use at_list_end, non, same_kind, second_is, ◌and◌
-from Rattle.syntax.specs.Operators use at_operator, precedence
+from Rattle.syntax.specs.Operators use at_operator, at_prefixed_range, precedence
 from Rattle.syntax.types use End
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr
@@ -44,6 +44,11 @@ pub parser-expressions-at_operator-returns-clause-text :
     goal.parser-expressions-at_operator-returns-clause-text-goal
 parser-expressions-at_operator-returns-clause-text known =
     grind_qf (empty_is_at_end known.args.parser.now.tokens.rest, end_is_no_operator)
+
+pub parser-expressions-at_prefixed_range-returns :
+    goal.parser-expressions-at_prefixed_range-returns-goal
+unfolding at_prefixed_range
+parser-expressions-at_prefixed_range-returns known = grind_qf
 
 pub parser-expressions-binary-range-requires-clause-text :
     goal.parser-expressions-binary-range-requires-clause-text-goal

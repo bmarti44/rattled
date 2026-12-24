@@ -168,7 +168,7 @@ fn a_range_or_a_break_ends_before_what_can_not_belong_to_it() {
     }
     assert_eq!(expand(rules, "a #[allow(unused)] a"), Ok("struct Other ;".to_string()));
     // Rust may read these as expressions, so no other rule can be right.
-    for arguments in ["return gen", "break gen", "0 .. gen", "..= gen"] {
+    for arguments in ["return gen", "break gen", "0 .. gen", "..= gen", "a & & .. {}", "& .. a"] {
         assert!(expand(rules, arguments).is_err(), "{arguments}");
     }
 }

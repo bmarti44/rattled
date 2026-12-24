@@ -1,0 +1,31 @@
+error: expected `(`
+  --> unclear_range_rs.rs:10:7
+   |
+10 |     & ..{} | Mark;
+   |       ^^
+
+error: expected `(`
+  --> unclear_range_rs.rs:14:7
+   |
+14 |     & .. ..{} | Mark;
+   |       ^^
+
+error: expected `(`
+  --> unclear_range_rs.rs:19:19
+   |
+19 |         _ => &mut ..=if true {} | Mark,
+   |                   ^^^
+
+error: expected `(`
+  --> unclear_range_rs.rs:24:18
+   |
+24 |     let range = -..unsafe {};
+   |                  ^^
+
+error: expected `(`
+  --> unclear_range_rs.rs:28:18
+   |
+28 |     let range = &..3;
+   |                  ^^
+
+found 5 errors

@@ -19,14 +19,14 @@ from Rattle.syntax.specs.Lemmas.Grammar.Depth.Items use
     any_import, file, item, item_list_end, items, visibility
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Steps use
     Alike, Deeper, Depths, IsSameWithin, Start, Starts, Tame, absent, alike_repeat, alike_sequence,
-    expect, group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
+    expect, fail, group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Types use
     alternative, any_pattern, any_type, block_like, expression, path, pattern, ty, unqualified_path
 from Rattle.syntax.specs.Lemmas.Pieces use empty_input
 from Rattle.syntax.specs.Lemmas.Progress use past_trivia_shortens
 from Rattle.syntax.specs.Lookahead use
     Test, at, at_byte, at_list_end, at_word, non, same_kind, second_is, ◌and◌, ◌or◌
-from Rattle.syntax.specs.Operators use at_operator, precedence
+from Rattle.syntax.specs.Operators use at_operator, at_prefixed_range, precedence
 from Rattle.syntax.types use
     CloseBrace, Dot, OpenBrace, OpenBracket, OpenParen, Question, Unsafe, form-Form as Form,
     view-macros-Nonterminal as Nonterminal
@@ -50,7 +50,8 @@ nested_is_tame Nested.import = any_import
 nested_is_tame Nested.item_list =
     node Form.List (expect OpenBrace >> items CloseBrace >> item_list_end)
 nested_is_tame (Nested.binary lowest structs) = marked λ start.
-    at_range ⇒ absent >> range start structs
+    at_prefixed_range lowest ⇒ fail
+    ∣ at_range ⇒ absent >> range start structs
     ∣ unary structs >> operators start lowest structs
 
 nested_defers : (cx : Depths) (which : Nested) → Starts Start.defers cx (nested_rule which)
@@ -126,7 +127,7 @@ mod _ (one other : Deeper) where
       → ((start : Mark)
           → AtEnd (S.while (at_operator lowest and non at_range) (M.operator start structs)))
       → AtEnd (nested_rule (Nested.binary lowest structs))
-  unfolding nested_rule
+  unfolding nested_rule at_prefixed_range
   binary_at_end lowest structs later = at_end (nested_rule (Nested.binary lowest structs)) λ state.
       let start = length state.stack in
       let signs = S.while (at_operator lowest and non at_range) (M.operator start structs) in
