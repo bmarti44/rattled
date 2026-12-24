@@ -5,11 +5,12 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.syntax.specs.Ast use Sort
 use Rattle.syntax.specs.Grammar as G
+from Rattle.syntax.specs.Input use upcoming
 use Rattle.syntax.specs.Internal.Productions as M
 from Rattle.syntax.specs.Internal.Roles use has_label, part_fits
 use Rattle.syntax.specs.Internal.Steps as S
 from Rattle.syntax.specs.Internal.Tests use
-    at_block, at_block_like, at_clause, at_expression_end, at_item, at_literal, at_path,
+    at_block, at_block_like, at_clause, at_expression, at_item, at_literal, at_path,
     at_plain_path, at_prove, at_range
 from Rattle.syntax.specs.Internal.Tree use Shape
 from Rattle.syntax.specs.Lemmas.Grammar.Building use
@@ -28,8 +29,8 @@ from Rattle.syntax.specs.Lemmas.Grammar.Types use
     alternative, binary, block_like, borrow_access, const_or_mut, expression, path, pattern,
     result_type, segment, ty
 from Rattle.syntax.specs.Lookahead use
-    at, at_list_end, at_word, closure_is_second, holds, non, second_is, starts_braced_call, ◌and◌,
-    ◌or◌
+    at, at_list_end, at_word, closure_is_second, holds, non, same_kind, second_is,
+    starts_braced_call, ◌and◌, ◌or◌
 use Rattle.syntax.specs.Notation as N
 from Rattle.syntax.specs.Notation use ◌<·◌
 from Rattle.syntax.specs.Operators use at_operator, at_second_comparison, precedence
@@ -38,14 +39,16 @@ from Rattle.syntax.specs.TheConstants use
     operator-PREFIX as PREFIX, operator-RANGE as RANGE
 from Rattle.syntax.types use
     And, AndAnd, Arrow, Async, Await, Bang, Break, CloseBrace, CloseBracket, CloseFragment,
-    CloseParen, Colon, ColonColon, Comma, Const, Continue, Do, Dot, DotDot, Else, Eq, FatArrow, For,
-    Ghost, Identifier, If, In, Let, Lifetime, Loop, Match, Minus, Move, Mut, Number, OpenBlockLike,
-    OpenBrace, OpenBracket, OpenExpression, OpenParen, Or, OrOr, Pound, Question, Quoted, Return,
-    Semicolon, Star, Underscore, Unsafe, While, form-Form as Form, token-TokenKind as TokenKind
+    CloseParen, Colon, ColonColon, Comma, Const, Continue, Do, Dot, DotDot, DotDotEq, Else, Eq,
+    FatArrow, For, Ghost, Identifier, If, In, Let, Lifetime, Loop, Match, Minus, Move, Mut, Number,
+    OpenBlockLike, OpenBrace, OpenBracket, OpenExpression, OpenParen, Or, OrOr, Pound, Question,
+    Quoted, Return, Semicolon, Star, Underscore, Unsafe, While, form-Form as Form,
+    token-TokenKind as TokenKind
 from RattleLemmas.Tests use if◌then◌else◌, ◌==◌
 from RattleLemmas.Text use codes
 from native.Bool use leb, ltb
-from std.Bool use Bool, false, true
+from std.Bool use Bool, false, true, ◌||◌
+from std.Path use ◌≡◌
 
 abbrev pub annotation : Rule
 annotation = optional Colon ty
@@ -124,20 +127,15 @@ no_suffix = at Dot or at Question or at OpenBracket or at OpenParen ⇒ fail ∣
 
 abbrev pub optional_operand : (lowest : ℕ) (structs : Bool) → Rule
 optional_operand lowest structs =
-    at_expression_end or non (holds structs) and at OpenBrace ⇒ absent ∣ binary lowest structs
+    at_expression and (holds structs or non (at OpenBrace)) ⇒ binary lowest structs ∣ absent
 
 abbrev pub range : (start : Mark) (structs : Bool) → Rule
-range start structs =
-    keep
-    >> optional_operand (RANGE + 1) structs
-    >> close start Form.Range
-    >> (at_operator ASSIGNMENT ⇒ fail ∣ nothing)
+range start structs = keep >> optional_operand (RANGE + 1) structs >> close start Form.Range
 
 abbrev pub operator : (start : Mark) (structs : Bool) → Rule
 operator start structs = with_next λ kind.
     let tightness = precedence kind in
     holds (leb CAST tightness) ⇒ skip >> ty >> close start Form.Cast >> no_suffix
-    ∣ holds (tightness == RANGE) ⇒ range start structs
     ∣ keep
       >> binary (if tightness == ASSIGNMENT then tightness else tightness + 1) structs
       >> close start Form.Binary
@@ -148,16 +146,24 @@ pub operators_step :
 unfolding G.operator
 operators_step start structs cx left text also = grind_qf
 
+pub range_signs : (kind : TokenKind)
+    → precedence kind ≡ RANGE
+    → same_kind kind DotDot || same_kind kind DotDotEq ≡ true
+unfolding precedence same_kind
+range_signs kind is_range = grind_qf
+
 pub operators_grow : (start : Mark) (lowest : ℕ) (structs : Bool)
-    → Grows (non (at_operator lowest)) (operator start structs) (ltb 0 lowest)
+    → Grows (non (at_operator lowest and non at_range)) (operator start structs) (ltb 0 lowest)
 unfolding part_fits
 operators_grow start lowest structs left text guard goes fit =
-    (λ is_1. grind_qf, λ not_1. (λ is_2. grind_qf, λ not_2. grind_qf))
+    let signs = range_signs (upcoming text).0 in (λ is_1. grind_qf, λ not_1. grind_qf signs)
 
 abbrev pub operators : (start : Mark) (lowest : ℕ) (structs : Bool) → Rule
 operators start lowest structs =
-    chained (non (at_operator lowest)) (operator start structs) (G.operator structs)
-      (operators_step start structs) (ltb 0 lowest) (operators_grow start lowest structs)
+    chained (non (at_operator lowest and non at_range)) (operator start structs)
+      (G.operator structs) (operators_step start structs) (ltb 0 lowest)
+      (operators_grow start lowest structs)
+    >> (at_range and at_operator lowest ⇒ range start structs ∣ nothing)
 
 abbrev pub expression_end : (separator : TokenKind) → Rule
 expression_end separator = non (at separator) and non (at_list_end CloseBrace) ⇒ fail ∣ nothing
@@ -752,7 +758,6 @@ abbrev unary_steps : (structs : Bool) → Rule
 unary_steps structs =
     at Minus or at Bang or at Star ⇒ node Form.Unary (keep >> binary PREFIX structs)
     ∣ at And or at AndAnd ⇒ borrow structs
-    ∣ at_range ⇒ marked (λ start. absent >> range start structs)
     ∣ marked λ start. primary structs >> suffixes start
 
 unary_gives : (structs : Bool) → Gives (unary_steps structs) as_an_expr (G.unary structs)

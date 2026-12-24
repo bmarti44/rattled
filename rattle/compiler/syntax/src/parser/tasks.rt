@@ -73,7 +73,6 @@ pub(crate) enum Task {
     Operators(Mark, u8, bool, u32),
     CastEnd(Mark),
     BinaryEnd(Mark, u8),
-    RangeEnd(Mark),
     OptionalExpression(TokenKind),
     /// The suffixes, and then the operators.
     Suffixes(Mark, u8, bool, u32),
@@ -215,7 +214,6 @@ fn step(parser: &mut Parser<'_>, task: Task)
         }
         Task::CastEnd(start) => expressions::cast_end(parser, start),
         Task::BinaryEnd(start, level) => expressions::binary_end(parser, start, level),
-        Task::RangeEnd(start) => expressions::range_end(parser, start),
         Task::OptionalExpression(sign) => expressions::optional_expression(parser, sign),
         Task::Suffixes(start, lowest, structs, limit) => {
             expressions::suffixes(parser, start, lowest, structs, limit)

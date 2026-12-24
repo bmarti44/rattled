@@ -461,7 +461,7 @@ F7,"Constants, statics, pointer equality and representation/layout calculations 
 F8,"Unproved safe code can corrupt memory through lifetime loss, closures, associated types, bounds and pinned-field handling.","inventory; Safe-code failures, build without proofs",no,yes,3,split,FE1-FE69 F24 F25
 F9,"Unsafe-code pointer lifetimes around boxes, constants, field moves and indexing differ from expectations.",inventory; Front-end bugs; reports #1595,no,yes,3,split,FE1-FE69
 F10,Compiler search-limit exhaustion can silently change the meaning of higher-ranked bounds.,"inventory; Reference, compiler limits",no,yes,3,split,FE1-FE69
-F11,"Missing or incorrect parsing of qualified paths, associated-type implementations, ranges, references, item lookahead, hints, character matches and return-type clauses.",inventory; 21 reports,no,no,3,open,
+F11,"Missing or incorrect parsing of qualified paths, associated-type implementations, ranges, references, item lookahead, hints, character matches and return-type clauses.",inventory; 21 reports,no,no,3,fixed,rattle/compiler/syntax/tests/src/expressions.rt
 F12,"Additional parser refusals involving valueless `break`/`return`, parenthesized path arguments, forwarded expression fragments, macro fallback and the lone `spec` supertrait case.",inventory; covers only part of; reports #53 #233 #245 #315 #325 #347,no,no,3,open,
 F13,"Raw identifiers and lifetimes, literal escaping and attribute syntax support are inconsistent with the Rust dialect's apparent grammar.",inventory; reports #22 #84 #145 #244 #254 #261 #265 #309 #329 #342,no,no,3,open,
 F14,Unicode identifiers are unavailable.,inventory; reports #253 #331,no,no,-,limit,The compiler refuses such a name with a clear error
@@ -731,8 +731,8 @@ I220,126× faster spill-slot benchmark and 15.7× faster large-switch compilatio
 I223,"antt check prints a project file's control characters raw when ""name"" or a ""mounts"" key holds them (D14)",issue #223; fix offered in #241,no,no,3,fixed,antt/crates/antt-elab/src/project/file/tests.rs (what_is_refused)
 I224,"Design question: one runtime operation to start a program, with `fork` and `execve` still refused (L6)",issue #224,no,no,5,open,
 I226,scan authored markers 50.9× faster on 52 layout proofs (P4),PR #226,no,no,5,open,
-I245,[parser] `break as u8` is refused: a `break` or `return` with no value can't be followed by `as` (F12),issue #245; fix offered in #331,no,no,3,open,
-I246,[parser] A range with no end can't be followed by an operator: `x = 1.. == ()` is refused (F11). `|| .. .clone()` parses now,issue #246; fix offered in #311 #331,no,no,3,open,
+I245,[parser] `break as u8` is refused: a `break` or `return` with no value can't be followed by `as` (F12),issue #245; fix offered in #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/expressions.rt
+I246,[parser] A range with no end can't be followed by an operator: `x = 1.. == ()` is refused (F11). `|| .. .clone()` parses now,issue #246; fix offered in #311 #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/expressions.rt
 I247,"[antt-text] `Copier` + `show::layout` write an all-digit level parameter bare (`Type 1`), where `Printer` writes `Type ""1""` (K19)",issue #247; fix offered in #288 #326,no,no,3,fixed,antt/crates/antt/tests/the_copy_prints_what_the_plain_printer_prints.rs (a_level_whose_name_is_a_number_is_quoted)
 I248,"[antt-text] With a variable named `Path` in scope, `Copier` + `show::layout` write a path type as `""Prim.Path"" N z z`, which core text can't read back (K19)",issue #248; fix offered in #326,no,no,3,fixed,antt/crates/antt/tests/the_copy_prints_what_the_plain_printer_prints.rs (a_path_type_under_a_variable_named_path_is_written_with_the_word)
 I249,evaluate cold 1 MiB packed byte-array statics 45.57× faster with 81.2% lower peak RSS (P4),PR #249,no,no,5,open,
@@ -776,7 +776,7 @@ I314,"[parser] `<=` and `<<=` are read as the start of a qualified path, so `m!(
 I315,[parser] A passed-on `$e:expr` fragment in a pattern is accepted only if it is a literal or a path (F12),issue #315,no,no,3,open,
 I317,hold the process to its memory limit on macOS (K25),PR #317,no,yes,6,fixed,antt/crates/antt/tests/cli_process_memory.rs
 I323,gate tools leave __pycache__ in the source tree (D18),issue #323; fix offered in #337 #1588,no,no,3,fixed,antt/tools/test_tools.py (test_tools_leave_no_bytecode)
-I325,[parser] A range followed by an assignment operator fails the whole macro call: `m!(a .. b = 1)` doesn't fall through to the next arm (F12),issue #325,no,no,3,open,
+I325,[parser] A range followed by an assignment operator fails the whole macro call: `m!(a .. b = 1)` doesn't fall through to the next arm (F12),issue #325,no,no,3,fixed,rattle/compiler/syntax/expand/tests/src/nesting.rt
 I332,encoding: `Keys::finds_all` is false whenever a key is `u64::MAX` (F21),issue #332,yes,yes,3,fixed,rattle/compiler/encoding/tests/src/lib.rt
 I333,rattle_test: accept data files (D17),issue #333,no,no,3,fixed,rattle/tests/runner/checked/src/lib.rt
 I335,Rattle: warn when an inherent method silently shadows a user trait (Vec::try_push) (F19/F2),issue #335,yes,yes,3,refused,rattle/tests/errors/dialect/hidden_methods.rs

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a range ends its level.
 
 -- The fuel never runs out.
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌<◌, ◌≤◌
@@ -11,13 +12,14 @@ use Rattle.syntax.specs.Internal.Productions as M
 from Rattle.syntax.specs.Internal.State use good, run
 use Rattle.syntax.specs.Internal.Steps as S
 from Rattle.syntax.specs.Internal.Steps use Mark, Nested, State
+from Rattle.syntax.specs.Internal.Tests use at_range
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Expressions use
-    any_block_like, block, initializer, operators, statements, unary
+    any_block_like, block, initializer, operators, range, statements, unary
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Items use
     any_import, file, item, item_list_end, items, visibility
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Steps use
-    Alike, Deeper, Depths, IsSameWithin, Start, Starts, Tame, alike_repeat, alike_sequence, expect,
-    group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
+    Alike, Deeper, Depths, IsSameWithin, Start, Starts, Tame, absent, alike_repeat, alike_sequence,
+    expect, group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Types use
     alternative, any_pattern, any_type, block_like, expression, path, pattern, ty, unqualified_path
 from Rattle.syntax.specs.Lemmas.Pieces use empty_input
@@ -28,9 +30,8 @@ from Rattle.syntax.specs.Operators use at_operator, precedence
 from Rattle.syntax.types use
     CloseBrace, Dot, OpenBrace, OpenBracket, OpenParen, Question, Unsafe, form-Form as Form,
     view-macros-Nonterminal as Nonterminal
-from native.Bool use leb
 from native.List use length
-from std.Bool use Bool, false, not, true
+from std.Bool use Bool, false, true
 from std.List use []
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -48,8 +49,9 @@ nested_is_tame Nested.else_block = block
 nested_is_tame Nested.import = any_import
 nested_is_tame Nested.item_list =
     node Form.List (expect OpenBrace >> items CloseBrace >> item_list_end)
-nested_is_tame (Nested.binary lowest structs) =
-    marked λ start. unary structs >> operators start lowest structs
+nested_is_tame (Nested.binary lowest structs) = marked λ start.
+    at_range ⇒ absent >> range start structs
+    ∣ unary structs >> operators start lowest structs
 
 nested_defers : (cx : Depths) (which : Nested) → Starts Start.defers cx (nested_rule which)
 nested_defers cx (Nested.binary lowest structs) =
@@ -121,29 +123,37 @@ mod _ (one other : Deeper) where
         (M.suffix (length state.stack)) (S.failed (ended state)) refl omega
 
   binary_at_end : (lowest : ℕ) (structs : Bool)
-      → ((start : Mark) → AtEnd (M.operators start lowest structs))
+      → ((start : Mark)
+          → AtEnd (S.while (at_operator lowest and non at_range) (M.operator start structs)))
       → AtEnd (nested_rule (Nested.binary lowest structs))
   unfolding nested_rule
-  binary_at_end lowest structs later state =
-      let last = M.operators (length state.stack) lowest structs in
-      alike_sequence 0 0 0 (M.unary structs one) (M.unary structs other) (last one) (last other)
-        (unary_at_end structs) (later (length state.stack)) state
+  binary_at_end lowest structs later = at_end (nested_rule (Nested.binary lowest structs)) λ state.
+      let start = length state.stack in
+      let signs = S.while (at_operator lowest and non at_range) (M.operator start structs) in
+      let range =
+        S.◌∣◌ (S.◌⇒◌ (at_range and at_operator lowest) (M.range start structs)) S.nothing in
+      alike_sequence 0 0 0 (M.unary structs one) (M.unary structs other)
+        (λ it. range one (signs one it)) (λ it. range other (signs other it)) (unary_at_end structs)
+        (alike_sequence 0 0 0 (signs one) (signs other) (range one) (range other) (later start)
+          (at_end range λ _. (refl, omega)))
+        (ended state) omega
 
   tighter_at_end :
       (lowest : ℕ) (structs : Bool) → AtEnd (nested_rule (Nested.binary (suc lowest) structs))
   tighter_at_end lowest structs =
-      let is_looser : not (leb (suc lowest) 0) ≡ true = grind_qf in
+      let is_looser : non (at_operator (suc lowest) and non at_range) [] ≡ true = grind_qf in
       binary_at_end (suc lowest) structs λ start.
-        at_end (M.operators start (suc lowest) structs) λ state.
-          empty_list_then (λ it. it) (non (at_operator (suc lowest))) (M.operator start structs)
-            (ended state) is_looser omega
+        at_end (S.while (at_operator (suc lowest) and non at_range) (M.operator start structs))
+          λ state.
+            empty_list_then (λ it. it) (non (at_operator (suc lowest) and non at_range))
+              (M.operator start structs) (ended state) is_looser omega
 
   -- The end of the text counts as an operator of precedence 0.
   loosest_at_end :
       (structs : Bool) → AtEnd (M.binary 1 structs) → AtEnd (nested_rule (Nested.binary 0 structs))
   unfolding M.operator
   loosest_at_end structs operand = binary_at_end 0 structs λ start.
-      alike_repeat 0 one other (non (at_operator 0)) (M.operator start structs)
+      alike_repeat 0 one other (non (at_operator 0 and non at_range)) (M.operator start structs)
         (at_end (M.operator start structs) λ state.
           let right = operand (S.keep one (ended state)) omega in
           (ap (S.close start Form.Binary one) right.0, right.1))

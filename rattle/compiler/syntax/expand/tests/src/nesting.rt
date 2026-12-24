@@ -153,6 +153,21 @@ fn a_bound_in_parentheses_picks_no_other_rule() {
     assert_eq!(expand(rules, "[A] (B)"), Ok("struct Other ;".to_string()));
 }
 
+#[test]
+fn a_range_or_a_break_ends_before_what_can_not_belong_to_it() {
+    let rules = "{ ($e:expr) => { struct Expr; }; ($($rest:tt)*) => { struct Other; } }";
+    for arguments in ["a .. b = 1", ".. == a", ".. _", "return _", "break fn"] {
+        assert_eq!(expand(rules, arguments), Ok("struct Other ;".to_string()), "{arguments}");
+    }
+    for arguments in ["a .. b == c", "break as u8", "x = a .. == b"] {
+        assert_eq!(expand(rules, arguments), Ok("struct Expr ;".to_string()), "{arguments}");
+    }
+    // Rust may read these as expressions, so no other rule can be right.
+    for arguments in ["return gen", "break gen", "0 .. gen", "..= gen"] {
+        assert!(expand(rules, arguments).is_err(), "{arguments}");
+    }
+}
+
 /// But a `<` or a `<<` may begin a qualified path.
 #[test]
 fn a_less_than_or_equal_sign_begins_no_path() {

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a range ends its level.
 
 -- The parser and the grammar agree at every depth, and so on a whole file or body.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
@@ -19,6 +20,7 @@ from Rattle.syntax.specs.Internal.Roles use part_fits
 from Rattle.syntax.specs.Internal.State use Concludes, HasRoot, IsRooted, good, run, run_file
 use Rattle.syntax.specs.Internal.Steps as S
 from Rattle.syntax.specs.Internal.Subtree use IsListOf, IsPacked, root_of, tree_input
+from Rattle.syntax.specs.Internal.Tests use at_range
 from Rattle.syntax.specs.Internal.Tree use Role, Tree, children_fit, is_whole
 from Rattle.syntax.specs.Lemmas.Grammar.Building use
     Makes, Promise, all_fit-push, built, either, one, one_block, one_list, one_of, promise_of,
@@ -26,6 +28,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Building use
 from Rattle.syntax.specs.Lemmas.Grammar.Calculus use
     Gives, by_steps, expect, group, keep, node, same_steps, ◌>>◌, ◌⇒◌, ◌∣◌
 from Rattle.syntax.specs.Lemmas.Grammar.Calculus.Compound use marked
+from Rattle.syntax.specs.Lemmas.Grammar.Calculus.Single use absent
 from Rattle.syntax.specs.Lemmas.Grammar.Conditions use Agrees, Fitting, Rule, by_fitting
 use Rattle.syntax.specs.Lemmas.Grammar.Depth.Expressions
 use Rattle.syntax.specs.Lemmas.Grammar.Depth.Items
@@ -36,7 +39,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Endings use
     as_an_expr, as_many
 from Rattle.syntax.specs.Lemmas.Grammar.Expressions use
     any_block_like_agrees, any_block_like_makes, block, block_agrees, block_makes, initializer,
-    operators, statements, unary
+    operators, range, statements, unary
 from Rattle.syntax.specs.Lemmas.Grammar.Fuel use fuel_is_enough, piece_runs, run_within, runs_alike
 from Rattle.syntax.specs.Lemmas.Grammar.Items use
     file, item, item_agrees, item_list_end, items, whole_body
@@ -101,11 +104,13 @@ item_list_makes =
     by_fitting (node Form.List (expect OpenBrace >> items CloseBrace >> item_list_end))
       (one_list Sort.item) item_list_fitting
 
+abbrev binary_steps : (lowest : ℕ) (structs : Bool) → Rule
+binary_steps lowest structs = marked λ start.
+    at_range ⇒ absent >> range start structs
+    ∣ unary structs >> operators start lowest structs
+
 binary_gives : (lowest : ℕ) (structs : Bool)
-    → Gives
-        (marked λ start. unary structs >> operators start lowest structs)
-        as_an_expr
-        (G.any_operand lowest structs)
+    → Gives (binary_steps lowest structs) as_an_expr (G.any_operand lowest structs)
 binary_gives lowest structs cx text = grind_qf
 
 binary_agrees : (lowest : ℕ) (structs : Bool)
@@ -115,13 +120,11 @@ binary_agrees : (lowest : ℕ) (structs : Bool)
         (G.any_operand lowest structs)
 unfolding same_steps nested_rule M.operator M.no_suffix M.range M.optional_operand
 binary_agrees lowest structs =
-    by_steps (marked λ start. unary structs >> operators start lowest structs) as_an_expr
-      (G.any_operand lowest structs) (binary_gives lowest structs)
+    by_steps (binary_steps lowest structs) as_an_expr (G.any_operand lowest structs)
+      (binary_gives lowest structs)
 
 binary_fitting : (lowest : ℕ) (structs : Bool)
-    → Fitting
-        (marked λ start. unary structs >> operators start lowest structs)
-        (promise_of (S.Nested.binary lowest structs))
+    → Fitting (binary_steps lowest structs) (promise_of (S.Nested.binary lowest structs))
 unfolding part_fits
 binary_fitting lowest structs text before = grind_qf
 
@@ -131,8 +134,8 @@ binary_makes : (lowest : ℕ) (structs : Bool) (cx : Context)
         (promise_of (S.Nested.binary lowest structs))
 unfolding same_steps nested_rule M.operator M.no_suffix M.range M.optional_operand
 binary_makes lowest structs =
-    by_fitting (marked λ start. unary structs >> operators start lowest structs)
-      (promise_of (S.Nested.binary lowest structs)) (binary_fitting lowest structs)
+    by_fitting (binary_steps lowest structs) (promise_of (S.Nested.binary lowest structs))
+      (binary_fitting lowest structs)
 
 too_deep : {A : Type 0} (how : Reads A) → Does S.failed how λ _. None
 unfolding S.failed

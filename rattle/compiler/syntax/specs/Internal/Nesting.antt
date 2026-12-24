@@ -1,15 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a range ends its level.
 
 -- Ties the productions' recursion.
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.syntax.specs.Grammar use fuel
 from Rattle.syntax.specs.Internal.Productions use
     alternative, any_block_like, any_import, any_pattern, any_type, block, block_like, expression,
-    file, initializer, item, item_list_end, items, operators, path, pattern, statements, ty, unary,
-    unqualified_path, visibility
+    file, initializer, item, item_list_end, items, operators, path, pattern, range, statements, ty,
+    unary, unqualified_path, visibility
 from Rattle.syntax.specs.Internal.Steps use
-    Nested, Rule, State, expect, failed, group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
+    Nested, Rule, State, absent, expect, failed, group, keep, marked, node, ◌>>◌, ◌⇒◌, ◌∣◌
+from Rattle.syntax.specs.Internal.Tests use at_range
 from Rattle.syntax.specs.Lookahead use at, second_is, ◌and◌, ◌or◌
 from Rattle.syntax.types use
     CloseBrace, OpenBrace, OpenBracket, OpenParen, Unsafe, form-Form as Form,
@@ -25,8 +27,9 @@ nested_rule Nested.else_block = block
 nested_rule Nested.import = any_import
 nested_rule Nested.item_list =
     node Form.List (expect OpenBrace >> items CloseBrace >> item_list_end)
-nested_rule (Nested.binary lowest structs) =
-    marked λ start. unary structs >> operators start lowest structs
+nested_rule (Nested.binary lowest structs) = marked λ start.
+    at_range ⇒ absent >> range start structs
+    ∣ unary structs >> operators start lowest structs
 
 unfoldable pub nesting : (depth : ℕ) → Nested → State → State
 nesting zero which state = failed state

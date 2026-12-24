@@ -6,7 +6,7 @@ from Prim.Native.Nat use ℕ, ◌+◌
 use Rattle.syntax.specs.Internal.Productions as M
 from Rattle.syntax.specs.Internal.Steps use Mark, Nested
 from Rattle.syntax.specs.Internal.Tests use
-    at_block, at_block_like, at_clause, at_expression_end, at_item, at_literal, at_path,
+    at_block, at_block_like, at_clause, at_expression, at_item, at_literal, at_path,
     at_plain_path, at_prove, at_range
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Steps use
     Start, Tame, absent, after, braced_antt, close, comma, eat, expect, fail, group, hints,
@@ -45,22 +45,17 @@ pub optional_operand :
     (lowest : ℕ) (structs : Bool) → Tame Start.nests (M.optional_operand lowest structs)
 unfolding M.optional_operand
 optional_operand lowest structs =
-    at_expression_end or non (holds structs) and at OpenBrace ⇒ absent ∣ binary lowest structs
+    at_expression and (holds structs or non (at OpenBrace)) ⇒ binary lowest structs ∣ absent
 
 pub range : (start : Mark) (structs : Bool) → Tame Start.reads (M.range start structs)
 unfolding M.range
-range start structs =
-    keep
-    >> optional_operand (RANGE + 1) structs
-    >> close start Form.Range
-    >> (at_operator ASSIGNMENT ⇒ fail ∣ nothing)
+range start structs = keep >> optional_operand (RANGE + 1) structs >> close start Form.Range
 
 pub operator : (start : Mark) (structs : Bool) → Tame Start.reads (M.operator start structs)
 unfolding M.operator
 operator start structs = with_next λ kind.
     let tightness = precedence kind in
     holds (leb CAST tightness) ⇒ skip >> ty >> close start Form.Cast >> no_suffix
-    ∣ holds (tightness == RANGE) ⇒ range start structs
     ∣ keep
       >> binary (if tightness == ASSIGNMENT then tightness else tightness + 1) structs
       >> close start Form.Binary
@@ -68,7 +63,9 @@ operator start structs = with_next λ kind.
 
 pub operators : (start : Mark) (lowest : ℕ) (structs : Bool)
     → Tame Start.nests (M.operators start lowest structs)
-operators start lowest structs = while (at_operator lowest) (operator start structs)
+operators start lowest structs =
+    while (at_operator lowest and non at_range) (operator start structs)
+    >> (at_range and at_operator lowest ⇒ range start structs ∣ nothing)
 
 pub borrow : (structs : Bool) → Tame Start.reads (M.borrow structs)
 unfolding M.borrow
@@ -301,7 +298,6 @@ unfolding M.unary
 unary structs =
     at Minus or at Bang or at Star ⇒ node Form.Unary (keep >> binary PREFIX structs)
     ∣ at And or at AndAnd ⇒ borrow structs
-    ∣ at_range ⇒ marked (λ start. absent >> range start structs)
     ∣ marked λ start. primary structs >> suffixes start
 
 pub whole_body : Tame Start.reads M.whole_body

@@ -8,7 +8,7 @@ ghost {
   from Rattle.syntax.specs.Internal.Productions use
     after_primary, after_primary_up_to, binary, binary_end, borrow, cast_end, condition, expression,
     expression_list, expressions_up_to, member, method_arguments, no_suffix, operator,
-    operators_up_to, optional_operand, range, range_end, suffix, unary
+    operators_up_to, optional_operand, range, suffix, unary
 };
 ghost {
   from Rattle.syntax.specs.Internal.State use
@@ -17,16 +17,19 @@ ghost {
 ghost { from Rattle.syntax.specs.Internal.Steps use optional };
 ghost { from Rattle.syntax.specs.Internal.Tasks use rank };
 ghost {
-  from Rattle.syntax.specs.Internal.Tests use at_expression_end, at_prefix, at_range, at_suffix
+  from Rattle.syntax.specs.Internal.Tests use at_expression, at_prefix, at_range, at_suffix
 };
 ghost { from Rattle.syntax.specs.Operators use at_operator };
 
 use crate::error::Error;
 use crate::form::Form;
 use crate::operator::{ASSIGNMENT, CAST, COMPARISON, PREFIX, RANGE};
-use crate::parser::primaries::from_primary;
+use crate::parser::blocks::at_block_like;
+use crate::parser::primaries::{at_literal, from_primary};
 use crate::parser::tasks::Task;
-use crate::parser::types::{IN_VALUE, borrow_access, const_or_mut, segment, segment_arguments, ty};
+use crate::parser::types::{
+    IN_VALUE, at_path, borrow_access, const_or_mut, segment, segment_arguments, ty,
+};
 use crate::parser::{Mark, Parser};
 use crate::token::TokenKind::{self, *};
 use limits::MAX_FILE_BYTES;
@@ -53,7 +56,11 @@ pub(super) fn binary(parser: &mut Parser<'_>, lowest: u8, structs: bool)
     requires { 0 < lowest }
     ensures { Begins (binary lowest structs) (rank 11) parser.old parser.new }
 {
-    if at_prefix(parser) {
+    if at_range(parser) {
+        let start = parser.mark();
+        parser.absent();
+        range(parser, start, structs);
+    } else if at_prefix(parser) {
         let start = parser.mark();
         parser.later(&[Task::Operators(start, lowest, structs, MAX_FILE_BYTES)]);
         unary(parser, structs);
@@ -62,6 +69,7 @@ pub(super) fn binary(parser: &mut Parser<'_>, lowest: u8, structs: bool)
     }
 }
 
+/// A range ends its level. `x = 1.. == y` is `(x = 1..) == y`.
 pub(super) fn operators(parser: &mut Parser<'_>, start: Mark, lowest: u8, structs: bool, limit: u32)
     requires mark { IsMark start parser.old }
     requires lowest { 0 < lowest }
@@ -73,8 +81,12 @@ pub(super) fn operators(parser: &mut Parser<'_>, start: Mark, lowest: u8, struct
     }
 {
     if parser.allows(limit) && at_operator(parser, lowest) {
-        parser.later(&[Task::Operators(start, lowest, structs, limit - 1)]);
-        operator(parser, start, structs);
+        if at_range(parser) {
+            range(parser, start, structs);
+        } else {
+            parser.later(&[Task::Operators(start, lowest, structs, limit - 1)]);
+            operator(parser, start, structs);
+        }
     }
 }
 
@@ -89,9 +101,6 @@ fn operator(parser: &mut Parser<'_>, start: Mark, structs: bool)
         parser.skip();
         parser.later(&[Task::CastEnd(start)]);
         return ty(parser);
-    }
-    if level == RANGE {
-        return range(parser, start, structs);
     }
 
     // Only assignments group to the right.
@@ -144,28 +153,18 @@ fn range(parser: &mut Parser<'_>, start: Mark, structs: bool)
     ensures { Extends start (range start.stack_len structs) (rank 0) parser.old parser.new }
 {
     parser.keep();
-    parser.later(&[Task::RangeEnd(start)]);
+    parser.later(&[Task::Close(start, Form::Range)]);
     optional_operand(parser, RANGE + 1, structs);
-}
-
-pub(super) fn range_end(parser: &mut Parser<'_>, start: Mark)
-    requires { IsMark start parser.old }
-    ensures { Continues start (range_end start.stack_len) parser.old parser.new }
-{
-    parser.close(start, Form::Range);
-    if at_operator(parser, ASSIGNMENT) {
-        parser.fail(Error::Expected(CloseParen));
-    }
 }
 
 pub(super) fn optional_operand(parser: &mut Parser<'_>, lowest: u8, structs: bool)
     requires { 0 < lowest }
     ensures { Begins (optional_operand lowest structs) (rank 12) parser.old parser.new }
 {
-    if at_expression_end(parser) || (!structs && parser.at(OpenBrace)) {
-        parser.absent()
-    } else {
+    if at_expression(parser) && (structs || !parser.at(OpenBrace)) {
         parser.later(&[Task::Binary(lowest, structs)])
+    } else {
+        parser.absent()
     }
 }
 
@@ -180,19 +179,28 @@ pub(super) fn optional_expression(parser: &mut Parser<'_>, sign: TokenKind)
     }
 }
 
-fn at_expression_end(parser: &Parser<'_>) -> bool
-    ensures { result ≡ passes at_expression_end parser.now }
+/// Whether an operand that may be missing starts here, or a reserved word, which is an error.
+fn at_expression(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes at_expression parser.now }
 {
-    parser.at(Semicolon)
-        || parser.at(Comma)
-        || parser.at(CloseParen)
-        || parser.at(CloseBracket)
-        || parser.at(CloseBrace)
-        || parser.at(CloseFragment)
-        || parser.at(FatArrow)
-        || parser.at(Dot)
-        || parser.at(Question)
-        || parser.at(End)
+    at_path(parser)
+        || at_literal(parser)
+        || at_block_like(parser)
+        || at_range(parser)
+        || at_prefix(parser)
+        || parser.at(OpenParen)
+        || parser.at(OpenBracket)
+        || parser.at(Or)
+        || parser.at(OrOr)
+        || parser.at(Move)
+        || parser.at(OpenExpression)
+        || parser.at(Return)
+        || parser.at(Break)
+        || parser.at(Continue)
+        || parser.at(Let)
+        || parser.at(Async)
+        || parser.at(Pound)
+        || parser.at(Reserved)
 }
 
 fn at_prefix(parser: &Parser<'_>) -> bool
@@ -203,7 +211,6 @@ fn at_prefix(parser: &Parser<'_>) -> bool
         || parser.at(Star)
         || parser.at(And)
         || parser.at(AndAnd)
-        || at_range(parser)
 }
 
 fn unary(parser: &mut Parser<'_>, structs: bool)
@@ -217,11 +224,8 @@ fn unary(parser: &mut Parser<'_>, structs: bool)
             Task::Binary(PREFIX, structs),
             Task::Close(start, Form::Unary),
         ]);
-    } else if parser.at(And) || parser.at(AndAnd) {
-        borrow(parser, structs);
     } else {
-        parser.absent();
-        range(parser, start, structs);
+        borrow(parser, structs);
     }
 }
 

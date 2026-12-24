@@ -10,7 +10,7 @@ from Rattle.syntax.specs.Internal.Steps use
     item_text, keep, keep_word, macro_call, marked, nested, node, nothing, optional, optional_token,
     repeat, skip, skip_byte, skip_hints, token, while, with_next, ◌>>◌, ◌⇒◌, ◌∣◌
 from Rattle.syntax.specs.Internal.Tests use
-    at_block, at_block_like, at_clause, at_expression_end, at_item, at_literal, at_path,
+    at_block, at_block_like, at_clause, at_expression, at_item, at_literal, at_path,
     at_plain_path, at_prove, at_range, at_suffix
 from Rattle.syntax.specs.Internal.TypeProductions use
     annotation, binary, block_like, borrow_access, const_or_mut, expression, path, result_type,
@@ -41,13 +41,10 @@ no_suffix = at Dot or at Question or at OpenBracket or at OpenParen ⇒ fail ∣
 
 unfoldable pub optional_operand : (lowest : ℕ) (structs : Bool) → Rule
 optional_operand lowest structs =
-    at_expression_end or non (holds structs) and at OpenBrace ⇒ absent ∣ binary lowest structs
-
-abbrev pub range_end : (start : Mark) → Rule
-range_end start = close start Form.Range >> (at_operator ASSIGNMENT ⇒ fail ∣ nothing)
+    at_expression and (holds structs or non (at OpenBrace)) ⇒ binary lowest structs ∣ absent
 
 unfoldable pub range : (start : Mark) (structs : Bool) → Rule
-range start structs = keep >> optional_operand (RANGE + 1) structs >> range_end start
+range start structs = keep >> optional_operand (RANGE + 1) structs >> close start Form.Range
 
 abbrev pub cast_end : (start : Mark) → Rule
 cast_end start = close start Form.Cast >> no_suffix
@@ -60,14 +57,15 @@ unfoldable pub operator : (start : Mark) (structs : Bool) → Rule
 operator start structs = with_next λ kind.
     let tightness = precedence kind in
     holds (leb CAST tightness) ⇒ skip >> ty >> cast_end start
-    ∣ holds (tightness == RANGE) ⇒ range start structs
     ∣ keep
       >> binary (if tightness == ASSIGNMENT then tightness else tightness + 1) structs
       >> binary_end start tightness
 
+-- A range ends its level.
 abbrev pub operators_up_to : (limit : ℕ) (start : Mark) (lowest : ℕ) (structs : Bool) → Rule
 operators_up_to limit start lowest structs =
-    repeat limit (non (at_operator lowest)) (operator start structs)
+    repeat limit (non (at_operator lowest and non at_range)) (operator start structs)
+    >> (at_range and at_operator lowest ⇒ range start structs ∣ nothing)
 
 abbrev pub operators : (start : Mark) (lowest : ℕ) (structs : Bool) → Rule
 operators = operators_up_to MAX_FILE_BYTES
@@ -310,7 +308,6 @@ unfoldable pub unary : (structs : Bool) → Rule
 unary structs =
     at Minus or at Bang or at Star ⇒ node Form.Unary (keep >> binary PREFIX structs)
     ∣ at And or at AndAnd ⇒ borrow structs
-    ∣ at_range ⇒ marked (λ start. absent >> range start structs)
     ∣ marked λ start. primary structs >> suffixes start
 
 unfoldable pub whole_body : Rule

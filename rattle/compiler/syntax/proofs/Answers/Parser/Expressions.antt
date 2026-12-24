@@ -1,22 +1,25 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a range ends its level.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Expressions {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
 use Rattle.syntax.crate.needs {𝓁} as goal
+from Rattle.syntax.specs.Input use size
 from Rattle.syntax.specs.Internal.Nesting use nested_rule
 from Rattle.syntax.specs.Internal.Productions use
     borrow, condition, expression, expression_list, member, name, no_suffix, operator,
     optional_operand, range, segment, segment_arguments, suffix, unary
 from Rattle.syntax.specs.Internal.State use state_of
-from Rattle.syntax.specs.Internal.Steps use Nested, absent, comma, keep, keep_bytes, token, ◌>>◌
-from Rattle.syntax.specs.Internal.Tests use at_suffix
+from Rattle.syntax.specs.Internal.Steps use
+    Nested, absent, comma, failed, keep, keep_bytes, token, ◌>>◌
+from Rattle.syntax.specs.Internal.Tests use at_range, at_suffix
 from Rattle.syntax.specs.Lemmas.Grammar.Fuel use unlimited_unfolds
 from Rattle.syntax.specs.Lemmas.Loops use repeat_down
 from Rattle.syntax.specs.Lemmas.Progress use empty_is_at_end
-from Rattle.syntax.specs.Lookahead use at_list_end, non, same_kind, second_is
+from Rattle.syntax.specs.Lookahead use at_list_end, non, same_kind, second_is, ◌and◌
 from Rattle.syntax.specs.Operators use at_operator, precedence
 from Rattle.syntax.types use End
 from std.List use [], ◌∷◌
@@ -28,7 +31,7 @@ parser-expressions-after_primary-returns known =
     (grind_qf
         (repeat_down MAX_FILE_BYTES (non at_suffix) (suffix known.args.start.stack_len)
             (state_of known.args.parser.old),
-          repeat_down MAX_FILE_BYTES (non (at_operator known.args.lowest))
+          repeat_down MAX_FILE_BYTES (non (at_operator known.args.lowest and non at_range))
             (operator known.args.start.stack_len known.args.structs)
             (state_of known.args.parser.old)),
       grind)
@@ -41,6 +44,12 @@ pub parser-expressions-at_operator-returns-clause-text :
     goal.parser-expressions-at_operator-returns-clause-text-goal
 parser-expressions-at_operator-returns-clause-text known =
     grind_qf (empty_is_at_end known.args.parser.now.tokens.rest, end_is_no_operator)
+
+pub parser-expressions-binary-range-requires-clause-text :
+    goal.parser-expressions-binary-range-requires-clause-text-goal
+unfolding absent same_kind
+parser-expressions-binary-range-requires-clause-text known =
+    grind_qf (empty_is_at_end known.args.parser.old.tokens.rest)
 
 pub parser-expressions-binary-returns : goal.parser-expressions-binary-returns-goal
 unfolding nested_rule unary
@@ -108,21 +117,18 @@ pub parser-expressions-operator-returns-then-level-ge12 :
 unfolding operator
 parser-expressions-operator-returns-then-level-ge12 known = (grind_qf, grind)
 
-pub parser-expressions-operator-returns-then-level-eq2 :
-    goal.parser-expressions-operator-returns-then-level-eq2-goal
-unfolding operator
-parser-expressions-operator-returns-then-level-eq2 known = (grind_qf, grind)
-
 pub parser-expressions-operator-returns : goal.parser-expressions-operator-returns-goal
 unfolding operator
 parser-expressions-operator-returns known = (grind_qf, grind)
 
 pub parser-expressions-operators-returns : goal.parser-expressions-operators-returns-goal
+unfolding failed same_kind size
 parser-expressions-operators-returns known =
     (grind_qf (
-        repeat_down known.args.limit (non (at_operator known.args.lowest))
+        repeat_down known.args.limit (non (at_operator known.args.lowest and non at_range))
           (operator known.args.start.stack_len known.args.structs)
-          (state_of known.args.parser.old)),
+          (state_of known.args.parser.old),
+        empty_is_at_end []),
       grind)
 
 pub parser-expressions-optional_operand-returns :
@@ -145,10 +151,9 @@ parser-expressions-suffixes-returns known =
           (state_of known.args.parser.old)),
       grind)
 
-pub parser-expressions-unary-range-requires-clause-text :
-    goal.parser-expressions-unary-range-requires-clause-text-goal
-unfolding absent same_kind
-parser-expressions-unary-range-requires-clause-text known =
+pub parser-expressions-unary-borrow-requires : goal.parser-expressions-unary-borrow-requires-goal
+unfolding same_kind
+parser-expressions-unary-borrow-requires known =
     grind_qf (empty_is_at_end known.args.parser.old.tokens.rest)
 
 pub parser-expressions-unary-returns : goal.parser-expressions-unary-returns-goal

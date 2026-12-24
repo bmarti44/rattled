@@ -251,10 +251,30 @@ fn blocks() {
 }
 
 #[test]
-fn an_operand_may_be_missing_before_a_suffix() {
+fn an_operand_is_missing_before_a_token_that_starts_none() {
     check("|| .. .clone()", "MethodCall [|| ..] [clone]");
     check("break.a", "Field [break] [a]");
     check("break?", "Try [break]");
+    check("break as u8", "Cast [break] [u8]");
+    check("break 'a as u8", "Cast [break 'a] [u8]");
+    check("return == a", "Binary [return] [a]");
+    check("|| .. as fn() -> A", "Cast [|| ..] [fn() -> A]");
+    check("break - a", "Break [- a]");
+    check("break || a", "Break [|| a]");
+    check("..<A>::B", "Range [<A>::B]");
+    check("..'a: {}", "Range ['a: {}]");
+    assert!(syntax::parse_body("{ let A = .. else { return }; }").is_ok());
+}
+
+#[test]
+fn a_range_ends_its_level() {
+    check("a = 1.. == b", "Binary [a = 1..] [b]");
+    check("a = .. == b", "Binary [a = ..] [b]");
+    check("a = 1..b == c", "Assign [a] [1..b == c]");
+    check("a + ..b == c", "Binary [a] [..b == c]");
+    for text in ["1.. == a", ".. == a", "1..2 = a", "1.. as A", "..1..2"] {
+        assert!(syntax::parse_body(&format!("{{ {text} }}")).is_err(), "{text}");
+    }
 }
 
 #[test]

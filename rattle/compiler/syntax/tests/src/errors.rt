@@ -23,7 +23,7 @@ fn mistakes() {
         "@",
         Error::Expected(TokenKind::CloseBrace),
     );
-    check("{ a..b..c }", "..", Error::Expected(TokenKind::CloseParen));
+    check("{ a..b..c }", "..", Error::Expected(TokenKind::Semicolon));
     check("{ m! a }", "a", Error::ExpectedGroup);
     check("{ &pin a }", "a", Error::Expected(TokenKind::Semicolon));
     check("{ const A: u8 = 1 }", "const", Error::UnendedItem);

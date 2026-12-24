@@ -27,8 +27,8 @@ from Rattle.syntax.specs.TheConstants use
     operator-PREFIX as PREFIX, operator-RANGE as RANGE
 from Rattle.syntax.specs.Tokens use word_end
 from Rattle.syntax.types use
-    CloseBrace, CloseFragment, End, Identifier, Lifetime, Number, OpenBlock, OpenBlockLike,
-    OpenExpression, Quoted
+    CloseBrace, Identifier, Lifetime, Number, OpenBlock, OpenBlockLike, OpenExpression, Quoted,
+    Reserved
 from RattleLemmas.Tests use if◌then◌else◌, ◌==◌
 from RattleLemmas.Text use codes
 from native.Bool use leb
@@ -72,29 +72,43 @@ suffix left =
     ∣ "[" ⇒ is (Ast.index left) · expr ~ "]"
     ∣ is (Ast.call left) <· any_token · list expr ")"
 
+-- What an operand that may be missing can start with. As in Rust, a lone `_` can't. Left out are
+-- `static`, `do` and a `const` without a block, which Rust takes for a start, but then refuses.
+-- At a reserved word the operand fails, since Rust 2021 reads `return gen` as an expression.
+abbrev pub at_expression : Test
+at_expression =
+    at_path
+    or at_literal
+    or at_block_like
+    or at_range
+    or next "-"
+    or next "!"
+    or next "*"
+    or next "&"
+    or next "&&"
+    or next "("
+    or next "["
+    or next "|"
+    or next "||"
+    or next "move"
+    or at OpenExpression
+    or next "return"
+    or next "break"
+    or next "continue"
+    or next "let"
+    or next "async"
+    or next "#"
+    or at Reserved
+
 abbrev pub maybe_operand : (lowest : ℕ) (structs : Bool) → Rule (Ast (Sort.maybe Sort.expr))
 maybe_operand lowest structs =
-    when
-      (next ";"
-        or next ","
-        or next ")"
-        or next "]"
-        or next "}"
-        or at CloseFragment
-        or next "=>"
-        or next "."
-        or next "?"
-        or at End
-        or non (holds structs) and next "{")
-      (is Ast.none)
-    ∣ is Ast.some · operand lowest structs
+    when (at_expression and (holds structs or non (next "{")))
+      (is Ast.some · operand lowest structs)
+    ∣ is Ast.none
 
 abbrev pub range : (structs : Bool) (start : Ast (Sort.maybe Sort.expr)) → Rule (Ast Sort.expr)
 range structs start =
-    is (Ast.range start)
-    · is_inclusive
-    · maybe_operand (RANGE + 1) structs
-    <· only_if (non (at_operator ASSIGNMENT))
+    is (Ast.range start) · is_inclusive · maybe_operand (RANGE + 1) structs
 
 -- Only assignments group to the right.
 unfoldable pub operator : (structs : Bool) (left : Ast Sort.expr) → Rule (Ast Sort.expr)
@@ -102,11 +116,17 @@ operator structs left = with_next λ kind.
     let tightness = precedence kind in
     when (holds (leb CAST tightness))
       (is (Ast.cast left) <· any_token · type <· only_if (non at_suffix))
-    ∣ when (holds (tightness == RANGE)) (range structs (Ast.some left))
     ∣ is (Ast.binary left)
       · its_kind
       · operand (if tightness == ASSIGNMENT then tightness else tightness + 1) structs
       <· only_if (non (at_second_comparison tightness))
+
+-- A range ends its level. `x = 1.. == y` is `(x = 1..) == y`.
+abbrev pub operators :
+    (lowest : ℕ) (structs : Bool) (left : Ast Sort.expr) → Rule (Ast Sort.expr)
+operators lowest structs left =
+    chain (at_operator lowest and non at_range) (operator structs) left
+    >>= λ it. when (at_range and at_operator lowest) (range structs (Ast.some it)) ∣ is it
 
 abbrev pub at_end : (end : String) → Rule Text
 at_end end = only_if (next end or at_list_end CloseBrace)
@@ -115,7 +135,7 @@ at_end end = only_if (next end or at_list_end CloseBrace)
 abbrev pub after_block : (end : String) → Ast Sort.expr → Rule (Ast Sort.expr)
 after_block end it =
     when (next "." or next "?")
-      ((chain at_suffix suffix it >>= chain (at_operator ASSIGNMENT) (operator true)) <· at_end end)
+      ((chain at_suffix suffix it >>= operators ASSIGNMENT true) <· at_end end)
     ∣ is it
 
 abbrev pub ended_by : (end : String) → Rule (Ast Sort.expr)
@@ -316,5 +336,4 @@ unfoldable pub unary : (structs : Bool) → Rule (Ast Sort.expr)
 unary structs =
     when (next "-" or next "!" or next "*") (is Ast.unary · its_kind · operand PREFIX structs)
     ∣ when (next "&" or next "&&") (borrow structs)
-    ∣ when at_range (range structs Ast.none)
     ∣ primary structs >>= chain at_suffix suffix
