@@ -681,7 +681,7 @@ I100,[expand] has_contract rejects identifiers total_if/panics_only_if and any p
 I101,[expand] Macro $name constants reject valid 0b/0o and 0x_... integer literals (F15),issue #101; fix offered in #117,no,no,3,fixed,rattle/tests/programs/macros/src/main.rt
 I104,"antt-lsp: bound header lines, reject duplicate Content-Length (D14)",PR #104,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (a_header_line_has_a_greatest_length_and_a_message_one_length)
 I105,antt/judge: 243× faster verification and 98% lower peak memory for a reordered 19-factor proof (P4),PR #105,no,no,5,open,
-I106,AnTT LSP returns definition URIs with .. segments for a relatively mounted library (D15),issue #106; fix offered in #110 #111,no,no,3,open,
+I106,AnTT LSP returns definition URIs with .. segments for a relatively mounted library (D15),issue #106; fix offered in #110 #111,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (uris_and_paths)
 I107,AnTT LSP cuts a position's line and character to 32 bits (D15),issue #107; fix offered in #109,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (a_position_past_32_bits_is_clamped_and_not_wrapped)
 I118,"A spawned thread can't prove that it created, opened, renamed or deleted a file (L5)",issue #118,no,no,5,open,
 I123,keep the old build/rattle until the new one is installed (B13),PR #123,no,no,3,open,

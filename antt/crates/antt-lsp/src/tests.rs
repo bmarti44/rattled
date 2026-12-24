@@ -1768,5 +1768,23 @@ fn uris_and_paths() {
         assert_eq!(uri_to_path(other), other);
     }
     assert_eq!(path_to_uri("/a/b c.antt"), "file:///a/b%20c.antt");
+    assert_eq!(
+        path_to_uri("/p/doc/x/../../lib/./A.antt"),
+        "file:///p/lib/A.antt"
+    );
+    assert_eq!(path_to_uri("/../a.antt"), "file:///a.antt");
     assert_eq!(uri_to_path(&path_to_uri("/tmp/λ.antt")), "/tmp/λ.antt");
+}
+
+/// A `..` after a symbolic link leads elsewhere than the text says, so it stays.
+#[test]
+#[cfg(unix)]
+fn a_uri_leads_to_the_file_behind_a_link() {
+    let dir = std::env::temp_dir().join(format!("antt-lsp-link-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("real/project")).unwrap();
+    std::fs::write(dir.join("real/A.antt"), "").unwrap();
+    std::os::unix::fs::symlink(dir.join("real/project"), dir.join("link")).unwrap();
+    let path = format!("{}/link/../A.antt", dir.display());
+    assert_eq!(crate::server::path_to_uri(&path), format!("file://{path}"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

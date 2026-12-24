@@ -10,6 +10,7 @@ use antt_ide::{Analysis, DefSite, FrontEnd, ReadFile, Severity, TokenKind};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::path::{Component, Path, PathBuf};
 
 /// JSON-RPC error codes the server uses.
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -809,9 +810,22 @@ pub fn uri_to_path(uri: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| rest.to_owned())
 }
 
+/// `/a/lib/../b c.antt` → `file:///a/b%20c.antt`. A project file's `"../lib"` leaves its `..` in the
+/// paths of the files below it, and an editor takes another address for another document. After a
+/// symbolic link it leads elsewhere than the text says, and stays.
 pub fn path_to_uri(path: &str) -> String {
+    let mut plain = PathBuf::new();
+    for part in Path::new(path).components() {
+        match part {
+            Component::ParentDir => _ = plain.pop(),
+            part => plain.push(part),
+        }
+    }
+    if plain.canonicalize().ok() != Path::new(path).canonicalize().ok() {
+        plain = path.into();
+    }
     let mut s = String::from("file://");
-    for b in path.bytes() {
+    for b in plain.into_os_string().into_encoded_bytes() {
         if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
             s.push(b as char);
         } else {
