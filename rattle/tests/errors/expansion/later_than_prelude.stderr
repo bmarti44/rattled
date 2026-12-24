@@ -1,0 +1,19 @@
+error: no macro named `cfg_select` is in scope
+ --> later_than_prelude.rs:8:5
+  |
+8 |     cfg_select! { _ => { 1 } }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: no macro named `is_x86_feature_detected` is in scope
+  --> later_than_prelude.rs:12:5
+   |
+12 |     is_x86_feature_detected!("sse2")
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: no macro named `r#try` is in scope
+  --> later_than_prelude.rs:16:8
+   |
+16 |     Ok(r#try!(Ok::<u8, u8>(1)))
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

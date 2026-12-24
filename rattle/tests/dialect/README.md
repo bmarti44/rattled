@@ -242,9 +242,9 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **`Sized` under another name,** as after `use std::marker::Sized as Fixed`.
 - **`extern` with no ABI,** `(..) = t`, or `|a||b| b` with no space between the two closures.
 - **An `include_str!` whose path comes from a macro,** as by `concat!`, a `$name` or another file's rule. Included files are read before any macro expands.
-- **Some calls of a macro that another macro defines,** if a later `macro_rules!` has the same name. One in a body works, unless it writes an item.
+- **Some calls of a macro that another macro defines,** if a later `macro_rules!` has the same name. One in a body works, unless it writes an item. Nor does a call in a body work that writes an item and means an outer `macro_rules! m`, if that body has a `use n as m` and there is a later `macro_rules! n`.
 - **Importing a macro or one of `core`'s traits under a built-in derive's name,** as in `Hasher as Hash`.
-- **A few forms around macros.** A format's argument can't be named by a keyword, and a `cfg` can't leave out an argument or an element that is in parentheses. A block that a macro writes can't import a macro over an outer one of that name. A macro's call that is passed as an `$e:expr` has to write an expression, even in `$e;`, so pass it as `tt`s. A `mod name;` in a macro has [limits of its own](../../docs/MACROS.md#modules-with-files).
+- **A few forms around macros.** A format's argument can't be named by a keyword, and a `cfg` can't leave out an argument or an element that is in parentheses. A block that a macro writes can't import a macro over an outer one of that name. A call in a body can't go through a `use n as m` if `n` is a `macro_rules!` of that body. A macro's call that is passed as an `$e:expr` has to write an expression, even in `$e;`, so pass it as `tt`s. A `mod name;` in a macro has [limits of its own](../../docs/MACROS.md#modules-with-files).
 - **`primitive::str`,** as `str` isn't a type.
 - **An operator after a block that starts a statement,** even if the block is a fragment in the rules of another crate's macro.
 - **`derive(Debug)` beside a constant or a unit struct named `__formatter` or `__field_0`.**

@@ -420,16 +420,19 @@ impl Names {
 fn is_kept_for_prelude(name: &str) -> bool {
     matches!(
         name,
-        "column"
+        "cfg_select"
+            | "column"
             | "dbg"
             | "env"
             | "file"
             | "include"
             | "include_bytes"
             | "include_str"
+            | "is_x86_feature_detected"
             | "line"
             | "module_path"
             | "option_env"
+            | "r#try"
             | "thread_local"
     )
 }
