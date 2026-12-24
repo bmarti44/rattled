@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the tests of `matches::tm` use the helpers.
 
 //! The last guards of a run: a rule that forgets a check is caught before the group is admitted.
 
@@ -13,7 +14,7 @@ use antt_tree::syntax::{Tm as Text, TmId};
 use common::T::{self, N};
 use common::{HERE, World, app, pi};
 
-fn with_nat() -> World {
+pub(crate) fn with_nat() -> World {
     let mut w = World::new();
     let nat = w.data("Nat", &[("zero", N("Nat")), ("suc", on_nat())]);
     let made = w.run(&nat, &NoCalls).0;
@@ -25,13 +26,13 @@ fn on_nat() -> T {
     pi([("", N("Nat"))], N("Nat"))
 }
 
-fn pred(w: &World) -> Tree {
+pub(crate) fn pred(w: &World) -> Tree {
     let clauses: [(&[T], T); 2] = [(&[N("zero")], N("zero")), (&[app("suc", [N("n")])], N("n"))];
     w.function("pred", &on_nat(), &clauses)
 }
 
 /// What the guards say after `work`.
-fn after(w: &World, tree: &Tree, work: impl FnOnce(&mut El) -> Res) -> Res {
+pub(crate) fn after(w: &World, tree: &Tree, work: impl FnOnce(&mut El) -> Res) -> Res {
     let limits = Limits {
         steps: w.mode.steps,
         bytes: w.mode.bytes,

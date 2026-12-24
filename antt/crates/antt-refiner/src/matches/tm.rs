@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a term that names another binder than is meant is refused in every build.
 
 //! Emitted terms: a tree over the match's binders, written once where it is wanted.
 
@@ -376,8 +377,8 @@ impl Judge<'_, '_, '_> {
         found
     }
 
-    /// In the audit: each variable of the text is the one of the binder that is written for its level.
-    fn names_its_binders(&mut self, it: At) {
+    /// Whether each variable of the text is the one of the binder that is written for its level.
+    fn names_its_binders(&mut self, it: At) -> bool {
         for x in Vec::from_iter(self.el.m.free(it.tm, false)) {
             let level = it.cx.depth - 1 - x;
             let mut placed = self
@@ -396,12 +397,12 @@ impl Judge<'_, '_, '_> {
                 placed.filter(|it| [it.val, meant].iter().all(|v| v.tag() == Tag::Var))
             {
                 let [a, b] = [placed.val, meant].map(|v| self.el.m.binder_of(v));
-                assert!(
-                    a == b,
-                    "audit: a text names another binder than is written for it"
-                );
+                if a != b {
+                    return false;
+                }
             }
         }
+        true
     }
 
     fn stamped(&mut self, depth: u32, out: &mut Ren) {
@@ -465,10 +466,9 @@ impl Judge<'_, '_, '_> {
         let written = self.el.matches.store.written.get(&t.0);
         match written.map_or(self.read(t), |&it| E::At(it, Val::NONE)) {
             E::Quote(v, k) => {
-                if cfg!(antt_audit_read_back)
-                    && let Ok(tm) = self.el.m.unaudited(|m| m.read(&Ren::own(k), v))
-                {
-                    self.names_its_binders(At { tm, cx: k });
+                let own = self.el.m.unaudited(|m| m.read(&Ren::own(k), v));
+                if own.is_ok_and(|tm| !self.names_its_binders(At { tm, cx: k })) {
+                    return self.or_none(None);
                 }
                 self.stamped(depth, out);
                 (out.env, out.lets, out.home) = (k.env.list, k.lets, k);
@@ -484,8 +484,8 @@ impl Judge<'_, '_, '_> {
                 self.or_none(tm)
             }
             E::At(At { tm, cx }, _) => {
-                if cfg!(antt_audit_read_back) {
-                    self.names_its_binders(At { tm, cx });
+                if !self.names_its_binders(At { tm, cx }) {
+                    return self.or_none(None);
                 }
                 let (from, front) = (cx.depth, self.el.matches.store.front);
                 let shared = self.el.m.outer(cx, from.min(front));
@@ -593,5 +593,33 @@ impl Judge<'_, '_, '_> {
                 at.expect("a variable of the term was given no value")
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drive::tests::{after, pred, with_nat};
+
+    /// Two binders of one level: a term that was written beneath the one is refused beneath the other. (No text is known that comes to it.)
+    #[test]
+    fn a_term_beneath_another_binder_of_its_level_is_told() {
+        let (w, mut told) = (with_nat(), [true; 2]);
+        let asks = |el: &mut crate::El| {
+            let (cx, zero) = (el.empty_cx(), el.m.level_nat(0));
+            let [universe, tm] = [Node::Type(zero), Node::Var(0)].map(|it| el.mk(it));
+            let (ty, text) = (
+                el.eval(cx, universe),
+                super::super::drive::Text::aside(Default::default(), cx),
+            );
+            let mut j = Judge::new(el, cx, &text);
+            let both = [(); 2]
+                .map(|()| j.scope(|j| (j.binder(ty, antt_matches::sem::Hint::Nothing).0, j.cx.k)));
+            j.el.matches.store.placed.push(both[0].0);
+            told = both.map(|it| j.names_its_binders(At { tm, cx: it.1 }));
+            Ok(())
+        };
+        _ = after(&w, &pred(&w), asks);
+        assert_eq!(told, [true, false]);
     }
 }
