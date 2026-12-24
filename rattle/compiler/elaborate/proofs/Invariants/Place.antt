@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loop of `depth`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Place {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 from Rattle.elaborate.crate.given {𝓁} use
     place-impl-Places-all_children-given, place-impl-Places-children-given,
+    place-impl-Places-depth-given,
     place-impl-Places-first_addressed-given, place-impl-Places-is_changed-given,
     place-impl-Places-is_in_payload-given, place-impl-Places-is_within-given,
     place-impl-Places-next_within-given, place-impl-Places-outside_elements-given,
@@ -25,6 +27,9 @@ abbrev pub place-impl-Places-children : place-impl-Places-children-given {0}
 place-impl-Places-children = record {
   loop-next = λ now. HoldsAny now.args.self.now now.next × HoldsAll now.args.self.now now.children;
 }
+
+abbrev pub place-impl-Places-depth : place-impl-Places-depth-given {0}
+place-impl-Places-depth = record { loop-self = λ now. Holds now.args.self.now now.current }
 
 abbrev pub place-impl-Places-first_addressed : place-impl-Places-first_addressed-given {0}
 place-impl-Places-first_addressed = record {

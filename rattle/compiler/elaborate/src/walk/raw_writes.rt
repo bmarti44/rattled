@@ -1,25 +1,40 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: one rule for every way to a box or a reference, in place of the types of what is written.
 
-//! Writes through raw pointers, after which a box or a reference may lead somewhere else.
+//! Pointers that unsafe code may replace, so that a place behind one is somewhere else.
 //!
-//! Such a write is taken to reach any place of the type that it writes. Safe calls are taken to make none.
+//! The borrow checker sees each other write. One that it misses needs a raw pointer, which comes from a mutable borrow
+//! or an address, or a second reference or box that `transmute` makes. So if a function names a raw pointer that can lead
+//! to more than a number, or has a `transmute`, only a variable that it never lends is safe. What is behind a pointer
+//! isn't, since that may have come from anywhere. For a pointer into a box or an array that is moved apart, any raw
+//! pointer or `unsafe` code counts.
 
 ghost {
   from Rattle.elaborate.specs.Internal.Walking use
-    Has, HasCallee, HasOp, HasOperands, HasTy, HasValue, IsReady
+    Has, HasExpr, HasPattern, HasTy, IsReady, Keeps
 };
 ghost { from RattleLemmas.Options use IfSome };
 
-use crate::op::{Callee, List, Op, Rvalue, Value};
 use crate::place::{Origin, Place, Step};
 use crate::walk::Walk;
-use types::{Access, Head, LangItem, Ty};
+use typeck::{Callee, Expr, ExprKind, Pattern, Statement};
+use types::{Access, Head, LangItem, Scalar, Ty};
+use walk::{Preorder, Seen};
 
-const TRANSMUTE_COPY: &str = "core::mem::bytes::transmute_copy";
+/// What leads from one place to the next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lead {
+    /// The next is a part of it.
+    Part,
+    /// It is a pointer to the next.
+    Pointer,
+    /// Its own `*` or `[]`, which may give a part of it, or what any pointer leads to.
+    Operator,
+}
 
 impl Walk<'_> {
-    /// Whether such a write from `start` on may replace a reference on the way to the place.
+    /// Whether code from `start` on may replace a pointer on the way to the place, unseen by the borrow checker.
     pub(crate) fn may_redirect(&self, place: Place, start: usize) -> bool
         requires place { Has self.now place }
         requires known { IsReady self.now }
@@ -34,167 +49,252 @@ impl Walk<'_> {
         false
     }
 
-    /// Whether such a write from `start` on may replace the place, or one on the way to it.
+    /// Whether code from `start` on may replace the place, or a pointer on the way to it, unseen by the borrow checker.
     pub(crate) fn may_overwrite(&self, place: Place, start: usize) -> bool
         requires place { Has self.now place }
         requires known { IsReady self.now }
     {
-        for position in start..self.open.draft.op_count() {
-            if let Some((op, _, _)) = self.open.draft.op(position)
-                && self.may_reach(op, place)
-            {
+        self.open.draft.runs_code_since(start) && self.is_exposed(place)
+    }
+
+    /// Whether unsafe code may have a pointer to the place, or to a pointer on the way to it.
+    pub(crate) fn is_exposed(&self, place: Place) -> bool
+        requires place { Has self.now place }
+        requires known { IsReady self.now }
+    {
+        self.may_replace_unseen && is_lent(self.borrow_around(place))
+    }
+
+    /// Whether the function borrows a part of the variable that a place is in, so that unsafe code may still point there.
+    pub(crate) fn is_borrowed(&self, place: Place) -> bool
+        requires place { Has self.now place }
+        requires known { IsReady self.now }
+    {
+        self.borrow_around(place).is_some()
+    }
+
+    /// How the variable that a place is in is borrowed, at some time. What is behind a pointer counts as lent mutably.
+    fn borrow_around(&self, place: Place) -> Option<Access>
+        requires place { Has self.now place }
+        requires known { IsReady self.now }
+    {
+        if !self.may_use_raw_pointers {
+            return None;
+        }
+        if self.open.draft.places().depth(place) > 0 {
+            return Some(Access::Unique);
+        }
+        // No other code can name a temporary.
+        let variable = self.open.draft.index_of(self.open.draft.places().root(place))?;
+        self.borrow_of(variable)
+    }
+
+    fn borrow_of(&self, variable: usize) -> Option<Access> {
+        *self.borrowed.get(variable)?
+    }
+
+    /// Whether finding a place opens a box that an index may then replace through a raw pointer.
+    pub(crate) fn has_exposed_box(&mut self, place: Expr) -> bool
+        requires known { IsReady self.old × HasExpr self.old place }
+        ensures { Keeps self.old self.new }
+    {
+        if !self.may_replace_unseen {
+            return false;
+        }
+        let (mut current, mut has_box) = (place, false);
+        while let Some((base, lead)) = self.way_to(current) {
+            if has_box && lead != Lead::Part {
                 return true;
             }
+            has_box = has_box || self.box_around(current).is_some();
+            current = base;
+        }
+        has_box
+            && match self.tree.kind(current) {
+                ExprKind::Variable(variable) => is_lent(self.borrow_of(variable.index())),
+                ExprKind::Static(_) | ExprKind::ThreadLocal(_) => true,
+                _ => false,
+            }
+    }
+
+    /// Whether an expression's type names a raw pointer, or one `to_more` than a number, or it is a `transmute`.
+    /// Safe calls give raw pointers too.
+    pub(crate) fn finds_pointer(&self, to_more: bool) -> bool
+        requires known { IsReady self.now }
+    {
+        let (mut seen, mut index) = (Seen::new(), 0u32);
+        while let Some(expr) = self.tree.expr_at(index) {
+            if self.names_pointer(to_more, self.tree.ty(expr), &mut seen) || self.transmutes(expr) {
+                return true;
+            }
+            let Some(next) = index.checked_add(1) else {
+                break;
+            };
+            index = next;
         }
         false
     }
 
-    /// A `&mut *pointer` counts as a write, and so does passing the pointer to an `unsafe fn`.
-    fn may_reach(&self, op: Op, place: Place) -> bool
-        requires place { Has self.now place }
-        requires known { IsReady self.now × HasOp self.now op }
+    fn transmutes(&self, expr: Expr) -> bool
+        requires known { IsReady self.now × HasExpr self.now expr }
     {
-        match op {
-            Op::Assign(target, Rvalue::Borrow(Access::Unique, lent)) => {
-                self.may_alias(target, place) || self.may_alias(lent, place)
-            }
-            Op::Assign(target, _) | Op::Store(target, _) => self.may_alias(target, place),
-            Op::Call(_, callee, operands) => {
-                (self.passes_pointer_to(operands, place)
-                    || self.packs_pointer_to(callee, place)
-                    || self.copies_from(callee, operands, place))
-                    && self.is_unsafe(callee)
-            }
+        match self.tree.kind(expr) {
+            ExprKind::Call(Callee::Item(id, _), _) | ExprKind::Function(id, _) => self.is_transmute(id),
             _ => false,
         }
     }
 
-    fn may_alias(&self, written: Place, place: Place) -> bool
-        requires places { Has self.now written × Has self.now place }
-        requires known { IsReady self.now }
-    {
-        self.is_behind_raw_pointer(written) && self.is_on_the_way(self.ty_of(written), place)
-    }
-
-    /// In the tuple of a function pointer's last arguments.
-    fn packs_pointer_to(&self, callee: Callee, place: Place) -> bool
-        requires place { Has self.now place }
-        requires known { IsReady self.now × HasCallee self.now callee }
-    {
-        let Callee::Pointer(Value::Copy(pointer) | Value::Move(pointer)) = callee else {
-            return false;
-        };
-        let Some(rest) = self.cx.types.rest_of_pointer(self.ty_of(pointer)) else {
-            return false;
-        };
-        let fields = self.cx.types.tuple_fields(rest);
-        let fields = fields.as_slice();
-        for index in 0..fields.len() {
-            if self.leads_to(fields[index], place) {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// `transmute_copy` reads through a reference as `read` does through a pointer.
-    fn copies_from(&self, callee: Callee, operands: List, place: Place) -> bool
-        requires place { Has self.now place }
-        requires known { IsReady self.now × HasOperands self.now operands }
-    {
-        let (Callee::Item(id, _), Some(Value::Copy(source) | Value::Move(source))) = (
-            callee,
-            self.open.draft.first_value(operands),
-        ) else {
-            return false;
-        };
-        matches!(self.cx.types.find(id), Some(item) if item.path().as_str() == TRANSMUTE_COPY)
-            && matches!(self.cx.types.pointee(self.ty_of(source)), Some(copied)
-                if self.is_on_the_way(copied, place))
-    }
-
-    fn passes_pointer_to(&self, operands: List, place: Place) -> bool
-        requires place { Has self.now place }
-        requires known { IsReady self.now × HasOperands self.now operands }
-    {
-        let values = self.open.draft.values(operands);
-        for index in 0..values.len() {
-            if self.may_point_to(values[index], place) {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn may_point_to(&self, value: Value, place: Place) -> bool
-        requires place { Has self.now place }
-        requires known { IsReady self.now × HasValue self.now value }
-    {
-        let (Value::Copy(operand) | Value::Move(operand)) = value else {
-            return false;
-        };
-        self.leads_to(self.ty_of(operand), place)
-    }
-
-    /// Whether a raw pointer, among any pointers and references in a row, is to a type on the way.
-    fn leads_to(&self, pointer: Ty, place: Place) -> bool
-        requires place { Has self.now place }
-        requires known { IsReady self.now × HasTy self.now pointer }
-    {
-        let mut current = pointer;
-        loop {
-            if let Some(pointee) = self.raw_pointee(current) {
-                if self.is_on_the_way(pointee, place) {
-                    return true;
-                }
-                current = pointee;
-            } else if let Some(pointee) = self.cx.types.pointee(current) {
-                current = pointee;
-            } else {
-                return false;
-            }
-        }
-    }
-
-    /// A `*const` may have been made from a `*mut`.
-    fn raw_pointee(&self, pointer: Ty) -> Option<Ty>
-        requires { HasTy self.now pointer }
-        ensures { IfSome result (HasTy self.now) }
-    {
-        match self.cx.types.head(pointer) {
-            Head::Pointer { .. } => Some(self.cx.types.child(pointer, 0)),
-            _ => self.cx.types.argument_of(LangItem::NonNull, pointer),
-        }
-    }
-
-    fn is_unsafe(&self, callee: Callee) -> bool
-        requires known { IsReady self.now × HasCallee self.now callee }
-    {
-        let head = match callee {
-            Callee::Item(id, _)
-            | Callee::Dyn(id, _)
-            | Callee::Default(id, _)
-            | Callee::Written(id, _) => self.cx.function_head(id),
-            Callee::Pointer(Value::Copy(pointer) | Value::Move(pointer)) => {
-                Some(self.cx.types.head(self.ty_of(pointer)))
-            }
-            Callee::Pointer(Value::Constant(..)) => None,
-        };
-        matches!(head, Some(Head::Function { is_unsafe: true, .. }))
-    }
-
-    /// Whether the place has this type, or one on the way to it does.
-    fn is_on_the_way(&self, ty: Ty, place: Place) -> bool
-        requires place { Has self.now place }
+    /// Whether one is anywhere in the type as it is written. The fields of a type with another name don't count.
+    /// One to `()` may lead to anything.
+    fn names_pointer(&self, to_more: bool, ty: Ty, seen: &mut Seen<Ty>) -> bool
         requires known { IsReady self.now × HasTy self.now ty }
     {
-        let mut current = place;
-        while !self.cx.types.may_unify(self.ty_of(current), ty) {
-            let Origin::Inside(parent, _) = self.open.draft.places().origin(current) else {
-                return false;
-            };
-            current = parent;
+        let mut walk = Preorder::new(ty);
+        while let Some(part) = walk.next() {
+            if !seen.is_new(self.cx.types.resolve(part)) {
+                continue;
+            }
+            let is_raw = matches!(self.cx.types.head(part), Head::Pointer { .. })
+                || self.cx.lang_of(part) == Some(LangItem::NonNull);
+            if is_raw {
+                let target = self.cx.types.head(self.cx.types.child(part, 0));
+                if !to_more || !matches!(target, Head::Scalar(it) if !matches!(it, Scalar::Unit)) {
+                    return true;
+                }
+            }
+            walk.enter(self.cx.types.children(part));
         }
-        true
+        false
+    }
+
+    /// The strongest borrow of each variable, up to the last one that is borrowed. Only raw pointers make this matter.
+    pub(crate) fn find_borrowed(&self) -> Vec<Option<Access>>
+        requires known { IsReady self.now }
+    {
+        let (mut found, mut index) = (Vec::new(), 0u32);
+        if !self.may_use_raw_pointers {
+            return found;
+        }
+        while let Some(expr) = self.tree.expr_at(index) {
+            self.note_borrows(expr, &mut found);
+            let Some(next) = index.checked_add(1) else {
+                break;
+            };
+            index = next;
+        }
+        found
+    }
+
+    fn note_borrows(&self, expr: Expr, found: &mut Vec<Option<Access>>)
+        requires known { IsReady self.now × HasExpr self.now expr }
+    {
+        match self.tree.kind(expr) {
+            ExprKind::Address(place) | ExprKind::Reserve(place) => {
+                self.note_borrow(place, Access::Unique, found)
+            }
+            ExprKind::Borrow(access, place) => self.note_borrow(place, access, found),
+            // Any other place is a pointer, and this lends what it leads to.
+            ExprKind::Reborrow(lent) if self.is_unsized_place(lent) => {
+                self.note_borrow(lent, Access::Unique, found)
+            }
+            ExprKind::Let(pattern, subject) => self.note_bindings(pattern, subject, found),
+            ExprKind::Match(_, subject, arms) => {
+                let arms = self.tree.arms(arms);
+                for index in 0..arms.len() {
+                    self.note_bindings(arms[index].pattern(), subject, found);
+                }
+            }
+            ExprKind::Block(statements, _) => {
+                let statements = self.tree.statements(statements);
+                for index in 0..statements.len() {
+                    if let Statement::Let { pattern, value: Some(subject), .. } = statements[index]
+                    {
+                        self.note_bindings(pattern, subject, found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn note_bindings(&self, pattern: Pattern, subject: Expr, found: &mut Vec<Option<Access>>)
+        requires known {
+            IsReady self.now × HasPattern self.now pattern × HasExpr self.now subject
+        }
+    {
+        let (bindings, mut strongest) = (self.all_bindings(pattern), None);
+        for &(_, borrow) in bindings.as_slice() {
+            strongest = stronger(strongest, borrow);
+        }
+        if let Some(access) = strongest {
+            self.note_borrow(subject, access, found);
+        }
+    }
+
+    /// Notes the variable that a place is in, unless a pointer leads there.
+    fn note_borrow(&self, place: Expr, access: Access, found: &mut Vec<Option<Access>>)
+        requires known { IsReady self.now × HasExpr self.now place }
+    {
+        let mut current = place;
+        while let Some((base, lead)) = self.way_to(current) {
+            if lead == Lead::Pointer {
+                return;
+            }
+            current = base;
+        }
+        if let ExprKind::Variable(variable) = self.tree.kind(current) {
+            while found.len() <= variable.index() {
+                found.push(None);
+            }
+            if let Some(it) = found.get_mut(variable.index()) {
+                *it = stronger(*it, Some(access));
+            }
+        }
+    }
+
+    /// The place that leads to this one.
+    fn way_to(&self, place: Expr) -> Option<(Expr, Lead)>
+        requires known { IsReady self.now × HasExpr self.now place }
+        ensures typed { IfSome result (λ it. HasExpr self.now it.0) }
+    {
+        let (base, is_overloaded) = match self.tree.kind(place) {
+            ExprKind::Field(base, _) => return Some((base, Lead::Part)),
+            ExprKind::Index(base, _) | ExprKind::Subslice(base, _) if self.is_unsized_place(base) => {
+                return Some((base, Lead::Part));
+            }
+            ExprKind::Index(base, _) | ExprKind::Subslice(base, _) | ExprKind::Deref(base) => {
+                (base, false)
+            }
+            ExprKind::Elements(base) | ExprKind::OverloadedDeref(base) => {
+                (base, !self.is_box(self.tree.ty(base)))
+            }
+            ExprKind::OverloadedIndex(base, _) => (base, true),
+            _ => return None,
+        };
+        let lead = if self.cx.types.head(self.tree.ty(base)) == Head::Array {
+            Lead::Part
+        } else if is_overloaded {
+            Lead::Operator
+        } else {
+            Lead::Pointer
+        };
+        Some((base, lead))
+    }
+
+    fn is_unsized_place(&self, place: Expr) -> bool
+        requires known { HasExpr self.now place }
+    {
+        matches!(self.tree.kind(place), ExprKind::Elements(_) | ExprKind::Subslice(..))
+    }
+}
+
+fn is_lent(borrow: Option<Access>) -> bool {
+    !matches!(borrow, None | Some(Access::Shared))
+}
+
+fn stronger(one: Option<Access>, other: Option<Access>) -> Option<Access> {
+    match (one, other) {
+        (None | Some(Access::Shared), Some(_)) => other,
+        _ => one,
     }
 }

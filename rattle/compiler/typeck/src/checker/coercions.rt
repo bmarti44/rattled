@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a body that makes a raw pointer says so.
 
 //! Coercions and automatic dereferences.
 
@@ -101,6 +102,7 @@ impl Checker<'_> {
         }
         let place = self.pointee(expr, pointee);
         self.expect(span, pointee, target);
+        self.cx.note_unsafe();
         Some(self.cx.add(ExprKind::Address(place), to, span))
     }
 

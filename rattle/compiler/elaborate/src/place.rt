@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: marks for the calls that open boxes and for what a raw pointer may replace, and how many pointers lead to a place.
 
 //! A draft's places, as one tree for each variable, and what the draft does with each.
 
@@ -98,6 +99,8 @@ pub(crate) enum Use {
     PinnedLater,
     /// It holds what was in a box that is dropped at another time.
     Unboxed,
+    /// The result of the call that opens a box, which runs no code of others.
+    OpensBox,
     /// Patterns leave nothing in it whose drop does anything.
     Emptied,
     /// It is or holds a box whose value has been moved to a variable.
@@ -110,6 +113,8 @@ pub(crate) enum Use {
     MayBeUnfilled,
     /// An element whose index has been checked.
     InBounds,
+    /// It is borrowed early or once more, since a raw pointer might change what it is or where.
+    Exposed,
     /// An operand that is released if its statement isn't reached.
     Pending,
     /// A shared reference that a guard has in place of a variable that will be a mutable one.
@@ -147,6 +152,8 @@ fn bit(it: Use) -> u32 {
         Use::HoldsTracked => 1 << 26,
         Use::OutlastsTurn => 1 << 27,
         Use::MayBeUnfilled => 1 << 28,
+        Use::OpensBox => 1 << 29,
+        Use::Exposed => 1 << 30,
     }
 }
 
@@ -339,6 +346,20 @@ impl Places {
         current
     }
 
+    /// How many pointers lead to a place from its variable.
+    pub fn depth(&self, place: Place) -> u32
+        requires { Holds self.now place }
+    {
+        let (mut current, mut depth) = (place, 0u32);
+        while let Origin::Inside(parent, step) = self.origin(current) {
+            if step == Step::Deref {
+                depth = depth.saturating_add(1);
+            }
+            current = parent;
+        }
+        depth
+    }
+
     /// The first array or slice on the way to a place, since any two indices may be equal. Or else the place.
     pub fn outside_elements(&self, place: Place) -> Place
         requires { Holds self.now place }
@@ -527,7 +548,9 @@ impl Places {
     pub fn is_used(&self, place: Place) -> bool
         requires { Holds self.now place }
     {
-        self.entries[place.index()].uses & !bit(Use::HoldsEmptied) != 0
+        // These say what the place is, whether or not anything uses it.
+        let not_uses = bit(Use::HoldsEmptied) | bit(Use::OpensBox);
+        self.entries[place.index()].uses & !not_uses != 0
     }
 
     /// Whether it, or a part of it that isn't behind a pointer, is written or lent.

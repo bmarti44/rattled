@@ -1,4 +1,4 @@
-error: can't move a field out of a box that a raw pointer may point into
+error: can't move a field out of a box in a function with a raw pointer or `unsafe` code, which may lead there; move all of it out first, as in `let value = *boxed;`, which frees the box, so use no pointer into it after that
   --> boxes.rt:10:10
    |
 10 |     drop(pair.0);

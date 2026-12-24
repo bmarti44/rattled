@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: which variables are borrowed, and which raw pointers there are, is found at the start.
 
 //! Turning a typed tree into drafts: one for the function, and one for each closure in it.
 //!
@@ -55,7 +56,7 @@ use std::collections::HashSet;
 use task::Task;
 use tasks::{Tasks, then};
 use typeck::{ClosedTree, Expr, Pattern};
-use types::Ty;
+use types::{Access, Ty};
 
 /// Up to this many operands are each looked for among the cleanups.
 const FEW_OPERANDS: usize = 8;
@@ -138,6 +139,12 @@ pub(crate) struct Walk<'a> {
     is_outermost: bool,
     /// The span of each `prove!`'s clause.
     clauses: Vec<Span>,
+    /// Whether the whole tree has a raw pointer or `unsafe` code.
+    may_use_raw_pointers: bool,
+    /// Whether a raw pointer in it, or a `transmute`, may replace a box or a reference.
+    may_replace_unseen: bool,
+    /// How the whole tree borrows each variable. It is empty if there is neither.
+    borrowed: Vec<Option<Access>>,
 }
 
 impl<'a> Walk<'a> {
@@ -149,7 +156,7 @@ impl<'a> Walk<'a> {
         }
     {
         let draft = cx.memory.draft();
-        Walk {
+        let mut walk = Walk {
             is_run_time: cx.is_function(),
             coerced: Vec::new(),
             cx,
@@ -161,7 +168,14 @@ impl<'a> Walk<'a> {
             outermost: None,
             is_outermost: false,
             clauses: Vec::new(),
-        }
+            may_use_raw_pointers: false,
+            may_replace_unseen: false,
+            borrowed: Vec::new(),
+        };
+        walk.may_replace_unseen = walk.finds_pointer(true);
+        walk.may_use_raw_pointers = walk.tree.is_unsafe() || walk.finds_pointer(false);
+        walk.borrowed = walk.find_borrowed();
+        walk
     }
 
     /// For another function of the same tree.

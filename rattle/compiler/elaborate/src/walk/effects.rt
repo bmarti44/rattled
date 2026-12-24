@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an `if`, and a block with no statements.
 
 //! What a guard may do, and how much of that later arms can see.
 
@@ -55,6 +56,10 @@ impl Walk<'_> {
             | ExprKind::Cast(_)
             | ExprKind::And(..)
             | ExprKind::Or(..) => true,
+            // A scalar has no `drop`.
+            ExprKind::If(..) | ExprKind::Block(..) => {
+                matches!(self.cx.types.head(self.tree.ty(expr)), Head::Scalar(_))
+            }
             _ => false,
         }
     }
@@ -93,6 +98,12 @@ impl Walk<'_> {
             | ExprKind::Binary(_, left, right)
             | ExprKind::And(left, right)
             | ExprKind::Or(left, right) => operands.extend_from_slice(&[left, right]),
+            ExprKind::If(condition, left, right) => {
+                operands.extend_from_slice(&[condition, left, right]);
+            }
+            ExprKind::Block(statements, value) if self.tree.statements(statements).is_empty() => {
+                operands.push(value);
+            }
             ExprKind::Call(callee, arguments) => {
                 if let Callee::Pointer(function) | Callee::Value(function) = callee {
                     operands.push(function);

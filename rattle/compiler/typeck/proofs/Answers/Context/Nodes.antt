@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the answer for `note_unsafe`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Nodes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -479,6 +480,18 @@ context-nodes-impl-Context-names-returns known = grind common_steps
 pub context-nodes-impl-Context-note_const_block-invariant_of-self :
     goal.context-nodes-impl-Context-note_const_block-invariant_of-self-goal
 context-nodes-impl-Context-note_const_block-invariant_of-self known = record {
+  invariant =
+      let stored =
+        rw (sym known.fields_of-self.is) at
+          (stored_ids _ _ _ _ known.invariant_of-self.invariant.0) in
+      (grown_tree known.args.self.old _ _ _ _ grind_qf (grind only stored),
+        known.invariant_of-self.invariant.1, known.invariant_of-self.invariant.2,
+        known.invariant_of-self.invariant.3, known.invariant_of-self.invariant.4);
+}
+
+pub context-nodes-impl-Context-note_unsafe-invariant_of-self :
+    goal.context-nodes-impl-Context-note_unsafe-invariant_of-self-goal
+context-nodes-impl-Context-note_unsafe-invariant_of-self known = record {
   invariant =
       let stored =
         rw (sym known.fields_of-self.is) at

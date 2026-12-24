@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the index of a variable.
 
 //! Where each of the tree's variables is, for those that one function declares.
 
@@ -41,6 +42,15 @@ impl Variables {
         } else {
             None
         }
+    }
+
+    pub fn index_of(&self, place: Place) -> Option<usize> {
+        for position in 0..self.places.len() {
+            if self.places[position] == Some(place) {
+                return Some(self.first.saturating_add(position));
+            }
+        }
+        None
     }
 
     #[inline(always)]

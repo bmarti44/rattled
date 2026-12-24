@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a statement's site says if its variable mustn't be pinned.
+// Changed by the Rattled project: a statement's site says if its variable mustn't be pinned, and if a raw pointer is why it is there.
 
 //! Handles into a function's tables.
 
@@ -132,6 +132,8 @@ pub struct Site {
     pub(crate) name: Extent,
     /// Whether the statement changes a part that has to stay as it is once its variable is pinned.
     pub(crate) needs_unpinned: bool,
+    /// Whether it is a borrow that is there, or this early, only because of a raw pointer.
+    pub(crate) is_exposed: bool,
 }
 
 impl Site {
@@ -141,6 +143,7 @@ impl Site {
             span,
             name: Extent::EMPTY,
             needs_unpinned: false,
+            is_exposed: false,
         }
     }
 
@@ -154,6 +157,14 @@ impl Site {
 
     pub fn needs_unpinned(self) -> bool {
         self.needs_unpinned
+    }
+
+    pub fn exposed(self) -> Self {
+        Site { is_exposed: true, ..self }
+    }
+
+    pub fn is_exposed(self) -> bool {
+        self.is_exposed
     }
 
     pub fn span(self) -> Span {

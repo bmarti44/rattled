@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an element moves out of a borrowed array only with all others, if a raw pointer may lead to those.
 
 //! Array patterns, and above all those that move out of one.
 //!
@@ -13,6 +14,7 @@ ghost {
 };
 ghost { from Rattle.typeck.specs.Ids use Column, HasRun };
 
+use crate::Error;
 use crate::draft::Depth;
 use crate::op::{Callee, Op, Rvalue, Value};
 use crate::place::{Origin, Place, Step};
@@ -21,7 +23,7 @@ use crate::walk::task::Task;
 use crate::walk::tasks::{Tasks, then};
 use crate::walk::{Need, Walk, unnamed};
 use base::Span;
-use typeck::{ARRAY_REST, Pattern, Run, element_index};
+use typeck::{ARRAY_REST, Pattern, PatternKind, Run, element_index};
 use types::{Access, Head, Ty};
 
 /// An array that is being taken apart.
@@ -61,6 +63,9 @@ impl<'a> Walk<'a> {
     {
         let span = self.tree.pattern_span(pattern);
         if self.need_of(pattern) == Need::Move || self.uses_up_elements(pattern, elements, array) {
+            if self.is_borrowed(array) && !self.takes_all(elements, array) {
+                self.cx.report(span, Error::EmptiesBorrowedArray);
+            }
             return self.bind_opened(todo, span, elements, array);
         }
         let all = self.tree.subpatterns(elements);
@@ -68,6 +73,26 @@ impl<'a> Walk<'a> {
             return self.bind_slice(todo, pattern, elements, Some(first_gap(all)), array);
         }
         self.bind_fields(todo, span, array, 0, elements);
+    }
+
+    /// Whether each element gets a name by value, or is in a named rest that does, so that none is left.
+    fn takes_all(&self, elements: Run, array: Place) -> bool
+        requires array { Has self.now array }
+        requires known {
+            IsReady self.now × HasRun self.now.tree.now Column.subpatterns elements
+        }
+    {
+        let all = self.tree.subpatterns(elements);
+        if !names_rest(all) && all.len() as u64 != self.cx.matched_length(self.ty_of(array)) {
+            return false;
+        }
+        for index in 0..all.len() {
+            let part = all[index].1;
+            if !matches!(self.tree.pattern_kind(part), PatternKind::Binding(_, None, _)) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Whether each element is a linear struct that the pattern takes apart, as it would in a tuple.

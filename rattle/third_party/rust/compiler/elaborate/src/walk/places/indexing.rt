@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: an index never uses the content of a box that unsafe code can reach.
 
 //! Indexing, and the pointers that evaluating an index must not change.
 
@@ -19,6 +20,7 @@ use base::Span;
 use typeck::{Expr, ExprKind};
 use types::{Access, Head, Ty};
 
+const BOX: &str = "alloc::boxed::Box";
 const BOXED_SLICE: &str = "alloc::boxed::slice::BoxSlice";
 
 impl<'a> Walk<'a> {
@@ -53,8 +55,8 @@ impl<'a> Walk<'a> {
         ensures { Keeps self.old self.new }
     {
         if self.open.draft.has_opened()
-            && !self.may_change_unseen(boxed)
             && let Some(place) = self.box_place(boxed)
+            && !self.is_exposed(place)
         {
             let is_written = need != Need::Read;
             return self.open.draft.opened_content(place, is_written).is_some();
@@ -63,25 +65,35 @@ impl<'a> Walk<'a> {
     }
 
     /// The `b` of `*b`, if that is a box.
-    fn box_around(&mut self, place: Expr) -> Option<Expr>
+    pub(crate) fn box_around(&mut self, place: Expr) -> Option<Expr>
         requires known { IsReady self.old × HasExpr self.old place }
         ensures keeps { Keeps self.old self.new }
         ensures typed { IfSome result (HasExpr self.old) }
     {
         match self.tree.kind(place) {
             ExprKind::OverloadedDeref(owner) if self.has_deref_mut(owner).is_none() => Some(owner),
-            ExprKind::Elements(owner) if self.is_boxed_slice(self.tree.ty(owner)) => Some(owner),
+            ExprKind::Elements(owner) if self.path_of(self.tree.ty(owner)) == Some(BOXED_SLICE) => {
+                Some(owner)
+            }
             _ => None,
         }
     }
 
-    fn is_boxed_slice(&self, ty: Ty) -> bool
+    /// Whether it is a pointer to what its `*` or `[]` gives, and no other value leads there.
+    pub(crate) fn is_box(&self, ty: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now ty }
+    {
+        let path = self.path_of(ty);
+        path == Some(BOX) || path == Some(BOXED_SLICE)
+    }
+
+    fn path_of(&self, ty: Ty) -> Option<&str>
         requires known { IsReady self.now × HasTy self.now ty }
     {
         let Head::Named(id) = self.cx.types.head(ty) else {
-            return false;
+            return None;
         };
-        matches!(self.cx.types.find(id), Some(item) if item.path().as_str() == BOXED_SLICE)
+        Some(self.cx.types.find(id)?.path().as_str())
     }
 
     /// Opens the boxes of `base` after the index, which may use them or change which they are.

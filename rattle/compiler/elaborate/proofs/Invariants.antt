@@ -204,7 +204,8 @@ pub from Rattle.elaborate.crate.invariants.Frame.Unreached {𝓁} use
 pub from Rattle.elaborate.crate.invariants.Op {𝓁} use op-in_declared_order
 pub from Rattle.elaborate.crate.invariants.Pins {𝓁} use pins-has_to_stay
 pub from Rattle.elaborate.crate.invariants.Place {𝓁} use
-    place-impl-Places-all_children, place-impl-Places-children, place-impl-Places-first_addressed,
+    place-impl-Places-all_children, place-impl-Places-children, place-impl-Places-depth,
+    place-impl-Places-first_addressed,
     place-impl-Places-is_changed, place-impl-Places-is_in_payload, place-impl-Places-is_within,
     place-impl-Places-next_within, place-impl-Places-outside_elements, place-impl-Places-root,
     place-impl-Places-search, place-impl-Places-variable_holding
@@ -329,8 +330,8 @@ pub from Rattle.elaborate.crate.invariants.Walk.Places.Indexing {𝓁} use
 pub from Rattle.elaborate.crate.invariants.Walk.Places.Uses {𝓁} use
     walk-places-uses-impl-Walk-a-check_owned, walk-places-uses-impl-Walk-a-owns
 pub from Rattle.elaborate.crate.invariants.Walk.RawWrites {𝓁} use
-    walk-raw_writes-impl-Walk-is_on_the_way, walk-raw_writes-impl-Walk-leads_to,
-    walk-raw_writes-impl-Walk-may_redirect
+    walk-raw_writes-impl-Walk-has_exposed_box, walk-raw_writes-impl-Walk-may_redirect,
+    walk-raw_writes-impl-Walk-names_pointer, walk-raw_writes-impl-Walk-note_borrow
 pub from Rattle.elaborate.crate.invariants.Walk.Splits {𝓁} use
     walk-splits-impl-Walk-a-count_loans, walk-splits-impl-Walk-a-split
 pub from Rattle.elaborate.crate.invariants.Walk.Turns {𝓁} use

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a site says if its variable mustn't be pinned.
+-- Changed by the Rattled project: a site says if its variable mustn't be pinned, and if a raw pointer
+-- alone calls for it.
 
 -- Notation for writing stored functions by hand.
 
@@ -38,7 +39,12 @@ abbrev pub node : (end : ℕ) → Statement → Node
 node end statement = record { statement = statement; end = record { field-0 = end } }
 
 abbrev pub site : Site
-site = record { span = record { start = 0; len = 0 }; name = extent 0 0; needs_unpinned = false }
+site = record {
+  span = record { start = 0; len = 0 };
+  name = extent 0 0;
+  needs_unpinned = false;
+  is_exposed = false;
+}
 
 abbrev pub declare : Home → ℕ → Declaration
 declare home its = record {

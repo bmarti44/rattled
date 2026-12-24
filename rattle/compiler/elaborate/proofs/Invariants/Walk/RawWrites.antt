@@ -1,19 +1,32 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loops of the one rule for pointers that unsafe code may replace.
 
 from RattleGenerated.Prelude use ThisTarget
 mod RawWrites {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.elaborate.crate.given {𝓁} use
-    walk-raw_writes-impl-Walk-is_on_the_way-given, walk-raw_writes-impl-Walk-leads_to-given,
-    walk-raw_writes-impl-Walk-may_redirect-given
-from Rattle.elaborate.specs.Internal.Walking use Has, HasTy
+    walk-raw_writes-impl-Walk-has_exposed_box-given, walk-raw_writes-impl-Walk-may_redirect-given,
+    walk-raw_writes-impl-Walk-names_pointer-given, walk-raw_writes-impl-Walk-note_borrow-given
+from Rattle.elaborate.specs.Internal.Typing use HasTys
+from Rattle.elaborate.specs.Internal.Walking use Has, HasExpr, Keeps
 
-abbrev pub walk-raw_writes-impl-Walk-is_on_the_way :
-    walk-raw_writes-impl-Walk-is_on_the_way-given {0}
-walk-raw_writes-impl-Walk-is_on_the_way = record { loop-self = λ now. Has now.self.now now.current }
+abbrev pub walk-raw_writes-impl-Walk-has_exposed_box :
+    walk-raw_writes-impl-Walk-has_exposed_box-given {0}
+walk-raw_writes-impl-Walk-has_exposed_box = record {
+  loop-self = λ now. Keeps now.self-initial.old now.self.old × HasExpr now.self.old now.current;
+}
 
 abbrev pub walk-raw_writes-impl-Walk-may_redirect : walk-raw_writes-impl-Walk-may_redirect-given {0}
 walk-raw_writes-impl-Walk-may_redirect = record { loop-self = λ now. Has now.self.now now.current }
 
-abbrev pub walk-raw_writes-impl-Walk-leads_to : walk-raw_writes-impl-Walk-leads_to-given {0}
-walk-raw_writes-impl-Walk-leads_to = record { loop-self = λ now. HasTy now.self.now now.current }
+abbrev pub walk-raw_writes-impl-Walk-names_pointer :
+    walk-raw_writes-impl-Walk-names_pointer-given {0}
+walk-raw_writes-impl-Walk-names_pointer = record {
+  loop-walk = λ now. HasTys now.self.now.cx.types now.walk;
+}
+
+abbrev pub walk-raw_writes-impl-Walk-note_borrow : walk-raw_writes-impl-Walk-note_borrow-given {0}
+walk-raw_writes-impl-Walk-note_borrow = record {
+  loop-self = λ now. HasExpr now.self.now now.current;
+  loop-found = λ now. Unit;
+}

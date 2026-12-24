@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts to a pointer with `_`.
+// Changed by the Rattled project: casts to a pointer with `_`, and a body that makes a raw pointer
+// says so.
 
 //! Places, borrows and the built-in operators. [`super::finish`] checks the operands' types.
 
@@ -199,6 +200,7 @@ impl<'src> Checker<'src> {
         let ty = self
             .cx
             .make(Head::Pointer { is_mutable }, &[], &[self.cx.ty(place)]);
+        self.cx.note_unsafe();
         self.cx.add(ExprKind::Address(place), ty, span)
     }
 

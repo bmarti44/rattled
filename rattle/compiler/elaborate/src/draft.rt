@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: whether code of others has run since a statement.
 
 //! Writing one function's draft from top to bottom, with the scopes that are open.
 
@@ -37,7 +38,7 @@ mod uses;
 mod variables;
 
 use crate::op::{List, Name, Op, Value};
-use crate::place::{Local, Origin, Place, Places, Step};
+use crate::place::{Local, Origin, Place, Places, Step, Use};
 pub(crate) use balance::know_balanced;
 use balance::{Nesting, put};
 use base::Span;
@@ -204,6 +205,8 @@ pub(crate) struct Draft {
     emptied: Vec<EmptiedBox>,
     opened: Vec<opened::OpenedBox>,
     tails: Tails,
+    /// Where the last statement ends that may run other code, or writes through a pointer.
+    code_end: usize,
     is_reachable: bool,
     ghost invariant: {
         IsNesting nesting ops (vec_len frames)
@@ -235,7 +238,7 @@ impl Model for Draft {
     ghost Value = { Sizes };
 
     ghost Draft = {
-        λ places parameters variables captured slice_parts ops values types keys scopes spare extended frames nesting emptied opened tails is_reachable. record {
+        λ places parameters variables captured slice_parts ops values types keys scopes spare extended frames nesting emptied opened tails code_end is_reachable. record {
           places = places.count;
           ops = vec_len ops;
           values = vec_len values;
@@ -278,6 +281,7 @@ impl Draft {
             emptied: Vec::new(),
             opened: Vec::new(),
             tails: Tails::new(),
+            code_end: 0,
             is_reachable: true,
         }
     }
@@ -292,6 +296,7 @@ impl Draft {
         self.captured.clear();
         self.slice_parts.clear();
         self.ops.clear();
+        self.code_end = 0;
         self.values.clear();
         self.types.clear();
         self.keys.clear();
@@ -467,6 +472,7 @@ impl Draft {
         ensures has { result < self.new.ops }
         ensures typed { self.new.terms ≤ max self.old.terms (op_terms op) }
     {
+        self.note_code(op);
         let position = self.ops.len();
         self.nesting.add_plain(&mut self.ops, (op, span, name));
         position
@@ -514,6 +520,29 @@ impl Draft {
             }
         }
         false
+    }
+
+    /// Whether a statement from this position on may run other code, or writes through a pointer.
+    pub fn runs_code_since(&self, start: usize) -> bool {
+        self.code_end > start
+    }
+
+    /// Notes whether the next statement may do that.
+    fn note_code(&mut self, op: Op)
+        requires { HasOp self.old op }
+        ensures { self.new ≡ self.old }
+    {
+        let runs_code = match op {
+            Op::Call(result, ..) => !self.places.is(result, Use::OpensBox),
+            Op::Store(..) | Op::Release(_) | Op::DropEarly(_) | Op::Leave(_) | Op::Await { .. } => {
+                true
+            }
+            Op::Assign(target, _) => self.places.depth(target) > 0,
+            _ => false,
+        };
+        if runs_code {
+            self.code_end = self.ops.len().saturating_add(1);
+        }
     }
 
     pub fn awaits_since(&self, position: usize) -> bool
@@ -588,6 +617,7 @@ impl Draft {
         ensures value { result ≡ self.old.depth }
         ensures typed { self.new.terms ≤ max self.old.terms (op_terms op) }
     {
+        self.note_code(op);
         let kind = kind_of(&op);
         let (depth, is_switch) = (self.depth(), matches!(op, Op::Switch(_)));
         let keeper = if kind == Kind::Scope {

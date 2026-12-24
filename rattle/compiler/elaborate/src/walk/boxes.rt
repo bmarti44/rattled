@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no part moves out of a box in a function that may use raw pointers, and a box says if one is why it is opened again.
 
 //! Moving fields out of a box, which a library type can't offer by itself.
 //!
@@ -163,6 +164,7 @@ impl<'a> Walk<'a> {
         if let Some(start) = self.open.draft.take_unchecked(boxed)
             && self.may_overwrite(boxed, start)
         {
+            self.open.draft.mark(boxed, Use::Exposed);
             self.close_boxes_in(boxed);
         }
     }
@@ -226,6 +228,7 @@ impl<'a> Walk<'a> {
         let reference = self.cx.types.reference(Access::Unique, ty);
         let scope = self.open.draft.scope_of_temporary(expr);
         let holder = self.temporary_in(scope, span, reference);
+        self.open.draft.mark(holder, Use::OpensBox);
         then!(
             self,
             todo,
@@ -256,13 +259,6 @@ impl<'a> Walk<'a> {
         content
     }
 
-    /// Whether a raw pointer may replace this box.
-    pub(crate) fn may_change_unseen(&self, boxed: Expr) -> bool
-        requires known { HasExpr self.now boxed }
-    {
-        matches!(self.tree.root_of(boxed), Some(variable) if self.tree.is_addressed(variable))
-    }
-
     fn declare_content(&mut self, scope: ScopeId, expr: Expr, variable: Variable) -> Place
         requires known { IsReady self.old × HasExpr self.old expr × HasVariable self.old variable }
         requires scope { scope < scope_count self.old }
@@ -270,7 +266,7 @@ impl<'a> Walk<'a> {
         ensures has { Has self.new result }
     {
         let span = self.tree.span(expr);
-        if self.tree.is_addressed(variable) {
+        if self.may_use_raw_pointers {
             self.cx.report(span, Error::EmptiesAddressedBox);
         }
         let local = Local {

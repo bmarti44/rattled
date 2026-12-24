@@ -1,0 +1,9 @@
+Writer { out: [2, 2, 3, 3, 4, 3, 116, 101, 120, 116, 51, 0, 0, 0, 3, 1], text: "text33", n: 3, boxed: [9, 1, 1] }
+Writer { out: [2, 2, 3, 3, 4, 3, 116, 101, 120, 116, 51], text: "text33", n: 3, boxed: [9, 1, 1] }
+1 0
+1 Tree { root: Node { left: None, right: Some(Node { left: None, right: None, key: 4, count: 3, name: "n4" }), key: 13, count: 3, name: "n810" }, size: 1, log: ["n8"], fixed: [0, 0, 1, 0], rows: [[0, 0, 0, 0], [1, 1, 1, 1], [2, 2, 1, 2], [3, 3, 3, 3]], table: [5, 5, 5, 1] } [4, 0, 0, 0]
+Node { left: Some(Node { left: None, right: None, key: 4, count: 3, name: "n4" }), right: None, key: 13, count: 3, name: "n810" } 1
+first 4
+Node { left: None, right: None, key: 16843010, count: 16843011, name: "n116843011" }
+{1: Node { left: None, right: None, key: 2, count: 1, name: "n1" }} [Node { left: None, right: None, key: 3, count: 1, name: "n1" }, Node { left: None, right: None, key: 4, count: 1, name: "n2" }] [0, 1, 0, 0]
+[Node { left: None, right: None, key: 3, count: 2, name: "" }, Node { left: None, right: None, key: 4, count: 2, name: "" }] [[0, 0, 0, 0], [0, 0, 4, 0, 1], [0, 0, 0, 0], [0, 0, 0, 0]] 6 [7, 1, 2, 1]

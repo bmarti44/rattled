@@ -329,7 +329,11 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
         Error::PointerWithCaptures =>
             "only a closure that captures nothing can be a function pointer",
         Error::EmptiesAddressedBox =>
-            "can't move a field out of a box that a raw pointer may point into",
+            "can't move a field out of a box in a function with a raw pointer or `unsafe` code, which may lead there; move all of it out first, as in `let value = *boxed;`, which frees the box, so use no pointer into it after that",
+        Error::EmptiesBorrowedArray =>
+            "can't move only some elements out of a borrowed array in a function with a raw pointer or `unsafe` code, which may lead to the others; move the array first, as in `let [a, _] = { array };`, and use no pointer into it after that",
+        Error::IndexMayReplaceBox =>
+            "a raw pointer might replace a box that the place is in while this index runs; compute the index in a `let` first, and before it, each pointer or earlier index that has to come first",
         Error::PartialMoveOutOfBox => "can't move only part of a box's value",
         Error::OtherImpl => "the impl that this calls doesn't give the type that is needed here",
         Error::Mixed(_) => "this mixes a named impl with another",
@@ -405,7 +409,7 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
         Error::Internal(flaw) => elaborate_flaw(flaw),
         Error::JumpOutOfFinally => "can't jump out of a `finally` block",
         Error::AwaitAfterChangedReceiver =>
-            "one argument can't `await` if another changes the way to the receiver",
+            "one argument can't `await` if another changes the way to the receiver, or if a raw pointer in this function might; compute the arguments in a `let` first",
         Error::LinearInFuture => "this future can be dropped, but it takes a value that can't",
         Error::DistantSupertrait =>
             "calling this supertrait's method through this `dyn` isn't supported yet",

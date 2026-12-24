@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a body can say that it needs `unsafe`.
 
 //! Filling the tree.
 
@@ -455,6 +456,12 @@ impl Context<'_> {
     }
 
     // About the whole body
+
+    pub(crate) fn note_unsafe(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        self.tree.is_unsafe = true;
+    }
 
     pub(crate) fn note_const_block(&mut self, expr: Expr)
         ensures { self.new ≡ self.old }

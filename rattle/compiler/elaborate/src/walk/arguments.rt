@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a receiver's target is always fixed before the arguments, and its borrow says if a raw pointer is why it is early.
 
 //! A call's arguments. A `&mut` that the source left implicit is only reserved in its turn, and
 //! borrowed after the others, so that they can read the place, as in `v.push(v.len())`.
@@ -13,7 +14,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 
 use crate::op::{Callee, Name, Op, Rvalue, Value};
-use crate::place::{Origin, Place, Step};
+use crate::place::{Origin, Place, Step, Use};
 use crate::walk::task::Task;
 use crate::walk::tasks::{Tasks, then};
 use crate::walk::{Delivery, Need, Walk};
@@ -153,12 +154,7 @@ impl<'a> Walk<'a> {
     {
         let mut it = Arguments::new(self.tree.span(expr));
 
-        // A write through a raw pointer could change where the place is, so then it is borrowed at once.
-        let may_move = matches!(self.lent_by(expr), Some(place) if self.has_raw_pointer(place));
-        let value = [later];
-        let during: &[Expr] = if may_move { &[] } else { &value };
-
-        let reference = self.reserve(expr, found, during, &mut it.reserved);
+        let reference = self.reserve(expr, found, &[later], &mut it.reserved);
         (it, reference)
     }
 
@@ -250,9 +246,11 @@ impl<'a> Walk<'a> {
             Rvalue::Borrow(Access::Unique, it.place)
         };
         let borrow = Op::Assign(it.argument, rvalue);
-        if self.open.draft.changes_a_pointer_to(it.place, it.position)
-            || self.may_redirect(it.place, it.position)
-        {
+        let is_exposed = self.may_redirect(it.place, it.position);
+        if is_exposed {
+            self.open.draft.mark(it.place, Use::Exposed);
+        }
+        if is_exposed || self.open.draft.changes_a_pointer_to(it.place, it.position) {
             if !self.open.draft.replace(it.position, borrow) {
                 self.cx.flaw(span, Flaw::UnbalancedDraft);
             }

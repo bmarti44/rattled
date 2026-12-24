@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an index that may replace its box is refused, and patterns that read nothing open no boxed slice.
 
 //! Expressions as places, and what may be done with each.
 
@@ -17,6 +18,7 @@ ghost { from RattleLemmas.Quantifiers use All };
 use crate::draft::ScopeId;
 use crate::op::Rvalue;
 use crate::place::{Local, Part, Place, Step, Use};
+use crate::walk::effects::Effect;
 use crate::walk::task::Task;
 use crate::walk::tasks::{Tasks, then};
 use crate::walk::{Walk, unnamed};
@@ -76,6 +78,9 @@ impl<'a> Walk<'a> {
             ExprKind::Index(base, index) => {
                 if self.only_opens_boxes(base, need) && !self.is_quiet(index) {
                     return self.index_first(todo, span, base, need, index, ty);
+                }
+                if self.has_exposed_box(base) && self.effect_of(index) != Effect::Reads {
+                    self.cx.report(self.tree.span(index), Error::IndexMayReplaceBox);
                 }
                 then!(
                     self,
@@ -522,9 +527,7 @@ impl<'a> Walk<'a> {
             && let Some(boxed) = self.box_place(base)
         {
             self.close_if_overwritten(boxed);
-            if let Some(content) = self.open.draft.opened_content(boxed, is_written)
-                && !self.may_change_unseen(base)
-            {
+            if let Some(content) = self.open.draft.opened_content(boxed, is_written) {
                 return todo.give_place(self, content);
             }
             if is_written {

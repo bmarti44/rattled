@@ -1,5 +1,7 @@
 # Typed bodies
 
+<!-- Changed by the Rattled project: when the borrow of a receiver comes first. -->
+
 A typed body is what elaboration hands to the borrow checker, the proof generator and lowering. It's MIR's structured control flow with the source's types, places, moves and names. Start with `specs/Syntax.antt`. `specs/Meaning.antt` says which typed body the Rattle types in `src/` stand for, and `compiler/lower` is proved to give its MIR, if `known` admits it.
 
 ## Big ideas
@@ -21,7 +23,7 @@ A typed body is what elaboration hands to the borrow checker, the proof generato
 | Moving out of an enum with several variants, or a struct with a written `Drop` | `unpack` empties the whole and fills its fields. |
 | A linear value | It has no drop, and the borrow checker requires a move. |
 | `*r = value` | `replace`, which needs no flag. |
-| `v.push(v.len())` | A `reserves` note, the other arguments, and then the borrow. If an argument assigns a pointer on the way to `v`, or that way has a raw pointer, the borrow comes first. |
+| `v.push(v.len())` | A `reserves` note, the other arguments, and then the borrow. If an argument assigns a pointer on the way to `v`, or runs code while unsafe code may have a pointer to one there, or if that way has a raw pointer, the borrow comes first. |
 | `slice[index]` | A place. An index past the end faults. |
 | `do .. finally` | The block is written at each way out, like a drop. |
 | A closure | A struct that is generic in its captures, and a separate body. That body has a lifetime parameter for each lifetime in the struct. |

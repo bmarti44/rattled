@@ -1,0 +1,49 @@
+error: a raw pointer might replace a box that the place is in while this index runs; compute the index in a `let` first, and before it, each pointer or earlier index that has to come first
+  --> replaced_boxes.rs:18:46
+   |
+18 |         let by_call = (*itself(pointer)).row[{
+   |                                              ^
+
+error: a raw pointer might replace a box that the place is in while this index runs; compute the index in a `let` first, and before it, each pointer or earlier index that has to come first
+  --> replaced_boxes.rs:22:53
+   |
+22 |         let by_cast = (*(pointer as *mut Rows)).row[{
+   |                                                     ^
+
+error: a raw pointer might replace a box that the place is in while this index runs; compute the index in a `let` first, and before it, each pointer or earlier index that has to come first
+  --> replaced_boxes.rs:26:43
+   |
+26 |         let by_index = (*pointer).rows[1][{
+   |                                           ^
+
+error: can't move a field out of a box in a function with a raw pointer or `unsafe` code, which may lead there; move all of it out first, as in `let value = *boxed;`, which frees the box, so use no pointer into it after that
+  --> replaced_boxes.rs:49:17
+   |
+49 |     let first = boxed.0;
+   |                 ^^^^^
+
+error: can't move only some elements out of a borrowed array in a function with a raw pointer or `unsafe` code, which may lead to the others; move the array first, as in `let [a, _] = { array };`, and use no pointer into it after that
+  --> replaced_boxes.rs:56:9
+   |
+56 |     let [first, _] = array;
+   |         ^^^^^^^^^^
+
+error: can't move only some elements out of a borrowed array in a function with a raw pointer or `unsafe` code, which may lead to the others; move the array first, as in `let [a, _] = { array };`, and use no pointer into it after that
+  --> replaced_boxes.rs:79:9
+   |
+79 |     let [first, _] = pair.0;
+   |         ^^^^^^^^^^
+
+error: a raw pointer might replace a box that the place is in while this index runs; compute the index in a `let` first, and before it, each pointer or earlier index that has to come first
+  --> replaced_boxes.rs:95:18
+   |
+95 |     elsewhere[0][{
+   |                  ^
+
+error: can't move only some elements out of a borrowed array in a function with a raw pointer or `unsafe` code, which may lead to the others; move the array first, as in `let [a, _] = { array };`, and use no pointer into it after that
+   --> replaced_boxes.rs:117:9
+    |
+117 |     let [_first, _] = array;
+    |         ^^^^^^^^^^^
+
+found 8 errors

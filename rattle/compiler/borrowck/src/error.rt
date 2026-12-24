@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an error for a part of a pinned variable that is assigned.
+// Changed by the Rattled project: an error for a part of a pinned variable that is assigned, and one for a borrow that a raw pointer needs.
 
 //! What a body can do wrong.
 
@@ -27,6 +27,8 @@ pub enum LoanKind {
     Matched,
     /// It is about to be borrowed as `&mut`, once a call's other arguments are ready.
     Reserved,
+    /// Only in an error: a raw pointer is why this unique borrow is there.
+    Exposed,
 }
 
 /// Something from the signature that may not live long enough.
@@ -125,6 +127,9 @@ impl Error {
 fn conflict_message(attempt: Use, kind: LoanKind) -> &'static str {
     if kind == LoanKind::Matched {
         return "a guard or an index can't change what it applies to";
+    }
+    if kind == LoanKind::Exposed {
+        return "this is used while all of it is mutably borrowed, since a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace the box or the reference on the way; borrow what is behind that once, as in `let all = &mut *boxed;`, or compute the arguments in a `let` first";
     }
     match attempt {
         Use::Read => "this is read while it is mutably borrowed",

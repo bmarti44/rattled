@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the index of a captured variable.
 
 //! A draft's places, and which one each variable of the source is.
 
@@ -118,6 +119,16 @@ impl Draft {
         ensures { bound result.now (λ it. place_end it.place) ≤ self.now.places }
     {
         &self.captured
+    }
+
+    /// The index of the variable that is there, whichever function declares it.
+    pub fn index_of(&self, place: Place) -> Option<usize> {
+        for index in 0..self.captured.len() {
+            if self.captured[index].place == place {
+                return Some(self.captured[index].variable.index());
+            }
+        }
+        self.variables.index_of(place)
     }
 
     /// Whether a place is all of an enclosing function's variable.

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts can be checked; writes that a pin forbids are marked.
+// Changed by the Rattled project: casts can be checked; writes that a pin forbids are marked, and borrows that a raw pointer needs.
 
 //! From a finished draft to a typed body.
 
@@ -13,7 +13,7 @@ ghost { from Rattle.elaborate.specs.Internal.Balance use IsPlain };
 ghost { from Rattle.elaborate.specs.Internal.Bound use bound };
 ghost {
   from Rattle.elaborate.specs.Internal.Drafting use
-    Declares, Has, HasOp, HasValue, IsBalanced, IsWhole
+    Declares, Has, HasOp, HasRvalue, HasValue, IsBalanced, IsWhole
 };
 ghost { from Rattle.elaborate.specs.Internal.Ends use op_terms, ty_end, value_terms };
 ghost {
@@ -57,7 +57,7 @@ use macro_names::MacroNames;
 use output::Output;
 use std::mem::replace;
 use std::slice::from_ref;
-use types::{Generics, Head, Item, ItemKind, LangItem, Table, Ty, Variance};
+use types::{Access, Generics, Head, Item, ItemKind, LangItem, Table, Ty, Variance};
 
 /// It keeps its memory from one body to the next.
 #[derive(Drop)]
@@ -415,6 +415,7 @@ impl Emitter {
                 self.deliver(cx, place, destination);
             }
             Op::Assign(place, rvalue) => {
+                let site = self.site_of_borrow(rvalue, site);
                 let value = self.rvalue(cx, rvalue);
                 let destination = self.destination(cx, place);
                 if let Rvalue::Checked(operator, ..) = rvalue
@@ -517,6 +518,17 @@ impl Emitter {
             Name::Question => "?",
         };
         self.builder.named(self.span, written)
+    }
+
+    /// Lets the borrow checker's error say that a raw pointer is why this borrow is there.
+    fn site_of_borrow(&self, rvalue: Rvalue, site: Site) -> Site
+        requires rvalue { HasRvalue self.now.draft rvalue }
+    {
+        match rvalue {
+            Rvalue::Borrow(Access::Unique, place) | Rvalue::Reborrow(Access::Unique, place)
+                if self.draft.places().is(place, Use::Exposed) => site.exposed(),
+            _ => site,
+        }
     }
 
     /// Tells the borrow checker of a write that a pin forbids, since only it knows when the variable is pinned.

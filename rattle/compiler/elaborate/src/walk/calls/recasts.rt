@@ -34,7 +34,7 @@ impl Walk<'_> {
         }
     }
 
-    fn is_transmute(&self, id: ItemId) -> bool {
+    pub(crate) fn is_transmute(&self, id: ItemId) -> bool {
         let Some(core) = self.cx.crate_of(LangItem::RefSlice) else {
             return false;
         };

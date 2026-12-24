@@ -1,0 +1,67 @@
+error: this is used while all of it is mutably borrowed, since a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace the box or the reference on the way; borrow what is behind that once, as in `let all = &mut *boxed;`, or compute the arguments in a `let` first
+  --> exposed_borrows.rs:23:22
+   |
+23 |     let other = &mut boxed.1;
+   |                      ^^^^^
+note: the borrow is at exposed_borrows.rs:21:20
+   |
+21 |     let one = &mut boxed.0;
+   |                    ^^^^^
+
+error: this is used while all of it is mutably borrowed, since a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace the box or the reference on the way; borrow what is behind that once, as in `let all = &mut *boxed;`, or compute the arguments in a `let` first
+  --> exposed_borrows.rs:33:22
+   |
+33 |     let other = &mut boxed.1;
+   |                      ^^^^^
+note: the borrow is at exposed_borrows.rs:31:20
+   |
+31 |     let one = &mut boxed.0;
+   |                    ^^^^^
+
+error: this is used while all of it is mutably borrowed, since a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace the box or the reference on the way; borrow what is behind that once, as in `let all = &mut *boxed;`, or compute the arguments in a `let` first
+  --> exposed_borrows.rs:39:21
+   |
+39 |     writer.out.push(writer.out.len() as u8 + next(&writer.size));
+   |                     ^^^^^^^^^^
+note: the borrow is at exposed_borrows.rs:39:5
+   |
+39 |     writer.out.push(writer.out.len() as u8 + next(&writer.size));
+   |     ^^^^^^^^^^
+
+error: one argument can't `await` if another changes the way to the receiver, or if a raw pointer in this function might; compute the arguments in a `let` first
+  --> exposed_borrows.rs:43:5
+   |
+43 |     writer.out.push(ready(1).await);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this is used while all of it is mutably borrowed, since a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace the box or the reference on the way; borrow what is behind that once, as in `let all = &mut *boxed;`, or compute the arguments in a `let` first
+  --> exposed_borrows.rs:52:39
+   |
+52 |         let twin = unsafe { ptr::read(&holder) };
+   |                                       ^^^^^^^
+note: the borrow is at exposed_borrows.rs:51:5
+   |
+51 |     holder.0.push({
+   |     ^^^^^^^^
+
+error: this is used while all of it is mutably borrowed, since a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace the box or the reference on the way; borrow what is behind that once, as in `let all = &mut *boxed;`, or compute the arguments in a `let` first
+  --> exposed_borrows.rs:61:73
+   |
+61 |         let twin = unsafe { mem::transmute_copy::<_, &mut &mut Vec<u8>>(&slot) };
+   |                                                                         ^^^^^
+note: the borrow is at exposed_borrows.rs:60:5
+   |
+60 |     slot.push({
+   |     ^^^^
+
+error: this is used while all of it is mutably borrowed, since a raw pointer in this function that can lead to more than a number, or a `transmute`, might replace the box or the reference on the way; borrow what is behind that once, as in `let all = &mut *boxed;`, or compute the arguments in a `let` first
+  --> exposed_borrows.rs:70:70
+   |
+70 |         let twin = unsafe { mem::transmute_copy::<_, Holder<'_, '_>>(&holder) };
+   |                                                                      ^^^^^^^
+note: the borrow is at exposed_borrows.rs:69:5
+   |
+69 |     holder.0.push({
+   |     ^^^^^^^^
+
+found 7 errors

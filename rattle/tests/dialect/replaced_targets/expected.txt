@@ -1,0 +1,15 @@
+safe call: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+drop: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+another type: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+receiver: [1, 0] [2]
+slice: [1, 5] [2]
+box: [1, 5] [2]
+sum: Sum(6) Sum(2)
+own deref: Point { x: 9, y: 5 } Point { x: 7, y: 0 }
+own index: Point { x: 9, y: 5 } Point { x: 3, y: 0 } Point { x: 7, y: 0 }
+both: Point { x: 22, y: 5 } Point { x: 11, y: 6 }
+own receiver: [1, 5] [2]
+slice of an array: [1, 5] [2]
+index: 4
+stay: [1, 2, 2] Point { x: 6, y: 0 } [4, 2, 3] Sum(7)
+parameters: [1, 4, 5, 4] (3, 4) true

@@ -1,0 +1,42 @@
+by reference: [1, 5] [2]
+by box: [2] [1, 5]
+by box, kept: [1, 5] [9]
+by sum: Sum(6) Sum(2)
+by loop: [1, 5] [2, 5] [3]
+by closure: [1, 5] [2]
+by payload: [1, 5] [2]
+by subslice: [1, 5] [2]
+by function: [1, 5] [2]
+box by range: [Point { x: 9, y: 5 }] Point { x: 7, y: 0 }
+box by range of one: Point { x: 9, y: 5 } Point { x: 7, y: 0 }
+receiver by range: [1, 5] [2]
+box by tuple: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+box by option: Point { x: 9, y: 5 } Point { x: 7, y: 0 }
+deque: [1, 5] [2] [3]
+split: [1, 5] [2]
+subslice: [1, 5] [2]
+by ref binding: (Point { x: 2, y: 5 }, Point { x: 11, y: 0 })
+by default binding: [Point { x: 3, y: 5 }, Point { x: 11, y: 5 }] Point { x: 12, y: 0 }
+option payload: Some(Point { x: 3, y: 5 }) Point { x: 11, y: 0 }
+manually: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+nested boxes: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+whole of a part: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+in a closure: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+owned by a closure: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+opened between: Point { x: 2, y: 1 } (Point { x: 11, y: 6 }, 9) Point { x: 13, y: 5 }
+in branches: Point { x: 2, y: 5 } Point { x: 4, y: 0 } Point { x: 11, y: 0 }
+in branches: Point { x: 11, y: 5 } Point { x: 1, y: 0 } Point { x: 2, y: 0 }
+by a write: Point { x: 13, y: 0 } Point { x: 3, y: 0 }
+by bytes: [1, 5] [2]
+box by bytes: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+by a pointer to a pointer: [1, 5] [2]
+by a pointer to a `NonNull`: [1, 5] [2]
+by a copied reference: [1, 5] [2]
+box by words: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+by a pointer to a cell: [1, 5] [2]
+box by a pointer to a cell: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+transmuted: [1, 5] [2]
+box transmuted: Point { x: 2, y: 5 } Point { x: 11, y: 0 }
+holder transmuted: [1, 5] [2]
+shared transmuted: Point { x: 9, y: 5 } Point { x: 7, y: 0 }
+by read and write: Point { x: 12, y: 5 } Point { x: 11, y: 0 }

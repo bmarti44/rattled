@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a body can say that it needs `unsafe`.
 
 //! Reading a finished tree, whose indices are in range.
 
@@ -64,6 +65,11 @@ impl<'a> ClosedTree<'a> {
     #[inline]
     pub fn settings(&self) -> Settings {
         self.tree.settings
+    }
+
+    /// Whether anything in it needs `unsafe`, or makes a raw pointer.
+    pub fn is_unsafe(&self) -> bool {
+        self.tree.is_unsafe
     }
 
     pub fn is_constant(&self, expr: Expr) -> bool {

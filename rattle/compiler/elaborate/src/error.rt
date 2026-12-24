@@ -116,8 +116,12 @@ pub enum Error {
     DistantSupertrait,
     /// Only part of a box's value is moved. The rest would have to be dropped later, with the box.
     PartialMoveOutOfBox,
-    /// Moving a field out of a box moves the others too, so a raw pointer into it would dangle.
+    /// Moving a field out of a box moves the others too, so a raw pointer into it could dangle.
     EmptiesAddressedBox,
+    /// The same, where a pattern moves only some elements out of an array that the function borrows.
+    EmptiesBorrowedArray,
+    /// An index may replace a box, through a raw pointer, that has been opened on the way to what is indexed.
+    IndexMayReplaceBox,
     /// On the way to a pointer that is written through, only some `*`s and `[]`s have a mutable form.
     PartlyMutablePath,
     ClaimInConstant,

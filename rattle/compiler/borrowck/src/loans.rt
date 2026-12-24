@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a conflict says if a raw pointer is why the borrow is there.
 
 //! Checks that nothing disturbs a place while it is borrowed.
 //!
@@ -246,13 +247,13 @@ impl Loans {
             let loan = facts.loan(id);
             let conflict = self.first_conflict(context, facts, tables, unheld, id, loan);
             if let Some((step, attempt)) = conflict {
-                let borrow = facts.span_of(context, loan.issued);
+                let borrow = context.function.site(facts.step(loan.issued).point);
                 errors.push((
                     facts.span_of(context, step),
                     Error::Conflict {
                         attempt,
-                        kind: loan.kind,
-                        borrow,
+                        kind: if borrow.is_exposed() { LoanKind::Exposed } else { loan.kind },
+                        borrow: borrow.span(),
                     },
                 ));
             }

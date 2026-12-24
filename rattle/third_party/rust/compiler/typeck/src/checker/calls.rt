@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a call says whether it needs `unsafe`, and whether its callee has bounds.
 
 //! Paths and calls.
 
@@ -618,6 +619,7 @@ impl<'src> Checker<'src> {
     pub(super) fn require_unsafe(&mut self, span: Span)
         ensures { self.new.cx ≡ self.old.cx }
     {
+        self.cx.note_unsafe();
         if !self.is_unsafe {
             self.report(span, Error::NeedsUnsafe);
         }

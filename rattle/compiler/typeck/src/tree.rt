@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it tells its settings.
+// Changed by the Rattled project: it tells its settings; a body can say that it needs `unsafe`.
 
 //! The typed tree, stored flat. Its types are in the body's [`types::Inference`].
 
@@ -138,6 +138,8 @@ pub(crate) fn is_in(inner: Span, outer: Span) -> bool {
 pub struct Tree {
     pub(crate) settings: Settings,
     pub(crate) forwarded: Option<Initializer>,
+    /// Whether anything in it needs `unsafe`, or makes a raw pointer.
+    pub(crate) is_unsafe: bool,
     /// Each is a `Value`.
     pub(crate) const_blocks: Vec<u32>,
     pub(crate) strings: Vec<(ItemId, Vec<u8>)>,
@@ -173,6 +175,7 @@ impl Tree {
         Tree {
             settings: Settings::all_off(),
             forwarded: None,
+            is_unsafe: false,
             const_blocks: Vec::new(),
             strings: Vec::new(),
             string_ids: HashMap::new(),
@@ -231,6 +234,7 @@ impl Tree {
         self.hidden = None;
         self.real_witnesses.clear();
         self.forwarded = None;
+        self.is_unsafe = false;
         self.const_blocks.clear();
         self.strings.clear();
         self.string_ids = HashMap::new();

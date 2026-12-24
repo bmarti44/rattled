@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a draft remembers its last statement that may run other code.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Draft {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -29,7 +30,7 @@ draft-impl-Draft-add_values = record {
       × (now.self.old.terms ≤ now.self-initial.old.terms)
       × IsDraft it.places it.parameters it.variables it.captured it.slice_parts it.ops it.values
           it.types it.keys it.scopes it.spare it.extended it.frames it.nesting it.emptied it.opened
-          it.tails it.is_reachable;
+          it.tails it.code_end it.is_reachable;
 }
 
 abbrev pub draft-impl-Draft-assigns : draft-impl-Draft-assigns-given {0}
