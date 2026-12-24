@@ -1,10 +1,12 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: `FoldState` sets a hasher's state.
+// Changed by the Rattled project: `FoldState` sets a hasher's state, and a block's second factor has the state too.
 
-//! A fast hasher that isn't cryptographic. Its seed is fixed, so whoever picks the keys can make them collide.
+//! A fast hasher that isn't cryptographic. A map's builder gives it a seed, and we know of no keys that collide
+//! under every seed.
 //!
-//! It multiplies 16 bytes at a time to 128 bits, and joins the halves by xor.
-//! This is adapted from `FoldHasher` in the earlier Rattle's core, and gives the same hashes.
+//! It multiplies 16 bytes at a time to 128 bits, and joins the halves by xor. Both factors have the state, the
+//! second with its halves swapped, so that no block can cancel it, and swapping a block's words changes the hash.
+//! This is adapted from `FoldHasher` in the earlier Rattle's core.
 
 use crate::hash::{Hash, Hasher};
 use crate::intrinsics::{carrying_mul_add, truncating_cast, wrapping_add};
@@ -53,7 +55,7 @@ impl FoldHasher {
     pub(crate) fn mix_two(&mut self, first: u64, second: u64)
         ensures { self.new ≡ specs.hash.mix_two first second self.old }
     {
-        self.state = folded_multiply(first ^ wrapping_add(self.state, 16), second ^ MULTIPLIER);
+        self.state = fold_two(first, second, wrapping_add(self.state, 16));
     }
 
     #[inline]
@@ -70,10 +72,10 @@ impl FoldHasher {
         let mut at = 0;
         while len - at > 16 {
             at += 16;
-            state = folded_multiply(read_u64(bytes, at - 8) ^ state, read_u64(bytes, at) ^ MULTIPLIER);
+            state = fold_two(read_u64(bytes, at - 8), read_u64(bytes, at), state);
         }
         let first = if len < 16 { 8 } else { len - 8 };
-        self.state = folded_multiply(read_u64(bytes, first) ^ state, read_u64(bytes, len) ^ MULTIPLIER);
+        self.state = fold_two(read_u64(bytes, first), read_u64(bytes, len), state);
     }
 }
 
@@ -129,6 +131,14 @@ impl Hasher for FoldHasher {
     fn write_usize(&mut self, i: usize) {
         self.write_u64(i as u64);
     }
+}
+
+/// Two words, with the state in both factors.
+#[inline]
+fn fold_two(first: u64, second: u64, state: u64) -> u64
+    ensures { result ≡ specs.hash.fold_two first second state }
+{
+    folded_multiply(first ^ state, second ^ MULTIPLIER ^ state.rotate_left(32))
 }
 
 #[inline]

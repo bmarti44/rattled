@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a test that a map's seed differs between runs.
+# Changed by the Rattled project: tests that a map's seed differs between runs, and of keys that an attacker picks.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:rules.bzl", "rattle_binary")
@@ -100,6 +100,14 @@ program_test(
     proved = False,
     root = "named_ranges.rt",
     status = 7,
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "chosen_keys",
+    srcs = ["chosen_keys.rs"],
+    interpret = False,
+    root = "chosen_keys.rs",
     deps = ["//library/std"],
 )
 

@@ -1,9 +1,10 @@
 -- Modified by Anthropic, 2026-12-14
--- Changed by the Rattled project: what a builder's hashers start from depends on the builder, and the
--- default builder has a seed.
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder, the default
+-- builder has a seed, and a block's second factor has the state too.
 
 -- What a hasher does with what is written to it. The collections need only that these are functions.
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use rotate_left
 from RattleIntegers.Integer use modulo, ℤ
 from native.Bool use leb, ltb
 from native.List use length
@@ -114,9 +115,13 @@ folded a b = bit_xor (a * b % 2 ^ 64) (a * b / 2 ^ 64)
 abbrev pub mix : (word len state : ℕ) → ℕ
 mix word len state = folded (bit_xor state word) (bit_xor multiplier (shifted len 1))
 
+-- Two words, with the state in both factors.
+abbrev pub fold_two : (first second state : ℕ) → ℕ
+fold_two first second state =
+    folded (bit_xor first state) (bit_xor (bit_xor second multiplier) (rotate_left 64 state 32))
+
 abbrev pub mix_two : (first second state : ℕ) → ℕ
-mix_two first second state =
-    folded (bit_xor first ((state + 16) % 2 ^ 64)) (bit_xor second multiplier)
+mix_two first second state = fold_two first second ((state + 16) % 2 ^ 64)
 
 abbrev pub mix_wide : (number state : ℕ) → ℕ
 mix_wide number = mix_two (number % 2 ^ 64) (number / 2 ^ 64 % 2 ^ 64)
@@ -144,8 +149,7 @@ read_short bytes =
         0)
 
 abbrev pub block : (bytes : List ℕ) (first second state : ℕ) → ℕ
-block bytes first second state =
-    folded (bit_xor (read_u64 bytes first) state) (bit_xor (read_u64 bytes second) multiplier)
+block bytes first second state = fold_two (read_u64 bytes first) (read_u64 bytes second) state
 
 abbrev pub blocks : (bytes : List ℕ) (start count : ℕ) → ℕ
 blocks _ start zero = start
