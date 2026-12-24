@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a module read behind given arguments is known as such.
 
 //! What a module exports, and what a file has asked of other modules' tables.
 
@@ -208,6 +209,8 @@ pub struct ModuleExports {
     pub takes: u32,
     /// what a `use` line has given to the module ([`ModuleExports::at`]). In another module's row it is over that module's parameters
     pub taken_at: Passes,
+    /// a path has come to this module, which takes no terms, from one that was given some. No line brings it, so no row says so
+    pub behind_terms: bool,
     /// Of a named block's table (`mod X where`), whose `module` is `lib.File.X`: the bytes of `lib.File`, the module whose text has the block. Else 0
     pub block_in: usize,
 }
@@ -1023,6 +1026,7 @@ impl ModuleExports {
             beside_a_child,
             takes: self.takes,
             taken_at: self.taken_at.clone(),
+            behind_terms: false,
             block_in: self.block_in,
             syntax: self.syntax.clone(),
             identity: self.identity.clone(),
@@ -1044,6 +1048,7 @@ impl ModuleExports {
             beside_a_child: Vec::new(),
             takes: 0,
             taken_at: Default::default(),
+            behind_terms: false,
             block_in: 0,
             syntax: Vec::new(),
             identity: String::new(),
@@ -1085,6 +1090,11 @@ impl ModuleExports {
     /// Whether it was taken with nothing for its terms, so that a line may still apply it.
     pub(crate) fn wants_its_terms(&self) -> bool {
         self.taken_at == Passes::wanting()
+    }
+
+    /// Whether no line may bring it: terms were given on the way to it that it, or a module behind it, does not get.
+    pub(crate) fn lost_terms(&self) -> bool {
+        self.wants_its_terms() || self.behind_terms
     }
 
     /// What `row` gives to its module, where this table was taken.

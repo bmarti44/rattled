@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a set keeps the arguments of its entries' lines below a `mod _`, or such an entry is refused.
 
 //! Entering a group's rows and auxiliary definitions, and what the scope checker asks of the session.
 
@@ -1693,8 +1694,21 @@ impl Elaborating {
                     unreachable!("a set is named by a global's head")
                 };
                 match self.members_written_out(set, (passes.clone(), &here)) {
-                    Some(members) => g.ast.bring(name, &members),
-                    None => {
+                    Ok(members) => g.ast.bring(name, &members),
+                    Err(Some(set)) => {
+                        let name_of_set = found::row(self.table.whether_it_waits_or_not(set));
+                        let finding =
+                            crate::matter::scope::Finding::PassedOnAtLevelsThatAreNotGiven {
+                                name: name_of_set,
+                            };
+                        let refusal = ScopeError {
+                            span: g.ast.span(name),
+                            message: crate::message::Message::of(finding),
+                            kind: Default::default(),
+                        };
+                        (g.ast).replace(name, crate::ast::Tm::Refused(Box::new(refusal)));
+                    }
+                    Err(None) => {
                         let finding =
                             crate::matter::resource_limit::Finding::SetStandsForTooManyEntries {
                                 set: Box::new(found::row(self.table.get(set))),
@@ -1757,14 +1771,14 @@ impl Elaborating {
     }
 
     /// The members of `set` in order, each as a text names it and with whether it is marked `←`; where it lists a set, that set's.
-    /// `None`: they are more than [`SET_ENTRIES_MAX`]. (By a work list: sets nest as deep as a text likes. A set that is listed twice
+    /// `Err`: they are more than [`SET_ENTRIES_MAX`], or the set that is named there gives an entry terms over parameters for which nothing is given. (By a work list: sets nest as deep as a text likes. A set that is listed twice
     /// is written out twice, as its list would be, so thirty sets that each list the one before twice stand for 2³⁰ entries: hence the bound.)
     /// `passes`: what the set's name passes. It goes on to the members of the set's own module, and into what the others' names pass there.
     fn members_written_out(
         &self,
         set: GlobalId,
         (passes, here): (crate::ast::Passes, &crate::elab::ModulePrefix),
-    ) -> Option<Vec<(crate::ast::Head, bool)>> {
+    ) -> Result<Vec<(crate::ast::Head, bool)>, Option<GlobalId>> {
         use crate::ast::Head;
         use antt_tree::rows::Block;
         let mut out = Vec::new();
@@ -1831,12 +1845,14 @@ impl Elaborating {
                     entry.passes.at(shared(around), &passes)
                 }
                 // (its blocks have no parameter)
-                _ if instances => entry.passes.at((0, 0), &passes),
-                _ => Default::default(),
+                _ => entry.passes.at((0, 0), &passes),
             };
             // (levels over parameters for which nothing is given are the tactic's to find)
             let its = Some(its).filter(|it| instances || it.all_given());
             let its = its.unwrap_or_default();
+            if !instances && entry.passes.rows().next().is_some() && its.rows().next().is_none() {
+                return Err(Some(at));
+            }
             open.push((at, done + 1, passes, root));
             let kernel = self.table.whether_it_waits_or_not(e.0).kernel;
             // (the key of a group cites what stands in a tactic's list)
@@ -1850,13 +1866,13 @@ impl Elaborating {
                     let goes_on = entry.passes.is_empty() && file(e.0) == file(at);
                     open.push((e.0, 0, its, if goes_on { root } else { e.0 }));
                 }
-                _ if out.len() == SET_ENTRIES_MAX && !instances => return None,
+                _ if out.len() == SET_ENTRIES_MAX && !instances => return Err(None),
                 // (a text names a constructor by the constructors that share its name: here, that one)
                 KernelRef::Con(_) => out.push((Head::Con(vec![e.0]), e.1)),
                 _ => out.push((Head::Global(e.0, its), e.1)),
             }
         }
-        Some(out)
+        Ok(out)
     }
 }
 
@@ -1975,6 +1991,16 @@ pub(super) fn ruleset_members(
         {
             let in_a_section = !public;
             let finding = crate::matter::scope::Finding::SetUnderParameters { in_a_section };
+            return Err(ElabError::of(span, finding));
+        }
+        // (such a line's terms are over parameters that the set outlives)
+        if let Some(antt_text::show::Step::Terms(line)) = passes.steps().first()
+            && let around = &table.whether_it_waits_or_not(GlobalId(*line)).module.blocks
+            && (around.last()).is_some_and(|it| it.0.module.0 < antt_tree::rows::Block::NAMED)
+            && blocks.last().is_none_or(|it| !it.0.module.is_named())
+            && around.iter().any(|it| it.1 > 0 || it.2 > 0)
+        {
+            let finding = crate::matter::scope::Finding::EntryOfARulesetIsGivenArguments;
             return Err(ElabError::of(span, finding));
         }
         match row.kernel {

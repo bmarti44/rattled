@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a field of `ModuleExports` is new.
 
 //! From source text to what [`crate::decide`] reads: antt's own parser and scope checker, driven by
 //! a session that admits every group by its names alone. Nothing is elaborated here and the clause
@@ -404,6 +405,7 @@ impl Reader {
     pub fn new() -> Reader {
         let nothing = std::sync::Arc::new(ModuleExports {
             taken_at: Default::default(),
+            behind_terms: false,
             block_in: 0,
             takes: Default::default(),
             module: String::new(),

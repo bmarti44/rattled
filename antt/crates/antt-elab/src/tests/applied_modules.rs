@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of arguments that a line gives and the next would drop.
 
 //! A file's `mod … where` line, and `use` lines that apply a module.
 
@@ -1944,4 +1945,269 @@ fn a_goal_is_not_shown_behind_a_name_that_a_block_has_given_to_another_module() 
     let goal = c.decls.iter().find_map(|d| d.goals.first()?.goal.as_ref());
     let shown = &goal.expect("a goal").glued;
     assert!(!shown.contains("Q.count"), "{shown}");
+}
+
+/// `entry`, checked as `lib.App` beside `lib.Base` and the modules `among`.
+fn checked_among(among: &[(&str, &str)], entry: &str) -> Checked {
+    let own = [("lib.Base", BASE)]
+        .into_iter()
+        .chain(among.iter().copied());
+    let texts = Map::from_iter(own.map(|(name, text)| (name.to_string(), text.to_string())));
+    let entry = entry.to_string();
+    antt_terms::with_large_stack(move |stack| {
+        let opts = CheckOptions::on(stack);
+        check_with(&entry, "lib.App", &mut MemoryModules(texts), opts)
+    })
+}
+
+/// The first of the entry's declarations that is not admitted, with the kind of its error, or that of the line that stops the file.
+fn first_refusal(among: &[(&str, &str)], entry: &str) -> String {
+    let c = checked_among(among, entry);
+    if let Some(why) = &c.stopped {
+        return format!("stopped {}", why.kind.name());
+    }
+    let refused = c.decls.iter().find(|d| d.status != Status::Admitted);
+    refused.map_or(String::new(), |d| {
+        format!("{} {}", d.name, d.errors[0].kind.name())
+    })
+}
+
+/// Terms that a line gives are not dropped behind a module that takes none: an instance would be looked up in their place.
+#[test]
+fn a_module_that_takes_no_terms_does_not_hide_that_some_were_given() {
+    let head = "from lib.Base use ℕ, zero, ◌≡◌, refl\nfrom lib.Inst use other, some\n";
+    for (lines, name, is) in [
+        ("use lib.Q as N\n", "N.Kid.got", ""),
+        ("use lib.A ⦃c = other⦄ as N\n", "N.Q.Kid.got", "x Scope"),
+        (
+            "use lib.A ⦃c = other⦄ as N\nfrom N.Q.Kid ⦃c = some⦄ use got\n",
+            "got",
+            "",
+        ),
+    ] {
+        let text = format!("{head}{lines}\nx : {name} ≡ zero\nx = refl\n");
+        assert_eq!(first_refusal(&HIDDEN, &text), is, "{lines}");
+    }
+    let line =
+        format!("{head}use lib.A ⦃c = other⦄ as N\nfrom N.Q.Kid use got\n\nx : ℕ\nx = got\n");
+    assert_eq!(first_refusal(&HIDDEN, &line), "got Scope");
+}
+
+/// What a line gives an entry holds below the block of the set too, or the set is refused.
+#[test]
+fn a_set_does_not_lose_the_terms_that_a_line_gives_its_members() {
+    let header = "from lib.Base use ℕ, ◌≡◌\nfrom lib.Mon use nat, other\nuse lib.Props nat as N\nuse lib.Props (other nat) as O\n";
+    let line = "from lib.Props nat use ε-left\n";
+    let set = "ruleset r = ε-left\n";
+    let own = "  k : ℕ\n  k = n\n";
+    let not_found = "RewriteNoOccurrence";
+    for (text, at_another) in [
+        (format!("{line}\n{set}"), not_found),
+        (format!("mod _ where\n  {line}\n  {set}"), not_found),
+        (
+            format!("{line}\nmod _ (n : ℕ) where\n{own}\n  {set}"),
+            not_found,
+        ),
+        (
+            format!("mod _ (n : ℕ) where\n  {line}\n{own}\n  {set}"),
+            "Scope",
+        ),
+    ] {
+        for (module, is) in [("N", ""), ("O", at_another)] {
+            let is = if at_another == "Scope" { "Scope" } else { is };
+            let text =
+                format!("{text}\np : (x : ℕ) → {module}.◌·◌ {module}.ε x ≡ x\np x = simp r\n");
+            assert_eq!(refusal(header, &text), is, "{text}");
+        }
+    }
+    // (a named block's own set is named in the block alone)
+    let within = "  mod Z where\n    ruleset r = ε-left\n\n    p : (x : ℕ) → N.◌·◌ N.ε x ≡ x\n    p x = simp r\n";
+    let text = format!("mod _ (n : ℕ) where\n  {line}\n{own}\n{within}");
+    assert_eq!(refusal(header, &text), "");
+    // (the parameters of the file's own line hold as long as the set)
+    let header = "from lib.Base use ℕ\nfrom lib.Mon use nat\nmod App (n : ℕ) where\n";
+    assert_eq!(refusal(&format!("{header}{line}"), set), "");
+}
+
+/// `lib.A` and `lib.B` take an instance, and pass on a module that takes one too, past `lib.Q` or with its level.
+const HIDDEN: [(&str, &str); 7] = [
+    (
+        "lib.Inst",
+        "from lib.Base use Some, zero, suc\n\nabbrev pub other : Some\nother = record { n = suc zero }\n\ninstance abbrev pub some : Some\nsome = record { n = zero }\n",
+    ),
+    ("lib.Q", "pub mod Kid\n"),
+    (
+        "lib.Q.Kid",
+        "from lib.Base use Some, ℕ\nmod Kid ⦃c : Some⦄ where\n\nabbrev pub got : ℕ\ngot = c.n\n",
+    ),
+    (
+        "lib.K",
+        "from lib.Base use Some, ℕ\nmod K {ℓ} ⦃c : Some⦄ where\n\nabbrev pub got : ℕ\ngot = c.n\n",
+    ),
+    ("lib.Own", OWN),
+    (
+        "lib.A",
+        "from lib.Base use Some\nmod A ⦃c : Some⦄ where\npub use lib.Q as Q\n",
+    ),
+    (
+        "lib.B",
+        "from lib.Base use Some\nmod B ⦃c : Some⦄ where\npub use lib.K {0} as K\npub use lib.K {0} ⦃c = c⦄ as Given\npub use lib.Own {0} as O\n",
+    ),
+];
+
+/// A line that brings a module from behind given terms would hide them from whoever reads the file, so it is refused.
+#[test]
+fn a_module_behind_given_terms_is_not_brought() {
+    let head = "from lib.Base use ℕ, zero, ◌≡◌, refl\nfrom lib.Inst use other, some\nuse lib.A ⦃c = other⦄ as N\n";
+    let below = [
+        ("lib.App.A", HIDDEN[5].1),
+        (
+            "lib.App.C",
+            "from lib.Inst use other\npub use lib.App.A ⦃c = other⦄ as P\n",
+        ),
+    ];
+    let among = Vec::from_iter(HIDDEN.into_iter().chain(below));
+    let refused = "stopped Scope";
+    let cases = [
+        ("pub use N.Q as R\n", refused),
+        // (the modules below read a private name too)
+        ("use N.Q as R\n", refused),
+        ("pub from lib.A ⦃c = other⦄ use Q as R\n", refused),
+        ("pub use lib.Q as R\n", ""),
+        ("pub from N.Q.Kid ⦃c = other⦄ use got\n", ""),
+    ];
+    let found = cases.map(|(line, _)| {
+        let text = format!("{head}{line}\nx : ℕ\nx = zero\n");
+        (line, first_refusal(&among, &text))
+    });
+    assert_eq!(found, cases.map(|(line, is)| (line, is.to_string())));
+    let line = format!("{head}use N.Q as R\n\nx : ℕ\nx = zero\n");
+    let said = (checked_among(&among, &line).stopped).map(|why| why.message.to_string());
+    let said = said.expect("the line is refused");
+    assert!(
+        said.contains("take its names from it, as in `from N.Q use x`"),
+        "{said}"
+    );
+    let glob = format!("{head}mod A\nmod C\nuse C.P.*\n\nx : Q.Kid.got ≡ zero\nx = refl\n");
+    assert_eq!(first_refusal(&among, &glob), "x Scope");
+}
+
+/// A glob leaves such a module out. So that its name does not come to mean another module, no second glob brings one under it.
+#[test]
+fn a_module_that_a_glob_leaves_out_keeps_its_name_from_other_globs() {
+    let own = [
+        ("lib.App.A", HIDDEN[5].1),
+        (
+            "lib.App.C",
+            "from lib.Inst use other\npub use lib.App.A ⦃c = other⦄ as P\npub use lib.App.A ⦃c = other⦄ as O\n",
+        ),
+        ("lib.App.D", "pub use lib.Inst as Q\n"),
+    ];
+    let among = Vec::from_iter(HIDDEN.into_iter().chain(own));
+    let refused = "stopped Scope";
+    let cases = [
+        ("use D.*\n", ""),
+        ("use C.P.*\nuse D.*\n", refused),
+        ("use D.*\nuse C.P.*\n", refused),
+        // (a line that names the module covers both)
+        ("use C.P.*\nuse D.*\nuse D.Q\n", ""),
+        // (what two globs leave out means nothing here)
+        ("use D.Q\nuse C.P.*\nuse C.O.*\n", ""),
+    ];
+    let found = cases.map(|(lines, _)| {
+        let text = format!(
+            "from lib.Base use Some\nmod A\nmod C\nmod D\n{lines}\nx : Some\nx = Q.other\n"
+        );
+        (lines, first_refusal(&among, &text))
+    });
+    assert_eq!(found, cases.map(|(lines, is)| (lines, is.to_string())));
+}
+
+/// A stated limit (docs/packaging.md, "Passing on"): an item that a module passes on with no arguments is looked up anew at each use, also where a line gave
+/// that module terms. A line that gives the item's own module its terms means those.
+#[test]
+fn an_item_passed_on_without_arguments_is_looked_up_at_its_use() {
+    let passes = |line: &str| {
+        format!(
+            "from lib.Base use Some, ℕ\nmod Through ⦃c : Some⦄ where\n{line}\n\nabbrev pub inside : ℕ\ninside = got\n"
+        )
+    };
+    let bare = passes("pub from lib.Q.Kid use got");
+    let given = passes("pub from lib.Q.Kid ⦃c = c⦄ use got");
+    let own = [("lib.Bare", bare.as_str()), ("lib.Given", given.as_str())];
+    let among = Vec::from_iter(HIDDEN.into_iter().chain(own));
+    let cases = [
+        ("use lib.Bare ⦃c = other⦄ as N\n", "N.inside", "suc zero"),
+        ("use lib.Bare ⦃c = other⦄ as N\n", "N.got", "zero"),
+        ("from lib.Bare ⦃c = other⦄ use got\n", "got", "zero"),
+        ("use lib.Given ⦃c = other⦄ as N\n", "N.got", "suc zero"),
+        ("from lib.Q.Kid ⦃c = other⦄ use got\n", "got", "suc zero"),
+    ];
+    let found = cases.map(|(line, name, is)| {
+        let head = "from lib.Base use ℕ, zero, suc, ◌≡◌, refl\nfrom lib.Inst use other, some\n";
+        let text = format!("{head}{line}\nx : {name} ≡ {is}\nx = refl\n");
+        (line, name, first_refusal(&among, &text))
+    });
+    let expected = cases.map(|(line, name, _)| (line, name, String::new()));
+    assert_eq!(found, expected);
+}
+
+/// Levels that a line gives do not stand for the terms that it leaves out.
+#[test]
+fn levels_alone_do_not_hide_that_terms_are_not_given() {
+    let head = "from lib.Base use ℕ, zero, suc, ◌≡◌, refl\nfrom lib.Inst use other, some\nuse lib.B ⦃c = other⦄ as N\n";
+    let cases = [
+        ("", "N.K.got ≡ zero", "refl", "x Scope"),
+        ("use N.K as R\n", "R.got ≡ zero", "refl", "x Scope"),
+        ("", "N.Given.got ≡ suc zero", "refl", ""),
+        (
+            "from lib.K {0} ⦃c = some⦄ use got\n",
+            "got ≡ zero",
+            "refl",
+            "",
+        ),
+        ("", "N.O.count ≡ zero", "N.O.count-zero", ""),
+        ("use N.O as R\n", "R.count ≡ zero", "R.count-zero", ""),
+    ];
+    let found = cases.map(|(line, ty, x, _)| {
+        let text = format!("{head}{line}\nx : {ty}\nx = {x}\n");
+        (ty, first_refusal(&HIDDEN, &text))
+    });
+    assert_eq!(found, cases.map(|(_, ty, _, is)| (ty, is.to_string())));
+}
+
+/// A set of a module that takes parameters is not used without them if a line gives an entry terms: at which ones it holds would not be known.
+#[test]
+fn a_set_without_its_parameters_does_not_lose_the_terms_of_an_entry() {
+    let set = "from lib.Props nat use ε-left\n\npub ruleset r = ε-left\n";
+    let [plain, terms, levels] = ["", "mod Terms (n : ℕ) where\n", "mod Levels {ℓ} where\n"]
+        .map(|line| format!("from lib.Base use ℕ\nfrom lib.Mon use nat\n{line}{set}"));
+    let among = [
+        ("lib.Mon", MON),
+        ("lib.Props", PROPS),
+        ("lib.Plain", plain.as_str()),
+        ("lib.Terms", terms.as_str()),
+        ("lib.Levels", levels.as_str()),
+    ];
+    let head = "from lib.Base use ℕ, zero, ◌≡◌\nfrom lib.Mon use nat, other\nuse lib.Props nat as N\nuse lib.Props (other nat) as O\n";
+    let not_found = "p RewriteNoOccurrence";
+    let cases = [
+        ("from lib.Plain use r\n", "r", "", not_found),
+        ("from lib.Terms zero use r\n", "r", "", not_found),
+        ("from lib.Levels {0} use r\n", "r", "", not_found),
+        ("use lib.Terms zero as T\n", "T.r", "", not_found),
+        ("from lib.Terms use r\n", "r", "p Scope", "p Scope"),
+        ("from lib.Levels use r\n", "r", "p Scope", "p Scope"),
+        ("use lib.Terms as T\n", "T.r", "p Scope", "p Scope"),
+    ];
+    let found = cases.map(|(line, r, ..)| {
+        let at = |module: &str| {
+            let of = format!("(x : ℕ) → {module}.◌·◌ {module}.ε x ≡ x");
+            let text = format!("{head}{line}\np : {of}\np x = simp {r}\n");
+            first_refusal(&among, &text)
+        };
+        (line, at("N"), at("O"))
+    });
+    let expected = cases.map(|(line, _, n, o)| (line, n.to_string(), o.to_string()));
+    assert_eq!(found, expected);
 }

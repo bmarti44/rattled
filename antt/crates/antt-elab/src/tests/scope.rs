@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a field of `ModuleExports` is new.
 
 //! Scope-checking tests (spec §3): names to binders and globals, operators and
 //! left-hand sides through their declared fixities, patterns, the resolution table — driven by
@@ -3544,6 +3545,7 @@ fn mentions_walks_a_shared_term_once() {
 fn each_way_of_asking_a_table_leaves_its_mark() {
     let table = |module: &str, whole: bool| ModuleExports {
         taken_at: Default::default(),
+        behind_terms: false,
         block_in: 0,
         takes: Default::default(),
         module: module.into(),
@@ -3816,6 +3818,7 @@ fn what_named_tables_keep_is_what_a_walk_of_the_map_finds() {
     let table = |module: &str| {
         std::sync::Arc::new(ModuleExports {
             taken_at: Default::default(),
+            behind_terms: false,
             block_in: 0,
             takes: Default::default(),
             module: module.into(),

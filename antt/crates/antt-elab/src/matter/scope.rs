@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `imports-clash` is also for one operator with two fixities.
+// Changed by the Rattled project: `imports-clash` is also for one operator with two fixities, and `entry-of-a-ruleset-is-given-arguments` and `module-behind-given-terms` are new.
 
 //! `Scope`: what the scope checker finds. So far: most of what it finds at one leaf of a `use` line
 //! (`Scoper::import_item`); a dotted name of a term that leads into a module which has no such name; a dotted name that is all a module's path, that a module bars, before whose last dot nothing is in scope, or whose first name a declaration hides; a field that the file may not name; a name that is a row of the module's table already, whoever wants it again; and much of what it refuses of a declaration, a
@@ -339,6 +339,8 @@ pub enum Finding in Scope {
     NoLevelOfTheModuleLine = "no-level-of-the-module-line" { name: NamedItem },
     /// A module passes a name on at arguments over its own parameters, and the path takes that module without them.
     PassedOnAtLevelsThatAreNotGiven = "passed-on-at-levels-that-are-not-given" { name: NamedItem },
+    /// A line would bring a module that takes no terms from behind one that was given some.
+    ModuleBehindGivenTerms = "module-behind-given-terms" { name: NamedItem },
     /// A `use` line gives levels to a path that names no module, or takes a glob or a name of a child module from it. The error's place is the path.
     LevelsReachNoModule = "levels-reach-no-module",
     /// A `where`-bound function has the name of a variable that would hide it wherever it could be used.
@@ -586,6 +588,8 @@ pub enum Finding in Scope {
     EntryOfInstancesIsNoInstance = "entry-of-instances-is-no-instance",
     /// An entry of `instances` in a module or block with parameters comes from a `use` line that applies its module.
     EntryOfInstancesIsGivenArguments = "entry-of-instances-is-given-arguments",
+    /// An entry of a `ruleset` comes from a `use` line that gives its module terms and stands in a `mod _` under parameters.
+    EntryOfARulesetIsGivenArguments = "entry-of-a-ruleset-is-given-arguments",
     /// A set stands in a named block, the file's own line or a block around it has parameters, and it is `pub` or stands in a `mod _` there. The error's place is the first entry.
     SetUnderParameters = "set-under-parameters" {
         /// it is not `pub`, and stands in a `mod _` in that block
@@ -3389,6 +3393,10 @@ impl Worded for Finding {
                 ticked(to, name);
                 to.words(" comes through a module that has parameters and is not given them all here: apply it, as in `from a.b {0} t use x` or `use a.b {0} t as N`. A name that such a module only passes on cannot be had unapplied");
             }
+            Finding::ModuleBehindGivenTerms { name } => {
+                ticked(to, name);
+                to.words(" would hide that a line gave terms on the way to this module, which takes none: take its names from it, as in `from N.Q use x`, or bring it in by its own path, as in `use lib.Q`");
+            }
             Finding::LevelsReachNoModule => {
                 to.words("these arguments reach no name: the path names no module, or the line goes on to a child module, a glob or syntax. Give them to the path of the module that has the names, as in `from a.b {ℓ} use x`");
             }
@@ -4191,6 +4199,9 @@ impl Worded for Finding {
             }
             Finding::EntryOfInstancesIsGivenArguments => {
                 to.words("a `use` line gives this entry arguments, which a set in a module or block with parameters cannot pass on; declare an instance at those arguments and list that, or declare the set where there is no parameter");
+            }
+            Finding::EntryOfARulesetIsGivenArguments => {
+                to.words("a `use` line in a `mod _` under parameters gives this entry arguments, and the set would lose them below the block; prove the lemma at those arguments here and list that, or write the line above the block");
             }
             Finding::SetUnderParameters { in_a_section: true } => {
                 to.words("in a `mod _` inside a named block a set is declared only where no parameters stand: move it out of the `mod _`, into the block");

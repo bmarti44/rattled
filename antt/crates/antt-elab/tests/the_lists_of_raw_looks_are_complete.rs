@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: one more option.
+// Changed by the Rattled project: one more option, and one more field of `ModuleExports`.
 
 //! The cache is right only if every look at another declaration is recorded. `crates/antt-elab/clippy.toml` lists the functions and fields
 //! that look and record nothing, so that each use has to say why it may. This test holds the lists complete
@@ -222,6 +222,7 @@ const HARMLESS: &[(&str, &str, &str)] = &[
         "wants_its_terms",
         "it says where this view was taken, which the asker's own walk has made",
     ),
+    ("ModuleExports", "lost_terms", "the same"),
     ("ModuleExports", "block_in", "a part of the table's name"),
     ("ModuleExports", "home", "the same"),
     ("ModuleExports", "block_path", "the same"),
@@ -263,6 +264,11 @@ const HARMLESS: &[(&str, &str, &str)] = &[
         "ModuleExports",
         "taken_at",
         "what a line of the reader's own says, or a row that the reader holds: what is written down of that row's spelling has it",
+    ),
+    (
+        "ModuleExports",
+        "behind_terms",
+        "what a line of the reader's own has given on the way to this view: no other module's table says it",
     ),
     (
         "ModuleExports",

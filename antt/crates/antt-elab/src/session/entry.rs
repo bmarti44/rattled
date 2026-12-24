@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables.
+// Changed by the Rattled project: a host can ask for plain names of variables, and a field of `ModuleExports` is new.
 
 //! The session's entry below the parser: a module is opened with its import lines, its declaration
 //! groups are submitted one at a time, and it is finished into the report `antt check` prints.
@@ -4413,6 +4413,7 @@ impl<'t> Entry<'t> {
             beside_a_child: Vec::new(),
             takes: self.levels_of_the_line(),
             taken_at: Default::default(),
+            behind_terms: false,
             block_in: 0,
             syntax: Vec::new(),
             identity: String::new(),

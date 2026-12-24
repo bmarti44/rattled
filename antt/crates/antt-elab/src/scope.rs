@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables.
+// Changed by the Rattled project: a host can ask for plain names of variables, and what a line gives a module reaches all that is read behind it.
 
 //! Scope checking (spec §3): names to binding sites, application sequences and left-hand
 //! sides through mixfix resolution (§2.4), patterns recognized, implicit structure kept
@@ -2202,6 +2202,7 @@ impl<'a, 't> Scoper<'a, 't> {
             takes: (self.levels_of_another())
                 .unwrap_or(self.levels_of_the_module_line().len() as u32),
             taken_at: Passes::default(),
+            behind_terms: false,
             block_in: 0,
             syntax: Vec::new(),
             identity: String::new(),

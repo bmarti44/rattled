@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator is not brought with two fixities.
+// Changed by the Rattled project: an operator is not brought with two fixities, and a module from behind given terms not at all.
 
 //! The glob, `use a.b.*` (docs/packaging.md §1.1): every name that the file may see of a module below its own.
 //!
@@ -338,17 +338,19 @@ impl<'a, 't> Scoper<'a, 't> {
                 return self.err(glob.at, format!("this glob brings the module `{name}`, and a line brings a block under that name: bring the block in `as` another name"));
             }
             let row = &ModuleRow {
-                table: self.taken_at(Arc::clone(&row.table), table.takes_the_module_at(row)),
+                table: self.behind_the_row(&table, row, Arc::clone(&row.table)),
                 ..row.clone()
             };
+            let lost = row.table.lost_terms();
             _ = self.some_given_child(|child| *child == row.spelling);
             match named.modules.contains(&row.spelling) {
+                true if lost => {}
                 true => {
                     if self.joins_the_module(glob, row) {
                         self.has_joined(Brought::module(row));
                     }
                 }
-                false if named.brought.contains(&view_of(row)) => {}
+                false if !lost && named.brought.contains(&view_of(row)) => {}
                 false => self.brings_a_module(glob, row, &mut came_by.modules)?,
             }
         }
@@ -560,12 +562,14 @@ impl<'a, 't> Scoper<'a, 't> {
         let shown = crate::names::shown(spelling);
         self.covers_no_library(glob, spelling)?;
         self.asked.led_into(module, glob.at);
+        let lost = row.table.lost_terms();
         if let Some(first) = came_by.get(spelling) {
-            if self
-                .header()
-                .qualifiers
-                .get(&row.spelling)
-                .is_some_and(|t| t.module == module && t.taken_at == row.table.taken_at)
+            let brought = self.header().qualifiers.get(&row.spelling);
+            if lost && brought.is_none() {
+                return Ok(());
+            }
+            if !lost
+                && brought.is_some_and(|t| t.module == module && t.taken_at == row.table.taken_at)
             {
                 // (where the name meant the module before any glob was read, no glob has made a row)
                 if self.joins_the_module(glob, row) {
@@ -582,6 +586,11 @@ impl<'a, 't> Scoper<'a, 't> {
                     line = self.on_a_line(&glob.spelled()),
                 ),
             );
+        }
+        // (it stays unnamed, and still no other glob brings another module under its name)
+        if lost {
+            came_by.insert(spelling.to_string(), glob.path());
+            return Ok(());
         }
         // (the loader goes by the header's text, which does not show this name: it is told what a path that goes down from it stands for)
         let as_written = format!("{}.{spelling}", glob.spelled());

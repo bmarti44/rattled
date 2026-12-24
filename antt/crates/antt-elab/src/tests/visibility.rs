@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a field of `ModuleExports` is new.
 
 //! Who can name what (docs/packaging.md §1): `pub`, `use` trees, `pub use`, `mod` lines and the tree,
 //! fields, and one name for one thing in a module. In-memory libraries stand in for a project's.
@@ -2074,6 +2075,7 @@ fn a_long_chain_of_tables_is_freed_and_shown_on_a_small_stack() {
     use crate::scope::{Exports, FileId, ModuleExports, ModuleRow, ModuleRows};
     let table = |rows: Vec<ModuleRow>| ModuleExports {
         taken_at: Default::default(),
+        behind_terms: false,
         block_in: 0,
         takes: Default::default(),
         module: "M".into(),

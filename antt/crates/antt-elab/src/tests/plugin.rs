@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a field of `ModuleExports` is new.
 
 //! Plug-in namespaces and syntax imports (`crate::plugin`), with a toy plug-in
 //! that owns the root `Sample`.
@@ -4806,6 +4807,7 @@ fn the_hash_of_an_export_set_tells_syntax_identity_and_reach_apart() {
                reach: Vec<(String, std::sync::Arc<crate::scope::ModuleExports>)>| {
         crate::scope::ModuleExports {
             taken_at: Default::default(),
+            behind_terms: false,
             block_in: 0,
             takes: Default::default(),
             module: "Sample.M".into(),
@@ -6606,6 +6608,7 @@ fn syntax_whose_table_names_a_module_with_no_plug_in_is_an_internal_error() {
     let (toks, cst) = crate::parse_file(src, stack).expect("parses");
     let table = ModuleExports {
         taken_at: Default::default(),
+        behind_terms: false,
         block_in: 0,
         takes: Default::default(),
         module: "package.K".into(),
@@ -7809,6 +7812,7 @@ fn what_a_plug_in_makes_long_is_freed_and_copied_on_a_small_stack() {
         for _ in 0..LONG {
             set = Some(std::sync::Arc::new(crate::scope::ModuleExports {
                 taken_at: Default::default(),
+                behind_terms: false,
                 block_in: 0,
                 takes: Default::default(),
                 module: String::new(),

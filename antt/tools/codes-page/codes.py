@@ -261,10 +261,11 @@ def named(where):
 
 
 # The pages that differ from upstream's, each with what we changed.
-CHANGED = dict.fromkeys(
-    ["Scope-d-l.md", "types-scope.md"],
-    "`imports-clash` is also for one operator with two fixities",
-)
+CHANGED = {
+    "Scope-d-l.md": "`imports-clash` is also for one operator with two fixities, and a code is new",
+    "Scope-m-n.md": "a code is new",
+    "types-scope.md": "`imports-clash` is also for one operator with two fixities",
+}
 
 
 def pages():

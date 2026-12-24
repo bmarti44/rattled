@@ -1,8 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a wrong count of level parameters is refused.
-
-// Changed by the Rattled project: macOS has a build id too.
+// Changed by the Rattled project: a wrong count of level parameters is refused, macOS has a build id too, and a module read behind given arguments is known as such.
 
 //! A module's CHECKED ARTIFACT: its admitted kernel items in their binary form plus the
 //! elaborator's interface for its names, written after the module is elaborated and read by an
@@ -689,6 +687,8 @@ pub fn shallow_exports_hash(table: &Table, g: &Globals, t: &ModuleExports) -> St
         takes,
         // (hashed with the row that denotes the module)
         taken_at: _,
+        // (no row says it)
+        behind_terms: _,
         // (it follows from the name)
         block_in: _,
     } = t;
@@ -6227,6 +6227,7 @@ pub(crate) fn enter_tables(
             beside_a_child,
             takes,
             taken_at: Default::default(),
+            behind_terms: false,
             block_in,
             // (what only a plug-in knows is asked of it in every run: `DepGraph::supplied`)
             syntax: Vec::new(),
@@ -6265,6 +6266,7 @@ mod header_tests {
         );
         let view = |module: &str, rows: Vec<ModuleRow>, hidden: &[&str]| ModuleExports {
             taken_at: Default::default(),
+            behind_terms: false,
             block_in: 0,
             takes: Default::default(),
             module: module.into(),

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a line enters a block where it left one, since a set there takes no such line.
 
 //! What a module's HEADER and its `open` lines learn of other modules is held by the module's checked file (docs/packaging.md §4.3a).
 //! The incremental oracle makes every edit of its kinds in one fixture library. These are cases that were
@@ -227,25 +228,25 @@ const CASES: &[Case] = &[
         two_libraries: false,
     },
     Case {
-        name: "the line of a set's member leaves its block",
+        name: "the line of a set's member enters its block",
         files: &[
             ("M", &[OVER_A_TYPE]),
             ("T", &[TYPES]),
             (
                 "Mid",
                 &[
-                    "use t.M\n\nmod _ (B : Type 0) where\n  from M t.T.V use s\n  pub ruleset r = s\n\n  i : B → B\n  i x = x\n",
+                    "use t.M\n\nfrom M t.T.V use s\n\nmod _ (B : Type 0) where\n  pub ruleset r = s\n\n  i : B → B\n  i x = x\n",
                 ],
             ),
             (
                 "Far",
-                &["pub k : t.T.U → t.M.S t.T.U\nk x = search t.Mid.r\n"],
+                &["pub k : t.T.V → t.M.S t.T.V\nk x = search t.Mid.r\n"],
             ),
         ],
         edit: (
             "Mid",
+            &["from M t.T.V use s\n\nmod _ (B : Type 0) where\n"],
             &["mod _ (B : Type 0) where\n  from M t.T.V use s\n"],
-            &["mod _ where\n\nfrom M t.T.V use s\n\nmod _ (B : Type 0) where\n"],
         ),
         two_libraries: false,
     },

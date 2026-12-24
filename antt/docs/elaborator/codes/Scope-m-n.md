@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: a code is new. -->
 # The findings of the kind `Scope`, codes from `m` to `n`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -14,6 +15,7 @@ Declared in `crates/antt-elab/src/matter/scope.rs`. What the columns are: `READM
 | `match-hypothesis-on-a-nested-pattern` | `MatchHypothesisOnANestedPattern` | `(r → h)` stands on a field of a constructor pattern that is nested in the case's own: only the fields of the case's own constructor have hypotheses (the matches specification, 12.4). `named`: the name `h`. `pattern`: the nested pattern. | `of: Box<Of>`; `named: Box<NamedItem>`; `pattern: Span` |
 | `match-name-bound-twice` | `MatchNameBoundTwice` | One name is bound at two places of a clause's left-hand side, or of a case's pattern (the matches specification, 4.1). `variable`: the name. `places`: every place at which it is bound. | `of: Box<Of>`; `variable: Box<NamedItem>`; `places: Vec<Span>` |
 | `module-bars-a-path` | `ModuleBarsAPath` | A dotted name of the text leads to or through a module that the file cannot have. `name`: the dotted name, as the sentence states it. `bars`: the module, by its whole name, and why: the kinds of reason are that datum's own (`why` in the report), so they have no codes here. | `name: NamedItem`; `bars: Box<crate::message::NotHad>` |
+| `module-behind-given-terms` | `ModuleBehindGivenTerms` | A line would bring a module that takes no terms from behind one that was given some. | `name: NamedItem` |
 | `module-block-declares-nothing` | `ModuleBlockDeclaresNothing` | A `mod _` block has parameters, and no definition, axiom, `data` or `record` to take them. The error's place is its first word. | none |
 | `module-could-not-be-loaded` | `ModuleCouldNotBeLoaded` | A module that a check was asked for by name could not be loaded. The error has no place in a text. | `module: Box<NamedModule>`; `why: Box<NotYet>` |
 | `module-has-no-such-name` | `NoSuchName` | The module has no such name that the importer can name. `refused`: the sentence's first part, which says so. `glob`: the name is `*`, on a `use` line and not on a line that came with a host's term, and this is the module as a glob's line would write it. | `leaf: Box<Leaf>`; `refused: Box<crate::message::ImportRefused>`; `hint: Option<Box<Hint>>`; `glob: Option<Box<NamedModule>>` |

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator is not brought with two fixities.
+// Changed by the Rattled project: an operator is not brought with two fixities, and no line drops the arguments of another.
 
 //! `use` and `mod` lines (docs/packaging.md §1).
 
@@ -232,6 +232,20 @@ impl<'a, 't> Scoper<'a, 't> {
         }
     }
 
+    /// Refuses a line that would bring the module of `table` as `name`, at `at`, if terms were given on the way to it that it does not get.
+    fn hides_no_terms(&self, table: &ModuleExports, (name, at): (&str, Span)) -> SResult<()> {
+        use crate::matter::scope::Finding::ModuleBehindGivenTerms;
+        match table.lost_terms() {
+            true if table.wants_its_terms() => {
+                (self.all_given(Passes::wanting(), (name, at))).map(|_| ())
+            }
+            true if !self.brings_nothing => self.finds_cold(at, |_| ModuleBehindGivenTerms {
+                name: Self::as_it_is_kept(name),
+            }),
+            _ => Ok(()),
+        }
+    }
+
     /// `table`, taken at `levels`.
     pub(super) fn taken_at(&self, table: Arc<ModuleExports>, levels: Passes) -> Arc<ModuleExports> {
         // (a row for a block hands on what its table is given, and has not marked the block's own rows)
@@ -270,17 +284,42 @@ impl<'a, 't> Scoper<'a, 't> {
         self.behind_the_terms_of(from, self.taken_at(seen, from.takes_the_module_at(row)))
     }
 
-    /// `table`, to which a path goes on from the table `from`. If that was given terms, and this one takes terms and gets none, its names want them.
+    /// `table`, to which a path goes on from the table `from`. If that was given terms, or lies behind one that was, and this one takes terms and gets none, its names want them.
     pub(super) fn behind_the_terms_of(
         &self,
         from: &ModuleExports,
         table: Arc<ModuleExports>,
     ) -> Arc<ModuleExports> {
-        let given = from.taken_at.rows().next().is_some() || from.wants_its_terms();
-        match given && table.taken_at.is_empty() && self.asked.has_a_row(&table, PARAMETERS) {
-            true => self.taken_at(table, Passes::wanting()),
-            false => table,
+        let wants = !from.taken_at.all_given() && self.asked.has_a_row(from, PARAMETERS);
+        let given = from.taken_at.rows().next().is_some() || wants;
+        let has_its_terms = table.taken_at.gives_terms() || table.wants_its_terms();
+        if !(given || from.behind_terms) || has_its_terms || table.behind_terms {
+            return table;
         }
+        if self.asked.has_a_row(&table, PARAMETERS) {
+            // (one that has its levels is applied already, so no line can add the terms)
+            let wants = match table.taken_at.is_empty() {
+                true => Passes::wanting(),
+                false => Passes::new(vec![None]),
+            };
+            return self.taken_at(table, wants);
+        }
+        // (what it was taken at says it too)
+        if table.taken_at.rows().next().is_some() {
+            return table;
+        }
+        let mut views = self.views.borrow_mut();
+        if let Some((_, view)) =
+            (views.iter()).find(|(of, view)| Arc::ptr_eq(of, &table) && view.behind_terms)
+        {
+            return Arc::clone(view);
+        }
+        let view = Arc::new(ModuleExports {
+            behind_terms: true,
+            ..(*table).clone()
+        });
+        views.push((table, Arc::clone(&view)));
+        view
     }
 
     /// `table`, to which the first `names` names of the line's path lead: taken at the line's levels, if it is the module that the line applies.
@@ -1119,8 +1158,14 @@ impl<'a, 't> Scoper<'a, 't> {
         if let Some((above, _)) = mname.rsplit_once('.').filter(|_| exports.module != mname) {
             let by_rows = |(dot, _)| {
                 let holder = Arc::clone(self.available.get(&above[..dot])?.as_ref().ok()?);
+                let mut path = above[..dot].to_string();
                 above[dot + 1..].split('.').try_fold(holder, |from, name| {
-                    let row = self.asked.module_named(&from, &Unmarked::of(name))?;
+                    path.push('.');
+                    path.push_str(name);
+                    let Some(row) = self.asked.module_named(&from, &Unmarked::of(name)) else {
+                        let child = Arc::clone(self.available.get(path.as_str())?.as_ref().ok()?);
+                        return Some(self.behind_the_terms_of(&from, child));
+                    };
                     Some(self.behind_the_row(&from, row, Arc::clone(&row.table)))
                 })
             };
@@ -1144,8 +1189,8 @@ impl<'a, 't> Scoper<'a, 't> {
             from: self.module_name.clone(),
             why,
         };
-        if let Some(q) = (i.qualifier.as_ref()).filter(|_| exports.wants_its_terms()) {
-            self.all_given(Passes::wanting(), (q.name.characters(), q.at))?;
+        if let Some(q) = i.qualifier.as_ref() {
+            self.hides_no_terms(&exports, (q.name.characters(), q.at))?;
         }
         // (other modules read the name as the child itself)
         if let Some(q) = (i.qualifier.as_ref()).filter(|_| !exports.taken_at.is_empty())
@@ -1589,9 +1634,7 @@ impl<'a, 't> Scoper<'a, 't> {
         if let Some(row) = module_row.filter(|_| i.form != Some(LeafForm::Item)) {
             let table = self.behind_the_row(&exports, row, Arc::clone(&row.table));
             let (table, public) = (self.as_applied(i, taken + 1, table)?, row.public);
-            if table.wants_its_terms() {
-                self.all_given(Passes::wanting(), (it.name.text, it.name.at))?;
-            }
+            self.hides_no_terms(&table, (it.name.text, it.name.at))?;
             // (a table may have an item under the module's spelling: a leaf that does not say which it brings then brings both)
             let an_item_too = i.form.is_none() && self.asked.has_a_row(&exports, name);
             self.asked.led_into(&table.module, it.name.at);

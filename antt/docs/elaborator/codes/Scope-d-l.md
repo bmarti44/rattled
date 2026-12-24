@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: `imports-clash` is also for one operator with two fixities. -->
+<!-- Changed by the Rattled project: `imports-clash` is also for one operator with two fixities, and a code is new. -->
 # The findings of the kind `Scope`, codes from `d` to `l`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -13,6 +13,7 @@ Declared in `crates/antt-elab/src/matter/scope.rs`. What the columns are: `READM
 | `declared-but-not-defined` | `DeclaredButNotDefined` | A signature has no clause after it, and is not marked `axiom`. `in_a_where_block`: it is a `where`-bound function, which cannot be an axiom. | `name: NamedItem`; `in_a_where_block: bool` |
 | `declared-twice-in-a-mutual-block` | `DeclaredTwiceInAMutualBlock` | Two constructors of a `mutual` block's data types have one name. | `constructor: NamedItem` |
 | `definition-is-no-pattern` | `DefinitionIsNoPattern` | A definition heads a pattern, and its call computes to no pattern over its arguments, or the pattern gives it other arguments. | `definition: NamedItem`; `why: Box<NoPattern>` |
+| `entry-of-a-ruleset-is-given-arguments` | `EntryOfARulesetIsGivenArguments` | An entry of a `ruleset` comes from a `use` line that gives its module terms and stands in a `mod _` under parameters. | none |
 | `entry-of-instances-is-given-arguments` | `EntryOfInstancesIsGivenArguments` | An entry of `instances` in a module or block with parameters comes from a `use` line that applies its module. | none |
 | `entry-of-instances-is-no-instance` | `EntryOfInstancesIsNoInstance` | An entry of `instances` is no bare name of a definition that is marked `instance`, nor of such a set. | none |
 | `expression-on-the-left-binds-looser` | `LeftBindsLooser` | What stands left of an infix or a postfix operator is an application of an operator that binds looser than this one takes on its left. The error's place is this operator's first part, or the whole section of it. `level_on_the_left`: the level of the loosest operator at the top of what stands on the left. `fixity`: this operator's fixity; a postfix operator counts as left-associative. | `level_on_the_left: u32`; `fixity: Fixity` |

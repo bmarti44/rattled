@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a field of `ModuleExports` is new.
 
 //! Checks that the print of what was built ([`crate::print`]) reads back: a text is driven through an entry group by group, as a host's
 //! would be, and what the entry printed is driven again.
@@ -10434,6 +10435,7 @@ fn the_net_holds_the_modules_table() {
     let table =
         |module: &str, names: Vec<Import>, modules: Vec<ModuleRow>, sealed: &[u32]| ModuleExports {
             taken_at: Default::default(),
+            behind_terms: false,
             block_in: 0,
             takes: Default::default(),
             module: module.to_string(),
