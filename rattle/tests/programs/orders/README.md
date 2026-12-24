@@ -52,7 +52,7 @@ These are refused too, as they would run another impl than the one that was chos
 pub struct Set<T: Ord> { .. }
 ```
 
-The attribute says that a type's contents depend on an impl. With the bound as well, the type holds that impl. So `Set<ByX>` and `Set<Point>` are different types, and a set's methods run the order in its type. `Set<_>` and `Set::new()` infer it from the rest of the body. They take the default as soon as code needs a type that only the impl tells. A cast, a comparison with a scalar, a literal in a pattern and an argument of a generic call wait. So such a literal doesn't look behind a reference, and a borrow of what such a call returns isn't dereferenced to fit. A trait with an associated type needs only the bound.
+The attribute says that a type's contents depend on an impl. With the bound as well, the type holds that impl. So `Set<ByX>` and `Set<Point>` are different types, and a set's methods run the order in its type. `Set<_>` and `Set::new()` infer it from the rest of the body. They take the default as soon as code needs a type that only the impl tells. A cast, a comparison with a scalar, a literal in a pattern and an argument of a generic call wait. So such a literal doesn't look behind a reference, and a borrow of what such a call returns isn't dereferenced to fit. The dialect's comparisons can't be held.
 
 The attribute takes a trait that may have named impls or has a ghost member, except for some of the library's own, such as `Clone`.
 

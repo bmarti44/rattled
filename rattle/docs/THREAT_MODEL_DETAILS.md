@@ -298,7 +298,6 @@ Such a program can get a verdict, which is about the code that runs.
 - The right side of `<` and its like gets no expected type from a reference or an array on the left, or from a tuple or a struct that also equals another type. So in `&5u8 < max(&a, &b)`, the call's result is coerced in place of its arguments, by `Deref` or to a slice, and a generic function runs at another type. Write the call's type argument. A block's or a branch's value there likewise gets its `Deref` only after its locals have dropped. A literal in a closure there, or under `-` or `!`, can run a trait's method in place of the number's.
 - `nth` and `nth_back` on a `dyn` skip the hidden type's own.
 - A function that is given a named impl can [still run the default](../tests/programs/orders/README.md#using), where its header doesn't show it: by the impl of another type parameter, a function that is passed in, a returned `impl Trait`, or a `dyn` in a struct's field.
-- A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
 - Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.
 - A `Copy` closure that is `FnOnce` only by the supertrait of a `for<'a>` bound is taken for `FnMut`, so it keeps its state between calls.
 - An array pattern's variables are dropped from last to first, even after a `..`.

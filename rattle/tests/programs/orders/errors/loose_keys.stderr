@@ -1,0 +1,7 @@
+error: a type can't hold an impl of the dialect's `Ord`, `Eq` or their like; use those of `std::lang::rust::native`
+  --> loose_keys.rt:10:1
+   |
+10 | #[keyed_by(PartialEq)]
+   | ^^^^^^^^^^^^^^^^^^^^^^
+
+found 1 error

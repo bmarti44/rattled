@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a variant tells whether it has a ghost field.
+// Changed by the Rattled project: a variant tells whether it has a ghost field, and no type holds
+// an impl of the dialect's comparisons.
 
 //! Structs and enums.
 
@@ -188,8 +189,7 @@ fn with_bounds<'a>(
     scope.export_goals(types, &mut table);
     let others = other_bounds(&mut scope, types, written, keys, &mut table)?;
     let mut it = definition(&mut scope, entry, meaning, variants)?;
-    let has_ghosts = has_ghost_fields(entry.item);
-    add_default_only(&mut scope, written, keys, has_ghosts, &mut it)?;
+    add_default_only(&mut scope, entry, written, keys, &mut it)?;
     it.set_bounds(others);
     Ok((table, it))
 }
@@ -238,12 +238,13 @@ fn keys_of<'a>(scope: &mut Scope<'a>, entry: &Declared<'a>) -> Outcome<Vec<ItemI
 }
 
 /// A type holds an impl if it both has the bound and is keyed by it. With only one, it needs the default.
-/// The ghost fields of a type that holds one may cite its members.
+/// The ghost fields of a type that holds one may cite its members. No type holds one of the dialect's
+/// comparisons, since it could get that by two routes, and so have two ids.
 fn add_default_only<'a>(
     scope: &mut Scope<'a>,
+    entry: &Declared<'a>,
     written: &Bounds<'a>,
     keys: &[ItemId],
-    has_ghosts: bool,
     definition: &mut Definition,
 ) -> Outcome<()>
     ensures keeps { Stays scope.old scope.new }
@@ -254,16 +255,20 @@ fn add_default_only<'a>(
 {
     let bounded = possible_keys(scope, written)?;
     for &id in bounded.iter().chain(keys) {
-        if !(bounded.contains(&id) && keys.contains(&id))
-            && scope.definitions().only_chooses_code(id)
-        {
+        if bounded.contains(&id) && keys.contains(&id) {
+            if let Some(item) = scope.definitions().items().find(id)
+                && matches!(item.lang(), Some(it) if it != it.lawful())
+            {
+                return Err((entry.item.span(), Error::Impl(ImplError::LooseKey)));
+            }
+        } else if scope.definitions().only_chooses_code(id) {
             definition.add_default_only(id);
         }
     }
 
     let is_keyed = bounded.iter().any(|id| keys.contains(id))
         || any_is_unnamable(scope.definitions().items(), keys);
-    if has_ghosts && is_keyed {
+    if is_keyed && has_ghost_fields(entry.item) {
         definition.keep_invariants();
     }
     Ok(())

@@ -1,0 +1,21 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A type that held an impl of the dialect's `PartialEq` could get it by two routes, and so have two ids.
+
+#![dialect(Rust)]
+
+use std::lang::rust::native;
+
+#[keyed_by(PartialEq)]
+struct Held<T: PartialEq>(T);
+
+// ---- These are fine.
+
+#[keyed_by(native::PartialEq)]
+struct Lawful<T: native::PartialEq>(T);
+
+#[keyed_by(PartialEq)]
+struct ByDefault<T>(T);
+
+struct Bounded<T: PartialEq>(T);
