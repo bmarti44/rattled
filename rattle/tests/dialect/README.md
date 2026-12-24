@@ -324,7 +324,7 @@ In a few places the library does something else than Rust's, whose documentation
 - **`split_inclusive(f).rev()` on text doesn't call `f` on the last character.**
 - **`take(n).rev()` drops the elements that it skips from last to first,** also those of an array.
 - **An iterator's `eq` and `ne` compare elements until two differ,** even if both lengths are known and differ. So less can be left in `x` after `(&mut x).ne(y)`.
-- **`nth`, `skip`, `step_by` and `count` clone each element of `repeat_n` that they pass over,** and drop the clone. So does `take(n).count()` after `repeat`.
+- **`nth`, `nth_back`, `skip`, `step_by` and `count` clone each element of `repeat_n` that they pass over,** and drop the clone. So does whatever takes from the back of `repeat_n(x, m).take(n)`, as `next_back` and `rev` do, and `take(n).count()` after `repeat`.
 
 In one place it does something else than Rust's documentation says. There, `Fuse` is a no-op on a `FusedIterator`. Here `fuse()` drops every iterator as soon as that ends, so what it holds is dropped earlier, and its `Debug` text is then `Fuse { iter: None }`. It gives the same elements.
 

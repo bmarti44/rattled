@@ -113,7 +113,10 @@ KNOWN = {
     "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
     # An argument that is a reference is none of an iterator's. No program has `(&mut x).eq(..)`.
     "RT7": (r"\bx\.(eq|ne)\((?![&\"])", without_comparing),
-    "RT12": (r"\brepeat_n\([^\0]*\.(count|nth|skip|step_by)\(", without_unused_clones),
+    "RT12": (
+        r"\brepeat_n\([^\0]*\.(count|nth|skip|step_by|take\(\d+\)[^\0]*\.(next_back|rev|rfind|rfold|rposition))\(",
+        without_unused_clones,
+    ),
     "RT11": (r"\.fuse\(\)", with_ended),  # the last, since it compares all of both texts
 }
 ASKS_TOO_MUCH = re.compile(r"(\b(reserve|repeat|with_capacity)\(|\bvec!\[[^;\n]*; )(i\()?usize::MAX")

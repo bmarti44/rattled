@@ -209,6 +209,9 @@ class Explaining(unittest.TestCase):
         self.assertEqual(random_tests.explain(source, rust, ours), "")  # ours lacks some
         one = "clone #1\ndrop #1001\n1: usize\n"
         self.only_explains("RT12", "repeat_n(loud(1),2).count()", one, "1: usize\n", one.replace("1001", "1"))
+        back = "let mut x = std::iter::repeat_n(loud(1),3).take(2); let mut r = x.next_back();"
+        self.assertEqual(random_tests.explain(back, one, "1: usize\n"), "RT12")
+        self.assertEqual(random_tests.explain(back.replace(".take(2)", ""), one, "1: usize\n"), "")
         self.assertEqual(random_tests.explain("vec![loud(1)].into_iter().count()", one, "1: usize\n"), "")
 
     def test_a_fixed_problem_explains_nothing(self):
