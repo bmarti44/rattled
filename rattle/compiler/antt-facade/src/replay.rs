@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clause's variables have plain, new names, and it calls no tactic.
+// Changed by the Rattled project: a clause's variables have plain, new names, it calls no tactic, and each term sees its instances.
 
 //! Replays a generated module into antt's builder.
 
@@ -80,6 +80,8 @@ pub(crate) fn replay<'t>(
         scope: GuestScope {
             tactics_refused: choosing_tactics(),
             names_are_new: true,
+            // else AnTT decides it by the look of each term
+            under_instances_always: true,
             ..GuestScope::default()
         },
         generics: Vec::new(),

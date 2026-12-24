@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a variable hides nothing that is imported.
+// Changed by the Rattled project: a variable hides nothing that is imported, and a bare name sees its instances.
 
 //! What an author's import may do to a snippet.
 
@@ -41,6 +41,9 @@ pub record Limit (A : Type 0) : Type 0 where
 
 abbrev pub Fits : ⦃limit : Limit ℕ⦄ → ℕ → Type 0
 Fits ⦃limit⦄ n = n ≈ limit.most
+
+abbrev pub Filled : ⦃limit : Limit ℕ⦄ → Type 0
+Filled ⦃limit⦄ = Fits 5
 
 instance pub small : Limit ℕ
 small = record { most = 5 }
@@ -174,8 +177,11 @@ fn it_brings_items_and_modules() {
 fn it_brings_an_instance() {
     with_items("Fits, small", "Fits one").unwrap();
     with_items("Fits, at_level, of_pair, small", "Fits one").unwrap();
+    with_items("Filled, small", "Filled").unwrap();
 
     assert_refused(with_items("Fits", "Fits one"), SNIPPET, "no instance");
+    let implicit = with_items("Any, small", "{n : ℕ} → Any n");
+    assert_refused(implicit, SNIPPET, "make them explicit");
     for items in ["Fits, large, small", "Fits, large, small as x"] {
         assert_refused(with_items(items, "Fits one"), SNIPPET, "two instances");
     }

@@ -4763,7 +4763,7 @@ impl Worded for Finding {
                     to.words("this text calls a tactic, so it is read under the front end's list of instances, which would hide the implicit binders that it begins with: make them explicit");
                 }
                 None => {
-                    to.words("the front end's list of instances would hide the implicit binders that this text begins with (a bug in the front end)");
+                    to.words("this text is read under the front end's list of instances, which would hide the implicit binders that it begins with: make them explicit");
                 }
             },
             Finding::ScopeOpensWhatNoOpenHasShown => {
