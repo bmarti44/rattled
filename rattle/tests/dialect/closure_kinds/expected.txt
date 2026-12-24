@@ -1,0 +1,22 @@
+once: 1 1, 1 1, 1 1, 1 1
+again: 1 2, 1 2
+closure that needs it: called -v
+in a variable: called -v
+closure that calls: called -v
+reference to that: called -v
+passed closure: called -v
+pointer: called -v
+pointer, later need: called -v
+pointer in a field: called -v
+pointer in an option: called -v
+function with no bound, twice: called -v
+one of two: called -v
+function: -v called
+function in a variable: -v called
+function in an array: -v called
+function twice in an array: -v called
+one function twice: -v called
+function in a field: -v called
+constructor in a variable: called -v
+constructor in a field: called -v
+constructor that asks: -v called

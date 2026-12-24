@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: whether a trait is below one of the language's.
 
 //! Adding the supertraits that follow from what is assumed.
 
@@ -17,7 +18,7 @@ use crate::proved::Solver;
 use crate::repeats::{Repeats, Set, leading_to};
 use base::{ItemId, SmallVec, checked};
 use types::proved::Inference;
-use types::{Goal, Head, Items, Part, Ty};
+use types::{Goal, Head, Items, LangItem, Part, Ty};
 use walk::Members;
 
 impl Solver<'_> {
@@ -43,6 +44,13 @@ impl Solver<'_> {
             found.push(self.declared_part(inference, whole, index)?);
         }
         Some(found)
+    }
+
+    /// Whether the lang item's trait is a supertrait of the trait, at any distance.
+    pub fn is_below(&self, trait_id: ItemId, lang: LangItem) -> bool
+        requires { IsTrait self.now.items.now trait_id }
+    {
+        matches!(self.items().lang(lang), Some(it) if has_supertrait(self.items(), trait_id, it))
     }
 
     fn declared_part(

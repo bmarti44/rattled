@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a closure says whether it was written.
 
 //! The forms of the typed tree. Each comment on a [`Run`] names its list.
 
@@ -346,6 +347,7 @@ pub struct Closure {
     ty: Ty,
     is_move: bool,
     is_name: bool,
+    is_written: bool,
     maker: Maker,
     expected: Option<LangItem>,
     parameters: Run,
@@ -366,6 +368,7 @@ impl Closure {
             ty,
             is_move,
             is_name: false,
+            is_written: true,
             maker: Maker::Any,
             expected,
             parameters,
@@ -380,6 +383,7 @@ impl Closure {
             ty,
             is_move: false,
             is_name,
+            is_written: false,
             maker: Maker::Any,
             expected: None,
             parameters,
@@ -404,6 +408,11 @@ impl Closure {
     /// Whether it stands for a function's name, and so may never be called.
     pub fn is_name(&self) -> bool {
         self.is_name
+    }
+
+    /// Whether the source has it, and not just a path that is used as one.
+    pub fn is_written(&self) -> bool {
+        self.is_written
     }
 
     pub fn ty(&self) -> Ty

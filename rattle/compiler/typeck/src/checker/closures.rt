@@ -395,10 +395,10 @@ impl<'src> Checker<'src> {
         ensures { Continues self.old.cx self.new.cx result }
     {
         let is_kept_as_dyn = self.is_in_value() && self.expectation_of_dyn(span).is_some();
-        let expectation = self.expectation_of_closure(span, expected, false);
-        let (kind, mut binds, known_result) = match expectation {
-            Some(it) => (Some(it.kind), it.binds, it.result),
-            None => (None, 0, None),
+        let (kind, expectation) = self.expectation_of_closure(span, expected, false);
+        let (mut binds, known_result) = match expectation {
+            Some(it) => (it.binds, it.result),
+            None => (0, None),
         };
 
         let (types, typed) = self.parameter_types(

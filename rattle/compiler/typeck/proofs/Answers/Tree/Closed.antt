@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a closure's `is_written`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Closed {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -45,6 +46,7 @@ tree-closed-impl-ClosedTree-a-closure-returns known =
           ty = record { index = 0 };
           is_move = bridge.no;
           is_name = bridge.no;
+          is_written = bridge.no;
           maker = typeck-types.Any;
           expected = bridge.none;
           parameters = record { start = 0; end = 0 };

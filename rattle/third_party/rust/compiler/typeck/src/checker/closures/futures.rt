@@ -67,15 +67,15 @@ impl<'src> Checker<'src> {
             return done(self.reject(span, Error::Unsupported(Feature::AsyncClosureClause)));
         }
 
-        let expectation = self.expectation_of_closure(span, expected, source.is_move());
-        let (kind, mut binds, known_result) = match expectation {
-            Some(it) => (Some(it.kind), it.binds, it.result),
-            None => (None, 0, None),
+        let (kind, expectation) = self.expectation_of_closure(span, expected, source.is_move());
+        let (mut binds, known_result) = match expectation {
+            Some(it) => (it.binds, it.result),
+            None => (0, None),
         };
         let (types, typed) = self.parameter_types(
             source.parameters(),
             expectation,
-            kind.is_none(),
+            expectation.is_none(),
             &mut binds,
         );
         let result = match known_result {

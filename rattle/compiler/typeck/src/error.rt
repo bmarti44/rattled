@@ -71,6 +71,8 @@ pub enum Error {
         found: Ty,
         expected: Ty,
     },
+    /// Whether the closure is `FnOnce` depends on what a `dyn Fn(_)` or an `impl Fn(_)` was made of.
+    UnclearClosure,
     WrongArgumentCount {
         expected: usize,
         found: usize,

@@ -15,7 +15,7 @@ use super::{Expectation, is_closure};
 use crate::checker::Checker;
 use crate::checker::steps::Rest;
 use crate::tree::is_in;
-use crate::{Callee, ExprKind, Label, Run};
+use crate::{Callee, Error, ExprKind, Label, Run};
 use base::{SmallVec, Span};
 use types::{Goal, Head, LangItem, Ty};
 use walk::{Preorder, Seen};
@@ -29,6 +29,9 @@ pub(crate) enum Teller {
     /// The type of the literal here. Its bounds are asked for where the literal starts.
     Literal(Span),
     Anybody,
+    /// The callee is a `dyn Fn(_)` or an `impl Fn(_)`. If that was a function, its bounds tell it in Rust, and if it was
+    /// a closure, nobody does.
+    Unclear,
 }
 
 impl Teller {
@@ -37,7 +40,7 @@ impl Teller {
             Teller::Nobody => false,
             Teller::Callee(witnesses) => witnesses.as_slice().contains(&witness),
             Teller::Literal(span) => asked_at.start() == span.start() && is_in(asked_at, *span),
-            Teller::Anybody => true,
+            Teller::Anybody | Teller::Unclear => true,
         }
     }
 }
@@ -70,36 +73,55 @@ impl<'src> Checker<'src> {
         }
     }
 
-    /// The signature comes from any bound, and the kind only from what the teller asks for. But an `async move` closure
-    /// can give its future all that it holds only if it is called once, so there any bound decides both. Without `move`,
-    /// its futures borrow what they only read, and it can be called again.
+    /// The kind, and what else is known. The signature comes from any bound, and the kind only from what the teller
+    /// asks for. But an `async move` closure can give its future all that it holds only if it is called once, so
+    /// there any bound decides both. Without `move`, its futures borrow what they only read, and it can be called
+    /// again.
     pub(super) fn expectation_of_closure(
         &mut self,
         span: Span,
         expected: Option<Ty>,
         gives_captures: bool,
-    ) -> Option<Expectation>
+    ) -> (Option<LangItem>, Option<Expectation>)
         requires { HasAnyTy self.old.cx expected }
-        ensures { Grows self.old.cx self.new.cx × IfSome result (HasExpectation self.new.cx) }
+        ensures { Grows self.old.cx self.new.cx × IfSome result.1 (HasExpectation self.new.cx) }
     {
         self.solve();
         let of_pointer = self.expectation_of_pointer(expected);
-        match of_pointer.or(self.expectation_of_dyn(span)) {
-            None => {
-                let found = self.expectation_of_bounds(expected?, &Teller::Anybody)?;
-                if gives_captures {
-                    return Some(found);
-                }
-                let teller = self.teller();
-                // An `Fn` asks nothing of the captures, so there the body decides.
-                let kind = match self.expectation_of_bounds(expected?, &teller) {
-                    Some(told) => told.kind,
-                    None => LangItem::Fn,
-                };
-                Some(Expectation { kind, ..found })
-            }
-            found => found,
+        if let Some(found) = of_pointer.or(self.expectation_of_dyn(span)) {
+            return (Some(found.kind), Some(found));
         }
+        let Some(wanted) = expected else {
+            return (None, None);
+        };
+
+        let found = self.expectation_of_bounds(wanted);
+        let teller = if gives_captures { Teller::Anybody } else { self.teller() };
+        let told = self.kind_told(wanted, &teller);
+        if matches!((&teller, told), (Teller::Unclear, Some(LangItem::FnOnce))) {
+            self.report(span, Error::UnclearClosure);
+        }
+        // An `Fn` asks nothing of the captures, so there the body decides.
+        let kind = if told.is_none() && found.is_some() { Some(LangItem::Fn) } else { told };
+        (kind, found)
+    }
+
+    /// The strictest kind that these bounds ask for. The traits' names show it, also where a bound's lifetimes or
+    /// arguments aren't known yet.
+    fn kind_told(&self, closure: Ty, teller: &Teller) -> Option<LangItem>
+        requires { HasTy self.now.cx closure }
+    {
+        let bounds = self.bounds_on(closure, teller);
+        for kind in [LangItem::Fn, LangItem::FnMut, LangItem::FnOnce] {
+            for &(bound, _) in bounds.as_slice() {
+                if let Some((id, _)) = self.cx.as_bound(bound)
+                    && (self.cx.kind_of_call(id) == Some(kind) || self.cx.is_below(id, kind))
+                {
+                    return Some(kind);
+                }
+            }
+        }
+        None
     }
 
     /// `Some(..)` and `Box::new(..)` ask for no trait. So there a closure is what its body makes it, whatever is
@@ -131,7 +153,7 @@ impl<'src> Checker<'src> {
                 | Rest::OwnedArgument(_, call, _) => {
                     return match self.arguments_of(call.callee()) {
                         Some(types) => Teller::Callee(self.witnesses_in(self.cx.types(types))),
-                        None => Teller::Anybody,
+                        None => self.teller_behind(call.callee()),
                     };
                 }
                 Rest::NamedField(literal, ..)
@@ -147,6 +169,32 @@ impl<'src> Checker<'src> {
             }
         }
         Teller::Anybody
+    }
+
+    /// A closure has no bounds of its own, and a pointer's type has lost those of the function. A constructor's bounds
+    /// are those of its type.
+    fn teller_behind(&self, callee: Callee) -> Teller
+        requires { HasCallee self.now.cx callee }
+    {
+        let value = match callee {
+            Callee::Value(value) => value,
+            // In Rust, branches that name one function still have its type.
+            Callee::Pointer(value)
+                if matches!(self.cx.kind(value), ExprKind::If(..) | ExprKind::Match(..)) => return Teller::Anybody,
+            _ => return Teller::Nobody,
+        };
+        let ty = self.cx.ty(value);
+        let Some(signature) = self.cx.as_closure(ty) else {
+            return Teller::Unclear;
+        };
+        if let Head::Closure(index) = self.cx.head(ty)
+            && let Some(closure) = self.cx.closures().get(index as usize)
+            && !closure.is_written()
+            && let Some((_, made)) = self.cx.as_function(signature)
+        {
+            return Teller::Callee(self.witnesses_in(self.cx.children(made)));
+        }
+        Teller::Nobody
     }
 
     /// The generic arguments of the function that is called, if its name or its type tells which it is.
@@ -186,15 +234,15 @@ impl<'src> Checker<'src> {
         found
     }
 
-    fn expectation_of_bounds(&mut self, expected: Ty, teller: &Teller) -> Option<Expectation>
+    fn expectation_of_bounds(&mut self, expected: Ty) -> Option<Expectation>
         requires { HasTy self.old.cx expected }
         ensures { Grows self.old.cx self.new.cx × IfSome result (HasExpectation self.new.cx) }
     {
-        let direct = self.expectation(Some(expected), teller);
+        let direct = self.expectation(Some(expected), &Teller::Anybody);
         if matches!(direct, Some(it) if it.kind == LangItem::Fn) {
             return direct;
         }
-        self.with_supertraits(direct, expected, teller).or(direct)
+        self.with_supertraits(direct, expected).or(direct)
     }
 
     pub(super) fn expectation_of_dyn(&self, span: Span) -> Option<Expectation>
@@ -239,12 +287,11 @@ impl<'src> Checker<'src> {
         &mut self,
         direct: Option<Expectation>,
         expected: Ty,
-        teller: &Teller,
     ) -> Option<Expectation>
         requires { IfSome direct (HasExpectation self.old.cx) × HasTy self.old.cx expected }
         ensures { Grows self.old.cx self.new.cx × IfSome result (HasExpectation self.new.cx) }
     {
-        let mut pending = Preorder::over(self.bounds_on(expected, teller).as_slice());
+        let mut pending = Preorder::over(self.bounds_on(expected, &Teller::Anybody).as_slice());
         let (mut seen, mut found) = (Seen::new(), direct);
         while let Some((bound, witness)) = pending.next() {
             if self.read_bound(bound).is_some() {

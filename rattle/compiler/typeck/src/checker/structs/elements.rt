@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the element that decides the type of the others is moved.
+// Changed by the Rattled project: the element that decides the type of the others is moved, and the
+// names of one function have one type.
 
 //! Literals of tuples and arrays, whose elements are checked in turn.
 
@@ -131,7 +132,10 @@ impl<'src> Checker<'src> {
             || matches!(begun.types, ElementTypes::Shared(_))
                 && matches!(self.cx.head(ty), Head::Closure(_))
         {
-            return self.expr(source, None, rest);
+            // As in Rust, the names of one function have one type.
+            let is_name = matches!(source.kind(), syntax::ExprKind::Path(_))
+                && self.function_behind(ty).is_some();
+            return self.expr(source, if is_name { Some(ty) } else { None }, rest);
         }
         if begun.is_open && self.has_weaker_type(ty) {
             return self.expr(source, Some(ty), rest);

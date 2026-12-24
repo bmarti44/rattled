@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the walk over a callee's witnesses.
+-- Changed by the Rattled project: the walk over a callee's witnesses, and the loops for a closure's kind.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Expectations {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -24,6 +24,13 @@ checker-closures-expectations-impl-Checker-src-expectation = record {
   loop-bound = λ now.
       loops.Counted now.bound-iterator-initial now.bound-iterator λ bound-index.
         IfSome now.found (HasExpectation now.self.now.cx);
+}
+
+abbrev pub checker-closures-expectations-impl-Checker-src-kind_told :
+    goal.checker-closures-expectations-impl-Checker-src-kind_told-given {0}
+checker-closures-expectations-impl-Checker-src-kind_told = record {
+  loop-kind = λ now. Unit;
+  loop-bound = λ now. loops.Counted now.bound-iterator-initial now.bound-iterator λ bound-index. Unit;
 }
 
 abbrev pub checker-closures-expectations-impl-Checker-src-with_bounds :

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a body can ask whether an item is of its crate, and an impl with
-// a name is used only where the name is written.
+// Changed by the Rattled project: a body can ask whether an item is of its crate, and whether a
+// trait is below one of the `Fn` traits, and an impl with a name is used only where the name is written.
 
 //! Questions for the trait solver. Each method is that of `Solver`.
 
@@ -15,7 +15,7 @@ ghost { from RattleLemmas.Quantifiers use All };
 use super::Context;
 use base::{ItemId, SmallVec};
 use traits::{Implements, Mixing, Pretense, Progress};
-use types::{Goal, Head, Item, Owner, Ty};
+use types::{Goal, Head, Item, LangItem, Owner, Ty};
 
 impl Context<'_> {
     #[inline]
@@ -169,6 +169,13 @@ impl Context<'_> {
         }
     {
         self.solver.supertraits(&mut self.inference, bound, witness)
+    }
+
+    /// Whether this one of the `Fn` traits is a supertrait of the trait, at any distance.
+    pub(crate) fn is_below(&self, trait_id: ItemId, kind: LangItem) -> bool
+        requires { HasTrait self.now trait_id }
+    {
+        self.solver.is_below(trait_id, kind)
     }
 
     pub(crate) fn can_open(&self, object: Ty) -> bool

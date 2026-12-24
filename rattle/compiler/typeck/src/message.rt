@@ -78,6 +78,8 @@ impl Error {
                 names.of(found),
                 names.of(expected),
             ),
+            Error::UnclearClosure =>
+                "whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first".to_string(),
             Error::WrongArgumentCount { expected, found } =>
                 format!("this call takes {}, but has {found}", counted(expected, "argument")),
             Error::WrongGenericCount { expected } =>

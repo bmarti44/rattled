@@ -1,0 +1,19 @@
+error: whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first
+  --> unclear_closures.rs:12:10
+   |
+12 |     pass(move || println!("{text}"))();
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first
+  --> unclear_closures.rs:17:10
+   |
+17 |     pass(move || println!("{text}"))();
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first
+  --> unclear_closures.rs:26:10
+   |
+26 |     pass(move || println!("{text}"))();
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

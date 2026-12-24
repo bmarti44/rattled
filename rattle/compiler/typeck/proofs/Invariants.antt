@@ -40,6 +40,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Calls.Queries {𝓁} use
 pub from Rattle.typeck.crate.invariants.Checker.Closures.Expectations {𝓁} use
     checker-closures-expectations-impl-Checker-src-bounds_on,
     checker-closures-expectations-impl-Checker-src-expectation,
+    checker-closures-expectations-impl-Checker-src-kind_told,
     checker-closures-expectations-impl-Checker-src-with_supertraits,
     checker-closures-expectations-impl-Checker-src-with_bounds,
     checker-closures-expectations-impl-Checker-src-witnesses_in
