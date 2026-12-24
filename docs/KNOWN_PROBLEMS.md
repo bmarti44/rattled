@@ -32,7 +32,7 @@ A new problem gets a row before anyone works on it.
 | Builds without proofs aren't memory safe | Operators and indexes are checked now, and where code relies on a contract it needs `unsafe`. Some listed memory bugs are left | `F8`, `F9` | 3 |
 | The front end silently changes programs | Listed bugs, by which a file can do something else than with Rust, even when proved | `FE1`–`FE69`, `F22` | 3 |
 | Contracts can say less than they seem to | 79 listed traps | `CT1`–`CT79` | 3 |
-| The proof checker can accept something false | A few open cases, and many lesser ones. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
+| The proof checker can accept something false | Open cases, in most of which a text means something else than it seems to. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
 | The compiler can take very long, or run out of memory | A proof step that fills the memory ends with an error. No step has a limit on its time, and the slow inputs are listed | `HO18`, `D5` | - |
 | Nothing is checked at start-up | A missing processor feature or a closed output goes unnoticed | `S7`, `S12` | 4 |
@@ -73,6 +73,6 @@ AnTT's pages give many rules for its texts. A row `AnTT-…` that is marked (N) 
 - **What a tactic picks.** Of several entries that fit, it may take another than its page says. Its term still proves the type that is stated. In a definition of `specs/`, the choice can matter, so [read what the build states](../rattle/docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead).
 - **One text for several places.** If a `_`, a level that is left out or a type serves several names, cases or sides, AnTT can fill it in differently for each. It then means what it means with each written out.
 - **The right to unfold.** A text can unfold a definition without the `unfolding` line that it should have. It can't unfold one that no such line could open.
-- **Instances.** The order of lines, the spelling, or what was checked before can decide whether an instance is found or refused. Two that fit have to be equal. Inside a `mutual` block, a member that is marked `instance` isn't found, and an older one is taken in silence. That is `AnTT-E252`, which is open.
+- **Instances.** The order of lines, the spelling, or what was checked before can decide whether an instance is found or refused. Two that fit have to be equal. A marked definition is found only below itself, and a marked member of a `mutual` block only below the block, so inside the block an older instance is taken.
 - **The matched variable.** A case of `elim v` can sometimes use `v`, through a `_` or a comparison. If the case names its hypothesis, AnTT refuses `v` itself. In any other case `v` is the value that was matched.
 - **Names, marks and levels.** AnTT takes some names, marks and level bounds that its pages refuse. A name still means the nearest thing that has it.

@@ -449,6 +449,7 @@ An instance argument `⦃o : Ord A⦄ →` needs nothing to determine it, and go
 It always has its name: `⦃_ : Ord A⦄`, `⦃Ord A⦄ →` and `f ⦃e⦄` are refused.
 Left out, it is the one fit in scope: a variable that `⦃ ⦄` binds, whether or not the clause names it, or a marked definition.
 The mark is `instance nat_ord : Ord ℕ` (also in `where`) or `let instance o = e in …`; from another module, name it, or a set (`pub instances s = (a, b)`), on a `use` line.
+A marked definition counts below itself, not in its own body, and a marked member of a `mutual` block counts below the block.
 An instance's own `⦃ ⦄` are looked up in turn (`primer-language.md` has how far). Two fits that are not equal are refused, and so is a type with a blank: write the argument.
 So a class has no output parameter: make such a parameter a field.
 The type of an instance argument determines no implicit: beside `⦃m : Metric R X⦄`, `R` stands in pattern position elsewhere too, or is written.

@@ -1,0 +1,30 @@
+-- expect: reject [ImplicitRequired] below_the_block
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+-- message: two instances fit `Size zero` and are not equal
+-- In its own `mutual` block a member that is marked `instance` is no candidate, so `beside` takes `older`. Below the block both fit (docs/elaborator/s4-bidirectional-rules.md §4.11a).
+-- The right twin: the end of accept/core/AnOmittedInstanceIsLookedUp.antt.
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+record Size (n : ℕ) : Type 0 where
+  size : ℕ
+
+abbrev size_of : (n : ℕ) ⦃s : Size n⦄ → ℕ
+size_of n ⦃s⦄ = s.size
+
+instance abbrev older : {n : ℕ} → Size n
+older = record { size = 1 }
+
+abbrev mutual
+  instance member : (n : ℕ) → Size n
+  member zero = record { size = 2 }
+  member (suc n) = record { size = beside n }
+
+  beside : ℕ → ℕ
+  beside zero = size_of zero
+  beside (suc n) = (member n).size
+
+below_the_block : ℕ
+below_the_block = size_of zero

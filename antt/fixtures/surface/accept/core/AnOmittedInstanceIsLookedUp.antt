@@ -1,6 +1,7 @@
 -- expect: accept
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it shows from where on a marked definition or member counts.
 -- An omitted `⦃x⦄` is the one instance in scope that fits (docs/elaborator/s4-bidirectional-rules.md §4.11a).
 pub data ℕ : Type 0 where
   zero : ℕ
@@ -724,3 +725,32 @@ by_the_heads = let e : Id ℕ (over_of 2 (Right 2)) 2 = refl in 0
 mod _ {P : Type 0} (h : P) where
   instance given_by_the_block : P
   given_by_the_block = h
+
+-- a marked definition counts below itself, and a marked member of a `mutual` block below the block
+record Size (A : Type 0) (n : ℕ) : Type 0 where
+  size : ℕ
+
+abbrev size_at : (A : Type 0) (n : ℕ) ⦃s : Size A n⦄ → ℕ
+size_at A n ⦃s⦄ = s.size
+
+instance abbrev older : {A : Type 0} {n : ℕ} → Size A n
+older = record { size = 1 }
+
+instance abbrev newer : (n : ℕ) → Size (List ℕ) n
+newer zero = record { size = 2 }
+newer (suc n) = record { size = size_at (List ℕ) n }
+
+in_its_own_body : Id ℕ (newer 1).size 1
+in_its_own_body = refl
+
+abbrev mutual
+  instance member : (n : ℕ) → Size ℕ n
+  member zero = record { size = 2 }
+  member (suc n) = record { size = beside n }
+
+  beside : ℕ → ℕ
+  beside zero = size_at ℕ 0
+  beside (suc n) = (member n).size
+
+in_its_own_block : Id ℕ (beside 0) 1
+in_its_own_block = refl

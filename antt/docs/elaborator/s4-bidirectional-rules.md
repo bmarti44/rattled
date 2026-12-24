@@ -2,7 +2,7 @@
 
 ## 4. The bidirectional rules
 
-<!-- Changed by the Rattled project: rules of look-ups and of the matched variable's other names are stricter. -->
+<!-- Changed by the Rattled project: rules of look-ups and of the matched variable's other names are stricter, and K1 says from where on a marked member counts. -->
 
 `e ⇐ A` checks, `e ⇒ A` synthesizes, `↝ t` is the kernel's term.
 "`A` is `H`" speaks of the head form of `A`, definitions unfolded; "as it stands" unfolds none.
@@ -346,7 +346,7 @@ The rules on patterns that a definition heads are numbered RP.
 
 An omitted `⦃x⦄` is the one fit in scope: no priorities, no backtracking.
 
-- K1 **Candidates**: variables bound in `⦃ ⦄` (named or not, hidden or not) and by `let instance`; definitions, axioms and members of `mutual` blocks that are marked `instance` and stand above, or that a `use` line brings by a bare name (which counts as a use of it), or through a set, `instances S = (x, y, T)`, which lists such names and sets (under parameters, none to which a line gives arguments) and stands in no tactic's list; those of `where` blocks around; one of a block with an explicit parameter only inside it.
+- K1 **Candidates**: variables bound in `⦃ ⦄` (named or not, hidden or not) and by `let instance`; definitions, axioms and members of `mutual` blocks that are marked `instance` and stand above (in its own body a definition is none, and in its own block a member is none), or that a `use` line brings by a bare name (which counts as a use of it), or through a set, `instances S = (x, y, T)`, which lists such names and sets (under parameters, none to which a line gives arguments) and stands in no tactic's list; those of `where` blocks around; one of a block with an explicit parameter only inside it.
   A block's parameters go by what stands above the block; a host may list more for a term that is read for it.
   A marked type's result determines each argument but premises and the blocks' explicit parameters (R4.11.7, where a name that does not unfold shows its arguments), and its end is not stuck on one of its own arguments, which would fit any type ✗ `instance-ends-in-an-argument`.
 - K2 **When**: once the goal and each candidate variable (type, and a `let`'s value) hold nothing open, a candidate's holes apart; until then it waits.

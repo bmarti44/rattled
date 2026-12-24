@@ -1,5 +1,5 @@
 # AnTT's primer, the fine print of §4: the language
-<!-- Changed by the Rattled project: grind tells texts apart, some operators that were misread are not, and a `let` that is the matched variable is refused. -->
+<!-- Changed by the Rattled project: grind tells texts apart, some operators that were misread are not, a `let` that is the matched variable is refused, and it says where an instance counts. -->
 
 The short form is `primer.md`, beside this page, under the same section numbers.
 Read that first.
@@ -162,6 +162,7 @@ At a type with just one value, such as a record with no field, it is that value,
 So a class with no field keeps no instance out: to mark some types and not others, declare the class by `data`.
 An instance of `C [ φ ↦ c ]` also fits `C`. An instance of `C` fits `C [ φ ↦ c ]` if it equals `c` where `φ` holds.
 The mark is `instance nat_ord : Ord ℕ` (also in `where`) or `let instance o = e in …`; from another module, name it on a `use` line.
+A marked definition counts below itself, not in its own body, and a marked member of a `mutual` block counts below the block.
 A marked definition of a `mod _` block that has an explicit parameter is found only inside that block.
 One name brings many: after `pub instances ring = (ring_monoid, ring_group, other_set)`, a `use` line that names `ring` brings them all.
 Pass on members of a private module by `pub from … use` too, or goals print them as out of reach.
