@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an operator's row has one more part.
 
 //! Mixfix resolution tests (spec §2.4) over a synthetic operator table, without the scope
 //! checker: a tiny tokenizer classifies space-separated words as name parts, sections,
@@ -53,6 +54,7 @@ impl Operators for Table {
             head: o.head.clone(),
             fixity: o.fixity,
             declarable: Declarable::Declaration,
+            whole: false,
         }
     }
 

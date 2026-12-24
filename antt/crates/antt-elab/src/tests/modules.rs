@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Changed by the Rattled project: one test leaves out a file name that macOS refuses, one tests that
-// an operator isn't brought with two fixities, one that fills the stack goes deeper, and the options
-// have one more.
+// an operator isn't brought with two fixities, one tests an operator behind a whole path, one that
+// fills the stack goes deeper, and the options have one more.
 
 //! Several modules in one session (docs/packaging.md §1; `session::check_with`): qualified
 //! access, `use` groups with renaming, aliases, what is not `pub`, fixities across files, and the loader's
@@ -12803,6 +12803,23 @@ fn a_whole_path_that_leaves_a_parameter_open_is_told_of_the_bare_name() {
         .clone()
         .expect("a note");
     assert!(note.contains("write the bare name `leaf`"), "{note}");
+}
+
+/// The same for a constructor that is an operator: between its arguments it leaves the block's parameter open too.
+#[test]
+fn an_operator_behind_a_whole_path_leaves_a_parameter_open() {
+    let open = |term: &str| {
+        let src = format!(
+            "data U : Type 0 where\n  u : U\n\nabbrev type_of : {{X : Type 0}} → X → Type 0\ntype_of {{X}} x = X\n\n\
+             mod S (A : Type 0) where\n  infix 5 ◌⊙◌\n  data Q : Type 0 where\n    ◌⊙◌ : U → U → Q\n\n  t : Type 0\n  t = type_of ({term})\n"
+        );
+        let c = run_as(&[], "lib.Own", &src);
+        let t = c.decls.last().expect("t");
+        (t.errors.len(), t.obligations.len())
+    };
+    let texts = ["u ⊙ u", "◌⊙◌ u u", "lib.Own.S.◌⊙◌ u u", "u lib.Own.S.⊙ u"];
+    let want = [(0, 0), (0, 0), (0, 1), (0, 1)];
+    assert_eq!(texts.map(open), want, "{texts:?}");
 }
 
 /// A normal form and a type are written for a reader of the file that was asked about.

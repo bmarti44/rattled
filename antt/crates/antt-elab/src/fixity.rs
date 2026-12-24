@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a constructor's operator behind the module's whole path takes nothing of the block around it.
 
 //! Mixfix resolution (spec §2.4): Danielsson–Norell's grammar scheme at a total precedence
 //! order, parsed deterministically by precedence climbing over one application sequence whose
@@ -72,6 +73,8 @@ pub struct OpInfo {
     pub fixity: Option<Fixity>,
     /// where a fixity for it could be declared, said in that error
     pub declarable: Declarable,
+    /// it is a constructor that is meant as other modules see it ([`Ast::meant_from_outside`])
+    pub whole: bool,
 }
 
 /// Where an operator's fixity could be declared, for the error at a use that finds none in scope
@@ -784,9 +787,15 @@ impl<O: Operators> Resolver<'_, O> {
         let args = interleave_open(&cand, args);
         let end = self.last_span(&args, &parts);
         self.open.push(UseEvent::Use(cand.op, parts.clone()));
-        let op = self.t.info(cand.op).head;
-        self.ast
-            .push(start.join(end), Tm::OpApp { op, parts, args })
+        let info = self.t.info(cand.op);
+        let op = info.head;
+        let r = self
+            .ast
+            .push(start.join(end), Tm::OpApp { op, parts, args });
+        if info.whole {
+            self.ast.meant_from_outside(r);
+        }
+        r
     }
 
     fn last_span(&self, args: &[Option<TmRef>], parts: &[Span]) -> Span {

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`.
+// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`, and a constructor's one behind the whole path takes nothing of the block around it.
 
 //! The operators in scope, and the resolution of an application sequence by them (spec §2.4).
 
@@ -85,6 +85,7 @@ impl<'a, 't> Scoper<'a, 't> {
                 return Ok(false);
             };
             let head = grp!(self).raw_ref(&head);
+            let whole = ast!(self).is_meant_from_outside(head);
             let Tm::Head(head) = ast!(self).get(head).clone() else {
                 unreachable!("a row is a head");
             };
@@ -103,6 +104,7 @@ impl<'a, 't> Scoper<'a, 't> {
                     head,
                     fixity: row.fixity,
                     declarable: fixity::Declarable::Import,
+                    whole,
                 },
                 sites: self.resolutions.drain(recorded..).map(leads_to).collect(),
             });

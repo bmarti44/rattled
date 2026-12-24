@@ -500,6 +500,7 @@ impl fixity::Operators for OpsHere<'_, '_> {
             head,
             fixity: self.fixity_of(op, &winner),
             declarable,
+            whole: false,
         }
     }
 
