@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`.
+// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; casts to a pointer with `_`.
 
 //! What waits until the whole body has been seen.
 
@@ -46,6 +46,8 @@ impl Checker<'_> {
         self.solve();
         self.default_operands();
         self.settle_casts();
+        self.settle_open_pointers();
+        self.settle_casts();
         self.blame_tried(&undecided);
 
         // After an error, a number may have the default type only because its real one was hidden.
@@ -62,7 +64,8 @@ impl Checker<'_> {
             return self.report(span, Error::AnnotationNeeded);
         }
 
-        if let Some(span) = self.first_undecided().or(self.first_unknown()) {
+        let undecided = self.first_undecided().or(self.first_unknown());
+        if let Some(span) = undecided.or(self.first_waiting_cast()) {
             return self.report(span, Error::AnnotationNeeded);
         }
 

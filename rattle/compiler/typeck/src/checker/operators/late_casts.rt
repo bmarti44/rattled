@@ -1,12 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts to a pointer with `_`.
 
 //! A cast waits until the body has shown both of its types.
 
 ghost { from Rattle.typeck.specs.Ids use Builds, Grows, HasAnyTy, HasExpr, HasTy };
+ghost { from RattleLemmas.Options use IfSome };
 
 use crate::checker::Checker;
-use crate::{Expr, ExprKind};
+use crate::{Error, Expr, ExprKind};
 use base::Span;
 use types::{Head, Ty, UnknownKind};
 
@@ -89,5 +91,80 @@ impl Checker<'_> {
         let value = self.cast_operand(self.cx.span(node), operand, to);
         self.cx.set_kind(node, ExprKind::Value(value));
         true
+    }
+
+    /// The first cast that nothing gave its types.
+    pub(crate) fn first_waiting_cast(&self) -> Option<Span> {
+        let index = *self.late_casts.first()?;
+        if index < self.cx.len() { Some(self.cx.span(self.cx.nth(index))) } else { None }
+    }
+
+    /// Later code may still decide what the pointer leads to that this cast gives.
+    pub(super) fn note_open_pointer(&mut self, operand: Expr, cast: Expr, expected: Option<Ty>)
+        requires {
+            HasExpr self.old.cx operand × HasExpr self.old.cx cast × HasAnyTy self.old.cx expected
+        }
+        ensures { self.new.cx ≡ self.old.cx }
+    {
+        let is_expected = matches!(expected, Some(it) if self.cx.as_pointer(it).is_some() && !self.leads_anywhere(it));
+        if self.leads_anywhere(self.cx.ty(cast)) && !is_expected {
+            self.open_pointers.push((operand.0, cast.0));
+        }
+    }
+
+    /// Whether it is a `_`, or a pointer to one. A `_` further inside is left to later code, as in Rust.
+    fn leads_anywhere(&self, ty: Ty) -> bool
+        requires { HasTy self.now.cx ty }
+    {
+        let target = match self.cx.as_pointer(ty) {
+            Some((_, pointee)) => pointee,
+            None => ty,
+        };
+        matches!(self.cx.head(target), Head::Unknown(_))
+    }
+
+    /// By now nothing else will decide such a `_`, so the pointer that is cast does. If something else
+    /// did, a read or a write could silently have another size than that pointer says.
+    pub(crate) fn settle_open_pointers(&mut self)
+        ensures { Grows self.old.cx self.new.cx }
+    {
+        let open = std::mem::take(&mut self.open_pointers);
+        for &(operand, cast) in &open {
+            if let Some((chosen, pointee)) = self.pointees(operand, cast)
+                && !self.cx.unify(chosen, pointee)
+            {
+                self.open_pointers.push((operand, cast));
+            }
+        }
+        self.solve();
+    }
+
+    /// What the pointer that a cast gives leads to, and the one that is cast. Either may be no pointer, if
+    /// the whole type was a `_`.
+    fn pointees(&self, operand: u32, cast: u32) -> Option<(Ty, Ty)>
+        ensures { IfSome result (λ it. HasTy self.now.cx it.0 × HasTy self.now.cx it.1) }
+    {
+        if operand >= self.cx.len() || cast >= self.cx.len() {
+            return None;
+        }
+        let (_, chosen) = self.cx.as_pointer(self.cx.ty(self.cx.nth(cast)))?;
+        let (_, pointee) = self.cx.as_pointer(self.cx.ty(self.cx.nth(operand)))?;
+        Some((chosen, pointee))
+    }
+
+    pub(crate) fn report_open_pointers(&mut self)
+        ensures { Grows self.old.cx self.new.cx }
+    {
+        let open = std::mem::take(&mut self.open_pointers);
+        for &(operand, cast) in &open {
+            if self.pointees(operand, cast).is_some()
+                && operand < self.cx.len()
+                && cast < self.cx.len()
+            {
+                let (given, made) = (self.cx.nth(operand), self.cx.nth(cast));
+                let (from, to) = (self.cx.ty(given), self.cx.ty(made));
+                self.report(self.cx.span(made), Error::OtherPointer { from, to });
+            }
+        }
     }
 }

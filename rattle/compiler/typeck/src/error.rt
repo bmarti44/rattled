@@ -38,6 +38,11 @@ pub enum Error {
     UnknownSuffix,
     /// The operator doesn't apply to this type.
     WrongOperand(Ty),
+    /// Later code decided the `_` of a cast between these raw pointers, which lead to other types.
+    OtherPointer {
+        from: Ty,
+        to: Ty,
+    },
     InvalidCast {
         from: Ty,
         to: Ty,

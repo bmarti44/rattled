@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures in constants.
+// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures in constants and casts to a pointer with `_`.
 
 //! The walk over a body. Each submodule has one family of forms.
 
@@ -153,6 +153,9 @@ struct Checker<'src> {
     undecided: Vec<u32>,
     /// The nodes of the casts that wait for their types.
     late_casts: Vec<u32>,
+    /// The operand and the cast's node, for each cast to a raw pointer or a `_` where neither the cast nor its
+    /// context gives what the pointer leads to. Later, those where something else decided it.
+    open_pointers: Vec<(u32, u32)>,
     /// Likewise, for comparisons.
     late_comparisons: Vec<u32>,
     /// One for each of `undecided`.
@@ -204,6 +207,7 @@ impl<'src> Checker<'src> {
             deep_names: DeepNames::new(),
             undecided: Vec::new(),
             late_casts: Vec::new(),
+            open_pointers: Vec::new(),
             late_comparisons: Vec::new(),
             stuck_operators: Sleepers::new(),
             stuck_goals: Sleepers::new(),
@@ -263,11 +267,21 @@ impl<'src> Checker<'src> {
         });
         if !self.cx.has_reported() && self.cx.limit_reached().is_none() {
             self.check_purpose(purpose, value);
+            self.check_leftovers();
             if self.has_long_array && purpose == Purpose::Function {
                 self.promote_long_arrays();
             }
         }
         self.report_noted(self.cx.span(value));
+    }
+
+    /// Any other error comes before these.
+    fn check_leftovers(&mut self)
+        ensures { Grows self.old.cx self.new.cx }
+    {
+        if !self.cx.has_reported() {
+            self.report_open_pointers();
+        }
     }
 
     fn report_noted(&mut self, span: Span)

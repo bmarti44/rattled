@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts to a pointer with `_`.
 
 //! Places, borrows and the built-in operators. [`super::finish`] checks the operands' types.
 
@@ -582,6 +583,7 @@ impl<'src> Checker<'src> {
         } else {
             self.cast_operand(span, operand, to)
         };
+        self.note_open_pointer(operand, value, expected);
 
         // A struct's lifetimes have to meet its bounds, even if they are inferred.
         if matches!(self.cx.head(to), Head::Named(_)) && !self.cx.lifetimes(to).is_empty() {

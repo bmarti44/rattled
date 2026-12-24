@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `.cast()` in place of a cast to `*mut _`.
 
 //! Prints a digit at each drop. Don't regenerate `expected.txt` with the compiler that it tests.
 
@@ -68,7 +69,7 @@ fn captured_by_later_arm(flag: bool) { let (a, b) = (Loud(1), Loud(2)); let _clo
 
 fn guards_variables_go_first(flag: bool) { match Loud(1) { _a if let Some(_b) = Some(Loud(2)) && flag => say(3), _ => {} } }
 
-fn captured_after_target(_flag: bool) { let (mut digit, mut room) = (1u8, 0u8); let slot = &raw mut room as *mut _; unsafe { *{ digit = 2; slot } = move || say(digit); } say(room); }
+fn captured_after_target(_flag: bool) { let (mut digit, mut room) = (1u8, 0u8); let slot = (&raw mut room).cast(); unsafe { *{ digit = 2; slot } = move || say(digit); } say(room); }
 
 fn two(_a: Loud, _b: u8) {}
 

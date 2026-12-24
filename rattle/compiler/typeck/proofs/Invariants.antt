@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures in constants.
+-- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures in constants and casts to a pointer with `_`.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -192,6 +192,8 @@ pub from Rattle.typeck.crate.invariants.Checker.Operators {𝓁} use
     checker-operators-impl-Checker-src-is_path, checker-operators-impl-Checker-src-stays_put
 pub from Rattle.typeck.crate.invariants.Checker.Operators.LateCasts {𝓁} use
     checker-operators-late_casts-impl-Checker-settle_casts,
+    checker-operators-late_casts-impl-Checker-report_open_pointers,
+    checker-operators-late_casts-impl-Checker-settle_open_pointers,
     checker-operators-late_casts-impl-Checker-settle_ready_casts
 pub from Rattle.typeck.crate.invariants.Checker.Operators.Undecided {𝓁} use
     checker-operators-undecided-impl-Checker-decide_operators,

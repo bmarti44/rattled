@@ -318,7 +318,6 @@ Such a program can get a verdict, which is about the code that runs.
 - A dependency can forge a test's entry, by exporting the name `__test_ID`.
 - If an argument changes a `&mut` through a raw pointer, a method that is called on it can get the new target. So can `+=` of a reference.
 - What is left of an array after a pattern is dropped from first to last, and a derived `==` compares fields in their written order.
-- A cast between raw pointers doesn't give `_` the other side's target, so later code can decide it, and a copy, a read or a write can have another size.
 - A `move` closure can reborrow captured `&mut`s in place of moving them, if the first arm of a `match` or element of an array is coerced to a later one's type. It then isn't `FnOnce`, so its captures drop at its scope's end, and not in its call.
 - A `move` closure doesn't capture a value that it only matches by an arm like `_ | None`, where `_` comes first, or by a range that takes every value, such as `0..=255`, so that value drops later, with its first owner.
 - A variable that one of the library's macros binds can be read as the caller's item of that name, so a unit struct named `value` makes `dbg!` build a second value.

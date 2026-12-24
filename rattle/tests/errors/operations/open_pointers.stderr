@@ -1,0 +1,73 @@
+error: this cast makes a `*const u32` of a `*const u8`, since later code decided it; write the pointer's type, or use `.cast()`
+  --> open_pointers.rs:11:19
+   |
+11 |     let pointer = bytes as *const _;
+   |                   ^^^^^^^^^^^^^^^^^
+
+error: this cast makes a `*const u32` of a `*const u8`, since later code decided it; write the pointer's type, or use `.cast()`
+  --> open_pointers.rs:18:27
+   |
+18 |     let value = unsafe { (bytes as *const _).read() };
+   |                           ^^^^^^^^^^^^^^^^^
+
+error: this cast makes a `*mut i32` of a `*mut u8`, since later code decided it; write the pointer's type, or use `.cast()`
+  --> open_pointers.rs:24:16
+   |
+24 |     unsafe { *(byte as *mut _) = 5 };
+   |                ^^^^^^^^^^^^^^
+
+error: this cast makes a `*const u32` of a `*const u8`, since later code decided it; write the pointer's type, or use `.cast()`
+  --> open_pointers.rs:28:19
+   |
+28 |     let pointer = byte as *const _;
+   |                   ^^^^^^^^^^^^^^^^
+
+error: this cast makes a `*const u32` of a `*const u8`, since later code decided it; write the pointer's type, or use `.cast()`
+  --> open_pointers.rs:33:44
+   |
+33 |     unsafe { std::ptr::copy_nonoverlapping(bytes as *const _, words, 1) };
+   |                                            ^^^^^^^^^^^^^^^^^
+
+error: this cast makes a `*const u32` of a `*const u8`, since later code decided it; write the pointer's type, or use `.cast()`
+  --> open_pointers.rs:37:36
+   |
+37 |     let value = unsafe { ptr::read(bytes as _) };
+   |                                    ^^^^^^^^^^
+
+error: this cast makes a `*mut i32` of a `*mut u8`, since later code decided it; write the pointer's type, or use `.cast()`
+  --> open_pointers.rs:43:25
+   |
+43 |     unsafe { ptr::write(first as _, 5) };
+   |                         ^^^^^^^^^^
+
+error: this cast makes a `*mut u32` of a `*const u8`, since later code decided it; write the pointer's type, or use `.cast_mut().cast()`
+  --> open_pointers.rs:47:36
+   |
+47 |     let value = unsafe { ptr::read(bytes as *const _ as *mut _) };
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `u32` can't be cast to `char`
+  --> open_pointers.rs:57:14
+   |
+57 |     unsafe { ptr::read(number as *const _) as char }
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: expected `u8`, found `Plain`
+  --> open_pointers.rs:61:14
+   |
+61 |     unsafe { ptr::read(plain as *const _) as u8 }
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `bool` can't be cast to `f64`
+  --> open_pointers.rs:65:14
+   |
+65 |     unsafe { ptr::read(is_on as *const _) as f64 }
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this needs a type annotation
+  --> open_pointers.rs:69:24
+   |
+69 |     unsafe { ptr::read(ptr::null() as *const _) as u8 }
+   |                        ^^^^^^^^^^^
+
+found 12 errors

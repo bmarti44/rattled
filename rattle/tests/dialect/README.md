@@ -193,7 +193,8 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **An inner bound for a supertrait's type, where a trait names itself,** as in `trait Node: Base { type Next: Node<OfBase: Copy>; }`.
 - **A slice of `*p` after `let p = &array as *const _`,** since that `_` is settled last. Write the pointer's type.
 - **`r[i] += value` for a reference whose expression both awaits and assigns `r`.**
-- **A cast between raw pointers that leaves one target unknown,** as in `p as *const _ as usize` or `ptr::null_mut() as *mut u8`. Write that type.
+- **A cast between raw pointers that leaves the first pointer's target unknown,** as in `ptr::null_mut() as *mut u8`. Write that type.
+- **A cast between raw pointers to a `_`, or to a pointer to one, if later code makes that another type** than the first pointer's target, as in `let p = bytes as *const _; let n: *const u32 = p;` for a `*const u8`. Write the type, or use `.cast()`, after `.cast_mut()` from a `*const` to a `*mut`.
 - **A cast of a function to a number or a raw pointer.** `ptr::fn_addr_eq` compares two addresses.
 - **A type that reaches a trait by two subtraits.** Under `G: Left + Right`, a `Label<G>` whose bound is `G: Base` holds `Left`'s impl of that, so a callee with `G: Right` can't take it. Give the callee `G: Base + Right`.
 - **Passing an `S<W<T>>` out of a function with `where W<T>: Iterator`,** to one that names that type without the clause, given `struct S<I: Iterator>(I::Item)`. Each holds another impl.

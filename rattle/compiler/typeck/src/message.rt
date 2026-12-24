@@ -58,6 +58,12 @@ impl Error {
             Error::LiteralOutOfRange(ty) =>
                 format!("this number doesn't fit in `{}`", names.of(ty)),
             Error::WrongOperand(ty) => format!("this operator doesn't apply to `{}`", names.of(ty)),
+            Error::OtherPointer { from, to } => format!(
+                "this cast makes a `{}` of a `{}`, since later code decided it; write the pointer's type, or use `{}`",
+                names.of(to),
+                names.of(from),
+                if names.gains_mut(from, to) { ".cast_mut().cast()" } else { ".cast()" }
+            ),
             Error::InvalidCast { from, to } =>
                 format!("`{}` can't be cast to `{}`", names.of(from), names.of(to)),
             Error::CannotDereference(ty) => format!("`{}` can't be dereferenced", names.of(ty)),
@@ -345,6 +351,14 @@ impl Names<'_> {
             Head::Bound { trait_id, .. } => self.name_of(trait_id),
             _ => FLAW.to_string(),
         }
+    }
+
+    /// Whether the first is a `*const` and the second a `*mut`.
+    fn gains_mut(self, from: Ty, to: Ty) -> bool
+        requires { Has self.inference.now.table from × Has self.inference.now.table to }
+    {
+        let (given, made) = (self.inference.head(from), self.inference.head(to));
+        given == Head::Pointer { is_mutable: false } && made == Head::Pointer { is_mutable: true }
     }
 
     fn of(self, ty: Ty) -> String

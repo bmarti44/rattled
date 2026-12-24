@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: casts to a pointer with `_`.
 
 //! What a message needs besides its error: why a bound fails, and which names are ambiguous.
 
@@ -70,6 +71,7 @@ impl Error {
     fn types(self) -> (Option<Ty>, Option<Ty>) {
         match self {
             Error::MismatchedTypes { expected, found } => (Some(expected), Some(found)),
+            Error::OtherPointer { from, to } => (Some(from), Some(to)),
             Error::InvalidCast { from, to } => (Some(from), Some(to)),
             Error::UnmetMethod { receiver, .. } => (Some(receiver), None),
             Error::UnsatisfiedBound(bound) => (Some(bound), None),

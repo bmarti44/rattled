@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: casts to a pointer with `_`.
 
 -- An id is an index into one of the checker's lists. Those only grow, so an id stays in range.
 
@@ -90,6 +91,7 @@ error_needs (Error.MismatchedTypes a b) = max a.index b.index + 1
 error_needs (Error.UnsatisfiedBound ty) = ty.index + 1
 error_needs (Error.LiteralOutOfRange ty) = ty.index + 1
 error_needs (Error.WrongOperand ty) = ty.index + 1
+error_needs (Error.OtherPointer a b) = max a.index b.index + 1
 error_needs (Error.InvalidCast a b) = max a.index b.index + 1
 error_needs (Error.CannotDereference ty) = ty.index + 1
 error_needs (Error.CannotIndex ty) = ty.index + 1

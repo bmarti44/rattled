@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: casts to a pointer with `_`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod LateCasts {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -17,3 +18,21 @@ checker-operators-late_casts-impl-Checker-settle_ready_casts-loop-index-preserve
           ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
     loops.counted_step index-loop index-steps grind_qf
+
+pub checker-operators-late_casts-impl-Checker-report_open_pointers-loop-operand-preserved :
+    goal.checker-operators-late_casts-impl-Checker-report_open_pointers-loop-operand-preserved-goal
+checker-operators-late_casts-impl-Checker-report_open_pointers-loop-operand-preserved known =
+    let operand-loop = known.loop-operand.invariant in
+    let operand-steps : known.loop-operand.operand-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step operand-loop operand-steps grind_qf
+
+pub checker-operators-late_casts-impl-Checker-settle_open_pointers-loop-operand-preserved :
+    goal.checker-operators-late_casts-impl-Checker-settle_open_pointers-loop-operand-preserved-goal
+checker-operators-late_casts-impl-Checker-settle_open_pointers-loop-operand-preserved known =
+    let operand-loop = known.loop-operand.invariant in
+    let operand-steps : known.loop-operand.operand-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step operand-loop operand-steps grind_qf
