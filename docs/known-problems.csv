@@ -657,7 +657,7 @@ I22,allow bare carriage returns in plain Rust comments (F13/F5),PR #22,no,yes,3,
 I23,ignore grouping parentheses when counting pattern binders (V2),PR #23,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/parsed.rs
 I25,index core declarations alongside their uses (P4),PR #25,no,no,5,open,
 I42,Repo can't be checked out on Windows: `con.rs` / `Con.antt` (reserved name CON) and `pushout_iso*.antt` (`*`) (S20),issue #42; fix offered in #49 #57,no,no,-,limit,Three targets for 1.0. Others can plug in as adapters
-I45,Fix AnTT LSP positions at CR and CRLF line breaks (D15),PR #45,no,no,3,open,
+I45,Fix AnTT LSP positions at CR and CRLF line breaks (D15),PR #45,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (positions_exclude_the_line_ending)
 I52,check prebuilt crate files once per poll (P2),PR #52,no,no,5,open,
 I53,"[parser] `trait Shown: spec {}` is refused, since `spec` before a `{` is taken for a clause (F11/F12)",issue #53; fix offered in #233,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
 I61,skip dependency walks for prebuilt crates (P2),PR #61,no,no,5,open,
