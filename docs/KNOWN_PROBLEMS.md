@@ -49,7 +49,6 @@ A new problem gets a row before anyone works on it.
 | It is hard to debug | No line numbers or backtraces, and a proved program prints nothing when its stack overflows | `D9`, `R6`, `R7`, `R13` | 5 |
 | Slow spots | For example, overflow checks can make a loop [11 times slower](https://github.com/anthropics/rattle/issues/128) | `P2`–`P5`, `R10`, `I128` | 5 |
 | Words such as `spec` are keywords only in some places | [Valid code is refused](https://modulovalue.com/blog/bugs-in-a-verified-parser/) | `F15`, `I100`, `I283` | 3 |
-| Errors are only text, and there are no warnings | A `match` arm that can never run goes unnoticed | `D6`, `D7`, `F19` | 3 |
 | It is hard to use other people's code | No package manager, and only 11 of the [100 most downloaded Rust libraries](https://github.com/Se9uencer/does-it-work-on-rattle) work | `M8`, `M9`, `L27` | 4, 5 |
 | It is hard to learn | Contracts and proofs use a second language, AnTT | `M13`, `D16` | 3, 4 |
 
@@ -63,4 +62,5 @@ These limits stay. Each is stated with its reason, and in every verdict that it 
 - **Operating conditions:** each target lists what has to hold around a program. For example, one that opens its own memory as a file (`/proc/self/mem`) can break anything. A program checks at start what it can, and the list names the rest.
 - **The compiler you download** isn't itself verified.
 - **Hostile code:** building source from someone you don't trust needs a sandbox.
+- **Errors are text,** in [one fixed form](../rattle/docs/REFERENCE.md#errors-have-one-form), and not JSON.
 - **Missing features,** such as `asm!`, memory-mapped files and GPUs, give a clear error.

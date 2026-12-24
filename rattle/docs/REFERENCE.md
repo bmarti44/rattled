@@ -496,6 +496,22 @@ A macro, a constant or a search for an impl may never end, so the compiler stops
 
 A step has no limit on its whole time, so run it under `timeout` where that matters. A check of proofs stops with an error once it holds nine tenths of the memory and swap that the machine or its container lets it have. With fewer `--threads` it holds less, and in Bazel `large = True` gives a theorem fewer.
 
+### Errors have one form
+
+`rattle` writes its errors to standard error as text in this form, which scripts may read, and then exits with status 1. There is no JSON.
+
+```
+error: MESSAGE
+  --> FILE:LINE:COLUMN
+   |
+12 | the line of the source
+   |     ^^^^
+
+found 1 error
+```
+
+Lines and columns count from 1, and a column counts characters. Lines that start with `note:` may follow, and may name more places as `at FILE:LINE:COLUMN`. More of the message may stand below the source. An error that is about no place in the source has no `-->`, and one about the command line, a file or the whole program has no count either. The count is of all errors, though only the first 100 are shown. A run that succeeds may write lines with `note:` to standard error too, so only the status tells whether it failed.
+
 ### Every type has a size
 
 A `&[T]` or a `Box<dyn Trait>` is a library struct of two words. `str`, `[T]` and `dyn Trait` aren't types, so they can be the argument only of an item that has a form for them. A crate can give [its own pointer](../tests/programs/owner/pointer/src/lib.rt) one for a `dyn`.
