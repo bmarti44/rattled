@@ -11,7 +11,7 @@ What is wrong with Rattle and Rattled, as far as we know, and the phase of [the 
 | `FE1`–`FE69` | Upstream's [known bugs in the front end](../rattle/docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) |
 | `CT1`–`CT79` | Upstream's [contracts that mislead](../rattle/docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead) |
 | `HO1`–`HO18` | Upstream's [known holes](../rattle/docs/THREAT_MODEL_DETAILS.md#known-holes) |
-| `AnTT-…` | The 256 rows still marked open in the proof checker's [own record](../antt/docs/soundness-record.md), under its ids. (F) accepts something false, (S) is stale or means something else than it says, (N) breaks a rule and nothing false follows, (Q) answers a question wrongly |
+| `AnTT-…` | The 256 rows still marked open in the proof checker's [own record](../antt/docs/soundness-record.md), under its ids. (F) accepts something false, (S) is stale or means something else than it says, (N) breaks a rule and nothing false follows ([what that means](#rules-that-antt-doesnt-always-enforce)), (Q) answers a question wrongly |
 | `I` and a number | Upstream's issue or pull request with that number |
 | `RT` and a number | Differences from Rust that our [random tests](../tools/ci/random_tests.py) found |
 | Other letters | An inventory made for this project from the source, the documents, two outside audits, the press and public discussions |
@@ -63,3 +63,16 @@ These limits stay. Each is stated with its reason, and in every verdict that it 
 - **Hostile code:** building source from someone you don't trust needs a sandbox.
 - **Errors are text,** in [one fixed form](../rattle/docs/REFERENCE.md#errors-have-one-form), and not JSON.
 - **Missing features,** such as `asm!`, memory-mapped files and GPUs, give a clear error.
+
+## Rules that AnTT doesn't always enforce
+
+AnTT's pages give many rules for its texts. A row `AnTT-…` that is marked (N) names a place where a text breaks one, and AnTT takes it. The kernel checks every term that comes of it, as always, and the text means what it says. So these rows stay, but don't rely on the rules that they are about:
+
+- **Privacy.** A name or a field without `pub` can still show in another file, or stand inside a term there. No verdict rests on a private name. A body stays shut because its definition is opaque, and no contract can name anything in `proofs/`, because those files come later. So a private field is no promise that only its own file makes such a value.
+- **Text that AnTT drops.** If an entry of a tactic's list ends up in no term, AnTT may not report a mistake in it.
+- **What a tactic picks.** Of several entries that fit, it may take another than its page says. Its term still proves the type that is stated. In a definition of `specs/`, the choice can matter, so [read what the build states](../rattle/docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead).
+- **One text for several places.** If a `_`, a level that is left out or a type serves several names, cases or sides, AnTT can fill it in differently for each. It then means what it means with each written out.
+- **The right to unfold.** A text can unfold a definition without the `unfolding` line that it should have. It can't unfold one that no such line could open.
+- **Instances.** The order of lines, the spelling, or what was checked before can decide whether an instance is found or refused. Two that fit have to be equal. Inside a `mutual` block, a member that is marked `instance` isn't found, and an older one is taken in silence. That is `AnTT-E252`, which is open.
+- **The matched variable.** A case of `elim v` can sometimes use `v`, through a `_` or a comparison. If the case names its hypothesis, AnTT refuses `v` itself. In any other case `v` is the value that was matched.
+- **Names, marks and levels.** AnTT takes some names, marks and level bounds that its pages refuse. A name still means the nearest thing that has it.
