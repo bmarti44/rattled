@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: more of the checker asks how a type lends.
+// Changed by the Rattled project: more of the checker asks how a type lends;
+// the way out that decides the type of a form is moved.
 
 //! The one type of a form that has several ways out.
 
@@ -26,6 +27,7 @@ impl<'src> Checker<'src> {
             ty,
             is_reached: false,
             is_weakened: false,
+            decided_by: None,
         }
     }
 
@@ -55,6 +57,9 @@ impl<'src> Checker<'src> {
             return value;
         }
         join.is_reached = true;
+        if join.decided_by == Some(value) {
+            return value;
+        }
         self.coerce(value, join.ty)
     }
 
@@ -63,7 +68,9 @@ impl<'src> Checker<'src> {
         requires { HasTy self.old.cx join.ty × HasExpr self.old.cx value }
         ensures { Builds self.old.cx self.new.cx result }
     {
-        if join.is_weakened || self.is_jump(value) {
+        if join.decided_by == Some(value) {
+            value
+        } else if join.is_weakened || self.is_jump(value) {
             self.coerce(value, self.joined(join))
         } else {
             value
@@ -85,9 +92,21 @@ impl<'src> Checker<'src> {
             Some(ty) => Join {
                 ty,
                 is_weakened: true,
+                decided_by: self.decider(ty, value),
                 ..join
             },
             None => join,
+        }
+    }
+
+    /// The value itself, if the others get its type. It is moved, where a coercion would only reborrow it.
+    fn decider(&self, joined: Ty, value: Expr) -> Option<Expr>
+        requires { HasExpr self.now.cx value }
+    {
+        if self.cx.ty(value) == joined {
+            Some(value)
+        } else {
+            None
         }
     }
 

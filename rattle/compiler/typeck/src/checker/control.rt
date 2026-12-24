@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code notes its `unsafe` blocks.
+// Changed by the Rattled project: checked code notes its `unsafe` blocks;
+// the way out that decides the type of a form is moved.
 
 //! Blocks, branches, loops and jumps.
 
@@ -39,6 +40,8 @@ pub(super) struct Join {
     is_reached: bool,
     /// Whether earlier ways out gave another type: a `&mut` for a `&`, or a `&String` for a `&str`.
     is_weakened: bool,
+    /// The way out that gave the present type to those before it.
+    decided_by: Option<Expr>,
 }
 
 /// A block, some of whose statements have been checked.

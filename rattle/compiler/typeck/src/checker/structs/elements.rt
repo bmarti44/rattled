@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the element that decides the type of the others is moved.
 
 //! Literals of tuples and arrays, whose elements are checked in turn.
 
@@ -198,12 +199,18 @@ impl<'src> Checker<'src> {
         }
         ensures { Continues self.old.cx self.new.cx result }
     {
-        let mut element = earlier;
-        if let Some(weaker) = self.weaker_type(earlier, field.1) {
-            begun = self.with_element_type(begun, weaker);
-            element = weaker;
-        }
-        let value = self.coerce(field.1, element);
+        let value = match self.weaker_type(earlier, field.1) {
+            Some(weaker) => {
+                begun = self.with_element_type(begun, weaker);
+                // The one that decides the type is moved, where a coercion would only reborrow it.
+                if self.cx.ty(field.1) == weaker {
+                    field.1
+                } else {
+                    self.coerce(field.1, weaker)
+                }
+            }
+            None => self.coerce(field.1, earlier),
+        };
         let fields = self.cx.fill_field(begun.fields, (field.0, value));
         self.next_element(Elements { fields, ..begun })
     }
