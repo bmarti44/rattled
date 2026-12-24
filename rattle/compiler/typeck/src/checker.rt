@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures
-// in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; and method
-// lookup can pass over some methods.
+// in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; method lookup
+// can pass over some methods; and a path with an unmet bound gives one error.
 
 //! The walk over a body. Each submodule has one family of forms.
 
@@ -751,8 +751,12 @@ impl<'src> Checker<'src> {
     {
         match self.find_path(path, has_braces, form) {
             Ok(value) => {
-                let span = self.at(path.span());
+                let (span, error_count) = (self.at(path.span()), self.cx.error_count());
                 self.solve_written(span);
+                // What uses the path would require the same bounds, and report them again.
+                if self.cx.error_count() > error_count {
+                    return None;
+                }
                 match &value {
                     Value::Constructor(ty, _) => self.require_well_formed(span, *ty),
                     Value::ConstParameter(_) => {}

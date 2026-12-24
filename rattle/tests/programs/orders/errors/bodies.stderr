@@ -34,7 +34,7 @@ error: a bound here would be met by a default impl, which bypasses the named one
 38 |     fine::<across::ByX>(&by_x(point));
    |     ^^^^
 
-error: this would use the default impl of `Fine`, which bypasses the named one
+error: this would use the default impl of `Fine`, which bypasses the named one; wrap the type in a struct with its own impls
   --> bodies.rt:42:5
    |
 42 |     fine(&by_x(point));
@@ -64,4 +64,10 @@ error: two bounds here lead to different impls of `Key`
 75 |     contains(&by_x(point), &point);
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 11 errors
+error: `u8` doesn't implement `Fine`
+  --> bodies.rt:81:5
+   |
+81 |     both::<across::ByX, u8>(&point, &1);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+found 12 errors

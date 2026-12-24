@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it notes which impls owe a proof, and lets those be `unsafe`, and it refuses an impl for
-// `dyn A + Send` if `A` asks for `Send` itself.
+// Changed by the Rattled project: it notes which impls owe a proof, and lets those be `unsafe`, and
+// it refuses an impl for `dyn A + Send` if `A` asks for `Send` itself.
 
 //! Impls.
 

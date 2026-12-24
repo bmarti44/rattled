@@ -74,3 +74,9 @@ fn contains<T: Key, Q: Key>(pair: &Pair<T>, key: &Q) {}
 fn looked_up_by_the_default(point: Point) {
     contains(&by_x(point), &point);
 }
+
+fn both<T: Key, U: Fine>(first: &T, second: &U) {}
+
+fn one_error_for_one_bound(point: Point) {
+    both::<across::ByX, u8>(&point, &1);
+}
