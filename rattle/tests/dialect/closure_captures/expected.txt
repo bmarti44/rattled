@@ -1,0 +1,23 @@
+all of a slice: [0, 2]
+rest: dropped -a -b
+wild: dropped -a -b
+let rest: dropped -a -b
+rest or none: -a -b dropped
+rest by reference: -a -b dropped
+none or rest: -a -b dropped
+some or wild: -a -b dropped
+guard: dropped -a -b
+if let: dropped -a -b
+never: after -o dropped
+all_values: after dropped -n
+all_of_box: after -n dropped
+never_binds: after dropped -o
+or_wild: after dropped after2 -p -o
+never_by_if_let: after dropped dropped too -p -o
+compared_by_if_let: after -o dropped
+wild_deref: after -l dropped -r -x
+wild_raw: after -l dropped -r -x
+parts: one two -b -a
+slice: true
+order: -b -a
+order through raw: -b -a

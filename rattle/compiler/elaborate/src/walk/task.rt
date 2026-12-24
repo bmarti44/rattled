@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tasks that note what a pattern compares.
 
 //! The steps of a walk that wait for others.
 
@@ -58,7 +59,7 @@ pub(crate) enum Task<'a> {
     // Conditions and jumps
     Branch(Destination, Span, Name, Expr, Expr),
     Condition(Expr, Depth),
-    LetCondition(Pattern, Expr, Depth),
+    LetCondition(Pattern, Depth),
     GoOnIf(Span, Name, Option<Depth>),
     ReturnValue(Span, Expr),
     Return(Span, Ty),
@@ -179,6 +180,11 @@ pub(crate) enum Task<'a> {
     Compare(Span, Place, BinaryOp, Option<Depth>),
     CallEquals(Span, Place, Callee, Place),
     Alternatives(FirstOf, &'a [(u32, Pattern)]),
+
+    /// Of the place, or of that field of a variant.
+    NoteTests(Place, Option<(u32, u32)>, Pattern),
+    NoteTestsOfArms(Place, &'a [Arm]),
+    NoteTestsOfParts(Place, Option<u32>, &'a [(u32, Pattern)]),
 
     // Binding patterns
     DeclareBindings(ScopeId, Pattern),
@@ -317,6 +323,9 @@ impl<'a> Walk<'a> {
             | Task::Compare(..)
             | Task::CallEquals(..)
             | Task::Alternatives(..)
+            | Task::NoteTests(..)
+            | Task::NoteTestsOfArms(..)
+            | Task::NoteTestsOfParts(..)
             | Task::DeclareBindings(..)
             | Task::ReleaseBindingsLater(..)
             | Task::Bind(..)
@@ -381,9 +390,9 @@ impl<'a> Walk<'a> {
                 self.branch(todo, destination, span, name, value, on_true, on_false);
             }
             Task::Condition(condition, otherwise) => self.condition(todo, condition, otherwise),
-            Task::LetCondition(pattern, scrutinee, otherwise) => {
+            Task::LetCondition(pattern, otherwise) => {
                 let place = todo.take_place(self);
-                self.let_condition(todo, pattern, scrutinee, place, otherwise);
+                self.let_condition(todo, pattern, place, otherwise);
             }
             Task::GoOnIf(span, name, otherwise) => {
                 let value = todo.take_value(self);
@@ -750,6 +759,11 @@ impl<'a> Walk<'a> {
                 self.call_equals(span, holds, equals, place, todo.take_place(self))
             }
             Task::Alternatives(first_of, left) => self.try_alternatives(todo, first_of, left),
+            Task::NoteTests(whole, part, pattern) => self.note_tests(todo, whole, part, pattern),
+            Task::NoteTestsOfArms(place, arms) => self.note_tests_of_arms(todo, place, arms),
+            Task::NoteTestsOfParts(whole, variant, left) => {
+                self.note_tests_of_parts(todo, whole, variant, left)
+            }
 
             Task::DeclareBindings(scope, pattern) => self.declare_bindings(scope, pattern),
             Task::ReleaseBindingsLater(scope, pattern) => {

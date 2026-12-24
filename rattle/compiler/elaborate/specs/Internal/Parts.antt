@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: tasks that note what a pattern compares.
 
 -- Which part of `perform` takes each task.
 
@@ -10,7 +11,7 @@ from Rattle.elaborate.types use walk-task-Task as Task-variants
 abbrev pub part_of : Task → ℕ
 part_of (Task-variants.Branch _ _ _ _ _) = 1
 part_of (Task-variants.Condition _ _) = 1
-part_of (Task-variants.LetCondition _ _ _) = 1
+part_of (Task-variants.LetCondition _ _) = 1
 part_of (Task-variants.GoOnIf _ _ _) = 1
 part_of (Task-variants.ReturnValue _ _) = 1
 part_of (Task-variants.Return _ _) = 1
@@ -102,6 +103,9 @@ part_of (Task-variants.TestElements _ _ _ _) = 8
 part_of (Task-variants.Compare _ _ _ _) = 8
 part_of (Task-variants.CallEquals _ _ _ _) = 8
 part_of (Task-variants.Alternatives _ _) = 8
+part_of (Task-variants.NoteTests _ _ _) = 8
+part_of (Task-variants.NoteTestsOfArms _ _) = 8
+part_of (Task-variants.NoteTestsOfParts _ _ _) = 8
 part_of (Task-variants.DeclareBindings _ _) = 8
 part_of (Task-variants.ReleaseBindingsLater _ _) = 8
 part_of (Task-variants.Bind _ _) = 8

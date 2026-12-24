@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: one function says when a pattern uses its subject.
 
 //! Blocks and their statements.
 
@@ -356,11 +357,7 @@ impl<'a> Walk<'a> {
         self.open.draft.open_scope(span);
         let need = self.need_of(pattern);
         self.bound_to = self.first_binding(pattern);
-        let used_at = if self.uses_its_subject(pattern) {
-            span.start()
-        } else {
-            u32::MAX
-        };
+        let used_at = self.first_use_by(pattern, value);
         then!(self, todo, after self.subject_place(todo, value, need, used_at), [
             Task::MatchPlace(span, pattern, written, otherwise),
             Task::CloseScope(span),

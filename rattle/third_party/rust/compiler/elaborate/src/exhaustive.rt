@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: an arm that can never run is an error.
+// Changed by the Rattled project: an arm that can never run is an error, and `[..]` alone needs no
+// test.
 
 //! Whether some patterns match every value, by Maranget's method.
 
@@ -124,6 +125,10 @@ fn none_needs_a_test(cx: &Context<'_>, tree: &ClosedTree<'_>, mut walk: Patterns
             PatternKind::Deref(inner) => walk.push(inner),
             PatternKind::Construct(_, fields) if has_one_variant(cx, tree.pattern_ty(pattern)) => {
                 walk.enter(fields)
+            }
+            // A slice of any length matches `[..]`, so nothing asks for the length.
+            PatternKind::Slice(rest, Some(_), _) if tree.subpatterns(rest).len() == 1 => {
+                walk.enter(rest)
             }
             _ => return false,
         }

@@ -299,9 +299,7 @@ Such a program can get a verdict, which is about the code that runs.
 - In a closure that writes through a `&mut` whose variable `p` has no `mut`, `&p` is the address of the closure's own copy.
 - `stringify!` spaces a few tokens in its own way, and breaks no long line. `column!` counts in bytes what a `cfg` erased from its line. `stringify!` keeps the carriage return of a line break inside a literal, and a macro's rule can fail to match such a literal or doc comment, so that another rule runs.
 - What is left of an array after a pattern is dropped from first to last, and a derived `==` compares fields in their written order.
-- A `move` closure doesn't capture a value that it only matches by an arm like `_ | None`, where `_` comes first, or by a range that takes every value, such as `0..=255`, so that value drops later, with its first owner.
 - `core`'s silent `panic!`, `todo!` and assertions don't use a variable that only their format string names, so a closure around one doesn't capture it, and it is dropped later.
-- In a closure, `let _ = *a.0` through a reference or a raw pointer counts as a use of `a`, so its captures can drop in another order.
 - A `.rs` file that was written for edition 2021 gets [some of the rules of 2024](../tests/dialect/README.md#older-editions), such as what an `$e:expr` matches and what the prelude has, and those for when temporaries are dropped unless the build names its edition. A macro's temporaries follow its caller's edition.
 - A closure that is passed inside `Some(..)`, `Box::new(..)`, an array or a struct is only `FnOnce` if the callee's bound, or a supertrait of it, says so. If the callee gives it back, calling it drops its captures early.
 - A derive macro sees its type's own doc only as a comment below the derive, so elsewhere another of its rules can match. Rust has no stable `macro_rules!` derive.

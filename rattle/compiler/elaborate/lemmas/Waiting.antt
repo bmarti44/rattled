@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: tasks that note what a pattern compares.
 
 from Prim.Native.Nat use ◌<◌
 from Rattle.elaborate.specs.Internal.Tasks use HasTask
@@ -32,7 +33,7 @@ HasTask-grows old new g (Task-variants.FinishLet _ _ _ _) h = grind
 HasTask-grows old new g (Task-variants.MatchPlace _ _ _ _) h = grind
 HasTask-grows old new g (Task-variants.Branch _ _ _ _ _) h = grind
 HasTask-grows old new g (Task-variants.Condition _ _) h = grind
-HasTask-grows old new g (Task-variants.LetCondition _ _ _) h = grind
+HasTask-grows old new g (Task-variants.LetCondition _ _) h = grind
 HasTask-grows old new g (Task-variants.GoOnIf _ _ _) h = h
 HasTask-grows old new g (Task-variants.ReturnValue _ _) h = grind
 HasTask-grows old new g (Task-variants.Return _ _) h = grind
@@ -124,6 +125,9 @@ HasTask-grows old new g (Task-variants.TestElements _ _ _ _) h = grind
 HasTask-grows old new g (Task-variants.Compare _ _ _ _) h = grind
 HasTask-grows old new g (Task-variants.CallEquals _ _ _ _) h = grind
 HasTask-grows old new g (Task-variants.Alternatives _ _) h = grind
+HasTask-grows old new g (Task-variants.NoteTests _ _ _) h = grind
+HasTask-grows old new g (Task-variants.NoteTestsOfArms _ _) h = grind
+HasTask-grows old new g (Task-variants.NoteTestsOfParts _ _ _) h = grind
 HasTask-grows old new g (Task-variants.DeclareBindings _ _) h = grind
 HasTask-grows old new g (Task-variants.ReleaseBindingsLater _ _) h = grind
 HasTask-grows old new g (Task-variants.Bind _ _) h = grind

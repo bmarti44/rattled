@@ -264,7 +264,8 @@ impl<'a> Walk<'a> {
         ensures keeps { Keeps self.old self.new }
         ensures has { HasAny self.new result }
     {
-        let (start, parts) = self.parts_taken(expr, false);
+        // A pattern that reads nothing doesn't use the pointers on the way either.
+        let (start, parts) = self.parts_taken(expr, offset == u32::MAX);
         let ExprKind::Variable(variable) = self.tree.kind(start) else {
             return None;
         };
@@ -451,17 +452,14 @@ impl<'a> Walk<'a> {
         let mut current = expr;
         loop {
             current = match self.tree.kind(current) {
-                ExprKind::OverloadedDeref(base) => {
-                    if self.has_deref_mut(base).is_some() {
-                        return None;
-                    }
-                    if self.is_path(base) {
-                        return Some(base);
-                    }
-                    base
-                }
                 ExprKind::Field(base, _) | ExprKind::Deref(base) => base,
-                _ => return None,
+                _ => {
+                    let boxed = self.box_around(current)?;
+                    if self.is_path(boxed) {
+                        return Some(boxed);
+                    }
+                    boxed
+                }
             };
         }
     }
