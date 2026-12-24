@@ -1,8 +1,8 @@
 # Builds the compiler and publishes it as a file of the prerelease "toolchain".
 #
-# "source" starts from AnTT's source and trusts no earlier compiler. It takes about 5 hours. "last
-# compiler" starts from the newest published one and takes about 10 minutes, or 35 if AnTT changed. Both
-# end with two builds that have to be equal, byte for byte.
+# "source" starts from AnTT's source and trusts no earlier compiler. It takes 5 to 7 hours, in two jobs, since GitHub
+# ends a job after 6. "last compiler" starts from the newest published one and takes about 10 minutes, or 35 if AnTT
+# changed. Both end with two builds that have to be equal, byte for byte.
 #
 # Adapted from .github/workflows/toolchain-image.yml in https://github.com/sujayakar/rattle (Apache-2.0).
 
@@ -42,7 +42,50 @@ env:
   START: ${{ inputs.start || (github.event_name == 'schedule' && 'source' || 'last compiler') }}
 
 jobs:
+  first: # stage 1, which has no prover but can build a compiler
+    if: inputs.start == 'source' || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - name: Get the tools of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+
+      - name: Get the commit to build
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+          path: src
+
+      - name: Name it for the next job
+        id: commit
+        run: echo "commit=$(git -C src rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
+
+      - run: tools/ci/make-room 16
+
+      - name: Build stage 1 from source, by rattle/bootstrap.sh up to its stage 2
+        run: |
+          (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          cd src/rattle
+          grep -qx 'echo "Stage 2"' bootstrap.sh
+          sed '/^echo "Stage 2"$/,$d' bootstrap.sh > first.sh
+          ../../tools/ci/measure.py first bash first.sh
+          sha256sum build/stage1/bootstrap
+
+      - name: Keep it for the next job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stage1
+          path: src/rattle/build/stage1/bootstrap
+
   build:
+    needs: first
+    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     outputs:
@@ -59,7 +102,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ needs.first.outputs.commit || inputs.ref || github.sha }} # a branch may have moved since
           path: src
 
       - name: Name its inputs
@@ -72,11 +115,20 @@ jobs:
 
       - run: tools/ci/make-room 16
 
+      - name: Get stage 1
+        if: env.START == 'source'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stage1
+          path: stage1
+
       - name: Build it from source
         if: env.START == 'source'
         run: |
           (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
-          tools/ci/measure.py bootstrap src/rattle/bootstrap.sh
+          chmod +x stage1/bootstrap
+          sha256sum stage1/bootstrap
+          tools/ci/measure.py bootstrap src/rattle/bootstrap.sh stage1/bootstrap
 
       - name: Build it with the last compiler
         if: env.START != 'source'
@@ -124,7 +176,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
     concurrency: publish-${{ needs.build.outputs.inputs }} # or two could upload one compiler at once
     runs-on: ubuntu-24.04
     permissions:
