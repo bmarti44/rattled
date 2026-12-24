@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: long steps say how far they are.
 
 # Steps that run antt, each in a process of its own. The folder is a project named Build, and each module
 # begins with the file that `imports` names.
@@ -29,18 +30,27 @@ evaluate() {
 }
 
 # each FUNCTION: calls it on every line of the standard input. A call that fails is made again, by half
-# as many jobs with twice the memory, and at last alone.
+# as many jobs with twice the memory, and at last alone. It says how far it is after each 50 calls.
 each() {
   local jobs=$JOBS gibibytes=${JOB_MEMORY:-4}
   cat > calls
   for (( ; jobs > 1; jobs /= 2, gibibytes *= 2)); do
+    : > ended
     room=${gibibytes}GiB xargs -a calls -P $jobs -I {} \
-      bash -c "bash -euo pipefail -c '$1 {}' 2>> errors || echo '{}'" > again
+      bash -c "bash -euo pipefail -c '$1 {}' 2>> errors || echo '{}'; tell $1" > again
     mv again calls
   done
-  xargs -a calls -I {} bash -euo pipefail -c "$1 {}"
+  : > ended
+  xargs -a calls -I {} bash -euo pipefail -c "$1 {}; tell $1"
+}
+
+tell() {
+  local count
+  echo >> ended
+  count=$(wc -l < ended)
+  ((count % 50)) || echo "  $1: $count of $(wc -l < calls)" >&2
 }
 
 list() { for term; do printf '%s ∷ ' "$term"; done; echo '[]'; }
 
-export -f define evaluate
+export -f define evaluate tell

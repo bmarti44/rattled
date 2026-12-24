@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, and verdict.sh. -->
+<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, verdict.sh, and how long the bootstrap is silent. -->
 # Rattle
 
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
@@ -60,7 +60,7 @@ Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of me
 ./bootstrap.sh
 ```
 
-This builds AnTT with Cargo, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times, checking that the last two builds match byte for byte. The result is in `build/rattle`. A healthy run can be silent for an hour, and it prints a harmless note that some functions aren't compiled. After editing the compiler or the logic, run `./bootstrap.sh build/rattle` to rebuild from your existing compiler in about 45 minutes.
+This builds AnTT with Cargo, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times, checking that the last two builds match byte for byte. The result is in `build/rattle`. A healthy run can be silent for ten minutes, and it prints a harmless note that some functions aren't compiled. In a container, [set `JOBS`](bootstrap/README.md#in-a-container). After editing the compiler or the logic, run `./bootstrap.sh build/rattle` to rebuild from your existing compiler in about 45 minutes.
 
 ## Testing
 

@@ -1,11 +1,15 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: antt's executable is the same wherever it is built, and the compiler has no checks.
+# Changed by the Rattled project: antt's executable is the same wherever it is built, the compiler has no checks,
+# and $JOBS holds in every stage.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
 # Each compiler runs under $RUN_UNDER, if that is set. That has to let it write only to its stage's folder,
 # and end all of its processes before it returns.
+#
+# $JOBS is how many tasks run at once, if it is set. A container's limits don't show in what `nproc` and /proc/meminfo
+# say. The steps of `compile` don't count, since they are small and few run at once.
 
 export LC_ALL=C PATH=$PWD/build/cargo/release:$PATH CARGO_TARGET_DIR=$PWD/build/cargo
 RUSTFLAGS=$(grep -o -- '-C[^"]*' bazel/rust.bzl | xargs)
@@ -60,7 +64,7 @@ build_antt() {
   install -D -m 644 ../antt/Cargo.lock build/cargo/antt/Cargo.lock
   mkdir -p "$folder/target"
   ln -sfn "$PWD/bootstrap/image/for-antt" "$folder/target/for-antt"
-  env -C "$folder" cargo build --release --package antt --target $musl "$@" \
+  env -C "$folder" cargo build --release ${JOBS:+--jobs "$JOBS"} --package antt --target $musl "$@" \
     -Z trim-paths --config 'profile.release.trim-paths="all"' \
     --config "resolver.lockfile-path='$PWD/build/cargo/antt/Cargo.lock'" \
     --config "patch.crates-io.mimalloc.path='$folder/target/for-antt'"
@@ -206,7 +210,7 @@ optimize() {
   compile "$1" "$2" compiler/cli/rattle bodies
 
   for crate in $(crates compiler/cli/rattle); do
-    [ ${#jobs[@]} -lt "$(nproc)" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
+    [ ${#jobs[@]} -lt "${JOBS:-$(nproc)}" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
     optimize_crate "$1" "$2" "$crate" "${@:3}" &
     jobs+=($!)
   done
@@ -239,7 +243,7 @@ build_image() {
   cp build/stage2/{antt.shims,rattle.imports} $workspace
   env -i -C ../antt PATH="$PATH" HOME="$HOME" ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
     RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$RUSTC_WRAPPER" \
-    cargo rustc --release --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
+    cargo rustc --release ${JOBS:+--jobs "$JOBS"} --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
     --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
   require_same_crates $workspace/Cargo.lock
 }
