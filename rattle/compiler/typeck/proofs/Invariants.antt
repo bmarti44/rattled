@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on.
+-- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures in constants, casts to a pointer with `_`, `?Sized` parameters that are passed on, and borrowed constants that raw pointers are made from.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -65,10 +65,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Constants.Promotion.Arrays {𝓁
     checker-constants-promotion-arrays-impl-Checker-has_only_numbers,
     checker-constants-promotion-arrays-impl-Checker-promote_long_arrays
 pub from Rattle.typeck.crate.invariants.Checker.Constants.Promotion.Pointers {𝓁} use
-    checker-constants-promotion-pointers-impl-Checker-add_sources,
-    checker-constants-promotion-pointers-impl-Checker-lenders,
     checker-constants-promotion-pointers-impl-Checker-has_raw_pointer,
-    checker-constants-promotion-pointers-impl-Checker-makes_pointer_in,
     checker-constants-promotion-pointers-impl-Checker-promote_pointed
 pub from Rattle.typeck.crate.invariants.Checker.Constants.Promotion {𝓁} use
     checker-constants-promotion-frozen_arguments,

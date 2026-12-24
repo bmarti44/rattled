@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: borrowed constants that raw pointers are made from.
 
 //! Most of what holds an id or a type while a body is checked.
 //!
@@ -43,16 +44,17 @@ pub(crate) use walk::{Frame, Hidden, Target};
 /// Few bodies have more unfinished forms at once.
 const USUAL_DEPTH: usize = 32;
 
-/// How much a promoted value may take to compute. A borrow that becomes a raw pointer in the same
-/// expression gets at least `Elements`.
+/// How much a promoted value may take to compute. In a body with a raw pointer, each borrow gets at least
+/// `Elements`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Computing {
     Nothing,
     /// It may name constants.
     Names,
-    /// It may also take an array's element, if that can't fail.
+    /// It may also take an array's element, update a struct, and apply an operator or a cast that surely
+    /// gives a value.
     Elements,
-    /// It may also apply operators, which can fail, and hold blocks and struct updates.
+    /// It may also apply those that can fail, and hold blocks.
     Operators,
 }
 

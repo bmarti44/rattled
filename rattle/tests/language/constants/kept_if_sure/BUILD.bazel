@@ -1,0 +1,19 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+[
+    program_test(
+        name = name,
+        srcs = [root],
+        const_eval = True,
+        proved = False,
+        root = root,
+        deps = ["//library/std"],
+    )
+    for name, root in [
+        ("casts", "casts.rt"),
+        ("floats", "floats.rs"),
+    ]
+]

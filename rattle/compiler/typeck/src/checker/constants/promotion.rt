@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: borrowed constants that raw pointers are made from.
 
 //! Moves a borrowed constant value to a static of its own, so that the borrow can be `'static`.
 
@@ -15,10 +16,12 @@ use super::is_constructor;
 use crate::checker::Checker;
 use crate::context::Context;
 use crate::tree::is_in;
-use crate::{BinaryOp, Computing, Expr, ExprKind};
+use crate::{BinaryOp, Computing, Expr, ExprKind, UnaryOp};
 use base::{ItemId, SmallVec};
 use std::collections::{HashMap, HashSet};
-use types::{Access, Contents, Definition, Head, LangItem, Lifetime, Scalar, Ty, Variance};
+use types::{
+    Access, Contents, Definition, Head, IntTy, LangItem, Lifetime, Scalar, Ty, Variance,
+};
 use walk::{Postorder, Preorder, Seen, Step};
 
 /// Whether a promoted value may have a written `Drop`, which then never runs.
@@ -417,7 +420,7 @@ impl Checker<'_> {
             ExprKind::Const(..) => with_names && self.is_frozen(expr, Drops::Refused),
             ExprKind::Block(statements, _) => with_operators
                 && self.cx.statements(statements).is_empty(),
-            ExprKind::Update(..) if !with_operators => false,
+            ExprKind::Update(..) if !computing.has_elements() => false,
             ExprKind::Construct(..) | ExprKind::Update(..) => match self.cx.head(self.cx.ty(expr)) {
                 Head::Named(id) => {
                     !self.cx.definition(id).1.has_written_drop()
@@ -428,7 +431,7 @@ impl Checker<'_> {
             ExprKind::Call(callee, _) => is_constructor(&self.cx, callee),
             ExprKind::Cast(operand) => {
                 matches!(self.cx.kind(operand), ExprKind::Closure(_))
-                    || with_operators
+                    || (with_operators || computing.has_elements() && self.cast_fits(operand, expr))
                         && self.has_scalar_type(expr)
                         && matches!(
                             self.cx.head(self.cx.ty(operand)),
@@ -436,10 +439,13 @@ impl Checker<'_> {
                         )
             }
             ExprKind::Binary(BinaryOp::Div | BinaryOp::Rem, _, divisor) => {
-                with_operators && self.is_safe_divisor(divisor)
+                computing.has_elements() && self.is_safe_divisor(divisor)
+                    && (with_operators || self.cannot_fail(expr))
             }
             ExprKind::Unary(_, operand) | ExprKind::Binary(_, operand, _) => {
-                with_operators && self.has_scalar_type(operand)
+                computing.has_elements()
+                    && self.has_scalar_type(operand)
+                    && (with_operators || self.cannot_fail(expr))
             }
             ExprKind::Index(base, index) => computing.has_elements()
                 && self.is_in_bounds(base, index),
@@ -466,6 +472,70 @@ impl Checker<'_> {
             Head::Scalar(Scalar::Int(_)) => !matches!(self.written_number(expr), None | Some(0)),
             _ => self.has_scalar_type(expr),
         }
+    }
+
+    /// Whether a cast surely gives the number that it is given.
+    fn cast_fits(&self, operand: Expr, cast: Expr) -> bool
+        requires { HasExpr self.now.cx operand × HasExpr self.now.cx cast }
+    {
+        let Head::Scalar(Scalar::Int(to)) = self.cx.head(self.cx.ty(cast)) else {
+            return false;
+        };
+        let from = match self.cx.head(self.cx.ty(operand)) {
+            Head::Scalar(Scalar::Int(it)) => it,
+            Head::Scalar(Scalar::Bool) => IntTy::U8,
+            Head::Scalar(Scalar::Char) => IntTy::U32,
+            _ => return false,
+        };
+        let is_wider = if from.is_signed() == to.is_signed() {
+            from.mask() <= to.mask()
+        } else {
+            to.is_signed() && from.mask() < to.mask()
+        };
+        is_wider
+            || !from.is_wide()
+                && !to.is_wide()
+                && matches!(self.written_number(operand), Some(bits) if to.bits_of(from.value_of(bits)).is_some())
+    }
+
+    /// Whether an operator on scalars surely gives a value. Overflow is a fault too, and so is a NaN.
+    fn cannot_fail(&self, expr: Expr) -> bool
+        requires { HasExpr self.now.cx expr }
+    {
+        let (operator, left, right) = match self.cx.kind(expr) {
+            ExprKind::Unary(operator, _) => return operator == UnaryOp::Not,
+            ExprKind::Binary(operator, left, right) => (operator, left, right),
+            _ => return false,
+        };
+        let is_checked = matches!(
+            operator,
+            BinaryOp::Add
+                | BinaryOp::Sub
+                | BinaryOp::Mul
+                | BinaryOp::Div
+                | BinaryOp::Rem
+                | BinaryOp::Shl
+                | BinaryOp::Shr
+        );
+        if !is_checked {
+            return true;
+        }
+        let Head::Scalar(Scalar::Int(int)) = self.cx.head(self.cx.ty(left)) else {
+            return false;
+        };
+        let (Some(left), Some(right)) = (self.written_number(left), self.written_number(right))
+        else {
+            return false;
+        };
+        let (left, right) = (int.value_of(left), int.value_of(right));
+        let result = match operator {
+            BinaryOp::Add => left.checked_add(right),
+            BinaryOp::Sub => left.checked_sub(right),
+            BinaryOp::Mul => left.checked_mul(right),
+            BinaryOp::Div | BinaryOp::Rem => left.checked_div(right),
+            _ => None,
+        };
+        !int.is_wide() && matches!(result, Some(it) if int.bits_of(it).is_some())
     }
 
     fn is_in_bounds(&self, array: Expr, index: Expr) -> bool

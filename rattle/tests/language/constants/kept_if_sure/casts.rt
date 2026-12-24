@@ -1,0 +1,19 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A raw pointer in a function doesn't get a borrowed value computed that may fail, even in code that never
+//! runs.
+
+fn main() {
+    let byte = 0u8;
+    let _pointer = &raw const byte;
+    if false {
+        let _number = &(300u16 as u8);
+        let _nan = &(0.0f64 / 0.0f64);
+        let _negative = &(-1i32 as u32);
+    }
+
+    let wider = &(300u16 as u32);
+    let fits = &(200u16 as u8);
+    assert!(*wider == 300 && *fits == 200);
+}
