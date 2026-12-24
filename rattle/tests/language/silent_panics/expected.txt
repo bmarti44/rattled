@@ -1,0 +1,3 @@
+argument: -v dropped
+name: -v dropped
+names: -v -w dropped

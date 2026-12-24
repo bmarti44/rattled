@@ -1,0 +1,65 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A panic that shows nothing still uses what its message names, so a closure around it captures that.
+
+use std::fmt;
+
+struct Loud(&'static str);
+
+impl Drop for Loud {
+    fn drop(&mut self) {
+        print!(" -{}", self.0);
+    }
+}
+
+impl fmt::Display for Loud {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+fn argument(v: Loud, flag: bool) {
+    let f = move || {
+        if flag {
+            panic!("{}", v)
+        }
+    };
+    f();
+    drop(f);
+    print!(" dropped");
+}
+
+fn name(v: Loud, flag: bool) {
+    let f = move || {
+        if flag {
+            panic!("{v}")
+        }
+    };
+    f();
+    drop(f);
+    print!(" dropped");
+}
+
+fn names(v: Loud, w: Loud, flag: bool) {
+    let f = move || {
+        if flag {
+            todo!("{v}")
+        }
+        assert!(!flag, "{w} {w}");
+    };
+    f();
+    drop(f);
+    print!(" dropped");
+}
+
+#[unconfined]
+fn main() {
+    print!("argument:");
+    argument(Loud("v"), false);
+    print!("\nname:");
+    name(Loud("v"), false);
+    print!("\nnames:");
+    names(Loud("v"), Loud("w"), false);
+    println!();
+}

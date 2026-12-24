@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "silent_panics",
+    output = "expected.txt",
+    proved = False,
+    deps = ["//library/std"],
+)

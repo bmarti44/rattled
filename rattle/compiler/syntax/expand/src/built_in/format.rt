@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file.
+// Changed by the Rattled project: `gen` is a keyword in every file, and a silent panic borrows what
+// its message names.
 
 //! `format_args!`. For `"a{}b{y:>4?}", x` it writes:
 //!
@@ -74,7 +75,8 @@ pub(super) fn write(
         literal: literal.trace(traces),
         given: given(values, traces)?,
         written: values.len(),
-        repeats_name: template.repeats_name(),
+        // Even a panic that shows nothing borrows what its message names, so a closure captures that.
+        repeats_name: template.repeats_name() || mode == Mode::Silent,
         is_in_place: false,
         out: TokenBuf::new(),
     };
