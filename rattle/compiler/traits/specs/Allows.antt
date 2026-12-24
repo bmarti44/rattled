@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the types of `circular.rt`.
+-- Changed by the Rattled project: the types of our own checks.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -33,6 +33,8 @@ allowances = [
   ("entry::CheckedSolver::impl-Drop::drop", fallible_allocations),
   ("error::Error::impl-Clone::clone", no_more),
   ("error::Error::impl-PartialEq::eq", no_more),
+  ("error::Lack::impl-Clone::clone", no_more),
+  ("error::Lack::impl-PartialEq::eq", no_more),
   ("impls::Fallback::impl-Clone::clone", no_more),
   ("impls::impl-Impls::above", unrestricted),
   ("impls::impl-Impls::add_all", unrestricted),

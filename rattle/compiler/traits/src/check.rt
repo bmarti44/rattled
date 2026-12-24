@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `check_item` refuses a circular impl, an impl for `str` or `[T]` needs
-// those of the supertraits, and in checked code an impl that owes a proof has to be `unsafe`.
+// Changed by the Rattled project: `check_item` refuses a circular impl, and an impl of `Drop` that needs a size where
+// its type allows none. An impl for `str` or `[T]` needs those of the supertraits, and in checked code an impl that
+// owes a proof has to be `unsafe`.
 
 //! Checking traits, impls and thread locals.
 
@@ -39,7 +40,8 @@ use crate::check::thread_local::check_thread_local;
 use crate::impls::{candidate, header_for, implemented, is_fallback};
 use crate::mixing::chooses_named_impl;
 use crate::proved::{Solver, name_implements, trait_of_impl};
-use crate::{Error, Implements, Impls};
+use crate::sizes::lack_at;
+use crate::{Error, Implements, Impls, Lack};
 use base::{ItemId, SmallVec, checked};
 use limits::Limit;
 use methods::{check_complete, check_method, members};
@@ -78,6 +80,9 @@ pub fn check_item(
     check_unsized_impl(items, impls, item)?;
     if circular::rests_on_itself(items, item) {
         return Err((id, Error::CircularWitness));
+    }
+    if let Some(lack) = lack_in_drop(items, item) {
+        return Err((id, Error::MayLackSize(lack)));
     }
 
     // This comes last, since `unsafe` mends none of the others.
@@ -546,6 +551,33 @@ fn has_written_drop(items: &Items, impls: &Impls, item: &Item, header: Ty) -> bo
         }
     }
     false
+}
+
+/// Whether an impl of `Drop` needs a size where its type allows none. The impl runs for every value of the
+/// type, and no body names it.
+fn lack_in_drop(items: &Items, item: &Item) -> Option<Lack>
+    requires { IsIn items.now item.now }
+{
+    let (trait_id, header) = implemented(item)?;
+    let table = item.table();
+    let Head::Named(id) = self_head(item, header) else {
+        return None;
+    };
+    if items.lang(LangItem::Drop) != Some(trait_id) {
+        return None;
+    }
+    let relaxed = items.find(id)?.generics().maybe_sized();
+    let arguments = table.children_at(first_part(table, header));
+    for index in 0..arguments.len() {
+        if let Head::Parameter(place) = table.head_at(arguments[index]) {
+            let own = Head::Parameter(checked::to_u32(index));
+            let found = lack_at(items, id, relaxed, item.id(), place as usize, own);
+            if found.is_some() {
+                return found;
+            }
+        }
+    }
+    None
 }
 
 /// The derived impl of an `extern "Rust"` type leaves that to a foreign function.

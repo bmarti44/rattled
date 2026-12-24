@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -10,6 +11,11 @@ use Rattle.typeck.crate.needs {𝓁} as goal
 from RattleLemmas.Proofs.Rules use common_steps
 from std.List use ◌∷◌
 from std.Path use ◌≡◌
+
+pub checker-sizes-impl-Checker-src-lack_in_types-loop-parts-preserved :
+    goal.checker-sizes-impl-Checker-src-lack_in_types-loop-parts-preserved-goal
+checker-sizes-impl-Checker-src-lack_in_types-loop-parts-preserved known =
+    grind (usual, common_steps)
 
 pub checker-sizes-impl-Checker-src-relaxed_parameters-loop-index-preserved :
     goal.checker-sizes-impl-Checker-src-relaxed_parameters-loop-index-preserved-goal

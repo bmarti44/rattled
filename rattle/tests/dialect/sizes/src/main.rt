@@ -1,10 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 //! `?Sized`, and `str` and `[T]` in impls and paths.
 #![dialect(Rust)]
 
 use std::fmt::{Debug, Display};
+use std::marker::PhantomData;
+use std::mem::needs_drop;
 use std::ops::{Deref, DerefMut};
 
 trait Words {
@@ -109,6 +112,79 @@ where
     println!("{left:?} {} {right:?}", if left < right { "<" } else { ">=" });
 }
 
+fn shown<T: Debug + ?Sized>(value: &T) -> String {
+    format!("{value:?}")
+}
+
+fn shown_by_reference<T: Debug>(value: T) -> String {
+    format!("{value:?}")
+}
+
+/// Both callees take a `T` that may have no size, the second one behind a reference.
+fn relayed<T: Debug + ?Sized>(value: &T) -> String {
+    shown(value) + &shown_by_reference(value)
+}
+
+#[derive(Debug)]
+struct Seen<'a, T: ?Sized>(&'a T);
+
+trait Tell {
+    fn tell(&self) -> String;
+}
+
+impl<T: Debug + ?Sized> Tell for Seen<'_, T> {
+    fn tell(&self) -> String {
+        shown(self.0)
+    }
+}
+
+/// So do the type, its own impl and the derived one.
+fn seen<T: Debug + ?Sized>(value: &T) -> String {
+    let seen = Seen(value);
+    format!("{} {seen:?}", seen.tell())
+}
+
+trait Points {
+    type Target: ?Sized;
+}
+
+impl<T: ?Sized> Points for Seen<'_, T> {
+    type Target = T;
+}
+
+fn target_needs_drop<P: Points>(_pointer: &P) -> bool {
+    needs_drop::<P::Target>()
+}
+
+/// The associated type passes for one with a size. So for a slice, this asks about the reference.
+fn needs_drop_by_target<T: ?Sized>(value: &T) -> bool {
+    target_needs_drop(&Seen(value))
+}
+
+struct Slot<T: ?Sized>(bool, PhantomData<T>);
+
+impl<T: ?Sized> Deref for Slot<T> {
+    type Target = bool;
+
+    fn deref(&self) -> &bool {
+        &self.0
+    }
+}
+
+impl<T> DerefMut for Slot<T> {
+    fn deref_mut(&mut self) -> &mut bool {
+        self.0 = needs_drop::<T>();
+        &mut self.0
+    }
+}
+
+/// Only the impl of `Deref` is looked at, so this one of `DerefMut` passes too.
+fn needs_drop_by_write<T: ?Sized>(_value: &T) -> bool {
+    let mut slot = Slot::<T>(false, PhantomData);
+    let written = &mut *slot;
+    *written
+}
+
 fn main() {
     let words: Vec<&str> = "a b\nc d".lines().map(|line| line.first_word()).collect();
     println!("{words:?} {}", (&words[0]).first_word());
@@ -125,4 +201,10 @@ fn main() {
 
     compare("a", "b");
     compare(&pair[1..], &pair[..]);
+    println!("{} {}", relayed("c"), relayed(&pair[..]));
+    println!("{} {}", seen("d"), seen(&pair[1..]));
+
+    let texts = [String::new()];
+    println!("{} {}", needs_drop_by_target(&texts), needs_drop_by_target(&texts[..]));
+    println!("{} {}", needs_drop_by_write(&texts), needs_drop_by_write(&texts[..]));
 }

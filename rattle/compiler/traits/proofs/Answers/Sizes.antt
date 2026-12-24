@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -76,9 +77,9 @@ sizes-has_plain_bounds-loop-parameter-preserved known =
       rw known.in-Some.is at known.next.ensures.value.lower in
     loops.counted_step parameter-loop parameter-steps grind_qf
 
-pub sizes-impl-Solver-has_unsized_blanket-loop-id-preserved :
-    goal.sizes-impl-Solver-has_unsized_blanket-loop-id-preserved-goal
-sizes-impl-Solver-has_unsized_blanket-loop-id-preserved known =
+pub sizes-has_unsized_blanket-loop-id-preserved :
+    goal.sizes-has_unsized_blanket-loop-id-preserved-goal
+sizes-has_unsized_blanket-loop-id-preserved known =
     let id-loop = known.loop-id.invariant in
     let id-steps : known.loop-id.id-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in

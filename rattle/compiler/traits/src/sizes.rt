@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 //! What `?Sized` would change.
 //!
@@ -17,11 +18,12 @@ ghost { from Rattle.types.specs.Closure.Closed use IsClosed };
 ghost { from Rattle.types.specs.Known use IsIn };
 ghost { from Rattle.types.specs.Table use Has, HasAny };
 
-use crate::Pretense;
+use crate::{Impls, Lack, Pretense};
 use crate::bounds::{are_alike, argument_count, first_part, trait_in};
 use crate::impls::candidate;
 use crate::proved::Solver;
 use crate::solver::Asked;
+use base::checked::to_u32;
 use base::{ItemId, SmallVec};
 use types::proved::Inference;
 use types::{Access, Head, Item, ItemKind, Items, LangItem, Origin, Parameter, Part, Table, Ty};
@@ -222,14 +224,7 @@ impl Solver<'_> {
 
     /// Whether the trait has an `impl<T: ?Sized> Trait for T`.
     pub fn has_unsized_blanket(&self, trait_id: ItemId) -> bool {
-        for &id in self.impls().wide(trait_id) {
-            if let Some((item, header)) = candidate(self.items(), id, trait_id)
-                && unsized_subject(item, header).is_some()
-            {
-                return true;
-            }
-        }
-        false
+        has_unsized_blanket(self.items(), self.impls(), trait_id)
     }
 
     /// Whether a reference with this head can stand in for what the parameter at this place points to.
@@ -539,12 +534,77 @@ fn has_open_argument(inference: &Inference, bound: Ty) -> bool
     false
 }
 
+/// Whether the trait has an `impl<T: ?Sized> Trait for T`.
+pub(crate) fn has_unsized_blanket(items: &Items, impls: &Impls, trait_id: ItemId) -> bool
+    requires { IsClosed items.now }
+{
+    for &id in impls.wide(trait_id) {
+        if let Some((item, header)) = candidate(items, id, trait_id)
+            && unsized_subject(item, header).is_some()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// The `T` of `impl<T: ?Sized> Trait for T`.
 fn unsized_subject(item: &Item, header: Ty) -> Option<u32>
     requires header { Has item.now.table header }
     requires subject { HasChild item.now.table header }
 {
     maybe_sized(item, item.table().head_at(first_part(item.table(), header)))
+}
+
+/// The item whose parameters take a type's parts, and how many of its first ones have none.
+pub fn needer_in(head: Head) -> Option<(ItemId, usize)> {
+    match head {
+        Head::Named(id) | Head::Impl(id) => Some((id, 0)),
+        Head::Bound {
+            trait_id, has_self, ..
+        } => Some((trait_id, if has_self { 0 } else { 1 })),
+        _ => None,
+    }
+}
+
+/// Whether an argument is one of `owner`'s relaxed parameters, though the item that takes it needs a size
+/// there. Code of that item may ask what only a type with a size can answer, and a stand-in would answer
+/// it. The library's own code is held to `tells_stand_in` instead, and a derived impl asks nothing. Nor does
+/// a bound such as `P: Trait` ask for the size of `P`. Only a use of the trait's code would.
+pub fn lack_at(
+    items: &Items,
+    owner: ItemId,
+    relaxed: &[u32],
+    needer: ItemId,
+    place: usize,
+    argument: Head,
+) -> Option<Lack> {
+    let Head::Parameter(parameter) = argument else {
+        return None;
+    };
+    if !relaxed.contains(&parameter) {
+        return None;
+    }
+    let (item, needed) = (items.find(needer)?, to_u32(place));
+    let is_written = match item.kind() {
+        ItemKind::Impl(it) => it.origin() == Origin::Written,
+        ItemKind::Type(it) => it.origin() == Origin::Written,
+        _ => true,
+    };
+    let is_self = needed == 0 && matches!(item.kind(), ItemKind::Trait(_));
+    if !is_written
+        || is_self
+        || item.is_in_library()
+        || item.generics().maybe_sized().contains(&needed)
+    {
+        return None;
+    }
+    Some(Lack {
+        owner,
+        parameter,
+        needer,
+        needed,
+    })
 }
 
 fn maybe_sized(item: &Item, head: Head) -> Option<u32> {

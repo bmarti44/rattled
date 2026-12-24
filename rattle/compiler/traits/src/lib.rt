@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 //! Finding witnesses and associated types, and checking impls.
 //!
@@ -43,12 +44,13 @@ pub use entry::{
     check_item, check_shadowing, check_type_bounds, find_witnesses, with_field_witnesses,
     with_sync_witness,
 };
-pub use error::Error;
+pub use error::{Error, Lack};
 pub use impls::Impls;
 pub use mixing::Mixing;
 pub use probing::{Implements, Pretense};
 pub use repeats::Repeats;
 pub use revealing::Revealer;
+pub use sizes::{lack_at, needer_in};
 pub use solver::{Progress, Trust, is_hidden_in};
 pub use unclosed::{has_types, is_condition, may_match, may_overlap};
 

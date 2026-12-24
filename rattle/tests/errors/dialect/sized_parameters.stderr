@@ -1,0 +1,49 @@
+error: `drops` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters.rs:76:9
+   |
+76 |         drops(self)
+   |         ^^^^^^^^^^^
+
+error: `Kind` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters.rs:80:9
+   |
+80 |         Kind::of(self).drops()
+   |         ^^^^^^^^^^^^^^
+
+error: `drops` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters.rs:84:35
+   |
+84 |         let ask: fn(&P) -> bool = drops::<P>;
+   |                                   ^^^^^^^^^^
+
+error: `Kind` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters.rs:89:9
+   |
+89 |         <Kind<P> as Asks>::asks()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Open` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters.rs:93:9
+   |
+93 |         <Open<P> as Asks>::asks()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Open` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters.rs:97:9
+   |
+97 |         says(&Open::<P>(PhantomData))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `Shows` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+   --> sized_parameters.rs:101:44
+    |
+101 |         let shown: Option<&dyn Shows<P>> = None;
+    |                                            ^^^^
+
+error: `sized` needs a size for its `Self`, and `P` may have none; leave out `?Sized` at `P`, or leave out `Sized` there if that code allows it
+   --> sized_parameters.rs:106:9
+    |
+106 |         self.sized()
+    |         ^^^^^^^^^^^^
+
+found 8 errors

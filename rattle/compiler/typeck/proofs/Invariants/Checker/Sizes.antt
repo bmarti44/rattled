@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -25,6 +26,20 @@ checker-sizes-impl-Checker-src-check_sizes = record {
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. Grows now.self-initial.old.cx now.self.old.cx;
+}
+
+abbrev pub checker-sizes-impl-Checker-src-lack_among :
+    goal.checker-sizes-impl-Checker-src-lack_among-given {0}
+checker-sizes-impl-Checker-src-lack_among = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+}
+
+abbrev pub checker-sizes-impl-Checker-src-lack_in_types :
+    goal.checker-sizes-impl-Checker-src-lack_in_types-given {0}
+checker-sizes-impl-Checker-src-lack_in_types = record {
+  loop-parts = λ now. HasTys now.self.now.cx now.parts;
 }
 
 abbrev pub checker-sizes-impl-Checker-src-relaxed_parameters :

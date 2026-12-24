@@ -23,12 +23,12 @@ pub use details::{name_of_type, unimplemented};
 use limits::Limit;
 use projections::projection_name;
 use syntax::LiteralError;
-use traits::Mixing;
+use traits::{Lack, Mixing};
 use traits::proved::named_impl_in;
 use types::proved::Inference;
 use types::{
-    Access, FloatTy, Head, IntTy, Item, ItemKind, Items, LangItem, Parameter, Part, Scalar, Ty,
-    UnknownKind,
+    Access, FloatTy, Head, IntTy, Item, ItemKind, Items, LangItem, Owner, Parameter, Part, Scalar,
+    Ty, UnknownKind,
 };
 use walk::OwnedPreorder;
 
@@ -58,6 +58,7 @@ impl Error {
             Error::LiteralOutOfRange(ty) =>
                 format!("this number doesn't fit in `{}`", names.of(ty)),
             Error::WrongOperand(ty) => format!("this operator doesn't apply to `{}`", names.of(ty)),
+            Error::MayLackSize(lack) => lacks_size(names.items, lack),
             Error::OtherPointer { from, to } => format!(
                 "this cast makes a `{}` of a `{}`, since later code decided it; write the pointer's type, or use `{}`",
                 names.of(to),
@@ -211,6 +212,89 @@ pub fn mixed(items: &Items, mixing: Mixing) -> String {
             name_of(items, trait_id)
         ),
     }
+}
+
+/// The message for a `?Sized` parameter where another needs a size, whichever pass finds it.
+pub fn lacks_size(items: &Items, lack: Lack) -> String {
+    let given = parameter_name(items, lack.owner, lack.parameter);
+    let wanted = parameter_name(items, lack.needer, lack.needed);
+    // A method's own clause asks for the size of a `Self`.
+    let needer = if wanted == "Self" { lack.needer } else { declaring(items, lack.needer, lack.needed) };
+    let needer = shown_as_needer(items, needer);
+    let here = if given == "Self" {
+        "write `Self: Sized` here".to_string()
+    } else {
+        format!("leave out `?Sized` at `{given}`")
+    };
+    let there = if wanted == "Self" {
+        "leave out `Sized` there".to_string()
+    } else {
+        format!("write `?Sized` at `{wanted}`")
+    };
+    format!(
+        "{needer} needs a size for its `{wanted}`, and `{given}` may have none; {here}, or {there} if that code allows it"
+    )
+}
+
+/// The item that declares this parameter, which for a member may be the block around it.
+fn declaring(items: &Items, id: ItemId, index: u32) -> ItemId {
+    let Some(item) = items.find(id) else {
+        return id;
+    };
+    let owner = match (item.kind(), item.constant()) {
+        (ItemKind::Function(signature), _) => signature.owner(),
+        (_, Some((owner, _))) => owner,
+        _ => Owner::Module,
+    };
+    match owner {
+        Owner::Impl(block) | Owner::Trait(block, _) | Owner::Final(block)
+            if index < item.generics().inherited() =>
+        {
+            block
+        }
+        _ => id,
+    }
+}
+
+/// An impl has no name, so its trait and its type stand for it.
+fn shown_as_needer(items: &Items, id: ItemId) -> String {
+    let Some(item) = items.find(id) else {
+        return FLAW.to_string();
+    };
+    let ItemKind::Impl(it) = item.kind() else {
+        return format!("`{}`", item.name());
+    };
+    let subject = match item.own_table().head_at(it.self_ty()) {
+        Head::Named(named) => Some(name_of(items, named)),
+        Head::Parameter(index) => Some(parameter_name(items, id, index)),
+        _ => None,
+    };
+    match (items.implemented_by(id), subject) {
+        (Some(trait_id), Some(subject)) =>
+            format!("an impl of `{}` for `{subject}`", written_name(items, trait_id)),
+        (Some(trait_id), None) => format!("an impl of `{}`", written_name(items, trait_id)),
+        (None, Some(subject)) => format!("`{subject}`"),
+        (None, None) => "an impl".to_string(),
+    }
+}
+
+fn parameter_name(items: &Items, owner: ItemId, index: u32) -> String {
+    if let Some(item) = items.find(owner)
+        && let Some(Parameter::Type(name)) = item.generics().parameters().get(index as usize)
+    {
+        return name.as_str().to_string();
+    }
+    FLAW.to_string()
+}
+
+/// The dialect writes `Deref` for the library's three traits whose target has no size.
+fn written_name(items: &Items, trait_id: ItemId) -> String {
+    if let Some(item) = items.find(trait_id)
+        && let Some(LangItem::DerefSlice | LangItem::DerefStr | LangItem::DerefUnsized) = item.lang()
+    {
+        return "Deref".to_string();
+    }
+    name_of(items, trait_id)
 }
 
 fn name_of(items: &Items, id: ItemId) -> String {

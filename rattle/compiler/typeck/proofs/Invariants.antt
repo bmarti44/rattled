@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures in constants and casts to a pointer with `_`.
+-- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -216,7 +216,9 @@ pub from Rattle.typeck.crate.invariants.Checker.Patterns.Slices {𝓁} use
 pub from Rattle.typeck.crate.invariants.Checker.Patterns.Steps {𝓁} use
     checker-patterns-steps-impl-Checker-src-whole_pattern
 pub from Rattle.typeck.crate.invariants.Checker.Sizes {𝓁} use
-    checker-sizes-impl-Checker-src-asks_for_unsized, checker-sizes-impl-Checker-src-check_sizes,
+    checker-sizes-impl-Checker-src-asks_for_unsized,
+    checker-sizes-impl-Checker-src-check_sizes, checker-sizes-impl-Checker-src-lack_among,
+    checker-sizes-impl-Checker-src-lack_in_types,
     checker-sizes-impl-Checker-src-relaxed_parameters,
     checker-sizes-impl-Checker-src-tells_stand_in, checker-sizes-impl-Checker-src-unsized_method
 pub from Rattle.typeck.crate.invariants.Checker.Slices {𝓁} use

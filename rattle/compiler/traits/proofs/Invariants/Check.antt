@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `?Sized` at a type whose impl of `Drop` needs a size.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Check {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -77,6 +78,13 @@ abbrev pub check-has_written_drop : goal.check-has_written_drop-given {0}
 check-has_written_drop = record {
   loop-other =
       λ now. loops.Counted now.other-iterator-initial now.other-iterator λ other-index. Unit;
+}
+
+abbrev pub check-lack_in_drop : goal.check-lack_in_drop-given {0}
+check-lack_in_drop = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
 }
 
 abbrev pub check-may_rest_on_name : goal.check-may_rest_on_name-given {0}

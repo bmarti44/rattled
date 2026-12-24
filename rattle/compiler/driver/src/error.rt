@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: constants that read a static with a cell.
+// Changed by the Rattled project: constants that read a static with a cell and `?Sized` parameters that are passed on.
 
 //! What can be wrong with a crate.
 
@@ -134,6 +134,7 @@ impl Error {
                 error,
                 Some(name_of(items, &[], id)),
             ),
+            traits::Error::MayLackSize(lack) => Error::Types(typeck::lacks_size(items, lack)),
             traits::Error::Mixed(mixing) => Error::Types(typeck::mixed(items, mixing)),
             _ => Error::Traits(error, None),
         }

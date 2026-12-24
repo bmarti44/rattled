@@ -240,6 +240,7 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::HigherRankedFamily =>
             "not supported yet: a `for<..>` bound that leads to a generic associated type",
         Error::Mixed(_) => "this mixes a named impl with another",
+        Error::MayLackSize(_) => "a `?Sized` parameter is given here to one that needs a size",
         Error::RestsOnName =>
             "an imported impl can meet a named impl's supertrait, but no other bound of a trait",
         Error::ShadowedImpl =>

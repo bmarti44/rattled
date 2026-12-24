@@ -1,0 +1,61 @@
+error: an impl of `Deref` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:49:38
+   |
+49 | fn by_star<P: ?Sized>(_value: &P) -> impl Deref<Target = bool> {
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:53:43
+   |
+53 | fn by_own_trait<P: ?Sized>(_value: &P) -> impl Asks {
+   |                                           ^^^^^^^^^
+
+error: an impl of `Iterator` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:57:42
+   |
+57 | fn by_iterator<P: ?Sized>(_value: &P) -> impl Iterator<Item = bool> {
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Future` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:61:40
+   |
+61 | fn by_future<P: ?Sized>(_value: &P) -> impl Future<Output = bool> {
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:65:45
+   |
+65 | async fn by_async<P: ?Sized>(_value: &P) -> (u8, impl Asks) {
+   |                                             ^^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:69:37
+   |
+69 | fn by_box<P: ?Sized>(_value: &P) -> Box<impl Asks> {
+   |                                     ^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:77:47
+   |
+77 | fn by_other_function<P: ?Sized>(value: &P) -> Option<impl Asks> {
+   |                                               ^^^^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:86:5
+   |
+86 |     asked(|| tag(value))
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Asks` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_results.rs:94:23
+   |
+94 |     fn make(&self) -> impl Asks {
+   |                       ^^^^^^^^^
+
+error: an impl of `With` for `Unit` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+   --> sized_parameters_behind_results.rs:105:42
+    |
+105 | fn by_argument<P: ?Sized>(_value: &P) -> impl With<P> {
+    |                                          ^^^^^^^^^^^^
+
+found 10 errors

@@ -1,0 +1,61 @@
+error: `Kind` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:23:1
+   |
+23 | struct Field<P: ?Sized> {
+   | ^
+
+error: `Kind` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:27:1
+   |
+27 | fn by_type<P: ?Sized>(_kind: &Kind<P>) {}
+   | ^
+
+error: an impl of `Asks` for `Open` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:29:1
+   |
+29 | fn by_impl<P: ?Sized>(_asked: &Asked<Open<P>>) {}
+   | ^
+
+error: `Kind` needs a size for its `T`, and `Self` may have none; write `Self: Sized` here, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:32:5
+   |
+32 |     fn of_any(&self) -> Kind<Self> {
+   |     ^
+
+error: `Kind` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:48:1
+   |
+48 | impl<P: ?Sized> Named for Kind<P> {}
+   | ^
+
+error: `With` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:52:1
+   |
+52 | impl<P: ?Sized> With<P> for Open<P> {}
+   | ^
+
+error: `With` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:54:1
+   |
+54 | fn by_bound<P: ?Sized, U: With<P>>(_with: &U) {}
+   | ^
+
+error: `Pairs` needs a size for its `B`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `B` if that code allows it
+  --> sized_parameters_in_headers.rs:58:1
+   |
+58 | fn by_dyn<P: ?Sized>(_pairs: &dyn Pairs<P, P>) {}
+   | ^
+
+error: an impl of `Asks` for `Open` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:66:5
+   |
+66 |     fn give(&self) -> Open<P> {
+   |     ^
+
+error: an impl of `Drop` for `Held` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_in_headers.rs:74:1
+   |
+74 | impl<T> Drop for Held<T> {
+   | ^
+
+found 10 errors

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Sizes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -22,9 +23,8 @@ sizes-has_plain_bounds = record {
       loops.Counted now.parameter-iterator-initial now.parameter-iterator λ parameter-index. Unit;
 }
 
-abbrev pub sizes-impl-Solver-has_unsized_blanket :
-    goal.sizes-impl-Solver-has_unsized_blanket-given {0}
-sizes-impl-Solver-has_unsized_blanket = record {
+abbrev pub sizes-has_unsized_blanket : goal.sizes-has_unsized_blanket-given {0}
+sizes-has_unsized_blanket = record {
   loop-id = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. Unit;
 }
 

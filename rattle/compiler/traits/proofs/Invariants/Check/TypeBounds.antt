@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 from RattleGenerated.Prelude use ThisTarget
 mod TypeBounds {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -33,6 +34,13 @@ check-type_bounds-fixes = record {
 
 abbrev pub check-type_bounds-is_on_own_type : goal.check-type_bounds-is_on_own_type-given {0}
 check-type_bounds-is_on_own_type = record { loop-table = λ now. Unit }
+
+abbrev pub check-type_bounds-lack_in : goal.check-type_bounds-lack_in-given {0}
+check-type_bounds-lack_in = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+}
 
 abbrev pub check-type_bounds-meets : goal.check-type_bounds-meets-given {0}
 check-type_bounds-meets = record {

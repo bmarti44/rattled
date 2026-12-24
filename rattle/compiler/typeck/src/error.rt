@@ -7,7 +7,7 @@
 use crate::Missing;
 use base::ItemId;
 use limits::Limit;
-use traits::Mixing;
+use traits::{Lack, Mixing};
 use types::Ty;
 
 #[derive(Clone, Copy, Debug)]
@@ -118,6 +118,8 @@ pub enum Error {
     OffsetBehindPointer,
     ExplicitDrop,
     GenericConstant,
+    /// A `?Sized` parameter is passed on for one that has a size.
+    MayLackSize(Lack),
     /// Its type depends on the parameters of the function around it.
     GenericClosure,
     NotConstant,

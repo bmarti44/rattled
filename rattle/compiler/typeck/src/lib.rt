@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 //! Type checks one function's body, and makes each coercion, borrow, method and witness explicit.
 //!
@@ -27,7 +28,7 @@ pub use checker::{check, check_number, check_value};
 use context::Computing;
 pub use context::{Promoting, Scratch};
 pub use error::{Error, Feature};
-pub use message::{mixed, name_of_type, scalar_name, unimplemented};
+pub use message::{lacks_size, mixed, name_of_type, scalar_name, unimplemented};
 pub use missing::Missing;
 pub use node::{
     ARRAY_REST, Arm, BinaryOp, Callee, Closure, ExprKind, Label, Maker, Opening, Origin,

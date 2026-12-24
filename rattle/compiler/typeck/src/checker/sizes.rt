@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 //! The dialect's `?Sized`, and its impls for `str` and `[T]`. `traits/src/sizes.rt` has the idea.
 
 ghost {
   from Rattle.typeck.specs.Ids use
-    Builds, Grows, HasCallee, HasExpr, HasItem, HasMethod, HasTy, HasTys
+    Builds, Grows, HasAnyTy, HasCallee, HasExpr, HasItem, HasMethod, HasTy, HasTys, NamesTrait
 };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
@@ -16,6 +17,7 @@ use super::methods::Probe;
 use crate::{Callee, Error, Expr, ExprKind, Feature};
 use base::{ItemId, SmallVec};
 use resolve::Method;
+use traits::{Lack, lack_at, needer_in};
 use types::{Access, Head, Item, ItemKind, Items, LangItem, Owner, Receiver, Ty};
 use walk::{Preorder, Seen};
 
@@ -228,7 +230,7 @@ impl<'src> Checker<'src> {
     pub(super) fn check_sizes(&mut self)
         ensures { Grows self.old.cx self.new.cx }
     {
-        let relaxed = self.relaxed_parameters();
+        let (relaxed, mut searched) = (self.relaxed_parameters(), Seen::new());
         if relaxed.is_empty() {
             return;
         }
@@ -240,6 +242,31 @@ impl<'src> Checker<'src> {
                     Error::Unsupported(Feature::UnsizedPlace),
                 );
             }
+
+            // The first is enough, as those after it mostly come from it.
+            if self.lacking_size.is_none() {
+                let mut found = self.lack_in(&relaxed, expr, &mut searched);
+                if found.is_none() && let Some(witness) = self.impl_behind(expr) {
+                    found = self.lack_in_types(&relaxed, &[witness], &mut searched);
+                }
+                if let Some(lack) = found {
+                    self.lacking_size = Some((self.cx.span(expr), lack));
+                }
+            }
+        }
+        if self.lacking_size.is_none()
+            && let Some(span) = self.cx.hidden_span()
+            && let Some(lack) = self.lack_in_result(&relaxed, &mut searched)
+        {
+            self.lacking_size = Some((span, lack));
+        }
+    }
+
+    pub(super) fn report_lacking_size(&mut self)
+        ensures { Grows self.old.cx self.new.cx }
+    {
+        if let Some((span, lack)) = self.lacking_size {
+            self.report(span, Error::MayLackSize(lack));
         }
     }
 
@@ -270,6 +297,134 @@ impl<'src> Checker<'src> {
             ExprKind::Table(run) => self.prints_an_address(relaxed, self.cx.types(run)),
             _ => false,
         }
+    }
+
+    /// Whether such a parameter is the argument for one without `?Sized`, in what an expression calls or in
+    /// a type, an impl or a `dyn`'s trait that it involves. Each type is searched once.
+    fn lack_in(&self, relaxed: &[u32], expr: Expr, searched: &mut Seen<Ty>) -> Option<Lack>
+        requires { HasExpr self.now.cx expr }
+    {
+        let kind = self.cx.kind(expr);
+        if let ExprKind::Call(Callee::Item(id, run), _)
+        | ExprKind::Function(id, run)
+        | ExprKind::Const(id, run) = kind
+        {
+            let found = self.lack_among(relaxed, id, 0, self.cx.types(run));
+            if found.is_some() {
+                return found;
+            }
+        }
+
+        let found = self.lack_in_types(relaxed, &[self.cx.ty(expr)], searched);
+        if found.is_some() {
+            return found;
+        }
+        if let ExprKind::Call(Callee::Item(_, run) | Callee::Dyn(_, run), _)
+        | ExprKind::Function(_, run)
+        | ExprKind::Const(_, run)
+        | ExprKind::Table(run) = kind
+        {
+            return self.lack_in_types(relaxed, self.cx.types(run), searched);
+        }
+        None
+    }
+
+    /// The witness for a `*`, a `[]` or an `.await`. The tree has only the last, and elaboration finds the
+    /// others again. For a place that is written, that may be `DerefMut` or `IndexMut`, which this can't tell.
+    fn impl_behind(&mut self, expr: Expr) -> Option<Ty>
+        requires { HasExpr self.old.cx expr }
+        ensures { Grows self.old.cx self.new.cx × HasAnyTy self.new.cx result }
+    {
+        match self.cx.kind(expr) {
+            ExprKind::Await(_, witness) => Some(witness),
+            ExprKind::OverloadedDeref(pointer) => self.witness_for(LangItem::Deref, pointer),
+            ExprKind::Elements(owner) => match self.lang_of(self.cx.ty(expr)) {
+                Some(LangItem::RefSlice | LangItem::MutSlice) => {
+                    self.witness_for(LangItem::DerefSlice, owner)
+                }
+                Some(LangItem::RefStr) => self.witness_for(LangItem::DerefStr, owner),
+                _ => self.witness_for(LangItem::DerefUnsized, owner),
+            },
+            ExprKind::OverloadedIndex(base, index) => {
+                let (trait_id, span) = (self.cx.lang(LangItem::Index)?, self.cx.span(expr));
+                let arguments = [self.cx.ty(base), self.cx.ty(index)];
+                let witness = self.require_trait(span, trait_id, &arguments);
+                self.solve();
+                Some(witness)
+            }
+            _ => None,
+        }
+    }
+
+    fn witness_for(&mut self, lang: LangItem, value: Expr) -> Option<Ty>
+        requires { HasExpr self.old.cx value × NamesTrait lang }
+        ensures { Grows self.old.cx self.new.cx × HasAnyTy self.new.cx result }
+    {
+        let trait_id = self.cx.lang(lang)?;
+        self.cx.witness(trait_id, self.cx.ty(value))
+    }
+
+    /// The same for the impls behind a returned `impl Trait`.
+    fn lack_in_result(&self, relaxed: &[u32], searched: &mut Seen<Ty>) -> Option<Lack> {
+        let mut index = 0;
+        while let Some(&(_, witness)) = self.cx.real_witnesses().get(index) {
+            let found = self.lack_in_types(relaxed, &[witness], searched);
+            if found.is_some() {
+                return found;
+            }
+            index += 1;
+        }
+        None
+    }
+
+    fn lack_in_types(
+        &self,
+        relaxed: &[u32],
+        types: &[Ty],
+        searched: &mut Seen<Ty>,
+    ) -> Option<Lack>
+        requires { HasTys self.now.cx types.now }
+    {
+        let mut parts = Preorder::over(types);
+        while let Some(part) = parts.next() {
+            let arguments = self.cx.children(part);
+            if !arguments.is_empty() && searched.is_new(self.cx.resolve(part)) {
+                let found = self.lack_at_top(relaxed, part);
+                if found.is_some() {
+                    return found;
+                }
+                parts.enter(arguments);
+            }
+        }
+        None
+    }
+
+    fn lack_at_top(&self, relaxed: &[u32], ty: Ty) -> Option<Lack>
+        requires { HasTy self.now.cx ty }
+    {
+        let (needer, left_out) = needer_in(self.cx.head(ty))?;
+        self.lack_among(relaxed, needer, left_out, self.cx.children(ty))
+    }
+
+    /// The arguments are for the needer's parameters after the first `left_out`.
+    fn lack_among(
+        &self,
+        relaxed: &[u32],
+        needer: ItemId,
+        left_out: usize,
+        arguments: &[Ty],
+    ) -> Option<Lack>
+        requires { HasTys self.now.cx arguments.now }
+    {
+        for index in 0..arguments.len() {
+            let argument = self.cx.head(arguments[index]);
+            let place = index.saturating_add(left_out);
+            let found = lack_at(self.cx.items(), self.cx.own_id(), relaxed, needer, place, argument);
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
     }
 
     fn item_needs_size(&self, relaxed: &[u32], id: ItemId, arguments: &[Ty]) -> bool

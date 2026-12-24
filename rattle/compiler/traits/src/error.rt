@@ -1,10 +1,21 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl can owe a proof.
+// Changed by the Rattled project: an impl can owe a proof; `?Sized` parameters that are passed on.
 
 use crate::Mixing;
 use base::ItemId;
 use limits::Limit;
+
+/// A parameter that may have no size is the argument for one that has to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lack {
+    /// The item with the first parameter.
+    pub owner: ItemId,
+    pub parameter: u32,
+    /// The item with the other one.
+    pub needer: ItemId,
+    pub needed: u32,
+}
 
 /// What is wrong with an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +115,9 @@ pub enum Error {
 
     /// An impl outside core would allow another lane type or number of lanes.
     AddsAVector,
+
+    /// A header names a type or an impl that needs a size, at an argument that may have none.
+    MayLackSize(Lack),
 
     /// A bound names a trait with an argument that doesn't meet the trait's own bound.
     UnmetTraitBound,

@@ -1,8 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `?Sized` parameters that are passed on.
 
 //! A header that names a struct or an enum has to meet that type's bounds, as a body does. A bound
-//! has to meet those on its trait's parameters.
+//! has to meet those on its trait's parameters. And a `?Sized` parameter can't be the argument for one that
+//! has a size.
 //!
 //! A header's search for witnesses doesn't check bindings such as `Item = u8`, so this does that too.
 
@@ -15,7 +17,8 @@ use crate::assumed::{bounds_on, bounds_without_witness, is_condition, is_on_othe
 use crate::bounds::{own_parameters, trait_arguments, trait_in};
 use crate::check::unmixed::check_unmixed;
 use crate::families::solver_for_header;
-use crate::{Error, Impls, Pretense};
+use crate::sizes::{has_unsized_blanket, lack_at, needer_in};
+use crate::{Error, Impls, Lack, Pretense};
 use base::checked::to_u32;
 use base::{ItemId, SmallVec};
 use types::proved::Inference;
@@ -70,8 +73,13 @@ fn check_header(
 ) -> Result<(), Error>
     requires { IsIn items.now item.now }
 {
+    let has_relaxed = !item.generics().maybe_sized().is_empty();
+    let has_sized_self = has_relaxed && has_sized_self(items, impls, item);
     for index in 0..item.table().len() {
         let written = Ty::from_index(index);
+        if has_relaxed && let Some(lack) = lack_in(items, item, has_sized_self, written) {
+            return Err(Error::MayLackSize(lack));
+        }
         if let Head::Named(id) = known_head(item, written)
             && !item.table().children_at(written).is_empty()
             && let Some(named) = items.find_known(id)
@@ -105,6 +113,57 @@ fn check_header(
         }
     }
     check_unmixed(items, impls, inference, item)
+}
+
+/// Whether a type, an impl or a trait's bound in the header needs a size where the item's own parameter may
+/// have none.
+fn lack_in(items: &Items, item: &Item, has_sized_self: bool, written: Ty) -> Option<Lack>
+    requires { Has item.now.table written }
+{
+    let (table, relaxed) = (item.table(), item.generics().maybe_sized());
+    let (needer, left_out) = needer_in(table.head_at(written))?;
+    let arguments = table.children_at(written);
+    for index in 0..arguments.len() {
+        let argument = table.head_at(arguments[index]);
+        if has_sized_self && argument == Head::Parameter(0) {
+            continue;
+        }
+        let place = index.saturating_add(left_out);
+        let found = lack_at(items, item.id(), relaxed, needer, place, argument);
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+/// Whether the item is a trait or in one, and no stand-in can be that trait's `Self`. The trait may well say
+/// so by a supertrait, as `trait Shape: Clone` does in Rust. `check_sizes` goes by this in a body.
+fn has_sized_self(items: &Items, impls: &Impls, item: &Item) -> bool
+    requires { IsIn items.now item.now }
+{
+    match trait_around(items, item) {
+        Some(id) => !has_unsized_blanket(items, impls, id),
+        None => false,
+    }
+}
+
+fn trait_around(items: &Items, item: &Item) -> Option<ItemId> {
+    let origin = match item.kind() {
+        ItemKind::Trait(_) => return Some(item.id()),
+        ItemKind::Impl(it) => it.origin(),
+        ItemKind::Type(it) => it.origin(),
+        _ => Origin::Written,
+    };
+    let around = match origin {
+        Origin::Closure(id) | Origin::Coroutine(id) | Origin::Opaque(id) => items.find(id)?,
+        _ => item,
+    };
+    match (around.kind(), around.constant()) {
+        (ItemKind::Function(signature), _) => signature.owner().enclosing_trait(),
+        (_, Some((owner, _))) => owner.enclosing_trait(),
+        _ => None,
+    }
 }
 
 /// The trait of the first bound that fails by itself.

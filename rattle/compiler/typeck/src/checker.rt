@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures in constants and casts to a pointer with `_`.
+// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on.
 
 //! The walk over a body. Each submodule has one family of forms.
 
@@ -54,7 +54,7 @@ use slices::Unsized;
 pub(crate) use steps::Waiting;
 use steps::{Next, Part, Rest, Step, done};
 use syntax::Input;
-use traits::{Implements, Solver};
+use traits::{Implements, Lack, Solver};
 use types::{Head, Inference, Scalar, Ty};
 
 /// Refills the scratch's tree, and returns the function as a closure in it. The tree's spans index
@@ -158,6 +158,8 @@ struct Checker<'src> {
     open_pointers: Vec<(u32, u32)>,
     /// Likewise, for comparisons.
     late_comparisons: Vec<u32>,
+    /// The first expression that needs a size where a `?Sized` parameter may have none.
+    lacking_size: Option<(Span, Lack)>,
     /// One for each of `undecided`.
     stuck_operators: Sleepers,
     /// One for each of the first pending goals, which stay in that list when they are done.
@@ -209,6 +211,7 @@ impl<'src> Checker<'src> {
             late_casts: Vec::new(),
             open_pointers: Vec::new(),
             late_comparisons: Vec::new(),
+            lacking_size: None,
             stuck_operators: Sleepers::new(),
             stuck_goals: Sleepers::new(),
             tried: Tried::new(),
@@ -281,6 +284,7 @@ impl<'src> Checker<'src> {
     {
         if !self.cx.has_reported() {
             self.report_open_pointers();
+            self.report_lacking_size();
         }
     }
 

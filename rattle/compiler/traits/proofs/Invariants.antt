@@ -56,7 +56,7 @@ pub from Rattle.traits.crate.invariants.Check.Binders {𝓁} use
 pub from Rattle.traits.crate.invariants.Check {𝓁} use
     check-check_fields, check-check_header, check-check_item, check-check_namesakes,
     check-check_overlap, check-check_parts, check-check_tuple, check-has_written_drop,
-    check-may_rest_on_name, check-skipped_supertrait
+    check-lack_in_drop, check-may_rest_on_name, check-skipped_supertrait
 pub from Rattle.traits.crate.invariants.Check.Circular {𝓁} use
     check-circular-add_families,
     check-circular-add_impls_in,
@@ -91,8 +91,9 @@ pub from Rattle.traits.crate.invariants.Check.Shadowing {𝓁} use
 pub from Rattle.traits.crate.invariants.Check.ThreadLocal {𝓁} use check-thread_local-is_plain
 pub from Rattle.traits.crate.invariants.Check.TypeBounds {𝓁} use
     check-type_bounds-check_header, check-type_bounds-first_unmet, check-type_bounds-fixes,
-    check-type_bounds-is_on_own_type, check-type_bounds-meets, check-type_bounds-meets_bindings,
-    check-type_bounds-meets_conditions, check-type_bounds-own_bounds
+    check-type_bounds-is_on_own_type, check-type_bounds-lack_in, check-type_bounds-meets,
+    check-type_bounds-meets_bindings, check-type_bounds-meets_conditions,
+    check-type_bounds-own_bounds
 pub from Rattle.traits.crate.invariants.Check.Unmixed {𝓁} use
     check-unmixed-check_unmixed, check-unmixed-has_named_impl
 pub from Rattle.traits.crate.invariants.Check.UnsizedImpls {𝓁} use
@@ -159,7 +160,7 @@ pub from Rattle.traits.crate.invariants.Routes {𝓁} use
     routes-impl-Solver-a-hides_a_value, routes-impl-Solver-a-with_first_witnesses,
     routes-impl-Solver-a-with_kinds, routes-impl-Solver-a-without_witnesses, routes-root_of
 pub from Rattle.traits.crate.invariants.Sizes {𝓁} use
-    sizes-has_open_argument, sizes-has_plain_bounds, sizes-impl-Solver-has_unsized_blanket,
+    sizes-has_open_argument, sizes-has_plain_bounds, sizes-has_unsized_blanket,
     sizes-impl-Solver-has_written_impl, sizes-impl-Solver-match_type_widely,
     sizes-impl-Solver-match_widely, sizes-impl-Solver-has_own_unsized_impl,
     sizes-impl-Solver-may_fit_unsized, sizes-impl-Solver-may_meet_bounds,

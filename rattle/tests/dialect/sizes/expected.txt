@@ -5,3 +5,7 @@ to! be
 Some([2, 6])
 "a" < "b"
 [6] >= [2, 6]
+"c""c" [2, 6][2, 6]
+"d" Seen("d") [6] Seen([6])
+true false
+true false

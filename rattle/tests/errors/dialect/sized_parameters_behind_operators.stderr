@@ -1,0 +1,37 @@
+error: an impl of `Deref` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_operators.rs:89:10
+   |
+89 |         *tag
+   |          ^^^
+
+error: an impl of `Deref` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_operators.rs:94:9
+   |
+94 |         tag.then_some(1).is_some()
+   |         ^^^
+
+error: an impl of `Deref` for `Text` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+  --> sized_parameters_behind_operators.rs:99:9
+   |
+99 |         text.len()
+   |         ^^^^
+
+error: an impl of `Index` for `Table` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+   --> sized_parameters_behind_operators.rs:103:9
+    |
+103 |         Table([false, true])[PhantomData::<P>]
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Index` for `Table` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+   --> sized_parameters_behind_operators.rs:107:9
+    |
+107 |         table[PhantomData::<P>] = true;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an impl of `Future` for `Tag` needs a size for its `T`, and `P` may have none; leave out `?Sized` at `P`, or write `?Sized` at `T` if that code allows it
+   --> sized_parameters_behind_operators.rs:111:30
+    |
+111 |         let _later = async { Tag::<P>(PhantomData).await };
+    |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 6 errors
