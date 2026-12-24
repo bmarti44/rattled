@@ -1,10 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a new set sorts its keys by `<`, as Rust's does.
 
+use super::queries::ByLooseOrd;
 use super::{BTreeMap, LooseBoundedBy, LooseComparable};
-use crate::collections::btree_map::{MOST, RawMap, Untested};
+use crate::collections::btree_map::{RawMap, Untested};
 use crate::collections::btree_set::{self as lawful, IntoIter, Iter, Range};
 use crate::fmt::{self, Debug, Formatter};
+use crate::slice::Sort;
 use crate::vec::Vec;
 use core::cmp::Ordering;
 use core::hash::Hasher;
@@ -197,18 +200,8 @@ impl<K: Debug> Debug for BTreeSet<K> {
 impl<K: LooseOrd + Drop, const N: usize> From<[K; N]> for BTreeSet<K> {
     #[partial]
     fn from(items: [K; N]) -> Self {
-        if N > MOST {
-            return Vec::from(items).into_iter().collect();
-        }
-        from_few(items)
+        Vec::from(items).into_iter().collect()
     }
-}
-
-/// It is a function of its own so that a long array's frame has no room for these copies.
-#[inline(never)]
-#[partial]
-fn from_few<K: LooseOrd + Drop, const N: usize>(items: [K; N]) -> BTreeSet<K> {
-    BTreeSet(BTreeMap::from(items.map(|key| (key, ()))))
 }
 
 impl<K: LooseOrd + Drop> Extend<K> for BTreeSet<K> {
@@ -231,7 +224,12 @@ impl<K: LooseOrd + Drop> FromIterator<K> for BTreeSet<K> {
         I: IntoIterator<Item = K> + Drop,
         I::IntoIter: Drop,
     {
-        BTreeSet(items.into_iter().map(|key| (key, ())).collect())
+        let mut entries: Vec<(K, ())> = items.into_iter().map(|key| (key, ())).collect();
+        // Rust sorts a new set by `<`, and a new map by `cmp`.
+        entries.as_mut_slice().sort_by(|one: &(K, ()), other: &(K, ())| {
+            if K::lt(&one.0, &other.0) { Ordering::Less } else { Ordering::Equal }
+        });
+        BTreeSet::from_raw(RawMap::from_rising(entries, ByLooseOrd))
     }
 }
 

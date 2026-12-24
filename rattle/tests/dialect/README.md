@@ -85,7 +85,7 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 
 - **A lawful type is loose too,** so it can't also have a loose impl that compares it with itself, unless both are derived. A loose type doesn't meet a lawful bound.
 - **A loose collection is another type.** `from_native` and `into_native` convert it.
-- **Collecting into a `BTreeMap` or a `BTreeSet` drops duplicates by `cmp`,** and never asks `==`.
+- **Collecting into a `BTreeMap` or a `BTreeSet` drops duplicates by `cmp`,** and never asks `==`. Before that, a set sorts by `<` and a map by `cmp`, as in Rust.
 - **A derived `partial_cmp` calls `cmp`,** if the type derives both and has no type parameter. An earlier `#[derive]` than that of `Ord` can't have `PartialOrd`.
 - **A derived `Hash` tells variants apart by their position, as a `usize`,** whatever the enum's `repr` and discriminants.
 - **`==` of two `Arc`s or `Rc`s with one target compares the target with itself.** Rust gives `true` without that if the target is `Eq`. So here it panics if the target has a `RefCell` that is mutably borrowed, runs out of stack if the target leads back to itself, and can take exponential time if its parts share theirs, as when both halves of each level are one `Rc`. A written `==` that does more than compare shows it too.
