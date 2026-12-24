@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, and of
-# a tactic in a clause or in specs/.
+# Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
+# tactic in a clause or in specs/, and of a folder that can't be read.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -758,6 +758,15 @@ touch "$work/extra/Other.iantt"
 { cat "$LOGIC_HASHES"; bash "$hash_library" Extra "$work/extra" Lib.antt Other.iantt Sub/Lib.antt; } > "$hashes"
 refuses verdict "doesn't cover .*extra/Other.iantt"
 rm "$work/extra/Other.iantt"
+
+# Nor does a step go on without a folder that it can't read.
+mkdir -m 0 "$work/extra/Closed"
+if ls "$work/extra/Closed" > /dev/null 2>&1; then
+  echo "skipped: this runs as root, which can read every folder"
+else
+  refuses verdict "doesn't cover .*extra/Closed"
+fi
+rmdir "$work/extra/Closed"
 
 # A zero byte in a file would let text move to its neighbor under the same hash.
 printf '\0' > "$work/extra/zero"
