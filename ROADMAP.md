@@ -6,17 +6,17 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 
 **Phase 3: no silent failures, and memory safe by default.**
 
-- [ ] 1. The community's fixes for what blocks 1.0 are in, but for one that comes with the next batch (`I1595`)
-- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, and need `unsafe` where only a proof can tell. Left: the listed ways past the compiler's own checks, in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) and in [unsafe code](rattle/docs/THREAT_MODEL_DETAILS.md#unsafe-code-can-use-freed-memory-where-you-wouldnt-expect-it), the need for a proof of unsafe code and contracts, and a message when stack or memory runs out
-- [ ] 3. Safe defaults
+- [x] 1. The community's fixes for what blocks 1.0
+- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, and need `unsafe` where only a proof can tell. They say so when stack or memory runs out. Left: the listed ways past the compiler's own checks in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build), one in [unsafe code](rattle/docs/THREAT_MODEL_DETAILS.md#unsafe-code-can-use-freed-memory-where-you-wouldnt-expect-it) (`FE75`), and the need for a proof of unsafe code and contracts
+- [x] 3. Safe defaults
 - [ ] 4. The other rows that are open and silent
 - [ ] 5. No verdict that says too much
 - [ ] 6. No contract that says less than it seems to
-- [ ] 7. The library's locks, in many orders of their threads
+- [x] 7. The library's locks, in many orders of their threads
 
-**Next step:** a second batch for steps 2 to 7, which fixes, refuses or states as a limit over 100 rows of [the known problems](docs/KNOWN_PROBLEMS.md). Each part has an independent judge, and all of it gets one full run.
+**Next step:** a third batch for steps 2, 4, 5 and 6, on what [the known problems](docs/KNOWN_PROBLEMS.md) still list as open and silent. Each part has an independent judge, and all of it gets one full run.
 
-[Phase 2](#phase-2-fast-answers-that-agents-can-trust) waits for a week of random tests, which sets how many a night needs, for one row that comes with the next batch (`B16`), and for Astra's last review. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
+[Phase 2](#phase-2-fast-answers-that-agents-can-trust) waits for a week of random tests, which sets how many a night needs, and for Astra's last review. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
 
 [Phase 1](#phase-1-a-public-repository-that-runs-itself) is done. Built from source on a clean machine, upstream's commit gave the expected hash `f33002fb…`, with `antt/mathlib` and without it. [What the main steps take](docs/WORKING.md#fast) is measured. Astra reviewed the phase in three rounds and gave it 96 of 100, with no medium, high or critical issue open.
 
@@ -98,7 +98,7 @@ A phase is a series of small changes, and `main` moves to each one only once it 
    - Fix or refuse the 13 listed memory bugs.
    - Ask for a proof where it matters most. In a crate that nothing proves, unsafe code and contracts are refused, unless the source says `#[allow(unproved_code)]` on the item, its module or the crate. That also goes for someone else's library. Only `--unchecked` turns this off, with all other protection.
    - A program that runs out of stack or memory writes that to standard error before it ends.
-3. **Make the defaults safe.** `HashMap` gets a random seed, as in Rust. Linux already gives each program random bytes at start (`AT_RANDOM`, which upstream's model includes), so using a map still doesn't count as input or output. `#[forbid(unsafe_code)]` is enforced. Enums from foreign code are checked, large stack frames touch the guard page, and an export that would replace a system function is refused.
+3. **Make the defaults safe.** `HashMap` gets a random seed, as in Rust. It comes from the address of a variable, which Linux chooses anew for each run, so using a map still doesn't count as input or output. `#[forbid(unsafe_code)]` is enforced. Enums from foreign code are checked, large stack frames touch the guard page, and an export that would replace a system function is refused.
 4. **Work through the other rows.** One sub-agent commits a failing example under `rattle/tests/errors` or `rattle/tests/language`, and another makes the fix: correct it, or have the compiler refuse it. A compiler that would hang or run out of memory stops at a limit and says so. A fixed or refused problem needs a test, a limit needs its reason, and `./dev check` enforces both.
 5. **Close the ways to a false verdict** that a supported build can meet:
    - A verdict counts only after a successful build of exactly the expected sources, dependencies and theorem. Today a failed build leaves the previous executable and its verdict in place.
