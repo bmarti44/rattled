@@ -174,7 +174,7 @@ These are rarer:
 - If two globs bring the same name, the code can't use it, but a clause's `types.LIMIT` is still the root's, and its `min` the prelude's. `result-Future` is about the library's `Future`, even beside a trait `Future` of your own.
 - A trait's clauses go by the trait's names. An impl's `T` can be another than the trait's `T` if it stands for `Self` or for only a part of an argument, as in `impl<T, U> Into<U> for T`. So can a level.
 - An imported constructor or `pattern` turns a pattern's variable of that name into a match, as in Rust. The clause is refused if it then misses a case, but a `_` after it takes what is left.
-- If a clause leaves out an instance, an imported one that is generic is passed over, so another import can fill it.
+- If a clause leaves out an instance, an imported one that is generic is passed over with no word, so another import can fill it. Pass the instance.
 - A tactic such as `search` in a definition of `specs/` means whatever it found, since the kernel checks only that value's type. A clause can't call one.
 - A variable named `types` or `specs` hides that module only in the clauses that can see the variable. Nor can a closure's clause see a variable that the closure doesn't capture, but it can bind that name, and then it reads as if it spoke of the variable.
 - A tuple of one is its content, so `t.0` on `((u8, u8),)` is the first byte. That isn't caught in a closure, a generic field, a trait's argument or associated type, or an `async fn`'s result.
