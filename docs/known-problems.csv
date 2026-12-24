@@ -516,13 +516,13 @@ K12,Failure to clear previous build parts can leave a mixture of old and new dec
 K13,"Other outstanding AnTT cases include stale results, text misreadings, tactic choices that move and rules that are not enforced.","inventory; Overview's counts, full soundness record; reports #177",no,yes,3,split,AnTT-*
 K14,Cache contents and interfaces are trusted once admitted. Integrity checks do not authenticate their producer or recheck every cached theorem.,"inventory; Packaging, parallelism, accepted results, Bazel checked archives",yes,yes,3,fixed,rattle/tests/verdict/command.sh
 K15,"Individual queries, successful module rows and a core recheck of available artifacts do not certify the complete current source project.","inventory; Core checker, acceptance, primer",yes,yes,3,fixed,rattle/tests/verdict/command.sh
-K16,"Refusal, data-choice and search behavior depends on budgets and tactics. Everyday formulations can be slow or fail unnecessarily.","inventory; Overview, slow checks; reports #1457 #1458 #1607 #1622",no,no,3,open,
-K17,"Automation gaps for text literals, records, functions, integer reasoning, powers, quotient arithmetic and witness selection.",inventory; 16 reports,no,no,3,open,
+K16,"Refusal, data-choice and search behavior depends on budgets and tactics. Everyday formulations can be slow or fail unnecessarily.","inventory; Overview, slow checks; reports #1457 #1458 #1607 #1622",no,no,5,open,
+K17,"Automation gaps for text literals, records, functions, integer reasoning, powers, quotient arithmetic and witness selection.",inventory; 16 reports,no,no,5,open,
 K18,"Numeric decoding, duplicate interface components, invalid literal payloads and malformed counts are accepted or mishandled in several readers.",inventory; Soundness record; 14 reports,yes,yes,3,split,I131 I174 I175 I307 I1446 I1451 I1452 I1456 I1462 I1623
 K19,"Serialization and exported terms have round-trip defects involving level names, `Path`, object identity, sealed definitions and withheld bodies.",inventory; reports #172 #247 #248 #288 #303 #326 #1450 #1460,no,no,3,fixed,antt/crates/antt/tests/the_copy_prints_what_the_plain_printer_prints.rs and the tests of the reports' own rows
 K20,Read tracking and serialization order are not consistently canonical.,inventory; reports #304 #1454 #1538,no,no,3,split,I304 I1454
 K21,Core archive reading rejects ordinary GNU archive symbol tables.,inventory; reports #1455,no,no,-,limit,"GNU's `ar` and LLVM's write such a table only if a member is an object file, which `antt-core` refuses too. So an archive of checked files has none, with `ar rcs` either. `core-checker.md` states it, and nothing here makes such an archive"
-K22,"The checker has known expensive cases, hard recursion and arena limits, and additional resource and validation limitations in the second kernel.","inventory; Soundness record, slow checks, proved kernel; reports #1453 #1641",no,no,3,open,
+K22,"The checker has known expensive cases, hard recursion and arena limits, and additional resource and validation limitations in the second kernel.","inventory; Soundness record, slow checks, proved kernel; reports #1453 #1641",no,no,5,open,
 K23,"Parallel checking has documented determinism exceptions under resource pressure, stale steps and exhausted arenas. Some schedule tests are outside the normal gate.",inventory; Parallelism,no,no,-,limit,"antt/docs/parallelism.md states them, under 'The exceptions' and 'Known edges'. They need a full arena, a stale step, a limit or the like. A run can then be refused or list things in another order. It also names the two tests that no gate runs"
 K24,"AnTT's planned deterministic, per-module Bazel integration, persistent workers and finer-grained build cutoff are incomplete.","inventory; Packaging, sections 5–6",no,no,-,limit,Only convenience and build speed. Phase 2 measures whether agents get their answers fast enough
 K25,"Only x86-64 Linux with the required overflow checks receives upstream's full checker support. macOS lacks the ordinary cache, memory watcher and proved kernel.","inventory; Overview, judge; reports #6 #83 #317",no,yes,6,open,
@@ -707,7 +707,7 @@ I152,x86-run/confine.c: TIOCSTI is not in barred[] and the stand-in never calls 
 I158,Rattle: large inline return values cost ~2.5–2.7x in a router hot path; HTTP router benchmarks vs Go/Rust and Go master SIMD (P5),issue #158,no,no,5,open,
 I159,zlib benchmark: warm processes silently run without warm-up when a batch's partner has no file < 12 MiB (P6),issue #159; fix offered in #275,no,no,3,fixed,"rattle/examples/zlib/benchmark/time-batch.js (no test, since no run of ours uses this benchmark)"
 I161,"antt: a refusal's failing values are cut at 12, in `antt report` too, and can leave out the variable that decides (D8)",issue #161; fix offered in #189 #190 #201,no,no,3,fixed,antt/crates/antt/tests/grind.rs (a_refusal_leaves_out_no_field_that_decides)
-I162,"antt: `grind` finds no value of a record type at a goal that asks for one, though it finds the same fields one by one (K17)",issue #162; fix offered in #200 #234 #1525,no,no,3,open,
+I162,"antt: `grind` finds no value of a record type at a goal that asks for one, though it finds the same fields one by one (K17)",issue #162; fix offered in #200 #234 #1525,no,no,5,open,
 I163,"antt: `grind` and `grind_qf` do not tell two text literals apart, though `cc` does (K17)",issue #163; fix offered in #190 #229,no,no,3,fixed,antt/crates/antt/tests/grind.rs (two_literals_that_differ_are_apart)
 I164,AnTT LSP: quadratic position conversion (LineIndex rebuilt per request + O(column) UTF-16 counting) already solved in antt-bytes::LineMap (D15),issue #164; fix offered in #242,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (positions_on_a_long_line_are_right_and_found_fast)
 I167,"antt fmt: rewriting a file drops its owner and group, splits hard links, and fails on long names (D12)",issue #167; fix offered in #182 #231,no,no,3,fixed,antt/crates/antt/tests/cli_fmt_operators.rs (a_file_keeps_its_group_and_its_other_names)
@@ -723,8 +723,8 @@ I186,AnTT tree-sitter grammar gives an ERROR node for pub instances S = (…) (D
 I191,keep a pub block's private functions out of public_functions (V2),PR #191,no,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
 I192,"[antt-facade] Word operators such as or, and, at are read as arguments of an application (V2)",issue #192; fix offered in #203,yes,yes,3,fixed,rattle/compiler/proving/statements/tests/cases/operators/src/lib.rt
 I193,[antt-facade] binds_elsewhere misses a misplaced binder behind a nested λ (V2),issue #193; fix offered in #202 #209,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
-I206,"antt: `grind` proposes no function at a goal that asks for one, not even where any serves or one is at hand (K17)",issue #206; fix offered in #216 #217,no,no,3,open,
-I207,"antt: `grind` proposes no text at a goal that asks for one, though the literal that serves stands in the goal (K17)",issue #207; fix offered in #216 #217,no,no,3,open,
+I206,"antt: `grind` proposes no function at a goal that asks for one, not even where any serves or one is at hand (K17)",issue #206; fix offered in #216 #217,no,no,5,open,
+I207,"antt: `grind` proposes no text at a goal that asks for one, though the literal that serves stands in the goal (K17)",issue #207; fix offered in #216 #217,no,no,5,open,
 I218,Lean translator refuses some terms that Lean's kernel accepts (K27),issue #218,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I219,rattle/proof-terms: 25.86× faster wide pattern replay and 26.81% lower peak RSS (P4),PR #219,no,no,5,open,
 I220,126× faster spill-slot benchmark and 15.7× faster large-switch compilation (P3),PR #220,no,no,5,open,
@@ -811,7 +811,7 @@ I1453,[antt-appendvec] AppendVec::with_capacity panics for over-aligned (align >
 I1454,[antt-terms] Error::as_found breaks Trace deduplication and first-read order (K20),issue #1454; fix offered in #1538,no,no,3,fixed,antt/crates/antt-terms/src/trace.rs (an_error_that_was_found_later_has_each_read_once_in_first_read_order)
 I1455,[antt-core] Archive reader rejects GNU ar symbol table members (/ and /SYM64/) (K21),issue #1455,no,no,-,limit,As K21
 I1456,"antt-values: a char literal with a multi-char payload is silently truncated on load, and an empty/invalid payload panics instead of being refused (K18)",issue #1456; fix offered in #1631,yes,yes,3,fixed,antt/crates/antt-values/src/globals/load.rs (a_literal_that_is_not_canonical_is_refused)
-I1457,antt-tactics cc: a pair compared at the SMALL step budget is never retried at the larger last-try budget (K16),issue #1457; fix offered in #1622,no,no,3,open,
+I1457,antt-tactics cc: a pair compared at the SMALL step budget is never retried at the larger last-try budget (K16),issue #1457; fix offered in #1622,no,no,5,open,
 I1458,"antt: omega caches a lemma-instance failure caused only by an expired costly-match clock, so later steps never retry it (K16)",issue #1458; fix offered in #1607,no,no,3,fixed,antt/crates/antt/tests/omega.rs (a_lemma_that_a_clock_left_out_is_read_again)
 I1462,refuse a number past u128::MAX in two readers (K18),PR #1462,yes,yes,3,fixed,"antt/crates/antt-bytes/src/wire.rs (a_number_past_u128_max_is_refused, also in antt-values' globals/load.rs, and a_damaged_file_is_not_passed_over in antt-core)"
 I1511,Validate bootstrap arguments before touching build outputs (B13),PR #1511,no,no,3,fixed,rattle/tests/config/bootstrap.sh
@@ -832,7 +832,7 @@ I1616,antt-elab: no interface stands for a text that can't be looked at (E291) (
 I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,fixed,antt/crates/antt-tree/src/bytes.rs (a_bool_is_zero_or_one)
 I1624,ignore trailing comments on options lines in resolv.conf (L10),PR #1624,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
 I1626,reject reserved DNS label prefixes in after_name (L10),PR #1626,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
-I1627,"antt-tactics: power monotonicity, affine E-matching on listed lemmas, and native Nat.compare reading in omega (K17)",PR #1627,no,no,3,open,
+I1627,"antt-tactics: power monotonicity, affine E-matching on listed lemmas, and native Nat.compare reading in omega (K17)",PR #1627,no,no,5,open,
 I1628,20.8% lower peak RSS in an x86 emission fixture: tighten assembler scratch allocation (P3),PR #1628,no,no,5,open,
 I1629,63% lower median write time for four-record native plain Splicer output (P4),PR #1629,no,no,5,open,
 I1635,"180% of stock CPU throughput loading 7,000 wide Rattle lists (P4)",PR #1635,no,no,5,open,
