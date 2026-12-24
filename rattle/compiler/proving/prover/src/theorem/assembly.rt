@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the module that computes a crate's bytes has the crate's name.
 
 //! Checks the code of each `asm fn`, and finds its bytes.
 
@@ -209,7 +210,9 @@ impl Assembly {
             return Ok(Vec::new());
         }
 
-        let (path, mut wanted) = (ItemPath::root("Bytes"), Module::new());
+        // The verdict loads each crate's, so they need different names.
+        let path = assembly_library(self.krate.as_str()).child("bytes");
+        let mut wanted = Module::new();
         let mut project = prover.project();
         for (krate, contracts) in below {
             if *krate != self.krate {

@@ -16,3 +16,17 @@ sh_test(
         "requires-network",
     ],
 )
+
+# Among them are the folders of checked files that the verdict rests on. Two crates of it have machine code.
+filegroup(
+    name = "deflate",
+    srcs = ["//examples/zlib/deflate:deflate_verdict"],
+    output_group = "verdict",
+)
+
+sh_test(
+    name = "names_test",
+    size = "medium",
+    srcs = ["names.sh"],
+    data = [":deflate"],
+)

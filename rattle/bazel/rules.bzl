@@ -483,7 +483,7 @@ def _add_verdict(name, attributes):
     if not attributes.get("proved", True) or "." in name:
         return
     root = Label("//bazel/harness:empty.rt")
-    own = _among(attributes, ["axioms", "logic", "processor", "testonly"])
+    own = _among(attributes, ["axioms", "logic", "processor", "testonly", "visibility"])
 
     # A program gets its allocator from `std` only if it names that itself, so this one names all that the library does.
     deps = attributes["deps"] + [name]
