@@ -640,7 +640,7 @@ P3,"Large enum layouts, optimizer passes, spill allocation, large switches and a
 P4,"Proof parsing/checking, replay, term walks, indexing and large constants have specific time and memory bottlenecks.",inventory; reports #25 #97 #98 #105 #127 #219 #226 #249 #392 #1629 #1635,no,no,5,open,
 P5,"Generated x86 code has documented performance cliffs involving large returned values, loop alignment, carry arithmetic and inhibited vectorization.",inventory; reports #128 #158 #1447 #1448,no,no,5,open,
 P6,"Published benchmark and measurement scripts have flaws in input sizing, warm-ups, repeat handling, reporting, fixture generation and regression thresholds.",inventory; reports #140 #142 #159 #198 #208 #275 #293 #295 #300 #302 #305 #306,no,no,3,open,
-P7,"Some examples demonstrate mathematical or functional limitations despite verification, including unstable numerical calculations.",inventory; upstream example limitations; reports #1584 #1648,no,no,3,open,
+P7,"Some examples demonstrate mathematical or functional limitations despite verification, including unstable numerical calculations.",inventory; upstream example limitations; reports #1584 #1648,no,no,3,split,I1584
 P8,"Public applications demonstrate useful functionality but often verify only selected components, use custom runtimes or rely on unsupported workarounds.","inventory; ts-rattle, RattleWire, QEDB, rattle-png, rattle-http",no,yes,11,open,
 P9,"No demonstrated maintained release history, incident response, independent repair cycle or longitudinal compatibility record.","inventory; Release history, root README; reports #33 #122 #1574",no,yes,11,open,
 I4,Hardware evidence for IntelFunctions beyond the measured Xeon families (S10),issue #4,no,no,-,limit,"Each target lists its operating conditions (Phase 4), and these are outside them"
@@ -824,7 +824,7 @@ I1542,"antt/mathlib/tools/check.py: on Python 3.14 (forkserver), workers get LIB
 I1547,104.63% faster on capped adjacent-word loads in simplify (P3),PR #1547,no,no,5,open,
 I1548,"2,122.25% faster layout for a generated 2,048-tag enum (P3)",PR #1548,no,no,5,open,
 I1575,remove the folders that the cli_interface tests leave (D18),PR #1575,no,no,3,fixed,"antt/crates/antt/tests/cli_interface.rs (no test, since it is about what these tests leave)"
-I1584,"shape_report: Triangle::area returns zero for valid sides (2^52, 2^52, 1) (P7)",issue #1584; fix offered in #1648,no,no,3,open,
+I1584,"shape_report: Triangle::area returns zero for valid sides (2^52, 2^52, 1) (P7)",issue #1584; fix offered in #1648,no,no,-,limit,"The programs in rattle/tests/first_programs are ordinary ones, kept as they were written, and its README.md states this area. Their verdict says only that they are safe. Upstream's pull request 1648 has a formula that rounds well"
 I1592,carry-nat: a mistyped --check after the root must not become a write (D11),issue #1592; fix offered in #1602,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
 I1595,"Docs vs observed behaviour: derived partial_cmp, local Box-move guard, lock()/join() in the Rust dialect (D16/F4/F9)",issue #1595; fix offered in #1605,no,yes,3,fixed,rattle/tests/dialect/derived_orders/src/main.rs
 I1611,Fix/dns cname rdata boundary - reject malformed CNAME records with trailing RDATA bytes (L10),PR #1611,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
