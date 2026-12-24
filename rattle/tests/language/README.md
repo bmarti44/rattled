@@ -1,6 +1,6 @@
 # Tests of the language
 
-<!-- Changed by the Rattled project: closures in a constant. -->
+<!-- Changed by the Rattled project: closures in a constant and what a constant may read. -->
 
 Most of these programs have `proved = False`, so they get no verdict. [The proof generator's README](../../compiler/proving/proof-terms/README.md) lists what proofs don't support yet.
 
@@ -27,7 +27,7 @@ A const parameter is a `bool`, a `char` or an integer of up to 64 bits. Past typ
 
 ## Constants
 
-The compiler computes a constant by running its MIR in the interpreter, for x86-64. A fault or an abort is a compile error. So is writing to a static, reading a pointer as a number, or keeping a pointer to a temporary. A `const` block whose value isn't `Copy` may keep one to a temporary with no bytes. Only a static may read another that holds a cell, even a plain field of it, and not in a `const` block, a length or a const argument. That goes by the other's first value, so it misses a cell that unsafe code puts in a `MaybeUninit` later. It also misses `thread_local!`'s `const`, which runs at first use, and so can see a later write. Taking a static's address doesn't need its value, so statics can point to each other.
+The compiler computes a constant by running its MIR in the interpreter, for x86-64. A fault or an abort is a compile error. So is writing to a static, reading a pointer as a number, or keeping a pointer to a temporary. A `const` block whose value isn't `Copy` may keep one to a temporary with no bytes. Only a static may read a static whose type can hold a cell, even a plain field of it, and not in a `const` block, a length or a const argument. A field of an associated type counts as a cell there, and another crate's private static counts as holding one unless it is plain data. That misses `thread_local!`'s `const`, which runs at first use, and so can see a later write. Taking a static's address doesn't need its value, so statics can point to each other.
 
 A computed constant owes no goals, so it may break a `const fn`'s `requires`. Proofs learn nothing from that function's `ensures` either.
 

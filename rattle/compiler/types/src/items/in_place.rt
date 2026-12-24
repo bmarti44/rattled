@@ -1,13 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! The constants that code reads where they lie, instead of making a copy at each use, and the
 //! statics that nothing writes.
 
-use crate::{Access, Head, Item, ItemKind, Items, LangItem, ProofView, Ty};
+ghost { from Rattle.types.specs.Ranges use HasAll };
+ghost { from Rattle.types.specs.Table use Has };
+
+use crate::{Access, Head, Item, ItemKind, Items, LangItem, ProofView, Table, Ty};
 use base::ItemId;
 use std::collections::HashMap;
-use walk::{Postorder, Step};
+use walk::{Postorder, Preorder, Seen, Step};
 
 /// The name, inside a constant, of the static that holds its value. Lowering has the same.
 pub const VALUE: &str = "constant-value";
@@ -60,6 +64,62 @@ impl Items {
             && let Some(count) = self.most_repeated(Part::new(id, ty), false)
         {
             return count <= limits::MAX_ELEMENTS_IN_PLACE;
+        }
+        false
+    }
+
+    /// Whether it is known to be a static whose type can't hold a cell, so that nothing changes it while
+    /// the program runs. Another crate's private static isn't known here.
+    pub fn is_cell_free(&self, id: ItemId) -> bool {
+        let Some(item) = self.find(id) else {
+            return false;
+        };
+        let &ItemKind::Static(ty) = item.kind() else {
+            return false;
+        };
+        let table = item.table();
+        if !table.has(ty) {
+            return false;
+        }
+
+        let (mut walk, mut seen) = (Preorder::new(ty), Seen::new());
+        while let Some(part) = walk.next() {
+            if seen.is_new(part) && self.enter_held(table, part, &mut walk) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Goes on to what lies in the bytes of such a value. Says whether that may be a cell already.
+    fn enter_held(&self, table: &Table, ty: Ty, walk: &mut Preorder<Ty>) -> bool
+        requires has { Has table.now ty }
+        requires walk { HasAll table.now walk.old }
+        ensures { HasAll table.now walk.new }
+    {
+        let parts = table.children_at(ty);
+        match table.head_at(ty) {
+            Head::Array | Head::MaybeUninit | Head::Tuple => walk.enter(parts),
+            Head::Named(id) => {
+                let Some(found) = self.find(id) else {
+                    return true;
+                };
+                let ItemKind::Type(definition) = found.kind() else {
+                    return true;
+                };
+                let contents = definition.contents();
+                if contents.may_have_cell {
+                    return true;
+                }
+                for index in 0..parts.len() {
+                    if contents.has_parameter(index) {
+                        walk.push(parts[index]);
+                    }
+                }
+            }
+            Head::Function { .. } | Head::Pointer { .. } | Head::Reference(_) => {}
+            Head::Never | Head::Number(_) | Head::Scalar(_) => {}
+            _ => return true,
         }
         false
     }

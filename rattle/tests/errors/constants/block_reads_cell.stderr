@@ -1,4 +1,4 @@
-error: computing this constant reads a static that holds a cell, in `app::first_count`
+error: computing this constant reads `app::COUNT`, a static that may hold a cell, in `app::first_count`; make the static's first value a constant, and read that one here
   --> block_reads_cell.rt:16:1
    |
 16 | static RUNS_AGAIN: fn() -> Uncopied = || const { first_count() };

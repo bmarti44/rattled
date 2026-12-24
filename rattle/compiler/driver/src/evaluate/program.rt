@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! The MIR that has been loaded for the interpreter, and what else it mentions.
 
@@ -57,6 +58,10 @@ impl PartialProgram {
     pub(super) fn add_entry(&mut self, id: ItemId, function: PackedFunction) {
         self.mention(ids_in_function(&function.get()));
         self.program.add_function(id, "", function);
+    }
+
+    pub(super) fn add_cell_free(&mut self, id: ItemId) {
+        self.program.add_cell_free(id);
     }
 
     pub(super) fn add_function(&mut self, id: ItemId, function: &PackedFunction) {

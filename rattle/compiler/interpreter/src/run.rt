@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! What a run takes and gives.
 
@@ -25,9 +26,7 @@ pub struct Options {
     pub is_unreliable: bool,
     /// Whether each new NaN is the usual one, as in a constant, instead of any.
     pub has_one_nan: bool,
-    /// A static that holds a value of this type can change while the program runs.
-    pub cell_type: Option<ItemId>,
-    /// Whether a run that computes a value may read such a static's first value.
+    /// Whether a run that computes a value may read a static that can change while the program runs.
     pub may_read_cells: bool,
     /// The run's limits. A step starts a statement or leaves a body.
     pub limits: EffortConfig,
@@ -42,7 +41,6 @@ impl Options {
             system_calls: Vec::new(),
             is_unreliable: false,
             has_one_nan: false,
-            cell_type: None,
             may_read_cells: true,
             limits: EffortConfig::default(),
         }

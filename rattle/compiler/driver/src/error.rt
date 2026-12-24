@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! What can be wrong with a crate.
 
@@ -85,6 +86,8 @@ pub enum Stop {
     /// It reached a function that isn't a `const fn`.
     NotComputable,
     RunsDestructor(Name),
+    /// It read a static that may hold a cell.
+    ReadsCell(Name),
     /// It made a NaN, and each use runs the body again, where the processor may make another.
     Unrepeatable,
 }

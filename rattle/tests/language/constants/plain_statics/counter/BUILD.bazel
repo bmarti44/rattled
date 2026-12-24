@@ -1,0 +1,14 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "counter",
+    srcs = ["lib.rs"],
+    const_eval = True,
+    # It follows a raw pointer.
+    proved = False,
+    root = "lib.rs",
+    deps = ["//library/std"],
+)

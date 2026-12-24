@@ -1,0 +1,7 @@
+error: computing this constant reads `counter::COUNT`, a static that may hold a cell, in `counter::count`; make the static's first value a constant, and read that one here
+ --> private_cell_in_block.rs:6:1
+  |
+6 | fn first_count() -> counter::Seen {
+  | ^
+
+found 1 error

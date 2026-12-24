@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! Computes an item's values, by running their MIR in the interpreter. What a run needs is lowered on
 //! demand and outside the engine, so any pass on any thread can ask for a value.
@@ -24,7 +25,7 @@ use lower::{Context, Lowered};
 use mir::{AbortKind, Constant, Declaration, PackedDeclaration, PackedFunction};
 use program::PartialProgram;
 use std::collections::{HashMap, HashSet};
-use types::{ItemKind, Items, LangItem, Tested, WideBits};
+use types::{ItemKind, Items, Tested, WideBits};
 
 /// A batch reads this if it computes a value. Every change but one to a plain function's body touches it.
 pub fn evaluation_key() -> ItemId {
@@ -319,6 +320,10 @@ impl Run {
             Err(Outcome::Aborted(AbortKind::UserAbort)) => {
                 return Err(Error::Computing(Stop::Aborts, self.calls.clone()));
             }
+            Err(Outcome::ReadCell(it)) => {
+                let stop = Stop::ReadsCell(static_name(scope, it));
+                return Err(Error::Computing(stop, self.calls.clone()));
+            }
             Err(other) => return Err(Error::Computing(Stop::Ended(other), self.calls.clone())),
         };
 
@@ -435,7 +440,6 @@ fn options_for(items: &Items, target: Target) -> Options {
     let mut options = Options::new();
     options.limits = *items.limits();
     options.has_one_nan = true;
-    options.cell_type = items.lang(LangItem::UnsafeCell);
     options.may_read_cells = target.may_read_cells;
     options
 }
@@ -480,6 +484,10 @@ fn load<'a>(
     let (items, mut out) = (scope.definitions.items(), Lowered::new());
     let (computing, owner) = (&scope.computing, owner_of(scope, scratch, id));
     scratch.evaluation_reads.push(id);
+    // Loading what lies inside a static loads that static too.
+    if items.is_cell_free(owner) {
+        program.add_cell_free(owner);
+    }
 
     if let Some(found) = computing.imported.declaration(id) {
         program.add_declaration(id, found.item());
@@ -565,6 +573,14 @@ fn plain_function(scope: &Scope, id: ItemId) -> Option<Name> {
         ),
         Some(_) => None,
         None => Some(scope.computing.imported.header(id)?.name().clone()),
+    }
+}
+
+/// Only a codegen interface has the name of a dependency's private static.
+fn static_name(scope: &Scope, id: ItemId) -> Name {
+    match scope.computing.imported.declaration(id) {
+        Some(found) => found.name().clone(),
+        None => name_of(scope.definitions.items(), &[], id),
     }
 }
 

@@ -1,11 +1,14 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: constants that read a static with a cell.
 
 from RattleGenerated.Prelude use ThisTarget
 mod InPlace {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.types.crate.needs {𝓁} as goal
+from RattleLemmas.Proofs.Rules use common_steps, elements
 from std.List use ◌∷◌
 from std.Path use ◌≡◌
 
@@ -16,3 +19,7 @@ items-in_place-impl-Items-add_parts-loop-ty-preserved known =
     let ty-steps : known.loop-ty.ty-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
       rw known.in-Some.is at known.next.ensures.value.lower in
     loops.counted_step ty-loop ty-steps grind_qf
+
+pub items-in_place-impl-Items-enter_held-returns :
+    goal.items-in_place-impl-Items-enter_held-returns-goal
+items-in_place-impl-Items-enter_held-returns known = grind (usual, common_steps, elements)

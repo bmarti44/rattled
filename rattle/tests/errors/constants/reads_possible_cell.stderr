@@ -1,0 +1,19 @@
+error: computing this constant reads `app::SLOT`, a static that may hold a cell; make the static's first value a constant, and read that one here
+  --> reads_possible_cell.rs:23:1
+   |
+23 | const BESIDE_IT: (u32, u8) = (SLOT.1, 1);
+   | ^
+
+error: computing this constant reads `app::SLOT`, a static that may hold a cell; make the static's first value a constant, and read that one here
+  --> reads_possible_cell.rs:22:1
+   |
+22 | const OF_A_VARIANT: bool = matches!(SLOT.0, Slot::Empty);
+   | ^
+
+error: computing this constant reads `app::LATER`, a static that may hold a cell; make the static's first value a constant, and read that one here
+  --> reads_possible_cell.rs:21:1
+   |
+21 | const OF_NO_VALUE: Seen = unsafe { Seen(*(&raw const LATER as *const MaybeUninit<u32>), 1) };
+   | ^
+
+found 3 errors

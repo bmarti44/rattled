@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! The memory that a program starts with. It has one block for each static. See `Statics.antt`.
 
@@ -17,7 +18,7 @@ use crate::language::value::{BlockId, Callee, Pointer, Symbol, Value};
 use crate::outcome::{Fault, Outcome, require};
 use base::ItemId;
 use layout::{Concrete, View};
-use mir::{Constant, Constants, List, Static, Term, TermIndex, Ty};
+use mir::{Constant, Constants, List, Static, TermIndex, Ty};
 use stack::{Machine, Step};
 
 #[derive(Drop)]
@@ -55,17 +56,6 @@ fn function_symbol<level l>(
         generic_args.push(context.lookup(index)?);
     }
     Ok(Symbol::Function(Callee { id, generic_args }))
-}
-
-/// Whether a part of a static's first value has this struct or enum as its type.
-fn has_part(item: &Static<'_>, named: ItemId) -> bool {
-    let is_named = |term| matches!(term, Term::Named(id, _) if id == named);
-    let marks: Vec<bool> = item.terms.clone().map(is_named).collect();
-    marks.contains(&true)
-        && item.initial.parts().any(|part| match part {
-            Constant::Aggregate(Ty::Term(index), ..) => marks.get(index as usize) == Some(&true),
-            _ => false,
-        })
 }
 
 impl Evaluator<'_> {
@@ -127,11 +117,9 @@ impl Evaluator<'_> {
     {
         let item = self.program.find_static(id)?;
 
-        // A constant's value is kept in a static too, but that is only ever copied.
-        let has_cell = item.writable
-            && matches!(self.world.cell_type, Some(cell) if has_part(&item, cell));
+        let has_cell = self.program.may_change(&item);
         if has_cell && !self.world.may_read_cells {
-            return Err(Outcome::ReadCell);
+            return Err(Outcome::ReadCell(id));
         }
 
         let context = self.item_context(item.terms)?;

@@ -1,0 +1,35 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "errors_test", "program_test")
+
+program_test(
+    name = "plain_statics",
+    srcs = ["main.rs"],
+    const_eval = True,
+    output = "main.stdout",
+    proved = False,
+    root = "main.rs",
+    deps = [
+        "//library/std",
+        "//tests/language/constants/plain_statics/counter",
+    ],
+)
+
+[
+    errors_test(
+        name = name + "_test",
+        size = "small",
+        src = name + ".rs",
+        expected = name + ".stderr",
+        deps = [
+            "//library/core",
+            "//library/std",
+            "//tests/language/constants/plain_statics/counter",
+        ],
+    )
+    for name in [
+        "private_cell",
+        "private_cell_in_block",
+    ]
+]

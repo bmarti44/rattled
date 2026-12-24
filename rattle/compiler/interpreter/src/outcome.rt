@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! How a run can end.
 
@@ -37,8 +38,8 @@ pub enum Outcome {
     TooComplex,
     /// Only a run that computes a value ends this way, since the value mustn't depend on a limit.
     Reached(Limit),
-    /// A run that computes a value read a static with a cell, and its options don't allow that.
-    ReadCell,
+    /// A run that computes a value read a static that may hold a cell, and its options don't allow that.
+    ReadCell(ItemId),
 }
 
 /// Undefined behavior. The semantics has only one fault, so the reasons are the interpreter's own.
@@ -122,7 +123,7 @@ impl fmt::Display for Outcome {
             Outcome::NoRoomForArray => write!(f, "has no room for the parts of one value"),
             Outcome::TooComplex => write!(f, "needs a type that is made from too many others"),
             Outcome::Reached(limit) => write!(f, "{}", limit.message()),
-            Outcome::ReadCell => write!(f, "reads a static that holds a cell"),
+            Outcome::ReadCell(id) => write!(f, "reads the static {id:?}, which may hold a cell"),
         }
     }
 }

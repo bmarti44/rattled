@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! A whole program. See `Program.antt`.
 
@@ -11,7 +12,7 @@ use base::ItemId;
 use layout::ItemMap;
 use limits::CompilationConfig;
 use mir::{Declaration, Function, PackedDeclaration, PackedFunction, Static};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 
 #[derive(Drop)]
@@ -27,6 +28,8 @@ pub struct Program {
     items: ItemMap,
     statics: Vec<PackedDeclaration>,
     static_positions: HashMap<ItemId, usize>,
+    /// The writable statics that are known to hold no cell.
+    cell_free: HashSet<ItemId>,
     /// An id that two different statics have.
     conflict: Option<ItemId>,
     /// What computing one value leaves to the next.
@@ -42,6 +45,7 @@ impl Program {
             items: ItemMap::new(limits),
             statics: Vec::new(),
             static_positions: HashMap::new(),
+            cell_free: HashSet::new(),
             conflict: None,
             lazy: LazyStatics::new(),
             any_trait: Some(core_any_trait()),
@@ -68,6 +72,16 @@ impl Program {
         }
         self.static_positions.insert(id, self.statics.len());
         self.statics.push(declaration);
+    }
+
+    /// Says that the type of this static can't hold a cell, so its first value is its only one.
+    pub fn add_cell_free(&mut self, id: ItemId) {
+        self.cell_free.insert(id);
+    }
+
+    /// Whether the static may differ from its first value later in the program.
+    pub(crate) fn may_change(&self, item: &Static<'_>) -> bool {
+        item.writable && !self.cell_free.contains(&item.id)
     }
 
     /// Names the only trait whose witnesses `IsSame` compares, in place of `core`'s.

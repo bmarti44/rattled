@@ -64,7 +64,7 @@ A new block goes at a random address, or at the one that was freed last. So bloc
 - A static is initialized when it is first read. See `machine/lazy_statics.rt`.
 - Every other block is below the statics, in the lower half of the addresses.
 - Every static is read-only.
-- Reading any byte of a writable static whose first value holds a cell ends the run as `ReadCell`, unless its options allow that.
+- Reading any byte of a writable static ends the run as `ReadCell`, unless its options allow that or `Program::add_cell_free` had the static. The driver adds those whose type can't hold a cell.
 - A value of no size keeps its fields, so they count toward `max_interpreted_elements`.
 - Reading a pointer as a number faults, since the address will differ at run time. `Addr` still works, as the library moves pointers with it.
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: constants that read a static with a cell.
 
 mod invariants {𝓁} where
 pub mod Library
@@ -139,7 +140,8 @@ pub from Rattle.types.crate.invariants.Items {𝓁} use
     items-impl-Items-add_library, items-impl-Items-all_from, items-impl-Items-edit_all,
     items-impl-Items-let_go
 pub from Rattle.types.crate.invariants.Items.InPlace {𝓁} use
-    items-in_place-impl-Items-add_parts, items-in_place-impl-Items-most_repeated
+    items-in_place-impl-Items-add_parts, items-in_place-impl-Items-enter_held,
+    items-in_place-impl-Items-is_cell_free, items-in_place-impl-Items-most_repeated
 pub from Rattle.types.crate.invariants.Items.Settled {𝓁} use
     items-settled-impl-Items-count_known, items-settled-impl-Items-finds_each,
     items-settled-impl-Items-knows_library, items-settled-impl-Items-start_with

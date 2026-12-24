@@ -1,0 +1,13 @@
+error: computing this constant reads `counter::COUNT`, a static that may hold a cell, in `counter::count`; make the static's first value a constant, and read that one here
+ --> private_cell.rs:8:1
+  |
+8 | const SEEN: Seen = counter::count();
+  | ^
+
+error: computing this constant reads `counter::COUNT`, a static that may hold a cell, in `counter::count`; make the static's first value a constant, and read that one here
+ --> private_cell.rs:9:1
+  |
+9 | const NUMBER: u32 = counter::count().0;
+  | ^
+
+found 2 errors

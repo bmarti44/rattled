@@ -131,6 +131,9 @@ fn computing_error(stop: &Stop, calls: &[String]) -> String {
         message.push_str(&format!(", {link} `{name}`"));
         link = "called from";
     }
+    if let Stop::ReadsCell(_) = stop {
+        message.push_str("; make the static's first value a constant, and read that one here");
+    }
     message
 }
 
@@ -139,6 +142,7 @@ fn stop_reason(stop: &Stop) -> String {
         Stop::Ended(outcome) => format!("{outcome}"),
         Stop::Aborts => String::from("aborts, as an overflow or a bad index does"),
         Stop::NotComputable => String::from("panics or allocates"),
+        Stop::ReadsCell(name) => format!("reads `{}`, a static that may hold a cell", name.as_str()),
         Stop::RunsDestructor(name) => format!("runs the destructor `{}`", name.as_str()),
         Stop::Unrepeatable => String::from(
             "makes a NaN, whose bits could differ at each use; make the NaN in a constant of its own",

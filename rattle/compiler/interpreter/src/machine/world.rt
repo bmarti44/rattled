@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: constants that read a static with a cell.
 
 //! What threads share: memory, its history, futexes and the platform. See `World.antt`.
 
@@ -62,7 +63,6 @@ pub(crate) struct World {
     pub(crate) omits_temporary: Option<Concrete>,
     /// The blocks with no bytes that the computation made. A pointer to one can't be followed.
     empty_blocks: HashSet<BlockId>,
-    pub(crate) cell_type: Option<ItemId>,
     pub(crate) may_read_cells: bool,
     thread_locals: Vec<OwnCopy>,
     is_unreliable: bool,
@@ -83,7 +83,6 @@ impl World {
             is_computing: false,
             omits_temporary: None,
             empty_blocks: HashSet::new(),
-            cell_type: options.cell_type,
             may_read_cells: options.may_read_cells,
             thread_locals: Vec::new(),
             is_unreliable: options.is_unreliable,
