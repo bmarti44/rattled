@@ -179,7 +179,7 @@ These are rarer:
 - An imported constructor or `pattern` turns a pattern's variable of that name into a match, as in Rust. The clause is refused if it then misses a case, but a `_` after it takes what is left.
 - If a clause leaves out an instance, an imported one that is generic is passed over, so another import can fill it.
 - A ghost member in `specs/Impls.antt` gets a signed const parameter's bits, so `-5i8` is 251 there.
-- A tactic such as `search` in a definition of `specs/` means whatever it found, since the kernel checks only that value's type. In a clause the only tactics are `cc` and `omega`, which prove statements, and `first_of`, which makes such calls in turn until one finds a proof.
+- A tactic such as `search` in a definition of `specs/` means whatever it found, since the kernel checks only that value's type. A clause can't call one.
 - In a macro's rules, a `--` starts no comment in code, or even in a closure's `spec`. Brackets after it count, so the macro can swallow the items and marks that follow.
 - A variable named `types` or `specs` hides that module only in the clauses that can see the variable. Nor can a closure's clause see a variable that the closure doesn't capture, but it can bind that name, and then it reads as if it spoke of the variable.
 - A tuple of one is its content, so `t.0` on `((u8, u8),)` is the first byte. That isn't caught in a closure, a generic field, a trait's argument or associated type, or an `async fn`'s result.

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests of a clause's variables.
+# Changed by the Rattled project: tests of a clause's variables, and of a tactic in a clause.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -236,6 +236,13 @@ done
 echo 'fn f() -> u8 ensures { let e : ℕ → (ℕ ↔ ⊤) = λ p. ((λ _. tt), (λ _. p)) in result ≡ simp e tt } { 9 }' > "$work/main.rt"
 fails step theorem
 grep -qF "not in scope" "$work/errors"
+
+# Nor one that proves something, since the clause wouldn't say what it found.
+for tactic in cc omega; do
+  echo "fn f() requires { let same : 1 ≡ 1 = $tactic in same ≡ same } {} fn main() {}" > "$work/main.rt"
+  fails step theorem
+  grep -qE "may not be called here|not in scope" "$work/errors"
+done
 
 # A clause's variable would match anything, so its name can't read as a value.
 cat > "$work/Specs.antt" << 'END'

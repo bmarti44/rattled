@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clause's variables have plain, new names.
+// Changed by the Rattled project: a clause's variables have plain, new names, and it calls no tactic.
 
 //! Replays a generated module into antt's builder.
 
@@ -62,9 +62,6 @@ const INSTANCE: &str = "this_target";
 
 /// What messages call a variable that is bound by `_`.
 const UNNAMED: &str = "unnamed-variable";
-
-/// The tactics that a snippet can call.
-const PROVERS: [&str; 2] = ["cc", "omega"];
 
 static NO_LEVELS: LazyLock<Signature> = LazyLock::new(Signature::default);
 
@@ -495,7 +492,7 @@ fn choosing_tactics() -> Vec<Name> {
     let forms = ["cap", "first_of", "V", "vin", "vproj", "in_s", "out_s"];
 
     antt_elab::session::prim_tactics()
-        .filter(|(name, _)| !forms.contains(name) && !PROVERS.contains(name))
+        .filter(|(name, _)| !forms.contains(name))
         .filter_map(|(name, _)| Name::atom(name).ok())
         .collect()
 }

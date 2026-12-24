@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test of tactics in a clause.
 
 //! Generated data types, recursion and levels, as an author's file sees them.
 
@@ -352,6 +353,18 @@ fn a_hash_covers_the_length() {
     let hash = "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc";
     assert!(antt_facade::has_hash(b"", hash));
     assert!(!antt_facade::has_hash(&[0; 8], hash));
+}
+
+#[test]
+fn a_snippet_calls_no_tactic() {
+    for name in ["cc", "omega", "simp"] {
+        for text in [name.to_string(), format!("Prim.{name}")] {
+            let body = Term::lambda("i", Term::snippet(&text, 4, 0, ""));
+            let error = check(vec![("f", arrow(native("ℕ"), native("ℕ")), body)], "").unwrap_err();
+            let words = ["may not be called here", "not in scope"];
+            assert!(words.iter().any(|it| error.message().contains(it)), "{text}: {error:?}");
+        }
+    }
 }
 
 #[test]

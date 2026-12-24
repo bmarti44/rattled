@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clause calls no tactic.
 
 //! Adds an author's imports to a snippet's scope.
 //!
@@ -28,7 +29,6 @@ use antt_terms::level::Level;
 use antt_terms::level::LevelParam;
 
 use super::INSTANCE;
-use super::PROVERS;
 use super::Replay;
 use super::citing::fixed_levels;
 use super::name;
@@ -131,11 +131,6 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
                 let message = format!("this uses an import whose `{word}` isn't in scope here");
                 return Err(Refusal::new(at, message));
             }
-        }
-
-        // They would see every hypothesis around the snippet.
-        for tactic in PROVERS {
-            self.scope.tactics_refused.push(name(tactic, at)?);
         }
 
         let module = Import::lent(&name(APPLIED, at)?, parameters, None);
