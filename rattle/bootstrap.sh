@@ -13,7 +13,8 @@
 #
 # Given a compiler, as in `./bootstrap.sh build/rattle`, it has that build stage 1, which is much faster.
 # That compiler is then trusted, and no stage has a theorem.
-# Changed by the Rattled project: a wrong argument is refused before the old build is removed.
+# Changed by the Rattled project: a wrong argument is refused before the old build is removed,
+# and build/rattle stays until the new one is complete.
 
 set -euo pipefail
 
@@ -23,10 +24,13 @@ if [ $# -gt 1 ] || { [ $# = 1 ] && [[ ! -f $given || ! -x $given ]]; }; then
   exit 2
 fi
 cd "$(dirname "$0")"
+if [[ $given = "$(realpath -m build)"/stage[1-5]/* ]]; then
+  echo "error: a build empties the folders of its stages, so first copy $given to another place" >&2
+  exit 2
+fi
 source bootstrap/steps.sh
 
 rm -rf build/stage{1..5}
-[ "$given" ] || rm -f build/rattle
 mkdir -p build/stage{1..5}
 
 # antt trusts its cache, and two builds that share one overwrite each other's modules.
@@ -62,6 +66,7 @@ for stage in 4 5; do
 done
 
 diff --recursive --brief build/stage4 build/stage5
-install build/stage5/rattle build/rattle
+install build/stage5/rattle build/rattle.new
+mv build/rattle.new build/rattle
 echo "Stages 4 and 5 are equal. The compiler is build/rattle, and no theorem covers it."
 sha256sum build/rattle

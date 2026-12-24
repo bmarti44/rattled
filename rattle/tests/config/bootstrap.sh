@@ -2,7 +2,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# ../../bootstrap.sh has to refuse wrong arguments before it removes the last build.
+# ../../bootstrap.sh has to refuse wrong arguments before it removes the last build, and to keep the last
+# compiler if it fails.
 set -euo pipefail
 
 work=$(mktemp -d)
@@ -11,7 +12,8 @@ mkdir -p "$work"/{bootstrap,build/stage5}
 cp bootstrap.sh "$work"
 echo 'build_antt() { exit 7; }' > "$work/bootstrap/steps.sh"
 cp /bin/true "$work/compiler"
-touch "$work"/{text,build/stage5/rattle}
+cp /bin/true "$work/build/stage5/rattle"
+touch "$work"/{text,build/rattle}
 cd "$work"
 
 ends() {
@@ -25,7 +27,7 @@ ends() {
   fi
 }
 
-for wrong in '' missing text build --help; do
+for wrong in '' missing text build --help build/stage5/rattle; do
   ends 2 "$wrong"
 done
 ends 2 compiler compiler
@@ -35,3 +37,5 @@ grep -q '^usage: ' said
 # With a right one the build begins.
 ends 7 compiler
 [ ! -e build/stage5/rattle ]
+ends 7
+[ -e build/rattle ]
