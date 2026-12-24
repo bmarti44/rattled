@@ -177,7 +177,7 @@ These are rarer:
 - `T-Shape-2` is about a second trait `Shape` among the bounds, even if the code calls neither of the two `Shape`.
 - With several `dyn`s or function pointers in a header, `dyn-Shape` and `the-fn` may not be the first that is written. It is the same for `Queue-ghosts`, with a `Queue<u8>` and a `Queue<u16>`.
 - An impl's name drops signs, `&`, `*`, brackets, parentheses and a word's leading `_`. So `types.impl-T-for-S-K` may be the constant of the impl for `&S`, and `types.impl-W-1-K` one of `W<-1>`.
-- A constant, a ghost field or an associated type doesn't hide an import in `ghost { .. };` of the same name.
+- An import in `ghost { .. };` goes before the code's own item of that name: a function, a type, a trait, a constant, a ghost field, or an associated type such as the `Item` of a bound `U: A`. So after `ghost { from Rattle.app.specs use side };`, a clause's `side` is that one, even beside a `fn side`.
 - `Type`, `coe`, `fcoe`, `tcoe`, `hcom` and `com` in a clause are always AnTT's, even where the code has a type `Type`. AnTT's other words, such as `no`, `Dec` and the tactic `cc`, are AnTT's own even if a variable, a parameter or a generic that the clause can't see has that name. A closure's clause can't see what the closure doesn't capture, a `spec` the function's parameters, and an item inside a function what is that function's.
 - If two globs bring the same name, the code can't use it, but a clause's `types.LIMIT` is still the root's, and its `min` the prelude's. `result-Future` is about the library's `Future`, even beside a trait `Future` of your own.
 - An imported constructor or `pattern` turns a pattern's variable of that name into a match.
