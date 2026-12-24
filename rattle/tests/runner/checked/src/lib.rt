@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test reads a file.
 
-//! Only the test names `halves`.
+//! Only a test names `halves`.
 
 pub fn quarter(number: u8) -> u8 {
     number / 4
@@ -10,4 +11,11 @@ pub fn quarter(number: u8) -> u8 {
 #[test]
 fn is_two_halves() {
     assert_eq!(quarter(8), halves::half(4));
+}
+
+#[test]
+#[unconfined]
+fn reads_its_data() -> std::io::Result<()> {
+    std::fs::read("tests/runner/checked/BUILD.bazel")?;
+    Ok(())
 }

@@ -1,6 +1,6 @@
 # Running tests
 
-<!-- Changed by the Rattled project: a test without a proof has checks, and an unproved module says so in its name. -->
+<!-- Changed by the Rattled project: a test without a proof has checks, and an unproved module says so in its name, and a test may have data. -->
 
 A `#[test] fn name() { .. }` passes if it returns. Each runs in a process of its own, so an abort or a timeout fails only that test. `#[cfg(test)]` marks other items that only tests use. `stack/BUILD.bazel` shows the `rattle_test` rule, which runs them one at a time with `bazel/run_tests.sh`.
 
@@ -8,7 +8,7 @@ A `#[test] fn name() { .. }` passes if it returns. Each runs in a process of its
 - **`#[should_panic]`** makes it pass only if it panics, on any thread. With `(expected = "text")`, the message has to have that text.
 - **`#[ignore]`** compiles and proves it, but doesn't run it.
 
-A crate's `test_deps` are the crates that only its tests name, as in `checked`.
+A crate's `test_deps` are the crates that only its tests name, as in `checked`. Its `rattle_test` lists the files that its tests read in `data`, and they find them by their paths in the workspace.
 
 ## Tests are proved
 

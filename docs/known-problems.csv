@@ -632,7 +632,7 @@ D13,"Rattle's own formatter has refusal and layout limitations around comments, 
 D14,"AnTT diagnostics and language-server handling have reported path display, text disclosure, escaping and framing issues.",inventory; reports #104 #223 #241 #1517 #1540,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs and the tests of the reports' own rows. I1517 is a limit
 D15,"No comparable upstream full Rattle language server was found. AnTT has its own grammars and LSP, with imperfect reference navigation, buffer coordination, positions and hover behavior.","inventory; AnTT tooling, RattleKit; 19 reports",no,no,-,limit,"The faults that were reported are fixed, under I45, I78, I106, I107, I164, I186, I377 and I378. The rest is missing and not wrong: Rattle has no language server, and AnTT's finds no references and reads other files as they were last saved"
 D16,"Existing reference documentation is extensive but contains inconsistencies, stale examples and missing onboarding material.",inventory; reports #7 #8 #51 #103 #168 #176 #313 #318 #319 #356 #1595,no,no,4,open,
-D17,The ordinary Bazel test rule cannot directly supply runtime data files.,inventory; reports #333,no,no,3,open,
+D17,The ordinary Bazel test rule cannot directly supply runtime data files.,inventory; reports #333,no,no,3,split,I333
 D18,Auxiliary scripts can leave temporary files or Python caches in the checkout.,inventory; reports #323 #337 #1575 #1588,no,no,3,open,
 P1,"Compilation-speed goals have limited reproducible evidence for realistic application sizes, cold/warm caches and maintained releases.","inventory; Root goals, AnTT benchmark notes; reports #112 #113 #1468",no,no,11,open,
 P2,"Concrete compiler bottlenecks exist in build planning, repeated dependency walks, file polling, interface output and build dispatch.",inventory; performance index; reports #52 #61 #259 #382 #1165 #1637,no,no,5,open,
@@ -778,7 +778,7 @@ I317,hold the process to its memory limit on macOS (K25),PR #317,no,yes,6,fixed,
 I323,gate tools leave __pycache__ in the source tree (D18),issue #323; fix offered in #337 #1588,no,no,3,fixed,antt/tools/test_tools.py (test_tools_leave_no_bytecode)
 I325,[parser] A range followed by an assignment operator fails the whole macro call: `m!(a .. b = 1)` doesn't fall through to the next arm (F12),issue #325,no,no,3,open,
 I332,encoding: `Keys::finds_all` is false whenever a key is `u64::MAX` (F21),issue #332,yes,yes,3,fixed,rattle/compiler/encoding/tests/src/lib.rt
-I333,rattle_test: accept data files (D17),issue #333,no,no,3,open,
+I333,rattle_test: accept data files (D17),issue #333,no,no,3,fixed,rattle/tests/runner/checked/src/lib.rt
 I335,Rattle: warn when an inherent method silently shadows a user trait (Vec::try_push) (F19/F2),issue #335,yes,yes,3,refused,rattle/tests/errors/dialect/hidden_methods.rs
 I346,x86-user: guard iovec Param.buffer by UIO_MAXIOV to match importIovec (S18),PR #346,no,no,3,fixed,x86-model/x86-run/check.sh
 I347,[parser] Parenthesized arguments after `::` are refused: `&dyn Fn::(u8) -> u8` and `k::(a)` (F12),issue #347,no,no,3,open,
