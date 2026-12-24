@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `specs.texts` doesn't have the name of the library `text`.
 
 //! The methods of `&str` and of slices that give a `String`. They are in traits, since `core` has those types.
 
@@ -40,7 +41,7 @@ pub trait StrExt {
         ensures {
             let searches = specs.split.Onward (specs.split.FindsFirst P-Pattern.prefix_gives P-Pattern.suffix_gives) in
             (text : List ℕ) × Self-BorrowStr.has_text self text
-            × specs.text.JoinsYielded (specs.split.YieldsPart searches) (Some (specs.split.searching text from)) to result
+            × specs.texts.JoinsYielded (specs.split.YieldsPart searches) (Some (specs.split.searching text from)) to result
         }
     {
         join_parts(BorrowStr::borrow(&self).split(from), to)
@@ -53,8 +54,8 @@ pub trait StrExt {
         ensures {
             let searches = specs.split.Onward (specs.split.FindsFirst P-Pattern.prefix_gives P-Pattern.suffix_gives) in
             (text : List ℕ) × Self-BorrowStr.has_text self text
-            × (limit : ℕ) × specs.text.IsOneMore count limit
-            × specs.text.JoinsYielded (specs.split.YieldsLimited searches)
+            × (limit : ℕ) × specs.texts.IsOneMore count limit
+            × specs.texts.JoinsYielded (specs.split.YieldsLimited searches)
                 (record { parts = Some (specs.split.searching text from); count = limit }) to result
         }
     {
@@ -68,7 +69,7 @@ pub trait StrExt {
 #[partial]
 #[never_panics]
 fn join_parts<'a, I: Iterator<Item = &'a str> + Drop>(parts: I, separator: &str) -> String
-    ensures { specs.text.JoinsYielded I-Iterator.next_gives parts separator result }
+    ensures { specs.texts.JoinsYielded I-Iterator.next_gives parts separator result }
     total_if {
         specs.running.RunsOut I-Iterator.remaining (I-Iterator.next-total_if this-call) parts
         × ((x : _) → I-Drop.drop-total_if this-call x)
@@ -176,7 +177,7 @@ pub trait Join {
 }
 
 impl<S: BorrowStr> Join for &[S] {
-    ghost join_gives = { λ parts. specs.text.Joins S-BorrowStr.has_text parts.now };
+    ghost join_gives = { λ parts. specs.texts.Joins S-BorrowStr.has_text parts.now };
 
     fn join(self, separator: &str) -> String {
         let (mut joined, mut before) = (String::with_capacity(joined_len(self, separator)), "");

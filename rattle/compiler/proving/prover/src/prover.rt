@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `describe` is new.
+// Changed by the Rattled project: `describe` and `has_library` are new.
 
 //! What every step shares.
 
@@ -52,6 +52,14 @@ impl Logic {
         self.folders.push((String::from(library), String::from(folder), paths, bytes));
     }
 
+    /// Whether a path that starts so leads to one of them, to antt's own `Prim` or to a generated library.
+    #[never_panics]
+    pub(crate) fn has_library(&self, name: &str) -> bool {
+        name == "Prim"
+            || name.starts_with("Rattle")
+            || self.folders.iter().any(|it| it.0.as_str() == name)
+    }
+
     /// See [`Project::accept_axiom`].
     #[never_panics]
     pub fn accept_axiom(&mut self, name: &str) {
@@ -61,7 +69,7 @@ impl Logic {
 
 #[derive(Drop)]
 pub struct Prover {
-    logic: Logic,
+    pub(crate) logic: Logic,
     cache: String,
     threads: usize,
     /// The standard library's crates.

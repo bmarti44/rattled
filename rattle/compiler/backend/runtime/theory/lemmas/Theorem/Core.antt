@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no import has the name of the library `X86`.
 
 -- A linked program starts as the theorem about executables needs.
 
@@ -84,7 +85,7 @@ from Rattle.x64_refinement.specs.Convention use reserved_stack
 from Rattle.x64_refinement.specs.Interface use abi_for, symbol_in
 use Rattle.x86_processor.specs.Instruction as Processor
 from Rattle.x86_processor.specs.Lemmas.SameCode use has_same_code
-use Rattle.x86_processor.specs.Processor as X86
+use Rattle.x86_processor.specs.Processor as Chip
 use RattleBehavior.Behavior
 from RattleBehavior.Budget use bytes_for
 from RattleDenotation.Platform use Event
@@ -309,7 +310,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
               omega only (is_space.has_tables, tables_fit mapped space is_space));
         }
 
-  abbrev abi : X86.Abi
+  abbrev abi : Chip.Abi
   abi =
       let it = first_abi in
       record {

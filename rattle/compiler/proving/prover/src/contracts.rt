@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what explains a missing name gets the headers.
+// Changed by the Rattled project: what explains a missing name gets the headers, and no name in
+// `specs/` passes for a library's.
 
 //! The first step for a crate, which is all that the crates above it wait for.
 
@@ -121,6 +122,7 @@ impl Prover {
         panics_only_if { AnttMayPanic }
     {
         let krate = source.name;
+        self.check_library_names(&specs)?;
         owners::check_crate(&resolved, from_bodies, below)?;
         check_coverage(&resolved, below)?;
         let hidden = returned::Hidden::reveal(&mut resolved, below)?;

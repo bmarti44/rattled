@@ -8,6 +8,15 @@
 source "$(dirname "$0")/steps.sh"
 library=lib
 
+# A library of an author's own, as `rattle_logic` adds one.
+mkdir -p "$work/dozens"
+printf 'from Prim.Native.Nat use ℕ\nabbrev pub dozen : ℕ\ndozen = 12\n' > "$work/dozens/Lib.antt"
+{
+  cat "$LOGIC_HASHES"
+  bash "$(dirname "$0")/../../bazel/hash_library.sh" Dozens "$work/dozens" Lib.antt
+} > "$work/hashes"
+logic=(--logic-hashes "$work/hashes" "${libraries[@]}" --logic "Dozens=$work/dozens")
+
 proving_step() {
   step "$@" "${logic[@]}" --checked-logic "$work/lib.logic" --untracked
 }
@@ -214,6 +223,14 @@ refused 'only the bits of the impl'"'"'s signed parameter, so `-5i8` is 251' app
 app "$signed impl<const N: i8> Rated for At<N> { ghost rate = { λ _. 7 }; }" '' ''
 app "${signed/i8/u8} impl<const N: u8> Rated for At<N> {}" "$at" ''
 
+# No name in a file may pass for a library's.
+refused "\`std\` begins a library's path, so an import can't have that name" app '' 'use Rattle.app.types as std' ''
+refused "\`std\` begins a library's path, so an import can't have that name" app '' '' 'use Rattle.app.types as std'
+specs='from std.Path use refl as Rattle' refused "\`Rattle\` begins a library's path" app '' '' ''
+specs='from std.Path use refl as standard -- not as std' app '' '' ''
+refused "\`Dozens\` begins a library's path, so an import can't have that name" app '' 'use Rattle.app.types as Dozens' ''
+specs='from Dozens use dozen as twelve' app '' '' ''
+
 # A client's contract learns nothing from a dependency's proofs, by either name.
 rated='pub fn f(it: &app::It) -> u8 ensures { result ≡ (specs.rated {0}).rate it.now } { 7 }'
 alias='pub from Rattle.app.contracts use impl-Rated-for-It-members as rated'
@@ -254,6 +271,13 @@ whole
 refused 'effects' limited Allows.antt
 refused 'has to be specs/Allows.antt' limited Allows/Lib.antt
 refused "isn't a module's path" limited Allows.Lib.antt
+
+fake=$(antt fake $'pub anything : ℕ\nanything = 7')
+for name in std Rattle RattleLemmas Dozens; do
+  refused "\`$name\` begins a library's path, so a module can't have that name" whole --spec "Lists/$name.antt=$fake"
+  refused "\`$name\` begins a library's path, so a module can't have that name" whole --antt "Lists/$name.antt=$fake"
+done
+whole --antt "Lib.antt=$(antt root 'mod standard')" --antt "standard.antt=$fake"
 
 unowed=$(antt unowed $'abbrev pub impl-Rated-for-It-rate : ℕ\nimpl-Rated-for-It-rate = 7')
 refused 'no written impl' whole --spec "Impls/Lib.antt=$unowed"

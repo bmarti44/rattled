@@ -14,9 +14,9 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 ghost { from Rattle.encoding.specs.Format use ◌>>=◌ };
 
 use crate::constants::scalars::{ends_a_name, without_comments};
-use crate::prover::FOR_TESTS;
+use crate::prover::{FOR_TESTS, Logic};
 use crate::theorem::remove_missing;
-use crate::{Contracts, Error};
+use crate::{Contracts, Error, Prover};
 use antt::{Definition, File, Location, Module, Project, Subterms, Term};
 use base::{IdVec, ItemPath, Name, Span};
 use goals::linking;
@@ -97,6 +97,43 @@ fn check_is_no_table(file: &File) -> Result<(), Vec<Error>> {
         return Err(vec![Error::NoRule(file.location(), String::from(text))]);
     }
     Ok(())
+}
+
+/// A path that starts with such a name would no longer lead to the library. antt itself refuses it only for a
+/// module at the top of a folder.
+#[never_panics]
+fn check_library_names(file: &File, logic: &Logic) -> Result<(), Vec<Error>> {
+    let module = file.path().strip_suffix(".antt").unwrap_or(file.path());
+    let (code, mut found) = (without_comments(file), None);
+    for name in module.split('/').filter(|it| logic.has_library(it)) {
+        found = Some(format!("`{name}` begins a library's path, so a module can't have that name"));
+    }
+
+    let mut words = code.split(|it: char| ends_a_name(it)).filter(|it| !it.is_empty());
+    while let Some(word) = words.next() {
+        if word == "as"
+            && let Some(name) = words.next()
+            && logic.has_library(name)
+        {
+            found = Some(format!(
+                "`{name}` begins a library's path, so an import can't have that name"
+            ));
+        }
+    }
+    match found {
+        Some(text) => Err(vec![Error::NoRule(file.location(), text)]),
+        None => Ok(()),
+    }
+}
+
+impl Prover {
+    #[never_panics]
+    pub(crate) fn check_library_names(&self, files: &[File]) -> Result<(), Vec<Error>> {
+        for file in files {
+            check_library_names(file, &self.logic)?;
+        }
+        Ok(())
+    }
 }
 
 #[never_panics]

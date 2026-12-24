@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
-// clauses.rt is new, and a closure's names that look like others are refused.
+// clauses.rt is new, and names are refused that look like others, in a closure or for a library's.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -187,6 +187,8 @@ impl Prover {
     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
         panics_only_if { AnttMayPanic }
     {
+        self.check_library_names(&specs)?;
+        self.check_library_names(&proofs)?;
         check_inputs(&definitions, whole, &known)?;
         let authored = Authored::new(source.name, proofs)?;
         let hidden = closures::returned::Hidden::reveal(&mut definitions, &known)?;

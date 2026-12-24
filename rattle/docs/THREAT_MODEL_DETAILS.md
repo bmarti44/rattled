@@ -181,7 +181,6 @@ These are rarer:
 - A tuple of one is its content, so `t.0` on `((u8, u8),)` is the first byte. That isn't caught in a closure, a generic field, a trait's argument or associated type, or an `async fn`'s result.
 - In a closure's clause, `x` can be a shadowed variable, if a macro that is declared before the later `x` captures it.
 - A type has more values in a clause than in a program. A `u8` field may be any number, so `(s : types.S) → s.a < 256` is false, and an enum with no variants has one value, so `types.Void → ⊥` is too. Either makes a claim empty as its premise. A struct's values also ignore its invariant.
-- A file of `specs/` can give a library's name to its own child module or import. Its `from std.Path use ◌≡◌` then needn't bring AnTT's equality.
 - An `impl Model` or `impl Owns` applies to every instance of its type, whatever bounds it adds.
 - Nothing checks the order of fields if a clause's constructor is a macro's `$name`, or of parameters in a triple that an import in `ghost { .. };` renames.
 - In the definition of an `extern` function, a name in a `prove!` can mean a ghost in place of a parameter.
