@@ -1,5 +1,7 @@
 # Details of a run
 
+<!-- Changed by the Rattled project: what `fork` needs of the C library. -->
+
 ## What the runner chooses
 
 - Whole instructions run at once and stores go straight to memory (`X86Run/Run/Engine/Burst`). The kernel takes its usual paths (`X86Run/Run/Engine/Pick`).
@@ -55,3 +57,4 @@ Older kernels confine less. Before Linux 6.10 `ioctl` works on devices outside `
 - A child that the runner has to stop ends with status 125. Children may outlive the first runner. `clone` fails with `CLONE_FS`, `CLONE_FILES`, `CLONE_PARENT`, new namespaces, a control group or an exit signal other than SIGCHLD, and `unshare` among several threads or with flags other than `CLONE_FS`, `CLONE_FILES` and `CLONE_SYSVSEM`. SIGKILL leaves robust locks held.
 - A child of `vfork` cannot fork or map files or shared memory, and its next program cannot change the timers it set. Its parent ends or starts its next program only after it gives the address space back, so the run stops if the child then waits for anything but a timeout. SIGKILL for the parent kills it too.
 - `execve` ignores set-ID bits, does not rename the thread, forgets the children in `Family` that are still in the model and needs a free descriptor. The file must be readable, and may be open for writing. 32-bit programs are refused.
+- The runner and its stand-in call `fork` while other threads run, and the new process goes on without `execve`. POSIX promises little for that, but glibc keeps `malloc` usable there. So the runner needs glibc.
