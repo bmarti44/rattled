@@ -2,10 +2,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it says that `core` has a proof, and that nothing proves a
-# program, and how a proof step ends that gets too little memory.
+# program, and how a proof step ends that gets too little memory, and two limits on a proof that no
+# option raises.
 
 # Checks that each limit on the compiler's work can be raised, that its error names its option, and
-# that raising it further changes nothing. The system's own limit on memory has to give an error too. It runs no code that the compiler emits.
+# that raising it further changes nothing. Two limits on a proof have no option, and their errors say what
+# to do. It runs no code that the compiler emits.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
@@ -277,3 +279,10 @@ ends() {
 
 echo 'fn main() {}' > app.rt
 ends '-v 1100000' 'the contracts step of the crate `app` can'"'"'t start a thread'
+
+{
+    printf 'from Prim.Native.Nat use ℕ\npub long : ℕ\nlong = '
+    printf '9%.0s' {1..2000000}
+    echo
+} > Long.antt
+ends '-c 0' 'no option raises that limit; split the proof' --antt Lib.antt=Long.antt

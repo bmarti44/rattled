@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error at the step limit says what to do.
 
 //! The words of an error.
 
 use antt_elab::elab::error::ElabError;
+use antt_elab::elab::error::Limit;
 use antt_elab::elab::forms::omega::Finding;
 use antt_elab::elab::forms::omega::WayStep;
 use antt_elab::matter::Added;
@@ -13,7 +15,11 @@ use antt_elab::message::antt_syntax;
 use antt_elab::report::Goal;
 
 pub(crate) fn explain(error: &ElabError) -> String {
-    failed_field(&error.message).unwrap_or_else(|| error.lines(0).join("\n"))
+    let mut said = failed_field(&error.message).unwrap_or_else(|| error.lines(0).join("\n"));
+    if let Some(Limit::Steps | Limit::Toil) = error.limit {
+        said.push_str("\nno option raises that limit; split the proof, or if the compiler wrote it, the function or the crate");
+    }
+    said
 }
 
 /// For a probe, `{! term !}`, it also says why the term doesn't fit.
