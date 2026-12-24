@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Tests the backend against the interpreter, on random programs that print what they compute.
 //!
@@ -22,6 +23,8 @@ const PANICKED: u128 = 132;
 const OVERFLOWED: u128 = 133;
 
 fn main() {
+    // A run has to be the same again, given its seed.
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().collect();
     let seed = words.get(1).expect(USAGE).parse::<u64>().expect(USAGE);
     let program = generate(seed);

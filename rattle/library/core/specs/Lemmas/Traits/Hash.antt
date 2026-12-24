@@ -1,13 +1,14 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder, and the
+-- default builder has a seed.
 
 -- That equal values hash alike.
 from Prim.Native.Nat use suc, ℕ
 from Rattle.core.specs.Traits.Cmp use as_list, bool_cmp, int_cmp, is_eq, list_eq, nat_cmp, text_eq
 from Rattle.core.specs.Traits.Hash use
-    Admits, ByDefault, Digest, Hashes, IsFunction, IsSeed, State, byte_of, bytes, each, folding,
-    its_word, list, option, seed, slice, unsigned
+    Admits, ByDefault, Digest, FromSeed, Hashes, IsFunction, IsSeed, State, byte_of, bytes, each,
+    folding, its_word, list, option, seed, slice, unsigned
 use Rattle.core.specs.Traits.SipHash as sip
 from Rattle.core.specs.Lemmas.Traits.Cmp use list_ties
 from RattleIntegers.Integer use negsuc, pos, ℤ
@@ -152,18 +153,30 @@ hashes_alike {number = number} _ _ same it = record {
 }
 
 mod _ {S K : Type 0} {hash : K → State → State} where
-  from_seed : {builder : S} {key : K} {number : ℕ}
+  from_fixed : {builder : S} {key : K} {number : ℕ}
       → Hashes (ByDefault IsSeed folding its_word) hash builder key number
       → number ≡ (hash key seed).word
-  from_seed {key} {number} it =
+  from_fixed {key} {number} it =
       let (digest, _, is_seed, start) = it.is_start in
       let state : it.start ≡ seed = sym start ∙ ap folding is_seed in
       let same : it.digest (hash key it.start) ≡ its_word (hash key seed) =
         λ i. sym digest i (hash key (state i)) in
       subst (λ (answer : Option ℕ). Admits answer number) same it.is_number
 
-  -- The maps' default hasher gives a key the same number each time.
-  pub default_hasher : IsFunction (Hashes {B = S} (ByDefault IsSeed folding its_word) hash)
+  -- A `BuildHasherDefault<FoldHasher>` gives a key the same number each time.
+  pub fixed_hasher : IsFunction (Hashes {B = S} (ByDefault IsSeed folding its_word) hash)
+  fixed_hasher _ _ _ _ first second = from_fixed first ∙ sym (from_fixed second)
+
+mod _ {K : Type 0} {hash : K → State → State} where
+  from_seed : {builder : ℕ} {key : K} {number : ℕ}
+      → Hashes FromSeed hash builder key number
+      → Admits (its_word (hash key (folding builder))) number
+  from_seed {key} {number} it =
+      let (digest, start) = it.is_start in
+      subst (λ (answer : Option ℕ). Admits answer number) (λ i. digest i (hash key (start i))) it.is_number
+
+  -- So does the maps' default builder, whatever its seed.
+  pub default_hasher : IsFunction (Hashes FromSeed hash)
   default_hasher _ _ _ _ first second = from_seed first ∙ sym (from_seed second)
 
 mod _ {K : Type 0} {hash : K → State → State} where

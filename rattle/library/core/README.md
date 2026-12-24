@@ -1,6 +1,6 @@
 # core
 
-<!-- Changed by the Rattled project: `ExactClone` is gone, where to list a method that Rust's library lacks, and look-ups with a `RandomState` have contracts too. -->
+<!-- Changed by the Rattled project: `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, and a map's seed differs from run to run. -->
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
@@ -161,7 +161,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 - A panic prints its text with `panicking::abort`, cut at 1,024 bytes. That text shows no values, so `unwrap` needs no `Debug`. This crate's `panic!` and `assert!` print nothing, nor does running out of stack or memory.
 - A derived comparison calls the same method on each field in order, but [the dialect's `partial_cmp`](../../tests/dialect/README.md#comparisons) may call `cmp`.
 - The rarer methods are still to be written. Until one is, a call finds a program's own method of that name instead. So are some impls, so a look-up may pass over a trait whose impl needs one.
-- Only a slice of bytes is hashed in one write. The maps use `FoldHasher`, which is fast, has a fixed seed and isn't cryptographic. What an `Ordering`, an `ErrorKind`, a path or a network address writes to a hasher is this library's own choice, so don't compare those hashes with another program's. The number that `as u8` gives for an `ErrorKind` is our own choice too.
+- Only a slice of bytes is hashed in one write. The maps use `FoldHasher`, which is fast and isn't cryptographic, from a seed that differs from run to run. What an `Ordering`, an `ErrorKind`, a path or a network address writes to a hasher is this library's own choice, so don't compare those hashes with another program's. The number that `as u8` gives for an `ErrorKind` is our own choice too.
 
 ### Memory and atomics
 

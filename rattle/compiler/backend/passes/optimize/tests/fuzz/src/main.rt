@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Tests each pass against the interpreter, on random programs.
 //!
@@ -31,6 +32,8 @@ fn small() -> Budget {
 }
 
 fn main() -> ExitCode {
+    // A run has to be the same again, given its seed.
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().collect();
     let first = words.get(1).expect(USAGE).parse::<u64>().expect(USAGE);
     let last = words.get(2).expect(USAGE).parse::<u64>().expect(USAGE);

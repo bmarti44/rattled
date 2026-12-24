@@ -1,5 +1,6 @@
 -- Modified by Anthropic, 2026-12-14
--- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder, and the
+-- default builder has a seed.
 
 -- What a hasher does with what is written to it. The collections need only that these are functions.
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
@@ -168,3 +169,7 @@ IsSeed word = word ≡ seed.word
 
 abbrev pub its_word : Digest
 its_word it = some it.word
+
+-- What a `FoldState`'s hashers start from.
+abbrev pub FromSeed : ℕ → Digest → State → Type 0
+FromSeed seed own start = (own ≡ its_word) × (start ≡ folding seed)

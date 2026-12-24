@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: the default builder has a seed that differs from run to run.
 
 use super::LooseEquivalent;
 use crate::alloc::AllocError;
@@ -20,14 +21,14 @@ impl<K, V> HashMap<K, V> {
     pub fn new() -> Self
         ensures { specs.raw.size result.field-0.raw ≡ 0 }
     {
-        HashMap::with_hasher(FoldState)
+        HashMap::with_hasher(FoldState::default())
     }
 
     #[partial]
     pub fn with_capacity(capacity: usize) -> Self
         ensures { specs.raw.size result.field-0.raw ≡ 0 }
     {
-        HashMap::with_capacity_and_hasher(capacity, FoldState)
+        HashMap::with_capacity_and_hasher(capacity, FoldState::default())
     }
 }
 

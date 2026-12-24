@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Builds a chain of crates, moves to an edited copy in the same sessions, and prints what reran.
 
@@ -27,6 +28,8 @@ const CRATES: [(&str, &str); 3] = [
 
 #[unconfined]
 fn main() -> ExitCode {
+    // What it prints has to be the same each time.
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().collect();
     let [_, folder, before, after] = words.as_slice() else {
         eprintln!("usage: reruns LIBRARY FOLDER EDITED_FOLDER");

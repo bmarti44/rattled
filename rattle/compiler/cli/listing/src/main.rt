@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! `bootstrap`'s steps, and three for rechecking a verdict. `bootstrap/recheck/listing.sh` builds it with antt.
 //!
@@ -27,6 +28,7 @@ use std::process::ExitCode;
 
 #[unconfined]
 fn main() -> ExitCode {
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().skip(1).collect();
     cli::finish(run(&words))
 }

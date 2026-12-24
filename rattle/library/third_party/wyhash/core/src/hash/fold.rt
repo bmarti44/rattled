@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `FoldState` sets a hasher's state.
 
 //! A fast hasher that isn't cryptographic. Its seed is fixed, so whoever picks the keys can make them collide.
 //!
@@ -11,12 +12,12 @@ use crate::marker::Model;
 use crate::slice::are_bytes;
 use crate::slice::loading::load_u64;
 
-const SEED: u64 = 0x243f_6a88_85a3_08d3;
+pub(crate) const SEED: u64 = 0x243f_6a88_85a3_08d3;
 const MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 
 #[derive(Clone, Copy)]
 pub struct FoldHasher {
-    state: u64,
+    pub(crate) state: u64,
 }
 
 impl Model for FoldHasher {

@@ -1,10 +1,16 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: what a builder's hashers start from depends on the builder.
+// Changed by the Rattled project: what a builder's hashers start from depends on the builder, and the
+// default builder has a seed of its own.
 
 //! What makes a hasher for each key of a map.
 
+use crate::hash::fold::SEED;
 use crate::hash::{FoldHasher, Hash, Hasher};
-use crate::marker::PhantomData;
+use crate::intrinsics::{truncating_cast, wrapping_mul};
+use crate::marker::{Model, PhantomData};
+use crate::ptr;
+use crate::sync::atomic::AtomicBool;
+use crate::sync::atomic::Ordering::Relaxed;
 
 #[default_in_dyn]
 pub trait BuildHasher {
@@ -37,24 +43,61 @@ pub fn hash_with<S: BuildHasher, T: Hash>(builder: &S, value: &T) -> u64
     hasher.finish()
 }
 
-/// A map's default builder.
-#[derive(Clone, Copy, Default)]
-pub struct FoldState;
+/// A map's default builder. Each starts from a seed that differs from run to run, unless `fix_seeds` has run
+/// or Linux puts the stack at the same place each time, as it does under a debugger.
+#[derive(Clone, Copy)]
+pub struct FoldState {
+    seed: u64,
+}
+
+impl Model for FoldState {
+    ghost Value = { ℕ };
+    ghost FoldState = { λ seed. seed };
+}
+
+impl Default for FoldState {
+    #[inline]
+    fn default() -> FoldState {
+        FoldState { seed: seed() }
+    }
+}
 
 impl BuildHasher for FoldState {
     type Hasher = FoldHasher;
 
-    ghost starts = { specs.hash.ByDefault specs.hash.IsSeed specs.hash.folding specs.hash.its_word };
+    ghost starts = { specs.hash.FromSeed };
 
     #[inline]
     fn build_hasher(&self) -> FoldHasher {
-        BuildHasherDefault::<FoldHasher>::new().build_hasher()
+        FoldHasher { state: self.seed }
     }
 
     #[inline]
     fn is_fixed(&self) -> bool {
         true
     }
+}
+
+static IS_FIXED: AtomicBool = AtomicBool::new(false);
+
+/// From now on, each new `FoldState` in the program has the same seed, so a map walks its keys in the same order
+/// in each run. Maps that are there already keep theirs, and nothing turns this off again. A program needs it whose
+/// output has to be the same each time and comes from walking a map. A library should leave that to the program.
+pub fn fix_seeds() {
+    IS_FIXED.store(true, Relaxed);
+}
+
+/// Linux puts each stack at a random place, so a local's address differs from run to run in about 30 bits.
+/// MurmurHash3's last steps, which are in the public domain, make each bit of the seed depend on each of them.
+fn seed() -> u64 {
+    if IS_FIXED.load(Relaxed) {
+        return SEED;
+    }
+    let local = 0u8;
+    let mut seed: u64 = truncating_cast(ptr::from_ref(&local).addr());
+    seed = wrapping_mul(seed ^ seed >> 33, 0xff51_afd7_ed55_8ccd);
+    seed = wrapping_mul(seed ^ seed >> 33, 0xc4ce_b9fe_1a85_ec53);
+    seed ^ seed >> 33
 }
 
 /// Each hasher is `H`'s default.

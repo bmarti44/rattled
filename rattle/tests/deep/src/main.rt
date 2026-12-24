@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Writes a program for each way in which source can nest or chain, to the given depth.
 
@@ -16,6 +17,8 @@ const USAGE: &str = "usage: deep FOLDER DEPTH";
 #[unconfined]
 #[partial]
 fn main() -> ExitCode {
+    // What it writes has to be the same each time.
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().collect();
     if generate(&words).is_none() {
         eprintln!("{USAGE}");

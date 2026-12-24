@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a clone checks its keys, and the hash depends on the builder.
+// Changed by the Rattled project: a clone checks its keys, the hash depends on the builder, and the default
+// builder has a seed that differs from run to run.
 
 //! A set that finds a key by its hash. It is a map with no values.
 
@@ -74,13 +75,13 @@ impl<K: Hash> HashSet<K> {
     pub fn new() -> Self
         ensures { specs.hashed.IsEmptySet result }
     {
-        HashSet::with_hasher(FoldState)
+        HashSet::with_hasher(FoldState::default())
     }
 
     pub fn with_capacity(capacity: usize) -> Self
         ensures { specs.hashed.IsEmptySet result }
     {
-        HashSet::with_capacity_and_hasher(capacity, FoldState)
+        HashSet::with_capacity_and_hasher(capacity, FoldState::default())
     }
 }
 

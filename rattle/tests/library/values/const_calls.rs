@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: maps with the default hasher and one seed.
 
 //! The library's functions that a constant or a static can call.
 
 use std::alloc::Layout;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasherDefault, DefaultHasher};
+use std::hash::{BuildHasherDefault, DefaultHasher, FoldHasher};
 use std::io::Cursor;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
@@ -16,8 +17,10 @@ type Fixed = BuildHasherDefault<DefaultHasher>;
 
 static COUNTS: Mutex<HashMap<u8, u32, Fixed>> = Mutex::new(HashMap::with_hasher(Fixed::new()));
 static SEEN: Mutex<HashSet<u8, Fixed>> = Mutex::new(HashSet::with_hasher(Fixed::new()));
+static FAST: Mutex<HashMap<u8, u32, BuildHasherDefault<FoldHasher>>> = Mutex::new(NONE);
 static FOLDER: Mutex<PathBuf> = Mutex::new(PathBuf::new());
 
+const NONE: HashMap<u8, u32, BuildHasherDefault<FoldHasher>> = HashMap::with_hasher(BuildHasherDefault::new());
 const DIGIT: Option<u32> = 'c'.to_digit(16);
 const ORDER: Ordering = Ordering::Less.reverse();
 const IS_LAYOUT: bool = Layout::from_size_align(8, 3).is_ok();
@@ -37,6 +40,7 @@ fn main() {
     for key in [1, 2, 1] {
         *COUNTS.lock().unwrap().entry(key).or_insert(0) += 1;
         SEEN.lock().unwrap().insert(key);
+        *FAST.lock().unwrap().entry(key).or_insert(0) += 1;
     }
     FOLDER.lock().unwrap().push("here");
 
@@ -44,4 +48,5 @@ fn main() {
     println!("{}", FOLDER.lock().unwrap().display());
     println!("{DIGIT:?} {ORDER:?} {IS_LAYOUT} {} {TAKEN:?}", CURSOR.position());
     println!("{:?}", ends(&(13..=19)));
+    println!("{:?} {}", FAST.lock().unwrap().get(&1), NONE.len());
 }

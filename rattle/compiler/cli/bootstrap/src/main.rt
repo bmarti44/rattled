@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Only the steps that compile, with no optimizer, prover or antt. They are enough to build the whole
 //! `rattle` command.
@@ -15,6 +16,7 @@ use std::process::ExitCode;
 
 #[unconfined]
 fn main() -> ExitCode {
+    std::collections::hash_map::fix_seeds();
     let Ok(arguments) = std::env::try_args() else {
         return cli::finish(Err(String::from("error: can't read the arguments as UTF-8")));
     };

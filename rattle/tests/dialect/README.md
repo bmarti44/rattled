@@ -1,6 +1,6 @@
 # The Rust dialect
 
-<!-- Changed by the Rattled project: gotchas that are fixed here are taken out, and it states where the library differs from what Rust does and doesn't promise. -->
+<!-- Changed by the Rattled project: gotchas that are fixed here are taken out, it states where the library differs from what Rust does and doesn't promise, and a map's seed differs from run to run. -->
 
 In a module that has `#![dialect(Rust)]`, integer overflow, division by zero, a shift that is out of range and a bad index all panic, and a panic aborts. A cast between integers truncates, and one from a float to an integer saturates. A float may be a NaN, and types are dropped with no `derive`. The module's submodules are in the dialect too, unless one says `#![dialect(Rattle)]`.
 
@@ -85,7 +85,6 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 
 - **A lawful type is loose too,** so it can't also have a loose impl that compares it with itself, unless both are derived. A loose type doesn't meet a lawful bound.
 - **A loose collection is another type.** `from_native` and `into_native` convert it.
-- **`HashMap::new()` and `HashSet::new()` have a fixed seed here too,** so keys that an adversary picks can make them quadratic. A program that takes such keys, like a server, has to ask for `RandomState`.
 - **Collecting into a `BTreeMap` or a `BTreeSet` drops duplicates by `cmp`,** and never asks `==`.
 - **A derived `partial_cmp` calls `cmp`,** if the type derives both and has no type parameter. An earlier `#[derive]` than that of `Ord` can't have `PartialOrd`.
 - **A derived `Hash` tells variants apart by their position, as a `usize`,** whatever the enum's `repr` and discriminants.
@@ -319,6 +318,7 @@ Each use of a constant that isn't a scalar, and has no loop or call, runs its bo
 
 In a few places the library does something else than Rust's, whose documentation doesn't promise what that does:
 
+- **The default hasher of a `HashMap` or a `HashSet` isn't SipHash,** though its seed differs from run to run. A program that takes keys from an adversary, like a server, should ask for `RandomState`. [What the default gives away](../../library/std/README.md#collections)
 - **A `BinaryHeap` compares its elements in another order,** and sometimes more often.
 - **The `Debug` text of some iterators is another,** as of those from `iter::once`, `flat_map` and `flatten`.
 - **`split_inclusive(f).rev()` on text doesn't call `f` on the last character.**

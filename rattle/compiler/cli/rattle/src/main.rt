@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a step that shows MIR.
+// Changed by the Rattled project: a step that shows MIR, and its maps have fixed seeds.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -37,6 +37,8 @@ use std::thread::Builder;
 /// It can't say when it panics, so it only calls what does.
 #[unconfined]
 fn main() -> ExitCode {
+    // It walks maps, and has to write the same bytes in each run.
+    std::collections::hash_map::fix_seeds();
     start()
 }
 

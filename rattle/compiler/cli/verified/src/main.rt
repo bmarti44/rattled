@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! The compiler without its prover, as a filter. It has no foreign code, so it can have a verdict.
 //!
@@ -28,6 +29,7 @@ fn main<level l>() -> u8
     always io { Own UsesOnlyStreams io.log }
     ensures io { specs.Exits {l} this-call.inputs.arguments result (all_calls io.log) }
 {
+    std::collections::hash_map::fix_seeds();
     let Some(options) = Options::parse(env::args()) else {
         streams::report(options::USAGE.as_bytes());
         return 2;

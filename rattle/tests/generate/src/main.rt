@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Writes a large program with generics, closures and borrows, for benchmarks.
 //!
@@ -21,6 +22,8 @@ const FUNCTIONS_PER_MODULE: u64 = 8;
 #[unconfined]
 #[partial]
 fn main() -> ExitCode {
+    // What it writes has to be the same each time.
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().collect();
     if generate(&words).is_none() {
         eprintln!("{USAGE}");

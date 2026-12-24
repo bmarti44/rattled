@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Prints a random program, by expanding a grammar.
 //!
@@ -33,6 +34,8 @@ const CASES: usize = 100;
 #[unconfined]
 #[partial]
 fn main() -> ExitCode {
+    // A run has to be the same again, given its seed.
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().collect();
     let Some(seed) = seed(&words) else {
         eprintln!("usage: random_program SEED [TOPIC]");

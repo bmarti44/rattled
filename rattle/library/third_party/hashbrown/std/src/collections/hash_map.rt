@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a clone of a map checks its keys, and the hash depends on the builder.
+// Changed by the Rattled project: a clone of a map checks its keys, the hash depends on the builder, and
+// `fix_seeds` is here.
 
 //! A map that finds a key by its hash. Each entry lies in a slot, and `hash_table.rt` has the bytes that lead there.
 
@@ -20,7 +21,7 @@ mod remains;
 mod sifting;
 mod slots;
 
-pub use core::hash::DefaultHasher;
+pub use core::hash::{DefaultHasher, fix_seeds};
 pub use entry::{Entry, ExtractIf, OccupiedEntry, VacantEntry};
 pub use iter::{IntoIter, Iter, IterMut, Keys, Values, ValuesMut};
 pub use map::HashMap;

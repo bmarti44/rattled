@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a clone checks its keys, and the hash depends on the builder.
+// Changed by the Rattled project: a clone checks its keys, the hash depends on the builder, and the default
+// builder has a seed that differs from run to run.
 
 //! The public map. A contract sees only its entries.
 
@@ -66,13 +67,13 @@ impl<K: Hash, V> HashMap<K, V> {
     pub fn new() -> Self
         ensures { specs.hashed.IsEmptyMap result }
     {
-        HashMap::with_hasher(FoldState)
+        HashMap::with_hasher(FoldState::default())
     }
 
     pub fn with_capacity(capacity: usize) -> Self
         ensures { specs.hashed.IsEmptyMap result }
     {
-        HashMap::with_capacity_and_hasher(capacity, FoldState)
+        HashMap::with_capacity_and_hasher(capacity, FoldState::default())
     }
 }
 

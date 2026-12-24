@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its maps have fixed seeds.
 
 //! Edits three crates at random, and checks each rebuild's interfaces, code and errors against a clean
 //! build's. No test runs it: give it `library`, the root that `tests/generate` writes, a seed and a
@@ -21,6 +22,8 @@ use std::process::ExitCode;
 
 #[unconfined]
 fn main() -> ExitCode {
+    // A run has to be the same again, given its seed.
+    std::collections::hash_map::fix_seeds();
     let words: Vec<String> = std::env::args().collect();
     let [_, folder, root, seed, steps] = words.as_slice() else {
         eprintln!("usage: random_edits LIBRARY_FOLDER PROGRAM_ROOT SEED STEPS");
