@@ -35,7 +35,7 @@ Every build is a development build. Once you are done, `rattle/verdict.sh //PACK
 
 - **Incremental checking**: `bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific functions. You still need a normal build to check the whole program.
 - **Seeing what a contract means**: `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain` proves nothing, and prints each clause of those functions as AnTT holds it, with whole names and no operator or hidden argument. So you see whose operator it is, and what a `--` cut off. A PREFIX has `-` for `::`, such as `lists-find`.
-- **Skipping proofs**: `proved = False` in a rule skips its proofs, and a verified crate can't depend on it. `rattle build --unproved` skips all proofs, works without Bazel, and supports `--incremental` and `--watch`. Such a program [checks each index, sum, division and cast while it runs](REFERENCE.md#a-program-without-proofs) instead, but no contract, so those are yours to keep.
+- **Skipping proofs**: `proved = False` in a rule skips its proofs, and a verified crate can't depend on it. `rattle build --unproved` skips all proofs, works without Bazel, and supports `--incremental` and `--watch`, though not with `-O3`. Such a program [checks each index, sum, division and cast while it runs](REFERENCE.md#a-program-without-proofs) instead, but no contract, so those are yours to keep.
 
 ## Starting without proofs
 
