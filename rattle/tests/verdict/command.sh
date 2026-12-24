@@ -110,8 +110,12 @@ refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDI
 
 unaccepted="the kernels don't accept"
 refused "$unaccepted" "no definition \`Rattle-classical-crate-code.own\` is installed" 'rm -r classical.theorem.cache/*'
-refused "$unaccepted" "digits.theorem.cache\": No such file" 'rm -r ../digits/digits.theorem.cache'
+refused "a folder that the proof rests on can't be read" "digits.theorem.cache" 'rm -r ../digits/digits.theorem.cache'
 refused "$unaccepted" "Program.oantt\" is damaged" 'printf x | dd conv=notrunc bs=1 seek=5000 of=classical.verdict.cache/Program.oantt'
+
+# What AnTT accepts in another attempt lies in such a folder. None of 470 verdicts needed one, so this plants it.
+refused "a step has files that the kernels don't read" "classical.verdict.cache/run-0" \
+  'mkdir classical.verdict.cache/run-0 && cp classical.verdict.cache/Program.oantt classical.verdict.cache/run-0'
 
 # The folder of checked files that an earlier statement of the axiom gave. Each file is whole, so only a kernel sees it.
 stale() {

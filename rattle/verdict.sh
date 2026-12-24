@@ -85,6 +85,18 @@ core=$root/$("${bazel[@]}" cquery "${options[@]}" --output=files @antt_src//:ant
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
 mapfile -t rests_on < "$made.verdict.rests_on"
 
+# If a step needs another attempt, AnTT checks what that accepts once more in a folder run-N inside the step's own, and
+# the compiler's yes rests on that. antt-core reads only a folder's own files and long/, so it would check others. In
+# a logic with a base, AnTT also keeps records/ and carried/, for its later steps. They repeat parts of checked files.
+unread=$(cd "$root" && find -L "${rests_on[@]:1}" -mindepth 1 -maxdepth 1 -type d \
+  ! -name long ! -name records ! -name carried) ||
+  refuse "a folder that the proof rests on can't be read"
+if [ -n "$unread" ]; then
+  echo "$unread" >&2
+  echo "AnTT seems to have needed another attempt at a step. Run this again, which starts from empty caches, or report it." >&2
+  refuse "a step has files that the kernels don't read"
+fi
+
 # The compiler's list has each axiom's name and type. Here each gets a definition of that type, which the kernels check.
 listed=$work/listed.core.antt
 touch "$listed" "$listed.names"
