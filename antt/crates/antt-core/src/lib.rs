@@ -553,7 +553,7 @@ pub fn run(more: More) -> ! {
     };
     let bytes = (asked.stack).map_or(antt_terms::STACK_BYTES, |it| it as usize);
     let thread = std::thread::Builder::new().stack_size(bytes);
-    let ended = antt_meter::run(thread, most, over, move |_| {
+    let ended = antt_meter::run(thread, antt_meter::resident, most, over, move |_| {
         let stack = StackBudget::at_thread_entry(bytes);
         antt_terms::store::catch_resource_limit(|| check_and_tell(asked, more, stack))
     });

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Changed by the Rattled project: it watches the process on macOS too, the tests' memory is there in a
-// release build, and Linux is asked for the process's memory in a text of bounded length.
+// release build, a long list of groups hides nothing, and a
+// caller can have swap counted.
 
 //! One limit on what the PROCESS holds. antt's own limits count what a task
 //! counts for itself: steps, the bytes of its values. What the elaborator's tables, the scope checker,
@@ -21,8 +22,6 @@
 #![forbid(unsafe_code)]
 
 use std::fs::File;
-#[cfg(not(target_os = "macos"))]
-use std::io::Read;
 use std::path::Path;
 #[cfg(test)]
 use std::sync::atomic::AtomicU32;
@@ -75,12 +74,47 @@ pub fn resident() -> Option<u64> {
 /// It allocates nothing and takes no lock, so a host's `fork` on another thread cannot catch it holding one.
 #[cfg(not(target_os = "macos"))]
 pub fn resident() -> Option<u64> {
-    // (Seven numbers. `/proc/self/status` also has the size, but after a list of the process's groups, which can be long.)
-    let mut text = [0u8; 256];
-    let n = File::open("/proc/self/statm").ok()?.read(&mut text).ok()?;
-    let after_the_first = text[..n].iter().position(|&b| b == b' ')?;
-    let pages = kib_after(&text[after_the_first..n], b" ")?;
-    pages.checked_mul(antt_process_sys::page_size()?)
+    sum_in_status(&[b"VmRSS:"], File::open("/proc/self/status").ok()?)
+}
+
+/// The same with what of it was swapped out, which macOS counts anyway.
+#[cfg(target_os = "macos")]
+pub use resident as resident_or_swapped;
+
+/// The same with what of it was swapped out.
+#[cfg(not(target_os = "macos"))]
+pub fn resident_or_swapped() -> Option<u64> {
+    sum_in_status(
+        &[b"VmRSS:", b"VmSwap:"],
+        File::open("/proc/self/status").ok()?,
+    )
+}
+
+/// The sum in bytes of what a `status` says after these keys, or `None` if it has none of them. It keeps only the start of each line: the
+/// list of the process's groups, which comes first, can be longer than any buffer.
+#[cfg(any(test, not(target_os = "macos")))]
+fn sum_in_status(keys: &[&[u8]], mut status: impl std::io::Read) -> Option<u64> {
+    let (mut text, mut line, mut length, mut sum) = ([0u8; 4096], [0u8; 64], 0, None);
+    loop {
+        let n = status.read(&mut text).ok()?;
+        for &b in &text[..n] {
+            if b == b'\n' {
+                for kib in keys
+                    .iter()
+                    .filter_map(|key| kib_after(&line[..length], key))
+                {
+                    sum = Some(sum.unwrap_or(0u64).checked_add(kib.checked_mul(1024)?)?);
+                }
+                length = 0;
+            } else if length < line.len() {
+                line[length] = b;
+                length += 1;
+            }
+        }
+        if n == 0 {
+            return sum;
+        }
+    }
 }
 
 /// How many bytes this process may still take: up to `limit`, and so that a tenth of all that it can have stays free. Under a limit on its address space (`ulimit -v`), a quarter of what
@@ -126,6 +160,20 @@ pub fn default_limit() -> Option<u64> {
     Some(limits.fold(total()?, u64::min) / 10 * 9)
 }
 
+/// The same with swap, of which a group may have a limit of its own. It is for a process that may go on when memory is full, and so goes
+/// with [`resident_or_swapped`]. No swap is counted on macOS, which makes it as it needs it.
+pub fn default_limit_with_swap() -> Option<u64> {
+    Some(most_with_swap(&groups(), total()?, swap()) / 10 * 9)
+}
+
+fn most_with_swap(groups: &[Group], total: u64, swap: u64) -> u64 {
+    let limits = groups.iter().filter_map(|it| {
+        let own = it.swap.as_ref().and_then(number).unwrap_or(u64::MAX);
+        Some(it.limit()?.saturating_add(own.min(swap)))
+    });
+    limits.fold(total.saturating_add(swap), u64::min)
+}
+
 /// How much more memory this process could have now: what the machine has available or, if that is less, what such a group has left.
 pub fn free() -> Option<u64> {
     let available = available()?;
@@ -152,6 +200,16 @@ fn total() -> Option<u64> {
     of_the_machine(b"MemTotal:")
 }
 
+#[cfg(target_os = "macos")]
+fn swap() -> u64 {
+    0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn swap() -> u64 {
+    of_the_machine(b"SwapTotal:").unwrap_or(0)
+}
+
 #[cfg(not(target_os = "macos"))]
 fn available() -> Option<u64> {
     of_the_machine(b"MemAvailable:")
@@ -168,6 +226,8 @@ const A_WHILE: Duration = Duration::from_secs(1);
 /// A control group, by its open files. To open one takes a lock that all processes of the machine share.
 struct Group {
     limit: File,
+    /// What v2 lets the group swap out beside that. v1 gives none here.
+    swap: Option<File>,
     used: Option<File>,
     stat: Option<File>,
     /// how `stat` names what the group can give up
@@ -278,6 +338,7 @@ fn opened(named: &str, root: &Path) -> Arc<[Group]> {
             let open = |file: &str| File::open(dir.join(file)).ok();
             groups.extend(open(limit).map(|limit| Group {
                 limit,
+                swap: open("memory.swap.max"),
                 used: open(used),
                 stat: open("memory.stat"),
                 cached,
@@ -301,12 +362,13 @@ impl Drop for Wake {
 }
 
 /// Runs `work` on a new thread made by `thread` and waits for it, as `spawn` and `join` do. While
-/// it waits, this thread looks at what the process holds. Once that is more than `limit` bytes it calls `over` with the figure, which
+/// it waits, this thread looks at what the process holds, by [`resident`] or [`resident_or_swapped`]. Once that is more than `limit` bytes it calls `over` with the figure, which
 /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
 ///
 /// Until then this thread allocates nothing and takes no lock, so a host's work may `fork`.
 pub fn run<T: Send + 'static>(
     thread: Builder,
+    holds: fn() -> Option<u64>,
     limit: u64,
     over: impl FnOnce(u64),
     work: impl FnOnce(Hold) -> T + Send + 'static,
@@ -318,7 +380,7 @@ pub fn run<T: Send + 'static>(
         work(hold)
     })?;
     while !ended.load(Ordering::Acquire) {
-        let held = resident().unwrap_or(0);
+        let held = holds().unwrap_or(0);
         if held > limit {
             held_off.during(|| over(held));
             break;
@@ -399,6 +461,35 @@ mod tests {
         std::fs::remove_dir_all(&root).expect("removed");
     }
 
+    #[test]
+    fn a_long_list_of_groups_hides_no_figure() {
+        let groups = "123456 ".repeat(3_000);
+        let status =
+            format!("Name:\tVmRSS: 1 kB\nGroups:\t{groups}\nVmRSS:\t  20 kB\nVmSwap:\t  3 kB\n");
+        let sum = |keys: &[&[u8]]| sum_in_status(keys, status.as_bytes());
+        assert_eq!(sum(&[b"VmRSS:"]), Some(20 << 10));
+        assert_eq!(sum(&[b"VmRSS:", b"VmSwap:"]), Some(23 << 10));
+        assert_eq!(sum(&[b"VmPeak:"]), None);
+    }
+
+    #[test]
+    fn a_group_can_hold_its_limit_and_the_swap_that_it_may_use() {
+        let root = std::env::temp_dir().join(format!("antt-meter-swap-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("a")).expect("a folder");
+        let put = |file: &str, text: &str| {
+            std::fs::write(root.join("a").join(file), text).expect("written")
+        };
+        let most = || most_with_swap(&opened("0::/a\n", &root), 1000, 500);
+        assert_eq!(most(), 1500);
+        put("memory.max", "300\n");
+        assert_eq!(most(), 800);
+        put("memory.swap.max", "max\n");
+        assert_eq!(most(), 800);
+        put("memory.swap.max", "0\n");
+        assert_eq!(most(), 300);
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
     /// What the system says moves with what the process touches.
     #[test]
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -465,7 +556,7 @@ mod tests {
         let (finds, asks) = (over_found.clone(), over_found.clone());
         let over = move |_| finds.store(sees.load(SeqCst), SeqCst);
         let limit = resident().expect("the system says") + (32 << 20);
-        let done = run(Builder::new(), limit, over, move |hold: Hold| {
+        let done = run(Builder::new(), resident, limit, over, move |hold: Hold| {
             hold.during(|| {
                 writes.store(WRITING, SeqCst);
                 let held = std::hint::black_box(vec![1u8; 64 << 20]);
@@ -512,7 +603,7 @@ mod tests {
         let began = std::time::Instant::now();
         for _ in 0..300 {
             let never = |held: u64| panic!("{held} bytes are under any limit");
-            let done = run(Builder::new(), u64::MAX, never, |_| ()).expect("a thread");
+            let done = run(Builder::new(), resident, u64::MAX, never, |_| ()).expect("a thread");
             done.expect("no panic");
         }
         assert!(
@@ -525,10 +616,13 @@ mod tests {
     #[test]
     fn the_work_is_waited_for_and_its_result_or_its_panic_handed_on() {
         let never = |held: u64| panic!("{held} bytes are under any limit");
-        let done = run(Builder::new(), u64::MAX, never, |_| 7).expect("a thread");
+        let done = run(Builder::new(), resident, u64::MAX, never, |_| 7).expect("a thread");
         assert_eq!(done.ok(), Some(7));
         let never = |held: u64| panic!("{held} bytes are under any limit");
-        let broke = run(Builder::new(), u64::MAX, never, |_| panic!("it broke")).expect("a thread");
+        let broke = run(Builder::new(), resident, u64::MAX, never, |_| {
+            panic!("it broke")
+        })
+        .expect("a thread");
         let words = broke
             .expect_err("a panic")
             .downcast::<&str>()

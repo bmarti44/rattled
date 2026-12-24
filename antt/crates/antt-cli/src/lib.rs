@@ -5346,9 +5346,13 @@ fn on_kernel_stack_holding(
         .stack_size(stack);
     // (`run` has refused a SIZE that cannot be read)
     let limit = process_memory().unwrap_or(u64::MAX);
-    let ended = antt_meter::run(thread, limit, out_of_room(limit), move |hold| {
-        f(antt_terms::StackBudget::at_thread_entry(stack), hold)
-    });
+    let ended = antt_meter::run(
+        thread,
+        antt_meter::resident,
+        limit,
+        out_of_room(limit),
+        move |hold| f(antt_terms::StackBudget::at_thread_entry(stack), hold),
+    );
     match ended {
         Ok(ended) => ended.unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(why) => {

@@ -1,7 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: antt-elab's stamp covers antt-process-sys, its build script has overflow checks,
-# antt-meter depends on antt-process-sys, and antt-core is new.
+# Changed by the Rattled project: antt-elab's stamp covers antt-process-sys, its build script has overflow checks, and antt-core is new.
 
 """antt's crates, as the one package of @antt_src. Adapted from the earlier Rattle's build."""
 
@@ -74,7 +73,7 @@ LIBRARIES = {
         "//third_party/serde_json",
     ],
     "matches": [],
-    "meter": [":antt_process_sys"],
+    "meter": [],
     "native": [
         ":antt_terms",
         ":antt_text",
