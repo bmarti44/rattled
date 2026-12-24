@@ -34,7 +34,7 @@ A new problem gets a row before anyone works on it.
 | Contracts can say less than they seem to | 79 listed traps | `CT1`–`CT79` | 3 |
 | The proof checker can accept something false | A few open cases, and many lesser ones. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
-| The compiler can hang, crash or run out of memory | A listed hole, "even on a valid program" | `HO18`, `D5` | 3 |
+| The compiler can take very long, or run out of memory | A proof step that fills the memory ends with an error. No step has a limit on its time, and the slow inputs are listed | `HO18`, `D5` | - |
 | Nothing is checked at start-up | A missing processor feature or a closed output goes unnoticed | `S7`, `S12` | 4 |
 | **Trust** | | | |
 | "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | `V8`, `V14`–`V17` | 3, 4 |

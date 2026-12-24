@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what positions.rt and product.rt have more, and antt's own names.
+// Changed by the Rattled project: what positions.rt and product.rt have more, and antt's own names,
+// and what positions.rt has more, and how antt may end.
 
 //! The proof checker antt, as a library.
 //!
@@ -14,8 +15,8 @@
 //! `parallel::cuts`, which has to leave no definition unsent, and `Project::split_off`,
 //! `follow_moves` and `ready_at`, which rewrite or scope statements before a check.
 //!
-//! antt may abort, so a function that reaches it says `panics_only_if { AnttMayPanic }`. Only a call of antt
-//! passes that on, so a panic of our own still needs a proof.
+//! antt may end the process, so a function that reaches it says `panics_only_if { AnttMayPanic }`. Only a
+//! call of antt passes that on, so a panic of our own still needs a proof.
 
 #![targets("x86_64-linux")]
 #![total]

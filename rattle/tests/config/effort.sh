@@ -1,10 +1,11 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it says that `core` has a proof, and that nothing proves a program.
+# Changed by the Rattled project: it says that `core` has a proof, and that nothing proves a
+# program, and how a proof step ends that gets too little memory.
 
 # Checks that each limit on the compiler's work can be raised, that its error names its option, and
-# that raising it further changes nothing. It runs no code that the compiler emits.
+# that raising it further changes nothing. The system's own limit on memory has to give an error too. It runs no code that the compiler emits.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
@@ -264,3 +265,15 @@ fn map_pages(size: usize) -> *mut u8;
 fn addr<T>(pointer: *const T) -> usize;
 const fn seven() -> u8 { if addr(map_pages(1 << 31)) == 0 { 0 } else { 7 } }
 END
+
+# ends LIMIT MESSAGE OPTION...: the contracts step ends with that error under a shell's limit, and leaves nothing.
+ends() {
+    local status=0
+    (ulimit $1 && exec "$rattle" contracts --crate-name app --output unfinished "${logic[@]}" "${@:3}" app.rt) 2> errors ||
+        status=$?
+    ((status == 1)) && [[ ! -e unfinished ]] && grep -qF -- "$2" errors ||
+        { echo "contracts under ulimit $1 should end with status 1 and: $2"; cut -c -200 errors; exit 1; }
+}
+
+echo 'fn main() {}' > app.rt
+ends '-v 1100000' 'the contracts step of the crate `app` can'"'"'t start a thread'

@@ -120,7 +120,7 @@ pub(crate) fn report_of(
     });
 
     crate::stacks::end_parsers();
-    antt_terms::with_large_stack(move |stack| Report(work(stack)))
+    crate::stacks::watched(move |stack| Report(work(stack)))
 }
 
 /// Has antt's kernel hold some of the folders' modules, which it finds as a check would.

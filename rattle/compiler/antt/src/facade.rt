@@ -4,7 +4,7 @@
 // a model's binders and antt's own names.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
-//! it returns or aborts. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
+//! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
 //! can use it.
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: stacks_test is new.
 
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//bazel:rust.bzl", "RUSTC_FLAGS")
@@ -24,6 +25,12 @@ rust_library(
         "@antt_src//:antt_terms",
         "@antt_src//:antt_text",
     ],
+)
+
+rust_test(
+    name = "stacks_test",
+    crate = ":antt-facade",
+    rustc_flags = FLAGS,
 )
 
 [
