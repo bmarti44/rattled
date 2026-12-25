@@ -55,9 +55,13 @@ same() {
   cmp "build/kept/$(basename "$1")" "$1"
 }
 
+# The program of the proof checker writes one table here, so what counts is how soon it is built. A release publishes it.
+quick=(--config profile.release.opt-level=0)
+[ "${2:-}" != release ] || quick=()
+
 cargo_builds_antt() {
   (cd ../antt && rustup toolchain install && rustup target add "$musl")
-  build_antt --config profile.release.lto=false --config profile.release.codegen-units=16
+  build_antt --config profile.release.lto=false --config profile.release.codegen-units=16 "${quick[@]}"
 }
 
 # The image for the two files that a compiler has just written to build/stage2. Cargo builds it, unless what is kept
