@@ -110,6 +110,16 @@ class OnGithub(unittest.TestCase):
         )
         self.ran.assert_not_called()
 
+    def test_only_a_part_with_such_a_test_gets_gdb(self):
+        self.main("//a:x_test")
+        self.assertEqual([call.args[0][0] for call in self.ran.mock_calls], ["timeout"])
+        self.main("//a:x_test", tags=["needs_gdb"])
+        self.assertEqual([call.args[0][0] for call in self.ran.mock_calls], ["sudo", "sudo", "timeout"])
+        failed = mock.Mock(return_value=mock.Mock(returncode=100))
+        with mock.patch.object(upstream.subprocess, "run", failed), self.assertRaisesRegex(SystemExit, "no gdb"):
+            upstream.get_gdb()
+        failed.assert_called_once()
+
     def test_options_are_for_bazel(self):
         self.main("--norun_validations", "//a:x_test")
         self.assertEqual((self.ran.call_args[0][0][-1], Path("targets").read_text()), ("--norun_validations", "//a:x_test"))
