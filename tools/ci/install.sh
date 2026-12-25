@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # install.sh: installs one release of Rattled for the user who runs it. It never needs root.
-# install.sh --use VERSION: goes back to a release that is already installed, or forward again.
+# install.sh --use VERSION: goes back to a release that is already installed, or forward again. Each release has this
+# script too, so for the one in use it is ~/.local/share/rattled/current/tools/ci/install.sh.
 #
 # Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to its commands. They
 # change last, so an update that fails leaves the release before it in place. To remove a release, delete its folder.

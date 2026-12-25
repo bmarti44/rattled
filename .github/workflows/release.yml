@@ -82,6 +82,20 @@ jobs:
           RATTLED_URL=file://$PWD/made/release bash made/release/install.sh
           rm -r made
 
+      - name: Go to another release and back
+        run: |
+          cd ~/.local/share/rattled
+          cp -Rl "$VERSION" 0.0.0 # a second one
+          current/tools/ci/install.sh --use 0.0.0
+          [ "$(readlink current)" = 0.0.0 ]
+          current/tools/ci/install.sh --use "$VERSION"
+          [ "$(readlink current)" = "$VERSION" ]
+          if current/tools/ci/install.sh --use 9.9.9; then exit 1; fi # it isn't there
+          if current/tools/ci/install.sh --use .; then exit 1; fi # it is no version
+          if current/tools/ci/install.sh; then exit 1; fi # it says how to call it
+          [ "$(readlink current)" = "$VERSION" ]
+          rm -r 0.0.0
+
       - name: Prove and run programs, with no network
         run: |
           cat > "$RUNNER_TEMP/try.sh" << 'END'

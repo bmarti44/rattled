@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, verdict.sh, other tools, and how long the bootstrap is silent. -->
+<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, verdict.sh, other tools, versions, and how long the bootstrap is silent. -->
 # Rattle
 
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
@@ -46,6 +46,12 @@ bazel test //tests/runner/stack:stack_test    # run a crate's #[test] functions
 ```
 
 The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. It is a development build, like every other. `./verdict.sh //tests/programs/cat` says whether that program has [a verdict that counts](docs/THREAT_MODEL.md#which-build-counts). See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
+
+## Versions
+
+- **Before 1.0, any release may refuse what the one before it accepted.** [The list of changes](../docs/CHANGES.md) says what, why, and how to adapt. After 1.0, only a new major version may.
+- **One release builds all of a program,** with its library, its dependencies and their proofs. Bazel makes everything again if the compiler changes. A file that you have the compiler write yourself, such as an interface or a theorem, belongs to that compiler, so make it again with the new one.
+- **Releases stay side by side.** To go back to one that you have, run `~/.local/share/rattled/current/tools/ci/install.sh --use VERSION`. To remove one, delete its folder beside `current`.
 
 ## Building without proofs
 
