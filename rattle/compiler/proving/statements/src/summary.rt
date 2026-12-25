@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a `dyn` that would hide `Self-name` is refused, and a summary
-// tells of an `ensures*` that reads the result's value.
+// tells of a clause that reads the result's value or another trait's members.
 
 //! What the compiler has to know of another item's contract, besides its definitions' names.
 
@@ -294,6 +294,13 @@ impl Summary {
     /// Whether an `ensures*` reads the result's value, and not just its model.
     pub fn reads_results_value(&self) -> bool {
         self.written.contains(&Name::new(RESULTS_VALUE))
+    }
+
+    /// Whether the type or the default of a trait's ghost member has this name, alone or before fields.
+    pub fn has_member_about(&self, name: &str) -> bool {
+        self.wordings
+            .iter()
+            .any(|it| crate::clauses::reads(it.text.as_str(), name))
     }
 
     pub fn releases(&self) -> bool {
