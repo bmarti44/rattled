@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the module `read` is `reading`.
+-- Changed by the Rattled project: the module `read` is `reading`, and `read_exact` reads a descriptor.
 
 -- The loops of `io`'s streams.
 from RattleGenerated.Prelude use ThisTarget
@@ -47,6 +47,14 @@ io-reading-fill_by_reading g = record {
       × (now.args.buffer.new ≡ got ++ now.rest.new)
       × (length got + length now.rest.old ≡ length now.args.buffer.old);
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub io-read_exact-io : asked_for.io-read_exact-io-given
+io-read_exact-io = record {
+  loop-rest = λ now.
+      (got : List ℕ) × Received (ReadsFrom now.args.file) now.io.old got now.io.now
+      × (now.args.buffer.new ≡ got ++ now.rest.new)
+      × (length got + length now.rest.old ≡ length now.args.buffer.old);
 }
 
 abbrev pub io-output-write_from : (g : _) → asked_for.io-output-write_from-given g

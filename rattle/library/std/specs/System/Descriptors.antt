@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `ReadsWhole`, for `read_exact`.
 
 -- A descriptor as a stream, whose state is the program's calls so far.
 
 from Prim.Native.Nat use ℕ
 from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, bytes_read, decode
-from Rattle.std.specs.System.Io.Streams use Reading, ReadsToEnd, Received
+from Rattle.std.specs.System.Io.Streams use Reading, ReadsExact, ReadsToEnd, Received
 from RattleGenerated.Prelude use Err, Ok
 from native.List use length
 from std.List use List, ◌++◌
@@ -19,6 +20,10 @@ mod _ (file : ℕ) where
 
   abbrev pub ReadsRest : Reading (List Exchange) ℕ
   ReadsRest = ReadsToEnd ReadsFrom
+
+  -- It filled the buffer, or stopped at an error or at the file's end, whose error is 0.
+  abbrev pub ReadsWhole : Reading (List Exchange) (Unit {0})
+  ReadsWhole = ReadsExact ReadsFrom
 
   abbrev pub ReadsSome : (before after : List Exchange) → Type 0
   ReadsSome before after = (size : ℕ) × Reads file size before after

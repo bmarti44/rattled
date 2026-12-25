@@ -1,6 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: the module `read` is `reading`, as `read` is a function, and `read_to_end` is
-// public.
+// Changed by the Rattled project: the module `read` is `reading`, as `read` is a function, `read_to_end` is
+// public, and `read_exact` is new.
 
 //! Streams of bytes, and reading and writing files by their descriptors. A system call may wait forever.
 //!
@@ -148,6 +148,26 @@ pub fn write_all(file: u32, bytes: &[u8]) -> Result<()>
             Ok(0) => return Err(Error::with_message(message!(WriteZero, "failed to write whole buffer"))),
             Ok(count) => rest = rest.split_at(count).1,
             Err(errno) => Error::from_errno(errno).unless_interrupted()?,
+        }
+    }
+    Ok(())
+}
+
+/// `Read::read_exact` for a descriptor. If the file ends first, the error's kind is `UnexpectedEof`. On any error the
+/// buffer may have changed, and how much was read is lost.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub fn read_exact(file: u32, buffer: &mut [u8]) -> Result<()>
+    always io { specs.io.Own (specs.descriptors.IsReading file io.old) io.log }
+    ensures io { specs.descriptors.ReadsWhole file io.old buffer.old buffer.new result io.new }
+{
+    let mut rest = buffer;
+    while rest.len() > 0 {
+        match described(read(file, rest)) {
+            Ok(0) => return Err(reading::ended_early()),
+            Ok(count) => rest = rest.split_at_mut(count).1,
+            Err(error) => error.unless_interrupted()?,
         }
     }
     Ok(())

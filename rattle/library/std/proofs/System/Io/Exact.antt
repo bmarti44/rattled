@@ -1,0 +1,76 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Filling a buffer from a descriptor.
+from RattleGenerated.Prelude use ThisTarget
+mod Exact {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.crate.proofs.System.Io.ToEnd {𝓁} use as_answer, same_answer
+from Rattle.std.specs.Lemmas.Streams use bytes
+from Rattle.std.specs.System.Descriptors use ReadsFrom
+from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, decode
+from Rattle.std.specs.System.Io.Streams use Answer, Received, Tries, count_in, no_step, one_more
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use length, take
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What `described(read(file, buffer))` gives.
+as_stream : {file : ℕ} {before after : List Exchange} (old : List ℕ) {new : List ℕ}
+    {result : Result ℕ io-Errno} {answer : Answer ℕ}
+    → (it : Reads file (length old) before after) × StartsWith new it.call
+      × (result ≡ decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
+    → answer ≡ as_answer result
+    → ReadsFrom file before old new answer after
+as_stream _ (reads, starts, is) same =
+    (reads, starts, same ∙ ap as_answer is ∙ same_answer reads.call.result)
+
+pub io-read_exact-io-loop-rest-init : needs.io-read_exact-io-loop-rest-init-goal
+io-read_exact-io-loop-rest-init _ = ([], no_step, refl, omega)
+
+pub io-read_exact-io-read-always : needs.io-read_exact-io-read-always-goal
+io-read_exact-io-read-always it =
+    let (got, steps, _, _) = it.loop-rest.invariant in
+    own_steps λ _ reads. (got, _, steps, (_, reads))
+
+pub io-read_exact-io-loop-rest-preserved : needs.io-read_exact-io-loop-rest-preserved-goal
+io-read_exact-io-loop-rest-preserved it =
+    let (got, steps, is, fits) = it.loop-rest.invariant in
+    let new = it.borrow-read.new in
+    let result = it.described.result in
+    let more = take (count_in result) new in
+    let read = as_stream it.loop-rest.rest.old it.read.ensures.io it.described.ensures.value in
+    (got ++ more, one_more got more _ steps (_, new, result, read, grind, refl) refl, grind bytes, grind bytes)
+
+pub io-read_exact-io-returns-in_0 : needs.io-read_exact-io-returns-in_0-goal
+io-read_exact-io-returns-in_0 it =
+    let (got, steps, _, fits) = it.loop-rest.invariant in
+    let old = it.loop-rest.rest.old in
+    let Gave = λ (answer : Answer ℕ). Tries (ReadsFrom it.args.file) it.loop-rest.io answer it.read.io in
+    let read : Gave it.described.result =
+      (old, it.borrow-read.new, omega, as_stream old it.read.ensures.io it.described.ensures.value) in
+    let ended = subst Gave (it.in-Ok.is ∙ ap Ok it.in_0.is) read in
+    record { plain = tt; io = (got, _, steps, omega, inr (ended, it.ended_early.ensures.value)) }
+
+pub io-read_exact-io-returns-in_err-unless_interrupted :
+    needs.io-read_exact-io-returns-in_err-unless_interrupted-goal
+io-read_exact-io-returns-in_err-unless_interrupted it =
+    let (got, steps, _, fits) = it.loop-rest.invariant in
+    let old = it.loop-rest.rest.old in
+    let Gave = λ (answer : Answer ℕ). Tries (ReadsFrom it.args.file) it.loop-rest.io answer it.read.io in
+    let read : Gave it.described.result =
+      (old, it.borrow-read.new, omega, as_stream old it.read.ensures.io it.described.ensures.value) in
+    let same : it.in-Err.field-0 ≡ it.in_err-unless_interrupted.field-0 = grind in
+    let failed = subst Gave (it.in-Err.is ∙ ap Err same) read in
+    record { plain = tt; io = (got, _, steps, omega, inl (failed, grind)) }
+
+pub io-read_exact-io-returns : needs.io-read_exact-io-returns-goal
+io-read_exact-io-returns it =
+    let (got, steps, is, _) = it.loop-rest.invariant in
+    let is_all : got ≡ it.args.buffer.new = grind bytes in
+    let Whole = λ (new : List ℕ). Received (ReadsFrom it.args.file) it.io.old new it.loop-rest.io in
+    record { plain = tt; io = (subst Whole is_all steps, grind bytes) }
