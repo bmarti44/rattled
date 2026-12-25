@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since the compiler runs its value and nothing proves it there.
 
 //! A static is read once for its crate, and its invariants are one goal.
 
@@ -20,19 +21,21 @@ pub enum Gap {
     Wide { width: u8, ghost is_wide: { 4 ≤ width } },
 }
 
-static TWO: Even = Even { value: 2 };
-static FOUR: Even = Even { value: 4 };
+static TWO: Even = unsafe { Even { value: 2 } };
+static FOUR: Even = unsafe { Even { value: 4 } };
 
 /// `proofs/` answers its goal.
 static EVENS: [&Even; 3] = [&FOUR, &TWO, &FOUR];
 
 /// A tactic answers this one, for each value in turn.
-static GAPS: [(Gap, Even, &str); 4] = [
-    (Gap::Wide { width: 9 }, Even { value: 0 }, "wide"),
-    (Gap::Closed, Even { value: 6 }, "closed"),
-    (Gap::Narrow { width: 1 }, Even { value: 0 }, "narrow"),
-    (Gap::Wide { width: 4 }, Even { value: 8 }, "wide"),
-];
+static GAPS: [(Gap, Even, &str); 4] = unsafe {
+    [
+        (Gap::Wide { width: 9 }, Even { value: 0 }, "wide"),
+        (Gap::Closed, Even { value: 6 }, "closed"),
+        (Gap::Narrow { width: 1 }, Even { value: 0 }, "narrow"),
+        (Gap::Wide { width: 4 }, Even { value: 8 }, "wide"),
+    ]
+};
 
 const ROWS: &[&[&str]] = &[&["a", "b"], &[], &["c"]];
 

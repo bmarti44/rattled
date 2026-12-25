@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value.
 
 //! What all heaps share.
 
@@ -24,19 +25,22 @@ unsafe impl Owns for Shared {
 
 unsafe impl Sync for Shared {}
 
-static SHARED: Shared = Shared {
-    next_id: 1,
-    spare_segment: 0 as *mut Segment,
-    spare_heap: 0 as *mut u8,
-    spares: Spares {
-        first: 0 as *mut Link,
-        count: 0,
-        limit: 0,
-        given_up: 0,
-        steps: 0,
-        fewest: 0,
-        in_use: 0 as *mut Spares,
-    },
+// What `Shared` claims is about this static alone, so no `const fn` could prove it. A function that names it does.
+static SHARED: Shared = unsafe {
+    Shared {
+        next_id: 1,
+        spare_segment: 0 as *mut Segment,
+        spare_heap: 0 as *mut u8,
+        spares: Spares {
+            first: 0 as *mut Link,
+            count: 0,
+            limit: 0,
+            given_up: 0,
+            steps: 0,
+            fewest: 0,
+            in_use: 0 as *mut Spares,
+        },
+    }
 };
 
 /// No id is used twice, so a heap that finds its own in a segment owns the segment.

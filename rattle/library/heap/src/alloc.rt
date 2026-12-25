@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value.
 
 //! The allocator for any size. A small block comes from its thread's heap. Any other has pages of its own,
 //! which may be those of a freed block.
@@ -348,4 +349,5 @@ unsafe impl Owns for Heaps {
 
 unsafe impl Sync for Heaps {}
 
-static HEAPS: Heaps = Heaps { ledger: 0 };
+// What `Heaps` claims is about this static alone, so no `const fn` could prove it. A function that names it does.
+static HEAPS: Heaps = unsafe { Heaps { ledger: 0 } };

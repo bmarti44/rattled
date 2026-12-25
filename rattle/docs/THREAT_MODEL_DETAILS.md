@@ -199,7 +199,7 @@ These follow from what a contract is, so they stay. [This crate](../tests/prover
 **A constant's value is computed when the crate is built, and proofs see only that value.** It has to meet its type's invariants.
 
 - No proof shows that a constant keeps the `requires` of a `const fn` that it calls. It needs `unsafe` for that, and whoever writes it vouches for the clause. An invariant doesn't bind a value that a constant drops, and a constant can call an unproved function, which the verdict doesn't refuse. No theorem assumes any of these, or that call's `ensures`. The compiler runs all of it and stops at a fault, and proofs see only the final value. To have such a call proved, make it in a `const fn`.
-- A read-only static, or a constant of a trait or an impl, owes its invariants only where proved code uses it, so a proved library can give unproved code one that breaks them.
+- A static's value, or that of a constant which is private or in a trait or its impl, owes its type's invariants only where proved code uses it. Whoever builds or changes it there with `unsafe` vouches for them. One wrong `unsafe` lets a proved library give unproved code a value that breaks them.
 
 ## What is trusted
 

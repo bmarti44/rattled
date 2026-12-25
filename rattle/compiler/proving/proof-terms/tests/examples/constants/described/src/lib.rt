@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since the compiler runs its value and nothing proves it there.
 
 //! A static whose type says what it owns. Its author proves its first value, but not its uses.
 
@@ -17,7 +18,7 @@ unsafe impl<T> Owns for Token<T> {
 unsafe impl<T: Send + Sync> Sync for Token<T> {}
 
 /// Its type depends on the target, and its pointer is to nothing.
-static TOKEN: Token<usize> = Token(0, unsafe { NonNull::new_unchecked(8 as *mut u8) });
+static TOKEN: Token<usize> = unsafe { Token(0, NonNull::new_unchecked(8 as *mut u8)) };
 
 pub fn token() -> &'static Token<usize> {
     &TOKEN

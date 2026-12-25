@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static vouches for its values' invariant.
 
 //! Statics that repeat one value. Neither their MIR nor their proofs grow with the length.
 
@@ -32,7 +33,8 @@ static SLOTS: [Slot; 20_000] = [Slot { key: None, next: &ONE }; 20_000];
 static EMPTY: [Option<u16>; 30_000] = [None; 30_000];
 static ROWS: [[u8; 2]; 2] = [[1; 2], [2; 2]];
 static SHORT: &[u8] = &[2; 3];
-static MARKED: [Marked; 20_000] = [Marked { marks: [2; 2], count: 2 }; 20_000];
+// SAFETY: 2 < 3.
+static MARKED: [Marked; 20_000] = [unsafe { Marked { marks: [2; 2], count: 2 } }; 20_000];
 static LETTERS: ([char; 3], char) = (['a'; 3], 'b');
 
 /// The compiler runs this call.

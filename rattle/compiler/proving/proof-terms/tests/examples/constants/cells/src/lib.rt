@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since the compiler runs its value and nothing proves it there.
 
 //! Statics that hold a cell. Their author proves only their invariants.
 
@@ -44,7 +45,7 @@ pub struct Digit {
     ghost is_small: { value < 10 },
 }
 
-static LAST: Mutex<Digit> = Mutex::new(Digit { value: 7 });
+static LAST: Mutex<Digit> = Mutex::new(unsafe { Digit { value: 7 } });
 
 pub fn last() -> usize
     ensures { result < 10 }

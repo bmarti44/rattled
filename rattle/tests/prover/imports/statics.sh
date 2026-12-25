@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the static is made in `unsafe`, since the compiler runs its value and nothing proves it there.
 
 # A crate's theorem may assume of another crate's static only what that crate proves.
 source "$(dirname "$0")/../steps.sh"
@@ -43,7 +44,7 @@ pub struct Table { pub token: Token, pub part: Impossible, pub bytes: [u8; $1] }
 $2 static TABLE: Table = {
     let mut bytes = [0; $1];
     bytes[1] = 1;
-    Table { token: Token(UnsafeCell(0)), part: Impossible { value: 200 }, bytes }
+    unsafe { Table { token: Token(UnsafeCell(0)), part: Impossible { value: 200 }, bytes } }
 };
 ${3-}
 END

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value.
 
 //! Freed blocks that had pages of their own stay mapped here, so that a later request finds its pages ready.
 //!
@@ -190,4 +191,5 @@ unsafe impl Owns for Kept {
 
 unsafe impl Sync for Kept {}
 
-static KEPT: Kept = Kept([0 as *mut u8; SLOTS]);
+// What `Kept` claims is about this static alone, so no `const fn` could prove it. A function that names it does.
+static KEPT: Kept = unsafe { Kept([0 as *mut u8; SLOTS]) };

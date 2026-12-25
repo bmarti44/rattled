@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a constant calls `digit` in `unsafe`, since no proof shows its clause there.
+// Changed by the Rattled project: a constant calls `digit` and makes a `Span` in `unsafe`, since no proof reads that.
 
 //! Goals know the values of constants and statics, here and in `../reader`.
 
@@ -64,7 +64,7 @@ pub const THREE: Digit = unsafe { digit(3) };
 
 /// These invariants are a goal of each crate that borrows the static, with a claim for each distinct value.
 pub static DIGITS: [Digit; 3] = unsafe { [digit(1), digit(2), digit(1)] };
-static SPANS: &[Span] = &[Span::Empty, Span::Between { low: 1, high: 2 }];
+static SPANS: &[Span] = &[Span::Empty, unsafe { Span::Between { low: 1, high: 2 } }];
 
 pub fn span_count() -> usize
     ensures { result ≡ 2 }

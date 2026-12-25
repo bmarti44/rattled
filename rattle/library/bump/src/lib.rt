@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value.
 
 //! A bump allocator. Each thread cuts blocks from a chunk of its own, and nothing is given back.
 
@@ -60,7 +61,8 @@ unsafe impl Owns for Chunks {
 
 unsafe impl Sync for Chunks {}
 
-static CHUNKS: Chunks = Chunks { ledger: 0 };
+// What `Chunks` claims is about this static alone, so no `const fn` could prove it. A function that names it does.
+static CHUNKS: Chunks = unsafe { Chunks { ledger: 0 } };
 
 impl Chunks {
     /// It gives null if the host refuses memory. It takes `self` only so that a caller names the ledger.

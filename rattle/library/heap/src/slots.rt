@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value.
 
 //! Where the segments of ended heaps wait. A segment's address tells its stack.
 
@@ -18,7 +19,8 @@ unsafe impl Owns for Slots {
 
 unsafe impl Sync for Slots {}
 
-static WAITING: Slots = Slots([0 as *mut Block; SLOTS]);
+// What `Slots` claims is about this static alone, so no `const fn` could prove it. A function that names it does.
+static WAITING: Slots = unsafe { Slots([0 as *mut Block; SLOTS]) };
 
 pub fn top(at: usize) -> *mut *mut Block
     requires { at < 4096 }

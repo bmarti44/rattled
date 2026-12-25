@@ -551,6 +551,36 @@ told "$digit
 static BIG: Digit = unsafe { digit(30) };
 fn f() -> &'static Digit { &BIG } fn g() -> &'static Digit { &BIG }" "invariants of its values" "main.rt:2:1" "found 2 errors"
 
+# No goal is about the value of a static, or of a constant that is private or in a trait's impl. So whoever builds one
+# there, or changes it, has to vouch for it.
+some='enum Few { None, Some { n: u8, ghost small: { n < 10 } } } struct Two { first: Few, second: Digit }'
+for built in 'static BIG: Digit = Digit { n: 30 };' 'const BIG: Digit = Digit { n: 30 };' \
+  'pub static BIG: [Digit; 2] = [Digit { n: 3 }, Digit { n: 30 }];' 'static BIG: Digit = const { Digit { n: 30 } };' \
+  'macro_rules! big { () => { Digit { n: 30 } } } static BIG: Digit = big!();' \
+  'static BIG: Two = Two { first: Few::None, second: Digit { n: 30 } };' \
+  'static BIG: Digit = { let mut it = unsafe { digit(3) }; it.n = 30; it };' \
+  'static BIG: Digit = { let mut it = unsafe { digit(3) }; let n = &mut it.n; *n = 30; it };' \
+  'static BIG: Digit = { let mut it = unsafe { digit(3) }; match it { Digit { ref mut n, .. } => *n = 30 } it };' \
+  'pub trait Has { const BIG: Digit = Digit { n: 30 }; }' \
+  'pub trait Has { const BIG: Digit; } impl Has for u8 { const BIG: Digit = Digit { n: 30 }; }' \
+  'pub struct Of<T>(T); impl<T> Of<T> { const BIG: Digit = Digit { n: 30 }; }'; do
+  told_early "pub $digit $some $built" "nothing proves what .Digit. asks for"
+done
+told_early "$digit $some static BIG: Few = Few::Some { n: 30 };" "nothing proves what .Few. asks for"
+# A thread local starts as zeros.
+told_early 'struct Positive { n: u8, ghost positive: { 0 < n } } #[thread_local] static ZERO: Positive = Positive { n: 0 };' \
+  "nothing proves what .Positive. asks for"
+
+# A goal is about these: the value of a public constant, and whatever a function does.
+told "pub $digit pub const BIG: Digit = Digit { n: 30 };" "the invariant of .Digit." "pub BIG-invariant_of-result"
+told "pub $digit pub struct Of<T>(T); impl<T> Of<T> { pub const BIG: Digit = Digit { n: 30 }; }" \
+  "the invariant of .Digit." "BIG-invariant_of-result"
+told "$digit const fn big() -> Digit { Digit { n: 30 } } static BIG: Digit = big();" "the invariant of .Digit." "pub big-invariant_of-result"
+echo "pub $digit $some const fn three() -> Digit { Digit { n: 3 } } pub const TEN: Digit = Digit { n: 3 };
+  static THREE: Digit = three(); static TWO: Two = Two { first: Few::None, second: three() }; static COPY: Digit = TEN;
+  trait Has { const IT: Digit = three(); } static OWN: Digit = unsafe { Digit { n: 3 } };" > "$work/main.rt"
+step contracts
+
 echo 'pub const TABLE: [u8; 1] = [1];' > "$work/main.rt"
 step contracts
 echo 'pub const TABLE: [u8; 1] = [2];' > "$work/main.rt"

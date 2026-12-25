@@ -83,7 +83,9 @@ impl<'src> Checker<'src> {
     {
         let mut lent = self.lent_parts();
         while let Some((span, id)) = lent.pop() {
-            self.report_unproved(span, Asked::Contract(id));
+            if self.is_unproved(span) {
+                self.report_unproved(span, Asked::Contract(id));
+            }
         }
     }
 
@@ -217,12 +219,25 @@ impl<'src> Checker<'src> {
             || of.methods().iter().any(|method| self.asks_for_proof(*method))
     }
 
-    /// Another crate's type, if it claims more of a value than its fields' types do: by an `impl Owns`,
-    /// or by a ghost field of this variant. Proofs hold a constant's value to that.
+    /// Whether no goal holds the value that is computed here to its type's invariants. A goal comes with the function
+    /// that reads a constant. The prover makes one by this question about the owner, and proves it if it is public.
+    fn lacks_goals(&self) -> bool {
+        let Some(item) = self.cx.items().find(self.cx.own_id()) else {
+            return false;
+        };
+        match item.constant() {
+            Some((owner, _)) => !item.is_public() || self.cx.items().is_in_table(owner),
+            None => matches!(item.kind(), ItemKind::Static(_) | ItemKind::ThreadLocal(_)),
+        }
+    }
+
+    /// The type, if it claims more of a value than its fields' types do: by an `impl Owns`, or by a ghost field of
+    /// this variant. Checked code answers for its own crate's types, and proofs for the values of most constants.
     fn guarded(&self, ty: Ty, variant: u32) -> Option<ItemId>
         requires { HasTy self.now.cx ty }
     {
-        if !self.cx.settings().is_checked {
+        let is_checked = self.cx.settings().is_checked;
+        if !is_checked && !(self.is_computed && self.lacks_goals()) {
             return None;
         }
         let (item, declared) = self.variant(ty, variant)?;
@@ -230,7 +245,7 @@ impl<'src> Checker<'src> {
             return None;
         };
         let claims_more = declared.has_ghosts() || definition.proof_view() == ProofView::Custom;
-        (claims_more && !self.cx.is_local(item.id())).then_some(item.id())
+        (claims_more && !(is_checked && self.cx.is_local(item.id()))).then_some(item.id())
     }
 
     /// The same, for whatever the place is a part of.

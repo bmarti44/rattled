@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a static names `uncallable` in `unsafe`, so the goal for its pointer is what refuses it.
+// Changed by the Rattled project: three statics have `unsafe` in their values, so that a goal is what refuses them.
 
 //! Constants and statics.
 
@@ -254,9 +254,11 @@ pub mod recursive_value {
         ghost is_small: { count < 10 },
     }
 
-    static VALUE: Counted = Counted {
-        count: 0,
-        list: List::Empty,
+    static VALUE: Counted = unsafe {
+        Counted {
+            count: 0,
+            list: List::Empty,
+        }
     };
 
     pub fn case() {
@@ -269,7 +271,7 @@ pub mod recursive_value {
 pub mod cell_with_token {
     use std::sync::Mutex;
 
-    static CELL: Mutex<crate::Token> = Mutex::new(crate::Token(1));
+    static CELL: Mutex<crate::Token> = Mutex::new(unsafe { crate::Token(1) });
 
     pub fn case() {
         let _cell = &CELL;

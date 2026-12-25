@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value.
 
 //! The program's allocator. Where it has no room, `Global` gives `Err`, and every other caller aborts.
 
@@ -279,4 +280,5 @@ unsafe impl Owns for Ledger {
 
 unsafe impl Sync for Ledger {}
 
-static LEDGER: Ledger = Ledger(0);
+// What `Ledger` claims is about this static alone, so no `const fn` could prove it. A function that names it does.
+static LEDGER: Ledger = unsafe { Ledger(0) };
