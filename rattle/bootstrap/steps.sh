@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: antt's executable is the same wherever it is built, the compiler has no checks,
-# $JOBS holds in every stage, and what lies below each crate is found once.
+# $JOBS holds in every stage, and what a build asks for each crate or step is found once.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -15,8 +15,8 @@ export LC_ALL=C PATH=$PWD/build/cargo/release:$PATH CARGO_TARGET_DIR=$PWD/build/
 RUSTFLAGS=$(grep -o -- '-C[^"]*' bazel/rust.bzl | xargs)
 export RUSTFLAGS RUSTC_WRAPPER=$PWD/bootstrap/for-musl.sh
 unset CARGO_ENCODED_RUSTFLAGS
-# These would choose another antt, or other limits than the compiler's.
-unset ANTT TIME MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH
+# These would choose another antt, or other limits or options than the compiler's.
+unset ANTT TIME MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH unchecked
 musl=x86_64-unknown-linux-musl
 workspace=build/cargo/image
 image=build/cargo/$musl/release/image
@@ -168,7 +168,7 @@ unchecked() {
 
 # step COMPILER FOLDER CRATE STEP ARGUMENT..
 step() {
-  ${RUN_UNDER:-} "$1" "$4" $(unchecked "$1") --library-crates core,os,access,heap,global,alloc,std \
+  ${RUN_UNDER:-} "$1" "$4" ${unchecked-$(unchecked "$1")} --library-crates core,os,access,heap,global,alloc,std \
     --crate-name "$(name "$3")" --output "$2/$(name "$3").$4" "${@:5}"
 }
 
@@ -185,7 +185,8 @@ source_step() {
 
 # compile COMPILER FOLDER CRATE [STEP]. Each crate waits only for the interfaces of those before it.
 compile() {
-  local crate job jobs=()
+  local crate job jobs=() unchecked
+  unchecked=$(unchecked "$1") # once, since it reads 100 MB
   for crate in $(crates "$3"); do
     echo "  $(name "$crate")"
     source_step "$1" "$2" "$crate" "${4:-object}" &
@@ -206,9 +207,10 @@ compile_with_prover() {
 
 # optimize COMPILER FOLDER [-O3]. It compiles the whole compiler, by default as a dev build.
 optimize() {
-  local crate dependency job jobs=()
+  local crate dependency job jobs=() unchecked
   local -A below # what `crates` lists before each crate, without its 12,000 processes for all of them
   compile "$1" "$2" compiler/cli/rattle bodies
+  unchecked=$(unchecked "$1")
 
   for crate in $(crates compiler/cli/rattle); do
     [ ${#jobs[@]} -lt "${JOBS:-$(nproc)}" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
