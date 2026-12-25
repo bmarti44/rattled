@@ -29,7 +29,7 @@ A verified program can still abort by running out of stack or heap, and the back
 
 ## When another tool is the better choice
 
-Rattle is for programs whose machine code has to be what the proof is about. It is also young: nobody has used it in production, and its proof checker is months old.
+Rattle is for programs whose machine code has to be what the proof is about. It is also young: we know of nobody who has used it in production, and its proof checker's two kernels were written in December 2026.
 
 - **Rust**, if nothing has to be proved, or if you need another system or processor, or its libraries. Few of them build with Rattle yet.
 - **[Verus](https://github.com/verus-lang/verus)**, to prove parts of a Rust project that stays one. An SMT solver finds many of the proofs. It [doesn't aim to verify the compiler](https://verus-lang.github.io/verus/guide/), and [lists the features of Rust](https://verus-lang.github.io/verus/guide/features.html) that it lacks, such as `async`.

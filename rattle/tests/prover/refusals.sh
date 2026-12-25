@@ -605,7 +605,7 @@ told_early "$next const A: u8 = { unsafe { next(255) }; 1 };" "computing this co
 
 # The compiler runs these calls, and no goal is about them.
 asks='const fn f(n: u8) -> u8 requires { 0 < n } { n }'
-for call in 'const A: u8 = f(1);' 'static A: u8 = f(1);' 'fn g() -> [u8; { f(1) as usize }] { [1] }'; do
+for call in 'const A: u8 = f(1);' 'static A: u8 = f(1);' 'static A: fn(u8) -> u8 = f;' 'fn g() -> [u8; { f(1) as usize }] { [1] }'; do
   told_early "$asks $call" "the compiler runs this, and nothing proves what .f. asks for; do it in a .const fn."
 done
 told "$asks fn g() -> u8 { const { f(1) } }" "nothing proves what .f. asks for"
