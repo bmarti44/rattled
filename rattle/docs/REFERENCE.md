@@ -89,7 +89,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `crate_edition`, `crate_features`, `crate_env`, `debug_assertions` | The edition (2021 or 2024), `cfg` features, `env!` values and debug assertions of its `.rs` files |
 | `proved` | `False` skips its proofs, and [the program checks itself](#a-program-without-proofs) |
 | `unchecked` | `True` leaves out those checks |
-| `unproved` | Modules whose names end in `unproved`. Its theorem leaves them out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant that is computed while compiling may call into such a module, since proofs see only its value. |
+| `unproved` | Modules whose names end in `unproved`. Its theorem leaves them out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant or a static that is computed while compiling may call into such a module. Proofs see only a constant's value, and of a static's not even that. |
 | `axioms` | [The axioms](#axioms) that its specs and proofs may use |
 | `logic` | A `rattle_logic`, if its specs or proofs import other AnTT libraries |
 | `sliced` | Each verdict takes only the items that the program reaches, which is faster for a large library |
@@ -120,6 +120,7 @@ Such a program, in either dialect, also checks its machine as it starts:
 Nothing checks a contract while the program runs. So between crates, what only a proof can show needs `unsafe`, and you vouch for it as in Rust:
 
 - **To call or name a function that has a `requires`,** such as `std::vec::at`, which checks no bound. That goes for the functions of other crates and the methods of traits, unless the clause only passes on what a closure of yours requires.
+- **To write an `unsafe impl Sync`.** It also promises that another thread may own such a value, since proofs take each `Sync` type for `Send`. In Rust it doesn't.
 - **To write an impl of another crate's trait that has laws,** such as a `PartialEq` by hand, whose `==` has to be symmetric and transitive. Derive it, or write `unsafe impl`. The Rust dialect's [comparisons](../tests/dialect/README.md#comparisons) have no laws, so they need neither.
 - **To build or change a value of another crate's type that claims more than its fields' types do,** by a ghost field or an `impl Owns`. Reading or moving one needs nothing.
 - **To make a `dyn` of a trait with ghost members or contracts,** also one of your own crate. That is a trait with a ghost member that has no default, or with a method that has a `requires` or promises something. It counts too if the trait only leads to such a one, by a supertrait or a bound on an associated type. Proofs take each ghost member behind a `dyn` for its default, and one without a default for the same in every such `dyn`. So `unsafe` says that this impl keeps its trait's clauses with the defaults, and agrees with every other `dyn` of that trait on the rest. You can't see that from the code around it, so a proof is the better way. Whoever gets the `dyn`, or upcasts it, needs nothing.

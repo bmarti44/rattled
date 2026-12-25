@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code notes its `unsafe` blocks; the way out that decides
-// the type of a form is moved, and it notes the `unsafe` blocks.
+// Changed by the Rattled project: it notes the `unsafe` blocks, and the way out that decides the type of
+// a form is moved.
 
 //! Blocks, branches, loops and jumps.
 

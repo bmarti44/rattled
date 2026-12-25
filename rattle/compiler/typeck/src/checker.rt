@@ -1,11 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures
-// in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; method
-// lookup can pass over some methods; and a path with an unmet bound gives one error, and checked
-// code and constants use what needs a proof only in `unsafe`; closures in constants, casts to a
-// pointer with `_`, and `?Sized` parameters that are passed on; and method lookup can pass over
-// some methods.
+// Changed by the Rattled project: checked code and constants use what needs a proof only in `unsafe`;
+// closures in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; method
+// lookup can pass over some methods; and a path with an unmet bound gives one error.
 
 //! The walk over a body. Each submodule has one family of forms.
 

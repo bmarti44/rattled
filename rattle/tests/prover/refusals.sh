@@ -2,8 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
-# tactic in a clause or in specs/, of a folder that can't be read, and of a triple about another
-# call, and tests of a clause's variables, of a tactic in a clause, and of what a constant calls.
+# tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call, and
+# of what a constant calls.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.

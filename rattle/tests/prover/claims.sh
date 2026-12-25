@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: marks on a default body and on a closure, and an unproved module's
-# name, and calls that `#[may_dangle]` rules out.
+# Changed by the Rattled project: marks on a default body and on a closure, an unproved module's name,
+# and calls that `#[may_dangle]` rules out.
 
 # Only a generated proof checks a prove!, so one that it doesn't reach is refused.
 source "$(dirname "$0")/steps.sh"

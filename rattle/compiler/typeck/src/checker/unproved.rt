@@ -169,7 +169,7 @@ impl<'src> Checker<'src> {
     }
 
     /// This trait, and those that its supertraits and the bounds on its associated types lead to. A bound on another
-    /// parameter doesn't count. The `dyn` fixes that type, and no generated proof uses what the bound shows of it.
+    /// parameter doesn't count. The `dyn` fixes that type, and no generated proof can tie what the bound shows of it to code.
     fn reached_from(&self, id: ItemId) -> Vec<ItemId> {
         let (mut pending, mut reached, mut seen) = (vec![id], Vec::new(), Seen::new());
         while let Some(id) = pending.pop() {

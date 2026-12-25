@@ -1,8 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: in checked code, no `unsafe` block rests on a contract; who tells
-// a closure its trait, and in checked code, no `unsafe` block rests on a contract; and it notes
-// which bodies the compiler runs.
+// Changed by the Rattled project: in checked code, no `unsafe` block rests on a contract; who tells a
+// closure its trait; and it notes which bodies the compiler runs.
 
 //! The function itself, and closures.
 
