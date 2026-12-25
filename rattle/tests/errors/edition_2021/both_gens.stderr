@@ -1,0 +1,7 @@
+error: this keyword isn't supported yet; if it is a name, write `r#` before it
+  --> both_gens.rs:13:12
+   |
+13 |     source.gen();
+   |            ^^^
+
+found 1 error

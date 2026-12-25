@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file, and a silent panic borrows what
-// its message names.
+// Changed by the Rattled project: `gen` is a name only before the edition of 2024, and a silent
+// panic borrows what its message names.
 
 //! `format_args!`. For `"a{}b{y:>4?}", x` it writes:
 //!
@@ -19,6 +19,7 @@
 use super::template::{self, Argument, Count, Hole};
 use super::{BuiltIn, push_string};
 use crate::Error;
+use crate::conditions::Conditions;
 use crate::fragment::Value;
 use crate::token::push_one;
 use crate::trace::Traces;
@@ -59,14 +60,16 @@ pub(super) fn write(
     literal: Value<'_>,
     values: &[Value<'_>],
     mark: u32,
-    is_in_rs: bool,
+    conditions: Conditions<'_>,
     traces: &mut Traces,
 ) -> Result<TokenBuf, Error> {
     let mut text = text_of(literal).ok_or(Error::FormatIsNoLiteral)?;
     if mode == Mode::Line || mode == Mode::PrintLine {
         text.push('\n');
     }
-    let template = template::read(&text)?;
+    let is_in_rs = conditions.allows_any;
+    let has_gen_as_name = is_in_rs && conditions.configuration.has_gen_as_name();
+    let template = template::read(&text, has_gen_as_name)?;
 
     let mut writer = Writer {
         built_in,

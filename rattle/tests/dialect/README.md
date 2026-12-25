@@ -39,11 +39,14 @@ A `.rs` file gets the rules of 2024, unless `--edition` or a rule's `crate_editi
 
 2015 and 2018 are refused, since closures capture other places there, and an array's `into_iter()` gives references. Run `cargo fix --edition` until the crate fits 2021 too, and name that.
 
-In 2021, `into_iter()` on a boxed slice is refused, since it gives references there and values in 2024. Write `.iter()` or `.into_vec().into_iter()`, which mean the same in both. The rest of 2024 holds in 2021 too:
+In 2021, `into_iter()` on a boxed slice is refused, since it gives references there and values in 2024. Write `.iter()` or `.into_vec().into_iter()`, which mean the same in both.
+
+`gen` is a name in 2021 and a keyword in 2024, as in Rust. Rust takes `r#gen` for the same name, but here they are two. So a file of 2021 that has `r#gen` anywhere reads each plain `gen` as a keyword, and a crate of 2024 can't name the `gen` of an older one. Write one of them throughout.
+
+The rest of 2024 holds in 2021 too:
 
 - **An `$e:expr` matches `_` and `const { .. }`,** so a macro can take an earlier rule. `$e:expr_2021` is refused.
 - **`Future` and `IntoFuture` are in the prelude,** so their methods can run in place of your trait's, or be ambiguous.
-- **`gen` is a keyword.** Write `r#gen` for the name.
 
 ## Settings
 
