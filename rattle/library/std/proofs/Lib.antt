@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a mutex with a level has a guard of its own, `Digits`, a clock that Linux may refuse to read, and a program may wait for one child.
+-- Changed by the Rattled project: a mutex with a level has a guard of its own, `Digits`, a clock that Linux may refuse to read, and a program may wait for one child and kill a process.
 
 mod proofs {𝓁} where
 pub mod Agreeing
@@ -418,6 +418,7 @@ pub from Rattle.std.crate.proofs.System.Linux.Wrappers {𝓁} use
     os-linux-getsockopt_ipv6_v6only-io-by_hand, os-linux-nanosleep-by_hand,
     os-linux-nanosleep-io-by_hand, os-linux-clock_nanosleep-by_hand,
     os-linux-clock_nanosleep-io-by_hand, os-linux-waitid-by_hand, os-linux-waitid-io-by_hand,
+    os-linux-pidfd_send_signal_kill-by_hand, os-linux-pidfd_send_signal_kill-io-by_hand,
     os-linux-poll-by_hand, os-linux-poll-io-by_hand, os-linux-ppoll-by_hand,
     os-linux-ppoll-io-by_hand, os-linux-select-by_hand, os-linux-select-io-by_hand,
     os-linux-pselect6-by_hand, os-linux-pselect6-io-by_hand, os-linux-epoll_pwait-by_hand,

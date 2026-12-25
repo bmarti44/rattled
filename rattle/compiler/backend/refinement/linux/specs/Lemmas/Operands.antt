@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a tactic no longer chooses data.
+-- Changed by the Rattled project: a tactic no longer chooses data, and what follows a call's
+-- command is known.
 
 -- What a system call's registers stand for, by its row in the table.
 
@@ -30,7 +31,7 @@ from RattleThreads.Kernel use Service, Transfer, bytes_in, finds_transfer, sent_
 from X86.Std.List use ◌∈◌
 from native.Bool use eqb, ltb
 use native.List as Lists
-from native.List use get_or
+from native.List use get_or, length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], drop, map, ◌++◌, ◌∷◌
 from std.Option use Option, none, none-ne-some, some, some-injective
@@ -308,11 +309,12 @@ for_rows member f g = same_member f g rows member
 
 with_start : (start whole : List ℕ)
     → starts_with start whole ≡ true
-    → (rest : List ℕ) × (whole ≡ start ++ rest)
-with_start [] whole _ = (whole, refl)
+    → (rest : List ℕ) × (whole ≡ start ++ rest) × (rest ≡ Lists.drop (length start) whole)
+with_start [] whole _ = (whole, refl, refl)
 with_start (first ∷ start) (n ∷ whole) starts =
     let same : n ≡ first = grind_qf only starts in
-    let later = with_start start whole (grind_qf only starts) in (later.0, λ i. same i ∷ later.1 i)
+    let (rest, is_split, is_rest) = with_start start whole (grind_qf only starts) in
+    (rest, λ i. same i ∷ is_split i, is_rest)
 with_start _ [] never = absurd (cc only never)
 
 -- The first `count` items of a list, and then these.
@@ -323,11 +325,15 @@ with_tail _ [] _ = []
 
 pub with_command : (index : ℕ) (command whole : List ℕ)
     → starts_with command (Lists.drop index whole) ≡ true
-    → (rest : List ℕ) × (whole ≡ with_tail index whole (command ++ rest))
+    → (rest : List ℕ)
+      × (whole ≡ with_tail index whole (command ++ rest))
+      × (rest ≡ Lists.drop (length command) (Lists.drop index whole))
 with_command zero command whole starts = with_start command whole starts
 with_command (suc index) command (first ∷ rest) starts =
-    let later = with_command index command rest starts in (later.0, λ i. first ∷ later.1 i)
-with_command _ _ [] _ = ([], refl)
+    let (tail, is_split, is_tail) = with_command index command rest starts in
+    (tail, λ i. first ∷ is_split i, is_tail)
+with_command index command [] _ =
+    (Lists.drop (length command) (Lists.drop index []), refl, refl)
 
 abbrev pub has_two_rows : (number : ℕ) → Bool
 has_two_rows number = eqb number 45 || eqb number 288
@@ -353,7 +359,7 @@ pub has_own_name : {row : Row} (arguments registers : List ℕ)
     → name_for row.number arguments (lacks_address row.number registers) ≡ some row.name
 unfolding call_table
 has_own_name {row} arguments registers member agrees starts =
-    let (rest, is_split) =
+    let (rest, is_split, _) =
       with_command (command_index row.call) (command_of row.name) (padded arguments) starts in
     let is_wanted = same_bool (sees_null row.number registers) (wants_null row) agrees in
     for_rows member (λ it. name_for it.number arguments (lacks_address it.number registers))
@@ -452,7 +458,7 @@ mod _ (word : ℕ → ℕ) where
         for_rows member (is_commanded lows_in) (λ it. has_command (it.name, it.call) (arguments it))
           refl
         ∙ (both_true _ (passes_test (row.name, row.call) (padded (arguments row))) passes).0 in
-      let (rest, is_split) =
+      let (rest, is_split, _) =
         with_command (command_index row.call) (command_of row.name) lows_in starts in
       let is_wanted =
         same_bool (sees_null row.number (map word [ 0, 1, 2, 3, 4, 5 ])) (wants_null row)

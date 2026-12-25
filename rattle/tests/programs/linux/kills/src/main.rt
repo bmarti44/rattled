@@ -1,0 +1,29 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kills the process whose number is its argument.
+
+use std::os::linux;
+
+const SIGKILL: u32 = 9;
+
+// A `siginfo_t`, as far as Linux reads it: the signal, no error, and SI_QUEUE.
+const DETAILS: [u8; 48] = [
+    9, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+#[unconfined]
+fn main() -> u8 {
+    let Some(Ok(number)) = std::env::args().nth(1).map(|it| it.parse::<u32>()) else {
+        return 1;
+    };
+    let descriptor = linux::pidfd_open(number, 0);
+    if descriptor < 0 || descriptor > 0x7fff_ffff {
+        return 2;
+    }
+    if linux::pidfd_send_signal_kill(descriptor as u32, SIGKILL, &DETAILS, 0) != 0 {
+        return 3;
+    }
+    0
+}
