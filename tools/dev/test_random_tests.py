@@ -387,6 +387,23 @@ class Explaining(unittest.TestCase):
         for call in ("x.eq(&loud(0))", "(&mut x).ne([loud(0)].into_iter())"):
             self.assertEqual(random_tests.explain(call, ours, rust), "")
 
+        # An iterator with a closure, which makes the elements.
+        ours = "2: usize\nnew 2#6\ncall 182 1\nnew 0#7\neq #7 #6\ndrop #6\ndrop #7\n" + result
+        self.only_explains(
+            "RT7",
+            "let mut x = (1..=3u8).map(|v| loud(key(182, &v)));\nx.ne(Some(loud(2)).into_iter());",
+            ours,
+            "2: usize\nnew 2#6\ndrop #6\n" + result,
+            ours.replace("drop #7\n", ""),
+            ours.replace("drop #7\n", "drop #7\ndrop #7\n"),
+            ours.replace("drop #6\n", ""),
+            ours.replace("2: usize\n", "call 182 1\n2: usize\n"),  # before the call
+            ours.replace("new 2#6\n", "new 3#6\n"),  # the argument
+        )
+        # Behind a `filter`, Rust knows no length and calls it too.
+        call = "let mut x = (1..=3u8).filter(|v| key(182, v) > 0);\nx.ne([1].into_iter());"
+        self.assertEqual(random_tests.explain(call, "call 182 1\n" + result, "call 182 1\ncall 182 2\n" + result), "")
+
     def test_a_character_that_only_rust_looks_at(self):
         source = "drain(x.split_inclusive(|c:char|seen(c)<'a').rev());"
         from_both_ends = "{ let mut p = x.split_inclusive(|c:char|seen(c)<'a'); show(&(p.next(), p.next_back())); }"
