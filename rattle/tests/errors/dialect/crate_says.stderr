@@ -1,0 +1,37 @@
+error: the build gives this crate another name
+ --> crate_says.rs:7:4
+  |
+7 | #![crate_name = "other"]
+  |    ^^^^^^^^^^
+
+error: this attribute has the wrong form
+ --> crate_says.rs:8:4
+  |
+8 | #![crate_name]
+  |    ^^^^^^^^^^
+
+error: the build makes a program of a crate whose root has a `main`, and of any other a `lib`
+  --> crate_says.rs:10:4
+   |
+10 | #![crate_type = "bin"]
+   |    ^^^^^^^^^^
+
+error: the build makes a program of a crate whose root has a `main`, and of any other a `lib`
+  --> crate_says.rs:11:4
+   |
+11 | #![crate_type = "cdylib"]
+   |    ^^^^^^^^^^
+
+error: this attribute has the wrong form
+  --> crate_says.rs:12:4
+   |
+12 | #![crate_type(lib)]
+   |    ^^^^^^^^^^
+
+error: unknown attribute
+  --> crate_says.rs:14:3
+   |
+14 | #[crate_type = "lib"]
+   |   ^^^^^^^^^^
+
+found 6 errors

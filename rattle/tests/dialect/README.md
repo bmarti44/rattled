@@ -17,6 +17,7 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 - **Its comments and literals may hold invisible characters,** apart from those that override the text's direction. Only a comment that isn't a doc comment may hold a lone carriage return.
 - **It may start with a byte order mark or a `#!` line,** which are ignored.
 - **As a root, it makes `core` and `alloc` both name `std`,** if the crate depends on that. The build decides this, so `#![no_std]` changes nothing.
+- **As a root, it may have `#![crate_name = ".."]` and `#![crate_type = ".."]`,** if they say what the build does. The type is `bin` if the root has a `main`, and else `lib` or `rlib`.
 
 ## Conditions
 

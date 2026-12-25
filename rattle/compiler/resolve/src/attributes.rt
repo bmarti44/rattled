@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: raw strings in attributes, which are malformed, and the lints
-// `unsafe_code` and `unproved_code`, and the index of each path.
+// `unsafe_code` and `unproved_code`, and the index of each path, and a crate's name and type.
 
 //! Reading attributes. Each `cfg`, and those with no meaning, were erased by `expansion`.
 
@@ -104,13 +104,52 @@ pub(crate) fn check_marks_agree(attributes: Attributes<'_>) -> Outcome<()> {
     }
 }
 
-pub(crate) fn check_on_crate(attribute: Attribute<'_>, is_rs: bool) -> Outcome<()> {
+/// What the build makes of a crate.
+#[derive(Clone, Copy)]
+pub(crate) struct Built<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) is_program: bool,
+    /// Whether its root is a `.rs` file.
+    pub(crate) is_rs: bool,
+}
+
+pub(crate) fn check_on_crate(attribute: Attribute<'_>, built: Built<'_>) -> Outcome<()> {
+    let is_rs = built.is_rs;
     match attribute.name().as_str() {
+        "crate_name" if is_rs => {
+            let is_same = text_of(attribute)? == built.name;
+            check_as_built(attribute, is_same, Error::OtherCrateName)
+        }
+        "crate_type" if is_rs => {
+            let is_same = match text_of(attribute)? {
+                "bin" => built.is_program,
+                "lib" | "rlib" => !built.is_program,
+                _ => false,
+            };
+            check_as_built(attribute, is_same, Error::OtherCrateType)
+        }
         "total" if is_for_derives(attribute) => Ok(()),
         "never_panics" | "total" => check_mark(attribute, true),
         "no_std" if is_rs && is_bare(attribute) => Ok(()),
         _ => refuse_inner(attribute),
     }
+}
+
+/// The build decides these two, so the crate can only say the same.
+fn check_as_built(attribute: Attribute<'_>, is_same: bool, error: Error) -> Outcome<()> {
+    if is_same {
+        Ok(())
+    } else {
+        Err((attribute.name().span(), error))
+    }
+}
+
+/// The text of a `name = ".."`.
+fn text_of(attribute: Attribute<'_>) -> Outcome<&str> {
+    attribute
+        .value()
+        .and_then(|it| string_in(it))
+        .ok_or((attribute.name().span(), Error::MalformedAttribute))
 }
 
 /// `#![total(derives)]` leaves out the functions whose bodies are written.

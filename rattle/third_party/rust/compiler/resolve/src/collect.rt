@@ -18,7 +18,7 @@ mod tree;
 
 pub(crate) use self::foreign::{Foreign, check_marks, is_identifier};
 use crate::attributes::{
-    check_ghost_use, check_on_crate, check_on_module, defined_path, find, is_non_exhaustive,
+    Built, check_ghost_use, check_on_crate, check_on_module, defined_path, find, is_non_exhaustive,
     refuse_inner, string,
 };
 use crate::collect::lints::{
@@ -26,7 +26,7 @@ use crate::collect::lints::{
     mentions_lint,
 };
 use crate::collect::nested::Nested;
-use crate::collect::options::{Extension, is_option, written_dialect};
+use crate::collect::options::{Extension, Main, is_option, written_dialect};
 use crate::definitions::Home;
 use crate::error::{Outcome, at};
 use crate::headers::push_families;
@@ -104,7 +104,7 @@ pub(crate) struct Collector<'a, 's> {
     has_calls: bool,
     is_tested: bool,
     is_rs: bool,
-    is_rs_root: bool,
+    built: Built<'a>,
     /// Whether an `extern "C"` block needs no `unsafe`.
     has_plain_extern: bool,
     is_expansion: bool,
@@ -152,7 +152,11 @@ impl<'a, 's> Collector<'a, 's> {
             has_calls: source.has_calls,
             is_tested: source.is_tested(outer),
             is_rs,
-            is_rs_root: is_rs && source.module == outer.names().root(),
+            built: Built {
+                name: outer.krate(),
+                is_program: outer.main != Main::Absent,
+                is_rs: is_rs && source.module == outer.names().root(),
+            },
             has_plain_extern: is_in_rs && configuration.has_plain_extern(),
             is_expansion: source.is_expansion,
             is_hoisted: outer.names().is_block(module.path.id()),
@@ -464,7 +468,7 @@ impl<'a, 's> Collector<'a, 's> {
                 return if is_option(attribute) {
                     Ok(())
                 } else {
-                    check_on_crate(attribute, self.is_rs_root)
+                    check_on_crate(attribute, self.built)
                 };
             }
             ItemKind::InnerAttribute(attribute) => return refuse_inner(attribute),
