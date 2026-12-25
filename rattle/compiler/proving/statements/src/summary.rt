@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a `dyn` that would hide `Self-name` is refused.
+// Changed by the Rattled project: a `dyn` that would hide `Self-name` is refused, and a summary
+// tells of an `ensures*` that reads the result's value.
 
 //! What the compiler has to know of another item's contract, besides its definitions' names.
 
@@ -124,13 +125,15 @@ pub struct Summary {
     /// What a thread local or a type `uses`, or the thread locals that a function reaches. See `uses.rt`.
     pub uses: Vec<FullName>,
     /// The clauses that have an author's text, which `is_raised` reads, and the words that `names_bounds`,
-    /// `names_a_pointers_flag` and `names_self` ask about. A type may have `reads_ends`.
+    /// `names_a_pointers_flag`, `names_self` and `reads_results_value` ask about. A type may have `reads_ends`.
     pub written: Vec<Name>,
 }
 
 pub(crate) const POINTER_FLAG: &str = "is_total";
 
 pub(crate) const SELF_NAME: &str = "Self-name";
+
+pub(crate) const RESULTS_VALUE: &str = "result-mir";
 
 pub(crate) fn bounds_word(keyword: &str) -> &'static str {
     if keyword == "total_if" {
@@ -286,6 +289,11 @@ impl Summary {
     /// Whether a starred clause has `Self-name`, or `Self-source`, which has that name too.
     pub fn names_self(&self) -> bool {
         self.written.contains(&Name::new(SELF_NAME))
+    }
+
+    /// Whether an `ensures*` reads the result's value, and not just its model.
+    pub fn reads_results_value(&self) -> bool {
+        self.written.contains(&Name::new(RESULTS_VALUE))
     }
 
     pub fn releases(&self) -> bool {

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the function about IO has an `always io`.
+// Changed by the Rattled project: the function about IO has an `always io`, and `results_value` and
+// `results_bytes` are new.
 
 //! Starred clauses, and blocks that `proofs/Invariants.antt` asks to prove by hand.
 
@@ -11,6 +12,26 @@ pub mod raw_argument {
         requires* { specs.room_at T-name target }
     {
         unsafe { core::ptr::write(target, value) }
+    }
+}
+
+// Limit: An `ensures*` that reads the result's value and not its model, as `result` does for a raw pointer.
+// Error: an `ensures*` that reads the result's value
+pub mod results_value {
+    pub fn case(p: *mut u8) -> *mut u8
+        ensures* { specs.fact (result.address ≡ p.address) }
+    {
+        p
+    }
+}
+
+// Limit: An `ensures*` that reads the result's value and not its model, as `result` does for a raw pointer.
+// Error: an `ensures*` that reads the result's value
+pub mod results_bytes {
+    pub fn case(n: u8) -> u8
+        ensures* { specs.fact (result-mir ≡ n-mir) }
+    {
+        n
     }
 }
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `same_pointer` is new.
 
 //! Statements and blocks that are proved by hand, and starred clauses.
 
@@ -61,4 +62,13 @@ unsafe fn write_byte(target: *mut u8, value: u8, mut again: bool)
     'store: {
         unsafe { *target = value; }
     }
+}
+
+/// A clause about a pointer that is returned reads it from its model.
+fn same_pointer(pointer: *mut u8) -> *mut u8
+    ensures* {
+        specs.fact (specs.pointer_from result-model ≡ specs.pointer_from pointer-model)
+    }
+{
+    pointer
 }

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error names an `ensures*` that reads the result's value.
 
 //! A function's own starred clauses, which a ghost variable carries.
 
@@ -10,6 +11,9 @@ use crate::ownership::values::{Value, listed_at};
 use crate::terms::expr::{Expr, Hole, Node, count, plus};
 use crate::terms::instances::Type;
 use crate::{Role, Unsupported};
+
+const READS_VALUE: &str =
+    "an `ensures*` that reads the result's value, as `result` does for a raw pointer; for that one, write `pointer_from result-model`, with the `pointer_from` of `RattleOwnership.References`";
 
 impl<'a> Builder<'a> {
     /// It is past every local, and the events so far.
@@ -63,6 +67,9 @@ impl<'a> Builder<'a> {
 
     pub(crate) fn enter_starred(&mut self) -> Result<(), Unsupported> {
         let x = self.exprs;
+        if self.own.summary().reads_results_value() {
+            self.doubt = self.doubt.or(Some(READS_VALUE));
+        }
         let on_entry = self.change_rest(x.call("rest_on_entry", &[x.the("entry")]));
         let on_return = self.add_rest(x.call("rest_on_return", &[x.the("entry")]));
         self.resources.hands.own_rests = Some((on_entry, on_return));

@@ -359,6 +359,7 @@ Most of these apply only to a type that isn't `Unpin`.
 ### Starred clauses and proofs by hand
 
 - A call of a function whose starred clauses read a raw pointer, such as `ptr::write`. Its goal doesn't know which pointer is passed, so prove the statement by hand.
+- An `ensures*` that reads the result's value and not its model, as `result` does for a raw pointer. A proof keeps only the model, which may forget what a pointer points to. Write `pointer_from result-model`, with the `pointer_from` of `RattleOwnership.References`.
 - A statement by hand that uses a variable which is moved on only some paths.
 - A statement by hand that calls a function with clauses about IO.
 - A statement by hand that never ends.

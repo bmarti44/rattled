@@ -1,7 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
-
+-- Changed by the Rattled project: it has `fact`.
 
 pub from Rattle.core.specs.Unsafe.Memory use room_at
 pub from RattleDescriptions.Locking use Acquires, paying
 pub from RattleOwnership.Formula use ftrue
+pub from RattleOwnership.Formula.Binders use ftruth as fact

@@ -1,13 +1,14 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has `same_pointer`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.hands.crate.contracts use keep_rest-contract, write_byte-contract
 from Rattle.hands.crate.given use
-    in_a_loop-write-given, keep_rest-copy-given, keep_rest-given, through_a_pointer-raw-given,
-    unlabeled-address_of-place-given, write_byte-given, write_byte-store-given
+    in_a_loop-write-given, keep_rest-copy-given, keep_rest-given, same_pointer-given,
+    through_a_pointer-raw-given, unlabeled-address_of-place-given, write_byte-given, write_byte-store-given
 from Rattle.hands.specs use byte, value_at
 from RattleChecker.Hands use RestOf
 from RattleLanguage.Types use Declarations
@@ -51,3 +52,6 @@ write_byte = record {
 
 abbrev pub write_byte-store-rest {𝓁} : ⦃D : Declarations⦄ → RestOf (write_byte-contract {𝓁})
 write_byte-store-rest _ a = value_at byte (pointer_of (first_value a.values)) (left_of (right_of a.models))
+
+abbrev pub same_pointer {𝓁} : same_pointer-given {𝓁, _}
+same_pointer = record { returns*-requires = λ _. Unit {0} }
