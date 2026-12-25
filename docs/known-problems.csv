@@ -693,8 +693,8 @@ D16,"Existing reference documentation is extensive but contains inconsistencies,
 D17,The ordinary Bazel test rule cannot directly supply runtime data files.,inventory; reports #333,no,no,3,split,I333
 D18,Auxiliary scripts can leave temporary files or Python caches in the checkout.,inventory; reports #323 #337 #1575 #1588,no,no,3,split,I323 I1575
 P1,"Compilation-speed goals have limited reproducible evidence for realistic application sizes, cold/warm caches and maintained releases.","inventory; Root goals, AnTT benchmark notes; reports #112 #113 #1468",no,no,11,open,
-P2,"Concrete compiler bottlenecks exist in build planning, repeated dependency walks, file polling, interface output and build dispatch.",inventory; performance index; reports #52 #61 #259 #382 #1165 #1637,no,no,5,open,
-P3,"Large enum layouts, optimizer passes, spill allocation, large switches and assembler scratch space have significant reported costs.",inventory; reports #220 #1547 #1548 #1628 #1637,no,no,5,open,
+P2,"Concrete compiler bottlenecks exist in build planning, repeated dependency walks, file polling, interface output and build dispatch.",inventory; performance index; reports #52 #61 #259 #382 #1165 #1637,no,no,5,split,I52 I61 I259 I382 I1165
+P3,"Large enum layouts, optimizer passes, spill allocation, large switches and assembler scratch space have significant reported costs.",inventory; reports #220 #1547 #1548 #1628 #1637,no,no,5,split,I220 I1547 I1548 I1628
 P4,"Proof parsing/checking, replay, term walks, indexing and large constants have specific time and memory bottlenecks.",inventory; reports #25 #97 #98 #105 #127 #219 #226 #249 #392 #1629 #1635,no,no,5,open,
 P5,"Generated x86 code has documented performance cliffs involving large returned values, loop alignment, carry arithmetic and inhibited vectorization.",inventory; reports #128 #158 #1447 #1448,no,no,5,split,I128 I158 I1447 I1448
 P6,"Published benchmark and measurement scripts have flaws in input sizing, warm-ups, repeat handling, reporting, fixture generation and regression thresholds.",inventory; reports #140 #142 #159 #198 #208 #275 #293 #295 #300 #302 #305 #306,no,no,3,split,I140 I142 I159 I293 I295 I300 I302 I305 I306
@@ -716,9 +716,9 @@ I23,ignore grouping parentheses when counting pattern binders (V2),PR #23,yes,ye
 I25,index core declarations alongside their uses (P4),PR #25,no,no,5,open,
 I42,Repo can't be checked out on Windows: `con.rs` / `Con.antt` (reserved name CON) and `pushout_iso*.antt` (`*`) (S20),issue #42; fix offered in #49 #57,no,no,-,limit,Three targets for 1.0. Others can plug in as adapters
 I45,Fix AnTT LSP positions at CR and CRLF line breaks (D15),PR #45,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (positions_exclude_the_line_ending)
-I52,check prebuilt crate files once per poll (P2),PR #52,no,no,5,open,
+I52,check prebuilt crate files once per poll (P2),PR #52,no,no,-,limit,"Its 26 changed lines save CPU only while `--watch` waits: 0.11 to 0.07 of a core with 189 crates given ready-built, and nothing with 190 crates given as sources, which is how a build watches its own"
 I53,"[parser] `trait Shown: spec {}` is refused, since `spec` before a `{` is taken for a clause (F11/F12)",issue #53; fix offered in #233,no,no,3,fixed,rattle/compiler/syntax/tests/src/items.rt
-I61,skip dependency walks for prebuilt crates (P2),PR #61,no,no,5,open,
+I61,skip dependency walks for prebuilt crates (P2),PR #61,no,no,5,fixed,rattle/tests/unproved/sessions.sh
 I68,[Bug] Stack overflow ends with SIGTRAP and prints nothing (R2),issue #68,no,no,3,split,"R12, R13"
 I69,[Bug] Index-out-of-bounds panic omits the index and length (R6),issue #69; fix offered in #91,no,no,5,fixed,rattle/tests/dialect/messages/messages.txt
 I78,AnTT LSP resolves equivalent local file URIs to different paths (D15),issue #78; fix offered in #79,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (uris_and_paths)
@@ -784,21 +784,21 @@ I193,[antt-facade] binds_elsewhere misses a misplaced binder behind a nested λ 
 I206,"antt: `grind` proposes no function at a goal that asks for one, not even where any serves or one is at hand (K17)",issue #206; fix offered in #216 #217,no,no,5,open,
 I207,"antt: `grind` proposes no text at a goal that asks for one, though the literal that serves stands in the goal (K17)",issue #207; fix offered in #216 #217,no,no,5,open,
 I218,Lean translator refuses some terms that Lean's kernel accepts (K27),issue #218,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
-I219,rattle/proof-terms: 25.86× faster wide pattern replay and 26.81% lower peak RSS (P4),PR #219,no,no,5,open,
-I220,126× faster spill-slot benchmark and 15.7× faster large-switch compilation (P3),PR #220,no,no,5,open,
+I219,rattle/proof-terms: 25.86× faster wide pattern replay and 26.81% lower peak RSS (P4),PR #219,no,no,-,limit,"166 lines that matter only where a pattern takes about 100 enum elements out of a `&mut` slice, which hardly anyone writes. We didn't measure one"
+I220,126× faster spill-slot benchmark and 15.7× faster large-switch compilation (P3),PR #220,no,no,-,limit,"1,076 lines. A function with 2,000 values alive at once takes 0.06 s at O3 with and without it. We didn't measure the other half, for a `match` of 512 or more arms that counts bits. One of 3,000 numbers takes 0.04 s"
 I223,"antt check prints a project file's control characters raw when ""name"" or a ""mounts"" key holds them (D14)",issue #223; fix offered in #241,no,no,3,fixed,antt/crates/antt-elab/src/project/file/tests.rs (what_is_refused)
 I224,"Design question: one runtime operation to start a program, with `fork` and `execve` still refused (L6)",issue #224,no,no,5,open,
-I226,scan authored markers 50.9× faster on 52 layout proofs (P4),PR #226,no,no,5,open,
+I226,scan authored markers 50.9× faster on 52 layout proofs (P4),PR #226,no,no,-,limit,"67 lines for a scan that is under 0.01 % of the proof of `core`, `encoding` or `mir`, and their times are the same"
 I245,[parser] `break as u8` is refused: a `break` or `return` with no value can't be followed by `as` (F12),issue #245; fix offered in #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/expressions.rt
 I246,[parser] A range with no end can't be followed by an operator: `x = 1.. == ()` is refused (F11). `|| .. .clone()` parses now,issue #246; fix offered in #311 #331,no,no,3,fixed,rattle/compiler/syntax/tests/src/expressions.rt
 I247,"[antt-text] `Copier` + `show::layout` write an all-digit level parameter bare (`Type 1`), where `Printer` writes `Type ""1""` (K19)",issue #247; fix offered in #288 #326,no,no,3,fixed,antt/crates/antt/tests/the_copy_prints_what_the_plain_printer_prints.rs (a_level_whose_name_is_a_number_is_quoted)
 I248,"[antt-text] With a variable named `Path` in scope, `Copier` + `show::layout` write a path type as `""Prim.Path"" N z z`, which core text can't read back (K19)",issue #248; fix offered in #326,no,no,3,fixed,antt/crates/antt/tests/the_copy_prints_what_the_plain_printer_prints.rs (a_path_type_under_a_variable_named_path_is_written_with_the_word)
-I249,evaluate cold 1 MiB packed byte-array statics 45.57× faster with 81.2% lower peak RSS (P4),PR #249,no,no,5,open,
+I249,evaluate cold 1 MiB packed byte-array statics 45.57× faster with 81.2% lower peak RSS (P4),PR #249,no,no,-,limit,"132 lines that save, with the 147 of I392, 0.1 to 0.2 s on a byte string of 1 MiB, and 0.01 s on 64 KiB. A file can't be built in as bytes, only as text (`include_str!`), and 1 MiB of that takes 0.01 s"
 I250,stage0: every call of `core::mem::discriminant` runs core's `abort()` body (status 132 on x86-64 Linux) (B4),issue #250; fix offered in #328,no,no,3,fixed,rattle/reference/tests/programs/elaboration/discriminants.rt
 I253,"[parser] Unicode identifiers are rejected with ""no token starts with this character"" (F14)",issue #253; fix offered in #331,no,no,-,limit,The compiler refuses such a name with a clear error
 I254,[lexer] Unescaped tab/newline accepted in char and byte-char literals (invalid Rust) (F13),issue #254; fix offered in #261,no,no,3,fixed,rattle/compiler/syntax/tests/src/literals.rt
 I257,Feature request: native x86-64-v2 output for pre-AVX2 Linux CPUs (S7/S8),issue #257,no,yes,-,limit,The same as S8. A program without proofs says so as it starts: rattle/tests/starting/processor.sh
-I259,"rattle/driver: emit both interfaces at 161% of stock speed on a 4,097-file crate (P2)",PR #259,no,no,5,open,
+I259,"rattle/driver: emit both interfaces at 161% of stock speed on a 4,097-file crate (P2)",PR #259,no,no,-,limit,"39 lines for nothing measurable: a crate of 2,000 files takes 0.03 s with and without it. Our largest, `core`, has 394"
 I262,[dialect(Rust)] Calling a proved library function with a `requires` clause fails without boilerplate `proofs/Lib.antt` (V22),issue #262; docs offered in #313,no,no,5,fixed,rattle/tests/dialect/guarded_calls/src/main.rs
 I264,Feature request: an optional Linux child process API with polling and cancellation (L6),issue #264; fix offered in #263,no,no,5,open,
 I265,"[lexer] Valid Rust raw identifiers (r#foo, r#ensures) and raw lifetimes ('r#type, 'r#a) are rejected (F13)",issue #265; fix offered in #309 #331 #342,no,no,-,limit,"`r#` is only for keywords, and not in a lifetime. Else one name would have two spellings in AnTT, the interface and the errors. A program can leave out such an `r#`, or rename the lifetime. The error and the dialect's README say so"
@@ -849,10 +849,10 @@ I376,"antt-facade refuses a macro's `$name` in `elim` cases, but accepts it in t
 I377,AnTT hover reports a component's type on the parentheses of a tuple or nested action (D15),issue #377; fix offered in #1156,no,no,3,fixed,antt/crates/antt-elab/src/tests/ide.rs (tuple_parentheses_hover_as_the_tuple)
 I378,"`antt lsp` ignores `contentFormat: [""plaintext""]` and always returns Markdown hover responses (D15)",issue #378; fix offered in #1028,no,no,3,fixed,antt/crates/antt-lsp/src/tests.rs (a_hover_comes_in_the_format_that_the_editor_prefers)
 I379,antt-facade's argument lookup counts its own synthetic wrapper name `it` as a use in the term (V2),issue #379; fix offered in #393,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
-I382,"1,004.5% faster O3 build planning and dispatch on 209 jobs (P2)",PR #382,no,no,5,open,
+I382,"1,004.5% faster O3 build planning and dispatch on 209 jobs (P2)",PR #382,no,no,5,fixed,"rattle/bootstrap/steps.sh (`optimize`, with no test, since each bootstrap runs it)"
 I385,"AnTT mathlib targets: Mathlib's public cache gives 532,619 and stops client/held at the roots guard (source build matches); plus aarch64 results (K28)",issue #385,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
-I392,260.39% faster on a 393 KB eager byte-static fixture in rattle interpret (P4),PR #392,no,no,5,open,
-I1165,227% faster crate-argument planning on Rattle’s 209-crate compiler graph (P2),PR #1165,no,no,5,open,
+I392,260.39% faster on a 393 KB eager byte-static fixture in rattle interpret (P4),PR #392,no,no,-,limit,"147 lines, only for `rattle interpret`: 0.28 to 0.15 s on a byte string of 1 MiB, and nothing on 64 KiB"
+I1165,227% faster crate-argument planning on Rattle’s 209-crate compiler graph (P2),PR #1165,no,no,-,limit,27 lines for nothing measurable: 400 crates take 0.18 s with and without it
 I1427,"print the usage text again, not the license header (D8)",PR #1427,no,no,3,fixed,antt/tools/test_tools.py (test_scripts_print_their_usage_and_not_the_license)
 I1428,check alloc's intrinsics too (B4),PR #1428,yes,yes,3,fixed,rattle/reference/stage0/check-library.sh
 I1429,let find.py -w and -S run on macOS (K28),PR #1429,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
@@ -879,8 +879,8 @@ I1531,"Lean translator: a project's own `VAdd`, or a root over `Sort u`, can mak
 I1535,[resolve] Malformed #[ignore] and #[should_panic()] attributes are accepted (F18),issue #1535,yes,yes,3,fixed,rattle/compiler/resolve/tests/src/errors.rt
 I1537,keep submodules referenced by package-qualified imports (K28),PR #1537,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
 I1542,"antt/mathlib/tools/check.py: on Python 3.14 (forkserver), workers get LIB=""ml"" and write self-imports; `held` ends with no verdict (K28)",issue #1542; fix offered in #1554,no,no,1,fixed,docs/CHANGES.md (the folder antt/mathlib is gone)
-I1547,104.63% faster on capped adjacent-word loads in simplify (P3),PR #1547,no,no,5,open,
-I1548,"2,122.25% faster layout for a generated 2,048-tag enum (P3)",PR #1548,no,no,5,open,
+I1547,104.63% faster on capped adjacent-word loads in simplify (P3),PR #1547,no,no,-,limit,"30 lines for a function that is 0.06 % of the compiler's own O3 build, which takes 158 s with and without it"
+I1548,"2,122.25% faster layout for a generated 2,048-tag enum (P3)",PR #1548,no,no,-,limit,"479 lines that save 0.03 s on an enum of 2,048 explicit tags with gaps between them, and 0.45 s on one of 8,192, or 0.6 s at O3. One of 512 shows no difference"
 I1575,remove the folders that the cli_interface tests leave (D18),PR #1575,no,no,3,fixed,"antt/crates/antt/tests/cli_interface.rs (no test, since it is about what these tests leave)"
 I1584,"shape_report: Triangle::area returns zero for valid sides (2^52, 2^52, 1) (P7)",issue #1584; fix offered in #1648,no,no,-,limit,"The programs in rattle/tests/first_programs are ordinary ones, kept as they were written, and its README.md states this area. Their verdict says only that they are safe. Upstream's pull request 1648 has a formula that rounds well"
 I1592,carry-nat: a mistyped --check after the root must not become a write (D11),issue #1592; fix offered in #1602,no,yes,3,fixed,antt/tools/test_tools.py (test_a_mistyped_check_writes_nothing)
@@ -891,9 +891,9 @@ I1623,reject bool bytes other than 0 and 1 (K18),PR #1623,yes,yes,3,fixed,antt/c
 I1624,ignore trailing comments on options lines in resolv.conf (L10),PR #1624,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
 I1626,reject reserved DNS label prefixes in after_name (L10),PR #1626,no,no,3,fixed,rattle/library/std/tests/system/dns/messages.rt
 I1627,"antt-tactics: power monotonicity, affine E-matching on listed lemmas, and native Nat.compare reading in omega (K17)",PR #1627,no,no,5,open,
-I1628,20.8% lower peak RSS in an x86 emission fixture: tighten assembler scratch allocation (P3),PR #1628,no,no,5,open,
-I1629,63% lower median write time for four-record native plain Splicer output (P4),PR #1629,no,no,5,open,
-I1635,"180% of stock CPU throughput loading 7,000 wide Rattle lists (P4)",PR #1635,no,no,5,open,
+I1628,20.8% lower peak RSS in an x86 emission fixture: tighten assembler scratch allocation (P3),PR #1628,no,no,-,limit,"Nothing measurable: the peak memory and the time of O3 builds are the same within 1 %, from a small program to the whole compiler"
+I1629,63% lower median write time for four-record native plain Splicer output (P4),PR #1629,no,no,-,limit,"12 lines for nothing measurable: the function that asks for these 16 MiB is 0.05 % of a dev build of the compiler, whose time and peak memory stay the same"
+I1635,"180% of stock CPU throughput loading 7,000 wide Rattle lists (P4)",PR #1635,no,no,-,limit,33 lines for a function that is 0.01 % of a dev build of the compiler
 I1640,Generated proof fails FitsStarred when an `ensures*` names a raw-pointer `result` (V19),issue #1640,no,no,5,refused,rattle/compiler/proving/proof-terms/tests/unsupported/calls/src/hands.rt
 I1655,"No warning for a match arm that binds every value, or for the unreachable arms after it (F19)",issue #1655,yes,yes,3,fixed,rattle/tests/errors/unreachable/capital_names.rs
 I1658,"Loop invariant not proven when two ways of a turn join after an if, though each way alone is (V19)",issue #1658,no,no,5,refused,rattle/tests/prover/refusals.sh
