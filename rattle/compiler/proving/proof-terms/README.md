@@ -1,6 +1,6 @@
 # Proof terms
 
-<!-- Changed by the Rattled project: `ExactClone` is gone, and so is a limit that the borrow checker now refuses first. -->
+<!-- Changed by the Rattled project: `ExactClone` is gone, so is a limit that the borrow checker now refuses first, and a static with a cell writes out fewer scalars. -->
 
 This crate turns a function's derivation into its goals, and a proof of the function from their answers. AnTT checks that proof, so nothing here is trusted.
 
@@ -74,7 +74,7 @@ That doesn't look into an array, a slice, a type with an `impl Owns`, or another
 
 It is shared from the start, and goals know each part that isn't in a cell. A `Mutex` in one has no level. If any value in it but a `Duration` has an invariant, the author proves those once, as `NAME-invariants {𝓁} : goals.NAME-invariants {𝓁}`. `tests/examples/constants/cells` is an example.
 
-If it has over 65,536 scalars, a repeat that is longer than each of its other arrays and structs isn't written out. Goals then can't compute its elements, and their invariant is asked once.
+If it has over 10,000 scalars, a repeat that is longer than each of its other arrays and structs isn't written out. Goals then can't compute its elements, and their invariant is asked once.
 
 No contract speaks of a value that the compiler computed. So a type `X` with an `impl Owns` can be in such a static only if it is [one integer](#a-struct-of-one-integer), or its crate's `specs/Lib.antt` exports `X-first_values`, as `library/core/specs/Lemmas/Threads/FirstValues.antt` has for atomics.
 

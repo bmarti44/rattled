@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: DIGITS is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -9,3 +10,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 pub LAST-invariants {𝓁} : goals.LAST-invariants {𝓁}
 LAST-invariants _ = (λ _. record { lower = record { is_small = omega } }, tt)
+
+-- Once for its 10,001 digits.
+pub DIGITS-invariants {𝓁} : goals.DIGITS-invariants {𝓁}
+DIGITS-invariants _ = (λ _. record { lower = record { is_small = omega } }, tt)

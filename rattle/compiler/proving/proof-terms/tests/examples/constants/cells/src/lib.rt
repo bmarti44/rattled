@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a static is made in `unsafe`, since the compiler runs its value and nothing proves it there.
+// Changed by the Rattled project: a static is made in `unsafe`, since the compiler runs its value and nothing proves it there,
+// and SPACES, BLOCK and DIGITS are new.
 
 //! Statics that hold a cell. Their author proves only their invariants.
 
@@ -34,12 +35,22 @@ pub fn count(size: u32) -> u32
     size / SIZES.width
 }
 
+/// They know each element of a repeat too, unless the static has over 10,000 scalars.
+static SPACES: (AtomicU32, [u8; 64]) = (ZERO, [b' '; 64]);
+
+pub fn space() -> u8
+    ensures { result ≡ 32 }
+{
+    SPACES.1[5]
+}
+
 static NAME: OnceLock<String> = OnceLock::new();
 
 pub fn name() -> Option<&'static String> {
     NAME.get()
 }
 
+#[derive(Clone, Copy)]
 pub struct Digit {
     value: usize,
     ghost is_small: { value < 10 },
@@ -53,12 +64,23 @@ pub fn last() -> usize
     LAST.lock().value
 }
 
-/// These repeats are too long to write out.
+/// These repeats are too long to write out, so an invariant is asked once for all of a repeat's elements.
 static BUFFER: Mutex<[u8; 1 << 20]> = Mutex::new([0; 1 << 20]);
 
 static PAGES: [Mutex<[u8; 4096]>; 256] = [const { Mutex::new([0; 4096]) }; 256];
 
+static BLOCK: Mutex<[u8; 32_768]> = Mutex::new([0; 32_768]);
+
+static DIGITS: Mutex<[Digit; 10_001]> = Mutex::new([unsafe { Digit { value: 7 } }; 10_001]);
+
 pub fn copy_a_byte(page: u8) {
     let byte = BUFFER.lock()[5];
     PAGES[page as usize].lock()[0] = byte;
+    BLOCK.lock()[page as usize] = byte;
+}
+
+pub fn first_digit() -> usize
+    ensures { result < 10 }
+{
+    DIGITS.lock()[0].value
 }

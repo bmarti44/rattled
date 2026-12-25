@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: three statics have `unsafe` in their values, so that a goal is what refuses them.
+// Changed by the Rattled project: three statics have `unsafe` in their values, so that a goal is what refuses them,
+// and just_too_many_zeros_in_a_cell is new.
 
 //! Constants and statics.
 
@@ -342,12 +343,28 @@ pub mod zero_beside_cell {
 
 // Limit: A constant or a static with a value that its type does not allow.
 // Error: this static's first value
+// Wrong: the value isn't one of its type
 pub mod many_zeros_in_a_cell {
     use core::num::NonZero;
     use std::sync::Mutex;
 
     static ALL: Mutex<[NonZero<u128>; 70_000]> =
         Mutex::new([unsafe { NonZero::new_unchecked(0) }; 70_000]);
+
+    pub fn case() {
+        let _all = &ALL;
+    }
+}
+
+// Limit: A constant or a static with a value that its type does not allow.
+// Error: this static's first value
+// Wrong: the value isn't one of its type
+pub mod just_too_many_zeros_in_a_cell {
+    use core::num::NonZero;
+    use std::sync::Mutex;
+
+    static ALL: Mutex<[NonZero<u128>; 10_001]> =
+        Mutex::new([unsafe { NonZero::new_unchecked(0) }; 10_001]);
 
     pub fn case() {
         let _all = &ALL;
