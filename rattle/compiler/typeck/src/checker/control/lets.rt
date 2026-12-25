@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name, and one gives a value that
+// never comes its type.
 
 //! `let` statements.
 
@@ -10,6 +11,7 @@ ghost {
 };
 ghost { from RattleLemmas.Options use IfSome };
 
+use super::arms::gives_type;
 use super::{Let, Matched, OpenBlock, Source};
 use crate::checker::Checker;
 use crate::checker::patterns::has_ref;
@@ -156,7 +158,10 @@ impl<'src> Checker<'src> {
         ensures { Continues self.old.cx self.new.cx result }
     {
         let mut value = initial;
-        if self.cx.is_too_large(self.cx.ty(initial.expr)) {
+        let is_place = self.cx.kind(initial.expr).is_place();
+        if self.is_jump(initial.expr) && gives_type(source.pattern, is_place) {
+            value.expr = self.opened(initial.expr);
+        } else if self.cx.is_too_large(self.cx.ty(initial.expr)) {
             value.expr = self.reject(self.cx.span(initial.expr), Error::TypeTooLarge);
         }
         self.let_after_value(begun, source, self.cx.ty(value.expr), value)

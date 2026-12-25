@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name, and whether one reads it.
 
 //! Patterns, with default binding modes.
 
@@ -664,6 +664,24 @@ pub(super) fn has_ref(source: Source) -> bool {
         walk.enter(subpatterns(part).as_slice());
     }
     false
+}
+
+/// Whether a value is read by matching it with this pattern. A `_` doesn't read it. As in Rust, `1 | _` reads it only if
+/// it isn't in a place.
+pub(super) fn reads_value(source: Source, is_place: bool) -> bool {
+    let mut walk = Preorder::new(source);
+    while let Some(part) = walk.next() {
+        match part.kind() {
+            syntax::PatternKind::Or(_) => walk.enter(subpatterns(part).as_slice()),
+            kind => {
+                let is_read = !matches!(kind, syntax::PatternKind::Wildcard);
+                if is_read != is_place {
+                    return is_read;
+                }
+            }
+        }
+    }
+    is_place
 }
 
 fn subpatterns<'src>(source: Source<'src>) -> SmallVec<Source<'src>> {

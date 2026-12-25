@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name, and one gives a value that
+// never comes its type.
 
 //! Conditions, `if` and `match`.
 
@@ -9,6 +10,7 @@ ghost {
 };
 ghost { from RattleLemmas.Options use IfSome };
 
+use super::arms::{give_type, gives_type};
 use super::{Arms, Branches, OpenMatch, Source};
 use crate::checker::Checker;
 use crate::checker::slices::Operand;
@@ -51,7 +53,11 @@ impl<'src> Checker<'src> {
         requires { HasOperand self.old.cx value }
         ensures { Builds self.old.cx self.new.cx result }
     {
-        let tested = self.unless_too_large(value.expr);
+        let mut tested = self.unless_too_large(value.expr);
+        let is_place = self.cx.kind(tested).is_place();
+        if self.is_jump(tested) && gives_type(pattern, is_place) {
+            tested = self.opened(tested);
+        }
         let bound = self.bind_scrutinee(pattern, self.cx.ty(tested), value.is_unsized, true);
         self.cx
             .add(ExprKind::Let(bound, tested), self.cx.boolean(), span)
@@ -187,6 +193,10 @@ impl<'src> Checker<'src> {
         ensures { Continues self.old.cx self.new.cx result }
     {
         scrutinee.expr = self.unless_too_large(scrutinee.expr);
+        let is_place = self.cx.kind(scrutinee.expr).is_place();
+        if self.is_jump(scrutinee.expr) && give_type(written, is_place) {
+            scrutinee.expr = self.opened(scrutinee.expr);
+        }
         let known = self.for_arms(
             span,
             written,

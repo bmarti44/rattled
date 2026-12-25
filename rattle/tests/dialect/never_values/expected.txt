@@ -1,0 +1,16 @@
+ 2 let
+ 1 let else 1
+ 1 4 panic
+ 4 if let 1
+ 4 after 3 while let
+ 2 2 match 1
+ 2 4 later arms 1
+ 2 4 compared Some(1) None
+ 1 2 parts 1
+ 4 closure 0
+ 2 block 1
+ 4 2 1 later code 1
+ 4 1 variable
+ 0 0 0 nothing 1
+ alternatives 1
+ 0 0 2 2 2 place

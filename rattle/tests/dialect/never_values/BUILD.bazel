@@ -1,0 +1,20 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "never_values",
+    output = "expected.txt",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "unread",
+    srcs = ["unread.rs"],
+    output = "unread.txt",
+    # It follows a raw pointer, and has no proofs.
+    proved = False,
+    root = "unread.rs",
+    deps = ["//library/std"],
+)

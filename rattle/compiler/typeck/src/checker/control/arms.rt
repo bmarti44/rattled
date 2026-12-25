@@ -1,13 +1,15 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a pattern that tests a value can't bind a capital name.
+// Changed by the Rattled project: a pattern that tests a value can't bind a capital name, and one gives a value that
+// never comes its type.
 
 //! What a `match` tells its arms about the expected type.
 
-ghost { from Rattle.typeck.specs.Ids use Grows, HasAnyTy, HasTy };
+ghost { from Rattle.typeck.specs.Ids use Builds, Grows, HasAnyTy, HasExpr, HasTy };
 
-use crate::Error;
 use crate::checker::Checker;
+use crate::checker::patterns::{has_ref, reads_value};
+use crate::{Error, Expr};
 use base::Span;
 use syntax::List;
 use types::{Head, LangItem, Ty};
@@ -46,6 +48,15 @@ impl<'src> Checker<'src> {
         Some(known)
     }
 
+    /// A value that never comes gets an open type, so that a pattern can say which. It is `!` if nothing does.
+    pub(super) fn opened(&mut self, value: Expr) -> Expr
+        requires { HasExpr self.old.cx value }
+        ensures { Builds self.old.cx self.new.cx result }
+    {
+        let ty = self.fresh();
+        self.coerce(value, ty)
+    }
+
     fn has_pointer(&self, ty: Ty) -> bool
         requires { HasTy self.now.cx ty }
     {
@@ -59,6 +70,27 @@ impl<'src> Checker<'src> {
             )
         })
     }
+}
+
+/// Whether Rust lets this pattern say the type of a value that never comes. A `ref` borrows the value as it is, and one
+/// that doesn't read it leaves it alone.
+pub(super) fn gives_type(pattern: syntax::Pattern<'_>, is_place: bool) -> bool {
+    reads_value(pattern, is_place) && !has_ref(pattern)
+}
+
+/// The same for the patterns of a `match`, where one `ref` is enough to keep the value's type. If the value is in a
+/// place, each arm has to read it. Any other has been computed already, and one arm is enough.
+pub(super) fn give_type<'src>(arms: List<'src, syntax::Arm<'src>>, is_place: bool) -> bool {
+    let mut is_given = is_place && arms.len() > 0;
+    for index in 0..arms.len() {
+        let pattern = arms.element(index).pattern();
+        if has_ref(pattern) {
+            return false;
+        }
+        let is_read = reads_value(pattern, is_place);
+        is_given = if is_place { is_given && is_read } else { is_given || is_read };
+    }
+    is_given
 }
 
 /// Whether some arm is more than a literal or a name.

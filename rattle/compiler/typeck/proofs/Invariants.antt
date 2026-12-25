@@ -94,7 +94,8 @@ pub from Rattle.typeck.crate.invariants.Checker.Constants.Promotion {𝓁} use
     checker-constants-promotion-impl-Checker-without_steps,
     checker-constants-promotion-impl-Shapes-of
 pub from Rattle.typeck.crate.invariants.Checker.Control.Arms {𝓁} use
-    checker-control-arms-has_compound_arm, checker-control-arms-impl-Checker-src-for_arms
+    checker-control-arms-give_type, checker-control-arms-has_compound_arm,
+    checker-control-arms-impl-Checker-src-for_arms
 pub from Rattle.typeck.crate.invariants.Checker.Control.Branches {𝓁} use
     checker-control-branches-impl-Checker-src-end_match
 pub from Rattle.typeck.crate.invariants.Checker.Control {𝓁} use

@@ -1,0 +1,43 @@
+error: this needs a type annotation
+ --> never_values.rs:9:19
+  |
+9 |     let Some(x) = return 1 else { return 2 };
+  |                   ^^^^^^^^
+
+error: this needs a type annotation
+  --> never_values.rs:14:11
+   |
+14 |     match return 1 {
+   |           ^^^^^^^^
+
+error: this pattern may not match
+  --> never_values.rs:21:9
+   |
+21 |     let Some::<u8>(x) = return 1;
+   |         ^^^^^^^^^^^^^
+
+error: this `match` doesn't cover `Option::None`
+  --> never_values.rs:26:11
+   |
+26 |     match return 1 {
+   |           ^^^^^^^^
+
+error: expected `bool`, found `u8`
+  --> never_values.rs:34:9
+   |
+34 |         1u8 => 4,
+   |         ^^^
+
+error: expected `!`, found `Option<u8>`
+  --> never_values.rs:42:9
+   |
+42 |     let Some::<u8>(ref x) = return 1 else { return 2 };
+   |         ^^^^^^^^^^
+
+error: expected `!`, found `Option<u8>`
+  --> never_values.rs:48:9
+   |
+48 |         Some::<u8>(x) => x,
+   |         ^^^^^^^^^^
+
+found 7 errors
