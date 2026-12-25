@@ -1,9 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has `fact` and `pointer_from`.
 
 
 pub from Rattle.core.specs.Unsafe.Memory use room_at, value_at
 pub from RattleOwnership.Formula use ftrue as nothing
+pub from RattleOwnership.Formula.Binders use ftruth as fact
+pub from RattleOwnership.References use pointer_from
 
 from RattleLanguage.Syntax use Ty, u8
 from RattleOwnership.Builtin use Scalar

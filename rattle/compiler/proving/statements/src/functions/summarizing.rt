@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a `dyn` that would hide `Self-name` is refused.
+// Changed by the Rattled project: a `dyn` that would hide `Self-name` is refused, and a summary
+// tells of an `ensures*` that reads the result's value.
 
 //! What other items may know of a function's contract.
 
@@ -12,10 +13,10 @@ use crate::clauses::{
 use crate::functions::{beside, contents, futures, is_exported, specs};
 use crate::opaque::opaque_type_of;
 use crate::scope::{Scope, Sort};
-use crate::summary::{POINTER_FLAG, SELF_NAME};
+use crate::summary::{POINTER_FLAG, RESULTS_VALUE, SELF_NAME};
 use crate::{Ghost, Summary};
 use base::Name;
-use types::{FunctionRef, Head};
+use types::{FunctionRef, Head, HeadRef, LangItem};
 
 pub(crate) fn summarize(
     function: FunctionRef<'_>,
@@ -142,7 +143,26 @@ fn words_of(function: FunctionRef<'_>, written: Option<syntax::Item<'_>>) -> Vec
             }
         }
     }
+
+    let is_pointer = returns_raw_pointer(function);
+    for clause in starred_clauses(written, "ensures") {
+        let text = clause.as_str().as_bytes();
+        if syntax::antt_reads(text, RESULTS_VALUE.as_bytes())
+            || is_pointer && syntax::antt_reads(text, "result".as_bytes())
+        {
+            words.push(Name::new(RESULTS_VALUE));
+        }
+    }
     words
+}
+
+/// A starred clause reads such a result from its value, since its model may forget what it points to.
+fn returns_raw_pointer(function: FunctionRef<'_>) -> bool {
+    match function.ty().children().next().map(|it| it.head_ref()) {
+        Some(HeadRef::Plain(Head::Pointer { .. })) => true,
+        Some(HeadRef::Named(it)) => it.item().lang() == Some(LangItem::NonNull),
+        _ => false,
+    }
 }
 
 fn names_a_flag(function: FunctionRef<'_>, written: Option<syntax::Item<'_>>) -> bool {

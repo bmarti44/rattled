@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has `same_pointer`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -7,7 +8,8 @@ mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.hands.crate.needs {𝓁} use
     in_a_loop-needs, in_a_loop-subject, in_a_loop-write-goal, keep_rest-copy-after,
     keep_rest-copy-before, keep_rest-copy-goal, keep_rest-needs, keep_rest-returns*-after,
-    keep_rest-returns*-goal, keep_rest-subject, through_a_pointer-needs,
+    keep_rest-returns*-goal, keep_rest-subject, same_pointer-needs, same_pointer-returns*-after,
+    same_pointer-returns*-goal, same_pointer-subject, through_a_pointer-needs,
     through_a_pointer-raw-after, through_a_pointer-raw-before, through_a_pointer-raw-goal,
     through_a_pointer-subject, unlabeled-address_of-place-after, unlabeled-address_of-place-before,
     unlabeled-address_of-place-goal, unlabeled-needs, unlabeled-subject, write_byte-needs,
@@ -22,7 +24,7 @@ from RattleOwnership.Builtin {𝓁} use HasBuiltins, Scalar
 from RattleOwnership.Meaning {𝓁} use own, place
 from RattleOwnership.Model use left_of, right_of
 from RattleOwnership.Name {𝓁} use concrete_of
-from RattleOwnership.References use scalar_model
+from RattleOwnership.References use pointer_from, scalar_model
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
 from RattleOwnership.Values use first_value, pointer_of
@@ -78,6 +80,9 @@ write_byte = record {
   store-requires = λ _. tt;
   returns*-requires = λ _. tt;
 }
+
+pub same_pointer : same_pointer-needs
+same_pointer = record { returns*-requires = λ _. tt }
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
   pub through_a_pointer-raw : (e : Entry through_a_pointer-subject) → through_a_pointer-raw-goal e
@@ -161,4 +166,17 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
       begin [ "alive", "all" ]
       finish [ "alive", "all" ]
           (mono itself (choosing _ (write_byte-returns*-after e h (record {})).0 (mono (observed_mono λ _ _. (refl, tt)) itself)));
+  }
+
+  pub same_pointer-returns* : (e : Entry same_pointer-subject) → same_pointer-returns*-goal e
+  same_pointer-returns* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "result", "rest" ]
+      known ← learn [ "known" ] (observed_possible _)
+      let is_pointer = ap pointer_from ((known.1).0).0
+      finish [ "alive", "known", "result", "rest" ] (
+          mono itself (
+            choosing _ (same_pointer-returns*-after e h (record {})).0
+              (mono (observed_mono λ _ _. (refl, tt)) (mono itself (mono (give is_pointer) itself)))));
   }

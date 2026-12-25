@@ -1,5 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has what `hands.rt` needs before its proofs are checked.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.calls.crate.given use hands-results_bytes-case-given, hands-results_value-case-given
 
 -- Each name asks for a proof by hand. Its function is refused, so it has no `-given` type to take.
 
@@ -20,3 +25,9 @@ hands-receiver-impl-Task-case-block = tt
 
 abbrev pub locks-beside_block-case-block : Unit {0}
 locks-beside_block-case-block = tt
+
+abbrev pub hands-results_value-case {𝓁} : hands-results_value-case-given {𝓁, _}
+hands-results_value-case = record { returns*-requires = λ _. Unit {0} }
+
+abbrev pub hands-results_bytes-case {𝓁} : hands-results_bytes-case-given {𝓁, _}
+hands-results_bytes-case = record { returns*-requires = λ _. Unit {0} }
