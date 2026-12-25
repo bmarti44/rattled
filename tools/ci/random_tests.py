@@ -113,14 +113,12 @@ def with_ended(ours, rust):
 
 
 def without_last_asked(ours, rust):
-    """Leaves out each character that only Rust's closure saw, if the line after it is the one that ours has there."""
-    lines, others, kept = ours.split("\n"), rust.split("\n"), []
-    while others:
-        expected = "".join(lines[len(kept) : len(kept) + 1])
-        if expected and others[0] != expected and others[1:2] == [expected] and re.fullmatch("'.+': char", others[0]):
-            del others[0]
-        kept.append(others.pop(0))
-    return ours, "\n".join(kept)
+    """Leaves out the one character that only Rust's closure saw, if the line after it is the one that ours has there."""
+    lines, others = ours.split("\n"), rust.split("\n")
+    at = next((index for index, (line, other) in enumerate(zip(lines, others)) if line != other), 0)
+    if others[at + 1 : at + 2] == lines[at : at + 1] and re.fullmatch("'.+': char", others[at]):
+        del others[at]
+    return ours, "\n".join(others)
 
 
 # For each known problem, what a program has to have for it to show, and what it changes in the output: the text that
@@ -289,7 +287,7 @@ def blank_refused(program, report):
         if line not in ("", ALLOWED, DIALECT)
     }
     if not blamed & lines:
-        raise Stuck("refused", report)
+        raise Stuck("refused" if report.startswith("{") else "Rattle refused it and named none of its lines", report)
     for name, index in blamed & lines:
         program.blank(name, index)
 
@@ -303,6 +301,8 @@ def step(command, folder):
         raise Stuck(f"{compiler} ran out of time", str(command)) from None
     if done.returncode not in (0, 1):
         raise Stuck(f"{compiler} crashed", f"{command}\nexit status {done.returncode}\n{done.stderr}")
+    if compiler == "Rattle" and re.search("bug in the compiler|compiler bug|internal error", done.stderr):
+        raise Stuck("Rattle reported a bug of its own", f"{command}\n{done.stderr}")
     return done.stderr + "\n" if done.returncode else ""
 
 
@@ -440,6 +440,10 @@ def judge(results, topic=""):
         # An undefined step is wrong, even with nothing to compare it with, and so is an interpreter that fails itself.
         if re.match(r"faulted|the interpreter (?!ran out of )", results[way][0]) and way not in wrong:
             wrong.append(way)
+        # So is optimized code that hangs or fills its stack where the other ends, if no check stopped that one.
+        checked = first[0] if way == "unchecked" else ""
+        if way in BUILDS and stopped and first[0].startswith(FINISHED) and checked != "panicked":
+            wrong.append(way)
     if topic == "faults":
         unclear = [way for way, (ending, _) in results.items() if way != "Rust" and not ending.startswith(CLEAR)]
         wrong += [way for way in unclear if way not in wrong]
@@ -473,7 +477,8 @@ def ran_out_of_memory(source, texts):
 
 def keep(program, what, case, texts):
     """Keeps a finding: the program, with only this case, or whole for the case 0, and every output."""
-    folder = Path("random") / f"{program.seed}-{program.topic}-{case}"
+    first = min(program.cases(), default=0)  # two halves of a program may fail
+    folder = Path("random") / f"{program.seed}-{program.topic}-{case or f'from-{first}'}"
     folder.mkdir(parents=True)
     program = program.only([case]) if case else program
     program.write(folder)

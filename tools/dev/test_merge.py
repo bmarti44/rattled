@@ -182,7 +182,7 @@ class MovingMain(unittest.TestCase):
     def test_a_constant_that_contracts_name(self):
         for name, text in {
             "a.rt": "const STEP: u8 = 2; // small\nconst NEAR: u8 = 2 * STEP;\nconst FREE: u8 = 1;\nstatic LIMIT: u8 = 9;\n"
-            'fn say() { print("write `&raw const NEAR` once"); }\n',
+            'fn say() {\n    print("write `&raw const NEAR` once");\n}\n',
             "b.rt": "fn f() -> u8\n    ensures { result ≡ types.tokens-NEAR }\n{ 4 }\n",
             "specs/B.antt": "abbrev limit = types.LIMIT",
         }.items():

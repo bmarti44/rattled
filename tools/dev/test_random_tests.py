@@ -60,8 +60,10 @@ class Pruning(unittest.TestCase):
         self.assertEqual(random_tests.refused_lines(report), {("cases.rs", 4)})
 
     def test_an_error_that_blames_no_line(self):
-        with self.assertRaises(random_tests.Stuck):
+        with self.assertRaisesRegex(random_tests.Stuck, "^.'Rattle refused it"):
             random_tests.blank_refused(self.program, self.error(random_tests.DIALECT))
+        with self.assertRaisesRegex(random_tests.Stuck, "^.'refused'"):
+            random_tests.blank_refused(self.program, '{"level": "error", "spans": []}')
 
     def test_a_line_that_wants_a_proof_stays(self):
         before = list(self.lines)
@@ -115,6 +117,16 @@ class Judging(unittest.TestCase):
             self.assertEqual((compared, wrong), (["dev", "O3", "unchecked", "Rust"], []))
             self.assertEqual(others, [f"interpreter: {ending}"])
             self.assertEqual(self.judge(unoptimized=(ending, ""))[0], [])
+
+    def test_a_program_that_only_ends_without_optimization(self):
+        for ending in ("ran out of time", "ran out of stack"):
+            for way in ("dev", "O3", "unchecked"):
+                self.assertEqual(self.judge(**{way: (ending, "1\n")})[1], [way])
+            self.assertEqual(self.judge(Rust=(ending, "1\n"))[1], [])
+            everywhere = dict.fromkeys(["unoptimized", *WAYS], (ending, "1\n"))
+            self.assertEqual(self.judge(**everywhere)[:2], ([], []))
+            stopped = dict.fromkeys(["unoptimized", "dev", "O3", "interpreter", "Rust"], ("panicked", "1\n"))
+            self.assertEqual(self.judge(**stopped, unchecked=(ending, "1\n"))[1], [])
 
     def test_what_printed_nothing_is_not_compared(self):
         silent = ("returned 0", "0 live\n")
@@ -184,9 +196,31 @@ class Testing(unittest.TestCase):
         compared, others, findings, compiled = self.outcome(compiling)
         self.assertEqual((compared, others["Rattle crashed"], compiled), ({}, 1, [[101, 102]]))
         self.assertEqual([(found["case"], found["what"], found["known"]) for found in findings], [(0, "Rattle crashed", "")])
-        kept = Path("random/1-order-0")
+        kept = Path("random/1-order-from-101")
         self.assertEqual((kept / "report.txt").read_text(), "exit status -11")
         self.assertTrue(all(f"mod case{case} " in (kept / "cases.rt").read_text() for case in (101, 102)))
+
+    def test_two_halves_that_fail(self):
+        def compiling(cases):
+            raise random_tests.Stuck("Rust crashed" if len(cases) == 2 else "Rattle crashed", "")
+
+        self.assertEqual(len(self.outcome(compiling)[2]), 2)
+        self.assertEqual({path.name for path in Path("random").iterdir()}, {"1-order-from-101", "1-order-from-102"})
+
+    def test_a_bug_that_rattle_reports_itself(self):
+        bug = "error: a bug in the compiler: a jump has no target\n --> cases.rt:3:1\n\nfound 1 error\n"
+        for compiler, report, what in (
+            ("rattle", bug, "Rattle reported a bug of its own"),
+            ("rattle", "error: no such crate\n", None),
+            ("rustc", bug, None),
+        ):
+            done = mock.Mock(returncode=1, stderr=report)
+            with mock.patch.object(random_tests.subprocess, "run", return_value=done):
+                if what:
+                    with self.assertRaisesRegex(random_tests.Stuck, what):
+                        random_tests.step([compiler], ".")
+                else:
+                    self.assertEqual(random_tests.step([compiler], "."), report + "\n")
 
     def test_the_cases_before_a_failure_count(self):
         def running(case):
@@ -258,7 +292,7 @@ class Explaining(unittest.TestCase):
         source = "drain(x.split_inclusive(|c:char|seen(c)<'a').rev());"
         from_both_ends = "{ let mut p = x.split_inclusive(|c:char|seen(c)<'a'); show(&(p.next(), p.next_back())); }"
         ours = "'x': char\n'a': char\n\"a\": &str\n'b': char\n\"b\": &str\n0 live\n"
-        rust = "'x': char\n'z': char\n'a': char\n\"a\": &str\n'b': char\n'b': char\n\"b\": &str\n0 live\n"
+        rust = "'x': char\n'z': char\n'a': char\n\"a\": &str\n'b': char\n\"b\": &str\n0 live\n"
         others = [ours.replace("'a'", "'c'"), ours.replace("'b': char\n", ""), ours.replace('"b"', '"c"')]
         for call in (source, from_both_ends):
             self.only_explains("RT5", call, ours, rust, *others)
