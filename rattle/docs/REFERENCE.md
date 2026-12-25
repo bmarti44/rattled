@@ -126,7 +126,7 @@ By default a program with `proved = False`, or from `rattle build --unproved`, c
 | `n as u8` | Panics if it isn't the same number, but keeps a NaN between floats. Between a float and an integer, it takes whole numbers up to 2^24 for `f32` and 2^53 for `f64` |
 | `x + y` on `f32` or `f64` | Checks nothing, so the result can be a NaN |
 
-That is about plain Rattle. The [Rust dialect](../tests/dialect/README.md) has its own checks of operators and indexes in every build, and its `as` cuts a number off, as in Rust.
+That is about plain Rattle. The [Rust dialect](../tests/dialect/README.md) has its own checks of operators and indexes in every build, and its `as` cuts a number off, as in Rust. In either dialect the checks can make [a loop over numbers](#what-stays-slow) 10 to 27 times slower.
 
 Such a program, in either dialect, also checks its machine as it starts:
 
@@ -594,6 +594,18 @@ A cast from or to floats works a lane at a time. `simd_swizzle!` calls `swizzle`
 An integer `/` or `%` works a lane at a time, and panics at a divisor of zero. `strict_add` and `strict_sub` panic where a lane overflows, and the `unchecked_` forms require that none does, so [their results are exact](../library/core/specs/Numbers/Lanes.antt).
 
 Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code that is generic in the lanes also needs `T: Lanes<N>`, and a bound for each operator.
+
+### What stays slow
+
+- **A loop that checks sums or products of its data for overflow.** It takes one element at a time, where a loop without the checks takes eight and more. A matrix product of `i32` ran 10 to 14 times slower with them. Every program without proofs has these checks, and the Rust dialect has them in each build. Rust has the same problem: with `-C overflow-checks=on`, `rustc` made that loop 4 to 4.6 times slower. Checks of an index often move out of the loop, but not always: through `&Vec` the same product ran 27 times slower, so lend slices. There are four ways out:
+  - Write the loop in plain Rattle and build the whole program proved. Then it has no checks. A proved crate in a program without proofs keeps them.
+  - Write `wrapping_add` and `wrapping_mul`, if wrapping is what you mean.
+  - Use `Simd`, whose operators wrap. `strict_add` and `strict_sub` panic instead.
+  - In plain Rattle, build with [`unchecked = True` or `--unchecked`](#a-program-without-proofs), and vouch for the whole program yourself.
+- **`thread::join`.** Each call starts a thread. That takes about 20 microseconds, or about 50 in a program that libc starts. Rust's `thread::scope` took 30 to 36 on the same machine, so ours costs less with our runtime and more with libc. So split work only if each half takes much longer than that.
+- **A large array in a value that a function returns.** Each value made fills its array, even if nobody reads it. For 256 bytes that took 9 more instructions a call in our test, and no time that we could measure. But one project's router ran 2.5 times faster with the array inside an enum, and we don't know why: in our test that enum took 1.4 times as long, since it is made aside and then copied. So measure both. The caller could also lend the array as `&mut`, which nobody has measured. Then no call fills it, and it keeps what the last call wrote.
+- **A cast of a `Simd` from or to floats.** It works a lane at a time. A plain loop over slices is better for `i32` to `f32` or `f64`, or between the two floats.
+- **Any short loop, by chance.** Where a loop lies in the program can make it about 10% faster or slower, and a change elsewhere moves it. We don't align loops. To compare two builds, count instructions too.
 
 ### Lints
 
