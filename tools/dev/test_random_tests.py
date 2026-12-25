@@ -4,10 +4,12 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import random_tests
@@ -108,7 +110,7 @@ class Judging(unittest.TestCase):
                 self.assertEqual(self.judge(**{way: other}), (WAYS, [way], []))
 
     def test_what_did_not_end_is_not_compared(self):
-        for ending in ("ran out of time", "ran out of stack", "aborted: StackOverflow", "the interpreter returned 1", ""):
+        for ending in ("ran out of time", "ran out of stack", "aborted: StackOverflow", "the interpreter ran out of time", ""):
             compared, wrong, others = self.judge(interpreter=(ending, "1\n0 live\n"))
             self.assertEqual((compared, wrong), (["dev", "O3", "unchecked", "Rust"], []))
             self.assertEqual(others, [f"interpreter: {ending}"])
@@ -121,7 +123,7 @@ class Judging(unittest.TestCase):
 
     def test_programs_that_could_not_start_are_not_compared(self):
         failed = dict.fromkeys(["unoptimized", "dev", "O3", "unchecked", "Rust"], ("returned 1", ""))
-        self.assertEqual(self.judge(**failed, interpreter=("the interpreter returned 1", ""))[:2], ([], []))
+        self.assertEqual(self.judge(**failed, interpreter=("the interpreter returned 1", ""))[:2], ([], ["interpreter"]))
 
     def test_a_check_stops_only_what_has_checks(self):
         others = [way for way in WAYS if way != "unchecked"]
@@ -134,6 +136,11 @@ class Judging(unittest.TestCase):
             self.assertIn("interpreter", self.judge(unoptimized=(first, "1\n"), interpreter=fault)[1])
         self.assertEqual(self.judge(interpreter=fault), (WAYS, ["interpreter"], []))
 
+    def test_an_interpreter_that_fails_itself(self):
+        for ending in ("died of signal 11", "returned 1", "panicked", random_tests.NO_MESSAGE):
+            compared, wrong, _ = self.judge(interpreter=(f"the interpreter {ending}", ""))
+            self.assertEqual((compared, wrong), (["dev", "O3", "unchecked", "Rust"], ["interpreter"]))
+
     def test_a_fault_may_only_return_or_panic(self):
         for ending in ("died of signal 11", random_tests.NO_MESSAGE, "ran out of time", "aborted: HeapOverflow", "deadlocked"):
             results = dict.fromkeys(["unoptimized", *WAYS], (ending, "1\n"))
@@ -142,6 +149,61 @@ class Judging(unittest.TestCase):
         for ending in ("returned 0", "panicked"):
             results = dict.fromkeys(["unoptimized", *WAYS], (ending, "1\n"))
             self.assertEqual(random_tests.judge(results, "faults")[1], [])
+
+
+class Testing(unittest.TestCase):
+    """What becomes of a program that a compiler fails on."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+
+    def outcome(self, compiling=lambda cases: None, running=lambda case: None):
+        """What the test gives if these raise what a compiler would, and the cases of each program that it compiled."""
+        same, compiled = dict.fromkeys(["unoptimized", *WAYS], ("returned 0", "1\n")), []
+
+        def compile(program, _):
+            compiled.append(program.cases())
+            compiling(program.cases())
+
+        def run_case(_, program, case, folder):
+            running(case)
+            return same
+
+        with mock.patch.object(random_tests, "run_case", run_case), contextlib.redirect_stdout(io.StringIO()):
+            result = random_tests.test(mock.Mock(compile=compile), Program.parse(1, "order", CASES))
+        return *result, compiled
+
+    def test_a_program_that_only_fails_whole(self):
+        def compiling(cases):
+            if len(cases) == 2:
+                raise random_tests.Stuck("Rattle crashed", "exit status -11")
+
+        compared, others, findings, compiled = self.outcome(compiling)
+        self.assertEqual((compared, others["Rattle crashed"], compiled), ({}, 1, [[101, 102]]))
+        self.assertEqual([(found["case"], found["what"], found["known"]) for found in findings], [(0, "Rattle crashed", "")])
+        kept = Path("random/1-order-0")
+        self.assertEqual((kept / "report.txt").read_text(), "exit status -11")
+        self.assertTrue(all(f"mod case{case} " in (kept / "cases.rt").read_text() for case in (101, 102)))
+
+    def test_the_cases_before_a_failure_count(self):
+        def running(case):
+            if case == 102:
+                raise random_tests.Stuck("Rattle refused later what it had accepted", "no")
+
+        compared, _, findings, _ = self.outcome(running=running)
+        self.assertEqual((compared["O3"], len(findings)), (1, 1))
+
+    def test_a_case_that_rust_fails_on_costs_no_other(self):
+        def compiling(cases):
+            if 101 in cases:
+                raise random_tests.Stuck("Rust crashed", "")
+
+        compared, others, findings, compiled = self.outcome(compiling)
+        self.assertEqual((compared["O3"], others["Rust crashed"], findings), (1, 1, []))
+        self.assertEqual(compiled, [[101, 102], [101], [102]])
 
 
 class Explaining(unittest.TestCase):
@@ -190,6 +252,19 @@ class Explaining(unittest.TestCase):
             # Rust compared elements too, but with the sides swapped.
             self.assertEqual(random_tests.explain(call, ours, ours.replace("#1007 #11", "#11 #1007")), "")
         for call in ("x.eq(&loud(0))", "(&mut x).ne([loud(0)].into_iter())"):
+            self.assertEqual(random_tests.explain(call, ours, rust), "")
+
+    def test_a_character_that_only_rust_looks_at(self):
+        source = "drain(x.split_inclusive(|c:char|seen(c)<'a').rev());"
+        from_both_ends = "{ let mut p = x.split_inclusive(|c:char|seen(c)<'a'); show(&(p.next(), p.next_back())); }"
+        ours = "'x': char\n'a': char\n\"a\": &str\n'b': char\n\"b\": &str\n0 live\n"
+        rust = "'x': char\n'z': char\n'a': char\n\"a\": &str\n'b': char\n'b': char\n\"b\": &str\n0 live\n"
+        others = [ours.replace("'a'", "'c'"), ours.replace("'b': char\n", ""), ours.replace('"b"', '"c"')]
+        for call in (source, from_both_ends):
+            self.only_explains("RT5", call, ours, rust, *others)
+        for other in (rust.replace("'z': char\n", "'z': char\n'y': char\n"), rust.replace("'a': char\n", ""), rust + "'a': char\n"):
+            self.assertEqual(random_tests.explain(source, ours, other), "", other)
+        for call in ("x.split_inclusive(',').rev()", "x.split_inclusive(|c:char|seen(c)<'a')"):
             self.assertEqual(random_tests.explain(call, ours, rust), "")
 
     def test_an_iterator_that_keeps_what_has_ended(self):
@@ -253,18 +328,19 @@ class Explaining(unittest.TestCase):
 
 
 class Adding(unittest.TestCase):
-    def reasons(self, machines, *findings, without=None):
-        """Why the night fails, if one machine compared everything but this, and found these."""
+    def reasons(self, machines, *findings, without=None, event="workflow_dispatch", count=5):
+        """Why the night fails, if one machine compared everything but this so often, and found these."""
         done = {topic: [way for way in random_tests.ways_to_run(topic) if (topic, way) != without] for topic in [PLAIN, *TOPICS]}
-        found = [[topic, dict.fromkeys(ways, 5), {}, []] for topic, ways in done.items()]
+        found = [[topic, dict.fromkeys(ways, count), {}, []] for topic, ways in done.items()]
         found.append(["order", {}, {}, findings])
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as out:
             (Path(folder) / "random-0").mkdir()
             (Path(folder) / "random-0/result.json").write_text(json.dumps(found), encoding="utf-8")
-            failed = random_tests.add_up(machines, folder)
+            with mock.patch.dict(os.environ, GITHUB_EVENT_NAME=event):
+                failed = random_tests.add_up(machines, folder)
         self.said = out.getvalue()
-        verdict, *reasons = out.getvalue().split("\n\n")[-1].splitlines()
-        self.assertEqual((verdict, failed), ("FAIL", True) if reasons else ("PASS", False))
+        self.verdict, *reasons = out.getvalue().split("\n\n")[-1].splitlines()
+        self.assertEqual((self.verdict[:5], failed), ("FAIL ", True) if reasons else ("PASS ", False))
         return reasons
 
     def test_a_disagreement(self):
@@ -279,9 +355,20 @@ class Adding(unittest.TestCase):
         self.assertEqual(len(self.reasons(1, known, known | {"known": ""})), 1)
 
     def test_what_did_not_happen(self):
-        self.assertEqual(self.reasons(2), ["- 1 of 2 machines gave a result"])
+        self.assertEqual(self.reasons(2), ["- 1 of 2 machines compared anything"])
+        self.assertIn("- 0 of 1 machines compared anything", self.reasons(1, count=0))
         for missing in (("order", "O3"), (PLAIN, "unchecked")):
             self.assertEqual(self.reasons(1, without=missing), ["- {}: nothing was compared with {}".format(*missing)])
+
+    def test_a_night_with_too_few(self):
+        ways = sum(len(random_tests.ways_to_run(topic)) for topic in [PLAIN, *TOPICS])
+        enough = random_tests.NIGHT // ways + 1
+        for event, count, reasons, verdict in (
+            ("schedule", 1, ["- too few comparisons"], f"FAIL {ways} comparisons, and a night needs 300,000"),
+            ("workflow_dispatch", 1, [], f"PASS {ways} comparisons, and a night needs 300,000"),
+            ("schedule", enough, [], f"PASS {enough * ways:,} comparisons"),
+        ):
+            self.assertEqual((self.reasons(1, event=event, count=count), self.verdict), (reasons, verdict))
 
 
 if __name__ == "__main__":

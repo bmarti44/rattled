@@ -102,6 +102,17 @@ def with_ended(ours, rust):
     return (rust, rust) if same else (ours, rust)
 
 
+def without_last_asked(ours, rust):
+    """Leaves out each character that only Rust's closure saw, if the line after it is the one that ours has there."""
+    lines, others, kept = ours.split("\n"), rust.split("\n"), []
+    while others:
+        expected = "".join(lines[len(kept) : len(kept) + 1])
+        if expected and others[0] != expected and others[1:2] == [expected] and re.fullmatch("'.+': char", others[0]):
+            del others[0]
+        kept.append(others.pop(0))
+    return ours, "\n".join(kept)
+
+
 # For each known problem, what a program has to have for it to show, and what it changes in the output: the text that
 # this finds, and what to put there so that both sides are the same. Or a function makes them so, from ours and Rust's.
 KNOWN = {
@@ -111,7 +122,7 @@ KNOWN = {
     "RT2": (r"\bArc::new[^\0]*\w==\w", r"^eq (#\d+) \1\n", ""),
     "RT3": (r"\bBinaryHeap::", r"^(partial_)?cmp #\d+ #\d+\n", ""),
     "RT4": (r"\{x:#?\?\}", r'^".*\b(Once|FlattenCompat) \{.*": String$|^".*\bItem \{ opt: .*": String$', "an iterator"),
-    "RT5": (r"\.split_inclusive\(.*\)\.rev\(\)", r"^'.+': char\n", ""),
+    "RT5": (r"\.split_inclusive\(\|c:char\|seen\(c\).*\.(rev|next_back)\(\)", without_last_asked),
     "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
     # An argument that is a reference is none of an iterator's. No program has `(&mut x).eq(..)`.
     "RT7": (r"\bx\.(eq|ne)\((?![&\"])", without_comparing),
@@ -125,6 +136,7 @@ ASKS_TOO_MUCH = re.compile(r"(\b(reserve|repeat|with_capacity)\(|\bvec!\[[^;\n]*
 
 COMPILING = 120  # seconds for one step of a compiler
 RUNNING = 10  # seconds for one run
+NIGHT = 300_000  # comparisons that a night has to finish. The first ones finished 390,000 to 720,000.
 
 
 class Stuck(Exception):
@@ -411,8 +423,8 @@ def judge(results, topic=""):
         else:
             compared.append(way)
             wrong += [way] if results[way] != first else []
-        # An undefined step is wrong, even with nothing to compare it with.
-        if results[way][0].startswith("faulted") and way not in wrong:
+        # An undefined step is wrong, even with nothing to compare it with, and so is an interpreter that fails itself.
+        if re.match(r"faulted|the interpreter (?!ran out of )", results[way][0]) and way not in wrong:
             wrong.append(way)
     if topic == "faults":
         unclear = [way for way, (ending, _) in results.items() if way != "Rust" and not ending.startswith(CLEAR)]
@@ -446,10 +458,10 @@ def ran_out_of_memory(source, texts):
 
 
 def keep(program, what, case, texts):
-    """Keeps a finding: the program, with only this case, and every output."""
+    """Keeps a finding: the program, with only this case, or whole for the case 0, and every output."""
     folder = Path("random") / f"{program.seed}-{program.topic}-{case}"
     folder.mkdir(parents=True)
-    program = program.only([case])
+    program = program.only([case]) if case else program
     program.write(folder)
     for name, text in texts.items():
         (folder / f"{name}.txt").write_text(text, encoding="utf-8")
@@ -464,17 +476,19 @@ def test(compilers, program):
     try:
         with tempfile.TemporaryDirectory() as scratch:
             compilers.compile(program, Path(scratch))
-            tried = {case: run_case(compilers, program, case, Path(scratch)) for case in program.cases()}
+            for case in program.cases():
+                tried[case] = run_case(compilers, program, case, Path(scratch))
     except Stuck as stuck:
         (what, report), cases = stuck.args, program.cases()
-        if len(cases) > 1:  # Which of them is to blame?
+        if what.startswith("Rattle"):  # It is kept whole, since a part of it may not show this.
+            others[what] += 1
+            findings.append(keep(program, what, 0, {"report": report}))
+        elif len(cases) > 1:  # Which of them is to blame?
             for half in (cases[: len(cases) // 2], cases[len(cases) // 2 :]):
                 for total, part in zip((compared, others, findings), test(compilers, program.only(half))):
                     total += part
         else:
             others[what] += 1
-            if what.startswith("Rattle"):
-                findings.append(keep(program, what, cases[0], {"report": report}))
     others["refused"] += made - len(program.cases())
     for case, results in tried.items():
         ways, wrong, reasons = judge(results, program.topic)
@@ -512,9 +526,10 @@ def night(tools, first, minutes):
 
 def add_up(machines, folder):
     """Prints what these machines compared and found. Gives whether anything is wrong."""
-    files = list(Path(folder).rglob("result.json"))  # one artifact alone gets no folder of its own
+    # One artifact alone gets no folder of its own.
+    results = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("result.json")]
     compared, others, alike = {topic: Counter() for topic in [PLAIN, *TOPICS]}, Counter(), {}
-    for topic, ways, reasons, findings in [it for file in files for it in json.loads(file.read_text(encoding="utf-8"))]:
+    for topic, ways, reasons, findings in [it for result in results for it in result]:
         compared[topic].update(ways)
         others.update(reasons)
         for found in findings:
@@ -525,19 +540,24 @@ def add_up(machines, folder):
         print(f"| {topic} | " + " | ".join(str(ways[way]) for way in WAYS) + " |")
     print("\nNot compared: " + ", ".join(f"{reason} {count}" for reason, count in others.most_common()) + "\n")
 
-    wrong = [f"{len(files)} of {machines} machines gave a result"] if len(files) != machines else []
+    useful = sum(any(any(ways.values()) for _, ways, _, _ in result) for result in results)
+    wrong = [f"{useful} of {machines} machines compared anything"] if useful != machines else []
+    count = sum(sum(ways.values()) for ways in compared.values())
+    few = f", and a night needs {NIGHT:,}" if count < NIGHT else ""
+    if few and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        wrong.append("too few comparisons")
     for topic, counts in compared.items():
         missing = [way for way in ways_to_run(topic) if not counts[way]]
         wrong += [f"{topic}: nothing was compared with {' or '.join(missing)}"] if missing else []
     for (topic, what, known), places in sorted(alike.items()):
         seed, case = min(places)
         again = f"gh workflow run random-tests.yml -f seed={seed} -f topic={topic}"
-        line = f"{topic}: {what}, {len(places)} times. The first is seed {seed}, case {case}. Again: `{again}`"
+        line = f"{topic}: {what}, {len(places)} times. The first is seed {seed}, case {case or 'all'}. Again: `{again}`"
         if known:
             print(f"Known, {known}. {line}\n")
         else:
             wrong.append(f"NEW. {line}")
-    print("\n".join(["FAIL", *(f"- {reason}" for reason in wrong)] if wrong else ["PASS"]))
+    print("\n".join([f"{'FAIL' if wrong else 'PASS'} {count:,} comparisons{few}", *(f"- {reason}" for reason in wrong)]))
     return bool(wrong)
 
 

@@ -325,7 +325,7 @@ In a few places the library does something else than Rust's, whose documentation
 - **The default hasher of a `HashMap` or a `HashSet` isn't SipHash,** though its seed differs from run to run. A program that takes keys from an adversary, like a server, should ask for `RandomState`. [What the default gives away](../../library/std/README.md#collections)
 - **A `BinaryHeap` compares its elements in another order,** and sometimes more often.
 - **The `Debug` text of some iterators is another,** as of those from `iter::once`, `flat_map` and `flatten`.
-- **`split_inclusive(f).rev()` on text doesn't call `f` on the last character.**
+- **`split_inclusive(f)` on text doesn't call `f` on the last character if it is asked from the back,** as by `rev` or `next_back`.
 - **`take(n).rev()` drops the elements that it skips from last to first,** also those of an array.
 - **A method that Rust runs through `fold`, such as `for_each`, `count` or `max`, drops an adapter's source before its closure.** So in `iter.map(f).count()`, `iter` goes before `f`. In Rust, `f` goes first, though not in `max` and its like if there is no item.
 - **An iterator's `eq` and `ne` compare elements until two differ,** even if both lengths are known and differ. So less can be left in `x` after `(&mut x).ne(y)`.
