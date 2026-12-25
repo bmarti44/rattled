@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- A thread takes only its own trap or a fatal signal, and no unmarked thread notices.
 --
@@ -23,7 +24,7 @@ from X86.Init use eqBits, eqNat, eqOption, eqPair, !◌, ◌==◌, ◌∈◌
 from X86.Proofs.Basics use and_left, and_right, by_cases, by_option, eq_of_beq, false_of_not
 use X86.Std.List
 use X86.Std.Option
-from X86User.Abi.Signal use SIGKILL, SIGPIPE, Signo
+from X86User.Abi.Signal use SIGPIPE, Signo
 from X86User.Linux.Interface use SigInfo, eqSigInfo
 from X86User.Linux.Return use State-deliverable
 from X86User.Linux.Signal.Pending use
@@ -126,10 +127,11 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
         (λ on. simp on unfold sigismember in bit-zero 64 (signo - 1))
         λ off. simp off (held_is_hidden kernel slot group own found signo held)
 
-  lacks_kill : is_some kernel.groupExit && sigismember set SIGKILL ≡ false
+  is_shut : (signo : Signo) → is_some kernel.groupExit && sigismember set signo ≡ false
   unfolding State-deliverable sigismember
-  lacks_kill =
-      by_option kernel.groupExit (λ alive. rw alive) λ _ ending. simp ending (bit-zero 64 8)
+  is_shut signo =
+      by_option kernel.groupExit (λ alive. rw alive)
+        λ _ ending. simp ending (bit-zero 64 (signo - 1))
 
   abbrev is_offered : SigInfo → Bool
   is_offered it = isFor (State.task kernel slot).tid it && sigismember set it.signo
@@ -149,7 +151,7 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
   unfolding State-nextSignal
   next_is_fatal it next =
       let facts = mem_filter is_offered kernel.pending (of_find? _ _ next).0 in
-      (offered_is_fatal kernel slot group own found set is_hidden lacks_held lacks_kill it
+      (offered_is_fatal kernel slot group own found set is_hidden lacks_held is_shut it
           (all_of_mem (known_in group kernel.groupExit kernel.tasks) facts.0 group.only_known)
           facts.1,
         is_alive it facts.1)
@@ -299,6 +301,7 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
     pipe_can_change = group.pipe_can_change;
     blocks_pipe = group.blocks_pipe;
     masks = group.masks;
+    ignores_child = group.ignores_child;
     has_no_handler = group.has_no_handler;
     is_not_replaced = group.is_not_replaced;
     listed = group.listed;

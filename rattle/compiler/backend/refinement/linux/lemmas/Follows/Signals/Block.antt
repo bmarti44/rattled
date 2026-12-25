@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- `rt_sigprocmask` blocks more signals. The model answers it itself, with one notice.
 
@@ -59,7 +60,7 @@ from X86.State.Translation use AccessKind
 from X86.Std.BitVec use toNat_lt, toNat_ofNat
 use X86.Std.Option as Maybe
 from X86User.Abi.Signal use
-    SIGCONT, SIGILL, SIGKILL, SIGPIPE, SIGSTOP, SIGTRAP, SIGTSTP, SIGTTIN, SIGTTOU, Signo
+    SIGCHLD, SIGCONT, SIGILL, SIGKILL, SIGPIPE, SIGSTOP, SIGTRAP, SIGTSTP, SIGTTIN, SIGTTOU, Signo
 use X86User.Abi.Sysno
 from X86User.Linux.Interface use Notice, SigInfo
 from X86User.Linux.Mm.UserCopy use copyFromUser
@@ -144,14 +145,20 @@ mod _ (set : U64) (allowed : may_block (toNat set % 2 ^ 32) ≡ true) where
         is_blockable (it.blocked ||| set) signo (grind_qf only holds, grind_qf only holds)
           ∙ grind_qf only (is_in, bit-or it.blocked set (signo - 1)))
 
-  keeps_pipe : (blocks_pipe : Bool) (it : KernelTask)
-      → HasMask blocks_pipe it
-      → HasMask blocks_pipe (blocking set it)
+  pub lacks_child : sigismember set SIGCHLD ≡ false
+  unfolding test_bit
+  lacks_child = lacks SIGCHLD omega refl
+
+  keeps_mask : (blocks : Bool × Bool) (it : KernelTask)
+      → HasMask blocks it
+      → HasMask blocks (blocking set it)
   unfolding KernelTask-setBlocked sigismember
-  keeps_pipe _ it (none_saved, same) = (none_saved,
+  keeps_mask _ it (none_saved, same) = (none_saved,
       (is_blockable (it.blocked ||| set) SIGPIPE (refl, refl)
         ∙ grind_qf only (same.0, may_hold_each SIGPIPE, bit-or it.blocked set 12),
-      kill_is_unblockable (it.blocked ||| set)))
+      kill_is_unblockable (it.blocked ||| set),
+      is_blockable (it.blocked ||| set) SIGCHLD (refl, refl)
+        ∙ grind_qf only (same.2, lacks_child, bit-or it.blocked set 16)))
 
   keeps_held :
       (slot : ℕ) (tasks : List KernelTask) → KeepsHeld tasks (updated slot (blocking set) tasks)
@@ -206,7 +213,7 @@ mod _ (set : U64) (allowed : may_block (toNat set % 2 ^ 32) ≡ true) where
           Becomes slot first now kernel now.events (record stay.local { mood = masked set }))
         (λ i. record now.kernel { tasks = same i; picked = none })
         (changes_entry slot (blocking set) (λ _. (refl, refl, λ it. it, refl)) first sees none
-          (masked set) (keeps_held slot now.kernel.tasks) keeps_pipe (blocking set h.0,
+          (masked set) (keeps_held slot now.kernel.tasks) keeps_mask (blocking set h.0,
             updated_own slot (blocking set) (λ _. refl) now.kernel.tasks
               ∙ ap (Maybe.map (blocking set)) h.1,
             h.2,

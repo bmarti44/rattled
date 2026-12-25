@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- A trap ends the process, whatever signals it began with blocked or ignored.
 --
@@ -17,7 +18,7 @@ from Rattle.linux.specs.Lemmas.Follows.Rules use
 from Rattle.linux.specs.Lemmas.Follows.Scene use IsSeating, Scene, Sees, Setup, ends_with, sleeps_on
 from Rattle.linux.specs.Lemmas.Follows.Signals.Exit use wp_exit_group
 from Rattle.linux.specs.Lemmas.Follows.Signals.Held use
-    held_is_blocked, kill_is_unblockable, stays_blocked, updated_holds
+    held_is_blocked, kill_is_unblockable, same_bit, stays_blocked, updated_holds
 from Rattle.linux.specs.Lemmas.Follows.Signals.Lists use
     none_or_some, none_passes, updated, updated_lets_through, updated_other, updated_own
 from Rattle.linux.specs.Lemmas.Follows.Signals.Quiet use task_is, trap_is_for
@@ -46,7 +47,7 @@ use X86.Std.List
 use X86.Std.Option
 from X86User.Abi.Flags use has
 from X86User.Abi.Signal use
-    ILL_ILLOPN, SA_IMMUTABLE, SIGKILL, SIGPIPE, SIGSTOP, SIG_DFL, SIG_IGN, SI_KERNEL, Signo
+    ILL_ILLOPN, SA_IMMUTABLE, SIGCHLD, SIGKILL, SIGPIPE, SIGSTOP, SIG_DFL, SIG_IGN, SI_KERNEL, Signo
 from X86User.Linux.Interface use ExitStatus, ExitStatus-nextProgram, SigInfo, eqSigInfo
 from X86User.Linux.Monad use M, void
 from X86User.Linux.Return use
@@ -240,6 +241,7 @@ mod _ (is_panic : Bool) {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : 
             pipe_can_change = old.pipe_can_change;
             blocks_pipe = old.blocks_pipe;
             masks = old.masks;
+            ignores_child = old.ignores_child;
             has_no_handler = old.has_no_handler;
             is_not_replaced = old.is_not_replaced;
             listed = old.listed;
@@ -296,8 +298,9 @@ mod _ (is_panic : Bool) {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : 
         → ((signo : Signo)
             → stays_default now.world signo ≡ true
             → Table.get actions signo ≡ Table.get now.kernel.actions signo)
+        → Table.get actions SIGCHLD ≡ Table.get now.kernel.actions SIGCHLD
         → IsGroup now.world (record now.kernel.current { actions = actions; unkillable = false })
-    with_actions _ usual soft same =
+    with_actions _ usual soft same same_child =
         let old = sees.scene.group in
         record {
           is_usual = old.is_usual;
@@ -310,6 +313,10 @@ mod _ (is_panic : Bool) {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : 
           pipe_can_change = soft;
           blocks_pipe = old.blocks_pipe;
           masks = old.masks;
+          ignores_child =
+              (ap (λ (it : Sigaction). it.handler == SIG_DFL || it.handler == SIG_IGN) same_child
+                  ∙ old.ignores_child.0,
+                old.ignores_child.1);
           has_no_handler = usual;
           is_not_replaced = old.is_not_replaced;
           listed = old.listed;
@@ -328,7 +335,7 @@ mod _ (is_panic : Bool) {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : 
           (record {
             is_group =
                 with_actions now.kernel.actions sees.scene.group.has_no_handler
-                  sees.scene.group.pipe_can_change λ _ _. refl;
+                  sees.scene.group.pipe_can_change (λ _ _. refl) refl;
             entry = own;
             found = found;
             has_number = refl;
@@ -402,14 +409,19 @@ mod _ (is_panic : Bool) {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : 
           (record {
             is_group =
                 updated_is_group slot f keeps
-                  (with_actions actions no_handler soft λ signo kills.
-                    get_set_other now.kernel.actions (trap_signo is_panic) signo action
-                      (grind_qf only kills))
+                  (with_actions actions no_handler soft
+                    (λ signo kills.
+                      get_set_other now.kernel.actions (trap_signo is_panic) signo action
+                        (grind_qf only kills))
+                    (get_set_other now.kernel.actions (trap_signo is_panic) SIGCHLD action
+                      (grind_qf only tt)))
                   holds
-                  λ _ mask. (mask.0,
-                    (keeps_pipe_bit is_panic own.blocked
-                      ∙ (sees.scene.group.masks own (of_find? _ now.kernel.tasks found).0).1.0,
-                    kill_is_unblockable _));
+                  λ _ mask.
+                    let listed = (of_find? _ now.kernel.tasks found).0 in
+                    let was = (sees.scene.group.masks.1 own listed).1 in
+                    (mask.0,
+                      (keeps_pipe_bit is_panic own.blocked ∙ was.0, kill_is_unblockable _,
+                        same_bit is_panic own.blocked SIGCHLD (grind_qf only tt) ∙ was.2));
             entry = f own;
             found = updated_own slot f (λ _. refl) now.kernel.tasks ∙ ap (Option.map f) found;
             has_number = refl;

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- Putting a new thread on the kernel's lists.
 
@@ -8,7 +9,7 @@ from Rattle.linux.specs.Executable use Subscription
 from Rattle.linux.specs.Lemmas.Follows.Follows use Spawns
 from Rattle.linux.specs.Lemmas.Follows.Group use
     Feels, HasMask, IsGroup, IsMask, IsPlainTask, IsSpared, KeepsHeld, aims_at, all_let_through,
-    calm, is_held, is_quiet, is_trap_for, listing, may_spawn, threatens
+    blocks_in, calm, is_held, is_quiet, is_trap_for, listing, may_spawn, threatens
 from Rattle.linux.specs.Lemmas.Follows.Mapping.Windows use in_window
 from Rattle.linux.specs.Lemmas.Follows.Rules use
     accounts_event, all_snoc, assigned_other, assigned_own, memory_unchanged, other_id, own_task,
@@ -166,7 +167,7 @@ mod _ {world : Subscription} (old : ProcessState) (is_group : IsGroup world old)
 
   adding_is_group :
       may_spawn world ≡ true
-      → IsMask is_group.blocks_pipe parent.blocked
+      → IsMask (blocks_in is_group) parent.blocked
       → KeepsHeld old.tasks group.tasks
       → IsGroup world group
   unfolding KernelTask-new
@@ -180,8 +181,13 @@ mod _ {world : Subscription} (old : ProcessState) (is_group : IsGroup world old)
     pipe_can_change = is_group.pipe_can_change;
     blocks_pipe = is_group.blocks_pipe;
     masks =
-        forall_mem_cons {P = HasMask is_group.blocks_pipe} {y = newcomer} (refl, inherited)
-          is_group.masks;
+        (is_group.masks.0,
+          forall_mem_cons {P = HasMask (blocks_in is_group)} {y = newcomer} (refl, inherited)
+            is_group.masks.1);
+    ignores_child = (is_group.ignores_child.0,
+        λ alive.
+          let first = is_group.ignores_child.1 alive in
+          (first.0, still_listed 0 first.0 first.1, first.2));
     has_no_handler = is_group.has_no_handler;
     is_not_replaced = is_group.is_not_replaced;
     listed = record {
@@ -301,7 +307,7 @@ mod _ {setup : Setup} {slot : ℕ} {local : Local setup} {now : Scene setup}
 
   mod _ (registers : Registers) (child : UserRegs) (parent : KernelTask)
       (quiet : is_quiet local.mood ≡ true) (spared : IsSpared now.kernel.current parent)
-      (inherited : IsMask sees.scene.group.blocks_pipe parent.blocked)
+      (inherited : IsMask (blocks_in sees.scene.group) parent.blocked)
       (holds : KeepsHeld now.kernel.tasks (child_of parent new number ∷ now.kernel.tasks))
       (same_filter : (call : ℕ) (args : List U64)
         → all_let_through now.kernel.tasks call args ≡ true

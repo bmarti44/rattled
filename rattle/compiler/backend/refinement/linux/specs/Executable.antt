@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- The theorem about an executable: on x86-64 Linux, it does only what its MIR allows.
 
@@ -43,7 +44,8 @@ from X86User.Abi.Commands use RLIMIT_STACK
 use X86User.Abi.Elf
 from X86User.Abi.Elf use File
 from X86User.Abi.Flags use MADV_DONTNEED
-from X86User.Abi.Signal use SIGABRT, SIGKILL, SIGPIPE, SIGQUIT, SIGRTMIN, SIGXCPU, SIGXFSZ
+from X86User.Abi.Signal use
+    SIGABRT, SIGCHLD, SIGKILL, SIGPIPE, SIGQUIT, SIGRTMIN, SIGXCPU, SIGXFSZ
 use X86User.Abi.Sysno
 from X86User.Abi.Sysno use
     Sysno, clone, epoll_pwait, epoll_pwait2, exit, exit_group, futex, getrlimit, madvise, mmap,
@@ -247,18 +249,25 @@ hear it _ = it
 
 -- A fatal signal may arrive at any time. So may one of `signals`, and a read may take it. Taking
 -- signal 0 only looks.
+-- SIGCHLD may arrive at any time too, with any details, if it names the first thread. Linux aims it
+-- at the thread that has the child, or else at the first one that lives. As programs can't start
+-- others, only the first thread can have a child: one from before `exec`, or one that lost its
+-- parent, if this is process 1 of a container or a subreaper.
 -- A futex call may serve its waiters in any order, as under a real-time policy.
 abbrev pub may_act : Subscription → Option WorldAction → Bool
 may_act it (some (WorldAction.signal pid details)) =
-    is_fatal it pid details.signo || sigismember it.signals details.signo
+    is_fatal it pid details.signo
+    || sigismember it.signals details.signo
+    || eqb details.signo SIGCHLD && details.target == pid
 may_act it (some (WorldAction.take _ _ signal)) = eqb signal 0 || sigismember it.signals signal
 may_act _ (some (WorldAction.wakeOrder _ _)) = true
 may_act _ _ = false
 
 -- The world may give any answer to a system call, and a write may raise SIGPIPE. It may kill the
--- process, but never has to, and it may order wakes. No other signal arrives without a
--- subscription, and nothing changes the process's memory or stack limit. So this assumes that the
--- process has no special file open, such as `/proc/self/mem`. No proof checks that.
+-- process, but never has to, it may tell the first thread of a child's end, and it may order wakes.
+-- No other signal arrives without a subscription, and nothing changes the process's memory or stack
+-- limit. So this assumes that the process has no special file open, such as `/proc/self/mem`. No
+-- proof checks that.
 abbrev pub outside : HangingCalls → World interface Subscription
 outside may_hang = record {
   Initial = λ _ _. Unit;

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- A thread dies of any signal that it finds. If it is the only one, no other can take the signal
 -- first, so a call that was cut short never starts again.
@@ -106,7 +107,7 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ)
       → (listing (updated slot restored kernel.tasks) slot ≡ some (restored own))
         × (is_threatened kernel.pending (restored own) ≡ is_threatened kernel.pending own)
   when_restored own found =
-      let unsaved = (group.masks own (of_find? _ kernel.tasks found).0).0 in
+      let unsaved = (group.masks.1 own (of_find? _ kernel.tasks found).0).0 in
       (updated_own slot restored (λ _. refl) kernel.tasks ∙ ap (Option.map restored) found,
         λ i. is_threatened kernel.pending (restored (record own { savedMask = unsaved i })))
 
