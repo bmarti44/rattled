@@ -372,6 +372,7 @@ allowances = [
   ("io::pipe::impl-Write-for-PipeWriter::write_vectored", calls_named [ "writev" ]),
   ("io::pipe::pipe", calls_named [ "pipe2" ]),
   ("io::read", calls_named [ "read" ]),
+  ("io::read_exact", calls_named [ "read" ]),
   ("io::reading::Read::by_ref", allocations),
   ("io::reading::Read::bytes", allocations),
   ("io::reading::Read::chain", allocations),

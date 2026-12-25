@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Exact` uses its lemmas too.
 
 -- Reading a descriptor to its end.
 from RattleGenerated.Prelude use ThisTarget
@@ -20,10 +21,10 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-abbrev as_answer : Result ℕ io-Errno → Answer ℕ
+abbrev pub as_answer : Result ℕ io-Errno → Answer ℕ
 as_answer result = described result λ errno. errno.field-0
 
-same_answer : (answer : ℤ)
+pub same_answer : (answer : ℤ)
     → as_answer (decode Ok (λ error. Err (record { field-0 = error })) answer) ≡ decode Ok Err answer
 same_answer (pos _) = refl
 same_answer (negsuc _) = refl

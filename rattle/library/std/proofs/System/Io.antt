@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `read_exact` has its proof too.
 
 -- Reading and writing files.
 
@@ -13,6 +14,7 @@ pub mod Spare
 pub mod Parts
 pub mod Filling
 pub mod ToEnd
+pub mod Exact
 pub mod Streams
 pub mod Copying
 pub mod Buffers
