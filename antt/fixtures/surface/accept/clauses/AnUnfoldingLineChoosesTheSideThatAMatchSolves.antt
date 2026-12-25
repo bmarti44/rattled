@@ -1,0 +1,178 @@
+-- expect: accept
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A stated limit (docs/elaborator/matches/s03.md, 3.6): an `unfolding` line can turn a side of an index equation into a variable, and so choose which side a match solves.
+-- Along a loop the two functions compute to different values. Each `agree` proves them equal at every argument, by the clause that both satisfy.
+-- That needs a right side which means the same term under both lines: see the last module.
+data S¹ : Type 0 where
+  base : S¹
+  loop : (i : 𝕀) → S¹ [ i = 0 ↦ base | i = 1 ↦ base ]
+
+same : S¹ → S¹
+same x = x
+
+other : S¹ → S¹
+other x = x
+
+mod Plain where
+  data E : S¹ → Type 0 where
+    e : (x : S¹) → E (same x)
+
+  shut : (y : S¹) → E y → S¹
+  shut y (e x) = x
+
+  opened : (y : S¹) → E y → S¹
+  unfolding same
+  opened y (e x) = x
+
+  along : (i : 𝕀) → E (loop i)
+  unfolding same
+  along i = fcoe 0 i (j. E (loop j)) (e base)
+
+  shut_value : (i : 𝕀) → Id S¹ (shut (loop i) (along i)) base
+  unfolding shut along
+  shut_value i = refl
+
+  opened_value : (i : 𝕀) → Id S¹ (opened (loop i) (along i)) (loop i)
+  unfolding opened along
+  opened_value i = refl
+
+  agree : (y : S¹) (s : E y) → Id S¹ (shut y s) (opened y s)
+  unfolding shut opened same
+  agree y (e x) = refl
+
+  -- (so what is proved of one function carries over to the other)
+  path : (y : S¹) (s : E y) (i : 𝕀) → S¹ [ i = 0 ↦ shut y s | i = 1 ↦ opened y s ]
+  unfolding shut opened same
+  path y (e x) = λ i. x
+
+  carried : (P : ((y : S¹) → E y → S¹) → Type 0) → P shut → P opened
+  carried P p = coe 0 1 (i. P (λ y s. path y s i)) p
+
+  -- a plain `elim` solves the argument from outside, which only the line lets it do
+  plain : (y : S¹) → E y → S¹
+  unfolding same
+  plain y s = elim s [ e x ↦ x ]
+
+  plain_value : (i : 𝕀) → Id S¹ (plain (loop i) (along i)) (loop i)
+  unfolding plain along
+  plain_value i = refl
+
+  agree_plain : (y : S¹) (s : E y) → Id S¹ (shut y s) (plain y s)
+  unfolding shut plain same
+  agree_plain y (e x) = refl
+
+-- the unfolded value keeps no trace of `T`
+mod ACoercion where
+  T : 𝕀 → Type 0
+  T i = S¹
+
+  data E : T 1 → Type 0 where
+    e : (x : T 0) → E (coe 0 1 (i. T i) x)
+
+  shut : (y : T 1) → E y → T 0
+  shut y (e x) = x
+
+  opened : (y : T 1) → E y → T 0
+  unfolding T
+  opened y (e x) = x
+
+  at_0 : S¹ → T 0
+  unfolding T
+  at_0 x = x
+
+  at_1 : S¹ → T 1
+  unfolding T
+  at_1 x = x
+
+  along : (i : 𝕀) → E (at_1 (loop i))
+  unfolding T at_1
+  along i = fcoe 0 i (j. E (loop j)) (e base)
+
+  shut_value : (i : 𝕀) → Id (T 0) (shut (at_1 (loop i)) (along i)) (at_0 base)
+  unfolding shut along T at_0 at_1
+  shut_value i = refl
+
+  opened_value : (i : 𝕀) → Id (T 0) (opened (at_1 (loop i)) (along i)) (at_0 (loop i))
+  unfolding opened along T at_0 at_1
+  opened_value i = refl
+
+  agree : (y : T 1) (s : E y) → Id (T 0) (shut y s) (opened y s)
+  unfolding shut opened T
+  agree y (e x) = refl
+
+-- without `same` this match is refused; the two lines that are left give one value
+mod APair where
+  data E : S¹ × S¹ → Type 0 where
+    e : (p : S¹ × S¹) → E (same p.0 , p.1)
+
+  by_same : (y : S¹) → E (y , other y) → S¹ × S¹
+  unfolding same
+  by_same y (e p) = p
+
+  by_both : (y : S¹) → E (y , other y) → S¹ × S¹
+  unfolding same other
+  by_both y (e p) = p
+
+  along : (i : 𝕀) → E (loop i , other (loop i))
+  unfolding same other
+  along i = fcoe 0 i (j. E (loop j , loop j)) (e (base , base))
+
+  by_same_value : (i : 𝕀) → Id (S¹ × S¹) (by_same (loop i) (along i)) (loop i , loop i)
+  unfolding by_same along same other
+  by_same_value i = refl
+
+  by_both_value : (i : 𝕀) → Id (S¹ × S¹) (by_both (loop i) (along i)) (loop i , loop i)
+  unfolding by_both along same other
+  by_both_value i = refl
+
+  agree : (y : S¹) (s : E (y , other y)) → Id (S¹ × S¹) (by_same y s) (by_both y s)
+  unfolding by_same by_both same other
+  agree y (e p) = refl
+
+mod APairOfTwoFields where
+  data E : S¹ × S¹ → Type 0 where
+    e : (x z : S¹) → E (same x , z)
+
+  shut : (y : S¹) → E (y , other y) → S¹ × S¹
+  shut y (e x z) = (x , z)
+
+  opened : (y : S¹) → E (y , other y) → S¹ × S¹
+  unfolding same
+  opened y (e x z) = (x , z)
+
+  along : (i : 𝕀) → E (loop i , other (loop i))
+  unfolding same other
+  along i = fcoe 0 i (j. E (loop j , loop j)) (e base base)
+
+  shut_value : (i : 𝕀) → Id (S¹ × S¹) (shut (loop i) (along i)) (base , base)
+  unfolding shut along same other
+  shut_value i = refl
+
+  opened_value : (i : 𝕀) → Id (S¹ × S¹) (opened (loop i) (along i)) (loop i , loop i)
+  unfolding opened along same other
+  opened_value i = refl
+
+  agree : (y : S¹) (s : E (y , other y)) → Id (S¹ × S¹) (shut y s) (opened y s)
+  unfolding shut opened same other
+  agree y (e x z) = refl
+
+-- Why the right side must mean the same term. This is another open row, E107 of docs/soundness-record.md, and it needs no match:
+-- `search` takes the last given that fits, and `d` fits only under the line. So one text gives two functions that are not equal.
+mod ATacticChooses where
+  data Two (y : S¹) : Type 0 where
+    one two : Two y
+
+  shut : (x : S¹) → Two (same x) → Two x → Two (same x)
+  shut x c d = search
+
+  opened : (x : S¹) → Two (same x) → Two x → Two (same x)
+  unfolding same
+  opened x c d = search
+
+  data Empty : Type 0 where
+
+  unequal : Id (Two (same base)) (shut base one two) (opened base one two) → Empty
+  unfolding shut opened same
+  unequal q = elim q [ ]

@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a module is new.
+-- Changed by the Rattled project: two modules are new.
 
 mod ABlankBehindAllThatIsMatchedNeedNotBeRead
 mod ABlankIsDecidedThroughAComponentOfAFieldsCurrentValue
@@ -190,6 +190,7 @@ mod AnIndexThatALemmaMovesAndABlankNeedTheSecondAttempt
 mod AnInnerRecursionMovesWhatAnOuterOneKeeps
 mod AnIndexThatALemmaMovesAndAnOmittedImplicitNeedTheSecondAttempt
 mod AnOpenImplicitInACaseThatSiblingsShare
+mod AnUnfoldingLineChoosesTheSideThatAMatchSolves
 mod AnUnwrittenKeptPositionIsTypedOverTheHypothesissEarlierOneTwin
 mod BareElimNamesAHypothesisAtACompoundParameter
 mod BlockOfAOneClauseFunction
