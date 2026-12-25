@@ -146,3 +146,8 @@ fn valid_returned<'a>() -> impl Fn(&'a u8) -> &'a u8 + 'static { |x| x }
 struct Step<T> { run: Box<dyn Fn(T) -> T> }
 fn boxed_at_once<'a>(x: &'a u8) -> &'a u8 { let step = Step { run: Box::new(|x: &'a u8| x) }; (step.run)(x) }
 fn without_static<'a>(x: &'a u8) -> &'a u8 { fn on<T, F: Fn(T) -> T>(f: F, it: T) -> T { f(it) } on(|x| x, x) }
+
+// Why that isn't lifted by asking only that the result outlives the argument: a `&'r C` says here that what `C` gives
+// lasts for `'r` too. So with a `C` that repeats a `&'x u8`, a second closure could return its own `&'x u8` at `'r`.
+
+fn bad_repeating<'x>(x: &'x u8) -> &'static u8 { tie(|x: &'x u8| x, |_, x: &'x u8| x).put(x) }

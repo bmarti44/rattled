@@ -208,4 +208,10 @@ error: a lifetime may not live long enough
 142 | fn valid_returned<'a>() -> impl Fn(&'a u8) -> &'a u8 + 'static { |x| x }
     | ^
 
-found 33 errors
+error: a lifetime may not live long enough
+   --> given.rt:153:54
+    |
+153 | fn bad_repeating<'x>(x: &'x u8) -> &'static u8 { tie(|x: &'x u8| x, |_, x: &'x u8| x).put(x) }
+    |                                                      ^^^^^^^^^^^^^
+
+found 34 errors
