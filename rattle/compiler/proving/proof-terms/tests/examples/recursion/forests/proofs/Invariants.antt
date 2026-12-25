@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size's lemma takes the declarations.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
@@ -8,7 +9,6 @@ from Rattle.forests.contracts use walk-Generics
 use Rattle.forests.crate.given as given
 from Rattle.forests.specs use Summary, depth_above
 from Rattle.forests.types use Chain, End, Link
-from RattleGenerated.Linking use no_declarations
 from RattleOwnership.Model use Model
 from RattleOwnership.References use MutValue, RefValue
 from RattleStatements.Proofs.Settled use by_induction
@@ -36,7 +36,7 @@ abbrev pub along_second-size : (T : Type 0) (first second : RefValue (Chain T)) 
 along_second-size T _ second = links T second.now
 
 pub along_second-size-settled {𝓁} : given.along_second-size-settled-goal {𝓁} along_second-size
-along_second-size-settled g _ _ = Chain-size-settled {𝓁} g.T.Value g.T.decode (no_declarations {𝓁}) _ _ _
+along_second-size-settled g D _ _ = Chain-size-settled {𝓁} g.T.Value g.T.decode D _ _ _
 
 abbrev pub walk {𝓁} : (g : walk-Generics {𝓁}) → given.walk-given {𝓁, _} g
 walk g = record { links = λ _. Unit {0}; links-measure = λ now. links g.T.Value now.chain }

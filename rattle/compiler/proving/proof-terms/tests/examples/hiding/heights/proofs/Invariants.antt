@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size's lemma takes the declarations.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
@@ -8,7 +9,6 @@ from Rattle.heights.crate.given use
     Loaded-is_parametric-goal, climb-given, climb_from-size-settled-goal
 from Rattle.piles.contracts use Pile-read-Hidden, Pile-read_maps, Pile-read_maps-Hidden
 from RattleDescriptions.Function use no_ends
-from RattleGenerated.Linking use no_declarations
 from RattleOwnership.Model use Model, left_of, right_of
 from RattleOwnership.References use RefValue
 from native.List use length, length-map
@@ -28,11 +28,11 @@ first_field model = left_of (right_of model)
 
 mod _ {𝓁} ⦃piles : Pile-read-Hidden {𝓁}⦄ ⦃law : Pile-read_maps-Hidden {𝓁}⦄ where
   pub climb_from-size-settled : climb_from-size-settled-goal {𝓁} climb_from-size
-  climb_from-size-settled g ends all =
+  climb_from-size-settled g D ends all =
       let at_ends =
-        Pile-read_maps {𝓁} (no_declarations {𝓁}) g.T.Value ends (g.T.decode ends) (left_of all) in
+        Pile-read_maps {𝓁} D g.T.Value ends (g.T.decode ends) (left_of all) in
       let at_none =
-        Pile-read_maps {𝓁} (no_declarations {𝓁}) g.T.Value ends (g.T.decode (no_ends {𝓁}))
+        Pile-read_maps {𝓁} D g.T.Value ends (g.T.decode (no_ends {𝓁}))
           (left_of all) in
       grind (at_ends, at_none, length-map)
 

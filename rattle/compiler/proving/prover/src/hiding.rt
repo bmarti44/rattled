@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a comment says what a size may depend on.
 
 //! Keeps a type's private fields out of its crate's contracts.
 //!
@@ -339,8 +340,8 @@ fn cited_in(library: &ItemPath, definition: &Definition) -> BTreeSet<(ItemId, Na
     cited
 }
 
-/// `λ D T .. ends. reader no_declarations T .. no_ends`. A size may depend on neither, and nobody could
-/// show that of an unknown reader.
+/// `λ D T .. ends. reader no_declarations T .. no_ends`. A size may not depend on the ends, and nobody could
+/// show that of an unknown reader. It may on the declarations, but each user of a hidden type reads it by this.
 #[never_panics]
 fn as_reader(reader: Term, parameters: usize) -> Term {
     let mut body = reader.apply(linking("no_declarations"));

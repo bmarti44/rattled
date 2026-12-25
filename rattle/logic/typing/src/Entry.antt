@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 -- From a function's goal to the first context of its derivation.
 mod Entry {𝓁} where
@@ -88,9 +89,10 @@ pub record Subject : Type (𝓁 + 3) where
   pub terms : contract.Generics → ⦃D : Declarations⦄ → List (Option Concrete)
   -- Of every `&` in the function.
 
-abbrev pub size_by : (f : FunctionContract) → Option (Size f) → f.Generics → Ends → Model → ℕ
+abbrev pub size_by :
+    ⦃D : Declarations⦄ (f : FunctionContract) → Option (Size f) → f.Generics → Ends → Model → ℕ
 size_by _ none _ _ _ = 0
-size_by _ (some size) g π m = size.of g π m
+size_by ⦃D⦄ _ (some size) g π m = size.of g D π m
 
 abbrev pub as_operands : (parameters : Name) → Model → Values → List Evaluated
 as_operands (args T rest) m values =
@@ -469,7 +471,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       → Type 𝓁
   IsTotalWithin _ none _ _ c x this m = (c.stated x).IsTotal this m
   IsTotalWithin _ (some size) at_most g c x this m =
-      (c.stated x).IsTotal this m × size.of g this.ends m < suc at_most
+      (c.stated x).IsTotal this m × size.of g S.declarations this.ends m < suc at_most
 
   pub within_is :
       (f : FunctionContract) (size : Option (Size f)) (at_most : ℕ) (g : f.Generics) (c : Callable)

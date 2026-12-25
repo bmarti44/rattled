@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 -- What each item's proof has to show. For a function that its crate doesn't export, only this says that it
 -- meets its contract.
@@ -24,6 +25,7 @@ from RattleDescriptions.Spec {𝓁} use
     no_triple, read_as, read_changing, signature_in, some_clauses, source_run
 from RattleDescriptions.Use {𝓁} use Basics, Law, Use, UsesHold
 from RattleLanguage.Syntax use Function
+from RattleLanguage.Types use Declarations
 from RattleOwnership.Formula {𝓁} use Row
 from RattleOwnership.Model use Model
 from RattleOwnership.Setting {𝓁} use Setting, the_declarations
@@ -74,9 +76,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   MayRoam f = AreGranted (permissions_if f.is_confined)
 
 abbrev pub within_size :
-    (f : FunctionContract) → Option (Size f) → (at_most : ℕ) → f.Generics → Callable → Callable
+    ⦃D : Declarations⦄
+    → (f : FunctionContract) → Option (Size f) → (at_most : ℕ) → f.Generics → Callable → Callable
 within_size _ none _ _ c = c
-within_size _ (some size) at_most g c = total_below (size.of g) (suc at_most) c
+within_size ⦃D⦄ _ (some size) at_most g c = total_below (size.of g D) (suc at_most) c
 
 -- A function in a cycle of total calls has a size.
 abbrev pub Goal : ⦃R : Resources⦄ ⦃S : Setting⦄

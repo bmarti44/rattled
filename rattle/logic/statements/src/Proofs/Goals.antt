@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 -- A goal gives every spec that its contract stands for.
 
@@ -290,8 +291,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
     at_any_size none goal g witnesses own wanted below room granted bounds =
         at_size none goal g 0 witnesses own wanted.may wanted.is_total below (room 1) granted bounds
     at_any_size (some size) goal g witnesses own wanted below room granted bounds =
-        at_some_size (its_trees g) (its g).callable own wanted (size.of g)
-          (λ x. ((its g).callable.stated x).IsTotal) (size.is_settled g) (λ _ _ _ h. h)
+        at_some_size (its_trees g) (its g).callable own wanted (size.of g S.declarations)
+          (λ x. ((its g).callable.stated x).IsTotal) (size.is_settled g S.declarations) (λ _ _ _ h. h)
           λ n.
             at_size (some size) goal g n witnesses own wanted.may wanted.is_total below
               (room (suc n)) granted bounds
@@ -304,18 +305,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         → AllSatisfied (bounds_at G.markers is_total witnesses (its g).constraints)
         → Meets (its_trees g) (
             row_at
-              (total_below (size.of g) limit (its g).callable)
+              (total_below (size.of g S.declarations) limit (its g).callable)
               (record { is_total = is_total; may = may })
               own)
     in_cycle size goal g witnesses own may below (suc n) is_total room granted bounds =
         at_size (some size) goal g n witnesses own may is_total below (λ _. room) granted bounds
     in_cycle size _ g _ own may _ zero true _ _ _ =
-        never_total (its_trees g) (total_below (size.of g) 0 (its g).callable) own may
+        never_total (its_trees g) (total_below (size.of g S.declarations) 0 (its g).callable) own may
           λ _ _ _ h. let less = h.1 in omega only less
     in_cycle size goal g witnesses own may below zero false _ granted bounds =
         at_some_size (its_trees g) (its g).callable own (record { is_total = false; may = may })
-          (size.of g) (λ x. ((total_below (size.of g) 0 (its g).callable).stated x).IsTotal)
-          (size.is_settled g) (λ _ _ _ h. h.0)
+          (size.of g S.declarations) (λ x. ((total_below (size.of g S.declarations) 0 (its g).callable).stated x).IsTotal)
+          (size.is_settled g S.declarations) (λ _ _ _ h. h.0)
           λ n.
             at_size (some size) goal g n witnesses own may false below (λ e. absurd (cc only e))
               granted bounds

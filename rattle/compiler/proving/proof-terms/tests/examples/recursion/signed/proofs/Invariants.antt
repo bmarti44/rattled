@@ -1,0 +1,24 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.signed.specs use Shape
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.List use List
+
+abbrev pub count_down-size : ℤ → ℕ
+count_down-size (pos n) = n
+count_down-size (negsuc _) = 0
+
+abbrev pub is_walked-size : RefValue (List ℤ) → ℕ
+is_walked-size all = length all.now
+
+abbrev pub Tree-impl-Drop-drop-size : Shape → ℕ
+Tree-impl-Drop-drop-size shape = shape.depth
+
+abbrev pub is_leaf_at_last-size : RefValue Shape → ℕ
+is_leaf_at_last-size tree = tree.now.depth

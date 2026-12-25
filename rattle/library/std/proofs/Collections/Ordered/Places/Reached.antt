@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size's lemma takes the declarations.
 
 -- A position that names an entry leads to it, so following it ends and doesn't panic.
 from RattleGenerated.Prelude use ThisTarget
@@ -18,8 +19,8 @@ from std.Path use sym, ◌∙◌
 
 pub collections-btree_map-editing-impl-Node-K-V-hold_at-loop-rest-settled :
     needs.collections-btree_map-editing-impl-Node-K-V-hold_at-loop-rest-settled-goal
-collections-btree_map-editing-impl-Node-K-V-hold_at-loop-rest-settled g _ ends models =
-    sym (settled g.K g.V ends (mut_now models.node)) ∙ settled g.K g.V _ (mut_now models.node)
+collections-btree_map-editing-impl-Node-K-V-hold_at-loop-rest-settled g D ends models =
+    sym (settled D g.K g.V ends (mut_now models.node)) ∙ settled D g.K g.V _ (mut_now models.node)
 
 pub collections-btree_map-editing-impl-Node-K-V-hold_at-loop-rest-smaller :
     needs.collections-btree_map-editing-impl-Node-K-V-hold_at-loop-rest-smaller-goal

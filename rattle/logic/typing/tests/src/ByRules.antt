@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size takes the build's declarations.
 
 -- Whole functions that are proved by hand with the typing rules: calls, recursion and a panic.
 --
@@ -90,8 +91,8 @@ settle-contract = not_generic_contract 2 (gives_three λ _. Lift {0, 𝓁} ⊥)
 
 abbrev pub settle-size : Size settle-contract
 settle-size = record {
-  of = λ _. on_models [ bool_source ] ℕ λ again. cond again 1 0;
-  is_settled = λ _ _ _. refl;
+  of = λ _ _. on_models [ bool_source ] ℕ λ again. cond again 1 0;
+  is_settled = λ _ _ _ _. refl;
 }
 
 abbrev pub settle-subject : Subject

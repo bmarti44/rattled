@@ -1,0 +1,14 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, ℕ
+
+pub record Shape : Type 0 where
+  pub len : ℕ
+  pub depth : ℕ
+
+abbrev pub leaf : ℕ → Shape
+leaf len = record { len = len; depth = 0 }
+
+abbrev pub node : Shape → Shape
+node child = record { len = child.len; depth = suc child.depth }
