@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a divisor in brackets, since `1/*&N` opens a comment.
 
 //! Borrows that escape or conflict, through signatures, `std`, `impl Trait` and generic associated types.
 //!
@@ -248,6 +249,6 @@ run_promotion: $promotion*4
 promotion:
     { let r: &'static _ = &$constant; same(&r, &r); }
     { let r: &'static mut _ = &mut $constant; same(&r, &r); }
-constant: 1u8 N one() L O P L.key Loud::C ($constant+$constant) (1/$constant) [$constant] [$constant;2] [$constant][0] [$constant][..] ($constant,1) ($constant,1).1 Some($constant) Guard($constant) Cell::new($constant) (0..$constant) (0..=$constant) &$constant *&$constant {$constant} String::new() \"a\"[..] const{$constant}
+constant: 1u8 N one() L O P L.key Loud::C ($constant+$constant) (1/($constant)) [$constant] [$constant;2] [$constant][0] [$constant][..] ($constant,1) ($constant,1).1 Some($constant) Guard($constant) Cell::new($constant) (0..$constant) (0..=$constant) &$constant *&$constant {$constant} String::new() \"a\"[..] const{$constant}
     if true { $constant } else { $constant }
 ";
