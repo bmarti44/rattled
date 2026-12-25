@@ -280,7 +280,7 @@ Pinning is part of the language, so futures are polled through `&pin mut` refere
 - **Inline assembly**: [An `asm fn`](../logic/assembly/README.md) contains machine code that is verified against its contract.
 - **Borrow checking**: [The borrow checker](../compiler/borrowck/README.md) tracks loans separately along each path, so returning a borrow in one branch doesn't block the others.
 
-See the READMEs for [`core`](../library/core/README.md) and [`std`](../library/std/README.md) to learn about the standard library.
+See the READMEs for [`core`](../library/core/README.md) and [`std`](../library/std/README.md) to learn about the standard library. Before you write a helper for bytes, text or IO, look in [this table](../../skills/rattle/SKILL.md#helpers-that-you-neednt-write).
 
 ## What is missing
 
