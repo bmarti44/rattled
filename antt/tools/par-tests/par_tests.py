@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `--pool ²` is called incorrectly, and no crash.
+# Changed by the Rattled project: `--pool ²` is called incorrectly, and no crash. `--share` runs a part of the programs.
 
 """Runs the workspace's test programs side by side instead of one after another.
 
@@ -10,7 +10,8 @@
 sixteen at a time, took nine and a half.
 
     par_tests.py build LIST [--skip PACKAGE:TARGET]... -- SCOPE...       build the programs, write what to run to LIST
-    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE]   run them, N at a time
+    par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N]
+                                                                         run them, --pool at a time
     par_tests.py --cases                                                 test this tool on stand-ins; builds nothing
 
 SCOPE is what 'cargo test' takes to say which packages: --workspace, or -p NAME.
@@ -40,6 +41,9 @@ A line that starts with '#' is a comment. The program is asked for its ignored t
 list is an error: it would otherwise run nothing and look as if it had passed. So is a program that is not in LIST,
 and a program with no name under it.
 --without checks FILE in the same way and runs none of its tests, so that a run without them still finds a stale name.
+
+--share 1/2 runs the first of every two programs, in the order in which they start, and 2/2 the others. So two machines
+that were given the same programs run each of them once.
 
 Exit status: 0, every program passed, at once or in that second run. 1, at least one failed. 2, nothing can be said: wrong usage, the build
 failed, a --skip or a line of FILE names nothing, or there is no program to run.
@@ -290,12 +294,12 @@ def ignored_tests(programs, path):
 
 
 def run(argv):
-    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE]"
+    usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N]"
     if not argv or len(argv) % 2 == 0:
         stop(usage)
     options = dict(zip(argv[1::2], argv[2::2], strict=False))
     if (
-        set(options) - {"--pool", "--ignored", "--without"}
+        set(options) - {"--pool", "--ignored", "--without", "--share"}
         or {"--ignored", "--without"} <= set(options)
         or len(options) != len(argv) // 2
     ):
@@ -304,6 +308,9 @@ def run(argv):
         not options.get("--pool", "16").isdecimal()
         or int(options.get("--pool", "16")) < 1
     ):
+        stop(usage)
+    share = re.fullmatch(r"([1-9])/([1-9])", options.get("--share", "1/1"))
+    if not share or share[1] > share[2]:
         stop(usage)
     pool = int(options.get("--pool") or pool_that_fits())
     try:
@@ -317,10 +324,17 @@ def run(argv):
     if "--ignored" in options:
         programs += ignored
     listed = slow_first()
+    # (cargo lists the programs as it built them, which differs from machine to machine, so a share goes by the names)
     ordered = sorted(
         programs,
-        key=lambda p: listed.index(p["name"]) if p["name"] in listed else len(listed),
-    )
+        key=lambda p: (
+            listed.index(p["name"]) if p["name"] in listed else len(listed),
+            p["name"],
+            p["shown"],
+        ),
+    )[int(share[1]) - 1 :: int(share[2])]
+    if not ordered:
+        stop("there is no program for this share")
     began, failed, took, again, passed = time.monotonic(), [], {}, [], []
 
     def tell(p, status, said):
@@ -357,7 +371,7 @@ def run(argv):
     longest = sorted(took.items(), key=lambda x: -x[1])
     print(
         "   %d test programs, %d at a time: %.0f s by the clock; their own times add up to %.0f s"
-        % (len(programs), pool, wall, sum(took.values()))
+        % (len(ordered), pool, wall, sum(took.values()))
     )
     print("   the longest: " + "; ".join("%s %.0f s" % x for x in longest[:5]))
     if names_tests:
@@ -381,7 +395,7 @@ def run(argv):
     if failed:
         print(
             "TEST PROGRAMS FAILED (%d of %d): %s"
-            % (len(failed), len(programs), " ".join(sorted(failed)))
+            % (len(failed), len(ordered), " ".join(sorted(failed)))
         )
         print(
             "Each one's output stands above, after its line 'Running', and ends with a line 'error: test failed' that says what to give 'cargo test' to run it again."
@@ -441,6 +455,33 @@ def cases():
             "error: test failed, to rerun pass `-p p --test bad`" in o,
         )
         expect("the others still run", "ran-after-the-failure" in o)
+        # (each share gets the list in another order, as from another machine; a package's library and its program may
+        # have one name)
+        library, main = (
+            {**stand_in(name, "true"), "name": "p:twin"} for name in ("library", "main")
+        )
+        shares = [
+            outcome(list_, "--share", share)
+            for list_, share in (
+                ([bad, after, ok, library, main], "1/2"),
+                ([main, library, ok, bad, after], "2/2"),
+            )
+        ]
+        for name in ("bad", "after", "ok", "library", "main"):
+            expect(
+                "each program runs in one share, whatever the order of the list",
+                [o.count("Running tests/%s.rs (" % name) for _, o in shares]
+                in ([0, 1], [1, 0]),
+            )
+        expect(
+            "only the share with the failing program fails",
+            sorted(s for s, _ in shares) == [0, 1],
+        )
+        for share in ("0/2", "3/2", "1", "2/2"):
+            expect(
+                "a share that there is not, or that is empty: status 2",
+                outcome([ok], "--share", share)[0] == 2,
+            )
         s, o = outcome([killed, ok])
         expect(
             "a program that a signal ends is a failure",
@@ -647,5 +688,5 @@ if __name__ == "__main__":
         run(sys.argv[2:])
     else:
         stop(
-            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] | --cases"
+            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] | --cases"
         )

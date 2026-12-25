@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, and Miri's
-# records hold the key that miri.sh gives.
+# records hold the key that miri.sh gives. --part runs a third of a whole run.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -11,6 +11,8 @@
 #   ./devloop.sh --landing     # an ordinary landing's gate: all but what "What --landing leaves out" below lists
 #   ./devloop.sh --landing --kernel   # the same, and the steps for a change to a kernel
 #   ./devloop.sh antt-terms   # one crate (--landing applies to it too)
+#   ./devloop.sh --part=N     # one of three parts of the whole run, for three machines: 1 has all but the audit builds
+#                              # and half of the test programs, 2 the other half, and 3 the audit builds (AUDITS below)
 #   FMT_CHECK=1 ./devloop.sh   # reviewers: check formatting and Cargo.lock instead of rewriting them
 #
 # Steps, in the order of the log: the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> the tests of API misuse with
@@ -64,13 +66,15 @@ echo "== build dirs: ${ISOLATED}"
 
 LANDING=""
 KERNEL=""
+PART=""
 CRATE=""
 for arg in "$@"; do
   case "$arg" in
     --landing) LANDING=1 ;;
     --kernel) KERNEL=1 ;;
+    --part=[123]) PART=${arg#*=} ;;
     -*)
-      echo "devloop.sh: unknown option $arg (there are two: --landing and --kernel)" >&2
+      echo "devloop.sh: unknown option $arg (there are three: --landing, --kernel and --part=1, 2 or 3)" >&2
       exit 2
       ;;
     *)
@@ -82,6 +86,10 @@ for arg in "$@"; do
       ;;
   esac
 done
+if [[ -n "$PART" && -n "$LANDING$KERNEL$CRATE" ]]; then
+  echo "devloop.sh: --part is of the whole run, so it stands alone" >&2
+  exit 2
+fi
 if [[ -n "$CRATE" ]]; then SCOPE=(-p "$CRATE"); else SCOPE=(--workspace); fi
 
 # The steps for a change to a kernel: the whole run has them, and a --landing run of the workspace when --kernel says so.
@@ -260,7 +268,7 @@ the_tests() {
   # At most sixteen programs at a time: several gates may share a machine. DEVLOOP_TEST_POOL overrides.
   python3 tools/par-tests/par_tests.py run "$ISOLATED/test-programs.json" ${DEVLOOP_TEST_POOL:+--pool "$DEVLOOP_TEST_POOL"} \
     ${ELAB_CUT:+--without tools/par-tests/landing-skip-tests.txt} \
-    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt}
+    ${ELAB_LONG:+--ignored tools/par-tests/landing-skip-tests.txt} ${PART:+--share "$PART/2"}
 }
 the_recursion_audit() {
   echo "== every recursion checks the stack budget, is a loop, or is excused with a reason (tools/recursion-audit)"
@@ -342,10 +350,18 @@ fi
 if [[ -z "$LANDING" && ( -z "$CRATE" || "$CRATE" == antt-judge ) ]]; then
   AUDITS+=(the_judges_builds)
 fi
-lane clippy clippy
-for l in "${AUDITS[@]}"; do lane "$l" "$l"; done
-lane release the_release_profile
-lane recursion-audit the_recursion_audit
+for l in "${AUDITS[@]}"; do [[ "$PART" == [12] ]] || lane "$l" "$l"; done
+if [[ "$PART" == 3 ]]; then
+  for l in "${AUDITS[@]}"; do join "$l"; done
+  echo "devloop green — PART 3 OF 3: ${AUDITS[*]}"
+  exit
+fi
+[[ -z "$PART" ]] || AUDITS=()
+if [[ "$PART" != 2 ]]; then
+  lane clippy clippy
+  lane release the_release_profile
+  lane recursion-audit the_recursion_audit
+fi
 
 echo "== the test programs are built (tools/par-tests/par_tests.py build); the long steps run in the background and are reported further down"
 # Every target of the packages in scope but those that --landing leaves out, so that a test file added
@@ -355,6 +371,11 @@ SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
 python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" "${SKIPS[@]}" -- "${SCOPE[@]}"
 lane tests the_tests
+if [[ "$PART" == 2 ]]; then
+  join tests
+  echo "devloop green — PART 2 OF 3: half of the test programs"
+  exit
+fi
 
 join clippy
 for l in "${AUDITS[@]}"; do join "$l"; done
@@ -619,6 +640,7 @@ echo "== the tool that mends private names in public types (tools/shown-private)
 python3 tools/shown-private/migrate.py --self-test
 
 GREEN="devloop green${CRATE:+ ($CRATE)}"
+[[ -z "$PART" ]] || GREEN+=" — PART 1 OF 3: all but the audit builds, with half of the test programs"
 if [[ -n "$LANDING" ]]; then
   GREEN+=" — LANDING RUN"
   [[ ${#APPLIES[@]} -eq 0 ]] || GREEN+=": left out test target(s) ${APPLIES[*]}"

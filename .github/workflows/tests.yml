@@ -94,6 +94,10 @@ jobs:
     if: ${{ !inputs.targets }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - name: Get the commit and main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,14 +116,14 @@ jobs:
       - if: ${{ steps.gate.outputs.needed }}
         run: tools/ci/make-room 40
 
-      - name: Run AnTT's own gate, which takes 3 hours
+      - name: Run a third of AnTT's own gate
         if: ${{ steps.gate.outputs.needed }}
         env:
           FMT_CHECK: 1
         run: |
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
           (cd antt && rustup toolchain install)
-          tools/ci/measure.py antt antt/devloop.sh
+          tools/ci/measure.py antt antt/devloop.sh --part=${{ matrix.part }}
 
   model:
     if: ${{ !inputs.targets }}
