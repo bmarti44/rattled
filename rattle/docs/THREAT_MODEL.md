@@ -10,7 +10,7 @@ You still need to review the contracts and specifications, including any `lemmas
 
 Only a program for which [`verdict.sh TARGET`](../verdict.sh) prints `VERDICT` is verified, and every other build is a development build, even one that passes. The command takes the last commit, and builds the target and all below it from nothing. Then `antt-core`, a second program of AnTT's, checks all that the proof rests on again, with both of AnTT's kernels. What it prints says which executable and which commit that was, and what it assumes.
 
-A library can get a `VERDICT` too, but that says less, as [unlinked libraries](#known-holes) has. A program in a Bazel module of your own can't get one that counts yet, since the command only takes targets of this repository.
+A library can get a `VERDICT` too, but that says less, as [unlinked libraries](#known-holes) has. In a Bazel module of your own, the verdict is also of the other modules that its lock file names, and they are trusted like our own rules.
 
 ## What a verified build guarantees
 

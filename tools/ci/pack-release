@@ -37,6 +37,7 @@ git archive HEAD | tar -x -C "$work/$name"
 mkdir "$build"
 cp -L rattle/build/rattle "$build"
 echo "rattled $version for x86_64-linux, commit $(git rev-parse HEAD)" > "$build/VERSION"
+git --no-replace-objects ls-tree -r HEAD > "$build/files" # verdict.sh compares the release with it
 
 (cd rattle && bootstrap/notices.sh && bootstrap/pack-checked.sh)
 cp -R rattle/build/notices "$build"

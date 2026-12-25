@@ -2,12 +2,12 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# verdict.sh //PACKAGE[:NAME]: says whether a program or a library of this repository has a verdict that counts.
+# verdict.sh //PACKAGE[:NAME]: says whether a program or a library has a verdict that counts.
 #
-# It builds the target and all below it from the last commit, with a copy of build/rattle and nothing of any other
-# build. Then both of AnTT's kernels check again each file that the proof rests on. It ends with status 0 only if it
-# prints VERDICT, and then leaves the executable and the verdict's lists in build/verdicts. While it runs, it takes
-# about 10 GB in $TMPDIR.
+# The target is in the Bazel module that you call this from, or else in this one. It builds the target and all below it
+# from the last commit, with a copy of build/rattle and nothing of any other build. Then both of AnTT's kernels check
+# again each file that the proof rests on. It ends with status 0 only if it prints VERDICT, and then leaves the
+# executable and the verdict's lists in the module's build/verdicts. While it runs, it takes about 10 GB in $TMPDIR.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -21,18 +21,20 @@ fi
 package=${BASH_REMATCH[1]} name=${BASH_REMATCH[3]:-${BASH_REMATCH[1]##*/}}
 target=//$package:$name
 
-cd "$(dirname "$(realpath "$0")")"
-kept=$PWD/build/verdicts/$package/$name.verdict
+here=$(dirname "$(realpath "$0")")
+module=$(realpath .)
+until [ -f "$module/MODULE.bazel" ] || [ "$module" = / ]; do module=$(dirname "$module"); done
+[ "$module" != / ] || module=$here
+kept=$module/build/verdicts/$package/$name.verdict
 rm -rf "$kept"
 work=$(realpath "$(mktemp -d)")
-copy=$work/copy/rattle
 
 # No file of options counts, nor any cache but that of downloads, whose hashes Bazel checks.
-bazel=("$(command -v bazelisk || echo bazel)" --ignore_all_rc_files --output_base="$work/bazel")
+start=("$(command -v bazelisk || echo bazel)" --ignore_all_rc_files)
+bazel=("${start[@]}" --output_base="$work/bazel") checker=("${start[@]}" --output_base="$work/checker")
 common=(--lockfile_mode=error --repo_contents_cache=)
-options=("${common[@]}" --disk_cache= --remote_cache= --define checked=off --//bazel:rattle=//:bootstrapped
-  --@rules_rust//rust/toolchain/channel=nightly --incompatible_strict_action_env --sandbox_default_allow_network=false
-  --experimental_convenience_symlinks=ignore)
+options=("${common[@]}" --disk_cache= --remote_cache= --incompatible_strict_action_env
+  --sandbox_default_allow_network=false --experimental_convenience_symlinks=ignore)
 
 why="a command failed, and said why above"
 refuse() {
@@ -42,6 +44,7 @@ refuse() {
 end() {
   local status=$?
   [ ! -d "$work/bazel" ] || "${bazel[@]}" shutdown &> /dev/null || true
+  [ ! -d "$work/checker" ] || "${checker[@]}" shutdown &> /dev/null || true
   { chmod -R u+w "$work" && rm -rf "$work"; } || true
   [ $status != 0 ] || exit 0
   rm -rf "$kept"
@@ -51,23 +54,59 @@ end() {
 trap end EXIT
 trap 'refuse "it was stopped"' INT TERM HUP
 
-# The commit is what is built, so nothing that is saved in this folder meanwhile can get in.
-commit=$(git rev-parse HEAD) || refuse "it needs a git repository with a commit"
-changes=$(git status --porcelain --untracked-files=normal ..)
-if [ -n "$changes" ]; then
-  echo "$changes" >&2
-  refuse "some changes aren't in a commit, so commit them first"
+# take FOLDER TO: copies the last commit of the folder's repository, and sets `top` and `commit`. The copy is what is
+# built, so nothing that is saved meanwhile can get in.
+take() {
+  local changes files
+  mkdir "$2"
+  if [ -f "$1/build/files" ]; then
+    # A release has no repository, but what `git ls-tree` printed for its commit.
+    top=$(dirname "$1") commit=$(sed 's/.*, commit //' "$1/build/VERSION") files=$1/build/files
+    tar -c -C "$top" --exclude=./rattle/build . | tar -x -C "$2"
+  else
+    top=$(git -C "$1" rev-parse --show-toplevel) && commit=$(git -C "$top" rev-parse HEAD) ||
+      refuse "it needs a git repository with a commit"
+    changes=$(git -C "$top" status --porcelain --untracked-files=normal)
+    if [ -n "$changes" ]; then
+      echo "$changes" >&2
+      refuse "some changes aren't in a commit, so commit them first"
+    fi
+    git -C "$top" archive "$commit" | tar -x -C "$2"
+    files=$work/files
+    git -C "$top" --no-replace-objects ls-tree -r "$commit" > "$files"
+  fi
+  # Git's settings and attributes can leave a file out of an archive, or change its line ends.
+  [ "$(wc -l < "$files")" = "$(find "$2" ! -type d | wc -l)" ] &&
+    diff -q <(awk '$1 ~ /^100/ { print $3 }' "$files") \
+      <(cd "$2" && find . -type f | sort | git hash-object --no-filters --stdin-paths) > /dev/null ||
+    refuse "a copy has other files than the commit"
+}
+
+take "$here" "$work/rattled"
+rattled=$work/rattled/rattle ours=$commit
+mkdir "$rattled/build"
+cp -L "$here/build/rattle" "$rattled/build" || refuse "it needs the compiler in build/rattle"
+
+# The checker is built in our own module, which chooses its Rust compiler.
+cd "$rattled"
+nightly=--@rules_rust//rust/toolchain/channel=nightly
+"${checker[@]}" build "${options[@]}" "$nightly" @antt_src//:antt-core || refuse "antt-core doesn't build"
+core=$("${checker[@]}" info "${options[@]}" execution_root)/$("${checker[@]}" cquery "${options[@]}" "$nightly" \
+  --output=files @antt_src//:antt-core)
+"${checker[@]}" shutdown
+
+# Another module's own rules and versions count, but not which Rattled it names.
+if [ "$module" = "$here" ]; then
+  options+=(--//bazel:rattle=//:bootstrapped "$nightly")
+else
+  take "$module" "$work/copy"
+  cd "$work/copy${module#"$top"}"
+  [ -f MODULE.bazel.lock ] || refuse "the commit has no MODULE.bazel.lock, which holds other modules to their versions"
+  common+=(--override_module=rattle="$rattled")
+  options+=(--override_module=rattle="$rattled" --@rattle//bazel:rattle=@rattle//:bootstrapped)
 fi
-mkdir "$work/copy"
-git -C .. archive "$commit" | tar -x -C "$work/copy"
-# Git's settings and attributes can leave a file out of an archive, or change its line ends.
-[ "$(git -C .. ls-tree -r "$commit" | wc -l)" = "$(find "$work/copy" ! -type d | wc -l)" ] &&
-  diff -q <(git -C .. --no-replace-objects ls-tree -r "$commit" | awk '$1 ~ /^100/ { print $3 }') \
-    <(cd "$work/copy" && find . -type f | sort | git hash-object --no-filters --stdin-paths) > /dev/null ||
-  refuse "git archive gives other files than the commit has"
-mkdir "$copy/build"
-cp -L build/rattle "$copy/build" || refuse "it needs the compiler in build/rattle"
-cd "$copy"
+options+=(--define checked=off)
+copy=$PWD
 
 kind=$("${bazel[@]}" query "${common[@]}" --output=label_kind "$target") || refuse "Bazel finds no such target"
 case $kind in
@@ -76,12 +115,11 @@ case $kind in
   *) refuse "it is a ${kind% rule *}, and not a rattle_binary or a rattle_library" ;;
 esac
 "${bazel[@]}" build "${options[@]}" --norun_validations --output_groups=+verdict --build_event_publish_all_actions \
-  --build_event_json_file="$work/events" "//$package:$program" @antt_src//:antt-core ||
+  --build_event_json_file="$work/events" "//$package:$program" ||
   refuse "it doesn't build, or a proof of it fails"
 
 root=$("${bazel[@]}" info "${options[@]}" execution_root)
 made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/$package/$program
-core=$root/$("${bazel[@]}" cquery "${options[@]}" --output=files @antt_src//:antt-core)
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
 mapfile -t rests_on < "$made.verdict.rests_on"
 
@@ -154,6 +192,7 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
 {
   echo "VERDICT for $target"
   echo "source: commit $commit"
+  [ "$module" = "$here" ] || echo "library, logic and rules: Rattled's, commit $ours"
   echo "compiler: SHA-256 $(hash_of "$root/${rests_on[0]}"), which may be of another commit, and isn't itself verified"
   if [ "$program" = "$name" ]; then
     cp "$made" "$work/kept/$name"
@@ -177,6 +216,7 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
   echo "docs/THREAT_MODEL.md says what this means, and what it trusts."
 } > "$work/kept/$program.verdict.statement"
 mkdir -p "$(dirname "$kept")"
+echo '*' > "$module/build/verdicts/.gitignore" # or the next run would find a change
 statement=$(cat "$work/kept/$program.verdict.statement")
 mv -T "$work/kept" "$kept" || refuse "another run for it ended meanwhile"
 echo "$statement"

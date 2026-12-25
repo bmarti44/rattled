@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Runs ../../verdict.sh in a clone of this repository, once as it is, and then with one fault each time that it has to
-# refuse. It needs the network and an hour.
+# refuse, and then for a program in another module. It needs the network and an hour and a half.
 
 set -euo pipefail
 tree=$(realpath "$(dirname "$(realpath "$0")")/../../..")
@@ -28,7 +28,7 @@ cat > "$work/bin/bazelisk" << END
 set -euo pipefail
 [[ " \$* " != *" build "* ]] || set -- "\$@" --disk_cache="$work/cache"
 "$(command -v bazelisk)" "\$@"
-if [ -n "\${FAULT:-}" ] && [[ " \$* " == *" build "* ]]; then
+if [ -n "\${FAULT:-}" ] && [[ " \$* " == *" --output_groups=+verdict "* ]]; then
   cd "\${2#*=}"/execroot/_main/bazel-out/*/bin/$package
   chmod -R u+w ..
   eval "\$FAULT"
@@ -40,7 +40,7 @@ export PATH=$work/bin:$PATH
 # gives TARGET WORDS: there is a verdict, whose statement has these words.
 gives() {
   echo "== a verdict for $1"
-  ./verdict.sh "$1" > "$work/output" 2> "$work/errors" || { cat "$work/errors" "$work/output"; exit 1; }
+  "$work/copy/rattle/verdict.sh" "$1" > "$work/output" 2> "$work/errors" || { cat "$work/errors" "$work/output"; exit 1; }
   cat "$work/output"
   head -n 1 "$work/output" | grep -qF "VERDICT for $1" && grep -qF -- "$2" "$work/output"
 }
@@ -58,7 +58,7 @@ passes() {
 refused() {
   local name=${package##*/}
   echo "== no verdict: $1 ($2)"
-  if FAULT=${3:-} ./verdict.sh "//$package" > "$work/output" 2> "$work/errors"; then
+  if FAULT=${3:-} "$work/copy/rattle/verdict.sh" "//$package" > "$work/output" 2> "$work/errors"; then
     echo "expected a refusal"
     cat "$work/output"
     exit 1
@@ -101,7 +101,7 @@ package=build/scratch refused "Bazel finds no such target" "build/scratch"
 
 # Git writes other line ends than the commit has.
 git config core.autocrlf true
-refused "git archive gives other files" ""
+refused "a copy has other files than the commit" ""
 git config --unset core.autocrlf
 
 # Another run for the same target ends while this one runs.
@@ -141,4 +141,43 @@ grep -qF "Only rely on them from a program with its own verdict." "$work/output"
 gives //examples/exprc/cli "axioms: none"
 gives //tests/programs/assuming "nothing is proved of the executable"
 grep -qF "axioms: numbers::quotient " "$work/output"
+
+# A program in another module, whose MODULE.bazel names some other Rattled.
+mkdir -p "$work/own/tool/src"
+cd "$work/own"
+cp "$work/copy/rattle/.bazelversion" .
+cat > MODULE.bazel << END
+bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = "$tree/rattle")
+END
+cat > tool/BUILD.bazel << 'END'
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+rattle_binary(name = "tool", deps = ["@rattle//library/std"])
+END
+printf '#[never_panics]\nfn main() -> u8\n    ensures { result ≡ 3 }\n{\n    3\n}\n' > tool/src/main.rt
+git init -q
+git config user.name "The verdict's test"
+git config user.email test@example.invalid
+git add -A
+git commit -qm "A tool"
+package=tool refused "no MODULE.bazel.lock" ""
+"$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" build --nobuild \
+  --experimental_convenience_symlinks=ignore --@rattle//bazel:rattle=@rattle//:bootstrapped //tool
+"$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" shutdown
+git add -A
+git commit -qm "Its lock"
+ours=$(git -C "$work/copy" rev-parse HEAD)
+gives //tool "library, logic and rules: Rattled's, commit $ours"
+status=0
+build/verdicts/tool/tool.verdict/tool || status=$?
+[ $status = 3 ]
+[ -z "$(git status --porcelain)" ]
+
+# The same with a release, which has a list of its files in place of a repository.
+git -C "$work/copy" ls-tree -r HEAD > "$work/copy/rattle/build/files"
+echo "rattled 0.0.1 for x86_64-linux, commit $ours" > "$work/copy/rattle/build/VERSION"
+rm -rf "$work/copy/.git"
+gives //tool "library, logic and rules: Rattled's, commit $ours"
+echo "-- more" >> "$work/copy/rattle/logic/triples/src/Lib.antt"
+package=tool refused "a copy has other files than the commit" ""
 echo "passed"
