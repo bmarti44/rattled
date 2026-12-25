@@ -267,6 +267,25 @@ class Explaining(unittest.TestCase):
         for call in ("x.split_inclusive(',').rev()", "x.split_inclusive(|c:char|seen(c)<'a')"):
             self.assertEqual(random_tests.explain(call, ours, rust), "")
 
+    def test_a_step_that_counts_what_is_left(self):
+        ours = '"StepBy { iter: 1..5, step_minus_one: 2, first_take: true }": String\n1: u8\n'
+        source = 'let mut x = (1..5u8).step_by(3); show(&format!("{x:?}"));'
+        self.only_explains("RT4", source, ours, ours.replace("1..5", "1..2"), ours.replace("one: 2", "one: 3"))
+
+    def test_a_heap_that_gives_another_of_equal_elements(self):
+        made = "new 2#4\nnew 2#5\nnew 1#6\n"
+        ours = made + "cmp #6 #4\nSome(2#4): Option<Loud>\ndrop #4\ndrop #5\ndrop #6\n"
+        rust = made + "partial_cmp #4 #6\ncmp #4 #5\nSome(2#5): Option<Loud>\ndrop #5\ndrop #4\ndrop #6\n"
+        self.only_explains(
+            "RT3",
+            "BinaryHeap::from([loud(2),loud(2),loud(1)]).pop()",
+            ours,
+            rust,
+            ours.replace("2#4)", "1#6)"),  # not the largest
+            ours.replace("drop #5", "drop #4"),  # one is dropped twice, and one never
+            ours.replace("drop #5\ndrop #6", "drop #6\ndrop #5"),  # another order of what isn't equal
+        )
+
     def test_an_iterator_that_keeps_what_has_ended(self):
         ours = 'false: bool\n"(2, Fuse { iter: None })": String\n0 live\n'
         rust = ours.replace("None", "Some(5..=3)")

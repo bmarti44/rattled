@@ -95,6 +95,16 @@ def without_unused_clones(ours, rust):
     return "\n".join(kept), rust
 
 
+def without_heap_order(ours, rust):
+    """Leaves out each comparison. Names an element by its value if both drop the same ones, since equal ones may swap."""
+    kept = [re.sub(r"^(partial_)?cmp #\d+ #\d+\n", "", text, flags=re.MULTILINE) for text in (ours, rust)]
+    if len({tuple(sorted(re.findall(r"^drop #\d+$", text, re.MULTILINE))) for text in kept}) > 1:
+        return kept
+    # A clone's number is that of its original and 1000.
+    values = {int(number): value for value, number in re.findall(r"^new (\d+)#(\d+)$", ours, re.MULTILINE)}
+    return [re.sub(r"#(\d+)", lambda number: f"#{values.get(int(number[1]) % 1000, number[1])}", text) for text in kept]
+
+
 def with_ended(ours, rust):
     """Takes Rust's text for ours if it only shows an iterator where ours has a `Fuse` that dropped it."""
     ended = re.escape("Fuse { iter: None }")
@@ -120,8 +130,12 @@ KNOWN = {
     "FE40": (r"(^|\{ |\)\] )\[.*\].*=>|\blet \[", *DROPS),
     "RT1": (r"\.strip_(prefix|suffix)\(", r"^eq (#\d+) (#\d+)$", lambda eq: "eq " + " ".join(sorted(eq.groups()))),
     "RT2": (r"\bArc::new[^\0]*\w==\w", r"^eq (#\d+) \1\n", ""),
-    "RT3": (r"\bBinaryHeap::", r"^(partial_)?cmp #\d+ #\d+\n", ""),
-    "RT4": (r"\{x:#?\?\}", r'^".*\b(Once|FlattenCompat) \{.*": String$|^".*\bItem \{ opt: .*": String$', "an iterator"),
+    "RT3": (r"\bBinaryHeap::", without_heap_order),
+    "RT4": (
+        r"\{x:#?\?\}",
+        r'^".*\b(Once|FlattenCompat) \{.*": String$|^".*\bItem \{ opt: .*": String$|\bStepBy \{( |\\n +)iter: \d+\.\.\d+',
+        "an iterator",
+    ),
     "RT5": (r"\.split_inclusive\(\|c:char\|seen\(c\).*\.(rev|next_back)\(\)", without_last_asked),
     "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
     # An argument that is a reference is none of an iterator's. No program has `(&mut x).eq(..)`.
