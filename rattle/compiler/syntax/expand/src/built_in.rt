@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what a built-in macro's rule can write, and `pin!`'s variable.
+// Changed by the Rattled project: what a built-in macro's rule can write, and `pin!`'s variable, and
+// `if_cfg!`.
 
 //! What a rule writes if its body is `builtin # NAME MODULE`.
 //!
@@ -77,6 +78,14 @@ impl<'a> BuiltIn<'a> {
         }
         match self.name() {
             "cfg" => condition(first, conditions),
+            "if_cfg" => {
+                let nth = if holds(first, conditions)? { 1 } else { 2 };
+                let mut out = TokenBuf::new();
+                for value in &values(rule, matched, nth) {
+                    value.write(&mut out)?;
+                }
+                Ok(out)
+            }
             "if_debug_assertions" => self.if_debug_assertions(first, conditions),
             "pin" => self.pin(first),
             "env" => variable(first, conditions),
@@ -281,16 +290,18 @@ fn name_in(literal: Value<'_>) -> Result<String, Error> {
     text_of(literal.tokens.spelling(literal.first.index), false).ok_or(Error::NoRuleMatches)
 }
 
-/// `true` or `false`.
-fn condition(value: Value<'_>, conditions: Conditions<'_>) -> Result<TokenBuf, Error> {
+fn holds(value: Value<'_>, conditions: Conditions<'_>) -> Result<bool, Error> {
     let mut written = TokenBuf::new();
     value.write(&mut written)?;
     let tokens = Tokens::of(written.input())?;
-    let holds = conditions.holds(&tokens, 0, tokens.len())?;
+    conditions.holds(&tokens, 0, tokens.len())
+}
 
+/// `true` or `false`.
+fn condition(value: Value<'_>, conditions: Conditions<'_>) -> Result<TokenBuf, Error> {
     let mut out = TokenBuf::new();
     push_one(
-        if holds { "true" } else { "false" },
+        if holds(value, conditions)? { "true" } else { "false" },
         Origin::Source,
         &mut out,
     )?;

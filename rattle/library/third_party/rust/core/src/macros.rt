@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: no variable of a macro can be the caller's item, and `include_bytes!`.
+// Changed by the Rattled project: no variable of a macro can be the caller's item, and `include_bytes!` and `cfg_select!`.
 
 //! The macros that every crate has.
 //!
@@ -50,6 +50,29 @@ macro_rules! debug_assert_ne {
 #[macro_export]
 macro_rules! if_debug_assertions {
     ($block:block) => { builtin # if_debug_assertions };
+}
+
+/// Writes the first tokens if the condition holds, which `cfg!` would take, and else the others.
+#[macro_export]
+macro_rules! if_cfg {
+    ($condition:meta, { $($then:tt)* } { $($otherwise:tt)* }) => { builtin # if_cfg };
+}
+
+/// Writes what follows the first condition that holds. A `_` always does.
+#[macro_export]
+macro_rules! cfg_select {
+    (_ => { $($taken:tt)* } $($rest:tt)*) => { $($taken)* };
+    (_ => $taken:expr $(, $($rest:tt)*)?) => { $taken };
+    ($condition:meta => { $($taken:tt)* }, $($rest:tt)*) => {
+        $crate::if_cfg! { $condition, { $($taken)* } { $crate::cfg_select! { $($rest)* } } }
+    };
+    ($condition:meta => { $($taken:tt)* } $($rest:tt)*) => {
+        $crate::if_cfg! { $condition, { $($taken)* } { $crate::cfg_select! { $($rest)* } } }
+    };
+    ($condition:meta => $taken:expr $(, $($rest:tt)*)?) => {
+        $crate::if_cfg! { $condition, { $taken } { $crate::cfg_select! { $($($rest)*)? } } }
+    };
+    () => { $crate::compile_error! { "no condition of this `cfg_select!` holds" } };
 }
 
 /// Whether a value matches a pattern, which may have a guard.

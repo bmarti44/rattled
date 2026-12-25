@@ -1,10 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `include_bytes!`.
+// Changed by the Rattled project: `include_bytes!` and `cfg_select!`.
 
 //! The names that every module has without a `use`.
 
-pub use crate::cfg;
+pub use crate::{cfg, cfg_select};
 pub use crate::clone::Clone;
 pub use crate::cmp::{Eq, Ord, PartialEq, PartialOrd};
 pub use crate::convert::{AsMut, AsMutSlice, AsRef, AsSlice, AsStr, From, Into, TryFrom, TryInto};
