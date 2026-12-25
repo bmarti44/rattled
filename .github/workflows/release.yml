@@ -1,0 +1,127 @@
+# Makes a release from a commit on main, and leaves it as a draft.
+#
+# Two machines pack it and have to get the same bytes. Others install it as a user would, turn the network off, and
+# prove and run programs. Only then are the files signed and attached to a draft, for the last review. Publishing the
+# draft changes no file.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Such as 0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  pack:
+    strategy:
+      matrix:
+        machine: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 16
+
+      - name: Build the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler . release
+
+      - name: Pack the release
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]]
+          (cd antt && rustup toolchain install)
+          tools/ci/measure.py pack tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sums-${{ matrix.machine }}
+          path: ${{ runner.temp }}/release/SHA256SUMS
+
+      - if: matrix.machine == 1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          compression-level: 0
+
+  try:
+    needs: pack
+    strategy:
+      matrix:
+        system: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: made
+
+      - name: Compare what the two machines made
+        run: diff made/sums-1/SHA256SUMS made/sums-2/SHA256SUMS
+
+      - name: Install it
+        run: |
+          RATTLED_URL=file://$PWD/made/release bash made/release/install.sh
+          rm -r made
+
+      - name: Prove and run programs, with no network
+        run: |
+          cat > "$RUNNER_TEMP/try.sh" << 'END'
+          set -euxo pipefail
+          if curl -s --max-time 5 https://github.com; then exit 1; fi
+          [[ $(rattle --version) == "rattled $1 for x86_64-linux, commit $2" ]]
+          cd "$(mktemp -d)"
+          printf '#[unconfined]\nfn main() {\n    println!("hello");\n}\n' > hello.rt
+          [ "$(rattle-run hello.rt)" = hello ]
+          [ "$(rattle-run --unproved hello.rt)" = hello ]
+          [ "$(echo copied | rattle-run ~/.local/share/rattled/current/rattle/tests/programs/cat)" = copied ]
+          printf 'fn main() -> u8 {\n    let mut n: u8 = 1;\n    for _ in 0..9 {\n        n += n;\n    }\n    n\n}\n' > double.rt
+          if rattle-run double.rt; then exit 1; fi # its proof needs what isn't true
+          END
+          sudo unshare --net sudo -u "$USER" env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" \
+            bash "$RUNNER_TEMP/try.sh" "$VERSION" "$GITHUB_SHA"
+
+  draft:
+    needs: try
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write # these two are for the signature
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Sign the files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+
+      - name: Leave a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Rattled $VERSION" --notes "A draft of the workflow Release, for the last review."

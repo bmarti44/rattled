@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# pack-release VERSION FOLDER: puts the files of a release into a new folder, made from the last commit and the compiler
+# in rattle/build/rattle. The same commit and compiler give the same bytes on any machine.
+#
+#   rattled-VERSION-x86_64-linux.tar.zst   the commit's files, and in rattle/build what they need to run: the compiler,
+#                                          the library with its proofs, the checked logic, and the licenses
+#   checked.tar.gz                         the proof results that Bazel can take (rattle/bazel/checked.bzl)
+#   install.sh                             installs the first
+#
+# It needs Bazelisk, rustup and a network, 40 GB of disk and about half an hour.
+
+set -euo pipefail
+
+version=$1 out=$(realpath -m "$2")
+tools=$(dirname "$(realpath "$0")")
+cd "$(git rev-parse --show-toplevel)"
+if [ -n "$(git status --porcelain)" ]; then
+  echo "error: some changes aren't in a commit" >&2
+  exit 1
+fi
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+
+# Upstream's scripts call it so.
+mkdir "$work/bin"
+ln -s "$(command -v bazelisk)" "$work/bin/bazel"
+export PATH=$work/bin:$PATH
+
+name=rattled-$version-x86_64-linux
+build=$work/$name/rattle/build
+mkdir "$work/$name"
+git archive HEAD | tar -x -C "$work/$name"
+mkdir "$build"
+cp -L rattle/build/rattle "$build"
+echo "rattled $version for x86_64-linux, commit $(git rev-parse HEAD)" > "$build/VERSION"
+
+(cd rattle && bootstrap/notices.sh && bootstrap/pack-checked.sh)
+cp -R rattle/build/notices "$build"
+mv rattle/build/checked.tar.gz "$out"
+
+(cd rattle && bazel build --//bazel:rattle=//:bootstrapped //bazel:release)
+cp -RL rattle/bazel-bin/bazel/release "$build"
+
+echo "== packing"
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st -c -C "$work" "$name" |
+  zstd -q -19 --long=27 -T0 -o "$out/$name.tar.zst"
+sum=$(sha256sum "$out/$name.tar.zst" | cut -d ' ' -f 1)
+sed "s/^version=.*/version=$version sum=$sum/" "$tools/install.sh" > "$out/install.sh"
+grep -qx "version=$version sum=$sum" "$out/install.sh"
+chmod +x "$out/install.sh"
+(cd "$out" && sha256sum ./* | tee SHA256SUMS && ls -l)

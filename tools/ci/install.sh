@@ -1,0 +1,71 @@
+#!/bin/bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+#
+# install.sh: installs one release of Rattled for the user who runs it. It never needs root.
+# install.sh --use VERSION: goes back to a release that is already installed, or forward again.
+#
+# Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to `rattle` and
+# `rattle-run`. They change last, so an update that fails leaves the release before it in place. To remove a release,
+# delete its folder.
+
+set -euo pipefail
+
+version='' sum='' # pack-release fills them in
+
+# All is in a function, so a download that is cut off runs nothing.
+main() {
+  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin command
+  if [ "${1:-}" = --use ] && [ $# = 2 ]; then
+    version=$2
+    [[ $version == [0-9]* && -d $home/$version ]] || stop "$version isn't installed. These are: $(cd "$home" && echo [0-9]*)"
+  elif [ $# != 0 ] || [ -z "$version" ]; then
+    stop "usage: install.sh [--use VERSION]"
+  fi
+  for command in rattle-run rattle; do ours "$bin/$command"; done
+  [ -d "$home/$version" ] || install_it "$home"
+
+  mkdir -p "$bin"
+  point "$home/current" "$version"
+  point "$bin/rattle" "$home/current/rattle/build/rattle"
+  point "$bin/rattle-run" "$home/current/rattle/rattle-run"
+  echo "Installed: $("$bin/rattle" --version)"
+  [[ :$PATH: == *":$bin:"* ]] || echo "Add $bin to your PATH to call \`rattle\` and \`rattle-run\`."
+}
+
+stop() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+# ours PATH: nothing is there, or a link to our own folder.
+ours() {
+  [[ ! -e $1 && ! -L $1 || $(readlink "$1") == "$home"/* ]] || stop "$1 is there and isn't ours"
+}
+
+# point LINK TARGET: there is a link at each moment.
+point() {
+  ln -sfn "$2" "$1.new"
+  mv -T "$1.new" "$1"
+}
+
+install_it() {
+  local name=rattled-$version-x86_64-linux command
+  [ "$(uname -sm)" = "Linux x86_64" ] || stop "this release is for x86-64 Linux"
+  for command in curl sha256sum tar zstd; do
+    command -v $command > /dev/null || stop "it needs $command"
+  done
+  mkdir -p "$1"
+  work=$(mktemp -d -p "$1" .new.XXXXXX)
+  trap 'rm -rf "$work"' EXIT
+
+  echo "Downloading $name (about 300 MB, and 3 GB once it is unpacked)"
+  curl -fL --progress-bar -o "$work/packed" \
+    "${RATTLED_URL:-https://github.com/bmarti44/rattled/releases/download/v$version}/$name.tar.zst"
+  echo "$sum  $work/packed" | sha256sum --check --quiet || stop "the download isn't the file that was released"
+  zstd -qdc --long=27 "$work/packed" | tar -x -C "$work"
+  "$work/$name/rattle/build/rattle" --version > /dev/null || stop "the compiler doesn't run here"
+  mv -T "$work/$name" "$1/$version"
+}
+
+main "$@"
