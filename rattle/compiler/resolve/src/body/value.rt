@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `<&str>::name` is told from `str::name`.
+// Changed by the Rattled project: `<&str>::name` is told from `str::name`, and
+// `Self::Output { .. }` names a struct.
 
 //! What a path in an expression or a pattern names.
 
@@ -482,6 +483,21 @@ impl<'a> BodyScope<'a> {
             ),
             _ => Err(Error::ExpectedValue),
         }
+    }
+
+    /// The struct that an associated type is, as in `Self::Output { .. }`.
+    pub(super) fn named_by_associated_type(
+        &mut self,
+        types: &mut Inference,
+        path: Path<'a>,
+    ) -> Outcome<Value>
+        requires { CanResolve self.old types.old }
+        ensures keeps { Resolves self.old self.new types.old types.new }
+        ensures has { IfOk result (IsValue self.old.items types.new.table) }
+    {
+        let end = path.segments().len();
+        let ty = self.scope.type_path(types, path, end, Omitted::Inferred)?;
+        at(path.span(), self.struct_constructor(types, ty))
     }
 
     /// `Type::name`

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a body can ask whether an item is of its crate.
+// Changed by the Rattled project: a body can ask whether an item is of its crate, and a struct's literal can
+// start with an associated type.
 
 //! The names in a body, apart from its variables.
 
@@ -587,7 +588,13 @@ impl<'a> BodyScope<'a> {
         ensures goals { AddsGoals types.new.table goals.old goals.new }
         ensures has { IfOk result (IsValue self.old.items types.new.table) }
     {
-        let value = self.value(types, goals, path, Namespace::Types);
+        let mut value = self.value(types, goals, path, Namespace::Types);
+        if let Err((_, Error::UnknownMember)) = value
+            && path.qualifier().is_none()
+            && let Ok(named) = self.named_by_associated_type(types, path)
+        {
+            value = Ok(named);
+        }
         self.finish(goals);
         value
     }
