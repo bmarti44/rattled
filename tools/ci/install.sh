@@ -5,9 +5,8 @@
 # install.sh: installs one release of Rattled for the user who runs it. It never needs root.
 # install.sh --use VERSION: goes back to a release that is already installed, or forward again.
 #
-# Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to `rattle` and
-# `rattle-run`. They change last, so an update that fails leaves the release before it in place. To remove a release,
-# delete its folder.
+# Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to its commands. They
+# change last, so an update that fails leaves the release before it in place. To remove a release, delete its folder.
 
 set -euo pipefail
 
@@ -22,15 +21,16 @@ main() {
   elif [ $# != 0 ] || [ -z "$version" ]; then
     stop "usage: install.sh [--use VERSION]"
   fi
-  for command in rattle-run rattle; do ours "$bin/$command"; done
+  for command in rattle-run rattle antt antt-core; do ours "$bin/$command"; done
   [ -d "$home/$version" ] || install_it "$home"
 
   mkdir -p "$bin"
   point "$home/current" "$version"
-  point "$bin/rattle" "$home/current/rattle/build/rattle"
-  point "$bin/rattle-run" "$home/current/rattle/rattle-run"
-  echo "Installed: $("$bin/rattle" --version)"
-  [[ :$PATH: == *":$bin:"* ]] || echo "Add $bin to your PATH to call \`rattle\` and \`rattle-run\`."
+  for command in rattle-run build/rattle build/antt build/antt-core; do
+    point "$bin/${command#build/}" "$home/current/rattle/$command"
+  done
+  echo "Installed: $("$bin/rattle" --version), with \`rattle\`, \`rattle-run\`, \`antt\` and \`antt-core\`"
+  [[ :$PATH: == *":$bin:"* ]] || echo "Add $bin to your PATH to call them."
 }
 
 stop() {

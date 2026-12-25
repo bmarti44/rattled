@@ -48,7 +48,6 @@ jobs:
       - name: Pack the release
         run: |
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]]
-          (cd antt && rustup toolchain install)
           tools/ci/measure.py pack tools/ci/pack-release "$VERSION" "$RUNNER_TEMP/release"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -96,6 +95,9 @@ jobs:
           [ "$(echo copied | rattle-run ~/.local/share/rattled/current/rattle/tests/programs/cat)" = copied ]
           printf 'fn main() -> u8 {\n    let mut n: u8 = 1;\n    for _ in 0..9 {\n        n += n;\n    }\n    n\n}\n' > double.rt
           if rattle-run double.rt; then exit 1; fi # its proof needs what isn't true
+          export ANTT_CACHE_DIR=$PWD/cache
+          antt check ~/.local/share/rattled/current/antt/lib
+          antt-core --kernel both --show std.Nat.add_comm cache
           END
           sudo unshare --net sudo -u "$USER" env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" \
             bash "$RUNNER_TEMP/try.sh" "$VERSION" "$GITHUB_SHA"

@@ -1,6 +1,8 @@
 # Notices for the `rattle` executable
 
-`rattle` is under the Apache License 2.0. It is linked statically, and holds the work below. `bootstrap/notices.sh` copies each file unchanged, and fills in the last table.
+<!-- Changed by the Rattled project: antt and antt-core. -->
+
+`rattle` is under the Apache License 2.0. It is linked statically, and holds the work below. So are `antt` and `antt-core`, which hold a part of it. `bootstrap/notices.sh` copies each file unchanged, and fills in the last table.
 
 | Part | Files |
 |---|---|

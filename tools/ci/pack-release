@@ -6,11 +6,13 @@
 # in rattle/build/rattle. The same commit and compiler give the same bytes on any machine.
 #
 #   rattled-VERSION-x86_64-linux.tar.zst   the commit's files, and in rattle/build what they need to run: the compiler,
-#                                          the library with its proofs, the checked logic, and the licenses
+#                                          AnTT's two programs, the library with its proofs, the checked logic, and the
+#                                          licenses
+#   antt, antt-core                        the same two programs alone, for who only checks proofs in AnTT
 #   checked.tar.gz                         the proof results that Bazel can take (rattle/bazel/checked.bzl)
 #   install.sh                             installs the first
 #
-# It needs Bazelisk, rustup and a network, 40 GB of disk and about half an hour.
+# It needs Bazelisk, rustup and a network, 40 GB of disk and about an hour.
 
 set -euo pipefail
 
@@ -39,12 +41,19 @@ cp -L rattle/build/rattle "$build"
 echo "rattled $version for x86_64-linux, commit $(git rev-parse HEAD)" > "$build/VERSION"
 git --no-replace-objects ls-tree -r HEAD > "$build/files" # verdict.sh compares the release with it
 
+(cd antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
 (cd rattle && bootstrap/notices.sh && bootstrap/pack-checked.sh)
 cp -R rattle/build/notices "$build"
 mv rattle/build/checked.tar.gz "$out"
 
 (cd rattle && bazel build --//bazel:rattle=//:bootstrapped //bazel:release)
 cp -RL rattle/bazel-bin/bazel/release "$build"
+
+# As in the bootstrap's first stage, whose programs are the same wherever they are built.
+# shellcheck source=/dev/null
+(cd rattle && source bootstrap/steps.sh && build_antt --package antt-core)
+cp rattle/build/cargo/x86_64-unknown-linux-musl/release/{antt,antt-core} "$out"
+cp "$out"/{antt,antt-core} "$build"
 
 echo "== packing"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,a-st -c -C "$work" "$name" |
