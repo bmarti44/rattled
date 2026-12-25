@@ -1,5 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of the methods that take a closure and said nothing of it.
+
+use core::marker::Unconditional;
 
 fn as_ref(item: &Result<u8, u8>) -> u8
     ensures { result ≡ elim item.now [ Ok n ↦ n | Err n ↦ n / 2 ] }
@@ -105,6 +108,64 @@ fn or(item: Result<u8, u8>, other: Result<u8, bool>) -> Result<u8, bool>
     item.or(other)
 }
 
+/// The closure gets the value.
+fn inspect(item: Result<u8, u8>, seen: &mut u8) -> Result<u8, u8>
+    ensures same { result ≡ item }
+    ensures called { (n : ℕ) → item ≡ Ok n → seen.new ≡ n }
+{
+    item.inspect(
+        move |n: &u8|
+            ensures { seen.new ≡ n.now }
+        { *seen = *n; },
+    )
+}
+
+fn inspect_err(item: Result<u8, u8>, seen: &mut u8) -> Result<u8, u8>
+    ensures same { result ≡ item }
+    ensures called { (n : ℕ) → item ≡ Err n → seen.new ≡ n }
+{
+    item.inspect_err(
+        move |n: &u8|
+            ensures { seen.new ≡ n.now }
+        { *seen = *n; },
+    )
+}
+
+fn or_else(item: Result<u8, u8>, error: &mut u8) -> Result<u8, bool>
+    ensures gives { result ≡ elim item [ Ok n ↦ Ok n | Err n ↦ Ok (n / 2) ] }
+    ensures called { (n : ℕ) → item ≡ Err n → error.new ≡ n }
+{
+    item.or_else(
+        move |n: u8| -> Result<u8, bool>
+            ensures { (result ≡ Ok (n / 2)) × (error.new ≡ n) }
+        {
+            *error = n;
+            Ok(n / 2)
+        },
+    )
+}
+
+fn map_or_else(item: Result<u8, u8>, value: &mut u8, error: &mut u8) -> u8
+    ensures gives { result ≡ elim item [ Ok n ↦ n / 2 | Err n ↦ n / 3 ] }
+    ensures if_ok { (n : ℕ) → item ≡ Ok n → value.new ≡ n }
+    ensures if_err { (n : ℕ) → item ≡ Err n → error.new ≡ n }
+{
+    item.map_or_else(
+        move |n: u8| -> u8
+            ensures { (result ≡ n / 3) × (error.new ≡ n) }
+        {
+            *error = n;
+            n / 3
+        },
+        move |n: u8| -> u8
+            ensures { (result ≡ n / 2) × (value.new ≡ n) }
+        {
+            *value = n;
+            n / 2
+        },
+    )
+}
+
 // ---- A `&mut` that a method drops ends as it is
 
 fn err_drops(n: &mut u8)
@@ -123,4 +184,29 @@ fn unwrap_or_default_drops(n: &mut u8)
     ensures { n.new ≡ n.old }
 {
     Err::<u8, &mut u8>(n).unwrap_or_default();
+}
+
+fn inspect_drops<F: FnMut(&u8) + Unconditional>(f: &mut F)
+    ensures { f.new ≡ f.old }
+{
+    Err::<u8, u8>(1).inspect(f);
+}
+
+fn inspect_err_drops<F: FnMut(&u8) + Unconditional>(f: &mut F)
+    ensures { f.new ≡ f.old }
+{
+    Ok::<u8, u8>(1).inspect_err(f);
+}
+
+fn or_else_drops<F: FnMut(u8) -> Result<u8, u8> + Unconditional>(f: &mut F)
+    ensures { f.new ≡ f.old }
+{
+    Ok::<u8, u8>(1).or_else(f);
+}
+
+fn map_or_else_drops<F: FnMut(u8) -> u8 + Unconditional>(f: &mut F, default: &mut F, item: Result<u8, u8>)
+    ensures if_ok { (n : ℕ) → item ≡ Ok n → default.new ≡ default.old }
+    ensures if_err { (n : ℕ) → item ≡ Err n → f.new ≡ f.old }
+{
+    item.map_or_else(default, f);
 }
