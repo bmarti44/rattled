@@ -157,6 +157,37 @@ echo "$stop fn f<#[may_dangle] T>(it: &T, visit: fn(&u8)) { stop(); 'step: { vis
 proving_step theorem app --interface "$work/core.interface" --contracts "$work/core.contracts" \
   --antt "Invariants.antt=$work/Invariants.antt" --antt "Lib.antt=$work/Lib.antt" "$work/app.rt"
 
+# If a trait's ghost member has no default, no caller learns what a `dyn` that a function gives back has for it. So the
+# proof can't choose one either, and no two such `dyn`s can disagree.
+cat > "$work/Invariants.antt" << 'END'
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.app.crate.given use f-given
+from std.Bool use true
+from std.Logic use Lift
+abbrev pub f {𝓁} : f-given {𝓁}
+f = record {
+  dyn-Marked = record {
+    mark = true;
+    is_marked-total_if = λ _ _. Lift {0, 𝓁} ⊥;
+    is_marked-allows = λ _ _ _. Unit;
+    is-large = tt;
+  };
+}
+END
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
+marked='trait Marked { ghost mark: { Bool }; fn is_marked(&self) -> bool ensures { result ≡ mark }; }
+impl Marked for u8 { ghost mark = { true }; fn is_marked(&self) -> bool { true } }'
+echo "$marked fn f(it: &u8) -> &dyn Marked { it }" > "$work/app.rt"
+# `fails` takes no error that calls itself a fault of the compiler's, as this one does.
+if proving_step theorem app --interface "$work/core.interface" --contracts "$work/core.contracts" \
+  --antt "Invariants.antt=$work/Invariants.antt" --antt "Lib.antt=$work/Lib.antt" "$work/app.rt" 2> "$work/errors" ||
+  ! grep -qF "the proof generated for \`f\` doesn't check" "$work/errors"; then
+  echo 'a proof chose a ghost member that no caller learns'
+  cat "$work/errors"
+  exit 1
+fi
+
 # This closure is elaborated once for each pattern, and its claim is an ordinary goal.
 refused 'fn f(p: (u8, u8)) { match p { (1, x) | (x, 2) if (|| { prove! { ⊥ }; true })() => {} _ => {} } }' 'goal prove' 1
 

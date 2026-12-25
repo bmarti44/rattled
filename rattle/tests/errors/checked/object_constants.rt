@@ -1,0 +1,20 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! `objects.rt` for a static and a constant. An error in one ends the build before any function is checked.
+
+trait Shape {
+    ghost sides: { ℕ };
+}
+
+struct Square(u32);
+
+impl Shape for Square {
+    ghost sides = { 4 };
+}
+
+static SQUARE: &(dyn Shape + Sync) = &Square(2);
+
+const UNIT: &dyn Shape = &Square(1);
+
+fn main() {}

@@ -5,6 +5,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Traits.Skipping use lasts_anyhow, skips_anyhow
 use Rattle.any_impl.crate.needs {𝓁} as needs
+from std.Path use refl
 
 pub impl-Iterator-for-Any-T-F-nth-returns : needs.impl-Iterator-for-Any-T-F-nth-returns-goal
 impl-Iterator-for-Any-T-F-nth-returns _ _ = skips_anyhow _ _ _ _
@@ -15,3 +16,22 @@ impl-Iterator-for-Any-T-F-last-returns _ _ = lasts_anyhow _ _
 pub impl-DoubleEndedIterator-for-Any-T-F-nth_back-returns :
     needs.impl-DoubleEndedIterator-for-Any-T-F-nth_back-returns-goal
 impl-DoubleEndedIterator-for-Any-T-F-nth_back-returns _ _ = skips_anyhow _ _ _ _
+
+-- By default a hasher's state never changes, and it doesn't say what `finish` gives.
+pub hidden-hasher : (generics : _) → needs.hidden-hasher-needs generics
+hidden-hasher _ = record {
+  as_dyn-finish = λ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = tt } };
+  as_dyn-write = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_u8 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_u16 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_u32 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_u64 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_u128 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_usize = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_i8 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_i16 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_i32 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_i64 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_i128 = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+  as_dyn-write_isize = λ _ _ _ _ _ required. record { requires = required; ensures = λ _ _. record { lower = refl } };
+}

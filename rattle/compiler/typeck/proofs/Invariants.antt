@@ -243,6 +243,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Unproved {𝓁} use
     checker-unproved-impl-Checker-src-check_bindings,
     checker-unproved-impl-Checker-src-check_unsafe_blocks,
     checker-unproved-impl-Checker-src-check_uses,
+    checker-unproved-impl-Checker-src-differing_in_dyn,
     checker-unproved-impl-Checker-src-guarded_whole,
     checker-unproved-impl-Checker-src-matched_wholes
 pub from Rattle.typeck.crate.invariants.Context.Errors {𝓁} use

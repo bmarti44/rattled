@@ -44,3 +44,9 @@ checker-unproved-impl-Checker-src-matched_wholes = record {
   loop-self = λ now. Unit;
   loop-self-in-Block = λ now. Unit;
 }
+
+abbrev pub checker-unproved-impl-Checker-src-differing_in_dyn :
+    goal.checker-unproved-impl-Checker-src-differing_in_dyn-given {0}
+checker-unproved-impl-Checker-src-differing_in_dyn = record {
+  loop-bound = λ now. loops.Counted now.bound-iterator-initial now.bound-iterator λ bound-index. Unit;
+}

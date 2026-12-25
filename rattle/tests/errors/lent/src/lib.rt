@@ -21,3 +21,8 @@ pub fn hidden<'a>() -> impl Fn() -> &'a u8 + 'static { || -> &'a u8 { &1 } }
 pub trait Copies { type X<U>: Copy; }
 pub trait Under: Copies {}
 impl<W: Under> Copies for W { type X<U> = <W as Copies>::X<U>; }
+
+#[macro_export]
+macro_rules! as_dyn {
+    ($it:expr => $of:path) => { $it as &dyn $of };
+}

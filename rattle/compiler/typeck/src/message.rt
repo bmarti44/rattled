@@ -17,7 +17,7 @@ ghost { from Rattle.types.specs.Table use Has, HasAny };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 
-use crate::{Error, Feature};
+use crate::{Asked, Error, Feature};
 use base::{ItemId, Name, SmallVec, checked};
 pub use details::{name_of_type, unimplemented};
 use limits::Limit;
@@ -166,14 +166,10 @@ impl Error {
             Error::Internal =>
                 "compiler bug: a check failed in type checking; please report it".to_string(),
             Error::NeedsUnsafe => "this needs an `unsafe` block".to_string(),
-            Error::NeedsProof(id) => {
-                // A linked function's own name has a prefix.
-                let name = names.name_of(id);
-                let written = name.as_str().strip_prefix("extern-").unwrap_or(name.as_str());
-                format!(
-                    "only a proof can show what `{written}` asks for, so without one this needs an `unsafe` block"
-                )
-            }
+            Error::NeedsProof(asked) => format!(
+                "only a proof can show {}, so without one this needs an `unsafe` block",
+                shown_of(names, asked)
+            ),
             Error::RestsOnContract =>
                 "nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`".to_string(),
             Error::ForeignThreadLocal =>
@@ -304,6 +300,23 @@ fn name_of(items: &Items, id: ItemId) -> String {
     match items.find(id) {
         Some(item) => item.name().to_string(),
         None => FLAW.to_string(),
+    }
+}
+
+/// What an error says that a proof would show.
+fn shown_of(names: Names<'_>, asked: Asked) -> String {
+    match asked {
+        Asked::Contract(id) => {
+            // A linked function's own name has a prefix.
+            let name = names.name_of(id);
+            let written = name.as_str().strip_prefix("extern-").unwrap_or(name.as_str());
+            format!("what `{written}` asks for")
+        }
+        Asked::Dyn(id, by) => {
+            let (own, other) = (names.name_of(id), names.name_of(by));
+            let leads = if id == by { String::new() } else { format!(", which leads to `{other}`,") };
+            format!("that this impl of `{own}`{leads} is what a `dyn` takes it for")
+        }
     }
 }
 

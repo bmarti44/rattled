@@ -1,0 +1,139 @@
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:30:5
+   |
+30 |     it
+   |     ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:34:12
+   |
+34 |     return it;
+   |            ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:38:5
+   |
+38 |     Box::new(Square(1))
+   |     ^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:42:5
+   |
+42 |     Rc::new(Square(1))
+   |     ^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:46:5
+   |
+46 |     Arc::new(Square(1))
+   |     ^^^^^^^^^^^^^^^^^^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:50:5
+   |
+50 |     it
+   |     ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:54:5
+   |
+54 |     it
+   |     ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:62:10
+   |
+62 |     area(it)
+   |          ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:66:6
+   |
+66 |     (it as &dyn Shape).area()
+   |      ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:70:34
+   |
+70 |     let both: [&dyn Shape; 2] = [first, second];
+   |                                  ^^^^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:70:41
+   |
+70 |     let both: [&dyn Shape; 2] = [first, second];
+   |                                         ^^^^^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:76:21
+   |
+76 |         Some(it) => it,
+   |                     ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:87:14
+   |
+87 |     Holder { it }
+   |              ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:91:38
+   |
+91 |     let area_of = |it: &Square| area(it);
+   |                                      ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+  --> objects.rt:96:19
+   |
+96 |     lent::as_dyn!(it => Shape).area()
+   |                   ^^
+
+error: only a proof can show that this impl of `Shape` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:100:13
+    |
+100 |     const { &Square(3) as &dyn Shape }
+    |             ^^^^^^^^^^
+
+error: only a proof can show that this impl of `Colored`, which leads to `Shape`, is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:109:5
+    |
+109 |     it
+    |     ^^
+
+error: only a proof can show that this impl of `Drawing`, which leads to `Shape`, is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:127:5
+    |
+127 |     it
+    |     ^^
+
+error: only a proof can show that this impl of `Drawing`, which leads to `Shape`, is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:131:5
+    |
+131 |     it
+    |     ^^
+
+error: only a proof can show that this impl of `Few` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:173:5
+    |
+173 |     it
+    |     ^^
+
+error: only a proof can show that this impl of `Halves` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:177:5
+    |
+177 |     it
+    |     ^^
+
+error: only a proof can show that this impl of `Bounded` is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:181:5
+    |
+181 |     it
+    |     ^^
+
+error: only a proof can show that this impl of `Colored`, which leads to `Shape`, is what a `dyn` takes it for, so without one this needs an `unsafe` block
+   --> objects.rt:186:5
+    |
+186 |     it
+    |     ^^
+
+found 23 errors

@@ -1,0 +1,189 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Without a proof, making a `dyn` needs `unsafe` if an impl of its trait may differ from what proofs take the `dyn`
+//! for. It is made in one place, whatever becomes of it later.
+
+use core::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+/// No proof knows what such a member is behind a `dyn`.
+trait Shape {
+    ghost sides: { ℕ };
+
+    fn area(&self) -> u32;
+}
+
+#[derive(Drop)]
+struct Square(u32);
+
+impl Shape for Square {
+    ghost sides = { 4 };
+
+    fn area(&self) -> u32 {
+        self.0 * self.0
+    }
+}
+
+fn returned(it: &Square) -> &dyn Shape {
+    it
+}
+
+fn returned_early(it: &mut Square) -> &mut dyn Shape {
+    return it;
+}
+
+fn boxed() -> Box<dyn Shape + Drop> {
+    Box::new(Square(1))
+}
+
+fn counted() -> Rc<dyn Shape + Drop> {
+    Rc::new(Square(1))
+}
+
+fn shared() -> Arc<dyn Shape + Drop + Send + Sync> {
+    Arc::new(Square(1))
+}
+
+fn in_a_cell(it: &RefCell<Square>) -> &RefCell<dyn Shape + Drop> {
+    it
+}
+
+fn in_a_lock(it: Arc<Mutex<Square>>) -> Arc<Mutex<dyn Shape + Drop + Send>> {
+    it
+}
+
+fn area(it: &dyn Shape) -> u32 {
+    it.area()
+}
+
+fn as_an_argument(it: &Square) -> u32 {
+    area(it)
+}
+
+fn by_a_cast(it: &Square) -> u32 {
+    (it as &dyn Shape).area()
+}
+
+fn in_an_array(first: &Square, second: &Square) -> u32 {
+    let both: [&dyn Shape; 2] = [first, second];
+    both[0].area()
+}
+
+fn in_an_arm(it: Option<&Square>, other: &dyn Shape) -> u32 {
+    let shape: &dyn Shape = match it {
+        Some(it) => it,
+        None => other,
+    };
+    shape.area()
+}
+
+struct Holder<'a> {
+    it: &'a dyn Shape,
+}
+
+fn in_a_field(it: &Square) -> Holder<'_> {
+    Holder { it }
+}
+
+fn in_a_closure(it: &Square) -> u32 {
+    let area_of = |it: &Square| area(it);
+    area_of(it)
+}
+
+fn by_a_macro(it: &Square) -> u32 {
+    lent::as_dyn!(it => Shape).area()
+}
+
+fn in_a_constant() -> &'static dyn Shape {
+    const { &Square(3) as &dyn Shape }
+}
+
+/// What it leads to counts too.
+trait Colored: Shape {}
+
+impl Colored for Square {}
+
+fn of_a_supertrait(it: &Square) -> &dyn Colored {
+    it
+}
+
+trait Drawing {
+    type Part: Shape;
+
+    fn part(&self) -> Self::Part;
+}
+
+impl Drawing for Square {
+    type Part = Square;
+
+    fn part(&self) -> Square {
+        Square(self.0)
+    }
+}
+
+fn of_an_open_type(it: &Square) -> &dyn Drawing {
+    it
+}
+
+fn of_a_given_type(it: &Square) -> &dyn Drawing<Part = Square> {
+    it
+}
+
+trait Few {
+    fn few(&self) -> u8
+        ensures { result < 4 };
+}
+
+trait Halves {
+    fn half(&self) -> u8
+        requires { ⊥ };
+}
+
+/// An impl can choose another number.
+trait Bounded {
+    ghost most: { ℕ } = { 4 };
+
+    fn bounded(&self) -> u8
+        ensures { result < most };
+}
+
+impl Few for u8 {
+    fn few(&self) -> u8 {
+        *self
+    }
+}
+
+impl Halves for u8 {
+    fn half(&self) -> u8 {
+        *self / 2
+    }
+}
+
+impl Bounded for u8 {
+    ghost most = { 256 };
+
+    fn bounded(&self) -> u8 {
+        *self
+    }
+}
+
+fn that_promises(it: &u8) -> &dyn Few {
+    it
+}
+
+fn that_asks(it: &u8) -> &dyn Halves {
+    it
+}
+
+fn that_replaces_a_member(it: &u8) -> &dyn Bounded {
+    it
+}
+
+/// The message names the `dyn`'s own trait first.
+fn that_leads_to_two<'a>(it: &'a Square) -> &'a (dyn Send + Colored) {
+    it
+}
+
+fn main() {}

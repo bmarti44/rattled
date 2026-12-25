@@ -27,7 +27,7 @@ mod variants;
 pub use checker::{check, check_number, check_value};
 use context::Computing;
 pub use context::{Promoting, Scratch};
-pub use error::{Error, Feature};
+pub use error::{Asked, Error, Feature};
 pub use message::{lacks_size, mixed, name_of_type, scalar_name, unimplemented};
 pub use missing::Missing;
 pub use node::{

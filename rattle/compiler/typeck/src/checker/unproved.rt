@@ -1,17 +1,20 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! What only a proof can show, in code that no theorem covers. A crate answers for its own functions
-//! and types. For another's, that takes an `unsafe` block.
+//! What only a proof can show, in code that no theorem covers. That is all checked code, and in any crate what the
+//! compiler computes. Checked code answers for its own crate's functions and types, and for the rest it takes an
+//! `unsafe` block.
 
 ghost { from Rattle.typeck.specs.Ids use Column, HasExpr, HasRun, HasTy };
+ghost { from Rattle.types.specs.Table use Has };
 
 use super::Checker;
 use crate::tree::is_in;
-use crate::{Callee, Error, Expr, ExprKind, Pattern, PatternKind, Run, Statement};
+use crate::{Asked, Callee, Error, Expr, ExprKind, Pattern, PatternKind, Run, Statement};
 use base::{ItemId, Span};
 use syntax::{Clause, List, Parameter};
-use types::{Access, ItemKind, ProofView, Ty};
+use types::{Access, GhostMembers, Head, ItemKind, LangItem, Part, ProofView, Table, Ty};
+use walk::Seen;
 
 impl<'src> Checker<'src> {
     /// Notes the body of a closure or an `async` block whose contract asks for a proof.
@@ -60,10 +63,10 @@ impl<'src> Checker<'src> {
         for index in 0..self.cx.len() {
             let expr = self.cx.nth(index);
             let span = self.cx.span(expr);
-            if let Some(id) = self.needs_proof(expr)
+            if let Some(asked) = self.needs_proof(expr)
                 && last != Some(span)
             {
-                self.report_unproved(span, id);
+                self.report_unproved(span, asked);
                 last = Some(span);
             }
         }
@@ -75,27 +78,28 @@ impl<'src> Checker<'src> {
     {
         let mut lent = self.lent_parts();
         while let Some((span, id)) = lent.pop() {
-            self.report_unproved(span, id);
+            self.report_unproved(span, Asked::Contract(id));
         }
     }
 
-    fn report_unproved(&mut self, span: Span, id: ItemId)
+    fn report_unproved(&mut self, span: Span, asked: Asked)
         ensures { self.new.cx ≡ self.old.cx }
     {
         if !self.unsafe_blocks.iter().any(|block| is_in(span, *block)) {
-            self.report(span, Error::NeedsProof(id));
+            self.report(span, Error::NeedsProof(asked));
         }
     }
 
-    /// The function or the type, if only a proof can show that the expression keeps what it asks for.
-    fn needs_proof(&self, expr: Expr) -> Option<ItemId>
+    /// What the expression asks for, if only a proof can show it.
+    fn needs_proof(&self, expr: Expr) -> Option<Asked>
         requires { HasExpr self.now.cx expr }
     {
         let ty = self.cx.ty(expr);
-        match self.cx.kind(expr) {
+        let id = match self.cx.kind(expr) {
             ExprKind::Call(Callee::Item(id, _) | Callee::Dyn(id, _), _) | ExprKind::Function(id, _) => {
                 self.asks_for_proof(id).then_some(id)
             }
+            ExprKind::Table(_) => return self.differing_in_dyn(*self.cx.children(ty).get(1)?),
             ExprKind::Construct(variant, _) => self.guarded(ty, variant),
             ExprKind::Update(..) => self.guarded(ty, 0),
             ExprKind::Assign(_, place, _) | ExprKind::Reserve(place) => self.guarded_whole(place),
@@ -104,25 +108,95 @@ impl<'src> Checker<'src> {
                 self.guarded_whole(place)
             }
             _ => None,
-        }
+        };
+        id.map(|it| Asked::Contract(it))
     }
 
-    /// A function of the crate's own is checked code, so nothing can go wrong in it. But a trait's
+    /// In checked code, a function of the crate's own is too, so nothing can go wrong in it. But a trait's
     /// method may run another crate's impl, which may rest on what the trait says.
     fn asks_for_proof(&self, id: ItemId) -> bool {
+        let is_own = self.cx.is_local(id);
         if let Some(item) = self.cx.items().find(id)
             && let ItemKind::Function(it) = item.kind()
         {
-            return it.needs_proof() && !(it.has_own_body() && self.cx.is_local(id));
+            return it.needs_proof() && !(it.has_own_body() && is_own);
         }
         false
     }
 
+    /// The first of a `dyn`'s traits that may differ, or that leads to one which may.
+    fn differing_in_dyn(&self, object: Ty) -> Option<Asked>
+        requires { HasTy self.now.cx object }
+    {
+        for &bound in self.cx.children(object) {
+            if let Head::Bound { trait_id, .. } = self.cx.head(bound)
+                && let Some(by) = self.reached_from(trait_id).into_iter().find(|it| self.may_differ_in_dyn(*it))
+            {
+                return Some(Asked::Dyn(trait_id, by));
+            }
+        }
+        None
+    }
+
+    /// This trait, and those that its supertraits and the bounds on its associated types lead to. A bound on another
+    /// parameter doesn't count. The `dyn` fixes that type, and no generated proof uses what the bound shows of it.
+    fn reached_from(&self, id: ItemId) -> Vec<ItemId> {
+        let (mut pending, mut reached, mut seen) = (vec![id], Vec::new(), Seen::new());
+        while let Some(id) = pending.pop() {
+            if !seen.is_new(id) {
+                continue;
+            }
+            let Some(item) = self.cx.items().find(id) else {
+                continue;
+            };
+            let ItemKind::Trait(of) = item.kind() else {
+                continue;
+            };
+            reached.push(id);
+            for part in of.parts() {
+                match part {
+                    Part::Witness(bound) if item.table().has(*bound) => {
+                        if let Head::Bound { trait_id, .. } = item.table().head_at(*bound)
+                            && !is_of_other_parameter(item.table(), *bound)
+                        {
+                            pending.push(trait_id);
+                        }
+                    }
+                    Part::Family(family) => pending.push(*family),
+                    _ => {}
+                }
+            }
+        }
+        reached
+    }
+
+    /// Whether an impl may differ from what proved code takes a `dyn` for: one whose ghost members are the defaults,
+    /// and are the same in all of these `dyn`s where there is no default. An upcast needs no such look, since whoever
+    /// made the first `dyn` answers for its supertraits.
+    fn may_differ_in_dyn(&self, id: ItemId) -> bool {
+        let Some(item) = self.cx.items().find(id) else {
+            return false;
+        };
+        // `tests/library/traits/any_impl` proves that every impl of these fits.
+        if let Some(LangItem::Clone | LangItem::Drop | LangItem::Future | LangItem::Iterator) = item.lang() {
+            return false;
+        }
+        let ItemKind::Trait(of) = item.kind() else {
+            return false;
+        };
+        of.ghosts() == GhostMembers::SomeLackDefaults
+            || of.needs_proof(of.methods())
+            || of.methods().iter().any(|method| self.asks_for_proof(*method))
+    }
+
     /// Another crate's type, if it claims more of a value than its fields' types do: by an `impl Owns`,
-    /// or by a ghost field of this variant.
+    /// or by a ghost field of this variant. Proofs hold a constant's value to that.
     fn guarded(&self, ty: Ty, variant: u32) -> Option<ItemId>
         requires { HasTy self.now.cx ty }
     {
+        if !self.cx.settings().is_checked {
+            return None;
+        }
         let (item, declared) = self.variant(ty, variant)?;
         let ItemKind::Type(definition) = item.kind() else {
             return None;
@@ -229,6 +303,16 @@ impl<'src> Checker<'src> {
             index += 1;
         }
     }
+}
+
+/// Whether a trait's bound is on one of its parameters, and not on `Self`.
+fn is_of_other_parameter(table: &Table, bound: Ty) -> bool
+    requires { Has table.now bound }
+{
+    matches!(
+        table.children_at(bound).first(),
+        Some(subject) if table.has(*subject) && matches!(table.head_at(*subject), Head::Parameter(it) if it != 0)
+    )
 }
 
 fn set_whole(wholes: &mut [Option<ItemId>], pattern: Pattern, whole: Option<ItemId>) {

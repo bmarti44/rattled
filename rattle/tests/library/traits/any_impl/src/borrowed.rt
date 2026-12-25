@@ -23,3 +23,7 @@ pub fn slice_view<'a, A: 'static, T: AsSlice<A> + 'static>(it: &'a T) -> &'a (dy
 pub fn text_writer<'a, T: Write + 'static>(it: &'a mut T) -> &'a mut (dyn Write + 'static) {
     it
 }
+
+pub fn cloned<'a, T: Clone + 'static>(it: &'a T) -> &'a (dyn Clone + 'static) {
+    it
+}

@@ -1,0 +1,145 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The `dyn`s that code which no theorem covers may make. `tests/errors/checked/objects.rt` has those that it may not.
+
+#![allow(unproved_code)]
+
+use std::fmt::{Debug, Display};
+use std::future::Future;
+use std::hash::Hasher;
+
+trait Shape {
+    ghost sides: { ℕ };
+
+    fn area(&self) -> u32;
+}
+
+trait Colored: Shape {
+    fn color(&self) -> u8;
+}
+
+#[derive(Drop)]
+struct Square(u32);
+
+impl Shape for Square {
+    ghost sides = { 4 };
+
+    fn area(&self) -> u32 {
+        self.0 * self.0
+    }
+}
+
+impl Colored for Square {
+    fn color(&self) -> u8 {
+        7
+    }
+}
+
+/// Whoever wrote the `unsafe` answers for the supertraits too.
+fn plain<'a>(it: &'a dyn Colored) -> &'a dyn Shape {
+    it
+}
+
+fn relisted<'a>(it: &'a (dyn Shape + Sync)) -> &'a dyn Shape {
+    it
+}
+
+static UNIT: &(dyn Shape + Sync) = unsafe { &Square(1) };
+
+#[test]
+fn whoever_makes_it_vouches_for_it() {
+    let square = Square(3);
+    let colored: &dyn Colored = unsafe { &square };
+    assert!(colored.color() == 7 && plain(colored).area() == 9);
+    assert!(relisted(UNIT).area() == 1);
+}
+
+/// It has no ghost member, and no method with a contract.
+trait Named {
+    type Name: Display;
+
+    fn name(&self) -> Self::Name;
+}
+
+impl Named for Square {
+    type Name = u32;
+
+    fn name(&self) -> u32 {
+        self.0
+    }
+}
+
+trait Copied: Clone + Debug {
+    fn twice(&self) -> u32;
+}
+
+impl Copied for u32 {
+    fn twice(&self) -> u32 {
+        *self * 2
+    }
+}
+
+#[test]
+fn a_trait_without_contracts_asks_for_nothing() {
+    let named: &dyn Named<Name = u32> = &Square(5);
+    assert!(named.name() == 5);
+    let copied: &dyn Copied = &6u32;
+    assert!(copied.twice() == 12);
+}
+
+/// `Shape` bounds a parameter here, and not `Self`.
+trait Holds<K: Shape> {
+    fn has(&self, key: &K) -> bool;
+}
+
+impl Holds<Square> for u32 {
+    fn has(&self, key: &Square) -> bool {
+        key.area() == *self
+    }
+}
+
+trait Sorted<K: Ord> {
+    fn is_first(&self, key: &K) -> bool;
+}
+
+impl Sorted<u8> for u8 {
+    fn is_first(&self, key: &u8) -> bool {
+        self <= key
+    }
+}
+
+#[test]
+fn nor_does_a_bound_on_a_traits_own_parameter() {
+    let holds: &dyn Holds<Square> = &9u32;
+    assert!(holds.has(&Square(3)));
+    let sorted: &dyn Sorted<u8> = &4u8;
+    assert!(sorted.is_first(&5) && !sorted.is_first(&3));
+}
+
+#[derive(Drop)]
+struct Last(u64);
+
+impl Hasher for Last {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.0 = bytes.len() as u64;
+    }
+}
+
+#[test]
+fn nor_does_the_librarys_own() {
+    let mut last = Last(0);
+    let hasher: &mut dyn Hasher = &mut last;
+    hasher.write(&[1, 2, 3]);
+    assert!(hasher.finish() == 3);
+    let mut numbers = [1u8, 2].into_iter();
+    let rest: &mut dyn Iterator<Item = u8> = &mut numbers;
+    assert!(rest.next() == Some(1));
+    let add: Box<dyn Fn(u8) -> u8 + Drop> = Box::new(|n| n + 1);
+    assert!(add(1) == 2);
+    let _soon: Box<dyn Future<Output = u8> + Drop> = Box::new(async { 5 });
+}

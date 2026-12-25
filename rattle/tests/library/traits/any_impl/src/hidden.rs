@@ -3,13 +3,15 @@
 
 //! The library reads a `dyn` of its own traits as if the impl behind it gave no ghost member, and then no method
 //! promises anything. This crate's theorem shows that any impl fits there, whatever it does promise, since each function
-//! here takes any. With `borrowed.rt`, they cover each `dyn` that the library's code calls, but for those of two traits:
+//! here takes any. So whoever makes such a `dyn` without a proof needs no `unsafe`, nor for one of a trait that has `Clone`
+//! or `Hasher` below it. With `borrowed.rt`, they cover each `dyn` that the library's code calls, but for those of two traits:
 //! nobody else can impl `Any`, and the methods of `AnyArguments`, behind `fmt::Arguments`, have no contract. The types are `'static`,
 //! since no proof can be generated yet for some of the others. No contract speaks of that.
 
 use std::error::Error;
 use std::fmt::{self, Debug, Display};
 use std::future::Future;
+use std::hash::Hasher;
 use std::io::{self, BufRead, Read, Seek};
 use std::panic::{self, PanicHookInfo};
 use std::task::{Task, Waker};
@@ -35,6 +37,7 @@ hides! {
     double_ended_iterator [DoubleEndedIterator<Item = A>]
     exact_size_iterator [ExactSizeIterator<Item = A>]
     future [Future<Output = A>]
+    hasher [Hasher]
     function [Fn(A) -> B]
     changing_function [FnMut(A) -> B]
     function_once [FnOnce(A) -> B]

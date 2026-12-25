@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a proof reads interfaces that were made without checks, and an allocator that
-# its table limits.
+# Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its
+# table limits, and `dyn`s whose impls disagree.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -590,6 +590,14 @@ add_locked() {
     edit shapes/shape/src/lib.rt 'pub fn child_sides' "$head { let twin = shape.clone(); let guard = mutex.lock(); $1 } pub fn child_sides"
 }
 
+add_marked() {
+    local marked='pub trait Marked { ghost mark: { Bool } = { true }; fn is_marked(&self) -> bool ensures { result ≡ mark }; }'
+    marked+=' impl Marked for u8 { ghost mark = { true }; fn is_marked(&self) -> bool { true } }'
+    marked+=' impl Marked for bool { ghost mark = { false }; fn is_marked(&self) -> bool { false } }'
+
+    edit shapes/shape/src/lib.rt 'pub fn child_sides' "$marked $1 pub fn child_sides"
+}
+
 check_shapes() {
     local shape=shapes/shape/src/lib.rt
 
@@ -622,6 +630,13 @@ check_shapes() {
 
     add_locked 'twin.sides(); guard.unlock();'
     fails shapes/app "a hidden type's method under a lock" sides-owes_nothing
+
+    add_marked 'pub fn no() -> Box<dyn Marked> { Box::new(true) }'
+    fails shapes/shape 'giving back a dyn without the default member' as_dyn-is_marked
+
+    add_marked 'pub fn no(given: Box<dyn Marked>) -> Box<dyn Marked> { Box::new(true) }'
+    fails shapes/shape 'giving back another dyn than the one that chose its member' is_marked
+
 }
 
 check_families() {

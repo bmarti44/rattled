@@ -10,6 +10,16 @@ use limits::Limit;
 use traits::{Lack, Mixing};
 use types::Ty;
 
+/// What only a proof can show.
+#[derive(Clone, Copy, Debug)]
+pub enum Asked {
+    /// The contract of a function, or the invariants of a type.
+    Contract(ItemId),
+    /// That an impl of the first trait is what proofs take a `dyn` for. The second is that trait, or one that it leads
+    /// to, whose impls may differ from that.
+    Dyn(ItemId, ItemId),
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Error {
     Unresolved(resolve::Error),
@@ -112,8 +122,8 @@ pub enum Error {
     CannotTry(Ty),
     AwaitOutsideAsync,
     NeedsUnsafe,
-    /// In checked code, a function that isn't, or may not be. Its contract asks for what only a proof can show.
-    NeedsProof(ItemId),
+    /// In checked code, what isn't checked, or may not be.
+    NeedsProof(Asked),
     /// In checked code, an `unsafe` block in a safe function or closure whose contract asks for a proof.
     RestsOnContract,
     ThreadLocalInConstant,
