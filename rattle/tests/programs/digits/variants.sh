@@ -1,8 +1,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# The cases of variants.sh for the library's functions on digits. They break the bodies, so each crate keeps its
-# contracts, and only these functions are proved again.
+# The cases of variants.sh for the library's functions on digits, and for integers at a place. The first ones break the
+# library's bodies, so each crate keeps its contracts, and only these functions are proved again.
 
 # trial CRATE: proves the functions of its module `digits`.
 trial() {
@@ -51,4 +51,10 @@ check_digits() {
     # This breaks `size` too, but the proof already fails at the invariant that the clause rests on.
     breaks 'one digit for a byte below 16' std 'out.push(digit_char(byte / 16));' \
         'if byte > 15 { out.push(digit_char(byte / 16)); }' digits-push_hex-loop-byte-preserved
+
+    # The bytes in the wrong order, and then a write one place too far.
+    edit digits/word/src/main.rt 'from_be_bytes(copy' 'from_le_bytes(copy'
+    refuses digits/word {known_word,word_at}-returns
+    edit digits/word/src/main.rt '(packet, at) =' '(packet, at + 1) ='
+    refuses digits/word put_word{,-returns-clause-there}
 }

@@ -1,0 +1,37 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Integers at a place in some bytes, in a crate without proofs. `copy_chunk_at` and `chunk_at_mut` have a `requires`,
+//! so this has the lines that check the place instead.
+
+fn read(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(*bytes.get(at..)?.first_chunk()?))
+}
+
+fn write(bytes: &mut [u8], at: usize, word: u32) -> Option<()> {
+    *bytes.get_mut(at..)?.first_chunk_mut()? = word.to_le_bytes();
+    Some(())
+}
+
+/// Its status is the number of the first group that is wrong.
+fn main() -> u8 {
+    let mut bytes = [1, 2, 3, 4, 5, 6];
+    if read(&bytes, 0) != Some(0x04030201) || read(&bytes, 2) != Some(0x06050403) {
+        return 1;
+    }
+    for at in [3, 5, 6, 7, usize::MAX - 4, usize::MAX - 3, usize::MAX] {
+        if read(&bytes, at).is_some() || write(&mut bytes, at, 0).is_some() {
+            return 2;
+        }
+    }
+    if read(&[], 0).is_some() || write(&mut [], 0, 0).is_some() || bytes != [1, 2, 3, 4, 5, 6] {
+        return 3;
+    }
+    if write(&mut bytes, 2, 0xaabbccdd).is_none() || bytes != [1, 2, 0xdd, 0xcc, 0xbb, 0xaa] {
+        return 4;
+    }
+    if write(&mut bytes, 0, 7).is_none() || read(&bytes, 0) != Some(7) || bytes[4] != 0xbb {
+        return 5;
+    }
+    0
+}

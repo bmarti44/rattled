@@ -1,0 +1,61 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Integers at a place in some bytes, by the table in std's README. The contracts here are in this program's own words,
+//! and the proofs turn the library's words into them.
+
+#![total]
+
+use std::slice::{chunk_at_mut, copy_chunk_at};
+
+/// The big-endian word at `at`, or `None` if it doesn't fit there.
+fn word_at(packet: &[u8], at: usize) -> Option<u32>
+    ensures { result ≡ specs.word_at packet.now at }
+{
+    if at > packet.len() || packet.len() - at < 4 {
+        return None;
+    }
+    Some(u32::from_be_bytes(copy_chunk_at(packet, at)))
+}
+
+/// The same where the caller knows that it fits, so nothing is checked.
+fn known_word(packet: &[u8], at: usize) -> u32
+    requires { at + 4 ≤ length packet.now }
+    ensures { Some result ≡ specs.word_at packet.now at }
+{
+    u32::from_be_bytes(copy_chunk_at(packet, at))
+}
+
+/// Writes the word if it fits, and says what a reader finds there.
+fn put_word(packet: &mut [u8], at: usize, word: u32) -> bool
+    ensures { result ≡ leb (at + 4) (length packet.old) }
+    ensures there { result ≡ true → specs.word_at packet.new at ≡ Some word }
+    ensures others { result ≡ false → packet.new ≡ packet.old }
+{
+    if at > packet.len() || packet.len() - at < 4 {
+        return false;
+    }
+    *chunk_at_mut(packet, at) = word.to_be_bytes();
+    true
+}
+
+/// Its status is the number of the first group that is wrong.
+fn main() -> u8 {
+    let mut packet = [1, 2, 3, 4, 5, 6, 7, 8];
+    if word_at(&packet, 0) != Some(0x01020304) || word_at(&packet, 4) != Some(0x05060708) {
+        return 1;
+    }
+    if word_at(&packet, 5).is_some() || word_at(&packet, 9).is_some() || word_at(&packet, usize::MAX).is_some() {
+        return 2;
+    }
+    if known_word(&packet, 3) != 0x04050607 {
+        return 3;
+    }
+    if !put_word(&mut packet, 2, 0xaabbccdd) || packet != [1, 2, 0xaa, 0xbb, 0xcc, 0xdd, 7, 8] {
+        return 4;
+    }
+    if put_word(&mut packet, 5, 0) || put_word(&mut packet, usize::MAX - 1, 0) || packet[7] != 8 {
+        return 5;
+    }
+    0
+}

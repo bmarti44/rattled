@@ -1,0 +1,45 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Lists use chunk_is, put_there
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+use Rattle.word.crate.needs {𝓁} as needs
+from Rattle.word.specs use word_at
+from native.List use drop, length, lengths, take
+from std.List use List, ◌++◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+same_word : (bytes : List ℕ) (at : ℕ) → at + 4 ≤ length bytes
+    → some (of_big_endian (take 4 (drop at bytes))) ≡ word_at bytes at
+same_word bytes at fits =
+    ap (λ it. some (of_big_endian it)) (chunk_is bytes 0 at 4 fits) ∙ grind only fits
+
+back : (word : ℕ) → word < 2 ^ 32 → of_big_endian (big_endian 4 word) ≡ word
+back _ fits = omega only fits
+
+pub word_at-returns : needs.word_at-returns-goal
+word_at-returns it =
+    let fits : it.args.at + 4 ≤ length it.args.packet.now = grind in
+    grind (same_word it.args.packet.now it.args.at fits)
+
+pub known_word-returns : needs.known_word-returns-goal
+known_word-returns it = grind (same_word it.args.packet.now it.args.at it.requires)
+
+pub put_word-returns-clause-there : needs.put_word-returns-clause-there-goal
+put_word-returns-clause-there it _ =
+    let old = it.args.packet.old in
+    let at = it.args.at in
+    let fits : at + 4 ≤ length old = grind in
+    let bytes = big_endian 4 it.args.word in
+    let new : it.args.packet.new ≡ take at old ++ bytes ++ drop (at + 4) old = grind in
+    let room : at + 4 ≤ length it.args.packet.new = grind (lengths, new, fits) in
+    let there = put_there (take at old) bytes (drop (at + 4) old) at 4 (omega only (lengths, fits)) refl in
+    sym (same_word it.args.packet.new at room)
+    ∙ ap (λ it. some (of_big_endian it)) (ap (λ it. take 4 (drop at it)) new ∙ there)
+    ∙ ap some (back it.args.word (omega only it.ranges.word))

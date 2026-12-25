@@ -1,16 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `chunk_is` and `put_there`.
 
 -- Facts about lists that callers of slices and vectors need.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use still_member
 from Rattle.core.specs.Sequences.Slice use HasAt
-from native.List use get_elem?, get_or, length, replicate, take, take_left
+from native.List use drop, get_elem?, get_or, length, replicate, take, take_left
 from std.Bool use Bool, ◌&&◌
 from std.List use List, Memᴰ, Permᴰ, [], all, map, ◌++◌, ◌∷◌
 from std.Option use some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 mod _ {A : Type 0} where
   pub map_same : (f : A → A) (xs : List A) → ((x : A) → f x ≡ x) → map f xs ≡ xs
@@ -65,6 +66,32 @@ mod _ {A : Type 0} where
   spelled_out (first ∷ rest) otherwise (suc count) long =
       ap (λ it. first ∷ it)
         (spelled_out rest otherwise count (omega only long) ∙ sym (after_first first otherwise rest 0 count))
+
+  -- ---- What `copy_chunk_at` reads, and what is there after a write through `chunk_at_mut`
+
+  from_start : (list : List A) (otherwise : A) (count : ℕ)
+      → count ≤ length list → take count list ≡ read_from list otherwise 0 count
+  from_start _ _ zero _ = refl
+  from_start [] _ (suc _) long = absurd (omega only long)
+  from_start (first ∷ rest) otherwise (suc count) long =
+      ap (λ it. first ∷ it)
+        (from_start rest otherwise count (omega only long) ∙ sym (after_first first otherwise rest 0 count))
+
+  pub chunk_is : (list : List A) (otherwise : A) (at count : ℕ)
+      → at + count ≤ length list → take count (drop at list) ≡ read_from list otherwise at count
+  chunk_is list otherwise zero count long = from_start list otherwise count (omega only long)
+  chunk_is [] _ (suc _) _ long = absurd (omega only long)
+  chunk_is (first ∷ rest) otherwise (suc at) count long =
+      chunk_is rest otherwise at count (omega only long) ∙ sym (after_first first otherwise rest at count)
+
+  between : (front chunk back : List A) → take (length chunk) (drop (length front) (front ++ chunk ++ back)) ≡ chunk
+  between [] chunk back = take_left chunk back
+  between (_ ∷ front) chunk back = between front chunk back
+
+  pub put_there : (front chunk back : List A) (at count : ℕ)
+      → length front ≡ at → length chunk ≡ count → take count (drop at (front ++ chunk ++ back)) ≡ chunk
+  put_there front chunk back _ _ start size =
+      ap₂ (λ at count. take count (drop at (front ++ chunk ++ back))) (sym start) (sym size) ∙ between front chunk back
 
   -- ---- Where a permutation puts an element
 

@@ -79,6 +79,7 @@ logic_test(
             "destructors/nested",
             "destructors/uses/buffer",
             "destructors/uses/pool",
+            "digits/word",
             "endless",
             "linux/exists",
             "linux/others",

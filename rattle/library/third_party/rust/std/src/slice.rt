@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: it exports `core`'s functions on a chunk at a place.
 
 //! `core`'s slices, and their methods that allocate.
 
@@ -13,7 +14,7 @@ pub use core::slice::{
     RSplitN, RSplitNMut, RefSlice, SliceIndex, Split, SplitInclusive, SplitInclusiveMut, SplitMut,
     SplitN, SplitNMut, Windows, from_mut, from_raw_parts, from_raw_parts_mut, from_ref,
 };
-pub use core::slice::{ArrayWindows, EscapeAscii, PairsMut, pairs_mut};
+pub use core::slice::{ArrayWindows, EscapeAscii, PairsMut, chunk_at_mut, copy_chunk_at, pairs_mut};
 pub use sort::Sort;
 pub(crate) use sort::sort_with_buffer;
 use crate::vec::Vec;

@@ -1,0 +1,17 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from native.Bool use leb
+from native.List use get_or, length
+from std.Bool use cond
+from std.List use List
+from std.Option use Option, none, some
+
+abbrev pub word : (a b c d : ℕ) → ℕ
+word a b c d = a * 16777216 + b * 65536 + c * 256 + d
+
+abbrev pub word_at : List ℕ → (at : ℕ) → Option ℕ
+word_at bytes at =
+    let byte = λ (i : ℕ). get_or bytes (at + i) 0 in
+    cond (leb (at + 4) (length bytes)) (some (word (byte 0) (byte 1) (byte 2) (byte 3))) none

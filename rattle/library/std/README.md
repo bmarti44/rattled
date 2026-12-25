@@ -112,6 +112,19 @@ No contract rules out:
 
 Their contracts name `specs.decimal`, `specs.radix` and `specs.hex`, whose `read`, `of_natural` and `written` are functions on lists. A project that says in its own words what digits mean shows by induction that both agree, in some 20 lines, as in `amount` and `digest` in `tests/programs/digits`. In `core`'s `specs/Lemmas/Numbers`, `Decimal` and `Hex` each have a `read_written`, which says that reading gives what was written. `Decimal`'s `length_of_natural` bounds how many digits a number has.
 
+An integer in bytes needs no function of its own:
+
+| To | Write | Without proofs |
+|---|---|---|
+| Read one that is known to fit | `u32::from_le_bytes(copy_chunk_at(bytes, at))` | Needs `unsafe` |
+| Read one, or get `None` | `u32::from_le_bytes(*bytes.get(at..)?.first_chunk()?)` | The same |
+| Write one that is known to fit | `*chunk_at_mut(bytes, at) = n.to_le_bytes()` | Needs `unsafe` |
+| Write one, or return `None` | `*bytes.get_mut(at..)?.first_chunk_mut()? = n.to_le_bytes()` | The same |
+| Append one | `out.extend_from_bytes(&n.to_le_bytes())` | The same |
+| Read one digit, or write one | `(byte as char).to_digit(16)`, `char::from_digit(n, 16)` | The same |
+
+`copy_chunk_at` and `chunk_at_mut` are in `std::slice`, and aren't Rust's. They check no bound and have a `requires`, so a crate with no proofs can call them only in an `unsafe` block, and has the lines that check. Those are right at any `at`, even `usize::MAX`. With proofs, test the place yourself and then use the lines for one that fits: the tactics don't open the contracts of the lines that check, and only `chunk_at_mut` says what the bytes are after a write. For big-endian, write `be` for `le`. `chunk_is` and `put_there`, in `core`'s `specs/Lemmas/Lists.antt`, spell out what was read and what is there after a write, as in `tests/programs/digits/word`. `places` beside it has the lines for a crate with no proofs.
+
 ### IO, files and the process
 
 - `io::read` doesn't see what `stdin` has buffered.
