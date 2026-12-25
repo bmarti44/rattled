@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `ReadsWhole`, for `read_exact`.
+-- Changed by the Rattled project: `ReadsWhole`, for `read_exact`, and `HasEnded`.
 
 -- A descriptor as a stream, whose state is the program's calls so far.
 
@@ -8,6 +8,7 @@ from Prim.Native.Nat use ℕ
 from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, bytes_read, decode
 from Rattle.std.specs.System.Io.Streams use Reading, ReadsExact, ReadsToEnd, Received
 from RattleGenerated.Prelude use Err, Ok
+from RattleIntegers.Integer use pos
 from native.List use length
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
@@ -27,6 +28,12 @@ mod _ (file : ℕ) where
 
   abbrev pub ReadsSome : (before after : List Exchange) → Type 0
   ReadsSome before after = (size : ℕ) × Reads file size before after
+
+  -- The last call was a read that gave nothing, as at the file's end.
+  abbrev pub HasEnded : (now : List Exchange) → Type 0
+  HasEnded now =
+      (before : List Exchange) × (size : ℕ) × (it : Reads file size before now)
+      × (it.call.result ≡ pos 0)
 
   -- One read, whose bytes it appends.
   abbrev pub AppendsRead : Reading (List Exchange) ℕ

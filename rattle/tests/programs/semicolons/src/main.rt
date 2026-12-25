@@ -1,0 +1,35 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads all of its input, and writes it with a semicolon for each comma. `cat` beside it holds only one buffer, and
+//! this shows how little is left to prove without a loop of one's own.
+
+#![never_panics]
+
+use std::io;
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+#[total]
+fn separated(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.separated bytes.now }
+{
+    let mut out = Vec::new();
+    for &byte in bytes {
+        out.push(if byte == b',' { b';' } else { byte });
+    }
+    out
+}
+
+/// The status is 0 only if it read to the end, and wrote all of it.
+fn main() -> u8
+    always io { specs.Own specs.Separating io.log }
+    ensures io { result ≡ 0 → specs.HasSeparated (specs.all_calls io.log) }
+{
+    let mut bytes = Vec::new();
+    let Ok(_) = io::read_to_end(INPUT, &mut bytes) else { return 1 };
+    let out = separated(&bytes);
+    let Ok(()) = io::write_all(OUTPUT, &out) else { return 1 };
+    0
+}

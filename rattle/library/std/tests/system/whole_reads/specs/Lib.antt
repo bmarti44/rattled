@@ -1,0 +1,10 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Io use Own, Transfers
+from Rattle.std.specs.System.Io use Exchange
+from std.List use List, []
+
+abbrev pub HasOnlyRead : List Exchange → Type 0
+HasOnlyRead calls = (read : List ℕ) × Transfers 0 1 calls read []

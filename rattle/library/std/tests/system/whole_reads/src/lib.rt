@@ -1,0 +1,19 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A function that claims what it reads needs no loop of its own.
+
+#![never_panics]
+
+use std::io;
+
+/// The first bytes of the input, all of them or an error.
+pub fn header() -> io::Result<[u8; 8]>
+    requires io { specs.Transfers 0 1 io.old [] [] }
+    always io { specs.Own specs.HasOnlyRead io.log }
+    ensures io { (bytes : List ℕ) → result ≡ Ok bytes → specs.Transfers 0 1 io.new bytes [] }
+{
+    let mut bytes = [0; 8];
+    io::read_exact(0, &mut bytes)?;
+    Ok(bytes)
+}

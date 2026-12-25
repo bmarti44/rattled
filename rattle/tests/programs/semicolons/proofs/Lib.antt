@@ -1,0 +1,47 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.semicolons.crate.needs use
+    main-read_to_end-always-goal, main-write_all-always-goal, main-returns-goal
+from Rattle.semicolons.specs use separated
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.Lemmas.Io use
+    nothing_yet, reading_transfers, rest_transfers, writes_transfer
+from Rattle.std.specs.System.Io use Exchange, WritesOn
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.List use List, [], append-nil, append_assoc
+from std.Path use refl, subst, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub main-read_to_end-always {𝓁} : main-read_to_end-always-goal {𝓁}
+main-read_to_end-always _ = own_steps λ _ it.
+    let (read, now) = reading_transfers nothing_yet it in (read, [], separated read, refl, now)
+
+pub main-write_all-always {𝓁} : main-write_all-always-goal {𝓁}
+main-write_all-always known = own_steps λ _ it.
+    let (read, is, _, before) = rest_transfers nothing_yet known.read_to_end.ensures.io in
+    let (sent, start, now) = writes_transfer before it.1 in
+    (read, sent, it.0, start ∙ grind, now)
+
+written_as : {text same : List ℕ} {before after : List Exchange}
+    → WritesOn 1 text before after []
+    → text ≡ same
+    → WritesOn 1 same before after []
+written_as {before = before} {after = after} it is =
+    subst (λ all. WritesOn 1 all before after []) is it
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends =
+    let (read, is, ended, before) =
+      rest_transfers nothing_yet (rw known.in-Ok.is at known.read_to_end.ensures.io) in
+    let written = rw known.in-Ok-write_all.is at known.write_all.ensures.io in
+    rw (only_own ends) (record {
+      plain = tt;
+      io = λ _. (read, _, ended _ refl, before, written_as written grind);
+    })

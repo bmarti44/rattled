@@ -1,0 +1,15 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.semicolons.crate.given use separated-given
+use Rattle.semicolons.specs as specs
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub separated {𝓁} : separated-given {𝓁, _}
+separated = record {
+  loop-byte = λ now. now.out ++ specs.separated now.byte-iterator ≡ specs.separated now.bytes.now;
+}

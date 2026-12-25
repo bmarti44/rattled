@@ -1,0 +1,24 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.std.specs.Lemmas.Io use reading_transfers, whole_transfers
+from Rattle.std.specs.System.Io use Transfers
+from Rattle.whole_reads.crate.needs use header-read_exact-always-goal, header-returns-goal
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.List use []
+from std.Path use subst, sym, ◌∙◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub header-read_exact-always {𝓁} : header-read_exact-always-goal {𝓁}
+header-read_exact-always known = own_steps λ _. reading_transfers known.requires.io
+
+pub header-returns {𝓁} : header-returns-goal {𝓁}
+header-returns known =
+    let (_, is, now) = whole_transfers known.requires.io known.read_exact.ensures.io in
+    record {
+      plain = tt;
+      io = λ _ same. subst (λ read. Transfers 0 1 _ read []) (sym (is known.in_ok-read_exact.is) ∙ grind) now;
+    }
