@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a thread can make what is printed.
 
 //! A function that claims what it prints needs no loop of its own.
 
 #![never_panics]
 
 use std::io;
+use std::thread;
 
 pub fn print(text: &[u8]) -> io::Result<()>
     requires io { specs.Transfers 0 1 io.old [] [] }
@@ -13,4 +15,19 @@ pub fn print(text: &[u8]) -> io::Result<()>
     ensures io { result ≡ Ok tt → specs.Transfers 0 1 io.new [] text.now }
 {
     io::write_all(1, text)
+}
+
+/// No closure can have `io` clauses, so the thread only makes the bytes, and its starter writes them.
+pub fn print_made(first: u8) -> io::Result<()>
+    requires io { specs.Transfers 0 1 io.old [] [] }
+    always io { specs.Own (specs.Printing [ first, 10 ]) io.log }
+    ensures io { result ≡ Ok tt → specs.Transfers 0 1 io.new [] [ first, 10 ] }
+{
+    let (line, ()) = thread::join(
+        move || -> [u8; 2]
+            ensures { result ≡ [ first, 10 ] }
+        { [first, 10] },
+        || {},
+    );
+    print(&line)
 }
