@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the advice about open goals says first what to do if one is false.
+// Changed by the Rattled project: the advice about open goals says first what to do if one is false,
+// and what may help where the ways of a loop's turn join.
 
 //! Answers a function's goals one at a time, from `proofs/` or by a tactic.
 
@@ -446,6 +447,9 @@ impl Attempt {
         // No tactic proves a false one, so nothing is shown to paste for it.
         if let Some((goal, has_record)) = first {
             if is_refused {
+                if self.has_joined_turn() {
+                    text.push_str(JOINED_TURN);
+                }
                 text.push_str("otherwise ");
             }
             let each = if unpromised.is_empty() && !has_false {
@@ -457,6 +461,24 @@ impl Attempt {
             text.push_str(&skeleton.answer(plan, hiding, goal, *has_record));
         }
         text
+    }
+
+    /// Whether a tactic left the goal of a loop's turn that reads what an `if` or a `match` in it joined.
+    #[never_panics]
+    fn has_joined_turn(&self) -> bool {
+        let mut known = self.given_text.clone();
+        for goal in &self.goals {
+            known.push_str(&goal.known_text);
+            if goal.refusal.is_some()
+                && !goal.is_false()
+                && let Some((name, _)) = &goal.open
+                && let Some(head) = name.strip_suffix("-preserved")
+                && reads_join_after(&known, head, &goal.text)
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// Each with whether it is false. With no tactic, none is refused.
@@ -473,6 +495,24 @@ impl Attempt {
         }
         if refused.is_empty() { all } else { refused }
     }
+}
+
+const JOINED_TURN: &str =
+    "if a tactic proves each way of the turn alone but not both joined, move what follows into each, and end each with `continue`\n";
+
+/// `known` has a line for the loop's head, and a join's line is like `if-x : { n : ℕ; branch :`.
+#[never_panics]
+fn reads_join_after(known: &str, head: &str, goal: &str) -> bool {
+    let mut is_after = false;
+    for line in known.lines() {
+        if let Some((name, rest)) = line.trim().split_once(" : ") {
+            is_after = is_after || name == head;
+            if is_after && rest.ends_with(" branch :") && goal.contains(&format!("{name}.")) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 const KEPT_INSIDE: &str =

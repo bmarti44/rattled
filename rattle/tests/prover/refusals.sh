@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
 # tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call,
-# of what a constant calls, of texts with two meanings, and of a static's false invariant.
+# of what a constant calls, of texts with two meanings, of a static's false invariant, and of a
+# loop's turn that joins.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -714,6 +715,24 @@ abbrev pub f {𝓁} : f-given {𝓁, _}
 f = record { loop-n = λ _. (A : Type 0) → A → A }
 END
 told 'fn f(mut n: u8) -> u8 { while n > 9 { n = n / 2; } n }' "in a universe above the logic's level"
+
+# A tactic that proves each way of a turn may run out where they join. The invariant holds, but no tactic here
+# knows much of squares, so it also stays open where nothing joins.
+cat > "$work/Invariants.antt" << 'END'
+from RattleGenerated.Prelude use ThisTarget, ◌%◌, ◌*◌, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.app.crate.given use f-given
+abbrev pub f {𝓁} : f-given {𝓁, _}
+f = record { loop-left = λ now. now.a * now.a % 4 ≤ 1 }
+END
+echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
+proofs=(--antt "Invariants.antt=$work/Invariants.antt" --antt "Lib.antt=$work/Lib.antt")
+told 'fn f(b: bool, mut left: u8) { let mut a = 5u8; while left > 0 {
+  if b { a = left; } else { a = left / 2; } left -= 1; } }' \
+  "goal loop-left-preserved" "move what follows into each, and end each with \`continue\`"
+told 'fn f(b: bool, mut left: u8) { let mut a = 5u8; while left > 0 {
+  left -= 1; if b { a = left; continue; } a = left / 2; } }' "goal loop-left-preserved"
+if grep -F "move what follows into each" "$work/errors"; then exit 1; fi
 
 # No proof may rest on an axiom of its own.
 cat > "$work/Lib.antt" << 'END'
