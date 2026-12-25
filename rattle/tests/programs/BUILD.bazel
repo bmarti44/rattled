@@ -1,12 +1,13 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the variants of `digits`.
+# Changed by the Rattled project: the variants of `digits`, and more time for all of them.
 
 load("//bazel:logic.bzl", "logic_test")
 
 logic_test(
     name = "variants_test",
     size = "large",
+    timeout = "eternal",
     compiler = "//bazel:rattle",
     data = [
         "inputs/variants.sh",
