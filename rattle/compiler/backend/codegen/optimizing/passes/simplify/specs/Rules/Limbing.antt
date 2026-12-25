@@ -1,8 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: MadeLess is new.
 
 -- What walk/arith/limbs.rt reads of the lines of a long sum or difference, and what it leaves.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.machine.types use Size, Width
 from Rattle.mid.specs.Floats use chained
 from Rattle.mid.specs.Meaning use operand
@@ -42,6 +43,21 @@ abbrev pub Made : Func → Values → BinOp → Operand → Option Two → Type 
 Made out v op x Option.none = Unit {0}
 Made out v op x (Option.some t) =
     Live out t.x × Live out t.y × (d : Reg) × DefIs (Inst.Bin op Size.S64 d t.x t.y) out v x
+
+-- with Some t, the word is t.x less t.y at 64 bits, perhaps as the sum that takes a number t.y away
+abbrev pub MadeLess : Func → Values → Operand → Option Two → Type 0
+MadeLess out v x Option.none = Unit {0}
+MadeLess out v x (Option.some t) =
+    Live out t.x
+    × Live out t.y
+    × (d : Reg)
+    × (DefIs (Inst.Bin BinOp.Sub Size.S64 d t.x t.y) out v x
+      ⊎ ((m : Operand)
+        × (n : ℕ)
+        × (n < 2 ^ 64)
+        × Resolved (Operand.Imm n) v m
+        × (t.y ≡ Operand.Imm ((2 ^ 64 - n) % 2 ^ 64))
+        × DefIs (Inst.Bin BinOp.Add Size.S64 d t.x m) out v x))
 
 -- with Some s, the word is that of the step
 abbrev pub StepOf : Func → Values → Bool → Operand → Option Limbs → Type 0

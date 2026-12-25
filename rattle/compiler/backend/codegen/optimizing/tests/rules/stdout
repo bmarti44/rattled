@@ -19,6 +19,8 @@ ok: magnitude: the negation's flags choose
 ok: checked_sum: the sum overwrites the term that dies
 ok: update: one instruction reads and writes the word
 ok: newer_term: the sum overwrites the term that isn't the product
+ok: less_prime: each word takes the borrow of the one below
+ok: less_sparse_prime: so does each word that loses more than the borrow
 ok: chosen_load: the word is loaded once
 ok: squared_load: the word is loaded once
 ok: above_number: the condition reads one flag

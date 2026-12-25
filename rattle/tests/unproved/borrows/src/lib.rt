@@ -1,0 +1,82 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A long number less a constant, word by word. O3 has rules of its own for a borrow of a constant.
+
+#![dialect(Rust)]
+
+use std::hint::black_box;
+
+type Words = [u64; 4];
+
+/// The same difference, with each word taken as a longer number.
+fn expected(words: Words, limbs: Words) -> (Words, bool) {
+    let (mut result, mut borrow) = ([0; 4], 0);
+    for at in 0..4 {
+        let less = limbs[at] as u128 + borrow;
+        let left = (1u128 << 64) + words[at] as u128 - less;
+        result[at] = left as u64;
+        borrow = 1 - (left >> 64);
+    }
+    (result, borrow == 1)
+}
+
+/// Tries each word just around the limb and at both ends.
+fn check(less: fn(Words) -> (Words, bool), limbs: Words) {
+    let near = |at: usize, pick: usize| {
+        let limb = limbs[at];
+        [0, 1, limb.wrapping_sub(1), limb, limb.wrapping_add(1), u64::MAX][pick % 6]
+    };
+    for picks in 0..6 * 6 * 6 * 6 {
+        let words = [near(0, picks), near(1, picks / 6), near(2, picks / 36), near(3, picks / 216)];
+        assert_eq!(less(black_box(words)), expected(words, limbs));
+    }
+}
+
+macro_rules! less {
+    ($($name:ident: $a:expr, $b:expr, $c:expr, $d:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            #[inline(never)]
+            fn less(words: Words) -> (Words, bool) {
+                let (a, borrow) = words[0].borrowing_sub($a, false);
+                let (b, borrow) = words[1].borrowing_sub($b, borrow);
+                let (c, borrow) = words[2].borrowing_sub($c, borrow);
+                let (d, borrow) = words[3].borrowing_sub($d, borrow);
+                ([a, b, c, d], borrow)
+            }
+            check(less, [$a, $b, $c, $d]);
+        }
+    )*};
+}
+
+less! {
+    the_largest_words: 0xffff_fffe_ffff_fc2f, u64::MAX, u64::MAX, u64::MAX;
+    a_zero_between: 0x992d_30ed_0000_0001, 0x2246_98fc_094c_f91b, 0, 0x4000_0000_0000_0000;
+    small_numbers: 1, 2, 3, 4;
+    a_zero_first: 0, 1, u64::MAX - 1, 1 << 63;
+    zeros: 0, 0, 0, 0;
+}
+
+/// Whether the borrow is right where no line needs the difference, and the other way round.
+#[test]
+fn one_half_alone() {
+    #[inline(never)]
+    fn borrows(word: u64, borrow: bool) -> bool {
+        word.borrowing_sub(77, borrow).1
+    }
+    #[inline(never)]
+    fn left(word: u64, borrow: bool) -> u64 {
+        word.borrowing_sub(77, borrow).0
+    }
+    for (word, borrow, is_less, rest) in [
+        (77, false, false, 0),
+        (77, true, true, u64::MAX),
+        (76, false, true, u64::MAX),
+        (78, true, false, 0),
+        (0, true, true, u64::MAX - 77),
+    ] {
+        assert_eq!(borrows(black_box(word), black_box(borrow)), is_less);
+        assert_eq!(left(black_box(word), black_box(borrow)), rest);
+    }
+}

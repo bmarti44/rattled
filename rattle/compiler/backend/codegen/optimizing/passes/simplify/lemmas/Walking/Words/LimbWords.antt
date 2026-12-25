@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: less_number is new.
 
 -- Words of a long sum or difference: the step that takes a carry gives what the lines on words
 -- give, and its carry is the two flags of one limb.
@@ -70,6 +71,12 @@ pub sum_word : (a b c : ℕ)
     → at Size.S64 BinOp.Add (at Size.S64 BinOp.Add a b) c ≡ limb_word false a b c
 sum_word a b c bit =
     rw (add_word (at Size.S64 BinOp.Add a b) c, add_word a b, word_plus a b c) omega
+
+-- a sum with n takes away the number that n completes to 2 ^ 64
+pub less_number : (a n : ℕ)
+    → n < 2 ^ 64
+    → at Size.S64 BinOp.Add a n ≡ at Size.S64 BinOp.Sub a ((2 ^ 64 - n) % 2 ^ 64)
+less_number a n small = rw (add_word a n, sub_word a ((2 ^ 64 - n) % 2 ^ 64)) omega
 
 pub taken_word :
     (a b c : ℕ) → c < 2 → at Size.S64 BinOp.Sub a (at Size.S64 BinOp.Add b c) ≡ limb_word true a b c

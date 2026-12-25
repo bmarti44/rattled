@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a borrow of a number is found too.
 
 //! Sums and differences of limbs, as lines that take a carry and give one.
 
@@ -9,8 +10,8 @@ ghost { from Rattle.machine.types use Size };
 ghost { from Rattle.mid.types use BinOp, Operand };
 ghost {
   from Rattle.simplify.specs.Rules.Limbing use
-    Alike, Flagged, LimbFlags, LimbRule, LimbTested, Made, Parts, Step as Step_, StepCarry, StepOf,
-    SumCarry
+    Alike, Flagged, LimbFlags, LimbRule, LimbTested, Made, MadeLess, Parts, Step as Step_,
+    StepCarry, StepOf, SumCarry
 };
 ghost { from Rattle.simplify.specs.Walk.Conditions use LiveTest };
 ghost { from Rattle.simplify.specs.Walk.Conditions.FlagArms use IsBit };
@@ -31,7 +32,8 @@ use crate::walk::words::exact::checked;
 use crate::walk::words::pairs::steps;
 use machine::{Size, Width};
 use mid::{BinOp, Cond, Inst, Operand, Reg, Test, ThreeOp};
-use mid_func::operand::same;
+use mid_func::operand::{imm, same};
+use support::word;
 
 /// Two operands, of a test or of an operation.
 #[derive(Clone, Copy)]
@@ -62,6 +64,24 @@ fn made_by(w: &Walk, op: BinOp, a: Operand) -> Option<Two>
         } if own == op => Some(Two { x: lhs, y: rhs }),
         _ => None,
     }
+}
+
+/// The operands of a difference. That of a number is written as a sum, `x + (0 - n)`.
+fn made_less(w: &Walk, a: Operand) -> Option<Two>
+    requires { WalkOk w.now × Live (out_of w.now) a }
+    ensures { MadeLess (out_of w.now) (values_of w.now) a result }
+{
+    if let Some(of) = made_by(w, BinOp::Sub, a) {
+        return Some(of);
+    }
+    let of = made_by(w, BinOp::Add, a)?;
+    let Operand::Imm { bits } = resolved(w.out, &w.t.values, of.y) else {
+        return None;
+    };
+    Some(Two {
+        x: of.x,
+        y: imm(word::neg(bits)),
+    })
 }
 
 /// The operands of the test `x < y` that set the flag.
@@ -112,7 +132,7 @@ fn is_carry(w: &Walk, a: Operand) -> bool
     }
 }
 
-/// Whether a test or a step made the bit, as two rules ask of a bit beside a number.
+/// Whether a test or a step made the bit, as three rules ask of a bit.
 fn is_flag(w: &Walk, a: Operand) -> bool
     requires { WalkOk w.now × Live (out_of w.now) a }
 {
@@ -283,15 +303,19 @@ fn taken(w: &mut Walk, dest: Dest, a: Operand, sum: Operand) -> Option<Operand>
     Some(both(w, dest, true, x, of.x, flag))
 }
 
-/// `(a - b) - c`, where `c` is the carry of a step.
+/// `(a - b) - c`, where `c` is the carry of a step, or a test's flag while a line above asked if
+/// `a - b` wraps.
 fn taken_twice(w: &mut Walk, dest: Dest, d: Operand, c: Operand) -> Option<Operand>
     requires {
         WalkOk w.old × Aimed (out_of w.old) dest × Live (out_of w.old) d × Live (out_of w.old) c
     }
     ensures { LimbRule w.old w.new dest Size.S64 BinOp.Sub d c result }
 {
-    let of = made_by(w, BinOp::Sub, d)?;
-    if !is_bit(w, c) || !is_carry(w, c) {
+    let of = made_less(w, d)?;
+    if !is_bit(w, c) || !is_flag(w, c) {
+        return None;
+    }
+    if !is_carry(w, c) && !was_tested(w, of.x, of.y) {
         return None;
     }
     let Operand::Reg { reg: x } = of.x else {
@@ -416,7 +440,7 @@ fn borrowed_twice(
 {
     let x = below(w, first)?;
     let y = below(w, second)?;
-    let d = made_by(w, BinOp::Sub, y.x)?;
+    let d = made_less(w, y.x)?;
     if !alike(w, d.x, x.x) {
         return None;
     }

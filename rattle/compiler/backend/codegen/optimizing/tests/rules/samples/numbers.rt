@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: less_prime and less_sparse_prime are new.
 
 #![dialect(Rust)]
 
@@ -60,4 +61,22 @@ pub fn newer_term(words: &mut [u64; 3], low: u64, a: u64, b: u64, more: u64) {
     let (sum, carry) = low.overflowing_add(a.wrapping_mul(b));
     let (high, carry) = words[1].carrying_add(more, carry);
     *words = [sum, high, words[2].wrapping_add(carry as u64)];
+}
+
+pub fn less_prime(words: &mut [u64; 4]) -> bool {
+    let (first, borrow) = words[0].borrowing_sub(0xffff_fffe_ffff_fc2f, false);
+    let (second, borrow) = words[1].borrowing_sub(0xffff_ffff_ffff_ffff, borrow);
+    let (third, borrow) = words[2].borrowing_sub(0xffff_ffff_ffff_ffff, borrow);
+    let (fourth, borrow) = words[3].borrowing_sub(0xffff_ffff_ffff_ffff, borrow);
+    *words = [first, second, third, fourth];
+    borrow
+}
+
+pub fn less_sparse_prime(words: &mut [u64; 4]) -> bool {
+    let (first, borrow) = words[0].borrowing_sub(0x992d_30ed_0000_0001, false);
+    let (second, borrow) = words[1].borrowing_sub(0x2246_98fc_094c_f91b, borrow);
+    let (third, borrow) = words[2].borrowing_sub(0, borrow);
+    let (fourth, borrow) = words[3].borrowing_sub(0x4000_0000_0000_0000, borrow);
+    *words = [first, second, third, fourth];
+    borrow
 }

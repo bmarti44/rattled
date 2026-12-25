@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the last two rules are new.
 
 //! The rules by which selection picks instructions for whole numbers.
 
@@ -8,7 +9,7 @@ use crate::code::Code;
 use wide_low::Inst;
 use x64::{AluOp, BitOp, BitsOp, Mem, Op, Rm, ThreeOp};
 
-pub const RULES: [Rule; 13] = [
+pub const RULES: [Rule; 15] = [
     (
         "after_compare",
         "the flag is added as a carry",
@@ -79,6 +80,16 @@ pub const RULES: [Rule; 13] = [
         "newer_term",
         "the sum overwrites the term that isn't the product",
         keeps_product,
+    ),
+    (
+        "less_prime",
+        "each word takes the borrow of the one below",
+        |it| it.ops(takes_borrow) == 3 && it.ops(sets_flag) == 1,
+    ),
+    (
+        "less_sparse_prime",
+        "so does each word that loses more than the borrow",
+        |it| it.ops(takes_borrow) == 2 && it.ops(sets_flag) <= 2,
     ),
 ];
 
