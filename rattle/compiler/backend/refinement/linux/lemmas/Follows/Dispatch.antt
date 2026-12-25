@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a call knows that its buffers lie low.
 
 -- Every way into the kernel follows the middle machine.
 
@@ -37,8 +38,10 @@ from Rattle.linux.specs.Lemmas.Follows.Signals.Trap use wp_trap
 from Rattle.linux.specs.Lemmas.Follows.Sizes use provides_getrlimit, provides_sysinfo
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Messages use has_indirect_name, serves_indirect
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Passing use word_in
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Perform use pinned_is_low
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Rows use
     Serves, call_for, has_number, numbers_pass, pass_test
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Scatter use AreLow
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Special use serves_any_row
 from Rattle.linux.specs.Lemmas.Follows.Vdso.Call use wp_clock
 from Rattle.linux.specs.Lemmas.Listed use find_indirect, has_known_flags, list_service
@@ -298,7 +301,7 @@ WasFound seen service =
     (find : (ℕ → ℕ) → Option Transfer) (it : Transfer)
     → service ≡ finds_transfer find
     → found_in seen service ≡ transfers it
-    → (bytes : ℕ → ℕ) × (find bytes ≡ some it)
+    → (bytes : ℕ → ℕ) × (find bytes ≡ some it) × AreLow it.sent
 
 record IsServed (setup : Setup) (call : Sysno) : Type 0 where
   routed : IsRouted call
@@ -519,7 +522,7 @@ mod _ {row : Row} (member : row ∈ rows) where
             let word = λ (i : ℕ). register registers (argument_register i) in
             let (own, listed, same, serves) = named in
             let is_its = sym (is_transfer_of own word service serves) in
-            let (bytes, is_found) = was_found _ _ is_its (ap (found_in seen) is_its) in
+            let (bytes, is_found, _) = was_found _ _ is_its (ap (found_in seen) is_its) in
             let is_named =
               ap (λ number. name_or_report number (syscallArgs context))
                 (has_number member ∙ sym same)
@@ -635,7 +638,7 @@ list_is_served call setup =
       own = λ registers context service seen is_context found was_found.
           let word = λ (i : ℕ). toNat (word_in context i) in
           let (is_low, is_its) = asked registers context service is_context found in
-          let (bytes, is_found) = was_found _ _ (sym is_its) (ap (found_in seen) (sym is_its)) in
+          let (bytes, is_found, _) = was_found _ _ (sym is_its) (ap (found_in seen) (sym is_its)) in
           subst (λ it. IsCallOf (syscallArgs context) (found_in seen it) (list_call call)) is_its
             (subst (HasName call context) (has_indirect_name call word bytes _ is_found) (
               has_list_name call context ((both_true _ (has_known_flags call word) is_low).0)
@@ -654,7 +657,9 @@ list_is_served call setup =
                 (serves_indirect call setup slot id registers context _
                   ((and_right (is_clear (indirect_row call) λ i. toNat (word_in context i)) _
                     passes).1)
-                  (was_found _ _ (sym is_its) (ap (found_in seen) (sym is_its)))
+                  (let (bytes, is_found, _) =
+                      was_found _ _ (sym is_its) (ap (found_in seen) (sym is_its)) in
+                    (bytes, is_found))
                   (asks ∙ ap some (sym is_its))));
     }
 
@@ -749,15 +754,20 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (context : UserRegs) where
             | inl is_at ↦ subst (AsksOnly (Passes setup.filter)) is_at (sees.unfiltered id)
             | inr asleep ↦ absurd (grind_qf only asleep.0)
           ] in
-          let was_found : WasFound seen asked = λ find it is_find is_transfer. (_,
-            (sees.sound id).is_found registers it find
-              (own_task sees (
-                  ap
-                    (λ own.
-                      sleeps_on {processor = processor_of setup} (in_kernel registers own entered))
-                    is_transfer)
-                ∙ λ i. in_kernel registers (is_transfer i) entered)
-              (asks ∙ ap some is_find) (seen_by now.process.memory id) λ _ _. refl) in
+          let was_found : WasFound seen asked =
+            λ find it is_find is_transfer.
+              let awake =
+                ap
+                  (λ own.
+                    sleeps_on {processor = processor_of setup} (in_kernel registers own entered))
+                  is_transfer in
+              (_,
+                (sees.sound id).is_found registers it find
+                  (own_task sees awake ∙ λ i. in_kernel registers (is_transfer i) entered)
+                  (asks ∙ ap some is_find) (seen_by now.process.memory id) λ _ _. refl,
+                λ address inside.
+                  (pinned_is_low sees awake address
+                    (rw is_transfer (grind_qf only inside))).1) in
           let is_passed : (State.task now.kernel slot).seccomp (callNumber context)
                 (syscallArgs context)
               ≡ none =

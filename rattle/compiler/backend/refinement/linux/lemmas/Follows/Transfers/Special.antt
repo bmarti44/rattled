@@ -1,15 +1,16 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread may kill a process.
 
 -- The calls whose row isn't their first, and those for which Linux reads a number first.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌^◌
 from Rattle.linux.specs.Lemmas.Follows.Calls use HasResult, asked_for, entering
 from Rattle.linux.specs.Lemmas.Follows.Follows use Stay, Wp
 from Rattle.linux.specs.Lemmas.Follows.Futex.Faults use wp_fail_if_faults
 from Rattle.linux.specs.Lemmas.Follows.Ids use gives_process_id, gives_thread_id
 from Rattle.linux.specs.Lemmas.Follows.Rules use
-    own_task, unchanged, wp_bind, wp_if, wp_pure, wp_request, wp_same
+    own_task, unchanged, wp_bind, wp_demand, wp_if, wp_pure, wp_request, wp_same, wp_when
 from Rattle.linux.specs.Lemmas.Follows.Scene use Setup, allocator_of
 from Rattle.linux.specs.Lemmas.Follows.Signals.Block use blocks_signals, sending_set
 from Rattle.linux.specs.Lemmas.Follows.Signals.Masked use ServesAndReturns, then_returns
@@ -27,13 +28,14 @@ from Rattle.linux.specs.Lemmas.Follows.Transfers.Rows use
     Serves, ServesWith, call_for, does_start, has_usable_limit, have_room, in_model, is_covered,
     is_picked, is_usual, listed_for, performs_row, serves_row, takes_one, was_allowed, with_room,
     words_for
-from Rattle.linux.specs.Lemmas.Follows.Transfers.Words use truncated
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Scatter use AreLow
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Words use offset_address, truncated
 from Rattle.linux.specs.Lemmas.Operands use
     find_transfer, for_rows, is_lendable, itself, may_ask, operands_of, same_member, sent_by,
     transfer_with
 from Rattle.linux.specs.Lemmas.Services use register
 from Rattle.x86_processor.specs.Instruction use Registers
-from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use all, find, is_some
 from RattleLanguage.Proofs.Options use only_if_found
 from RattleLemmas.Proofs.Tests use false_of_not
@@ -53,6 +55,7 @@ from X86.State.Regs use UserRegs, rax
 from X86.State.Translation use AccessKind
 use X86.Std.BitVec
 use X86.Std.List
+from X86User.Abi.Signal use SI_QUEUE
 use X86User.Abi.Sysno
 from X86User.Abi.Sysno use Sysno
 from X86User.Linux.External.Marshal use
@@ -61,7 +64,7 @@ from X86User.Linux.External.Marshal use
 from X86User.Linux.External.Signature use FdUse, Locking, Param, Param-truncate, Result, Signature
 use X86User.Linux.External.Special as Linux
 from X86User.Linux.Monad use M, demand, pinRead, pinReadU32, returnZero, syscallArgs
-from X86User.Linux.Signal.Calls use pselect, sigprocmask
+from X86User.Linux.Signal.Calls use pidfdSendSignal, pselect, queueCodes, sigprocmask
 from X86User.Linux.State use Scope-alone, State
 from X86User.Linux.Syscalls use doSyscall
 from X86User.Machine.AddressSpace use Buffer
@@ -79,7 +82,7 @@ from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
 data Special : Type 0 where
   splice tee gettimeofday select pselect6 statmount listmount name_to_handle_at lsm_get_self_attr
-        capset getpid gettid getxattr lgetxattr fgetxattr listxattr llistxattr flistxattr
+        capset pidfd_send_signal getpid gettid getxattr lgetxattr fgetxattr listxattr llistxattr flistxattr
         listxattrat rt_sigprocmask :
       Special
 
@@ -94,6 +97,7 @@ number_of listmount = 458
 number_of name_to_handle_at = 303
 number_of lsm_get_self_attr = 459
 number_of capset = 126
+number_of pidfd_send_signal = 424
 number_of getxattr = 191
 number_of lgetxattr = 192
 number_of fgetxattr = 193
@@ -110,8 +114,9 @@ row_for it = Option.get_or (find (λ (row : Row). eqb row.number (number_of it))
 
 abbrev special_of : Row → Option Special
 special_of row = find (λ it. eqb row.number (number_of it)) [ splice, tee, gettimeofday, select,
-    pselect6, statmount, listmount, name_to_handle_at, lsm_get_self_attr, capset, getpid, gettid,
-    getxattr, lgetxattr, fgetxattr, listxattr, llistxattr, flistxattr, listxattrat, rt_sigprocmask ]
+    pselect6, statmount, listmount, name_to_handle_at, lsm_get_self_attr, capset,
+    pidfd_send_signal, getpid, gettid, getxattr, lgetxattr, fgetxattr, listxattr, llistxattr,
+    flistxattr, listxattrat, rt_sigprocmask ]
 
 -- ## The model's other rows
 
@@ -216,6 +221,10 @@ is_room_size : (sent : List (List ℕ))
 is_room_size (_ ∷ (_ ∷ _ ∷ _ ∷ _ ∷ _) ∷ _) holds = grind_qf only holds
 is_room_size _ holds = grind_qf only holds
 
+queue_code : (toNat SI_QUEUE ≡ 0xffff_ffff) × (List.contains queueCodes SI_QUEUE ≡ true)
+unfolding word_arithmetic queueCodes BitVec.neg
+queue_code = (refl, refl)
+
 mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (wants : Transfer) where
   record IsAsked (word : ℕ → U64) (row : Row) : Type 0 where
     member : row ∈ rows
@@ -225,6 +234,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (want
         ≡ true
     bytes : ℕ → ℕ
     found : find_transfer itself row (λ i. toNat (word i)) bytes ≡ some wants
+    is_low : AreLow wants.sent
     is_numbered : register registers rax ≡ row.number
     asks :
         asked_for setup registers
@@ -319,6 +329,50 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (want
           splits_result {slot = slot} (HasResult slot registers (transfers wants)) result)
         Sysno.gettimeofday (six_words word) _ it.0 it.1 refl
         λ _ sees. absurd (grind_qf only (is_null, inside, pinned_is_low sees refl (toNat (word 0))))
+
+  -- Linux reads a signal's code before it passes the call on.
+  kills : {word : ℕ → U64}
+      → IsAsked word (row_for pidfd_send_signal)
+      → Goes []
+          (pidfdSendSignal (word 2) (external slot Sysno.pidfd_send_signal (six_words word)))
+  unfolding pidfdSendSignal pinRead Sysno.decode Sysno.numbers
+  kills {word} asked =
+      let start = toNat (word 2) in
+      let not_null = false_of_not (eqb start 0) asked.guard in
+      let valid = was_valid (row_for pidfd_send_signal) λ i. toNat (word i) in
+      let is_sent : AreWithin [ range start 48 ] wants.sent =
+        subst (λ (own : Transfer). AreWithin [ range start 48 ] own.sent)
+          (valid asked.bytes asked.found).1 (rw not_null λ _ inside. inside) in
+      let code = BitVec.add (word 2) (ofNat 64 8) in
+      let is_at : toNat code ≡ start + 8 =
+        offset_address (word 2) 8 (
+          omega (asked.is_low start (is_sent start (grind_qf only)))) in
+      let buffer = buffer_for AccessKind.read code 4 in
+      let goes = λ (pins : List Buffer).
+        by_row pidfd_send_signal {pins = pins} asked (grind_qf only (asked.guard, asked.covered)) in
+      wp_bind _ _ (
+        wp_when _ _
+          (λ _. wp_bind _ _ (
+            wp_request (KernelReq.pinRead buffer) (
+              guards_sent setup caller code 4
+                λ address inside. is_sent address (grind_qf only (inside, is_at)),
+              λ now sees bytes were_read.
+                let old = seen_by now.process.memory id in
+                let found =
+                  (sees.sound id).is_found registers wants _ (own_task sees refl) asked.asks old
+                    λ _ _. refl in
+                let sent = drop 8 (bytes_in old start 48) in
+                let holds =
+                  (both_true (eqb (first_word [ sent ] 0) 0xffff_ffff) true
+                    (rw not_null at (valid old found).0)).0 in
+                let is_queued : Bits.ofBytes 32 bytes ≡ SI_QUEUE =
+                  BitVec.ext _ _ (
+                    is_a_word bytes old (toNat code) were_read
+                    ∙ rw is_at (grind_qf only (holds, queue_code.0))) in
+                (_, unchanged {stay = with_pins [ buffer ]} sees,
+                  wp_demand _ (ap (List.contains queueCodes) is_queued ∙ queue_code.1)
+                    (goes [ buffer ])))))
+          λ _. goes [])
 
   abbrev waiting_words : (word : ℕ → U64) (last : U64) (index : ℕ) → U64
   waiting_words word last index =
@@ -536,6 +590,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (want
           (wp_bind _ _ (
             reads_word (row_for capset) asked (word 0) 0 4 (λ _. rw not_null) 0x2008_0522
               (λ _ holds. grind_qf only holds) (wp_bind _ _ (wp_pure (by_row capset asked refl))))))
+  serves_special _ pidfd_send_signal asked = kills asked
   serves_special context rt_sigprocmask asked = blocks (word_in context) asked
   serves_special _ getpid asked =
       subst (λ it. Serves setup slot id registers (transfers it) _)
@@ -551,14 +606,14 @@ pub serves_any_row : {row : Row}
     → let numbers = λ (i : ℕ). toNat (word_in context i) in
       register registers rax ≡ row.number
       → may_ask row numbers ≡ true
-      → (bytes : ℕ → ℕ) × (find_transfer itself row numbers bytes ≡ some wants)
+      → (bytes : ℕ → ℕ) × (find_transfer itself row numbers bytes ≡ some wants) × AreLow wants.sent
       → asked_for setup registers ≡ some (finds_transfer (find_transfer itself row numbers))
       → ServesAndReturns setup slot id registers
           (transfers wants)
           (doSyscall (allocator_of setup) Scope-alone slot context (call_for row))
 unfolding Sysno.decode Sysno.numbers
-serves_any_row {row} member setup slot id registers context wants number passes (bytes, found)
-      asks =
+serves_any_row {row} member setup slot id registers context wants number passes
+      (bytes, found, is_low) asks =
     let word = word_in context in
     let guard_for =
       λ (it : Row). guard_of (call_for it) (λ i. low_half (word i)) λ i. toNat (word i) in
@@ -588,6 +643,7 @@ serves_any_row {row} member setup slot id registers context wants number passes 
                   guard = guard λ i. (same i).2;
                   bytes = bytes;
                   found = found;
+                  is_low = is_low;
                   is_numbered = number;
                   asks = asks;
                 }))))

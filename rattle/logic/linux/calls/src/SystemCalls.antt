@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a program may wait for one child.
+-- Changed by the Rattled project: a program may wait for one child, and kill a process.
 
 -- Linux's system calls, as MIR sees them. The linker has to prove that Linux does no more.
 
@@ -124,6 +124,10 @@ may_pass Sysno.waitid (kind ∷ _ ∷ has_room ∷ options ∷ usage ∷ _) =
     && eqb has_room 1
     && (eqb options 4 || eqb options 5)
     && eqb usage 0
+-- With no details the model may give the signal in the reply, which the claim doesn't cover. A flag
+-- could name a group.
+may_pass Sysno.pidfd_send_signal (descriptor ∷ _ ∷ has_details ∷ flags ∷ _) =
+    leb descriptor 0x7fff_ffff && eqb has_details 1 && eqb flags 0
 -- These can't change the signal mask.
 may_pass Sysno.ppoll (_ ∷ _ ∷ mask ∷ _) = eqb mask 0
 may_pass Sysno.epoll_pwait (_ ∷ _ ∷ _ ∷ mask ∷ _) = eqb mask 0
@@ -201,6 +205,9 @@ may_start Sysno.rt_sigprocmask _ sent = may_block (first_word sent 0)
 may_start Sysno.signalfd4 _ sent = may_block (first_word sent 0)
 may_start Sysno.setsockopt command sent =
     not (starts_with so_linger command) || is_off_or_zero (get_or sent 0 [])
+-- The third number is the signal's code, and has to be SI_QUEUE.
+may_start Sysno.pidfd_send_signal _ sent =
+    eqb (first_word [ drop 8 (get_or sent 0 []) ] 0) 0xffff_ffff
 -- Linux reads at most 15 bytes of a name, so the trace wouldn't show the rest of a longer one.
 may_start Sysno.prctl command sent =
     not (starts_with [ Abi.PR_SET_NAME ] command) || leb (length (get_or sent 0 [])) 16
@@ -277,8 +284,8 @@ abbrev pub may_take : Entry → (arguments : List ℕ) → Bool
 may_take it arguments = has_command it arguments && passes_test it (padded arguments)
 
 -- Arguments that pick the call's row. Earlier rows are for a null address, a length of 0,
--- `RLIMIT_NOFILE`, some flags of `getrandom`, some clocks or a relative sleep, and a `waitid` that
--- blocks.
+-- `RLIMIT_NOFILE`, some flags of `getrandom`, some clocks or a relative sleep, a `waitid` that
+-- blocks, and a signal without details.
 abbrev pub sample : Entry → List ℕ
 sample (_, Sysno.accept) = [ 0, 1 ]
 sample (name, Sysno.accept4) = cond (has_no_address (name, Sysno.accept4)) [] [ 0, 1 ]
@@ -291,6 +298,7 @@ sample (_, Sysno.prlimit64) = [ 0, 0 ]
 sample (_, Sysno.getrandom) = [ 0, 0, 1 ]
 sample (_, Sysno.clock_nanosleep) = [ 2, 1 ]
 sample (_, Sysno.waitid) = [ 0, 0, 0, 1 ]
+sample (_, Sysno.pidfd_send_signal) = [ 0, 9, 1 ]
 sample it = repeat (command_index it.1) 0 ++ command_of it.0
 
 -- The model answers these three itself, so its table has no rows for them.

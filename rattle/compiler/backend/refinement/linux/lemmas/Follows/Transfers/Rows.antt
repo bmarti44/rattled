@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread may kill a process.
 
 -- Linux follows each row of MIR's table. What differs between rows is checked by computing.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌<◌, ◌^◌
 from Rattle.linux.specs.Lemmas.Follows.Calls use HasResult, Never, asked_for, entering
 from Rattle.linux.specs.Lemmas.Follows.Follows use Always, Then, Wp
 from Rattle.linux.specs.Lemmas.Follows.Group use calm
@@ -73,6 +74,7 @@ from X86User.Linux.Syscalls use doSyscall
 from X86User.Machine.AddressSpace use Buffer
 from X86User.Machine.Interface use U64
 from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
+from native.Bits use bit_and-eq-zero, bit_and_comm
 from native.Bool use eqb, leb, ltb
 use native.List as Lists
 from native.List use get_or, length
@@ -88,12 +90,13 @@ call_for row = Option.get_or (Sysno.decode row.number) Sysno.read
 abbrev tests_for : Row → List Param
 tests_for row = map test_for row.params
 
--- `gettimeofday`, `splice` and `tee` have an earlier row for a zero, which `outSizedBy` doesn't fit.
+-- `gettimeofday`, `splice`, `tee` and `pidfd_send_signal` have an earlier row for a zero, which
+-- `outSizedBy` doesn't fit.
 abbrev picks_for : Row → List Param
 picks_for row =
     let not_zero = λ (number index : ℕ) (tests : List Param).
       cond (eqb row.number number) (List.set tests index (Param.outSizedBy 0)) tests in
-    not_zero 96 0 (not_zero 275 4 (not_zero 276 2 (tests_for row)))
+    not_zero 96 0 (not_zero 275 4 (not_zero 276 2 (not_zero 424 2 (tests_for row))))
 
 -- Where the command is, and its value. The model gives an ordinary `select` a last argument of 0.
 abbrev mark_for : Row → ℕ × List ℕ
@@ -582,6 +585,17 @@ was_clear word in_sendto is_null passes covered =
         ∙ ap with_size same
         ∙ ap (with_null word) (sym is_zero))
 
+-- The model asks of a descriptor that its top bit is off, and MIR that it is below that bit.
+top_bit : (n : ℕ) → eqb (bit_and n 0x8000_0000) 0 || not (leb n 0x7fff_ffff) ≡ true
+top_bit n =
+    by_test (leb n 0x7fff_ffff)
+      (λ below.
+        let is_off : bit_and n 0x8000_0000 ≡ 0 =
+          bit_and_comm n 0x8000_0000
+          ∙ bit_and-eq-zero 31 0x8000_0000 n refl (grind_qf only below) in
+        grind_qf only is_off)
+      λ above. grind_qf only above
+
 abbrev is_a_command : Row → Bool
 is_a_command row = leb 1 (length (command_of row.name))
 
@@ -633,45 +647,51 @@ mod _ (word : ℕ → U64) where
   abbrev is_tested : Row → Bool
   is_tested row = is_a_command row || is_enough low_halves row
 
-  abbrev is_fixed : (rest : List ℕ) → Row → Bool
-  is_fixed rest row =
-      not (is_a_command row)
-      || is_enough (with_tail (command_index row.call) low_halves (command_of row.name ++ rest)) row
+  abbrev after_command : Row → List ℕ
+  after_command row =
+      Lists.drop (length (command_of row.name)) (Lists.drop (command_index row.call) low_halves)
 
-  one_suffices : (rest : List ℕ) (n k : ℕ)
+  abbrev is_fixed : Row → Bool
+  is_fixed row =
+      let whole = command_of row.name ++ after_command row in
+      not (is_a_command row) || is_enough (with_tail (command_index row.call) low_halves whole) row
+
+  one_suffices : (n k : ℕ)
       → n < 20 × k < 15
       → all
-          (λ it. is_tested it && is_fixed rest it)
+          (λ it. is_tested it && is_fixed it)
           (Lists.take 1 (Lists.drop k (past_chunks n rows)))
         ≡ true
   unfolding Sysno.decode Sysno.numbers
-  one_suffices _
+  one_suffices
         (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (
           suc (suc _))))))))))))))))))))
         _ never =
       absurd (omega only never.0)
-  one_suffices _ _
+  one_suffices _
         (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))
         never =
       absurd (omega only never.1)
-  one_suffices _ _ _ _ = grind_qf
+  one_suffices _ _ _ = grind_qf only (top_bit (low_half (word 0)))
 
   mod _ {row : Row} (member : row ∈ rows) where
     test_suffices :
         has_its_command word row ≡ true → suit_linux low_halves row || not (pass_test row) ≡ true
     test_suffices starts =
-        let (rest, is_split) =
+        let (_, is_split, is_rest) =
           with_command (command_index row.call) (command_of row.name) low_halves starts in
-        let test = λ (it : Row). is_tested it && is_fixed rest it in
+        let whole = λ (rest : List ℕ).
+          with_tail (command_index row.call) low_halves (command_of row.name ++ rest) in
+        let test = λ (it : Row). is_tested it && is_fixed it in
         let both = of_member test rows member (
           by_chunks test 20 rows refl λ n early.
             one_by_one test 15 (past_chunks n rows)
-              λ k inside. one_suffices rest n k (early, inside)) in
+              λ k inside. one_suffices n k (early, inside)) in
         was_enough row (
           either_way (is_a_command row) (is_enough low_halves row)
-            ((both_true (is_tested row) (is_fixed rest row) both).0)
-            (ap (λ lows. not (is_a_command row) || is_enough lows row) is_split
-              ∙ (and_right (is_tested row) (is_fixed rest row) both).1))
+            ((both_true (is_tested row) (is_fixed row) both).0)
+            (ap (λ lows. not (is_a_command row) || is_enough lows row) (is_split ∙ ap whole is_rest)
+              ∙ (and_right (is_tested row) (is_fixed row) both).1))
 
     in_parts :
         (may_ask row (λ i. toNat (word i)) ≡ (has_its_command word row && pass_test row))
