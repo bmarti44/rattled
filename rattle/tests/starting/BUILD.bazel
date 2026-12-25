@@ -1,0 +1,107 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary", "rattle_exports", "rattle_join", "rattle_library")
+
+# What a program without proofs checks as it starts.
+
+STANDALONE = [
+    "descriptors",
+    "descriptors.baseline",
+    "descriptors.o3",
+]
+
+[
+    rattle_binary(
+        name = name,
+        srcs = ["src/descriptors.rt"],
+        baseline = name == "descriptors.baseline",
+        cc_deps = [] if name == "descriptors.hosted" else None,
+        o3 = name == "descriptors.o3",
+        proved = False,
+        root = "src/descriptors.rt",
+        whole_program = name == "descriptors.o3",
+        deps = ["//library/std"],
+    )
+    for name in STANDALONE + ["descriptors.hosted"]
+]
+
+sh_test(
+    name = "descriptors_test",
+    size = "small",
+    srcs = ["descriptors.sh"],
+    args = ["$(rootpath %s)" % name for name in STANDALONE] + [
+        "--",
+        "$(rootpath descriptors.hosted)",
+    ],
+    data = STANDALONE + ["descriptors.hosted"],
+    tags = ["runs_program"],
+)
+
+[
+    rattle_binary(
+        name = name,
+        srcs = ["src/hello.rt"],
+        cc_deps = cc_deps,
+        proved = False,
+        root = "src/hello.rt",
+        deps = ["//library/std"],
+    )
+    for name, cc_deps in [
+        ("hello", None),
+        ("hosted", []),
+    ]
+]
+
+rattle_library(
+    name = "library",
+    srcs = ["src/library.rt"],
+    proved = False,
+    root = "src/library.rt",
+    rust_deps = [],
+    deps = ["//library/std"],
+)
+
+rattle_exports(
+    name = "exports",
+    crate = ":library",
+)
+
+cc_binary(
+    name = "image",
+    srcs = ["main.c"],
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+rattle_join(
+    name = "joined",
+    crate = ":library",
+    image = ":image",
+)
+
+cc_binary(
+    name = "processor",
+    srcs = ["processor.c"],
+)
+
+sh_test(
+    name = "processor_test",
+    size = "medium",
+    srcs = ["processor.sh"],
+    args = [
+        "$(rootpath processor)",
+        "$(rootpath hello)",
+        "$(rootpath hosted)",
+        "$(rootpath joined)",
+    ],
+    data = [
+        "hello",
+        "hosted",
+        "joined",
+        "processor",
+    ],
+    tags = ["runs_program"],
+)

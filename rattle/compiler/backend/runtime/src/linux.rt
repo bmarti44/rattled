@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: three more calls, for what only a program with no theorem does.
 
 //! Linux's system calls on x86-64.
 
@@ -11,6 +12,10 @@ use assembler::Instruction::{Alu, Mov, Syscall};
 use assembler::Register::Rax;
 use assembler::Source::Imm;
 use assembler::{AluOp, Assembler, Condition, Label, RelativeOp};
+
+pub const SYS_WRITE: u16 = 1;
+
+pub const SYS_OPEN: u16 = 2;
 
 pub const SYS_MMAP: u16 = 9;
 
@@ -29,6 +34,8 @@ pub const SYS_MADVISE: u16 = 28;
 pub const SYS_CLONE: u16 = 56;
 
 pub const SYS_EXIT: u16 = 60;
+
+pub const SYS_FCNTL: u16 = 72;
 
 pub const SYS_GETRLIMIT: u16 = 97;
 

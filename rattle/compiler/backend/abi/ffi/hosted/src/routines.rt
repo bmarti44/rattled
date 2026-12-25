@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and a
+// library checks its processor.
 
 //! The routines in which a hosted program differs from a standalone one.
 //!
@@ -164,8 +165,10 @@ fn jump_to(target: Symbol) -> Code {
     asm.finish_short()
 }
 
+/// A library has no verdict, so it checks the processor. Its host's descriptors are not its business.
 fn start_library(config: RuntimeConfig) -> Code {
     let mut asm = Assembler::new();
+    runtime::check_processor(&mut asm);
     open_frame(&mut asm);
     runtime::set_up_library(&mut asm, config);
     enter::create_key(&mut asm);

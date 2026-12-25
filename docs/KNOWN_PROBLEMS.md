@@ -35,7 +35,7 @@ A new problem gets a row before anyone works on it.
 | The proof checker can accept something false | Open cases, in most of which a text means something else than it seems to. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
 | The compiler can take very long, or run out of memory | A proof step that fills the memory ends with an error. No step has a limit on its time, and the slow inputs are listed | `HO18`, `D5` | - |
-| Nothing is checked at start-up | A missing processor feature or a closed output goes unnoticed | `S7`, `S12` | 4 |
+| A proved program checks nothing at start-up | A missing processor feature or a closed output goes unnoticed. Programs without proofs check both | `S22`, `S24` | 4 |
 | **Trust** | | | |
 | "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | `V8`, `V14`–`V17` | 3, 4 |
 | The guarantees are hard to find | Spread over long lists of special cases | `M11` | 4 |
@@ -58,7 +58,7 @@ These limits stay. Each is stated with its reason, and in every verdict that it 
 - **Resources:** a proved program can still run out of stack or memory and stop, and a panic ends it. Nothing is promised about time or side channels.
 - **What the proofs rest on:** the processor and the system as modelled, and the two proof kernels. Anthropic hasn't published its proof of the second one.
 - **The proof checker on its own:** AnTT is covered as Rattle's compiler runs it. What only its editor commands or another program's plug-ins can meet stays as [its record](../antt/docs/soundness-record.md) describes it. So does what only its project files can bring about, since no verdict reads one.
-- **Operating conditions:** each target lists what has to hold around a program. For example, one that opens its own memory as a file (`/proc/self/mem`) can break anything. A program checks at start what it can, and the list names the rest.
+- **Operating conditions:** each target lists what has to hold around a program. For example, one that opens its own memory as a file (`/proc/self/mem`) can break anything. A program without proofs checks at start what it can, and the list names the rest.
 - **The compiler you download** isn't itself verified.
 - **Hostile code:** building source from someone you don't trust needs a sandbox.
 - **Errors are text,** in [one fixed form](../rattle/docs/REFERENCE.md#errors-have-one-form), and not JSON.

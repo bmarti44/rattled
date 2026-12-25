@@ -96,6 +96,13 @@ A program with `proved = False`, or from `rattle build --unproved`, checks index
 
 That is about plain Rattle. The [Rust dialect](../tests/dialect/README.md) has its own checks of operators and indexes in every build, and its `as` cuts a number off, as in Rust.
 
+Such a program, in either dialect, also checks its machine as it starts:
+
+- **The processor,** and that the system has enabled it. Without AVX2, or another part of x86-64-v3 that the compiler uses, the program ends with one line on standard error and status 127, as glibc's loader does if it can't start a program.
+- **Descriptors 0, 1 and 2.** If one is closed, it opens `/dev/null` there, as Rust does, so that no file of the program's takes that number. If it can't, it ends in the same way. This takes the system calls `fcntl` and `open`. If a filter makes `fcntl` fail, a closed descriptor stays closed, and nothing says so.
+
+[A library](../compiler/backend/abi/ffi/README.md#a-library) checks only the processor, and then ends its host. A proved program checks neither, not even with a conditional verdict: [its theorem assumes both](THREAT_MODEL.md#the-machine).
+
 Nothing checks a contract while the program runs. So between crates, what only a proof can show needs `unsafe`, and you vouch for it as in Rust:
 
 - **To call or name a function that has a `requires`,** such as `std::vec::at`, which checks no bound. That goes for the functions of other crates and the methods of traits, unless the clause only passes on what a closure of yours requires.

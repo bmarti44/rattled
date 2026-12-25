@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a test of what a program says that runs out of stack or memory.
+// Changed by the Rattled project: tests of what a program says that runs out of stack or memory,
+// and of what it checks as it starts.
 
 //! What some routines hold. The compiler's theorem allows huge pages for a stack or not, and lets no
-//! program say that it ran out.
+//! program check its machine or say that it ran out.
 
 use crate::declare;
 use object::{Contents, Object, Runtime, Symbol};
@@ -78,4 +79,18 @@ fn an_unproved_program_says_that_it_ran_out() {
     let text = b"ran out of stack or memory\n";
     assert!(code_of(&unproved_object(Starter::Linux, false), Runtime::Overflow).ends_with(text));
     assert!(code_of(&unproved_object(Starter::Libc, false), Runtime::Overflow).ends_with(text));
+}
+
+#[test]
+fn a_proved_program_checks_nothing() {
+    let start = code_of(&proved_object(), Runtime::Start);
+    assert!(!start.is_empty());
+    assert!(code_of(&unproved_object(Starter::Linux, true), Runtime::Start) == start);
+}
+
+#[test]
+fn an_unproved_program_first_checks_its_machine() {
+    let start = code_of(&proved_object(), Runtime::Start);
+    let checked = code_of(&unproved_object(Starter::Linux, false), Runtime::Start);
+    assert!(checked.len() > start.len() && checked.ends_with(&start));
 }

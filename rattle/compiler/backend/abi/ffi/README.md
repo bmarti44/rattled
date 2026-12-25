@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: foreign enums and the names of exports are checked, and C has stack probes. -->
+<!-- Changed by the Rattled project: foreign enums and the names of exports are checked, C has stack probes, and a library checks its processor. -->
 # Calling C and Rust
 
 An `extern` block declares functions that the program calls in its own process, and foreign code can call an `extern "C" fn`. The link writes [an adapter](adapters/src/plan.rt) between the two calling conventions for each.
@@ -138,6 +138,7 @@ rattle_join(name = "app", crate = ":parser", image = ":image")
 - Run or load the joined file, and not the image. An executable that isn't joined dies before its `main`.
 - An image holds one library, which exports the functions of all its crates.
 - Only a crate with `main` gets the default allocator, so a library that uses `std` marks a `#[global_allocator]`.
+- As it starts, it ends the process with a message if the processor lacks [what the compiler uses](../../../../docs/REFERENCE.md#a-program-without-proofs).
 - Each shared object has its own heap, so free memory through the one that allocated it. Nothing catches a free through another.
 - A shared object has to stay loaded, so link it with `-z nodelete`.
 - A library starts first among the constructors in its image's `.init_array`. A call panics if it comes earlier, as from `.preinit_array`, `.init` or a constructor of a shared object that the image needs. A library has no arguments or environment, takes its sizes only from the link, and leaves `SIGPIPE` alone.

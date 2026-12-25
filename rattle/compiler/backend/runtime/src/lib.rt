@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program with no theorem says that it ran out of stack or memory.
+// Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and says that it
+// ran out of stack or memory.
 
 //! What a program needs in order to run on x86-64 Linux with no libc: a way to start, and a routine
 //! for each MIR operation that calls the kernel.
@@ -27,6 +28,7 @@ ghost { from RattleLinux.SystemCalls use allowed };
 ghost { from std.List use map };
 
 mod calls;
+mod checks;
 mod config;
 mod fills;
 mod futex;
@@ -43,6 +45,7 @@ mod wanted;
 
 use assembler::{Address, Assembler, Instruction, Register, Source, Width};
 use base::{ItemId, Name};
+pub use checks::check_processor;
 pub use config::RuntimeConfig;
 pub use fills::{Fills, Hole};
 pub use launch::MAX_STACK_BYTES;
@@ -93,7 +96,8 @@ pub fn object(
 }
 
 /// The same for a link with no theorem, whose program libc may start. Unless it was proved before
-/// that link, it says that it ran out of stack or memory before it dies.
+/// that link, it checks what it needs as it starts, and says that it ran out of stack or memory
+/// before it dies.
 pub fn unproved_object(
     main: Declaration,
     starter: Starter,
@@ -107,24 +111,16 @@ pub fn unproved_object(
     requires few { AreFew fills.now.ids fills.now.holes }
 {
     let (stack, tables) = (defaults.stack_size(), table_bytes(defaults.table_space()));
-    let start = match starter {
-        Starter::Linux => thread::start(
-            calls.has_clock(),
-            main.symbol(),
-            stack,
-            tables,
-            reserve as i32,
-            fills,
-        ),
-        Starter::Libc => thread::start_hosted(
-            calls.has_clock(),
-            main.symbol(),
-            stack,
-            tables,
-            reserve as i32,
-            fills,
-        ),
-    };
+    let start = thread::start_unproved(
+        starter,
+        is_proved,
+        calls.has_clock(),
+        main.symbol(),
+        stack,
+        tables,
+        reserve as i32,
+        fills,
+    );
     let overflow = if is_proved { breakpoint() } else { message_and_breakpoint() };
     with_start(main, calls, fills, start, overflow, tables, reserve)
 }
@@ -235,21 +231,11 @@ fn breakpoint() -> Code
     Code::new(vec![0xcc, 0x0f, 0x0b], Vec::new())
 }
 
-/// The same after one line on standard error. Whatever that `write` answers, the process dies.
-///
-/// It uses no stack, since `rsp` may be below the stack here. The theorem allows no such call.
+/// The same after one line on standard error. It uses no stack, since `rsp` may be below that here.
 fn message_and_breakpoint() -> Code {
-    let mut bytes = vec![
-        0xbf, 2, 0, 0, 0, // mov edi, 2
-        0x48, 0x8d, 0x35, 15, 0, 0, 0, // lea rsi, [rip + 15], where the text starts
-        0xba, 27, 0, 0, 0, // mov edx, 27
-        0xb8, 1, 0, 0, 0, // mov eax, 1, which is `write`
-        0x0f, 0x05, // syscall
-        0xcc, // int3
-        0x0f, 0x0b, // ud2
-    ];
-    bytes.extend_from_slice(b"ran out of stack or memory\n");
-    Code::new(bytes, Vec::new())
+    let mut asm = Assembler::new();
+    report::say(&mut asm, b"ran out of stack or memory\n", &breakpoint());
+    asm.finish_short()
 }
 
 /// A `struct sigaction` whose handler is `SIG_IGN`. It lies among the code, which never changes.

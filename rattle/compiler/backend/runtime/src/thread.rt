@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program with no theorem first checks what it needs.
 
 //! Starting the process, and starting a thread.
 //!
@@ -13,7 +14,7 @@ ghost { from Rattle.runtime.specs.Launch use RecordsSettings, RunsProgram, Start
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::linux::{self, SYS_CLONE, SYS_EXIT, SYS_EXIT_GROUP, SYS_MUNMAP, SYS_RT_SIGACTION};
-use crate::{Fills, at, inputs, launch, pages, slots, vdso};
+use crate::{Fills, Starter, at, checks, inputs, launch, pages, slots, vdso};
 use assembler::AluOp::{Add, And, Cmp, Sub};
 use assembler::Instruction::{Alu, CallIndirect, Cmov, Div, Lea, Mov, MovAbs, Ret, Store};
 use assembler::Register::{
@@ -69,9 +70,14 @@ pub fn start(
     asm.finish_short()
 }
 
-/// The same once libc's frames are on the stack, and C's `main` has put in `rbx` the stack pointer
-/// that Linux gave. `rdx` still has `main`'s third argument, the environment.
-pub fn start_hosted(
+/// The same with no theorem. Unless the program was proved before this link, it first checks what it
+/// needs.
+///
+/// If libc starts the program, its frames are on the stack, and C's `main` has put in `rbx` the stack
+/// pointer that Linux gave. `rdx` still has `main`'s third argument, the environment.
+pub fn start_unproved(
+    starter: Starter,
+    is_proved: bool,
     has_clock: bool,
     main: Symbol,
     stack: u64,
@@ -82,10 +88,23 @@ pub fn start_hosted(
     requires few { spec.AreFew fills.now.ids fills.now.holes }
 {
     let mut asm = Assembler::new();
-    asm.emit(Alu(And, Rsp, Imm(-16)));
-    asm.emit(Mov(R13, Reg(Rdx)));
-    launch::find_top(&mut asm);
-    inputs::copy_strings(&mut asm);
+    if !is_proved {
+        checks::check_processor(&mut asm);
+        checks::open_descriptors(&mut asm);
+    }
+
+    match starter {
+        Starter::Linux => {
+            asm.emit(Mov(Rbx, Reg(Rsp)));
+            launch::find_top(&mut asm);
+        }
+        Starter::Libc => {
+            asm.emit(Alu(And, Rsp, Imm(-16)));
+            asm.emit(Mov(R13, Reg(Rdx)));
+            launch::find_top(&mut asm);
+            inputs::copy_strings(&mut asm);
+        }
+    }
     inputs::record_bounds(&mut asm);
     run_program(&mut asm, has_clock, main, stack, tables, reserve, fills);
     asm.finish_short()

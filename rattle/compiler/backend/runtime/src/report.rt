@@ -1,15 +1,18 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program with no theorem has lines of its own to say.
 
-//! Sending a panic's message to standard error.
+//! Sending a panic's message, or the runtime's own, to standard error.
 
 ghost { from Rattle.assembler.specs.Assembler use Meets };
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::at;
-use crate::linux::{self, SYS_PWRITEV2};
+use crate::linux::{self, SYS_PWRITEV2, SYS_WRITE};
 use assembler::Instruction::{Lea, Mov, Ret, Store};
 use assembler::Register::{R8, R9, R10, Rdi, Rdx, Rsi, Rsp};
+use assembler::RelativeOp::LoadAddress;
 use assembler::Source::Imm;
 use assembler::{Assembler, Width};
 use object::Code;
@@ -37,4 +40,23 @@ pub fn code() -> Code
     asm.emit(Ret);
 
     asm.finish_short()
+}
+
+/// Writes a line, and whatever Linux answers, goes on with `end`, which doesn't return. This uses no
+/// stack, and the theorem allows no such call.
+pub fn say(asm: &mut Assembler, line: &[u8], end: &Code)
+    requires { (length line.now ≤ 128) × (length end.now.bytes ≤ 64) }
+    ensures settles { SettlesWithin asm.old asm.new 384 }
+{
+    let text = asm.new_label();
+    let to_text = text.label();
+
+    asm.emit(Mov(Rdi, Imm(STANDARD_ERROR)));
+    asm.jump(LoadAddress(Rsi), to_text);
+    asm.emit(Mov(Rdx, Imm(line.len() as i32)));
+    linux::call(asm, SYS_WRITE);
+    asm.append(end);
+
+    asm.bind(text);
+    asm.append(&Code::new(line.to_vec(), Vec::new()));
 }
