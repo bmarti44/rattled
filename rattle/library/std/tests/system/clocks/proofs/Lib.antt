@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a claim on a clock that Linux may refuse to read.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -7,10 +8,12 @@ from Prim.Native.Nat use ℕ, ◌≤◌
 use Rattle.clocks.crate.needs {𝓁} as needs
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.core.types use time-Duration as Duration
-from Rattle.std.specs.System.Time use HasPassed
+from Rattle.std.specs.System.Time use HasPassed, IsBetween, at_if_ok, instant
 from RattleGenerated.Prelude use Err, Ok, Result
 from std.Bool use Bool, false, true
-from std.Path use sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 pub is_late-returns : needs.is_late-returns-goal
 is_late-returns it =
@@ -30,4 +33,26 @@ has_begun-returns it =
     record {
       plain = tt;
       io = (made, λ is. if_ok _ it.try_elapsed.result _ passed (sym it.is_ok.ensures.value ∙ is));
+    }
+
+not_before : (end now : ℕ) (gap : Option Duration)
+    → IsBetween end now gap
+    → elim gap as (λ _. Bool) [ some _ ↦ true | none ↦ false ] ≡ true
+    → end ≤ now
+not_before _ _ (some _) between _ = omega
+not_before _ _ none _ is = absurd (cc only is)
+
+pub has_passed-returns : needs.has_passed-returns-goal
+has_passed-returns it =
+    let (made, is) = it.try_now.ensures.io in
+    record {
+      plain = tt;
+      io = (made, λ yes.
+          elim it.match-try_now.branch [
+            | inl way ↦
+                (instant way.in-Ok.field-0, sym is ∙ ap (at_if_ok instant) way.in-Ok.is,
+                  not_before _ _ _ way.checked_duration_since.ensures.value
+                    (grind only (way.is_some.ensures.value, way.value-is, yes)))
+            | inr way ↦ absurd (cc only (way.value-is, yes))
+          ]);
     }

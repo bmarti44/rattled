@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a claim on a clock that Linux may refuse to read.
 
 //! Claims that rest on what reading a clock gives.
 
@@ -31,4 +32,17 @@ pub fn has_begun(start: SystemTime) -> bool
     }
 {
     start.try_elapsed().is_ok()
+}
+
+pub fn has_passed(end: Instant) -> bool
+    panics_only_if { ⊥ }
+    always io { specs.Own specs.AsksLast io.log }
+    ensures io {
+        specs.Asks true io.old io.new λ it. result ≡ true → (now : ℕ) × (it ≡ Ok now) × specs.instant end ≤ now
+    }
+{
+    match Instant::try_now() {
+        Ok(now) => now.checked_duration_since(end).is_some(),
+        Err(_) => false,
+    }
 }
