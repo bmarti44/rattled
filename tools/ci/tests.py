@@ -175,6 +175,13 @@ def features():
     return set(Path("/proc/cpuinfo").read_text(encoding="utf-8").split())
 
 
+def get_gdb():
+    """Installs gdb, which GitHub's image lacks. Few tests need it, so only their machine asks Ubuntu for it."""
+    for command in ("update", "install --yes gdb"):
+        if subprocess.run(["sudo", "apt-get", "-o", "Acquire::Retries=3", *command.split()]).returncode:
+            raise SystemExit("error: Ubuntu gave us no gdb, which the tests that are tagged needs_gdb run\n  Try again")
+
+
 def main(part, parts, *words):
     options, named = ([word for word in words if word.startswith("--") is wanted] for wanted in (True, False))
     rules, processor = all_targets(named), features()
@@ -189,6 +196,8 @@ def main(part, parts, *words):
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
         return f"{lacks}\n  Try another: gh run rerun {os.environ['GITHUB_RUN_ID']} --failed"
+    if any("needs_gdb" in value(rules[label], "tags") for label in targets):
+        get_gdb()
     names, events = Path("targets").resolve(), Path("events.json").resolve()
     names.write_text("\n".join(targets), encoding="utf-8")
     events.touch()  # Bazel may be killed before it writes any

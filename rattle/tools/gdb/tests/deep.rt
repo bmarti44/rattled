@@ -1,0 +1,20 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! It runs out of stack in two functions that call each other.
+
+#[inline(never)]
+fn down(above: &u8) -> u8 {
+    let here = above.wrapping_add(1);
+    further_down(&here) ^ *above
+}
+
+#[inline(never)]
+fn further_down(above: &u8) -> u8 {
+    let here = [above.wrapping_add(1); 100];
+    down(&here[above.wrapping_add(1) as usize % 100]) ^ *above
+}
+
+fn main() -> u8 {
+    down(&0) ^ 1
+}
