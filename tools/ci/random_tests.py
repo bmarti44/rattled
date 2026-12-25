@@ -8,7 +8,8 @@
 TOOLS has the compiler, the generator and the built library. What is found goes to the folder "random".
 
 Most lines of a new program are wrong. Those that a compiler refuses are blanked until it accepts the rest, and a
-night says how often it gave each reason, since a line that is right may be among them. A topic's program has 100 small
+night says how often it gave each reason, since a line that is right may be among them. In one program of four, Rattle
+only gets what Rust takes. So there, under "Only Rattle", every line was right in Rust. A topic's program has 100 small
 cases, and each runs in a process of its own. A comparison is one case, or one program without a topic, that ran to its
 end both without optimization and in one other way.
 
@@ -44,6 +45,7 @@ TOPICS = re.findall(r"^mod (?!foreign;)(\w+);", (RANDOM / "src/topics.rt").read_
 ALLOWED = "#![allow(unproved_code)]"
 DIALECT = f"#![dialect(Rust)] {ALLOWED}"
 ONLY_RATTLE = "// only Rattle"
+TWIN = "// twin: "  # before the line that Rust gets instead
 # Lines that stay. Rust blames the first if it refused the library, and without the others all cases would go.
 USE_LIBRARY = "use library::*;"
 RUN, RUN_END = "pub fn run(case: u32) { match case {", "_ => {} } } // the end of `run`"
@@ -180,6 +182,8 @@ class Program:
     def __init__(self, seed, topic, crates, only_rattle=frozenset()):
         self.seed, self.topic, self.crates, self.only_rattle = seed, topic, crates, only_rattle
         self.refusals = Counter()
+        # Then Rattle only gets what Rust takes. The other order costs less, and finds what Rattle shouldn't take.
+        self.rust_first = seed % 4 == 0 and topic != PLAIN and not only_rattle and TWIN not in self.source()
 
     @classmethod
     def parse(cls, seed, topic, text):
@@ -245,7 +249,7 @@ class Program:
 
 def in_rust(line):
     """A line's twin, if it has one. Rust has no dialects, no such lint and no named impls, so a name's impls there are a type's."""
-    line = line.partition("// twin: ")[2] or re.sub(r"#!\[(dialect\(\w+\)|allow\(unproved_code\))\] ?", "", line)
+    line = line.partition(TWIN)[2] or re.sub(r"#!\[(dialect\(\w+\)|allow\(unproved_code\))\] ?", "", line)
     line = re.sub(r"\bpub (impl(?:<[^{]*?>)? [^{]*? for) P as (\w+)", r"\1 \2", line)
     return re.sub(r"\bpub (impl<[^{]*?> [^{]*? for) T as (\w+)", r"\1 \2<T>", line)
 
@@ -293,9 +297,9 @@ def refused_lines(report):
     return places
 
 
-def errors_said(report):
+def errors_said(report, ours="Rattle"):
     """What each error says, in either compiler's report, without the names in it."""
-    said = [f"Rattle: {text}" for text in re.findall(r"^error: (.*)", report, re.MULTILINE)]
+    said = [f"{ours}: {text}" for text in re.findall(r"^error: (.*)", report, re.MULTILINE)]
     for error in [json.loads(line) for line in report.splitlines() if line.startswith("{")]:
         if error["level"] == "error" and error["spans"]:
             said.append(f"Rust: {error['message']}")
@@ -319,7 +323,7 @@ def blank_refused(program, report):
     blamed = blamed_lines(program, report)
     if not blamed:
         raise Stuck("refused" if report.startswith("{") else "Rattle refused it and named none of its lines", report)
-    program.refusals.update(errors_said(report))
+    program.refusals.update(errors_said(report, "Only Rattle" if program.rust_first else "Rattle"))
     for name, index in blamed:
         program.blank(name, index)
 
@@ -378,6 +382,8 @@ class Compilers:
         refusable = [self.build(topic, "unoptimized")]
         if topic != PLAIN:
             refusable += [self.rust(name, others) for name, others in needs.items()]
+        if program.rust_first:
+            refusable.append(refusable.pop(0))
         while True:
             program.write(folder)
             reports = filter(None, (step(command, folder) for command in refusable))

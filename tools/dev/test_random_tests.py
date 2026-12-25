@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,37 @@ class Pruning(unittest.TestCase):
             self.assertEqual(self.lines, before)
         compile("a();")
         self.assertEqual([line for line in before if line not in self.lines], ["a();"])
+
+    def test_rust_is_asked_first(self):
+        def refusals(seed, text):
+            """Why lines went, if Rust refuses `a();`, and Rattle that and `b();`. Both refuse `d();` and don't say where."""
+
+            def step(command, folder):
+                lines = Path(folder, "cases.rs").read_text(encoding="utf-8").split("\n")
+                names = "a" if command[0] == "rustc" else "ab"
+                refused = [line for line in lines if re.match(f"[{names}d]\\(\\);", line)]
+                if not refused or (command[0] == "rustc" and "cases" not in command):
+                    return ""
+                at = lines.index(random_tests.RUN_END if refused[0] == "d();" else refused[0]) + 1
+                if command[0] != "rustc":
+                    return f"error: no\n --> cases.rt:{at}:1\n"
+                span = {"file_name": "cases.rs", "line_start": at, "is_primary": True, "expansion": None}
+                return json.dumps({"level": "error", "message": "no", "spans": [span]})
+
+            program = Program.parse(seed, "order", text)
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(random_tests, "step", step):
+                random_tests.Compilers(".").compile(program, Path(folder))
+            return program.refusals
+
+        text = "mod case1 { pub fn run() {\na();\nb();\nc();\n} }\n"
+        self.assertEqual(refusals(4, text), {"Rust: no": 1, "Only Rattle: no": 1})
+        self.assertEqual(refusals(5, text), {"Rattle: no": 2})
+        for seed in (4, 5):
+            with self.assertRaisesRegex(random_tests.Stuck, "^.'Rattle refused it"):
+                refusals(seed, text.replace("c();", "d();"))
+        for another_text_for_rust in ("a(); // twin: c();\n", "// only Rattle\n"):
+            self.assertFalse(Program.parse(4, "order", text.replace("c();\n", another_text_for_rust)).rust_first)
+        self.assertFalse(Program.parse(4, PLAIN, "").rust_first)
 
     def test_a_line_that_wants_a_proof_stays(self):
         before = list(self.lines)
