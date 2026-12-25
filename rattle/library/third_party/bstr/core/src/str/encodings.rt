@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `escape_debug` escapes a combining mark wherever it is.
 
 //! A text in other encodings, and bytes that are only partly UTF-8.
 
@@ -19,23 +20,14 @@ impl<'a> RefStr<'a> {
         EncodeUtf16 { low: None, rest: self.chars() }
     }
 
-    /// It applies `char`'s method to each character, but keeps a combining mark that isn't the first.
+    /// These three apply `char`'s method of the same name to each character.
     pub fn escape_debug(self) -> Escapes<'a>
         ensures style { result.style ≡ specs.escape.debug_style }
-        ensures first {
-            (first : Option ℕ) × specs.utf8.Takes specs.utf8.IsFirst self.now first result.text.source
-            × elim first [ Some c ↦ specs.escape.IsDebug c result.text.current | None ↦ result.text.current ≡ [] ]
-        }
+        ensures text { result.text ≡ record { current = []; source = self.now } }
     {
-        let mut rest = self.chars();
-        let current = match rest.next() {
-            Some(first) => first.escape_debug(),
-            None => Escape::empty(),
-        };
-        Escapes { current, rest, style: Style::Debug }
+        self.escapes(Style::Debug)
     }
 
-    /// These two apply `char`'s method of the same name to each character.
     pub fn escape_default(self) -> Escapes<'a>
         ensures style { result.style ≡ specs.escape.default_style }
         ensures text { result.text ≡ record { current = []; source = self.now } }
@@ -121,7 +113,7 @@ impl Iterator for Escapes<'_> {
         if self.current.len() == 0 {
             let character = self.rest.next()?;
             self.current = match self.style {
-                Style::Debug => character.escape_debug_inside(),
+                Style::Debug => character.escape_debug(),
                 Style::Default => character.escape_default(),
                 Style::Unicode => character.escape_unicode(),
             };
