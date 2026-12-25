@@ -39,7 +39,8 @@ pub from Rattle.expansion.crate.invariants.Erase.Nodes {𝓁} use erase-nodes-ov
 pub from Rattle.expansion.crate.invariants.Erase.Owners {𝓁} use
     erase-owners-edits_with, erase-owners-edits_past_attributes, erase-owners-unmarked_attributes
 pub from Rattle.expansion.crate.invariants.Fragment {𝓁} use
-    fragment-earlier_end, fragment-impl-Value-trace, fragment-impl-Value-write_ending, fragment-take
+    fragment-earlier_end, fragment-goes_on_after_block, fragment-impl-Value-trace,
+    fragment-impl-Value-write_ending, fragment-take
 pub from Rattle.expansion.crate.invariants.Matcher {𝓁} use matcher-match_rule
 pub from Rattle.expansion.crate.invariants.Print {𝓁} use print-impl-Origins-print
 pub from Rattle.expansion.crate.invariants.Rules {𝓁} use

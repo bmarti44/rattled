@@ -270,13 +270,7 @@ fn expression_statement_end(arguments: &Arguments<'_>, first: Cursor, fuel: &mut
     requires { AreRead arguments.now × HasToken arguments.now first }
     ensures { IfOk result (λ end. IfSome end (CanCut arguments.now)) }
 {
-    if may_be_block_like(first.kind)
-        && let Ok(Some(end)) = parsed_end(Nonterminal::BlockLike, arguments, first, fuel)
-        && !matches!(
-            arguments.input.kind_after(end),
-            TokenKind::Dot | TokenKind::Question
-        )
-    {
+    if let Some(end) = closed_end(arguments, first, fuel) {
         return Ok(Some(end));
     }
     // A passed-on path would be a struct's name here, though an `$e:expr` ends before the brace.
@@ -285,27 +279,105 @@ fn expression_statement_end(arguments: &Arguments<'_>, first: Cursor, fuel: &mut
     if names_struct || goes_on_after_braced_macro(&arguments.tokens, first) {
         return Err(Error::UnsupportedInput);
     }
-    other_end(Expr, arguments, first, fuel)
+    let end = other_end(Expr, arguments, first, fuel)?;
+    if let Some(last) = end
+        && (goes_on_after_block(arguments, first, last, fuel)
+            || goes_on_after_macros_range(arguments, first, last))
+    {
+        return Err(Error::UnsupportedInput);
+    }
+    Ok(end)
+}
+
+/// Where an expression like a block ends that starts here, if no `.` or `?` follows.
+fn closed_end(arguments: &Arguments<'_>, first: Cursor, fuel: &mut Fuel) -> Option<usize>
+    requires { AreRead arguments.now × HasToken arguments.now first }
+    ensures { IfSome result (CanCut arguments.now) }
+{
+    if may_be_block_like(first.kind)
+        && let Ok(Some(end)) = parsed_end(Nonterminal::BlockLike, arguments, first, fuel)
+        && !matches!(
+            arguments.input.kind_after(end),
+            TokenKind::Dot | TokenKind::Question
+        )
+    {
+        return Some(end);
+    }
+    None
+}
+
+/// In Rust, a statement `.. { a } - 1` ends before the `-`, and `-{ a }(1)` before the `(1)`. The grammar of
+/// expressions reads on.
+fn goes_on_after_block(
+    arguments: &Arguments<'_>,
+    first: Cursor,
+    end: usize,
+    fuel: &mut Fuel,
+) -> bool
+    requires { AreRead arguments.now × HasToken arguments.now first }
+{
+    use TokenKind::{
+        And, AndAnd, Bang, Const, DotDot, DotDotEq, Identifier, Minus, Mut, OpenBracket, OpenParen, Star,
+    };
+
+    // Whether nothing but prefixes stands before the next token, or between a range and that.
+    let mut is_first = true;
+    let mut token = first;
+    while token.start < end {
+        let next = arguments.after_tree(token);
+        let is_range = matches!(token.kind, Plain(DotDot | DotDotEq));
+        let is_prefix = match token.kind {
+            Plain(And | AndAnd | Bang | Const | Minus | Mut | Star) => true,
+            // The `raw` of a `&raw const` or a `&raw mut`.
+            Plain(Identifier) => matches!(next.kind, Plain(Const | Mut)),
+            _ => false,
+        };
+        is_first = is_range || (is_first && is_prefix);
+        if is_first
+            && let Some(closed) = closed_end(arguments, next, fuel)
+            && closed < end
+            && (is_range || matches!(arguments.input.kind_after(closed), OpenBracket | OpenParen))
+        {
+            return true;
+        }
+        token = next;
+    }
+    false
+}
+
+/// In Rust, a statement such as `m!() .. a .. b` or `m!() .. a = b` goes on after a macro call's range. No
+/// expression does.
+fn goes_on_after_macros_range(arguments: &Arguments<'_>, first: Cursor, end: usize) -> bool {
+    after_macro_name(&arguments.tokens, first).is_some()
+        && !ends_fragment(Plain(arguments.input.kind_after(end)))
 }
 
 /// `m! { .. }` ends a statement as a block does, which the grammar of expressions doesn't know.
 fn goes_on_after_braced_macro(input: &Tokens, first: Cursor) -> bool {
-    use TokenKind::{Bang, Dot, OpenBrace, Question};
+    use TokenKind::{Dot, OpenBrace, Question};
 
-    let token = after_name(input, first);
-    let brace = input.at(token.after);
+    let Some(mark) = after_macro_name(input, first) else {
+        return false;
+    };
+    let brace = input.at(mark.after);
     let next = input.at(brace.after).kind;
-    token.kind == Plain(Bang)
-        && brace.kind == Plain(OpenBrace)
+    brace.kind == Plain(OpenBrace)
         && !ends_fragment(next)
         && !matches!(next, Plain(Dot | Question))
 }
 
 fn is_macro_call(input: &Tokens, first: Cursor, end: usize) -> bool {
+    matches!(after_macro_name(input, first), Some(mark) if input.tree_end(input.at(mark.after)) == end)
+}
+
+/// The `!` of the macro call that starts here.
+fn after_macro_name(input: &Tokens, first: Cursor) -> Option<Cursor> {
     let token = after_name(input, first);
-    token.index != first.index
-        && token.kind == Plain(TokenKind::Bang)
-        && input.tree_end(input.at(token.after)) == end
+    if token.index != first.index && token.kind == Plain(TokenKind::Bang) {
+        Some(token)
+    } else {
+        None
+    }
 }
 
 fn after_name(input: &Tokens, first: Cursor) -> Cursor {

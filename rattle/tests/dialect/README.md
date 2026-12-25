@@ -260,7 +260,7 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **`get_unchecked_mut`, `map_unchecked` and `new_unchecked` on a `Pin`.** Mark the field `pin`.
 - **A constant that depends on a generic parameter,** unless it only forwards one, or a bound's constant. So `const MASK: usize = N - 1`, `const ZERO: Self` in a generic impl and `const { MaybeUninit::<T>::uninit() }` have to be functions.
 - **`union`, and a raw pointer to a `[T]`.**
-- **A `$s:stmt` that is empty or has an attribute,** or a `let` or an expression with no `;`, `,` or bracket after it. That includes `{ $s }` for a `let`, `$($s)*` over calls with braces, and a passed-on `$s + 1`. Nor can it start with a `$p:path` and a brace, or with an empty `$v:vis` before an expression, and `$s;` doesn't make its type `()`.
+- **A `$s:stmt` that is empty or has an attribute,** or a `let` or an expression with no `;`, `,` or bracket after it. That includes `{ $s }` for a `let`, `$($s)*` over calls with braces, and a passed-on `$s + 1`. Nor can it start with a `$p:path` and a brace, or with an empty `$v:vis` before an expression, or go on after a range's block or call one behind a prefix, as `..{ a } - 1` and `-{ f }(1)` do, or be a macro call that goes on after a range, as in `m!() .. a .. b`, and `$s;` doesn't make its type `()`.
 - **Passing one dialect's `dyn A` as the other's.**
 - **A header that needs a `Box<dyn Fn(&T)>` to be `Fn`,** as an impl of a subtrait for it does. A pointer to a `dyn` that binds lifetimes is a closure only in a body.
 - **A call through a `dyn Picker<F>` whose signature has `F::Fruit`,** since the hidden impl chose its own `F: Farm`. Give the trait that type as a parameter.

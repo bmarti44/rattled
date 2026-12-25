@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a loop that finds where a block ends a statement.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Fragment {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -10,6 +11,11 @@ from Rattle.expansion.specs.Arguments use CanCut, HasToken
 abbrev pub fragment-earlier_end : goal.fragment-earlier_end-given {0}
 fragment-earlier_end = record {
   loop-next = λ now. HasToken now.arguments.now now.token × (now.first.start ≤ now.token.start);
+}
+
+abbrev pub fragment-goes_on_after_block : goal.fragment-goes_on_after_block-given {0}
+fragment-goes_on_after_block = record {
+  loop-token = λ now. HasToken now.arguments.now now.token;
 }
 
 abbrev pub fragment-impl-Value-trace : goal.fragment-impl-Value-trace-given {0}

@@ -231,6 +231,64 @@ fn nothing_runs_on_after_a_statement() {
 }
 
 #[test]
+fn a_statement_never_goes_on_after_a_block_where_rust_ends_it() {
+    let rules = "{ ($s:stmt) => { struct Statement; }; ($e:expr) => { struct Expression; } }";
+    for arguments in [
+        ".. { a } - 1",
+        ".. { a }(1)",
+        "..= { a } == 1",
+        ".. .. { a } - 1",
+        "b .. { a } - 1",
+        "b == c .. { a } - 1",
+        "{ b }.c .. { a } - 1",
+        ".. match a {} - 1",
+        ".. if a {} else {} - 1",
+        ".. loop {} - 1",
+        ".. unsafe {} - 1",
+        ".. 'a: {} - 1",
+        "- { a }(1)",
+        "& { a }[0]",
+        "& mut { a }(1)",
+        "& raw const { a }(1)",
+        "& raw const loop {} (1)",
+        "- - { a }(1)",
+        "! match a {} (1)",
+        ".. - { a }(1)",
+        "b .. ! { a }[0]",
+        // Rust goes on after a macro call's range.
+        "m!() .. a ..",
+        "m!() .. a .. b",
+        "m! {}.b .. { a } ..",
+        "m!() .. a = 1",
+        "m!() .. == 1",
+    ] {
+        assert_eq!(expand(rules, arguments), Err(Error::UnsupportedInput), "{arguments}");
+    }
+    for arguments in [
+        ".. { a }",
+        ".. { a }.b",
+        ".. { a }.b - 1",
+        ".. { a }? - 1",
+        "..({ a } - 1)",
+        ".. a - 1",
+        "b .. a - 1",
+        ".. if a {} else {}",
+        "f(.. { a } - 1)",
+        "let b = .. { a } - 1",
+        "- { a } - 1",
+        "! { a } - 1",
+        "- { a }.b(1)",
+        "a - { b }(1)",
+        "-({ a }(1))",
+        "return - { a }(1)",
+        "& raw const a",
+        "m!() .. a",
+    ] {
+        assert_eq!(expand(rules, arguments), Ok("struct Statement ;".to_string()), "{arguments}");
+    }
+}
+
+#[test]
 fn repetitions_follow_their_own_variables() {
     let rules =
         "{ ($($m:ident [$($a:ident)*] [$($b:ident)*])*) => { $(mod $m { $(type $a = ($m, $b);)* })* } }";
