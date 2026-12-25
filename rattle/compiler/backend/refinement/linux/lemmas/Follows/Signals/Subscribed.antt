@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: SIGCHLD counts too if it is blocked at the start.
 
 -- Every thread blocks the signals that the process has subscribed to.
 
@@ -45,7 +46,7 @@ pub record IsSubscribed (first : Subscription) (events : List LinuxEvent) (tasks
 lacks_the_rest :
     List.any
       [ SIGILL, SIGTRAP, SIGKILL, SIGPIPE, SIGCONT, SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU ]
-      (sigismember (0xffff_ffff_0800_4a07 # 64))
+      (sigismember (0xffff_ffff_0801_4a07 # 64))
     ≡ false
 unfolding x86_user-specs-Proofs-Unfold-all
 lacks_the_rest = refl
@@ -58,7 +59,7 @@ subscribed_at_first launch main same = record {
   covers =
       (λ signo member.
           let both =
-            sym (bit-and launch.blocked (0xffff_ffff_0800_4a07 # 64) (signo - 1)) ∙ member in
+            sym (bit-and launch.blocked (0xffff_ffff_0801_4a07 # 64) (signo - 1)) ∙ member in
           let may : may_hold signo ≡ true = grind_qf only (both, lacks_the_rest) in
           grind_qf only (may, both,
             ap (λ mask. sigismember mask signo) same
