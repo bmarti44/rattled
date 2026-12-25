@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: Bazel sets memory aside for large_code, bootstrap.sh has a test, and a full
-# table space has words of its own.
+# Changed by the Rattled project: Bazel sets memory aside for large_code, whose steps have four threads,
+# bootstrap.sh has a test, and a full table space has words of its own.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:logic.bzl", "logic_test")
@@ -226,7 +226,8 @@ logic_test(
 )
 
 # Each executable takes over 2 GiB, so they run only when named. Linking `large_code` takes up to 21 GiB,
-# so Bazel sets that aside for each step, and runs only as many at once as there is memory for.
+# so Bazel sets that aside for each step, and runs only as many at once as there is memory for. A step that has the
+# machine to itself should use its processors.
 [
     program_test(
         name = name + suffix,
@@ -240,6 +241,7 @@ logic_test(
             "manual",
             "no-cache",
         ] + (["resources:memory:22000"] if name == "large_code" else []),
+        threads = 4 if name == "large_code" else 1,
         whole_program = o3,
         deps = ["//library/std"],
     )
