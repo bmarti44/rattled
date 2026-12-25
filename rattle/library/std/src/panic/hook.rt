@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: which calls have a location.
 
 //! What runs before a panic ends the program.
 
@@ -89,7 +90,7 @@ impl<'a> PanicHookInfo<'a> {
         self.text
     }
 
-    /// A call in a crate that isn't unconfined has none.
+    /// A call in a crate that is neither unconfined nor has checks has none.
     pub fn location(&self) -> Option<&Location<'a>> {
         if self.location.is_known() {
             Some(&self.location)

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the module `meanings`.
+// Changed by the Rattled project: the module `meanings`, and which crates have locations.
 
 //! Everything that a crate's bodies are checked against.
 
@@ -163,6 +163,12 @@ impl Definitions {
     /// Whether the crate's functions may exit and do any IO by default.
     pub fn is_unconfined(&self) -> bool {
         self.settings_of(self.names.root()).unconfined_by_default && self.main != Main::HasClause
+    }
+
+    /// Whether its panics say where they are. A proof's input would change with each line that moves, so a
+    /// crate that may have one has no locations, unless it is unconfined.
+    pub fn has_locations(&self) -> bool {
+        self.settings.configuration.is_checked || self.is_unconfined()
     }
 
     /// Whether `main`'s contract would still hold if it printed.

@@ -69,7 +69,8 @@ refuses "goal overflow_add-n, line 4" rattle-run double.rt
 refuses "goal overflow_add-n, line 4" rattle-run --output double double.rt
 if [ -e double ]; then fails "double: it was written without a proof"; fi
 runs 132 "" "$note
-panicked: attempt to add with overflow" rattle-run --unproved double.rt
+panicked at double.rt:4:9:
+attempt to add with overflow" rattle-run --unproved double.rt
 
 # A proved program says nothing itself when it ends so.
 cat > deep.rt << 'END'

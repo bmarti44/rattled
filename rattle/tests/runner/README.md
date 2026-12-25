@@ -1,6 +1,6 @@
 # Running tests
 
-<!-- Changed by the Rattled project: a test without a proof has checks, and an unproved module says so in its name, a test may have data, and each crate has a default tactic. -->
+<!-- Changed by the Rattled project: a test without a proof has checks, and an unproved module says so in its name, a test may have data, each crate has a default tactic, and a panic without a proof has a message. -->
 
 A `#[test] fn name() { .. }` passes if it returns. Each runs in a process of its own, so an abort or a timeout fails only that test. `#[cfg(test)]` marks other items that only tests use. `stack/BUILD.bazel` shows the `rattle_test` rule, which runs them one at a time with `bazel/run_tests.sh`.
 
@@ -54,7 +54,7 @@ An ordinary build reads a crate with its tests erased, and reads no `ForTests.an
 
 ## Limits
 
-- Outside an unconfined crate, `panic!` and the assertions have no message. So `should_panic`'s `expected` can't match one, and a failed `assert_eq!` shows no place or values.
+- In a proved test, outside of an unconfined crate, `panic!` and the assertions have no message. So `should_panic`'s `expected` can't match one, and a failed `assert_eq!` shows no place. With `proved = False`, they show their place and [their text as it is written](../../docs/REFERENCE.md#a-panic-aborts), with its holes. That is what `expected` has to match then.
 - A syntax error in a test fails even an unproved crate's build, unless the test is in a file that only tests use.
 - In a `.rt` file, `#[cfg(test)]` goes only on an item that isn't a macro's call.
 - Impls with the same header are numbered in order, so a test's must come after the crate's own.

@@ -57,7 +57,8 @@ refuses() {
 takes runs.rt src/main.rt
 in_guide "$(< midpoint/src/main.rt)"
 note="note: this build checks no proof, so no theorem covers it"
-overflow="panicked: attempt to add with overflow"
+overflow="panicked at midpoint/src/main.rt:8:6:
+attempt to add with overflow"
 both="$note
 4
 $overflow"

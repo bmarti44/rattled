@@ -34,10 +34,11 @@ Only `#[unconfined]` isn't Rust. It says that `main` may do any input and output
 $ rattle-run --unproved midpoint
 note: this build checks no proof, so no theorem covers it
 4
-panicked: attempt to add with overflow
+panicked at midpoint/src/main.rt:8:6:
+attempt to add with overflow
 ```
 
-The second call adds 100 and 200, and a `u8` ends at 255. The program stops there, with status 132, and doesn't go on with a wrong number.
+The second call adds 100 and 200, and a `u8` ends at 255. The program stops there, in line 8 and column 6, with status 132, and doesn't go on with a wrong number.
 
 **This build checks the sum at run time.** The [default checks](REFERENCE.md#a-program-without-proofs) catch this overflow. They still have [known gaps](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
 

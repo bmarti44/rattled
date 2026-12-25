@@ -46,7 +46,7 @@ A new public problem gets a row before anyone works on it. **For an undisclosed 
 | It takes hours to build | A [development compiler](../rattle/docs/THREAT_MODEL.md#distribution-and-installation) is available. No user release yet | `D1`, `M3` | 1, 4 |
 | It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
 | Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L2`, `L6`, `V18` | 5 |
-| It is hard to debug | No line numbers or backtraces, and a proved program prints nothing when its stack overflows | `D9`, `R6`, `R7`, `R13` | 5 |
+| It is hard to debug | No backtraces, no line numbers for a debugger, and a proved program prints nothing when its stack overflows | `D9`, `R7`, `R13` | 5 |
 | Slow spots | The compiler and some of its code. [What stays slow](../rattle/docs/REFERENCE.md#what-stays-slow) is stated, such as overflow checks that make a loop 10 to 27 times slower | `P2`–`P4` | 5 |
 | It is hard to use other people's code | No package manager, and only 11 of the [100 most downloaded Rust libraries](https://github.com/Se9uencer/does-it-work-on-rattle) work | `M8`, `M9`, `L27` | 4, 5 |
 | It is hard to learn | Contracts and proofs use a second language, AnTT | `M13`, `D16` | 3, 4 |

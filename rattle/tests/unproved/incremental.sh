@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: one of its programs runs out of stack.
+# Changed by the Rattled project: one of its programs runs out of stack, and one says where it panics.
 
 # After each edit, checks that an incremental build prints what a fresh one does, and that their
 # programs exit alike. It runs those programs, so it needs a sandbox. Its last argument may be `--baseline`.
@@ -193,6 +193,23 @@ echo 'pub fn get() -> u8 { deep(&0) } fn deep(above: &u8) -> u8 { let here = *ab
 rebuild 133
 ./app 2> said || true
 [[ $(< said) == 'ran out of stack or memory, '* ]]
+cp plain inner.rs
+rebuild 46
+
+# A panic's place moves with its line, whatever moved it.
+said() {
+    ./app 2> said || true
+    [[ $(< said) == "panicked at ./inner.rs:$1:"$'\n'"$2" ]] || { echo "it said $(< said)"; exit 1; }
+}
+echo 'pub fn get() -> u8 { full(3) } fn full(count: u8) -> u8 { panic!("no room for {count}") }' > inner.rs
+rebuild 132
+said 1:59 'no room for {count}'
+edit inner.rs 'fn full' $'\n\n fn full' 132
+said 3:29 'no room for {count}'
+edit inner.rs 'panic!("no room for {count}")' 'count - 4' 132
+said 3:29 'attempt to subtract with overflow'
+edit inner.rs 'pub fn' $'\npub fn' 132
+said 4:29 'attempt to subtract with overflow'
 cp plain inner.rs
 rebuild 46
 

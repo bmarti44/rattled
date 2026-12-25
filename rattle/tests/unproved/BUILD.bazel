@@ -11,6 +11,13 @@ filegroup(
     tags = ["manual"],
 )
 
+filegroup(
+    name = "core_mir",
+    srcs = ["//library/core"],
+    output_group = "mir",
+    tags = ["manual"],
+)
+
 [
     logic_test(
         name = name,
@@ -145,9 +152,12 @@ logic_test(
 
 logic_test(
     name = "checks_test",
-    size = "small",
+    size = "medium",
     compiler = "//bazel:rattle",
-    data = [":core"],
+    data = [
+        ":core",
+        ":core_mir",
+    ],
     program = "checks.sh",
     tags = [
         "runs_program",
