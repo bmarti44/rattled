@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: the module `read` is `reading`, as `read` is a function.
+// Changed by the Rattled project: the module `read` is `reading`, as `read` is a function, and `read_to_end` is
+// public.
 
 //! Streams of bytes, and reading and writing files by their descriptors. A system call may wait forever.
 //!
@@ -36,7 +37,6 @@ pub(crate) use error::{Message, described, message};
 pub(crate) use output::write_whole;
 pub(crate) use reading::{append_rest, append_rest_as_text, append_text, claims_too_much, fill_by_reading};
 pub(crate) use seek::seek_descriptor;
-pub(crate) use to_end::read_to_end;
 pub(crate) use vectored::lists::first_filled;
 pub(crate) use vectored::usable;
 pub use adapters::{Bytes, Chain, Lines, Split, Take};
@@ -55,6 +55,7 @@ pub use seek::{DynSeek, Seek, SeekFrom};
 pub use session::{StdinSession, StdoutSession, stdin_session, stdout_session};
 pub use streams::{Stderr, StderrLock, Stdout, StdoutLock, stderr, stdout};
 pub use terminal::IsTerminal;
+pub use to_end::read_to_end;
 pub use util::{Empty, Repeat, Sink, copy, empty, read_to_string, repeat, sink};
 pub use vectored::{
     IoSlice, IoSliceMut, read_vectored, read_vectored_at, read_vectored_with, write_vectored,

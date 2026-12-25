@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `read_to_end` is public.
 
 //! Reading a descriptor to its end, with no copy and no zeroing.
 
@@ -7,11 +8,11 @@ use crate::vec::Vec;
 
 const INTERRUPTED: u16 = 4;
 
-/// Appends all that is left. On an error, what was read so far stays.
+/// Appends all that is left, and returns how many bytes that was. On an error, what was read so far stays.
 #[partial]
 #[never_panics]
 #[unconfined]
-pub(crate) fn read_to_end(file: u32, bytes: &mut Vec<u8>) -> Result<usize, Errno>
+pub fn read_to_end(file: u32, bytes: &mut Vec<u8>) -> Result<usize, Errno>
     ensures { specs.streams.AppendsRest tt bytes.old bytes.new (specs.io.described result λ errno. errno.field-0) tt }
 
     always io { specs.io.Own (specs.descriptors.IsReading file io.old) io.log }
