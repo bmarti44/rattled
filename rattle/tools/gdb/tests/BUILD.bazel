@@ -1,0 +1,71 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+_LEVELS = [
+    "",
+    ".baseline",
+    ".o3",
+]
+
+[
+    rattle_binary(
+        name = program + suffix,
+        srcs = [program + ".rt"],
+        baseline = suffix == ".baseline",
+        o3 = suffix == ".o3",
+        proved = program == "panics",
+        root = program + ".rt",
+        deps = ["//library/std"],
+    )
+    for program in ["deep", "hangs", "panics"]
+    for suffix in _LEVELS
+]
+
+# libc starts this one, and Rattle's code is in a section of its own.
+rattle_binary(
+    name = "deep.hosted",
+    srcs = ["deep.rt"],
+    cc_deps = [],
+    proved = False,
+    root = "deep.rt",
+    deps = ["//library/std"],
+)
+
+cc_library(
+    name = "calls_back",
+    srcs = ["calls_back.c"],
+)
+
+rattle_binary(
+    name = "foreign",
+    srcs = ["foreign.rt"],
+    cc_deps = [":calls_back"],
+    proved = False,
+    root = "foreign.rt",
+)
+
+_PROGRAMS = [
+    "deep.hosted",
+    "foreign",
+] + [
+    program + suffix
+    for program in ["deep", "hangs", "panics"]
+    for suffix in _LEVELS
+]
+
+# It takes gdb, which tools/ci/tests.py installs for this tag.
+sh_test(
+    name = "callers_test",
+    size = "medium",
+    srcs = ["callers.sh"],
+    args = ["$(rootpath //tools/gdb:callers.py)"] + ["$(rootpath %s)" % program for program in _PROGRAMS],
+    data = ["//tools/gdb:callers.py"] + _PROGRAMS,
+    tags = [
+        "needs_gdb",
+        "runs_program",
+    ],
+)

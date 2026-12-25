@@ -1,0 +1,31 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! One thread never ends, and another waits for it.
+
+use core::hint::black_box;
+use std::thread;
+
+#[inline(never)]
+fn first(above: &u32) -> u32 {
+    spin(&above.wrapping_add(1)) ^ *above
+}
+
+#[inline(never)]
+fn spin(above: &u32) -> u32 {
+    let mut turns = *above;
+    while black_box(turns) != 0 {
+        turns = black_box(turns.wrapping_add(2));
+    }
+    turns
+}
+
+#[inline(never)]
+fn wait(start: &u32) -> u32 {
+    let start = *start;
+    thread::spawn(move || first(&start)).join() ^ start
+}
+
+fn main() -> u8 {
+    wait(&black_box(0)) as u8
+}

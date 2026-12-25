@@ -1,0 +1,25 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! It panics in a function that C called.
+
+#![allow(unproved_code)]
+
+use core::hint::black_box;
+
+unsafe extern "C" {
+    safe fn call_back(value: i32) -> i32;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn inner(value: i32) -> i32 {
+    if black_box(value) == 1 {
+        panic!("C called this");
+    }
+    value
+}
+
+fn main() -> u8 {
+    let _ = call_back(1);
+    0
+}
