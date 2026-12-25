@@ -1,0 +1,9 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// Rust accepts this. The value that is dropped here comes after the `await`, but its statement began before.
+fn walk(count: u8) -> impl Future<Output = ()> + Drop {
+    async move {
+        let _unused = walk(tasks::later(count).await);
+    }
+}

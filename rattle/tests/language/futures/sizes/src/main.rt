@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: futures that make another of their own type.
 
 //! A future holds only what it still needs. This exits with 0, or with the number of the case that failed.
 
@@ -108,6 +109,20 @@ fn in_a_block<F: Future<Output = u8> + Drop>(
     async move { later(0).await + future.await + more }
 }
 
+/// It has no room for the other, whose statement comes after the `await`.
+fn makes_another(count: u8) -> impl Future<Output = u8> + Drop {
+    async move {
+        let count = later(count).await;
+        let _unused = makes_another(count);
+        count
+    }
+}
+
+async fn passes_another_on(count: u8) -> u8 {
+    drop(passes_another_on(later(count).await));
+    count
+}
+
 fn main() -> u8 {
     let cases = [
         fits(forgets_what_is_dead(), 40, 3),
@@ -121,6 +136,8 @@ fn main() -> u8 {
         fits(after_a_pause(after_a_pause(holds(filled(4)))), 1100, 4),
         fits(awaits_a_variable(), 1100, 11),
         fits(in_a_block(in_a_block(holds(filled(1)), 2), 4), 1150, 7),
+        fits(makes_another(1), 40, 1),
+        fits(passes_another_on(2), 40, 2),
     ];
     for index in 0..cases.len() {
         if !cases[index] {
