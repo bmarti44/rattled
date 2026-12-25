@@ -12,7 +12,7 @@ A crate's `test_deps` are the crates that only its tests name, as in `checked`. 
 
 ## Tests are proved
 
-Tests and their helpers are proved like any function, by every build of a proved crate. So one with undefined behavior or a false `ensures` fails that build. The tests' executable gets a verdict, that it is safe.
+Tests and their helpers are proved like any function, by each normal build of a proved crate. So one with undefined behavior or a false `ensures` fails that build. It doesn't fail `verdict.sh`, whose verdict is of the program alone. The tests' executable gets a verdict, that it is safe.
 
 A test may panic, so a false `assert!` fails only when it runs. Under its crate's `#![total]` or `#![never_panics]`, that takes `panics_only_if { ⊤ }`.
 

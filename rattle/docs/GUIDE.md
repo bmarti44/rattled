@@ -203,7 +203,7 @@ Every crate that depends on this one has to list the same axioms. Verifying a pr
 
 ### Operators need proofs
 
-Rattle doesn't check for overflows or out of bounds indices at run time. Instead, each of these operators creates a proof obligation.
+In a proved program, plain Rattle doesn't check for overflows or out of bounds indices at run time. Instead, each of these operators in a crate with proofs creates a proof obligation. A program without proofs [checks them as it runs](REFERENCE.md#a-program-without-proofs).
 
 | You write | You prove |
 |---|---|

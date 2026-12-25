@@ -51,7 +51,7 @@ A new problem gets a row before anyone works on it.
 | It is hard to use other people's code | No package manager, and only 11 of the [100 most downloaded Rust libraries](https://github.com/Se9uencer/does-it-work-on-rattle) work | `M8`, `M9`, `L27` | 4, 5 |
 | It is hard to learn | Contracts and proofs use a second language, AnTT | `M13`, `D16` | 3, 4 |
 
-These limits stay. Each is stated with its reason, and in every verdict that it affects:
+These limits stay. A verdict names those that change what it promises, such as foreign code or a full stack, and points to [the threat model](../rattle/docs/THREAT_MODEL.md) for the rest:
 
 - **From source text to intermediate code** the compiler is tested, not proved. A verdict is about the program and its contracts as the compiler understood them, which `rattle explain` and [`--explain`](WORKING.md#seeing-what-the-code-does) show.
 - **Foreign code:** a program that calls it is proved only down to the intermediate code.
