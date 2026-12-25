@@ -67,7 +67,7 @@ IN_RUST = {
     "$T $Signed $Unsigned": "i32 u32 f64",
     "$Range": "std::ops::Range<u8> std::ops::RangeInclusive<u8>",
     "$pointer": "*const+u8 *mut+u8",
-    "$Handle": "std::io::Stdout std::io::Stderr",
+    "$Handle": "std::io::Stdout std::io::Stderr std::io::StdoutLock<'_> std::io::StderrLock<'_>",
     "LooseIterator $Walk": "Iterator",
     "LooseOrd": "Ord",
     "LoosePartialOrd": "PartialOrd",
@@ -164,10 +164,10 @@ def main():
     lacking = set(asked.values()) - {asked[line] for line in compiling(asked)}
     missing = defaultdict(list)
     for name, method in sorted(lacking):
-        # A macro writes the same methods for each of its types, so one row tells.
-        rows = listed.values() if "$" in name else [listed.get(name, ())]
-        if not any(method in row for row in rows):
-            missing[name].append(method)
+        # A macro writes the same methods for each of its types, and each needs its row.
+        for owner in [re.sub("<.*", "", it).split("::")[-1] for it in places[name]] if "$" in name else [name]:
+            if method not in listed.get(owner, ()):
+                missing[owner].append(method)
 
     # A macro's methods are the only ones that may be listed without having been asked.
     by_macro = {name for name, method in methods if "$" in method} | {it for name, it in lacking if "$" in name}

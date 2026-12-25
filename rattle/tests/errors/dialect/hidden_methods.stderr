@@ -58,4 +58,10 @@ error: the library has a method of this name too, so write `<Item>::finish` or `
 118 |         item.finish();
     |              ^^^^^^
 
-found 10 errors
+error: the library has a method of this name too, so write `Count::write_fmt` or `<StdoutLock>::write_fmt`
+   --> hidden_methods.rs:145:14
+    |
+145 |         lock.write_fmt(format_args!("a"));
+    |              ^^^^^^^^^
+
+found 11 errors

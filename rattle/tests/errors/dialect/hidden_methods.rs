@@ -125,3 +125,23 @@ mod of_traits {
         (*item).finish();
     }
 }
+
+/// A macro of the library's writes this one for four types.
+mod of_a_macro {
+    use std::fmt::Arguments;
+    use std::io::StdoutLock;
+
+    trait Count {
+        fn write_fmt(&mut self, text: Arguments<'_>) -> u8;
+    }
+
+    impl Count for StdoutLock<'_> {
+        fn write_fmt(&mut self, _: Arguments<'_>) -> u8 {
+            4
+        }
+    }
+
+    fn hidden(mut lock: StdoutLock<'_>) {
+        lock.write_fmt(format_args!("a"));
+    }
+}

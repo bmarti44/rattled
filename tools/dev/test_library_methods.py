@@ -70,19 +70,23 @@ class Methods(unittest.TestCase):
 
     def test_wrong_rows_and_new_names_in_a_prelude_fail(self):
         methods = {("Vec", "push"), ("Vec", "try_push"), ("Vec", "close"), ("ExtendZeroed", "extend_zeroed")}
-        lacked = re.compile("try_push|close|ExtendZeroed")
+        methods.add(("$Handle", "write_fmt"))
+        listed = {"Vec": {"push", "close", "gone"}, "Stdout": {"write_fmt"}, "Stderr": {"write_fmt"}}
+        lacked = re.compile("try_push|close|ExtendZeroed|write_fmt")
         with (
             mock.patch.object(library_methods, "methods_of", return_value=methods),
-            mock.patch.object(library_methods, "listed_in", return_value=(set(), {"Vec": {"push", "close", "gone"}})),
+            mock.patch.object(library_methods, "listed_in", return_value=(set(), listed)),
             mock.patch.object(library_methods, "compiling", lambda lines: {it for it in lines if not lacked.search(it)}),
             contextlib.redirect_stdout(io.StringIO()) as told,
             self.assertRaises(SystemExit) as ended,
         ):
             library_methods.main()
         self.assertTrue(ended.exception.code)
-        for part in ('("Vec", &["try_push"])', "Vec::push,", "Vec::gone,", "not in Rust: ExtendZeroed."):
+        locks = ('("StdoutLock", &["write_fmt"])', '("StderrLock", &["write_fmt"])')
+        for part in ('("Vec", &["try_push"])', "Vec::push,", "Vec::gone,", "not in Rust: ExtendZeroed.", *locks):
             self.assertIn(part, told.getvalue())
-        self.assertNotIn("Vec::close", told.getvalue())
+        for part in ("Vec::close", '("Stdout",', "Stdout::write_fmt"):
+            self.assertNotIn(part, told.getvalue())
 
 
 if __name__ == "__main__":
