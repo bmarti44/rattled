@@ -24,6 +24,9 @@ type Question = (Vec<Row>, SmallVec<Ty>);
 
 /// How many rows the checks of one `match` look at. After those they say nothing, since a long `match` could
 /// take the square of its length, or more.
+///
+/// This doesn't count the search for the earlier arms without a guard, which each arm starts anew. So its time
+/// grows with the square of the number of arms, and was about 3 seconds for 64,000 with guards.
 pub(crate) const MOST_ROWS: usize = 1 << 20;
 
 /// It takes no constant's value for known that the check of whole `match`es doesn't, and every type to have
