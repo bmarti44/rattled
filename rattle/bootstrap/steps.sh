@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: antt's executable is the same wherever it is built, the compiler has no checks,
-# and $JOBS holds in every stage.
+# $JOBS holds in every stage, and what lies below each crate is found once.
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -206,24 +206,26 @@ compile_with_prover() {
 
 # optimize COMPILER FOLDER [-O3]. It compiles the whole compiler, by default as a dev build.
 optimize() {
-  local crate job jobs=()
+  local crate dependency job jobs=()
+  local -A below # what `crates` lists before each crate, without its 12,000 processes for all of them
   compile "$1" "$2" compiler/cli/rattle bodies
 
   for crate in $(crates compiler/cli/rattle); do
     [ ${#jobs[@]} -lt "${JOBS:-$(nproc)}" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
-    optimize_crate "$1" "$2" "$crate" "${@:3}" &
+    below[$crate]=$(for dependency in $(dependencies "$crate"); do printf '%s\n' ${below[$dependency]:-} "$dependency"; done | awk '!seen[$0]++')
+    optimize_crate "$1" "$2" "$crate" "${below[$crate]}" "${@:3}" &
     jobs+=($!)
   done
   for job in "${jobs[@]}"; do wait "$job"; done
 }
 
-# optimize_crate COMPILER FOLDER CRATE [-O3]. A crate may inline any function below it.
+# optimize_crate COMPILER FOLDER CRATE BELOW [-O3]. A crate may inline any function below it.
 optimize_crate() {
   local below inputs=() own=$2/$(name "$3")
-  for below in $(crates "$3" | sed '$d'); do
-    inputs+=("$2/$(name "$below").bodies")
+  for below in $4; do
+    inputs+=("$2/${below##*[/:]}.bodies")
   done
-  step "$1" "$2" "$3" object "${@:4}" "$own.bodies" "${inputs[@]}" 2>&1 | sed '/no theorem covers it/d' >&2
+  step "$1" "$2" "$3" object "${@:5}" "$own.bodies" "${inputs[@]}" 2>&1 | sed '/no theorem covers it/d' >&2
 }
 
 # Cargo hashes a crate's path into its symbols, and that path is relative only inside the workspace.
