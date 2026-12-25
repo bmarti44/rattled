@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a mutex with a level has a guard of its own, and `Digits`.
+-- Changed by the Rattled project: a mutex with a level has a guard of its own, `Digits`, and a clock that Linux may refuse to read.
 
 mod proofs {𝓁} where
 pub mod Agreeing
@@ -123,8 +123,12 @@ pub from Rattle.std.crate.proofs.System.Fs.OtherCalls {𝓁} use
     fs-file-other_calls-impl-File-call_sync-by_hand,
     fs-file-other_calls-impl-File-call_write_at-by_hand
 pub from Rattle.std.crate.proofs.System.Time {𝓁} use
-    time-clock-impl-Reading-now-io-returns, time-clock-impl-Reading-try_realtime-io-returns,
+    time-clock-impl-Reading-now-io-returns, time-clock-impl-Reading-try_monotonic-io-returns,
+    time-clock-impl-Reading-try_monotonic-io-returns-in_err-checked,
+    time-clock-impl-Reading-try_realtime-io-returns,
     time-clock-impl-Reading-try_realtime-io-returns-in_err-checked,
+    time-instant-impl-Instant-try_now-io-returns,
+    time-instant-impl-Instant-try_now-io-returns-in_err-try_monotonic,
     time-instant-impl-Instant-elapsed-io-returns, time-system-impl-SystemTime-elapsed-io-returns,
     time-system-impl-SystemTime-try_elapsed-io-returns,
     time-system-impl-SystemTime-try_elapsed-io-returns-in_err-try_realtime
