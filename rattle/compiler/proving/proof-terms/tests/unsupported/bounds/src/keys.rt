@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: only total code has a limit on the clones of keys.
+// Changed by the Rattled project: only total code has a limit on the clones of keys, and
+// `about_a_supertrait` is new.
 
 //! Types that are keyed by a bound, and keys whose clones may differ.
 
@@ -77,5 +78,33 @@ pub mod keyed_by_defaults {
 
     pub fn case<V: Visit>(visitor: &V, held: &Held<Byte>) {
         visitor.visit(held)
+    }
+}
+
+// Limit: Calling a trait's generic method through a bound, if the method's own bound is a trait with a ghost member about its supertrait's, such as a law about `Self-Clone.is_clone`.
+// Error: whose own bound has a ghost member about its supertrait's members
+pub mod about_a_supertrait {
+    pub trait Exact: Clone {
+        ghost law: { (original clone : Self) → Self-Clone.is_clone original clone → clone ≡ original };
+    }
+
+    impl Exact for u8 {
+        ghost law = { λ _ _ same. same };
+    }
+
+    pub trait Take {
+        fn take<K: Exact>(&self, key: &K);
+    }
+
+    pub fn case<T: Take>(taker: &T, key: &u8) {
+        taker.take(key)
+    }
+
+    pub trait TakeOne<K: Exact> {
+        fn take_one(&self, key: &K);
+    }
+
+    pub fn fine<T: TakeOne<u8>>(taker: &T, key: &u8) {
+        taker.take_one(key)
     }
 }

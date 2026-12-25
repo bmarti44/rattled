@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `ExactClone` is gone.
+// Changed by the Rattled project: `ExactClone` is gone, and an error names a bound with a member about its supertrait's.
 
 //! A trait's generic methods: calling one through a bound, and showing that an impl has one.
 
@@ -38,6 +38,9 @@ pub(crate) const LEADS_BACK: &str =
 
 const KEYED_BY_DEFAULTS: &str =
     "giving a generic method a type that is keyed by one of its own bounds, which has only its default members there";
+
+const ABOUT_A_SUPERTRAIT: &str =
+    "a call through a bound of a generic method whose own bound has a ghost member about its supertrait's members, such as `Self-Clone.is_clone`; put the type parameter on the trait";
 
 /// A generic method keeps what its arguments' methods guarantee, and a family's methods don't.
 #[derive(Clone, Copy, PartialEq)]
@@ -214,6 +217,26 @@ impl<'a> Builder<'a> {
         Some(called)
     }
 
+    /// Whether one of the method's own bounds has a ghost member whose type names a supertrait's. A method has its
+    /// proof at that one's defaults, so a caller would owe the member there and not at the impl's.
+    fn has_bound_about_supertrait(&self, method: FunctionRef<'a>) -> bool {
+        let first = method.item().generics().inherited() as usize;
+        for parameter in method.item().parameters().iter().skip(first) {
+            let ParameterRef::Witness(bound) = parameter else {
+                continue;
+            };
+            let Some(summary) = self.summary_if_any(bound.of) else {
+                continue;
+            };
+            for above in &bound.of.implied_bounds() {
+                if summary.has_member_about(&format!("Self-{}", above.of.item().name())) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// `position` is that of the function's own constraint.
     pub(crate) fn generic_meaning(
         &mut self,
@@ -226,6 +249,8 @@ impl<'a> Builder<'a> {
         self.check_can_give(called, &given)?;
         if is_keyed_by_defaults(called.function.declared) {
             self.doubt = self.doubt.or(Some(KEYED_BY_DEFAULTS));
+        } else if self.has_bound_about_supertrait(called.function.declared) {
+            self.doubt = self.doubt.or(Some(ABOUT_A_SUPERTRAIT));
         }
         if (self.is_total() || self.own.summary().never_panics)
             && (given

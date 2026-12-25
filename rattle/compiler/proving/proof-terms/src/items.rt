@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `summary_if_any` is new.
 
 //! Handles on the items that a proof cites.
 
@@ -251,10 +252,14 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn summary_of(&self, of: TraitRef<'a>) -> Result<&'a Summary, Unsupported> {
-        match self.mentioned.summaries.find(of.id()) {
+        match self.summary_if_any(of) {
             Some(it) => Ok(it),
             None => Err(self.refuse(UNSTATED)),
         }
+    }
+
+    pub(crate) fn summary_if_any(&self, of: TraitRef<'a>) -> Option<&'a Summary> {
+        self.mentioned.summaries.find(of.id())
     }
 
     /// A method of one of core's traits. A core may lack it.
