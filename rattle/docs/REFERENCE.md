@@ -408,7 +408,7 @@ Here the crate is `a`. `Rattle.CRATE.crate.needs` has each function's goals, and
 
 A proof file that cites a goal starts with the first two lines, since contracts take the target as a parameter. They also take a universe level, so an answer binds `𝓁` and passes it on. The name after `mod` is `proofs` only in `Lib.antt`, and is [usually the file's own](../compiler/proving/statements/README.md#a-usizes-width).
 
-One line in `proofs/Lib.antt` asks for [a default tactic](../compiler/proving/derivation/README.md#answers), which tries each goal that you haven't answered.
+[The default tactic](../compiler/proving/derivation/README.md#answers) tries each goal that you haven't answered. `proofs/Lib.antt` can give it more lemmas.
 
 Write `?` for a part that is missing, and the build prints what it needs. A probe `{! e !}` is a hole too, and the error also says whether `e` fits. In a crate, `bazel run //PACKAGE:NAME.dev` stands for the primer's `antt check --allow-holes`. AnTT's `info`, `type` and `nf` work only on an AnTT project of your own.
 

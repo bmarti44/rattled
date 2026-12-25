@@ -145,7 +145,7 @@ impl Even {
 - **The invariant**: `even` is a `ghost` field, so it only exists in proofs. Code that creates or modifies an `Even` has to prove it, and any code that has an `Even` can assume it.
 - **The model**: `Value` says that contracts see an `Even` as a natural number, and the next line says how to compute that number from its field (`λ n. n` is like `|n| n`). This is why `new` can simply say `result ≡ 0`.
 
-This example leaves two goals, which the default tactic in the next section proves.
+This example leaves two goals, which [the default tactic](#proofs) proves.
 
 Traits can have ghost members too, as shown in [the reference](REFERENCE.md#invariants-and-models).
 
@@ -169,10 +169,13 @@ max = record { returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind_
 - **The proof**: `elim` is like `match`, with one arm for each branch of the `if`. Each arm calls `grind_qf`, a tactic that searches for a proof using equalities and arithmetic.
 - **Boilerplate**: Proof files like this one start with the same first two lines, and each proof passes along `{𝓁}`. The name after `mod` is `proofs` in `Lib.antt`, and usually the file's own name elsewhere. The `a` in `Rattle.a.crate.needs` is the crate's name.
 
-You can write `?` for any part of a proof that you haven't finished, and the build will print what it needs there. You can also set [a default tactic](../compiler/proving/derivation/README.md#answers) in `proofs/Lib.antt`, which tries every goal that you haven't proven yourself.
+You can write `?` for any part of a proof that you haven't finished, and the build will print what it needs there.
+
+[The default tactic](../compiler/proving/derivation/README.md#answers) tries every goal that you haven't proven yourself, so many crates need no `proofs/` at all. To give it more lemmas, name a set of your own in `proofs/Lib.antt`.
 
 ```antt
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+pub ruleset default_tactic = (auto, my_lemma)
 ```
 
 If several goals need the same fact, state it once in the function's body with `prove!`.

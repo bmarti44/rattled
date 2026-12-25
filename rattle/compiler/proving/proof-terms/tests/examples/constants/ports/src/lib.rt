@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what it says of its proofs, since each crate has a tactic now.
 
-//! Constants and statics that hold a struct of one integer. This crate has no proof and no tactic.
+//! Constants and statics that hold a struct of one integer. This crate has no `proofs/`.
 
 #![total]
 

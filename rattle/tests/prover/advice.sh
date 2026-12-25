@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: tests of the default tactic, which a crate has without asking.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
@@ -54,8 +55,9 @@ but_not 'answer each'
 proved "#[total] $cell"
 proved "#![total(derives)] $cell"
 
-told '#![total] #[partial] fn g() {} fn f(a: u8) -> u8 { g(); a + 1 }' 'lets it run forever or panic' \
-  'remove `#[partial]` from `g`' 'mark it `#[partial]`' 'answer each other goal' 'pub f-overflow_add-result'
+# The clause is true, but no tactic here knows much of squares.
+told '#![total] #[partial] fn g() {} fn f(a: u8) ensures { a * a % 4 ≤ 1 } { g(); }' 'lets it run forever or panic' \
+  'remove `#[partial]` from `g`' 'mark it `#[partial]`' 'answer each other goal' 'pub f-returns'
 proved '#![total] #[partial] fn g() {} #[partial] fn f() { g() }'
 
 told '#![total] #[derive(Clone, Copy, PartialEq)] #[partial] struct A(u8); #[derive(Clone, Copy, PartialEq)] struct B(A);' \
@@ -67,17 +69,58 @@ told 'struct A; impl Drop for A { fn drop(&mut self) {} } #[derive(Drop)] struct
 but_not 'mark `B`'
 
 # A clause of the caller's or the callee's may make the goal true.
-told 'fn g() {} fn some(a: u8) total_if { a ≡ 0 } panics_only_if { a ≡ 1 } { if a == 1 { g() } }
-  #[total] fn f(a: Option<u8>) { some(0); a.unwrap(); }' 'goal g-ends' 'goal some-allowed' 'goal unwrap-allowed' 'answer each goal'
+told 'fn g() {} fn some(a: u8) total_if { a ≡ 1 } panics_only_if { a ≡ 1 } { if a == 1 { g() } }
+  #[total] fn f(a: Option<u8>) { some(1); a.unwrap(); }' 'goal g-ends' 'goal some-allowed' 'goal unwrap-allowed' 'answer each goal'
 but_not 'lets it' 'to let'
 
 # ---- The default tactic
 
-halve='fn f(a: u8) -> u8 { a / 2 + 1 }'
-told "$halve" 'to have the default tactic try every goal' 'or answer each goal'
-sed -n 's/^ *\(.* as default_tactic\)$/\1/p' "$work/errors" > "$work/Lib.antt"
+# A crate with no proofs/ has `auto`, which knows what `&` does, as `grind_qf` alone doesn't.
+masked='fn f(a: u8, b: u8) -> u8 ensures { result ≤ a } { a & b }'
+proved "$masked"
+
+# A crate that names a set has that one and not `auto`, but only for the functions that the name covers.
 proofs=(--antt "Lib.antt=$work/Lib.antt")
-proved "$halve"
+echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
+told "$masked" '`f` has goals that its tactic' 'goal returns' 'found 1 error'
+echo 'pub from native.List use lengths as m-default_tactic' > "$work/Lib.antt"
+told "$masked mod m { $masked }" '`m-f` has goals that its tactic' 'found 1 error'
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
+proved "$masked"
+proofs=()
+
+# So has a crate whose proofs/ names the hidden law of a type of its own, which each call may use then. `Holder` has a
+# model and a private field, so its reader is hidden, and this crate has a part of its own to supply.
+printf '%s\n' 'pub from RattleOwnership.Formula use ftrue' 'from Prim.Native.Nat use ℕ' 'unfoldable pub n : ℕ' 'n = 3' > "$work/Specs.antt"
+holder='pub struct Token<T>(T); pub struct Holder<T>(Token<T>);
+  unsafe impl<T> core::marker::Owns for Token<T> { ghost Value = { ℕ }; ghost decode = { λ _ _. 0 }; ghost agrees = { true };
+    ghost definition = { record { owned = λ _ _. specs.ftrue; lent = λ _ _ _. specs.ftrue; pinned = None } }; }
+  impl<T> core::marker::Model for Holder<T> { ghost Value = { ℕ }; ghost Holder = { λ token. token }; }
+  pub fn keep<T>(it: Holder<T>) -> Holder<T> { it }'
+echo "$holder" > "$work/app.rt"
+proving_step contracts app --interface "$work/core.interface" --contracts "$work/core.contracts" --antt "Lib.antt=$work/Specs.antt" \
+  "$work/app.rt"
+for hidden in Token-agrees-Hidden Holder-read-Hidden; do
+  grep -q "$hidden" "$work/app.contracts" || { echo "no $hidden"; exit 1; }
+done
+law='from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.app.crate.goals {𝓁} as goals
+from Rattle.app.contracts {𝓁} use Token-agrees-Hidden
+from Rattle.app.specs use n
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.Path use refl, ◌≡◌
+pub Token-agrees-by_hand : goals.Token-agrees
+Token-agrees-by_hand = grind
+pub by_its_law : ⦃law : Token-agrees-Hidden⦄ → n ≡ 3
+unfolding n
+by_its_law = refl'
+echo "$law" > "$work/Lib.antt"
+proofs=(--spec "Lib.antt=$work/Specs.antt" --antt "Lib.antt=$work/Lib.antt")
+proved "$holder $masked"
+printf '%s\n' "$law" 'pub ruleset default_tactic = (auto, by_its_law)' > "$work/Lib.antt"
+proved "$holder $masked fn three() -> u8 ensures { result ≡ specs.n } { 3 }"
+proofs=()
 
 told 'fn f(a: u8) -> u8 { a + 1 } #[total] fn g(a: &u8) { while *a > 9 {} }' "its tactic doesn't prove" "proofs/ doesn't answer"
 but_not 'default_tactic'
@@ -92,7 +135,7 @@ told '#[unconfined] fn io() {} fn g() { io() }' 'mark the function `#[unconfined
 
 # ---- A recursion's size can be pasted
 
-proofs=(--antt "Lib.antt=$work/Lib.antt")
+proofs=()
 down='#[total] fn f<level m, T>(it: &T, n: u8) { if n > 0 { f(it, n - 1) } }'
 told "$down" 'needs a size'
 sed -n '/define it in.*like this:/,/ = /s/^      //p' "$work/errors" | sed 's/= \.\./= n/' > "$work/Invariants.antt"

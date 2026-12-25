@@ -8,7 +8,7 @@ You know Rust, and want to see what Rattle adds. This page takes one small funct
 2. **Its safety is proved.** That mistake can't happen, for any input.
 3. **It does what its contract says.** The answer is right too.
 
-You can stop after any of them. The first needs nothing that is new to you, the second needs one line to copy, and only the third needs a contract.
+You can stop after any of them. The first two need nothing that is new to you, and only the third needs a contract.
 
 You need `rattle-run`, which comes with a release, on x86-64 Linux. In a checkout, [its first lines](../rattle-run) say what it needs. Make a folder `midpoint` with an empty folder `src` in it, and run each command from the folder that holds `midpoint`.
 
@@ -45,13 +45,7 @@ The second call adds 100 and 200, and a `u8` ends at 255. The program stops ther
 
 ## 2. Its safety is proved
 
-Without `--unproved`, Rattle wants a proof that no such check could ever fail. A tactic, which is a program that looks for proofs, can often find it. To ask for it, write this one line into `midpoint/proofs/Lib.antt`:
-
-```antt
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-```
-
-It is in AnTT, the language of proofs, and it is all that this page needs of it. Then run `rattle-run midpoint`. It refuses the program before it runs. The error is long, and these are the lines to look for:
+Without `--unproved`, Rattle wants a proof that no such check could ever fail. A tactic, which is a program that looks for proofs, can often find it, and you don't have to ask for it. Run `rattle-run midpoint`. It refuses the program before it runs. The error is long, and these are the lines to look for:
 
 ```
 error: `midpoint` has goals that its tactic doesn't prove
@@ -142,7 +136,7 @@ Each caller has to prove the `requires`. Write `midpoint(5, 3)` in `main`, and t
 
 ## Before you rely on it
 
-`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It works on a program in a Bazel module, such as [this small one](../tests/outside), and builds it from your last commit. The same `src/` and `proofs/` serve there.
+`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It works on a program in a Bazel module, such as [this small one](../tests/outside), and builds it from your last commit. The same `src/` serves there.
 
 ## Where to go next
 

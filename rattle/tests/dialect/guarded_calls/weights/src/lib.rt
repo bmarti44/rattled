@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A library with contracts, for a caller in the dialect.
+
+/// The mean of two shares, each in hundredths of a percent. It is in percent, and rounded.
+#[total]
+pub fn mean(a: u32, b: u32) -> u32
+    requires { (a ≤ 10000) × (b ≤ 10000) }
+    ensures { result ≤ 100 }
+{
+    (a + b + 100) / 200
+}

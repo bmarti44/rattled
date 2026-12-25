@@ -1,5 +1,7 @@
 # Derivations
 
+<!-- Changed by the Rattled project: a crate that names no default tactic gets `auto`. -->
+
 A derivation lists the typing rules that prove a typed body. This crate chooses one from the borrow checker's answer, and `../proof-terms` turns it into goals and a proof. A function's theorem mentions neither, so nothing here is trusted.
 
 ## Big ideas
@@ -58,14 +60,17 @@ The invariants may import definitions and lemmas from any module below `proofs/L
 
 ## Answers
 
-No tactic runs unless `proofs/` asks for one. The first of these that applies answers the goal `GOAL` of a function `f`.
+The first of these that applies answers the goal `GOAL` of a function `f`.
 
 | Where | What you write | What it answers |
 |---|---|---|
 | One public module of `proofs/` but the invariants, or any file if `Lib.antt` exports the name | `pub f-by_hand : goals.f`, in [the setting of a proof by hand](../../../docs/BY_HAND.md#the-goal) | All of `f`'s contract, in place of the generated proof |
 | The same | `pub f {𝓁} : f-needs {𝓁}` | All of `f`'s goals |
 | Any public module of `proofs/` but the invariants | `pub f-GOAL {𝓁} : f-GOAL-goal {𝓁}` | That goal |
-| `Lib.antt` | `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic` | Each goal that it can |
+| `Lib.antt` | `pub ruleset default_tactic = (auto, my_lemma)` | Each goal that it can |
+| Nowhere, if the crate depends on `core` | Nothing: `auto` of `Rattle.core.specs.Lemmas.Auto` is the default tactic's set then | Each goal that it can |
+
+A `default_tactic` has to be `pub`, exported by `proofs/Lib.antt` and spelled exactly so. Otherwise `auto` is used, and no message says so.
 
 `f-needs` and `f-GOAL-goal` are in `Rattle.CRATE.crate.needs`, `f-given` is in `Rattle.CRATE.crate.given`, and `goals` is `Rattle.CRATE.crate.goals`.
 

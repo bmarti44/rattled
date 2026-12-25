@@ -1,6 +1,6 @@
 # Running tests
 
-<!-- Changed by the Rattled project: a test without a proof has checks, and an unproved module says so in its name, and a test may have data. -->
+<!-- Changed by the Rattled project: a test without a proof has checks, and an unproved module says so in its name, a test may have data, and each crate has a default tactic. -->
 
 A `#[test] fn name() { .. }` passes if it returns. Each runs in a process of its own, so an abort or a timeout fails only that test. `#[cfg(test)]` marks other items that only tests use. `stack/BUILD.bazel` shows the `rattle_test` rule, which runs them one at a time with `bazel/run_tests.sh`.
 
@@ -23,7 +23,7 @@ What you write in AnTT for tests goes in one of these files, or below it, as in 
 | For the crate | For its tests |
 |---|---|
 | `specs/Lib.antt` | `specs/ForTests.antt`, which a clause calls `ForTests` |
-| `proofs/Lib.antt` | `proofs/ForTests.antt`, but a default tactic stays in `Lib.antt` |
+| `proofs/Lib.antt` | `proofs/ForTests.antt`, but a `default_tactic` stays in `Lib.antt` |
 | `Invariants.antt` or `Impls.antt` | `Invariants/ForTests.antt` or `Impls/ForTests.antt` |
 
 To leave a module of tests unproved, let its name end in `unproved`, and list it in the crate's `unproved_tests`, with a nested one as `a-b`. Its `rattle_test` then has to say `proved = False`, as it does for tests in an `unproved` module or crate. Such a test [checks each operation while it runs](../../docs/REFERENCE.md#a-program-without-proofs), but nothing checks a contract, its own `requires` included.
@@ -42,7 +42,7 @@ fn writes_it_all()
 }
 ```
 
-It still has to prove its callee's `requires io`, and a default tactic answers its trivial goals. It can't call unconfined code, such as `println!`.
+It still has to prove its callee's `requires io`, and the default tactic answers its trivial goals. It can't call unconfined code, such as `println!`.
 
 These tests get an executable of their own, which proves each one's `requires io` with `auto`. So it is `rattle_test` that refuses a false one, and not the crate's build. A crate with no such test skips that executable's proof, unless it calls foreign code.
 

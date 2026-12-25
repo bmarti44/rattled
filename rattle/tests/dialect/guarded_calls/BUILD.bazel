@@ -1,0 +1,14 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# Neither crate has a `proofs/`, so the default tactic is what proves both.
+program_test(
+    name = "guarded_calls",
+    status = 0,
+    deps = [
+        "//library/std",
+        "//tests/dialect/guarded_calls/weights",
+    ],
+)

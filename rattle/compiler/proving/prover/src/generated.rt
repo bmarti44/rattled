@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a comment on what the borrow checker refuses first.
+// Changed by the Rattled project: a comment on what the borrow checker refuses first, and the goals
+// of a function whose generated proof fails aren't reported beside that.
 
 //! Has the generator prove each function that it can, from the author's answers.
 
@@ -587,7 +588,10 @@ pub fn is_refused(debts: &[Debt], function: Location) -> bool {
 #[never_panics]
 pub fn explain(errors: Vec<Error>, debts: &[Debt]) -> Vec<Error> {
     let (mut explained, mut told) = (Vec::new(), Vec::new());
-    for error in blame_generator(errors, debts, &mut told) {
+    let mut blamed = blame_generator(errors, debts, &mut told);
+    // A function whose own proof fails has to change first, so its goals can wait.
+    blamed.retain(|it| !matches!(it, Error::TacticFailed(_, name, _) if told.contains(name)));
+    for error in blamed {
         // Derived methods may share a location, and their goals are answered for them.
         let owing = debts.iter().find(|debt| is_unpaid(debt, &error)
             && !matches!(debt.owed, Owed::Answers(_)));

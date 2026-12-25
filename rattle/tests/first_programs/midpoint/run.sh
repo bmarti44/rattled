@@ -7,7 +7,7 @@ set -euo pipefail
 
 top=$PWD rattle=$(realpath -s "$RATTLE") here=$PWD/tests/first_programs/midpoint
 guide=$(< docs/FIRST_PROGRAM.md)
-mkdir -p "$1/release/build" "$1/midpoint/src" "$1/midpoint/proofs"
+mkdir -p "$1/release/build" "$1/midpoint/src"
 cd "$1"
 cp -L "$top/rattle-run" release
 ln -s "$rattle" release/build/rattle
@@ -65,7 +65,6 @@ in_guide "$both"
 runs 132 "$both" "" bash -c "rattle-run --unproved midpoint 2>&1"
 
 # 2. Its safety is proved.
-takes Lib.antt proofs/Lib.antt
 refuses runs.txt
 takes safe.rt src/main.rt
 in_guide "3

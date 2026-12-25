@@ -1,6 +1,6 @@
 # core
 
-<!-- Changed by the Rattled project: which Unicode the tables are of, `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, a map's seed differs from run to run, a range has its extremes at once, and `digits` is new. -->
+<!-- Changed by the Rattled project: which Unicode the tables are of, `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, a map's seed differs from run to run, a range has its extremes at once, `digits` is new, and `auto` needs no line in `proofs/`. -->
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
@@ -132,7 +132,7 @@ No contract rules out a waker that does nothing.
 
 A new method of a type or a trait that Rust's library lacks also goes into the list in `compiler/typeck/src/checker/methods/extras.rt`, for any crate of the library. Otherwise it silently hides a program's own method of that name. `tools/ci/library_methods.py` checks this each night.
 
-A crate's `default_tactic` is `auto` or one of the sets that add to it.
+A crate's default tactic uses `auto`, unless its `proofs/Lib.antt` exports a `default_tactic`. That can be one of the sets that add to `auto`.
 
 | Set | Where | What it adds |
 |---|---|---|

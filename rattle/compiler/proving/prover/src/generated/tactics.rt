@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a crate that names no default tactic gets `core`'s usual one.
 
 //! The tactics that the compiler calls. antt checks what they find, so nothing here is trusted.
 
@@ -8,31 +9,36 @@ use base::Name;
 use goals::{Library, Plan, linking};
 use types::LangItem;
 
-const HOW_TO_ASK: &str = "to have the default tactic try every goal, put this line in proofs/Lib.antt:
-  pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-";
-
 /// `first_of (grind_qf, grind default_tactic)`
 ///
-/// If `proofs/` exports no `default_tactic` for the function, antt can't build this call, and so runs
-/// no part of it.
+/// If the function has no such ruleset, antt can't build this call, and so runs no part of it.
 #[never_panics]
-pub fn default_tactic(krate: &str, function: &str) -> Term {
-    let grind = call("grind", vec![nearest_ruleset(krate, function)]);
+pub fn default_tactic(plan: &Plan<'_>, function: &str) -> Term {
+    let grind = call("grind", vec![nearest_ruleset(plan, function)]);
     call("first_of", vec![call("grind_qf", Vec::new()), grind])
 }
 
-/// A crate that doesn't depend on `core` can't import that ruleset.
-pub fn how_to_ask(plan: &Plan<'_>) -> Option<&'static str> {
+/// A crate that doesn't depend on `core` can't import its lemmas.
+#[never_panics]
+fn has_core(plan: &Plan<'_>) -> bool {
     let items = plan.items();
-    let has_core = items.find(items.lang(LangItem::Drop)?)?.krate() == "core";
-    has_core.then_some(HOW_TO_ASK)
+    let Some(id) = items.lang(LangItem::Drop) else {
+        return false;
+    };
+    matches!(items.find(id), Some(it) if it.krate() == "core")
 }
 
-/// For `m-f`, the first that exists of `m-f-default_tactic`, `m-default_tactic` and `default_tactic`.
+/// For `m-f`, the first that exists of `m-f-default_tactic`, `m-default_tactic`, `default_tactic` and
+/// `core`'s `auto`.
 #[never_panics]
-fn nearest_ruleset(krate: &str, function: &str) -> Term {
+fn nearest_ruleset(plan: &Plan<'_>, function: &str) -> Term {
+    let krate = plan.krate();
     let (mut ruleset, mut prefix) = (Library::Proofs.cite(krate, "default_tactic"), String::new());
+    if has_core(plan) {
+        let lemmas = statements::Library::Specs.path("core").child("Lemmas");
+        let auto = Term::global(&lemmas.child("Auto"), "auto");
+        ruleset = Term::OrElse(Box::new(ruleset), Box::new(auto));
+    }
     for part in function.split('-') {
         prefix = format!("{prefix}{part}-");
         let nearer = Library::Proofs.cite(krate, &format!("{prefix}default_tactic"));

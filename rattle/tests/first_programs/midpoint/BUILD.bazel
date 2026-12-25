@@ -12,7 +12,6 @@ logic_test(
         "//:rattle-run",
         "//bazel:release",
     ] + glob([
-        "*.antt",
         "*.rt",
         "*.txt",
     ]),

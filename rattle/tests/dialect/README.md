@@ -1,6 +1,6 @@
 # The Rust dialect
 
-<!-- Changed by the Rattled project: gotchas that are fixed here are taken out, it states where the library differs from what Rust does and doesn't promise, and a map's seed differs from run to run. -->
+<!-- Changed by the Rattled project: gotchas that are fixed here are taken out, it states where the library differs from what Rust does and doesn't promise, a map's seed differs from run to run, and the usual tactic needs no line in `proofs/`. -->
 
 In a module that has `#![dialect(Rust)]`, integer overflow, division by zero, a shift that is out of range and a bad index all panic, and a panic aborts. A cast between integers truncates, and one from a float to an integer saturates. A float may be a NaN, and types are dropped with no `derive`. The module's submodules are in the dialect too, unless one says `#![dialect(Rattle)]`.
 
@@ -164,7 +164,7 @@ Macros don't record their edition, so what one writes follows its caller's. But 
 
 ## What still needs a proof
 
-- **A call to a function with a `requires`,** unless that asks only for a closure's precondition, as `spawn`'s does.
+- **A call to a function with a `requires`,** unless that asks only for a closure's precondition, as `spawn`'s does. If the code checks the condition first, the default tactic finds the proof, as in `guarded_calls`.
 - **An override of an iterator's `count`, `last`, `nth` or `nth_back`,** which owes its trait's `ensures`. The lemmas `counts_anyhow`, `lasts_anyhow` and `skips_anyhow` in `core` answer that, but the first needs some value of `Item`. Otherwise leave the override out.
 - **A claim that a function ends or never panics.** A proof learns when an integer operator panics, and what it returns.
 
@@ -385,6 +385,7 @@ These are a few of the folders here.
 | `rules` | Casts, NaN, loops, operator traits, drops and constants |
 | `panics` | Operations that abort, where Rattle's would be undefined |
 | `mixed` | Each dialect calling the other |
+| `guarded_calls` | A proved call to a function that has a `requires`, with no `proofs/` |
 | `sizes` | `?Sized`, and `str` and `[T]` in impls and paths |
 | `macros` | Each dialect calling the other's macros |
 

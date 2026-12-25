@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: every goal gets a tactic, so no advice says how to ask for one.
 
 //! Answers a function's goals one at a time, from `proofs/` or by a tactic.
 
@@ -8,7 +9,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 use crate::generated::marks::WrittenMarks;
 use crate::generated::refused::Refused;
 use crate::generated::skeletons::Skeleton;
-use crate::generated::tactics::{default_tactic, how_to_ask};
+use crate::generated::tactics::default_tactic;
 use crate::hiding::Hiding;
 use crate::{Crate, Error};
 use antt::{Fields, File, Location, Module, Signature, Term};
@@ -29,8 +30,6 @@ struct Tried {
     open: Option<(String, bool)>,
     /// antt's reason, once the call has failed.
     refusal: Option<String>,
-    /// Whether antt found no tactic for the call.
-    lacks_tactic: bool,
 }
 
 #[derive(Drop)]
@@ -158,8 +157,8 @@ impl Answers {
                 }
 
                 let mut call = match take_shared(&mut proof.shared_goals, &goal) {
-                    Some(shared) => self.answer_once(plan.krate(), location, shared),
-                    None => default_tactic(plan.krate(), name),
+                    Some(shared) => self.answer_once(plan, location, shared),
+                    None => default_tactic(plan, name),
                 };
                 self.calls.set_signature(plan.signature_of(id));
                 if has_record {
@@ -187,7 +186,6 @@ impl Answers {
                 text: text.clone(),
                 open,
                 refusal: None,
-                lacks_tactic: false,
             });
         }
 
@@ -203,7 +201,8 @@ impl Answers {
     /// The answer in `proofs/`, or else one from a call for each part. Another crate's static is reported at
     /// the first function that borrows it.
     #[never_panics]
-    fn answer_once(&mut self, krate: &str, borrower: Location, shared: SharedGoal) -> Term {
+    fn answer_once(&mut self, plan: &Plan<'_>, borrower: Location, shared: SharedGoal) -> Term {
+        let krate = plan.krate();
         if let Some(module) = self.written.get(&shared.answer) {
             return Term::global(module, &shared.answer);
         }
@@ -225,7 +224,7 @@ impl Answers {
             for part in claims {
                 let ((claim, text), key) = (part, self.next_key(location));
                 let name = format!("{answer}-{}-{}", products.len(), each.len());
-                let call = default_tactic(krate, &answer);
+                let call = default_tactic(plan, &answer);
                 self.calls.define_opaque(&name, claim, call, Some(key));
                 each.push(Library::Answers.cite(krate, &name));
                 goals.push(Tried {
@@ -234,7 +233,6 @@ impl Answers {
                     text: format!("  {text}\n"),
                     open: None,
                     refusal: None,
-                    lacks_tactic: false,
                 });
             }
             products.push(nested(each));
@@ -377,7 +375,6 @@ impl Answers {
             }
             // No function's debt covers a static that has no tactic.
             Error::Antt(antt::Error::Undefined { location, message }) => {
-                note_no_tactic(&mut self.attempts, *location);
                 note_among(&mut self.shared_attempts, *location, message)
             }
             _ => false,
@@ -396,14 +393,6 @@ fn note_among(attempts: &mut [Attempt], key: Location, message: &String) -> bool
         }
     }
     false
-}
-
-fn note_no_tactic(attempts: &mut [Attempt], key: Location) {
-    for attempt in attempts {
-        for goal in &mut attempt.goals {
-            goal.lacks_tactic |= goal.key == key && goal.open.is_some();
-        }
-    }
 }
 
 impl Attempt {
@@ -443,11 +432,7 @@ impl Attempt {
         let mut text = skeleton.marks(plan, marks, &unpromised);
         text.push_str(&skeleton.given(plan, hiding));
         if let Some((goal, has_record)) = first {
-            if self.goals.iter().any(|it| it.lacks_tactic)
-                && let Some(advice) = how_to_ask(plan)
-            {
-                text.push_str(&format!("{advice}or "));
-            } else if self.goals.iter().any(|it| it.refusal.is_some()) {
+            if self.goals.iter().any(|it| it.refusal.is_some()) {
                 text.push_str("if a goal is false, fix the code, its contract or an invariant\n");
                 text.push_str("otherwise ");
             }

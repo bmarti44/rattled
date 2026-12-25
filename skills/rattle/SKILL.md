@@ -3,7 +3,7 @@ name: rattle
 description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
-<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, and it names `unchecked` and `--explain` too. -->
+<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, and it names `unchecked` and `--explain` too. -->
 
 # Writing and proving Rattle
 
@@ -13,7 +13,7 @@ Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide l
 
 ## The loop
 
-1. Write the spec, the code and its contracts. Put the default tactic's line in `proofs/Lib.antt`.
+1. Write the spec, the code and its contracts.
 2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions. A small crate takes seconds, so run it after each edit. To see what a contract means and not how it reads, run `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain`. A PREFIX has `-` where the path has `::`, and `impl-` before the type of an impl's method: `lists-find`, `lists-impl-List-len`.
 3. The output names each open goal, the facts that it may use, and the text to paste. Never guess a name: copy it. For long output, first filter with `grep -E '^error|^    goal'`.
 4. Give every loop its invariant first. Then see what the tactic leaves.
@@ -136,7 +136,7 @@ pub find-returns-clause-miss {𝓁} : find-returns-clause-miss-goal {𝓁}
 find-returns-clause-miss known _ i found = grind (elements, known.loop-i.invariant i)
 ```
 
-The guide's `pub from .. use auto as default_tactic` is the same as a rule set of just `auto`. A clause in `.rt` sees only the names of `RattleGenerated.Prelude`, `specs.NAME`, `types.NAME` and what a `ghost { from .. use .. };` brings.
+A crate that exports no `default_tactic` has `auto`, so it needs no `proofs/Lib.antt` for that. A set of your own has to be `pub`, exported by `proofs/Lib.antt` and spelled exactly so. Otherwise `auto` is used, and no message says so. A clause in `.rt` sees only the names of `RattleGenerated.Prelude`, `specs.NAME`, `types.NAME` and what a `ghost { from .. use .. };` brings.
 
 ## How clauses see values
 
