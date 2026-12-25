@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what a builder's hashers start from depends on the builder, and
--- `is_zeros` for `MaybeUninit::zeroed`.
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder,
+-- `is_zeros` for `MaybeUninit::zeroed`, and `hex`.
 
 -- What core's contracts say.
 pub mod Unsafe
@@ -133,6 +133,7 @@ pub use Rattle.core.specs.Numbers.FloatText as float_text
 pub use Rattle.core.specs.Numbers.FloatPlaces as float_places
 pub use Rattle.core.specs.Numbers.FloatDigits as float_digits
 pub use Rattle.core.specs.Numbers.FloatSteps as float_steps
+pub use Rattle.core.specs.Numbers.Hex as hex
 pub use Rattle.core.specs.Numbers.Lanes as simd_lanes
 pub use Rattle.core.specs.Numbers.Limbs as limbs
 pub use Rattle.core.specs.Numbers.NonZero as non_zero

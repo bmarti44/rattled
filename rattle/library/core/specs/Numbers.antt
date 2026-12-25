@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Hex`.
 
 -- What the methods of numbers give.
 
@@ -7,6 +8,7 @@ pub mod BitOrder
 pub mod Digits
 pub mod Overflow
 pub mod Radix
+pub mod Hex
 pub mod FloatText
 pub mod Limbs
 pub mod NonZero

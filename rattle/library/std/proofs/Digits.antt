@@ -1,14 +1,96 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- Writing digits.
+-- Digits in bytes.
 from RattleGenerated.Prelude use ThisTarget
 mod Digits {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌
+from Rattle.core.specs.Numbers.Hex use before, byte_of, digit_value, read, written
 from Rattle.std.crate.proofs.Integer {𝓁} use nothing_after
+from Rattle.std.crate.proofs.System.Net.Words use drop_at, drop_none
+from Rattle.std.crate.invariants.Digits {𝓁} use after
 use Rattle.std.crate.needs {𝓁} as needs
-from std.Path use ◌∙◌
+from native.List use drop, drop_of_length-le, get_elem?, length, lengths
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub digits-push_decimal-returns : needs.digits-push_decimal-returns-goal
 digits-push_decimal-returns it =
     let written = it.split_at.ensures.rest ∙ it.spell-start.ensures.spells ∙ nothing_after it.args.number in
     grind written
+
+-- ---- `read_hex`
+
+after_nothing : (later : Option (List ℕ)) → later ≡ after [] later
+after_nothing (some _) = refl
+after_nothing none = refl
+
+one_more : (done : List ℕ) (byte : ℕ) (later : Option (List ℕ))
+    → after done (before (some byte) later) ≡ after (done ++ [ byte ]) later
+one_more done byte (some later) = ap some (sym (append_assoc done [ byte ] later))
+one_more _ _ none = refl
+
+before_none : (byte : Option ℕ) → before byte none ≡ none
+before_none (some _) = refl
+before_none none = refl
+
+odd_is_none : (text : List ℕ) → length text % 2 ≢ 0 → read text ≡ none
+odd_is_none [] odd = absurd (odd refl)
+odd_is_none (_ ∷ []) _ = refl
+odd_is_none (high ∷ low ∷ rest) odd =
+    ap (before (byte_of (digit_value high) (digit_value low))) (odd_is_none rest (λ even. odd (omega only even)))
+    ∙ before_none _
+
+mod _ (text done : List ℕ) (index high low : ℕ)
+    (first : get_elem? text index ≡ some high) (second : get_elem? text (index + 1) ≡ some low) where
+  pair : drop index text ≡ high ∷ low ∷ drop (index + 2) text
+  pair = grind only (drop_at text index high first, drop_at text (index + 1) low second)
+
+  reads_pair : (byte : Option ℕ) → byte ≡ byte_of (digit_value high) (digit_value low)
+      → after done (read (drop index text)) ≡ after done (before byte (read (drop (index + 2) text)))
+  reads_pair _ is =
+      ap (λ it. after done (read it)) pair
+      ∙ ap (λ it. after done (before it (read (drop (index + 2) text)))) (sym is)
+
+pub digits-read_hex-loop-index-init : needs.digits-read_hex-loop-index-init-goal
+digits-read_hex-loop-index-init it = grind (drop_none it.args.text.now, after_nothing (read it.args.text.now))
+
+pub digits-read_hex-returns-then-odd-ne0 : needs.digits-read_hex-returns-then-odd-ne0-goal
+digits-read_hex-returns-then-odd-ne0 it = grind (odd_is_none it.args.text.now grind)
+
+pub digits-read_hex-loop-index-preserved : needs.digits-read_hex-loop-index-preserved-goal
+digits-read_hex-loop-index-preserved it =
+    let text = it.args.text.now in
+    let index = it.loop-index.index in
+    let first : get_elem? text index ≡ some it.element-text.value = grind in
+    let second : get_elem? text (index + 1) ≡ some it.element-text-2.value = grind in
+    grind (lengths, one_more it.loop-index.bytes,
+      reads_pair text it.loop-index.bytes index _ _ first second _ it.byte_of-byte.ensures.value)
+
+pub digits-read_hex-returns-else-byte_of : needs.digits-read_hex-returns-else-byte_of-goal
+digits-read_hex-returns-else-byte_of it =
+    let text = it.args.text.now in
+    let index = it.loop-index.index in
+    let first : get_elem? text index ≡ some it.element-text.value = grind in
+    let second : get_elem? text (index + 1) ≡ some it.element-text-2.value = grind in
+    grind (reads_pair text it.loop-index.bytes index _ _ first second _ it.byte_of-byte.ensures.value)
+
+pub digits-read_hex-returns : needs.digits-read_hex-returns-goal
+digits-read_hex-returns it = grind (append-nil, drop_of_length-le it.args.text.now {i = it.loop-index.index})
+
+-- ---- `push_hex`
+
+length_written : (bytes : List ℕ) → length (written bytes) ≡ 2 * length bytes
+length_written [] = refl
+length_written (_ ∷ rest) = grind only (lengths, length_written rest)
+
+pub digits-push_hex-loop-byte-preserved : needs.digits-push_hex-loop-byte-preserved-goal
+digits-push_hex-loop-byte-preserved it = grind (append_assoc, append-nil)
+
+pub digits-push_hex-returns : needs.digits-push_hex-returns-goal
+digits-push_hex-returns it = grind append-nil
+
+pub digits-push_hex-returns-clause-size : needs.digits-push_hex-returns-clause-size-goal
+digits-push_hex-returns-clause-size it = grind (append-nil, lengths, length_written it.args.bytes.now)

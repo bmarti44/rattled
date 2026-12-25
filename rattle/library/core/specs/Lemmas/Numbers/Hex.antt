@@ -1,0 +1,29 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Reading the digits that were written for bytes gives the same bytes.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.core.specs.Numbers.Hex use before, byte_of, digit_char, digit_value, read, written
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, ◌∙◌, ◌≡◌
+
+value_of : (digit : ℕ) → digit < 16 → digit_value (digit_char digit) ≡ digit
+value_of _ small = grind only small
+
+both_fit : (high low : ℕ) → high < 16 → low < 16 → byte_of high low ≡ some (high * 16 + low)
+both_fit _ _ high_fits low_fits = grind only (high_fits, low_fits)
+
+-- `slice::are_bytes` shows the second argument.
+pub read_written : (bytes : List ℕ) → ((i : ℕ) → get_or bytes i 0 < 256) → read (written bytes) ≡ some bytes
+read_written [] _ = refl
+read_written (byte ∷ rest) are_bytes =
+    let is_byte : byte < 256 = are_bytes 0 in
+    let high : byte / 16 < 16 = omega only is_byte in
+    let low : byte % 16 < 16 = (omega only) in
+    let halves = ap₂ byte_of (value_of (byte / 16) high) (value_of (byte % 16) low) in
+    let whole : byte / 16 * 16 + byte % 16 ≡ byte = (omega only) in
+    ap₂ before (halves ∙ both_fit (byte / 16) (byte % 16) high low ∙ ap some whole)
+      (read_written rest (λ i. are_bytes (suc i)))

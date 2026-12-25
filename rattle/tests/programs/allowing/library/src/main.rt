@@ -8,7 +8,7 @@
 /// These make no system call.
 mod counting {
     use std::collections::HashMap;
-    use std::digits::push_decimal;
+    use std::digits::{push_decimal, push_hex, read_hex};
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
@@ -29,7 +29,10 @@ mod counting {
     pub fn digits(number: u64) -> u8 {
         let mut text = Vec::new();
         push_decimal(&mut text, number);
-        if text.as_slice() == b"10" { 2 } else { 0 }
+        let Some(bytes) = read_hex(text.as_slice()) else { return 0 };
+        let mut again = Vec::new();
+        push_hex(&mut again, bytes.as_slice());
+        if again.as_slice() == b"10" { 2 } else { 0 }
     }
 }
 

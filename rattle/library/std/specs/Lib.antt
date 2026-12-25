@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: what a builder's hashers start from depends on the builder,
--- and `texts` doesn't have the name of the library `text`.
+-- `texts` doesn't have the name of the library `text`, and `hex`.
 
 -- What std's contracts say.
 pub mod Allows
@@ -35,6 +35,7 @@ pub use Rattle.core.specs.Traits.Clone as clone
 pub use Rattle.core.specs.Traits.Cmp as cmp
 pub use Rattle.core.specs.Numbers.Decimal as decimal
 pub use Rattle.core.specs.Numbers.F64 as f64
+pub use Rattle.core.specs.Numbers.Hex as hex
 pub use Rattle.core.specs.Sequences.Slice.Pairs as pairs
 pub use Rattle.core.specs.Traits.Hash as hash
 pub use Rattle.core.specs.Traits.SipHash as sip

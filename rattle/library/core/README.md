@@ -234,6 +234,7 @@ The files in `specs/Lemmas/`, for other crates' proofs. A name that ends in `/` 
 | `Lists` | Facts about lists that callers of slices and vectors need |
 | `Sorting` | That a comparison serves the items that a sort starts with |
 | `Numbers/Decimal` | Parsing or reading what was written gives the same integer, and how many digits that takes |
+| `Numbers/Hex` | Reading the digits that were written for bytes gives the same bytes |
 | `Numbers/Elementary/` | What the clauses of exp, ln, sin and their kin give a caller (the files named `Of..` and `Weaker`), and what those rest on |
 | `Numbers/Floats` | The range of a cast from a float, after a test of the float |
 | `Numbers/Integers/` | Bits, digits, multiples and powers of integers, at any width, and the laws of `+ℤ` and `*ℤ` |

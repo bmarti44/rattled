@@ -1,0 +1,29 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Bytes as pairs of hexadecimal digits, the high half first.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+pub from Rattle.core.specs.Text.Char use digit_char, digit_value
+from native.Bool use ltb
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- In lowercase.
+abbrev pub written : List ℕ → List ℕ
+written [] = []
+written (byte ∷ rest) = digit_char (byte / 16) ∷ digit_char (byte % 16) ∷ written rest
+
+abbrev pub byte_of : (high low : ℕ) → Option ℕ
+byte_of high low = cond (ltb high 16 && ltb low 16) (some (high * 16 + low)) none
+
+abbrev pub before : Option ℕ → Option (List ℕ) → Option (List ℕ)
+before (some byte) (some bytes) = some (byte ∷ bytes)
+before _ _ = none
+
+-- In either case. An odd length gives nothing.
+abbrev pub read : List ℕ → Option (List ℕ)
+read [] = some []
+read (_ ∷ []) = none
+read (high ∷ low ∷ rest) = before (byte_of (digit_value high) (digit_value low)) (read rest)

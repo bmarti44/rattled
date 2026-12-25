@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Hex`.
 
 -- About numbers.
 pub mod Elementary
 pub mod Floats
 pub mod Integers
 pub mod Decimal
+pub mod Hex
 pub mod Widening
 pub mod Simd
 pub mod Lanes

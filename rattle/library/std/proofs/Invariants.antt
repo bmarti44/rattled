@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the module `read` is `reading`.
+-- Changed by the Rattled project: the module `read` is `reading`, and `Digits`.
 
 -- What std's goals are stated with, besides its contracts.
 mod invariants {𝓁} where
@@ -9,6 +9,7 @@ pub mod Bulk
 pub mod Compared
 pub mod Components
 pub mod Deque
+pub mod Digits
 pub mod Dns
 pub mod Fmt
 pub mod Fs
@@ -73,6 +74,7 @@ pub from Rattle.std.crate.invariants.Compared {𝓁} use
 pub from Rattle.std.crate.invariants.Net {𝓁} use
     net-parse-take_number, net-parse-take_segment, net-parse-take_segments,
     net-show-impl-Text-push_segments, net-show-impl-Text-push_number-size, net-show-longest_zeros
+pub from Rattle.std.crate.invariants.Digits {𝓁} use digits-push_hex, digits-read_hex
 pub from Rattle.std.crate.invariants.Dns {𝓁} use
     net-dns-message-addresses, net-dns-message-after_name, net-dns-message-are_same_labels,
     net-dns-message-are_same_names, net-dns-message-label_at, net-dns-message-repeats_question

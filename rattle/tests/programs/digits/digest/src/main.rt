@@ -1,0 +1,79 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A digest of 32 bytes in hexadecimal. The contracts here are in this program's own words, as they would be in one
+//! that read its digits in a loop before, and the proofs turn the library's words into them.
+
+#![total]
+
+use std::digits::{push_hex, read_hex};
+use core::slice::are_bytes;
+
+/// The digest that exactly 64 digits write.
+fn digest(text: &[u8]) -> Option<[u8; 32]>
+    ensures { result ≡ specs.digest text.now }
+{
+    if text.len() != 64 {
+        return None;
+    }
+    <[u8; 32]>::try_from(read_hex(text)?).ok()
+}
+
+fn shown(bytes: &[u8]) -> Vec<u8>
+    ensures { length result ≡ 2 + 2 * length bytes.now }
+{
+    let mut text = Vec::new();
+    text.extend_from_bytes(b"0x");
+    push_hex(&mut text, bytes);
+    text
+}
+
+/// Reads what it wrote.
+fn kept(bytes: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ Some bytes.now }
+{
+    are_bytes(bytes);
+    let mut text = Vec::new();
+    push_hex(&mut text, bytes);
+    read_hex(text.as_slice())
+}
+
+/// Its status is the number of the first group that is wrong.
+fn main() -> u8 {
+    let text = b"00112233445566778899aabbccddeeffFFEEDDCCBBAA99887766554433221100";
+    let Some(bytes) = digest(text) else { return 1 };
+    let ends = bytes[0] == 0 && bytes[15] == 0xff && bytes[16] == 0xff && bytes[31] == 0;
+    if !ends || bytes[1] != 0x11 || bytes[10] != 0xaa || bytes[17] != 0xee {
+        return 2;
+    }
+    if digest(text.split_at(62).0).is_some() || digest(b"").is_some() {
+        return 3;
+    }
+
+    let refuses = read_hex(b"0").is_none()
+        && read_hex(b"001").is_none()
+        && read_hex(b"0x").is_none()
+        && read_hex(b"x0").is_none()
+        && read_hex(b"0g").is_none()
+        && read_hex(b"G0").is_none()
+        && read_hex(b"@0").is_none()
+        && read_hex(b"0`").is_none()
+        && read_hex(b"0 1 ").is_none();
+    if !refuses {
+        return 4;
+    }
+    let Some(nothing) = read_hex(b"") else { return 5 };
+    let Some(some) = read_hex(b"0aF9") else { return 5 };
+    if !nothing.is_empty() || some.as_slice() != &[0x0a, 0xf9] {
+        return 5;
+    }
+
+    if shown(&[0, 9, 10, 0x9f, 0xf0, 255]).as_slice() != b"0x00090a9ff0ff" || shown(b"").as_slice() != b"0x" {
+        return 6;
+    }
+    let Some(again) = kept(&bytes) else { return 7 };
+    if again.as_slice() != &bytes {
+        return 7;
+    }
+    0
+}

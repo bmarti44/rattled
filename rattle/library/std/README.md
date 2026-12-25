@@ -107,8 +107,10 @@ No contract rules out:
 | `read_decimal(text, most)` | `Some` number, or `None` if the text is empty, has any byte that isn't a digit, or writes more than `most`. Leading zeros are allowed, and signs aren't. A cast such as `as u16` after it is proved from `most` |
 | `push_decimal(&mut out, number)` | Appends the number, with no zeros in front |
 | `read_hex_number(text, most)` | As `read_decimal`, for hexadecimal digits in either case. `0x` isn't allowed |
+| `read_hex(text)` | `Some` bytes, one for each pair of digits in either case, or `None` for an odd length or any other byte. No text gives no bytes. For an array, end with `<[u8; 32]>::try_from(read_hex(text)?).ok()` |
+| `push_hex(&mut out, bytes)` | Appends two lowercase digits for each byte. For a number with all of its zeros, give it `&n.to_be_bytes()` |
 
-Their contracts name `specs.decimal` and `specs.radix`, whose `read` and `of_natural` are functions on lists. A project that says in its own words what digits mean shows by induction that both agree, in a few lines, as in `tests/programs/digits/amount`. `read_written`, in `core`'s `specs/Lemmas/Numbers/Decimal.antt`, says that a number is read as it was written, and `length_of_natural` bounds its length.
+Their contracts name `specs.decimal`, `specs.radix` and `specs.hex`, whose `read`, `of_natural` and `written` are functions on lists. A project that says in its own words what digits mean shows by induction that both agree, in some 20 lines, as in `amount` and `digest` in `tests/programs/digits`. In `core`'s `specs/Lemmas/Numbers`, `Decimal` and `Hex` each have a `read_written`, which says that reading gives what was written. `Decimal`'s `length_of_natural` bounds how many digits a number has.
 
 ### IO, files and the process
 

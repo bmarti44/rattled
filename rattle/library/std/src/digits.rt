@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Numbers and bytes as digits, in bytes that need not be a `str`. Each function says all that it reads or writes.
+//! The clauses `size` follow from the first ones, and are there for a caller that only needs a length.
 
 pub use core::digits::{read_decimal, read_hex_number};
 
@@ -16,4 +17,53 @@ pub fn push_decimal(out: &mut Vec<u8>, number: u64)
     let start = decimal::spell(&mut buffer, decimal::ROOM, number);
     let whole: &[u8] = &buffer;
     out.extend_from_bytes(whole.split_at(start).1);
+}
+
+/// The bytes that pairs of hexadecimal digits write, in either case. An odd length, `0x` or any other byte gives
+/// `None`. No text gives no bytes.
+pub fn read_hex(text: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.hex.read text.now }
+    ensures size { (bytes : List ℕ) → result ≡ Some bytes → length text.now ≡ 2 * length bytes }
+{
+    let odd = text.len() % 2;
+    if odd != 0 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(text.len() / 2);
+    let mut index = 0;
+    while index < text.len() {
+        let Some(byte) = byte_of(text[index], text[index + 1]) else { return None };
+        bytes.push(byte);
+        index += 2;
+    }
+    Some(bytes)
+}
+
+#[inline]
+fn byte_of(high: u8, low: u8) -> Option<u8>
+    ensures { result ≡ specs.hex.byte_of (specs.hex.digit_value high) (specs.hex.digit_value low) }
+{
+    let high = (high as char).to_digit(16)?;
+    let low = (low as char).to_digit(16)?;
+    Some((high * 16 + low) as u8)
+}
+
+/// Appends two lowercase digits for each byte, the high half first.
+pub fn push_hex(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ specs.hex.written bytes.now }
+    ensures size { length out.new ≡ length out.old + 2 * length bytes.now }
+{
+    out.reserve(bytes.len().saturating_mul(2));
+    for &byte in bytes {
+        out.push(digit_char(byte / 16));
+        out.push(digit_char(byte % 16));
+    }
+}
+
+#[inline]
+fn digit_char(digit: u8) -> u8
+    requires { digit < 16 }
+    ensures { result ≡ specs.hex.digit_char digit }
+{
+    if digit < 10 { b'0' + digit } else { b'a' + (digit - 10) }
 }

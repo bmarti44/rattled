@@ -43,4 +43,12 @@ check_digits() {
         digits-read_hex_number-returns
     breaks 'reading a hexadecimal number of any size' core '16, most' '16, u64::MAX' \
         digits-read_hex_number-returns{,-clause-fits}
+
+    breaks "a byte's low half first" std 'high * 16 + low' 'low * 16 + high' digits-byte_of
+    edit std/src/digits.rt 'while index <' 'while index + 1 <'
+    breaks 'leaving out an odd digit at the end' std 'len() % 2' 'len() % 1' digits-read_hex{,-returns}
+    breaks 'digits in uppercase' std "b'a'" "b'A'" digits-digit_char
+    # This breaks `size` too, but the proof already fails at the invariant that the clause rests on.
+    breaks 'one digit for a byte below 16' std 'out.push(digit_char(byte / 16));' \
+        'if byte > 15 { out.push(digit_char(byte / 16)); }' digits-push_hex-loop-byte-preserved
 }

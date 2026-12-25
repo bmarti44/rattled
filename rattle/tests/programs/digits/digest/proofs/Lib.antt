@@ -1,0 +1,54 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌
+from Rattle.core.specs.Lemmas.Numbers.Hex use read_written
+from Rattle.core.specs.Numbers.Hex use before, byte_of, digit_value, read, written
+use Rattle.digest.crate.needs {𝓁} as needs
+from Rattle.digest.specs use is_digit, joined, nibble
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], all, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+same_byte : (high low : ℕ)
+    → byte_of (digit_value high) (digit_value low)
+      ≡ cond (is_digit high && is_digit low) (some (16 * nibble high + nibble low)) none
+same_byte _ _ = grind only
+
+both : (one other : Bool) (byte : ℕ) (bytes : List ℕ)
+    → before (cond one (some byte) none) (cond other (some bytes) none) ≡ cond (one && other) (some (byte ∷ bytes)) none
+both true true _ _ = refl
+both true false _ _ = refl
+both false _ _ _ = refl
+
+and_assoc : (a b c : Bool) → (a && b && c) ≡ (a && (b && c))
+and_assoc true _ _ = refl
+and_assoc false _ _ = refl
+
+-- By pairs, as both of them go.
+same_bytes : (text : List ℕ) → length text % 2 ≡ 0 → read text ≡ cond (all text is_digit) (some (joined text)) none
+unfolding all
+same_bytes [] _ = refl
+same_bytes (_ ∷ []) odd = absurd (omega only odd)
+same_bytes (high ∷ low ∷ rest) even =
+    let byte = 16 * nibble high + nibble low in
+    ap₂ before (same_byte high low) (same_bytes rest (omega only even))
+    ∙ both (is_digit high && is_digit low) (all rest is_digit) byte (joined rest)
+    ∙ ap (λ it. cond it (some (byte ∷ joined rest)) none) (and_assoc (is_digit high) (is_digit low) (all rest is_digit))
+
+pub digest-returns : needs.digest-returns-goal
+digest-returns it = grind (default_tactic, same_bytes it.args.text.now grind)
+
+pub digest-returns-in_err-read_hex : needs.digest-returns-in_err-read_hex-goal
+digest-returns-in_err-read_hex it = grind (default_tactic, same_bytes it.args.text.now grind)
+
+pub kept-returns : needs.kept-returns-goal
+kept-returns it =
+    let text : it.as_slice.result.now ≡ written it.args.bytes.now = grind in
+    it.read_hex.ensures.value ∙ ap read text ∙ read_written it.args.bytes.now it.are_bytes.ensures.value

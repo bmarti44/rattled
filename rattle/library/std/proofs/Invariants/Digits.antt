@@ -1,0 +1,31 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The loops of `digits`.
+from RattleGenerated.Prelude use ThisTarget
+mod Digits {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Numbers.Hex use read, written
+use Rattle.std.crate.given {𝓁} as asked_for
+from native.List use drop, length
+from std.List use List, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub after : (done : List ℕ) → Option (List ℕ) → Option (List ℕ)
+after done (some later) = some (done ++ later)
+after _ none = none
+
+abbrev pub digits-read_hex : asked_for.digits-read_hex-given
+digits-read_hex = record {
+  loop-index = λ now.
+      now.index ≤ length now.text.now
+      × (now.index ≡ 2 * length now.bytes)
+      × (read now.text.now ≡ after now.bytes (read (drop now.index now.text.now)));
+  loop-index-measure = λ now. length now.text - now.index;
+}
+
+abbrev pub digits-push_hex : asked_for.digits-push_hex-given
+digits-push_hex = record {
+  loop-byte = λ now. now.out.old ++ written now.byte-iterator ≡ now.args.out.old ++ written now.args.bytes.now;
+}

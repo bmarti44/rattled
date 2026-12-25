@@ -1,0 +1,26 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, cond, ◌&&◌, ◌||◌
+from std.List use List, [], all, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub is_between : (least greatest byte : ℕ) → Bool
+is_between least greatest byte = leb least byte && leb byte greatest
+
+abbrev pub is_digit : ℕ → Bool
+is_digit byte = is_between 48 57 byte || is_between 65 70 byte || is_between 97 102 byte
+
+abbrev pub nibble : ℕ → ℕ
+nibble byte = cond (leb 97 byte) (byte - 87) (cond (leb 65 byte) (byte - 55) (byte - 48))
+
+abbrev pub joined : List ℕ → List ℕ
+joined [] = []
+joined (_ ∷ []) = []
+joined (high ∷ low ∷ rest) = (16 * nibble high + nibble low) ∷ joined rest
+
+abbrev pub digest : List ℕ → Option (List ℕ)
+digest text = cond (eqb (length text) 64 && all text is_digit) (some (joined text)) none
