@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a clause's variable has a name that nothing else has, and a program may wait
-// for one child.
+// for one child, and kill a process.
 
 //! Linux's system calls. Each function makes one, with Linux's arguments in Linux's order, and returns its
 //! answer. An answer from -4095 to -1 is minus an error's number. Any call may wait forever.
@@ -18,14 +18,15 @@
 //!
 //! `may_pass` is the test in `logic/linux/signatures`. For example, an open needs `O_NOCTTY`, and `fcntl_getfd`
 //! needs the command `F_GETFD`. `may_start` tests what a buffer holds, such as `openat2`'s flags.
-//! An `ioctl`'s descriptor has to be below 2^31. No contract says that of the two that `pipe2` or `socketpair`
-//! writes, so test them first.
+//! An `ioctl`'s descriptor has to be below 2^31, and so has the one of `pidfd_send_signal_kill`. No contract says
+//! that of the two that `pipe2` or `socketpair` writes, so test them first.
 //! `SO_LINGER` has to be off or have a time of 0, and a thread's name has at most 15 bytes before its zero.
 //! No guarantee survives opening a special file, such as `/proc/self/mem`.
 //!
 //! The clauses named `io` are a second contract, for a caller that says which system calls its program makes.
 //!
 //! `waitid` may write any bytes as its details, and may tell of a stop and not of an end, so test the code.
+//! `pidfd_send_signal_kill` may kill this program too, and then no contract says more.
 //!
 //! A call that closes or replaces a descriptor is `unsafe`, since something else may own it.
 //! The one that blocks signals has no public function here. Use `signal::Signals`.
@@ -5521,6 +5522,26 @@ pub fn waitid(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>, number_
 
 #[partial]
 #[unconfined]
+pub fn pidfd_send_signal_kill(number_1: u32, number_2: u32, bytes_3: &[u8], number_4: u32) -> isize
+    requires bytes_3 { length bytes_3.now ≡ 48 }
+    requires may_start { specs.linux.may_start "pidfd_send_signal_kill" [ bytes_3.now ] ≡ true }
+    requires may_pass { specs.linux.may_pass "pidfd_send_signal_kill" [ number_1, number_2, 1, number_4 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "pidfd_send_signal_kill" [ number_1, number_2, 1, number_4 ] [ bytes_3.now ]) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _. call_named "pidfd_send_signal_kill") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "pidfd_send_signal_kill" [ number_1, number_2, 1, number_4 ] [ bytes_3.now ]) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "pidfd_send_signal_kill" [ number_1, number_2, 1, number_4 ] [ bytes_3.now ]) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_3_start = bytes_3.as_ptr();
+    unsafe { raw::pidfd_send_signal_kill(number_1, number_2, bytes_3_start, number_4) }
+}
+
+#[partial]
+#[unconfined]
 pub fn poll(buffer_1: &mut [u8], number_2: u32, number_3: u32) -> isize
     requires buffer_1_not_empty { 0 < number_2 }
     requires buffer_1 { length buffer_1.old ≡ number_2 * 8 }
@@ -6615,6 +6636,9 @@ mod raw {
 
     #[system_call = "waitid"]
     pub unsafe fn waitid(number_1: u32, number_2: u32, buffer_3: *mut u8, number_4: u32, buffer_5: *mut u8) -> isize;
+
+    #[system_call = "pidfd_send_signal_kill"]
+    pub unsafe fn pidfd_send_signal_kill(number_1: u32, number_2: u32, bytes_3: *const u8, number_4: u32) -> isize;
 
     #[system_call = "poll"]
     pub unsafe fn poll(buffer_1: *mut u8, number_2: u32, number_3: u32) -> isize;

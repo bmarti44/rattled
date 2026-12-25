@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: one more call has a test of what it sends.
 
 -- Linux has what crates ask of a host.
 
@@ -678,6 +679,8 @@ by_its_number name (own, Sysno.name_to_handle_at) listed =
 by_its_number name (own, Sysno.rt_sigprocmask) listed =
     with_a_start name (own, Sysno.rt_sigprocmask) listed
 by_its_number name (own, Sysno.signalfd4) listed = with_a_start name (own, Sysno.signalfd4) listed
+by_its_number name (own, Sysno.pidfd_send_signal) listed =
+    with_a_start name (own, Sysno.pidfd_send_signal) listed
 by_its_number name (own, Sysno.setsockopt) listed =
     with_a_start_for name (own, Sysno.setsockopt) so_linger (starts_with so_linger (command_of own))
       listed

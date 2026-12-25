@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a thread may wait for a child.
+-- Changed by the Rattled project: a thread may wait for a child, and kill a process.
 
 -- What Linux does around a call that it passes on by its row.
 
@@ -118,6 +118,7 @@ guard_of Sysno.listmount _ whole = some (not (eqb (whole 0) 0) && eqb (whole 4) 
 guard_of Sysno.name_to_handle_at _ whole = some (eqb (whole 5) 128)
 guard_of Sysno.lsm_get_self_attr _ whole = some (eqb (whole 4) 128)
 guard_of Sysno.capset _ whole = some (not (eqb (whole 0) 0))
+guard_of Sysno.pidfd_send_signal _ whole = some (not (eqb (whole 2) 0))
 guard_of Sysno.getpid _ _ = some true
 guard_of Sysno.gettid _ _ = some true
 guard_of Sysno.rt_sigprocmask low whole =
@@ -142,6 +143,7 @@ is_special Sysno.listmount = true
 is_special Sysno.name_to_handle_at = true
 is_special Sysno.lsm_get_self_attr = true
 is_special Sysno.capset = true
+is_special Sysno.pidfd_send_signal = true
 is_special Sysno.getpid = true
 is_special Sysno.gettid = true
 is_special Sysno.getxattr = true

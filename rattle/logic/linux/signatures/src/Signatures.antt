@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a program may wait for one child.
+-- Changed by the Rattled project: a program may wait for one child, and kill a process.
 
 -- What a crate assumes of each call. The link checks it against the table that comes from the x86
 -- model, which crates can't import.
@@ -136,6 +136,8 @@ tests = [
         && has_room 2 argument
         && (eqb (argument 3) 4 || eqb (argument 3) 5)
         && eqb (argument 4) 0),
+  ("pidfd_send_signal_kill",
+      λ argument. on_a_descriptor argument && has_room 2 argument && eqb (argument 3) 0),
   ("setpriority", λ argument. eqb (argument 0) 0 && eqb (argument 1) 0),
   ("epoll_pwait", λ argument. eqb (argument 3) 0),
   ("epoll_pwait2", λ argument. eqb (argument 3) 0),
@@ -204,6 +206,8 @@ starts = [
   ("rt_sigprocmask_block", λ sent. has_only (first_word sent 0) 0x800_4a07),
   ("signalfd4", λ sent. has_only (first_word sent 0) 0x800_4a07),
   ("setsockopt_linger", λ sent. is_off_or_zero (Lists.get_or sent 0 [])),
+  ("pidfd_send_signal_kill",
+      λ sent. eqb (first_word [ drop 8 (Lists.get_or sent 0 []) ] 0) 0xffff_ffff),
   ("prctl_set_name", λ sent. leb (length (Lists.get_or sent 0 [])) 16),
 ]
 

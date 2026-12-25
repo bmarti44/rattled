@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program may wait for one child.
+// Changed by the Rattled project: a program may wait for one child, and kill a process.
 
 //! The system calls that a program may make. The proof checks these against the logic's `allowed`.
 
@@ -285,6 +285,7 @@ pub const CALLS: &[(&str, u16, u8)] = &[
     ("nanosleep", 35, 0),
     ("clock_nanosleep", 230, 3),
     ("waitid", 247, 11),
+    ("pidfd_send_signal_kill", 424, 11),
     ("poll", 7, 6),
     ("ppoll", 271, 2),
     ("select", 23, 1),

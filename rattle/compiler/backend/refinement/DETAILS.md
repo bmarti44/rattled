@@ -1,6 +1,6 @@
 # What the compiler proves
 
-<!-- Changed by the Rattled project: it says why an overflow has no message, which SIGCHLD may come, and what a wait for a child says. -->
+<!-- Changed by the Rattled project: it says why an overflow has no message, which SIGCHLD may come, what a wait for a child says, and what it means that a program kills itself. -->
 
 Contracts are proved of MIR. `IsCompiledFrom` says what the compiler has to prove of an executable, so that those contracts hold of it too.
 
@@ -75,6 +75,7 @@ A program can break these by its own calls, and no proof sees that:
 - An inherited descriptor needn't meet `may_open`. With an owner, a lease or a watch, or as the master of its terminal, it turns an ordinary call into a signal, and a full queue turns a blocked real-time one into `SIGIO`. It may also be the executable.
 - An inherited socket may have options that `may_pass` would refuse.
 - It can ask a service, as over a socket, to signal or trace it.
+- By `pidfd_send_signal_kill` it can kill any process that Linux lets it signal, even itself, or one that this run depends on. The call names a descriptor, and only an earlier `pidfd_open` in the trace says which process that is.
 - Dropping a capability lets its user's other processes change its scheduling, and trace it if it is dumpable.
 
 ## Limits
@@ -113,7 +114,7 @@ A program can break these by its own calls, and no proof sees that:
 
 `linux/specs/Claim.antt` says what `main`'s contract means of the process, and it follows from the logic's `IsVerified` and from `IsCompiledFrom`. It means something only beside `IsVerified`, since ill-typed MIR may abort freely. It rules out a panic unless the claim permits one. A panic that is permitted may still show as an overflow. Overflows all look alike from outside, so `has_cause` also gives the whole run of MIR that explains each fair run that isn't killed. Most claims read only completed calls. `linux/lemmas/InFlight.antt` shows that a claim also holds of an unfinished call with some reply, which may be an error. So it limits which call is made, but not the bytes that it sends.
 
-A killed process keeps `always` and `main`'s limit, but `ensures` says nothing of it, and `is_explained` gives a run of MIR with its whole trace. `ends` is about every fair run, so a kill doesn't help to meet it. Nor can an executable that faults or signals itself pass as killed, since it would do so in a run with no kill too.
+A killed process keeps `always` and `main`'s limit, but `ensures` says nothing of it, and `is_explained` gives a run of MIR with its whole trace. `ends` is about every fair run, so a kill doesn't help to meet it. Nor can an executable that faults or raises a signal on itself pass as killed, since it would do so in a run with no kill too. One that kills itself by `pidfd_send_signal_kill` does pass as killed. The model takes that signal as one from outside, so the claim also covers a run in which it never comes. `keeps` and `always` hold until the process dies, and the trace shows the call. But `ensures` and `ends` say nothing of what really happens.
 
 If `main` has a limit, each request is within it, even one with no reply yet, and so is a panic. An exit looks like a return, and the heap's abort like any overflow, so `linux/lemmas/Limit.antt` bounds those of the run that `has_cause` gives. A ban on mapping, spawning or waiting doesn't carry over, and nor does a limit cover the runtime's own calls, or one that the trace doesn't show.
 

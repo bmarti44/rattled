@@ -1,7 +1,8 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Waits for a child that it had before `exec`, whose number is its argument.
+//! Has two children from before `exec`, whose numbers are its arguments. It waits for the first by a descriptor. The
+//! second it kills, and collects by its number.
 
 use std::os::linux;
 
@@ -9,9 +10,22 @@ const P_PID: u32 = 1;
 const P_PIDFD: u32 = 3;
 const WNOHANG: u32 = 1;
 const WEXITED: u32 = 4;
+const SIGKILL: u32 = 9;
+
+// A `siginfo_t`, as far as Linux reads it: the signal, no error, and SI_QUEUE.
+const DETAILS: [u8; 48] = [
+    9, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
 
 #[unconfined]
 fn main() -> u8 {
+    let first = waits_for_one();
+    if first != 0 { first } else { kills_one() }
+}
+
+#[unconfined]
+fn waits_for_one() -> u8 {
     let Some(Ok(number)) = std::env::args().nth(1).map(|it| it.parse::<u32>()) else {
         return 1;
     };
@@ -40,6 +54,29 @@ fn main() -> u8 {
     }
     if linux::waitid(P_PID, number, Some(&mut details), WEXITED | WNOHANG, None) != -10 {
         return 8;
+    }
+    0
+}
+
+#[unconfined]
+fn kills_one() -> u8 {
+    let Some(Ok(number)) = std::env::args().nth(2).map(|it| it.parse::<u32>()) else {
+        return 11;
+    };
+    let child = linux::pidfd_open(number, 0);
+    if child < 0 || child > 0x7fff_ffff {
+        return 12;
+    }
+    if linux::pidfd_send_signal_kill(child as u32, SIGKILL, &DETAILS, 0) != 0 {
+        return 13;
+    }
+    let mut details = [1; 28];
+    if linux::waitid(P_PID, number, Some(&mut details), WEXITED, None) != 0 {
+        return 14;
+    }
+    // SIGCHLD, CLD_KILLED and the signal.
+    if details[0] != 17 || details[8] != 2 || details[24] != 9 {
+        return 15;
     }
     0
 }
