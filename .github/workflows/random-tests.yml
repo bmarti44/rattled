@@ -96,6 +96,17 @@ jobs:
           rustup toolchain install --profile minimal "$RUST"
           tools/ci/library_methods.py | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Ask Rust what it says of each character
+        env:
+          RUSTUP_TOOLCHAIN: ${{ env.RUST }}
+        run: |
+          # If this fails with a new RUST, our Unicode tables need its version: see library/core's README.
+          for test in unicode escapes; do
+            grep -v '^#!\[dialect' "rattle/tests/library/text/$test.rt" > "$RUNNER_TEMP/$test.rs"
+            rustc -O --edition=2024 -o "$RUNNER_TEMP/$test" "$RUNNER_TEMP/$test.rs"
+            "$RUNNER_TEMP/$test" | diff "rattle/tests/library/text/$test.stdout" -
+          done
+
   sum:
     needs: machine
     if: always() && !inputs.seed
