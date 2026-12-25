@@ -662,6 +662,46 @@ The lints are `unsafe_code` and `unproved_code`. `#![forbid(unsafe_code)]` and `
 
 The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/README.md) describe the libraries.
 
+## Why did it stop, hang or take so long?
+
+**The status tells how a program stopped,** and most say more on standard error.
+
+| Status | Signal | What happened |
+|---|---|---|
+| 127 | | It never started, for want of [what it needs](#a-program-without-proofs), and says what. A shell gives the same status if it finds no such program |
+| 132 | `SIGILL` | [It panicked](#a-panic-aborts). A proved program may also have met a processor without AVX2, [which it doesn't check](THREAT_MODEL.md#the-machine) |
+| 133 | `SIGTRAP` | It ran out of stack, memory or room for tables, or [a type has no layout](#generic-code-is-compiled-once). A proved program doesn't say so |
+| 137 | `SIGKILL` | Something killed it, with no message. Mostly Linux did, since the machine's or a container's memory was full. `dmesg` may say so |
+| 139 | `SIGSEGV` | A `ulimit -v` leaves [too little room for its tables](#generic-code-is-compiled-once), or unsafe or foreign code is wrong |
+
+**gdb tells who called whom,** with [a command of ours](../tools/gdb/callers.py). It takes any executable as it was built, also a proved one, though a run in a debugger is [outside the theorem](THREAT_MODEL.md).
+
+```console
+$ gdb -batch -x tools/gdb/callers.py -ex run -ex callers ./app
+...
+#0   _panic
+#1   app::prices::total
+#2   app::main
+#3   _start
+$ gdb -batch -x tools/gdb/callers.py -ex 'thread apply all callers' -p PID    # one that hangs
+$ gdb -batch -x tools/gdb/callers.py -ex callers ./app core                   # what one left as it died
+```
+
+- **What it knows, and what it infers.** The code tells where each return address is, and which function a direct call reaches. The list infers two things: that a call through a pointer reached the function below it, and, after a full stack, which of the addresses there still count. Where neither the code nor that is enough, it stops and says so. gdb's own `bt` guesses more, since an executable has no unwind tables.
+- **`-p` may be refused.** Ubuntu and others let gdb attach only to programs that it started. `sudo sysctl kernel.yama.ptrace_scope=0` changes that until the next start of the system, for every program of yours. Or use `sudo gdb`, or start the program in gdb and press Ctrl-C.
+- **A core file has to be asked for,** with `ulimit -c unlimited` in the shell before the program starts. Many systems don't write it beside the program: `cat /proc/sys/kernel/core_pattern` says where it goes, and `coredumpctl` gets it from systemd. gdb needs the program too.
+- **It can't show an inlined function,** and says where a function ended in a jump, as at O3 a call just before a return may. An endless recursion of such calls spins at O3, where other levels run out of stack.
+- **Without a debugger there are no callers.** A program can't read its own stack, so a `Backtrace` has no frames.
+
+**For a slow program,** `perf record` and `perf report` name the functions that take the time. They charge inlined code to its caller.
+
+| To see | Take |
+|---|---|
+| Which inlined function takes the time, at O3 | [`frames`](../tools/frames/README.md). It names them in a copy, by matching what each pass wrote |
+| What each thread did, and what it waited for | [The tracer](../tools/tracer/README.md). It adds probes to a copy, and misses calls that were inlined |
+| How deep the stack can get, before any run | [`stack-depth`](../tools/stack-depth/README.md), for a proved baseline build |
+| The first undefined or aborting step | `rattle interpret`, which is slow but names the function |
+
 ## What is missing
 
 - **Some of the language.** A `repr` can be `C`, `transparent` or `align(N)` on a struct, and an integer type of up to 64 bits on an enum. There is no `static mut`, `union`, `asm!`, `core::arch` or `include_bytes!`, and no procedural macro, build script or package manager. `GlobalAlloc`, `read_volatile`, `#[link]`, `extern "system"` and statics in `extern` blocks are refused too.
@@ -672,5 +712,5 @@ The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/RE
 - **Generated proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported).** The compiler names the statement and the reason.
 - **Generated proofs that always check.** Some valid functions get "compiler bug: the proof generated .. doesn't check".
 - **A build-time check of generic code's types.** One that is too large, nests too deeply or contains itself may compile, and then [abort as the program runs](#generic-code-is-compiled-once), even a proved one. [A future](../tests/language/futures/aborts) can be such a type.
-- **Debug information.** Executables name their functions, but have no line or unwind tables. An inlined function loses its name, so a profile or a breakpoint sees only its caller. With `fuel = 0` in its rule, a proved program inlines nothing, and an unproved one nothing in that crate. `rattle build --fuel 0` does that for each crate that it compiles. At O3, [a tool](../tools/frames/README.md) gives a profile the inlined functions' names. At O3, a call just before a return may be a jump, so its caller is gone from the stack too. An endless recursion may then spin, where other levels abort with a stack overflow.
+- **Lines in debuggers.** Executables name their functions, but have no line or unwind tables. An inlined function loses its name, so a profile or a breakpoint sees only its caller. With `fuel = 0` in its rule, a proved program inlines nothing, and an unproved one nothing in that crate. `rattle build --fuel 0` does that for each crate that it compiles. [What helps in place of that](#why-did-it-stop-hang-or-take-so-long).
 - **Proofs of very large crates.** One of 3,000 generated functions takes over half of AnTT's step limit, by upstream's report, which we haven't measured again. `rattle` has no option to raise that limit, and the error for it says what to split.

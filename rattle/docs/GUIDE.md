@@ -290,6 +290,6 @@ See the READMEs for [`core`](../library/core/README.md) and [`std`](../library/s
 - **Verified FFI**: Calling [a foreign function](../compiler/backend/abi/ffi/README.md#with-a-verdict) takes its contract as an axiom, and no theorem covers the resulting executable. A program that foreign code calls into needs `proved = False`.
 - **Complete proof generation**: The compiler can't generate proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported), and for some valid functions it generates a proof that doesn't check. Very large functions and crates can also exceed AnTT's step limit.
 - **Compile-time checks for generic types**: A type that is too large, nests too deeply or contains itself may compile and then abort at run time, even in a verified program.
-- **Debug information**: Executables have function names but no line or unwind tables, and an inlined function shows up under its caller's name in profiles and debuggers.
+- **Debug information**: Executables have function names but no line or unwind tables, and an inlined function shows up under its caller's name in profiles and debuggers. [The reference](REFERENCE.md#why-did-it-stop-hang-or-take-so-long) says how to find out why a program stopped, hangs or is slow.
 
 [The reference](REFERENCE.md#other-rules) lists the smaller restrictions.

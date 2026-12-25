@@ -1,0 +1,94 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+_LEVELS = [
+    "",
+    ".baseline",
+    ".o3",
+]
+
+_PROGRAMS = [
+    "deep",
+    "hangs",
+    "large",
+    "nest",
+    "panics",
+    "stale",
+]
+
+_HOSTED = [
+    "deep",
+    "hangs",
+    "stale",
+]
+
+[
+    rattle_binary(
+        name = program + suffix,
+        srcs = [program + ".rt"],
+        baseline = suffix == ".baseline",
+        o3 = suffix == ".o3",
+        proved = program == "panics",
+        root = program + ".rt",
+        deps = ["//library/std"],
+    )
+    for program in _PROGRAMS
+    for suffix in _LEVELS
+]
+
+# libc starts these and their threads, and Rattle's code is in a section of its own.
+[
+    rattle_binary(
+        name = program + ".hosted",
+        srcs = [program + ".rt"],
+        cc_deps = [],
+        proved = False,
+        root = program + ".rt",
+        deps = ["//library/std"],
+    )
+    for program in _HOSTED
+]
+
+cc_library(
+    name = "calls_back",
+    srcs = ["calls_back.c"],
+)
+
+[
+    rattle_binary(
+        name = "foreign" + suffix,
+        srcs = ["foreign.rt"],
+        baseline = suffix == ".baseline",
+        cc_deps = [":calls_back"],
+        o3 = suffix == ".o3",
+        proved = False,
+        root = "foreign.rt",
+    )
+    for suffix in _LEVELS
+]
+
+_BUILT = ["foreign" + suffix for suffix in _LEVELS] + [
+    program + suffix
+    for program in _PROGRAMS
+    for suffix in _LEVELS
+] + [
+    program + ".hosted"
+    for program in _HOSTED
+]
+
+# It takes gdb, which tools/ci/tests.py installs for this tag.
+sh_test(
+    name = "callers_test",
+    size = "medium",
+    srcs = ["callers.sh"],
+    args = ["$(rootpath //tools/gdb:callers.py)"] + ["$(rootpath %s)" % program for program in _BUILT],
+    data = ["//tools/gdb:callers.py"] + _BUILT,
+    tags = [
+        "needs_gdb",
+        "runs_program",
+    ],
+)

@@ -1,0 +1,47 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A function with a frame of over 64 KiB finds no memory. In that frame lie the addresses of a call that has ended.
+//! Every level calls `_overflow` from so large a frame today, so the list knows who did. A jump would leave it to infer.
+
+#![allow(unproved_code)]
+
+use core::hint::black_box;
+use core::operations::heap_overflow;
+
+#[inline(never)]
+fn leaf(above: &u32) -> u32 {
+    above.wrapping_add(1)
+}
+
+#[inline(never)]
+fn finished(above: &u32) -> u32 {
+    let room = black_box([1_u8; 60_000]);
+    let next: fn(&u32) -> u32 = black_box(leaf);
+    next(above) ^ room[black_box(7_usize) % 60_000] as u32
+}
+
+#[inline(never)]
+fn large(above: &u32) -> u32 {
+    if black_box(*above) != 0 {
+        unsafe { heap_overflow() }
+    }
+    let room = black_box([1_u8; 100_000]);
+    leaf(above) ^ room[black_box(7_usize) % 100_000] as u32
+}
+
+#[inline(never)]
+fn calls(above: &u32) -> u32 {
+    let mut sum = *above;
+    let mut turn = 0_u32;
+    while turn < 2 {
+        let next: fn(&u32) -> u32 = black_box(if turn == 0 { finished } else { large });
+        sum = next(&sum) | 1;
+        turn = turn.wrapping_add(1);
+    }
+    sum
+}
+
+fn main() -> u8 {
+    calls(&3) as u8
+}

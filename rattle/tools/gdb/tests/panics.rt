@@ -1,0 +1,37 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! It panics four calls below `main`, one of them through a pointer, after the same calls have returned once. Each call
+//! lends its frame to the next, so it stays a call at every level.
+
+use core::hint::black_box;
+
+#[inline(never)]
+fn first(above: &u32) -> u32 {
+    second(&above.wrapping_add(1)) ^ *above
+}
+
+#[inline(never)]
+fn second(above: &u32) -> u32 {
+    let next: fn(&u32) -> u32 = black_box(third);
+    next(&above.wrapping_add(1)) ^ *above
+}
+
+#[inline(never)]
+fn third(above: &u32) -> u32 {
+    fourth(&above.wrapping_add(1)) ^ *above
+}
+
+#[inline(never)]
+fn fourth(above: &u32) -> u32 {
+    if black_box(*above) == 3 {
+        panic!("three calls are above this one");
+    }
+    *above
+}
+
+fn main() -> u8 {
+    let _ = first(&1);
+    let _ = first(&0);
+    0
+}

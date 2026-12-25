@@ -1,0 +1,40 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A thread runs out of stack, where a call that has ended left its return addresses. Both calls came from one place.
+
+use core::hint::black_box;
+use std::thread;
+
+#[inline(never)]
+fn leaf(above: &u32) -> u32 {
+    above.wrapping_add(1)
+}
+
+#[inline(never)]
+fn finished(above: &u32) -> u32 {
+    let next: fn(&u32) -> u32 = black_box(leaf);
+    next(&above.wrapping_add(1)) ^ *above
+}
+
+#[inline(never)]
+fn deeper(above: &u32) -> u32 {
+    let room = [above.wrapping_add(1); 500];
+    level(&room[black_box(7_usize) % 500]) ^ *above
+}
+
+#[inline(never)]
+fn level(above: &u32) -> u32 {
+    let mut sum = *above;
+    let mut turn = 0_u32;
+    while turn < 2 {
+        let next: fn(&u32) -> u32 = black_box(if turn == 0 { finished } else { deeper });
+        sum = sum ^ next(&sum);
+        turn = turn.wrapping_add(1);
+    }
+    sum
+}
+
+fn main() -> u8 {
+    thread::spawn(|| level(&0)).join() as u8
+}

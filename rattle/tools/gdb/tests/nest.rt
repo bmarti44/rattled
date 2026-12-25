@@ -1,0 +1,26 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A generic function calls itself with a larger type each time. Four of its calls are open as it panics.
+
+use core::hint::black_box;
+
+#[inline(never)]
+fn stop(above: &u32) -> u32 {
+    if black_box(*above) == 5 {
+        panic!("four calls are above this one");
+    }
+    *above
+}
+
+#[inline(never)]
+fn nest<T: Copy>(value: T, left: u32, above: &u32) -> u32 {
+    if left == 0 {
+        return stop(above) ^ *above;
+    }
+    nest::<(T, T)>((value, value), left.wrapping_sub(1), above) ^ *above
+}
+
+fn main() -> u8 {
+    nest(1_u32, black_box(3_u32), &5) as u8
+}

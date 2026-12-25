@@ -24,9 +24,8 @@ apt-get -o DPkg::Lock::Timeout=300 update -qq
 apt-get -o DPkg::Lock::Timeout=300 install -y -qq build-essential clang lld cmake ninja-build pkg-config libssl-dev \
   curl git jq zstd unzip zip rsync file time patchelf python3 python3-venv binutils acl strace > /dev/null
 
-# As on GitHub's machines, a job may use sudo, and Bazel's sandbox may make namespaces.
+# As on GitHub's machines, Bazel's sandbox may make namespaces.
 groupadd runners
-echo '%runners ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runners
 printf '@runners %s nofile 65536\n' soft hard > /etc/security/limits.d/runners.conf
 sysctl --quiet --write kernel.apparmor_restrict_unprivileged_userns=0 vm.max_map_count=1048576 \
   fs.inotify.max_user_watches=1048576
@@ -71,6 +70,8 @@ running=()
 for number in "${!jobs[@]}"; do
   user=r$number
   useradd --create-home --shell /bin/bash -G runners "$user"
+  # As on GitHub's machines, a job may use sudo. A rule for the group wouldn't do, since a scope of measure.py drops that.
+  echo "$user ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/$user"
   own=$(su - "$user" -c pwd)
   cp -R runner "$own/runner"
   chown -R "$user:" "$own/runner"
