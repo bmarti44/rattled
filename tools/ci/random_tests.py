@@ -43,6 +43,9 @@ TOPICS = re.findall(r"^mod (?!foreign;)(\w+);", (RANDOM / "src/topics.rt").read_
 ALLOWED = "#![allow(unproved_code)]"
 DIALECT = f"#![dialect(Rust)] {ALLOWED}"
 ONLY_RATTLE = "// only Rattle"
+# Lines that stay. Rust blames the first if it refused the library, and without the others all cases would go.
+USE_LIBRARY = "use library::*;"
+RUN, RUN_END = "pub fn run(case: u32) { match case {", "_ => {} } } // the end of `run`"
 
 BUILDS = {"unoptimized": ["--baseline"], "dev": [], "O3": ["-O3"], "unchecked": ["-O3", "--unchecked"]}
 WAYS = ["dev", "O3", "unchecked", "interpreter", "Rust"]  # each is compared with "unoptimized"
@@ -181,13 +184,13 @@ class Program:
             library, start, app = text.partition("use library::{a, base};")
             return cls(seed, topic, {"library": [ALLOWED, *library.split("\n")], "app": [ALLOWED, *(start + app).split("\n")]})
         # A case's part lies in either crate, and is `pub` in the lower one.
-        library, cases, only_rattle = [DIALECT], [DIALECT, "use library::*;"], set()
+        library, cases, only_rattle = [DIALECT], [DIALECT, USE_LIBRARY], set()
         for piece in re.split(r"^(?=(?:pub )?mod (?:part|case)\d+ \{)", text, flags=re.MULTILINE):
             (library if piece.startswith("pub ") else cases).extend(piece.split("\n"))
             if ONLY_RATTLE in piece:
                 only_rattle.add(int(re.search(r"\d+", piece)[0]))
         arms = [f"{number} => case{number}::run()," for number in re.findall(r"^mod case(\d+)", text, re.MULTILINE)]
-        cases += ["pub fn run(case: u32) { match case {", *arms, "_ => {}", "} }"]
+        cases += [RUN, *arms, RUN_END]
         return cls(seed, topic, {"library": library, "cases": cases}, only_rattle)
 
     def cases(self):
@@ -289,12 +292,8 @@ def refused_lines(report):
 
 def blamed_lines(program, report):
     """The crate and index of each line that a report blames, if the program can go without it."""
-    lines = {
-        (name, index)
-        for name, text in program.crates.items()
-        for index, line in enumerate(text)
-        if line not in ("", ALLOWED, DIALECT)
-    }
+    kept = ("", ALLOWED, DIALECT, *(() if program.topic == PLAIN else (USE_LIBRARY, RUN, RUN_END)))
+    lines = {(name, index) for name, text in program.crates.items() for index, line in enumerate(text) if line not in kept}
     return lines & {(Path(file).stem, line - 1) for file, line in refused_lines(report)}
 
 
@@ -368,8 +367,10 @@ class Compilers:
             report = next(reports, "")
             if not report:
                 break
-            # Rattle blames no line for an `async fn` that awaits itself. Rust does, if it refuses the program too.
-            blank_refused(program, report if blamed_lines(program, report) else next(reports, report))
+            if not blamed_lines(program, report):  # Another may name one. If none does, Rattle's counts, which is kept.
+                ranks = {it: (bool(blamed_lines(program, it)), not it.startswith("{")) for it in (report, *reports)}
+                report = max(ranks, key=ranks.get)
+            blank_refused(program, report)
 
         rest = [self.build(topic, way) for way in ways_to_run(topic) if way in BUILDS]
         for name, others in needs.items():
