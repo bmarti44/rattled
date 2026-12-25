@@ -34,7 +34,7 @@ A raw call's buffer has what the call received, and then what it had before. Onl
 
 Nothing says what the `extend` of a `String`, a `VecDeque` or a `LinkedList` adds, or that it ends. `replace` says nothing of a closure's matches, nor `join` of a `Cow`, `Rc` or `Arc`'s text. Unicode's cases, beyond ASCII, promise only to return. Nothing says what `fmt::Write::write_char` does, or the methods of `ToOwned` and of `os::fd`'s traits.
 
-This crate's `BUILD.bazel` and `alloc`'s list the modules that have no proofs. A program that can reach one gets no verdict, and needs `proved = False`. Among them are `Box::new_uninit`, `spare_capacity_mut` and the like, which have no contracts yet. A proof can use `set_len` only to shorten a vector.
+This crate's `BUILD.bazel` and `alloc`'s list the modules that have no proofs, and [this says what to use instead](../../docs/REFERENCE.md#library-functions-with-no-proof). A proof can use `set_len` only to shorten a vector.
 
 The logic's theorem that a total call returns needs every triple of its function to be total, and `lock` has partial ones for a mutex with no level. So it can reach a mutex only through a caller that requires a level.
 
@@ -75,8 +75,8 @@ No contract rules out:
 - `Box::try_new_in` gives the value back when it fails. Only a box in `Global` can be cloned, turned into a raw pointer or coerced to a `dyn`.
 - A full count in an `Arc` aborts, as a full heap does. There is no `new_cyclic` or `increment_strong_count`. Only an `Rc` or an `Arc` of a sized type has `into_raw`, and a proof can only give that pointer back to `from_raw`, not read through it.
 - A raw copy of an `Arc` that has one owner, as from `from_raw` in a `ManuallyDrop`, aborts if it is cloned while that owner is in `get_mut` on another thread, since that locks the count. Keep a second owner for the pointer.
-- The functions of an `Rc` or `Arc` of a `dyn`, such as `downgrade`, are `RcDyn`'s or `ArcDyn`'s. The `dyn` has to list `Drop`. A contract sees the `dyn`'s value, as in a `Box`, but not after `upgrade` or for a cell, and the drop may always panic. A program gets no verdict if it can reach `downcast`, making one from a `Box`, an upcast of one, or a call through one that takes `self` in it.
-- A `dyn Error` downcasts only to a struct or an enum with no type parameter, so generic code asks for `T: NotGeneric`. Those methods aren't proved, so a program that reaches one gets no verdict.
+- The functions of an `Rc` or `Arc` of a `dyn`, such as `downgrade`, are `RcDyn`'s or `ArcDyn`'s. The `dyn` has to list `Drop`. A contract sees the `dyn`'s value, as in a `Box`, but not after `upgrade` or for a cell, and the drop may always panic. [Four things that they do have no proof](../../docs/REFERENCE.md#library-functions-with-no-proof).
+- A `dyn Error` downcasts only to a struct or an enum with no type parameter, so generic code asks for `T: NotGeneric`. [Those methods have no proof](../../docs/REFERENCE.md#library-functions-with-no-proof).
 - A walk over `Error::source` can't be proved not to panic, since nothing is known of the `dyn` that it gives, or of showing one. A trait of your own can write the whole chain in a method whose spec rules out a panic, as in `tests/programs/triples/reports`.
 - The `dyn` may also be in a `RefCell`, a `Mutex` with no level or an `RwLock`, behind an `Rc`, an `Arc`, a `Weak` or a `&`. Its lifetime can't be shortened. There is no `Box` or `&mut` of such a cell, no cell in a cell, and no `Ref::map`. A `&` to one and its guards stay on their thread.
 - `RcSlice`, `RcStr` and `Arc`'s two point to a `BoxSlice` or a `BoxStr`, so they take two blocks. Their weak pointers are `RcWeakSlice`, `RcWeakStr` and `Arc`'s two. Only the slices can be collected.

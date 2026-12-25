@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: why it is safe without a proof.
 
-//! No clause can make a caller owe valid text when a borrow ends, so a program that reaches this gets no
-//! verdict. The function is `unsafe`.
+//! No clause can make a caller owe valid text when a borrow ends, so this has no contract. The function is
+//! `unsafe`. A program that reaches this gets no verdict. "Library functions with
+//! no proof" in docs/REFERENCE.md says what to use.
 
 use crate::string::String;
 use crate::vec::Vec;

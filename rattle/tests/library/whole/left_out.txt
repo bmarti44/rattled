@@ -12,7 +12,8 @@
 # Constants aren't listed. src/constants.rs proves that those whose type has an invariant keep it. They are named there
 # by hand, so nothing notices a new one.
 
-# The modules that have no proof yet. The first lines of each say why it is safe all the same.
+# The modules that have no proof. The first lines of each say why it is safe all the same, and docs/REFERENCE.md says
+# what to use instead, under "Library functions with no proof".
 function alloc::object::unproved::impl-Box-dyn-Any-Drop-Send-Sync-b::downcast
 function alloc::object::unproved::impl-Box-dyn-Any-Drop-Send-b::downcast
 function alloc::object::unproved::impl-Box-dyn-Any-Drop-b::downcast

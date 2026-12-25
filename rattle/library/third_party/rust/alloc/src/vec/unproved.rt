@@ -1,7 +1,8 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: why it is safe without a proof.
 
-//! A `Vec`'s spare room, with no contract yet. A program that reaches this gets no verdict.
+//! A `Vec`'s spare room, which no proof could use, since `set_len`'s contract only shortens a vector. A program
+//! that reaches this gets no verdict. "Library functions with no proof" in docs/REFERENCE.md says what to use.
 //!
 //! It is safe all the same. The room is the vector's own, from its last element up to its capacity, and a
 //! `MaybeUninit` may hold anything.

@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: why it is safe without a proof.
 
-//! What has no contract yet. A program that reaches this gets no verdict.
+//! `take` and `drop` leave a `&mut` with nothing to give back, so no contract fits them. A program that reaches one
+//! gets no verdict. "Library functions with no proof" in docs/REFERENCE.md says what to use.
 //!
-//! `assume_init_read` makes a second owner. `take` and `drop` leave a `&mut` with nothing to give back.
-//!
-//! `zeroed` is safe all the same, since a `MaybeUninit` may hold anything. The others are `unsafe`.
+//! Both are `unsafe`.
 
 use crate::intrinsics;
 use crate::mem::ManuallyDrop;
