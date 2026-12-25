@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a step that shows MIR, and its maps have fixed seeds.
+// Changed by the Rattled project: a step that shows MIR, `--version`, and its maps have fixed seeds.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -67,8 +67,11 @@ fn run() -> Result<(), String>
         return Err(String::from("error: can't read the arguments as UTF-8"));
     };
     let words: Vec<String> = words.skip(1).collect();
-    if asks_for_help(&words) {
-        return print_usage();
+    if asks_for(&words, "--help") {
+        return print(&format!("{USAGE}\n"));
+    }
+    if asks_for(&words, "--version") {
+        return print(&version());
     }
 
     let arguments = Arguments::parse(&words)?;
@@ -131,13 +134,26 @@ fn run() -> Result<(), String>
 
 /// A later word may be an option's value.
 #[never_panics]
-fn asks_for_help(words: &[String]) -> bool {
-    words.iter().take(2).any(|word| word.as_str() == "--help")
+fn asks_for(words: &[String], option: &str) -> bool {
+    words.iter().take(2).any(|word| word.as_str() == option)
+}
+
+/// A release has this file beside the program. If the program held its text, the same source would no longer give the
+/// same bytes.
+#[never_panics]
+#[unconfined]
+fn version() -> String {
+    if let Ok(program) = std::env::current_exe()
+        && let Ok(text) = std::fs::read_to_string(program.as_path().with_file_name("VERSION"))
+    {
+        return text;
+    }
+    String::from("rattle for x86_64-linux, a development build\n")
 }
 
 #[never_panics]
 #[unconfined]
-fn print_usage() -> Result<(), String> {
-    let outcome = std::io::stdout().write_all(format!("{USAGE}\n").as_bytes());
-    outcome.map_err(|error| format!("error: can't print the usage: {error}"))
+fn print(text: &str) -> Result<(), String> {
+    let outcome = std::io::stdout().write_all(text.as_bytes());
+    outcome.map_err(|error| format!("error: can't print this: {error}"))
 }

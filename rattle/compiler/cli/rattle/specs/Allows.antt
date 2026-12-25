@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a step that shows MIR, and a line for `main`.
+-- Changed by the Rattled project: a step that shows MIR, a line for `main`, and `--version`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -138,7 +138,7 @@ allowances = [
   ("interpret::run", calls_named [ "close", "fstat", "openat", "read", "write" ]),
   ("main", unrestricted),
   ("notes", calls_named [ "write" ]),
-  ("print_usage", unrestricted),
+  ("print", unrestricted),
   ("proofs::begin_logic", unrestricted),
   ("proofs::beside::read", calls_named [ "close", "fstat", "openat", "read" ]),
   ("proofs::beside::write", calls_named [ "close", "openat", "write" ]),
@@ -182,4 +182,5 @@ allowances = [
   ("testing::has_test_code", unrestricted),
   ("testing::list", unrestricted),
   ("testing::with_mir", unrestricted),
+  ("version", calls_named [ "close", "fstat", "openat", "read", "readlink" ]),
 ]

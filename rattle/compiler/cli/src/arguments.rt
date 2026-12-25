@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
 // however it is spelled, a step that shows MIR, checks in code that no theorem covers, `--explain`,
-// `--proved`, and no edition before 2021.
+// `--proved`, `--version`, and no edition before 2021.
 
 //! The command line.
 
@@ -13,6 +13,7 @@ use runtime::RuntimeConfig;
 
 pub const USAGE: &str = "\
 usage: rattle STEP --crate-name NAME --output FILE [OPTION]... INPUT...
+       rattle --version    name the release, its commit and its target
 
 steps:
   build NAME=ROOT[,DEPENDENCY]...

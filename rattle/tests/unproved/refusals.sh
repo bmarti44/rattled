@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: more outputs that would overwrite an input, and no edition before 2021 is
-# taken, and nothing proves the `core` that it builds.
+# taken, nothing proves the `core` that it builds, and `--version`.
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
@@ -63,6 +63,14 @@ refuses 'takes `--incremental`' verdict --incremental
 # The usage is no error, if it is asked for.
 "$rattle" --help 2> errors | grep -q '^usage'
 [[ ! -s errors ]]
+
+# A release has a file beside the compiler that names it.
+mkdir release
+cp -L "$rattle" release/rattle
+[[ $(release/rattle --version) == "rattle for x86_64-linux, a development build" ]]
+echo "rattled 0.0.1" > release/VERSION
+[[ $(release/rattle --version) == "rattled 0.0.1" ]]
+rm -r release
 
 # An option that would do nothing is refused.
 for option in --sliced '--axiom Prim.Axiom.lem' '--interface core.interface' '--antt Lib.antt=x'; do
