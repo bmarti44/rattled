@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, and Miri's
-# records hold the key that miri.sh gives. --part runs a third of a whole run.
+# Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, Miri's
+# records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part
+# runs a third of a whole run.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -15,7 +16,7 @@
 #                              # and half of the test programs, 2 the other half, and 3 the audit builds (AUDITS below)
 #   FMT_CHECK=1 ./devloop.sh   # reviewers: check formatting and Cargo.lock instead of rewriting them
 #
-# Steps, in the order of the log: the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> the tests of API misuse with
+# Steps, in the order of the log: the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> antt-meter's tests in a release build -> the tests of API misuse with
 # debug assertions off -> test
 # -> antt-appendvec and the kernels' unsafe code are unchanged since Miri last passed
 # them -> the one dependency of antt-terms -> antt-judge's two, and no global state -> what the proved kernel links, and its global state -> what the elaborator's four crates link, and no global state -> addresses as keys -> antt-core links no elaborator -> unsafe code -> dependency allowlist -> trusted admission granted in one
@@ -333,6 +334,12 @@ the_release_profile() {
       -p antt-tree -p antt-values -p antt-refiner -p antt-tactics -p antt-elab --lib -- -D warnings)
     echo "== the crates that Rattle links compile as Rattle builds them, without a warning (${AS_RATTLE[*]})"
     "${AS_RATTLE[@]}"
+  fi
+
+  if [[ -z "$CRATE" || "$CRATE" == antt-meter ]]; then
+    # An optimized build may leave out memory that a test only fills.
+    echo "== antt-meter's tests in a release build (cargo test --release)"
+    cargo test --release -p antt-meter --lib
   fi
 
   if [[ -n "$API_MISUSE" ]]; then
