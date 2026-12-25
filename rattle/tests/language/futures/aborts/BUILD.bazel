@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the tests check what the programs say.
 
 load("//tests:defs.bzl", "OVERFLOWED", "program_test")
 
@@ -11,6 +12,7 @@ load("//tests:defs.bzl", "OVERFLOWED", "program_test")
         # Their types are too deep for a proof.
         proved = False,
         root = src,
+        said = "//tests:tables_ran_out.txt",
         status = OVERFLOWED,
     )
     for src in glob(["*.rt"])

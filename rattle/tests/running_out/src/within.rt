@@ -1,0 +1,42 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A type that is too large stops only the calls that need it, and a recursion may grow its types.
+
+use core::hint::black_box;
+
+const SIDE: usize = 4_000_000_000;
+
+#[derive(Drop)]
+struct Around<T>(T);
+
+fn make<T>() -> T {
+    loop {}
+}
+
+fn take<T>(_value: T) -> u8 {
+    loop {}
+}
+
+fn first<T>(is_wanted: bool) -> u8 {
+    if is_wanted {
+        let table: [[T; SIDE]; SIDE] = make();
+        return take(table);
+    }
+    1
+}
+
+fn only_named<T>() -> u8 {
+    2
+}
+
+fn grow<T: Drop>(value: T, more: u32) -> u8 {
+    if more == 0 { 5 } else { grow(Around(value), more - 1) }
+}
+
+fn main() -> u8 {
+    if black_box(false) {
+        return first::<u64>(false);
+    }
+    only_named::<[[u64; SIDE]; SIDE]>() + grow(1u8, black_box(5))
+}

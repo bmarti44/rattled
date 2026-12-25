@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a proved build's code can be linked with the unproved runtime.
+// Changed by the Rattled project: a proved build's code can be linked with the unproved runtime, and an
+// unproved program says when generic code's types or tables are at fault.
 
 //! Linking a whole program.
 
@@ -20,7 +21,7 @@ use holders::Holders;
 use limits::CompilationConfig;
 use link::{Relinker, Rope, Update};
 use mir::{BodyBuf, Entry, Function, Generics, IntTy, List, PackedFunction, Ty};
-use object::{Contents, Declaration, Definition, Object, Runtime, Symbol};
+use object::{Code, Contents, Declaration, Definition, Object, Relocation, Runtime, Symbol};
 use pool::Pool;
 use runtime::{Calls, Fills, RuntimeConfig, Starter};
 pub use seen::Seen;
@@ -326,11 +327,49 @@ fn unproved_runtime(
     requires fits { reserve < 2 ^ 31 }
     requires few { AreFew fills.now.ids fills.now.holes }
 {
+    let mut tables = tables::object(limits);
+    if !is_proved {
+        tables = with_own_overflow(&tables);
+    }
     vec![
         runtime::unproved_object(main, starter, is_proved, calls, fills, config, reserve),
-        tables::object(limits),
+        tables,
         byte_routines(),
     ]
+}
+
+/// The same routines for a program that may say why it dies. They lay out most of what generic code
+/// needs, so what fails here is a type or the space for tables, and not the stack or the heap.
+#[never_panics]
+fn with_own_overflow(tables: &Object) -> Object {
+    let mut definitions = vec![runtime::table_overflow()];
+    'batches: for batch in tables.batches() {
+        'definitions: for definition in batch.definitions() {
+            let contents = match definition.contents() {
+                Contents::Code(code) => Contents::Code(to_own_overflow(code)),
+                other => other.clone(),
+            };
+            definitions.push(Definition::new(definition.declaration().clone(), contents));
+        }
+    }
+    Object::new(definitions, tables.imports().to_vec())
+}
+
+#[never_panics]
+fn to_own_overflow(code: &Code) -> Code {
+    let mut relocations = Vec::new();
+    'relocations: for it in code.relocations() {
+        let target = if it.target() == Symbol::Runtime(Runtime::Overflow) {
+            Symbol::Runtime(runtime::TABLE_OVERFLOW)
+        } else {
+            it.target()
+        };
+        relocations.push(Relocation::new(it.offset(), it.field(), target));
+    }
+    match Code::checked(code.bytes(), relocations) {
+        Some(code) => code,
+        None => code.clone(),
+    }
 }
 
 /// The link fails unless `main` is a `fn() -> u8`.

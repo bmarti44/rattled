@@ -37,6 +37,47 @@ load("//tests:defs.bzl", "OVERFLOWED", "program_test")
     ]
 ]
 
+# The routines that lay out generic code's types say so if one has no layout, or if there is no room for a table.
+[
+    program_test(
+        name = name,
+        srcs = ["src/" + src],
+        cc_deps = cc_deps,
+        interpret = False,
+        optimize_too = True,
+        proved = False,
+        root = "src/" + src,
+        said = "//tests:tables_ran_out.txt",
+        status = OVERFLOWED,
+        deps = ["//library/std"],
+    )
+    for name, src, cc_deps in [
+        ("large_type_rs", "large_type.rs", None),
+        ("large_type_rt", "large_type.rt", None),
+        ("nested", "nested.rt", None),
+        ("nested_hosted", "nested.rt", []),
+    ]
+]
+
+# Shared code itself finds that what a pointer leads to has no layout, and goes where a full stack does.
+program_test(
+    name = "pointed",
+    srcs = ["src/pointed.rt"],
+    optimize_too = True,
+    proved = False,
+    root = "src/pointed.rt",
+    status = OVERFLOWED,
+)
+
+program_test(
+    name = "within",
+    srcs = ["src/within.rt"],
+    optimize_too = True,
+    proved = False,
+    root = "src/within.rt",
+    status = 7,
+)
+
 # Proved ones die of the same signal and say nothing, also with a conditional verdict.
 program_test(
     name = "proved",
@@ -62,6 +103,17 @@ program_test(
     interpret = False,
     optimize_too = True,
     root = "src/conditional.rt",
+    status = OVERFLOWED,
+)
+
+program_test(
+    name = "conditional_type",
+    srcs = ["src/conditional_type.rt"],
+    axioms = ["conditional_type"],
+    cc_deps = [],
+    interpret = False,
+    optimize_too = True,
+    root = "src/conditional_type.rt",
     status = OVERFLOWED,
 )
 

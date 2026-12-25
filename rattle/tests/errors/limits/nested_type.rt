@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+struct Around<T>(T);
+
+macro_rules! ten {
+    ($($it:tt)*) => { Around(Around(Around(Around(Around(Around(Around(Around(Around(Around($($it)*)))))))))) };
+}
+
+fn main() -> u8 {
+    let ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(value))))))))))))))) = ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(ten!(7u8)))))))))))))));
+    value
+}

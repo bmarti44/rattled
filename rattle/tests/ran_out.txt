@@ -1,1 +1,1 @@
-ran out of stack or memory
+ran out of stack or memory, or needed a type that is too large or nests too deeply
