@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `two_readings` is new.
 
 //! Unit tests of the front end's phases.
 
@@ -193,6 +194,7 @@ mod tickets;
 mod tree;
 mod twin;
 mod twin_prints;
+mod two_readings;
 mod unfold_in;
 mod unfolding_blocks;
 mod unfolding_help;

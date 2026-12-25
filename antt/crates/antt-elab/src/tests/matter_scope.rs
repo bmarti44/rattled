@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: rows for the codes of what could be read in two ways.
 
 //! The scope checker's findings as data (`crate::matter::scope`): what a Rust caller gets of a refused leaf of a `use` line, and, in the table at the end, of a refused declaration, pattern,
 //! binder or term. EVERY FIELD OF EACH VARIANT IS ASSERTED: nothing else reads those that no word prints. (Those of a plug-in's syntax: `super::plugin`. That of a `use` line that is given as data: `super::attack_priv`.)
@@ -2463,6 +2464,10 @@ const DECLARATIONS_AND_PATTERNS: &[(&str, &str)] = &[
     (
         "infix 9 t◌\nt◌ : ℕ → ℕ\nt◌ a = a\n\nt : Id ℕ (t zero) zero → ℕ\n(t) p = zero\n",
         r#"{"code":"name-part-is-a-name-too","name":"t","operator":"t◌","the_name_is_refused_here":true}"#,
+    ),
+    (
+        "infixl 6 ◌⊕◌ ◌⊕◌⊕◌\n◌⊕◌ : ℕ → ℕ → ℕ\na ⊕ b = a\n\n◌⊕◌⊕◌ : ℕ → ℕ → ℕ → ℕ\n◌⊕◌⊕◌ a b c = c\n\nt : ℕ\nt = zero ⊕ zero ⊕ zero\n",
+        r#"{"code":"read-by-two-operators","could_read":"◌⊕◌","its_levels_clash":false,"read_by":"◌⊕◌⊕◌","that_one_is_refused_here":false}"#,
     ),
     (
         "t {ℓ} : ℕ → ℕ\nt ℓ = zero\n",

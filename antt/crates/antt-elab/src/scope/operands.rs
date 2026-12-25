@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: notes on a record type's labels.
+// Changed by the Rattled project: notes on a record type's labels, and a sign of a face is refused
+// if an operator further down has it.
 
 //! The compound operands: `elim`, the cubical forms, levels, tuples and records.
 
@@ -380,7 +381,7 @@ impl<'a, 't> Scoper<'a, 't> {
     #[inline(never)]
     fn connective(&mut self, t: TokIx, binds: bool) -> SResult<Former> {
         let (text, at) = (self.text(t), self.span(t));
-        let a_part = self.ops_at(self.locals.len()).is_part(text);
+        let a_part = self.ops_at(self.locals.len()).is_part(text) || self.is_a_part_in_wait(text);
         let named = match self.toks.kind(t) {
             TokKind::QName => Some(self.item_qname(t, at)?),
             _ if a_part => None,

@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: a code is new. -->
 # The findings of the kind `Scope`, codes from `o` to `s`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -43,6 +44,7 @@ Declared in `crates/antt-elab/src/matter/scope.rs`. What the columns are: `READM
 | `public-open-of-a-private-field` | `PublicOpenOfAPrivateField` | An `open` line of a record's body is marked `pub`, and its field is not. The error's place is the mark. | `field: NamedItem` |
 | `public-ruleset-with-a-private-member` | `PublicRulesetWithAPrivateMember` | A `ruleset` is `pub` and a member of it is not. `to_mark`: what would have to be marked `pub`. | `set: NamedItem`; `member: NamedItem`; `to_mark: ToMarkPublic` |
 | `quoted-text-in-a-pattern` | `QuotedTextInAPattern` | A quoted text stands in a pattern. | none |
+| `read-by-two-operators` | `ReadByTwoOperators` | A sequence is read by one operator, or by names alone, and another operator could read it too. `read_by`: `None`: the words of the other one are read as names. `that_one_is_refused_here`: that one is being declared, is declared or brought further down, or a front end refuses it. `its_levels_clash`: levels clash inside that one, and nothing else keeps it out. | `read_by: Option<NamedItem>`; `could_read: NamedItem`; `that_one_is_refused_here: bool`; `its_levels_clash: bool` |
 | `record-has-no-field-that-a-host-opens` | `RecordHasNoFieldThatAHostOpens` | A host's `open` names a field that the record has not. | `record: NamedItem`; `field: NamedItem` |
 | `record-of-an-open-is-not-told` | `RecordOfAnOpenIsNotTold` | An `open` line of a `where` block lists an operator for which the block declares no fixity, and the record was not found ahead of the text below, though the function's own run finds no other fault; or that run finds another record. | `operator: NamedItem` |
 | `record-of-an-opened-field-is-not-told` | `RecordOfAnOpenedFieldIsNotTold` | The fields below an `open` line of a record's body cannot be read, since what the line brings was not found ahead of them, though the record's own run gets past the line; or that run finds another record. The error's place is the `*`, or a listed operator. | none |

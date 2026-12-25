@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`, and a constructor's one behind the whole path takes nothing of the block around it.
+// Changed by the Rattled project: an operator behind `«package»` is not the one behind `package`,
+// a constructor's one behind the whole path takes nothing of the block around it, and a
+// sequence that could be read in two ways is refused.
 
 //! The operators in scope, and the resolution of an application sequence by them (spec §2.4).
 
@@ -11,11 +13,12 @@ use super::*;
 pub(super) const QUALIFIED: u32 = 1 << 31;
 
 /// An operator whose first part is written behind a module, `a X.* b` (spec §2.4).
+#[derive(Clone)]
 pub(super) struct Qualified {
     /// `X.◌*◌`
     pub(super) name: String,
     /// the same as a host may refuse it; none behind `package`
-    path: Option<String>,
+    pub(super) path: Option<String>,
     /// with the first part as it is written, `X.*`
     pub(super) pattern: Vec<fixity::PatElem>,
     pub(super) info: OpInfo,
@@ -200,6 +203,7 @@ impl<'a, 't> Scoper<'a, 't> {
             })
             .collect();
         let names_too = self.parts_that_are_names_too(&items);
+        let again = self.may_be_read_again(watermark, &items);
         let behind = std::mem::take(&mut self.behind_a_block);
         // the resolver writes the group's arena while it reads the scope: the view of the scope is
         // written out here field by field ([`Self::ops_at`] would borrow all of `self`), so that the
@@ -235,7 +239,20 @@ impl<'a, 't> Scoper<'a, 't> {
                 return self.err(*at, Plain::GoesOnBehindADoBlock);
             }
         }
+        if let Some(again) = again {
+            self.is_read_in_one_way((watermark, span), again, &r.uses)?;
+        }
         let ops = self.ops_at(watermark);
+        if let Some((op, at)) = r.kept_out.first() {
+            let name = |op| Self::name_spelling(fixity::Operators::name(&ops, op));
+            let by = r.uses.iter().find(|it| it.1.first() == Some(at));
+            return self.finds_cold(*at, |_| crate::matter::scope::Finding::ReadByTwoOperators {
+                read_by: by.map(|it| name(it.0)),
+                could_read: name(*op),
+                that_one_is_refused_here: false,
+                its_levels_clash: true,
+            });
+        }
         let taken = taken.into_inner();
         if !taken.is_empty() {
             let closing = fixity::closing_among(&ops, &r.uses);
@@ -297,7 +314,7 @@ impl<'a, 't> Scoper<'a, 't> {
     }
 
     /// The name parts among `items` that could also be read as names (spec §2.4, R1), by where each begins, each with whether the name can be used here. A name that
-    /// [`Self::refuse_hidden`] refuses counts; else what the prelude brings unasked does not. In a pattern only a member of the group, a constructor or a `pattern abbrev`
+    /// [`Self::refuse_hidden`] refuses counts, and so does one of the prelude's but for a tactic. In a pattern only a member of the group, a constructor or a `pattern abbrev`
     /// counts, and a word right after a leading variable is a part, since a variable takes no arguments.
     fn parts_that_are_names_too(&self, items: &[SeqItem]) -> crate::hash::Map<u32, (String, bool)> {
         let begins_with_a_variable = matches!(
@@ -309,8 +326,10 @@ impl<'a, 't> Scoper<'a, 't> {
                 self.lookup_local(part).is_some(),
                 self.is_refused_beside_an_operator(part),
             );
-            let asked = |at| (self.header().imports).is_asked_for(part, refused || at > HEADER);
-            let declared = self.frames.means(part).filter(|it| asked(it.at));
+            // (a tactic is no term, and nor is `∧`, which means something in a face alone)
+            let a_tactic = |it: &Visible| matches!(it, Visible::Global(g) if matches!(self.globals.get(*g).kind, GlobalKind::Tactic(..)));
+            let declared = (self.frames.means(part))
+                .filter(|it| !(a_tactic(&it.it) && self.is_the_preludes(part)));
             let counts = self.lookup_pending(part).is_some()
                 || match self.pattern_mode {
                     true => declared.is_some_and(|it| self.may_head_a_pattern(&it.it)),

@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `imports-clash` is also for one operator with two fixities, and `entry-of-a-ruleset-is-given-arguments` and `module-behind-given-terms` are new.
+// Changed by the Rattled project: `imports-clash` is also for one operator with two fixities,
+// `entry-of-a-ruleset-is-given-arguments` and `module-behind-given-terms` are new, and a name or a
+// sequence with two meanings has codes of its own.
 
 //! `Scope`: what the scope checker finds. So far: most of what it finds at one leaf of a `use` line
 //! (`Scoper::import_item`); a dotted name of a term that leads into a module which has no such name; a dotted name that is all a module's path, that a module bars, before whose last dot nothing is in scope, or whose first name a declaration hides; a field that the file may not name; a name that is a row of the module's table already, whoever wants it again; and much of what it refuses of a declaration, a
@@ -432,6 +434,16 @@ pub enum Finding in Scope {
         operator: NamedItem,
         /// the name is being declared here, or is taken further down, so that `(name)` is refused too
         the_name_is_refused_here: bool,
+    },
+    /// A sequence is read by one operator, or by names alone, and another operator could read it too.
+    ReadByTwoOperators = "read-by-two-operators" {
+        /// `None`: the words of the other one are read as names
+        read_by: Option<NamedItem>,
+        could_read: NamedItem,
+        /// that one is being declared, is declared or brought further down, or a front end refuses it
+        that_one_is_refused_here: bool,
+        /// levels clash inside that one, and nothing else keeps it out
+        its_levels_clash: bool,
     },
     /// A binder has the name of a level parameter in scope.
     LevelParameterBoundAgain = "level-parameter-bound-again" { name: NamedItem },
@@ -3578,6 +3590,30 @@ impl Worded for Finding {
                 to.words("; for the operator write ");
                 ticked(to, operator);
                 to.words(" in front of its arguments");
+            }
+            Finding::ReadByTwoOperators {
+                read_by,
+                could_read,
+                that_one_is_refused_here,
+                its_levels_clash,
+            } => {
+                match read_by {
+                    Some(name) => {
+                        to.words("the operator ");
+                        ticked(to, name);
+                        to.words(" reads this, and ");
+                    }
+                    None => _ = to.words("this is read as names, and the operator "),
+                }
+                ticked(to, could_read);
+                to.words(" could read it too");
+                if *that_one_is_refused_here {
+                    to.words(", but it cannot be used here (it is being declared, is declared or brought further down, or is refused)");
+                }
+                if *its_levels_clash {
+                    to.words(", but levels clash inside it");
+                }
+                to.words(": put what belongs together in parentheses, or write the operator that is meant in front of its arguments");
             }
             Finding::LevelParameterBoundAgain { name } => {
                 ticked(to, name);

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator is not brought with two fixities.
+// Changed by the Rattled project: an operator is not brought with two fixities, and the operators
+// that are declared further down are known.
 
 //! The scope's other name-binding layers — block frames, the pending members of the group being
 //! scoped, the imports — each read as a slice or by name and changed only through methods that
@@ -574,10 +575,36 @@ impl<'a> Frames<'a> {
     /// From now on the block `at` takes these names further down.
     pub(super) fn cover(&mut self, at: usize, names: Below<'a>) {
         for (name, mut all) in names.into_sorted() {
+            self.operator_below(at, name);
             let below = self.binding_in(at).below.entry(name).or_default();
             all.append(below);
             *below = all;
         }
+    }
+
+    /// The block `at` declares or brings `name` further down. If that is an operator, no text above may be read as if there were none.
+    pub(super) fn operator_below(&mut self, at: usize, name: &'a str) {
+        if atoms::has_a_hole(name) {
+            self.binding_in(at).operators_below.push(name);
+        }
+    }
+
+    /// The operators that a block around declares or brings further down.
+    pub(super) fn operators_below(&self) -> impl Iterator<Item = &'a str> {
+        self.outward().flat_map(|(_, f)| {
+            let all = f.operators_below.iter().copied();
+            all.filter(|it| !f.names.contains_key(*it) && f.lines.imports.denotes(it).is_none())
+        })
+    }
+
+    /// Where a block around declares `name` further down, in any way.
+    pub(super) fn declared_below(&self, name: &str) -> Option<(TokIx, Takes, usize)> {
+        // (a constructor stays in the list, since others may share its name)
+        let to_come = |it: &(usize, &Frame<'a>)| it.1.names.get(name).is_none();
+        self.outward().filter(to_come).find_map(|(at, f)| {
+            let all = f.below.get(name)?.iter();
+            all.map(|it| (it.0, it.1, at)).find(|it| it.1.declares())
+        })
     }
 
     /// Takes `which` out of what takes `name` further down, each with its block.

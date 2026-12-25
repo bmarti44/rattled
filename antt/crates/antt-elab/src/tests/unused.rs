@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no operator's part is a name of the prelude's in an accepted text.
 
 //! Which leaves of a header's `use` lines antt calls unused: `ModuleReport::unused`, `Checked::unused`.
 
@@ -288,7 +289,7 @@ fn what_the_reading_ahead_passes_over_hides_no_path_and_no_use() {
     }
     let rooted = "from lib.M use N\n\npub f : N → N\nf «package» = package.oth.O.k\n";
     assert!(unused(&files, rooted).is_empty());
-    let as_a_part = "from lib.M use N, z, ◌+◌ as ◌Id◌, ◌+◌ as plus\n\npub t : N → N → N\nt = lib.M.◌+◌\n\npub p : (Id) N z z → N\np q = z\n\npub b : N\nb = z Id z\n";
+    let as_a_part = "from lib.M use N, z, ◌+◌ as ◌Id◌, ◌+◌ as plus\n\npub t : N → N → N\nt = lib.M.◌+◌\n\npub p : (Id) N z z → N\np q = z\n\npub b : N\nb = ◌Id◌ z z\n";
     assert_eq!(unused(&files, as_a_part), ["◌+◌ as plus"]);
     let in_a_block = "from lib.M use N, z\n\nabbrev v : record { oth : record { O : record { k : N } } }\nv = record { oth = record { O = record { k = z } } }\n\nmod _ (x : N) where\n  open v use oth\n  pub c : N\n  c = oth.O.k\n\npub d : N\nd = oth.O.k\n";
     assert!(unused(&files, in_a_block).is_empty());

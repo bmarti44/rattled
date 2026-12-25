@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a clash of levels is known as one.
 
 //! What the operator parser finds, as data (`crate::matter::scope`; docs/elaborator/messages-as-data.md): one function for each refusal.
 //!
@@ -61,6 +62,19 @@ impl FixityError {
                 | Finding::RecordOfAnOpenIsNotTold { .. }
                 | Finding::FirstPartSharedButNotAFixity { .. }
                 | Finding::FirstPartSharedButNotALevel { .. }
+        ))
+    }
+
+    /// Each operator could stand here but for its level.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn is_a_clash_of_levels(&self) -> bool {
+        matches!(self.message.matter(), Some(Matter::Scope(found)) if matches!(
+            **found,
+            Finding::LeftBindsLooser { .. }
+                | Finding::OneLevelSideBySide { .. }
+                | Finding::LooserPrefixAsAnOperand { .. }
+                | Finding::LooserSectionAsAnOperand { .. }
         ))
     }
 }

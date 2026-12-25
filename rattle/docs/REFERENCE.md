@@ -174,6 +174,8 @@ The text in a clause's braces is AnTT, and is never run. It sees mathematical va
 
 A variable that a clause binds, in a pattern or by a `let`, a `λ` or a quantifier, needs a name that nothing else has there. In a pattern or a `let`, it begins with a small letter or `_`, and with `_` if nothing uses it. To compare with a constant or a parameter, write `result ≡ Some types.LIMIT`, not a pattern.
 
+A text that can be read in two ways is an error that names both, in a clause and in a crate's AnTT files. With both `◌∘◌` and `◌∘◌∘◌`, or with a hidden one of them, `a ∘ b ∘ c` is such a text. Say which you mean by parentheses, as in `(a ∘ b) ∘ c`, or by the whole name, as in `◌∘◌∘◌ a b c`.
+
 AnTT reserves some words, so a clause writes a parameter with such a name between marks, as `«data»`. They are `data`, `record`, `module`, `package`, `open`, `elim`, `axiom`, `abbrev`, `unfold`, `unfolding`, `unfoldable`, `ruleset`, `mutual`, `infix`, `infixl`, `infixr`, `Type`, `coe`, `fcoe`, `tcoe`, `com` and `hcom`. No parameter of a proved function can be called `deriving`. A function with a reserved name needs the marks in `proofs/`, as in `abbrev pub «open» {𝓁} : open-given {𝓁, _}`.
 
 A signed integer is a `ℤ`, which has its own operators, as in `x <ℤ pos 100` and `x +ℤ pos 1`. Write -5 as `pos 0 -ℤ pos 5`. This `ℤ` is `RattleIntegers.Integer`'s, and not `std.Int`'s.

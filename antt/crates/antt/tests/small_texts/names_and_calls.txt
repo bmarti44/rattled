@@ -6248,8 +6248,12 @@ mod _ where
   abbrev led : B
   led = t - t !
 
+-- rejected Scope read-by-two-operators
 below : Id B (t ! - t) (◌!◌ t t)
 below = refl
+
+below_apart : Id B (t ! (- t)) (◌!◌ t t)
+below_apart = refl
 
 -- rejected Scope operator-with-no-fixity-in-scope
 bound : (-◌ : B → B) → Id B (t ! - t) (◌-◌ (t !) t)

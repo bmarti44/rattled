@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a sequence is read again in a tree of its own, which is counted.
 
 //! The surface builder (src/build.rs) held against antt's own scope checker: every group the scope
 //! checker makes of a text is built again through the builder's public formers and must come out
@@ -4186,7 +4187,8 @@ fn direct_constructions_in_the_scope_checker_are_counted() {
         ("scope.rs and scope/", scope, "raw_ast()", 6),
         ("scope.rs and scope/", scope, "ast.replace(", 0),
         ("scope.rs and scope/", scope, "ast.graft(", 0),
-        ("scope.rs and scope/", scope, "Ast::default()", 0),
+        // (a sequence is read again in it, to see whether that succeeds, and then it is dropped)
+        ("scope.rs and scope/", scope, "Ast::default()", 1),
         // (Here, and of `Case {` and `Clause {`, one builds nothing: `shared_names` takes it apart. Nor do the five `Scoped {` and five `Clause {` of scope/nested.rs, which compares and shows groups and clauses.)
         ("scope.rs and scope/", scope, "Scoped {", 12),
         ("scope.rs and scope/", scope, "close_group(", 0),

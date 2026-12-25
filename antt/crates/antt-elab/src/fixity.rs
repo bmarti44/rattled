@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a constructor's operator behind the module's whole path takes nothing of the block around it.
+// Changed by the Rattled project: a constructor's operator behind the module's whole path takes
+// nothing of the block around it, and a reading says which longer operator only its levels kept
+// out.
 
 //! Mixfix resolution (spec §2.4): Danielsson–Norell's grammar scheme at a total precedence
 //! order, parsed deterministically by precedence climbing over one application sequence whose
@@ -230,6 +232,8 @@ pub const TIMES_LEVEL: u32 = 2;
 pub struct Resolved {
     pub tm: TmRef,
     pub uses: Vec<(OpId, Vec<Span>)>,
+    /// operators that begin at a place where a shorter one was read, since levels clash inside them alone
+    pub kept_out: Vec<(OpId, Span)>,
 }
 
 /// Resolve one application sequence (spanning `seq_span`) into a term of `ast`. The climb is a
@@ -270,6 +274,7 @@ pub fn resolve<O: Operators>(
         stack,
         gave_out: None,
         met_refused: None,
+        kept_out: Vec::new(),
         last_at: Default::default(),
     };
     let result = r.expr(MIN, None);
@@ -293,10 +298,13 @@ pub fn resolve<O: Operators>(
         Err(e) => return Err(owned(r.met_refused.take().unwrap_or(e))),
     };
     r.assemble_chains(tm);
-    Ok(Resolved {
-        tm,
-        uses: r.into_uses(),
-    })
+    let mut kept_out = std::mem::take(&mut r.kept_out);
+    let uses = r.into_uses();
+    // (not those of a read that was given up)
+    let begins =
+        |(op, at): &(OpId, Span)| (uses.iter()).any(|it| it.1.first() == Some(at) && it.0 != *op);
+    kept_out.retain(begins);
+    Ok(Resolved { tm, uses, kept_out })
 }
 
 /// The start offsets, sorted, of the parts that end a closed operator when `items` are resolved, `None` standing for an operand at `at`.
@@ -374,6 +382,8 @@ struct Resolver<'a, O: Operators> {
     /// whatever error the read ended in: that error can follow from the refusal alone, and nothing here
     /// can tell. A true error of the user's is then said once the `open` is mended
     met_refused: Option<Rc<FixityError>>,
+    /// [`Resolved::kept_out`], and those of reads that were given up
+    kept_out: Vec<(OpId, Span)>,
     /// for each name part, the last item that it is
     last_at: std::cell::OnceCell<TextMap<String, usize>>,
 }
@@ -951,6 +961,9 @@ impl<O: Operators> Resolver<'_, O> {
                 {
                     self.pos = save_pos;
                     self.open.truncate(save_open);
+                    if e.is_a_clash_of_levels() {
+                        self.keeps_out(&longer, first_span);
+                    }
                     return self
                         .finish(complete, parts, args, first_span, trailing_min, opener)
                         .map_err(|again| if again.wants_a_fixity() { again } else { e });
@@ -1091,6 +1104,19 @@ impl<O: Operators> Resolver<'_, O> {
         wanting
             .first()
             .is_some_and(|c| c.at == 1 && matches!(c.pat.first(), Some(PatElem::Part(_))))
+    }
+
+    /// Levels clash in the next place of the operators `longer`, which begin at `at`: noted of those whose next part is still to come.
+    #[cold]
+    #[inline(never)]
+    fn keeps_out(&mut self, longer: &[Cand], at: Span) {
+        for c in longer {
+            if let Some(PatElem::Part(next)) = c.pat.get(c.at + 1)
+                && self.still_to_come(std::slice::from_ref(next))
+            {
+                self.kept_out.push((c.op, at));
+            }
+        }
     }
 
     /// Whether one of `parts` is among the items that are not read yet.

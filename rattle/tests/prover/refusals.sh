@@ -2,8 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
-# tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call, and
-# of what a constant calls.
+# tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call,
+# of what a constant calls, and of texts with two meanings.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -380,6 +380,13 @@ for name in 1u8 n+1 n-1 "'a'" Color::Red 'x∷[]'; do
   fails in_specs "abbrev pub same : ℕ → ℕ\nsame $name = 1"
   grep -qF "$new" "$work/errors"
 done
+
+# Nor may two operators read one text.
+shared='infixl 65 ◌∘◌ ◌∘◌∘◌\nabbrev pub ◌∘◌ : ℕ → ℕ → ℕ\na ∘ _ = a\nabbrev pub ◌∘◌∘◌ : ℕ → ℕ → ℕ → ℕ\n◌∘◌∘◌ _ _ c = c\nabbrev pub it : ℕ\nit = '
+in_specs "${shared}(1 ∘ 2) ∘ 3"
+in_specs "${shared}◌∘◌∘◌ 1 2 3"
+fails in_specs "${shared}1 ∘ 2 ∘ 3"
+grep -F '`◌∘◌∘◌`' "$work/errors" | grep -qF '`◌∘◌`'
 
 # A derived method that has no generated proof is reported at its type.
 printf 'pub from RattleOwnership.Formula use ftrue\n' > "$work/Specs.antt"

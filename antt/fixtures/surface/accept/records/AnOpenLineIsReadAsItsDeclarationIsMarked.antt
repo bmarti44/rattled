@@ -1,6 +1,7 @@
 -- expect: accept
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no text here can be read by two operators of one record.
 -- A private instance serves private text alone, so `first_of` takes `L` in what other modules read and `R` elsewhere. An `open` line that is typed
 -- ahead of the text below it finds the record that its declaration finds. Each type pins how the text is grouped.
 pub data ℕ : Type 0 where
@@ -11,11 +12,9 @@ pub record L : Type 0 where
   infixl 6 ◌∙◌
   infix 9 -◌
   infix 3 if◌then◌ if◌then◌else◌
-  infixl 2 ◌else◌
   pub ◌∙◌ : ℕ → ℕ → ℕ
   pub -◌ : ℕ → ℕ
   pub if◌then◌ : ℕ → ℕ → ℕ
-  pub ◌else◌ : ℕ → ℕ → ℕ
   pub if◌then◌else◌ : ℕ → ℕ → ℕ → ℕ
 
 pub record R : Type 0 where
@@ -102,20 +101,3 @@ pub record Starred : Type 0 where
 
 starred : (r : Starred) → Is (r.m.if◌then◌else◌ zero zero (suc zero))
 starred r = r.law
-
--- the fixity of `-◌` decides whether `!` has a right operand
-infixl 6 ◌! ◌!◌
-pub ◌! : ℕ → ℕ
-◌! a = a
-
-pub ◌!◌ : ℕ → ℕ → ℕ
-◌!◌ a b = b
-
-infixl 5 ◌-◌
-pub ◌-◌ : ℕ → ℕ → ℕ
-◌-◌ a b = a
-
-pub passed_over : (m : Of (first_of (search (by_key), search (by_l)))) → Is (◌!◌ zero (m.-◌ zero))
-passed_over m i = zero ! - zero
-  where
-    open m use -◌

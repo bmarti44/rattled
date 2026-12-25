@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a `mutual` block states no fixity of what a `use` line brought.
+// Changed by the Rattled project: a `mutual` block states no fixity of what a `use` line brought,
+// a block tells of its operators further down, and no header line brings a parameter's name.
 
 //! Fixities, `module _` blocks, functions, rulesets, data types, records and `mutual` blocks.
 
@@ -835,6 +836,11 @@ impl<'a, 't> Scoper<'a, 't> {
             self.hidden.push(p.name.clone(), why);
         }
         (self.frames).cover(self.frames.top(), self.opened_by(decls));
+        for &d in decls {
+            if let cst::Decl::Sig { name, .. } = cst.decl(self.marks(d).1) {
+                (self.frames).operator_below(self.frames.top(), self.text(*name));
+            }
+        }
         let r = (|| -> SResult<()> {
             // a local (a pattern variable of this or an enclosing clause, a module parameter)
             // would shadow the where-bound name everywhere it could be used — said before the
@@ -1593,6 +1599,12 @@ impl<'a, 't> Scoper<'a, 't> {
                         _ => None,
                     })
                     .collect();
+                for (name, _, list) in &all {
+                    let listed = list.iter().flat_map(|it| &it.items);
+                    for it in listed.map(cst::UsingItem::local).chain([*name]) {
+                        s.frames.operator_below(frame, s.text(it));
+                    }
+                }
                 for f in &rd.fields.items {
                     if let cst::FieldDecl::Field {
                         opened,

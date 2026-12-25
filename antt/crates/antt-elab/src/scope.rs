@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a host can ask for plain names of variables, and what a line gives a module reaches all that is read behind it.
+// Changed by the Rattled project: a host can ask for plain names of variables, what a line
+// gives a module reaches all that is read behind it, and a name or a sequence that could be read in
+// two ways is refused.
 
 //! Scope checking (spec §3): names to binding sites, application sequences and left-hand
 //! sides through mixfix resolution (§2.4), patterns recognized, implicit structure kept
@@ -254,6 +256,8 @@ struct Frame<'a> {
     blocks: TextMap<&'a str, usize>,
     /// [`Frames::below`]
     below: layers::Below<'a>,
+    /// [`Frames::operator_below`]
+    operators_below: Vec<&'a str>,
     /// fixities declared in this block, by operator name, with the declaring token
     fixities: TextMap<String, (Fixity, TokIx)>,
     /// of a `mod _` block, the operators that were declared in it
@@ -1372,6 +1376,7 @@ mod paths;
 mod patterns;
 mod plain_names;
 mod tactic_calls;
+mod two_readings;
 use tactic_calls::ReadSoFar;
 
 impl<'a, 't> Scoper<'a, 't> {
