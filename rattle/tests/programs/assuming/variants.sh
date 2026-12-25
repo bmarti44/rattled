@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: what is refused before a verdict, since a clause's variables need names of their own.
+# Its slice of core takes the place of a link.
 
 # The cases of variants.sh for foreign functions.
 
@@ -11,7 +12,7 @@ check_assuming() {
     # A verdict with axioms refuses core's pointers to C functions, so it needs a slice of core.
     proving_step theorem core --sliced "$here/core/src/lib.rt" \
         --contracts "$out/core.contracts" $(antt_files core/proofs --antt)
-    cp "$out/core.theorem" "$out/core.typing"
+    cp --remove-destination "$out/core.theorem" "$out/core.typing"
 
     edit $source 'second(7, 84)' 'second(8, 85)'
     proves assuming 'another dividend'

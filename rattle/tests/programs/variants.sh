@@ -2,7 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its
-# table limits, `dyn`s whose impls disagree, and the variants of `digits`.
+# table limits, `dyn`s whose impls disagree, and the variants of `digits`. The programs share the library's
+# outputs, and more of them run at once on a large machine.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -84,8 +85,18 @@ antt_files() {
 
 # step STEP FOLDER ARGUMENT...
 step() {
+    local output=$out/${2##*/}.$1
+    [[ ! -L $output ]] || own "$output" || return
     "$RATTLE" $1 --library-crates $standard \
-        --crate-name ${2##*/} --threads 8 --output "$out/${2##*/}.$1" ${unproved[$2]:-} "${@:3}"
+        --crate-name ${2##*/} --threads 8 --output "$output" ${unproved[$2]:-} "${@:3}"
+}
+
+# own OUTPUT: a step that makes one of the library's outputs again gets a place of its own for it, with a copy of what
+# antt checked for it before.
+own() {
+    local checked=$(realpath "$1.cache")
+    rm "$1"* || return
+    [[ ! -d $checked ]] || { cp -r "$checked" "$1.cache" && chmod -R u+w "$1.cache"; }
 }
 
 proving_step() {
@@ -1201,22 +1212,31 @@ if grep -rh '#\[system_call' "$here/core/src" | grep -v '"report"'; then
     exit 1
 fi
 
-# Each program gets its own copy, so that several are checked at once and one failure hides no other's.
+# Each program gets its own copy, so that several are checked at once and one failure hides no other's. The library's
+# outputs are gigabytes, so all read the same ones, through links. Nothing can write to those.
+chmod -R a-w "$out"
 check_in_copy() {
-    mkdir "$work/$1"
-    cp -r "$work"/{original,out,programs} "$work/$1"
+    mkdir -p "$work/$1/out"
+    cp -r "$work"/{original,programs} "$work/$1"
+    ln -s "$out"/* "$work/$1/out"
     work=$work/$1
     here=$work/programs
     out=$work/out
-    trap 'rm -rf "$out"' EXIT # Each copy takes gigabytes.
+    trap 'rm -rf "$out"' EXIT # What a program adds can be large too.
 
     "check_$1"
     touch "$work/passed"
 }
 
-programs=${VARIANTS:-"quadratic vec counter promised guard endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity assuming importing digits"}
+# One program for each 4 processors and 8 GB of free memory, but at least 4. Most of their steps take 3 GB, but one of
+# `assuming` takes 10 and one of `guard` 8, so those are far apart. `assuming` also takes longest, so it is an early one.
+free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
+at_once=$(($(nproc) / 4))
+((at_once <= free / 8)) || at_once=$((free / 8))
+((at_once >= 4)) || at_once=4
+programs=${VARIANTS:-"quadratic vec counter promised assuming endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity guard importing digits"}
 for program in $programs; do
-    while (($(jobs -r | wc -l) >= 4)); do wait -n || true; done
+    while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done
     check_in_copy $program > "$work/$program.log" 2>&1 &
 done
 wait
