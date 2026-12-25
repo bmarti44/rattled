@@ -1,11 +1,11 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value.
+// Changed by the Rattled project: a static is made in `unsafe`, since no goal is about its value. The boxes of
+// uninitialized memory are proved, in `boxed/uninit.rt`.
 
 //! The program's allocator. Where it has no room, `Global` gives `Err`, and every other caller aborts.
 
 mod by_layout;
 pub mod program;
-mod unproved;
 
 pub use by_layout::{alloc, alloc_zeroed, dealloc, handle_alloc_error, realloc};
 pub use core::alloc::{AllocError, Allocator, Layout, LayoutError};

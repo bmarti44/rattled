@@ -1,7 +1,9 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `uninit` is a part of it.
 
 mod slice;
 mod text;
+mod uninit;
 
 pub use slice::BoxSlice;
 pub use text::BoxStr;

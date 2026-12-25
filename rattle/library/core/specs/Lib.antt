@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what a builder's hashers start from depends on the builder.
+-- Changed by the Rattled project: what a builder's hashers start from depends on the builder, and
+-- `is_zeros` for `MaybeUninit::zeroed`.
 
 -- What core's contracts say.
 pub mod Unsafe
@@ -194,5 +195,5 @@ pub use Rattle.core.specs.Values.Swapping as swapping
 pub use Rattle.core.specs.Cells.Taking as taking
 pub from Rattle.core.specs.Unsafe.RawBytes use filled_at
 pub use Rattle.core.specs.Unsafe.References as references
-pub from Rattle.core.specs.Unsafe.Zeroed use zeros_as, zeros_at
+pub from Rattle.core.specs.Unsafe.Zeroed use is_zeros, zeros_as, zeros_at
 pub from RattleOwnership.Place.Alignments use IsAlignment

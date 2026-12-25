@@ -1,0 +1,216 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The functions of `boxed/uninit.rt`, whose box holds a `MaybeUninit`.
+from RattleGenerated.Prelude use ThisTarget
+mod Uninit {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.alloc.contracts {𝓁} as contracts
+use Rattle.alloc.crate.goals {𝓁} as goals
+from Rattle.alloc.crate.proofs.Boxed.Global {𝓁} use global_in, global_out, global_type, is_place
+from Rattle.alloc.crate.proofs.Vec.Calls {𝓁} use to_allocate_zeroed
+use Rattle.alloc.crate.src
+from Rattle.alloc.specs.Heap use allocation, block
+from Rattle.alloc.specs.Lemmas.Blocks {𝓁} use allocation_of_one
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Lemmas.Steps.Allocating {𝓁} use asking_at_most, implementing_allocator
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    naming_latest_pointer, only_starred, rewriting_latest, scalars, starred_part
+from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use calling_at
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, live_inside
+from Rattle.core.specs.Lemmas.Unsafe.Memory.Rooms {𝓁} use
+    IsLaid, filled_out, room_id, room_in, room_meaning
+from Rattle.core.specs.Lemmas.Unsafe.Memory.SlotLayout {𝓁} use is_slot_for
+from Rattle.core.specs.Lemmas.Unsafe.Memory.Slots {𝓁} use full_by_clause
+from Rattle.core.specs.Lemmas.Unsafe.Zeroed {𝓁} use zeros_raw
+from Rattle.core.specs.Lemmas.Written use asked_possible, with_clause
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+use Rattle.core.types {𝓁} as types
+from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌, ◌⊢◌
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleLanguage.Types use maybe_uninit_of, to_args
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Meaning {𝓁} use mean, place
+from RattleOwnership.Model use left_of, nil, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, life_in
+from RattleOwnership.Place {𝓁} use room
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Values use first_value, pointer_of
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Laws {𝓁} use raw_room, room_as, room_place
+from RattleSep.Places.Typing use declared_variants
+from RattleSep.Script {𝓁} use ◌▸◌
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Scalars use as_raw
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting
+from RattleSep.Statements.Symbolic use directly
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use along, first, itself, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use entailed, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleStatements.Proofs.Floors {𝓁} use may_call_at
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTyping.Givens use use_among
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Room : Name → Name
+Room T = types.mem-maybe_uninit-MaybeUninit-name T
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  mod _ (T : Name) (laid : IsLaid (arguments_of (Room T))) where
+    -- One block serves either.
+    same_block : (p : Pointer) → allocation (Room T) p 1 ≡ allocation T p 1
+    same_block p =
+        allocation_of_one (Room T) p
+        ∙ (λ i. block p (laid.size i) (laid.align i))
+        ∙ sym (allocation_of_one T p)
+
+    empty_place : Defines room_id room_meaning
+        → (p : Pointer)
+        → room (concrete_of (Room T)) p ⊢ place (Room T) nil p
+    empty_place defined p =
+        room_as _ p laid.inner laid.size laid.align
+        ⨾ room_in defined (arguments_of (Room T)) laid 0 p
+
+  pub boxed-uninit-impl-Box-T-new_uninit-by_hand : goals.boxed-uninit-impl-Box-T-new_uninit
+  boxed-uninit-impl-Box-T-new_uninit-by_hand G B x uses met _ =
+      let used = goals.boxed-uninit-impl-Box-T-new_uninit-uses in
+      let has = use_among G B.callees used uses in
+      let K = known_by G B.callees used uses in
+      let defined = has core.mem-maybe_uninit-MaybeUninit-ownership refl in
+      let declared = K.has_types room_id _ refl in
+      implementing_allocator src.boxed-uninit-impl-Box-T-new_uninit [ concrete_of x.T.name ]
+        contracts.boxed-uninit-impl-Box-T-new_uninit-contract none B x K refl refl
+        λ allocates g τ t lasts suits. do
+          let instance allocating = allocates
+          let instance builtins = G.runtime.builtins
+          let it = has contracts.boxed-Box-ownership refl
+          let instance calm = entered B t suits
+          let T = x.T.name
+          v ←
+              invoking τ t
+                (bounded_callee G B contracts.alloc-allocate_one-contract
+                  (record { T = core.mem-maybe_uninit-MaybeUninit-source S.declarations x.T })
+                  (has (calls_function contracts.alloc-allocate_one-contract) refl)
+                  (tt, (live_inside G B (life_in T) met.0, met.1)))
+                (scalars []) [] "block" refl lasts (passed_on B t _ suits)
+                (may_call_at B B.witnesses.during B.witnesses.level 1)
+                (only_starred itself λ _. asking_at_most refl B.wanted tt)
+          have [ "block" ] [ "place", "block" ] (
+              starred_part _ _
+                (λ p. room (concrete_of (Room T)) p ∗ mean (allocation (Room T) p 1)) v)
+          let p = pointer_of v
+          at ← learn [ "place" ] (room_place _ _)
+          let laid =
+            is_slot_for S.valid_target
+              (declared_variants {variants = [ [ maybe_uninit_of (concrete_of T) ] ]} declared
+                (to_args [ concrete_of T ]) refl)
+              declared refl at.has_layout
+          have [ "place" ] [ "place" ] (empty_place T laid defined p)
+          naming_latest_pointer refl as_raw
+          past_copies refl
+          assigning refl
+          assigning refl
+          returning refl
+          leaving [ "place", "block" ] refl (
+              choosing _ nil (
+                global_in it _ (has (fields_use global_type) refl) (Room T) nil p
+                ⨾ with_clause λ _. refl))
+
+  pub boxed-uninit-impl-Box-T-new_zeroed-by_hand : goals.boxed-uninit-impl-Box-T-new_zeroed
+  boxed-uninit-impl-Box-T-new_zeroed-by_hand G B x uses met _ =
+      let used = goals.boxed-uninit-impl-Box-T-new_zeroed-uses in
+      let has = use_among G B.callees used uses in
+      let K = known_by G B.callees used uses in
+      let defined = has core.mem-maybe_uninit-MaybeUninit-ownership refl in
+      let declared = K.has_types room_id _ refl in
+      implementing_allocator src.boxed-uninit-impl-Box-T-new_zeroed [ concrete_of x.T.name ]
+        contracts.boxed-uninit-impl-Box-T-new_zeroed-contract none B x K refl refl
+        λ allocates g τ t lasts suits. do
+          let instance allocating = allocates
+          let instance builtins = G.runtime.builtins
+          let it = has contracts.boxed-Box-ownership refl
+          let instance calm = entered B t suits
+          let T = x.T.name
+          v ←
+              calling_at directly
+                (to_allocate_zeroed G B τ t suits used uses
+                  (core.mem-maybe_uninit-MaybeUninit-source S.declarations x.T)
+                  refl (live_inside G B (life_in T) met.0, lasts) met.1 1)
+                [] "zeros" refl itself
+          facts ← obtain "zeros" itself
+          rewriting_latest refl facts.0
+          let p = pointer_of v
+          have [ "zeros" ] [ "zeros", "block" ] itself
+          have [ "zeros" ] [ "place", "_" ] itself
+          at ← obtain "place" itself
+          let laid =
+            is_slot_for S.valid_target
+              (declared_variants {variants = [ [ maybe_uninit_of (concrete_of T) ] ]} declared
+                (to_args [ concrete_of T ]) refl)
+              declared refl at.has_layout
+          have [ "place" ] [ "place" ] (zeros_raw p _ ⨾ raw_room at ⨾ empty_place T laid defined p)
+          past_copies refl
+          assigning refl
+          assigning refl
+          returning refl
+          leaving [ "place", "block" ] refl (
+              choosing _ nil (
+                global_in it _ (has (fields_use global_type) refl) (Room T) nil p
+                ⨾ with_clause λ _. refl))
+
+  pub boxed-uninit-impl-Box-MaybeUninit-T-assume_init-by_hand :
+      goals.boxed-uninit-impl-Box-MaybeUninit-T-assume_init
+  boxed-uninit-impl-Box-MaybeUninit-T-assume_init-by_hand G B x uses _ _ =
+      let used = goals.boxed-uninit-impl-Box-MaybeUninit-T-assume_init-uses in
+      let has = use_among G B.callees used uses in
+      let K = known_by G B.callees used uses in
+      let defined = has core.mem-maybe_uninit-MaybeUninit-ownership refl in
+      let declared = K.has_types room_id _ refl in
+      implementing src.boxed-uninit-impl-Box-MaybeUninit-T-assume_init [ concrete_of x.T.name ]
+        (goal_contract contracts.boxed-uninit-impl-Box-MaybeUninit-T-assume_init-contract none B x) K
+        refl refl
+        λ g τ t lasts suits. do
+          let instance builtins = G.runtime.builtins
+          let it = has contracts.boxed-Box-ownership refl
+          let T = x.T.name
+          let self = left_of g.0.models
+          let argument = first_value g.0.values
+          let m = left_of self
+          z ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          let is_full = full_by_clause x.T.decode z.0 self z.1.0
+          update [ "pre" ] [ "pre" ]
+              (entailed (first _ ⨾ first _) ▸ global_out it _ (Room T) self argument)
+          found ← obtain "pre" itself
+          have [ "pre" ] [ "place", "block" ] itself
+          let p = found.0
+          at ← learn [ "place" ] (is_place (Room T) self p)
+          let laid =
+            is_slot_for S.valid_target
+              (declared_variants {variants = [ [ maybe_uninit_of (concrete_of T) ] ]} declared
+                (to_args [ concrete_of T ]) refl)
+              declared refl at.has_layout
+          have [ "place" ] [ "place" ] (
+              along (λ n. place (Room T) n p) (sym is_full)
+              ⨾ filled_out defined (arguments_of (Room T)) laid m (right_of self) p)
+          have [ "block" ] [ "block" ] (along mean (same_block T laid p))
+          rewriting 0 refl (sym found.2)
+          assigning refl
+          past_copies refl
+          assigning refl
+          assigning refl
+          returning refl
+          leaving [ "place", "block" ] refl (
+              choosing _ m (
+                global_in it _ (has (fields_use global_type) refl) T m p
+                ⨾ with_clause λ π. ap (decode x.T.decode π) (sym is_full)))

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Uninit`.
 
 -- `Box`, in reading order.
 
@@ -7,6 +8,7 @@ pub mod Laws
 pub mod Functions
 pub mod Dropping
 pub mod Global
+pub mod Uninit
 pub mod Answers
 pub mod Objects
 pub mod Iterators

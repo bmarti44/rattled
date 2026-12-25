@@ -1,0 +1,46 @@
+// Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: contracts, and bodies that a proof can follow.
+
+//! Boxes of memory that needn't hold a value yet. It never goes through the stack.
+
+use core::mem::MaybeUninit;
+use crate::alloc::{Global, allocate_one, allocate_zeroed};
+use crate::boxed::Box;
+use crate::intrinsics;
+
+impl<T> Box<T> {
+    pub fn new_uninit() -> Box<MaybeUninit<T>>
+        ensures { result ≡ None }
+    {
+        let place = allocate_one::<MaybeUninit<T>>();
+        Box(place, Global)
+    }
+
+    /// Its bytes are all 0, but no contract says so. For a value whose bytes are 0, see `mem::zeroed`.
+    pub fn new_zeroed() -> Box<MaybeUninit<T>>
+        ensures { result ≡ None }
+    {
+        let place = allocate_zeroed::<MaybeUninit<T>>(1);
+        Box(place, Global)
+    }
+}
+
+impl<T> Box<MaybeUninit<T>> {
+    pub unsafe fn assume_init(self) -> Box<T>
+        requires { specs.slot.IsFull self }
+        ensures { self ≡ Some result }
+    {
+        let place = self.0;
+        intrinsics::forget(self);
+        Box(unsafe { intrinsics::retype(place) }, Global)
+    }
+
+    pub fn write(mut room: Self, value: T) -> Box<T>
+    where
+        T: Drop,
+        ensures { result ≡ value }
+    {
+        (*room).write(value);
+        unsafe { room.assume_init() }
+    }
+}

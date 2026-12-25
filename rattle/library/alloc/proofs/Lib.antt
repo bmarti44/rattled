@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the proofs of `boxed/uninit.rt`.
 
 mod proofs {𝓁} where
 pub mod Agreeing
@@ -118,6 +119,9 @@ pub from Rattle.alloc.crate.proofs.Boxed.Global {𝓁} use
     boxed-impl-Box-T-from_raw-by_hand, boxed-impl-Box-T-into_raw-by_hand,
     boxed-impl-Box-T-into_raw_linear-by_hand, boxed-clone_to_heap-by_hand,
     boxed-impl-Box-T-new-by_hand
+pub from Rattle.alloc.crate.proofs.Boxed.Uninit {𝓁} use
+    boxed-uninit-impl-Box-MaybeUninit-T-assume_init-by_hand,
+    boxed-uninit-impl-Box-T-new_uninit-by_hand, boxed-uninit-impl-Box-T-new_zeroed-by_hand
 pub from Rattle.alloc.crate.proofs.Boxed.Objects {𝓁} use
     object-free-rows-by_hand, object-impl-BoxDyn-D-as_mut-by_hand,
     object-impl-BoxDyn-D-as_ref-by_hand, object-impl-FromSized-Box-T-for-BoxDyn-D-from_sized-by_hand

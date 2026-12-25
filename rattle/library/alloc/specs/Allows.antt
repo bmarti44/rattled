@@ -22,7 +22,6 @@ allowances = [
   ("alloc::max_count", no_more),
   ("alloc::out_of_memory", heap_aborts),
   ("alloc::sum", heap_aborts),
-  ("alloc::unproved", unrestricted),
   ("boxed", allocations),
   ("boxed::impl-Box-T-A", no_more),
   ("boxed::impl-Box-T-A::new_in", heap_aborts),

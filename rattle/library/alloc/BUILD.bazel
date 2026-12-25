@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the boxes of uninitialized memory are proved.
 
 load("//bazel:rules.bzl", "rattle_library")
 
@@ -9,7 +10,6 @@ rattle_library(
     needs_type_depth = 6,
     sliced = True,
     unproved = [
-        "alloc-unproved",
         "object-unproved",
         "vec-unproved",
     ],
