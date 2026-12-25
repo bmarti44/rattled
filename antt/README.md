@@ -1,7 +1,7 @@
-<!-- Changed by the Rattled project: the folder mathlib/ is gone, where the programs are, and the example's list. -->
+<!-- Changed by the Rattled project: the folder mathlib/ is gone, where the programs are, the example's list, and who maintains it. -->
 # AnTT
 
-Research preview. Not maintained and not accepting contributions.
+A research preview of Anthropic's, maintained here by [Rattled](../README.md), which isn't affiliated with Anthropic.
 
 Copyright 2026 Anthropic PBC
 

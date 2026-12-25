@@ -1,10 +1,10 @@
 # AnTT: the overview
 
-<!-- Changed by the Rattled project: the folder mathlib/ is gone, and faults that let something false be accepted, or misread a text, are mended. -->
+<!-- Changed by the Rattled project: the folder mathlib/ is gone, and faults that let something false be accepted, or misread a text, are mended. It also says who maintains AnTT. -->
 
 The long form of `README.md`. Paths are from AnTT's folder.
 
-Research preview. Not maintained and not accepting contributions.
+A research preview of Anthropic's, maintained here by [Rattled](../../README.md), which isn't affiliated with Anthropic.
 
 Copyright 2026 Anthropic PBC
 
