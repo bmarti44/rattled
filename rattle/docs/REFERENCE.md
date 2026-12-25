@@ -532,7 +532,7 @@ A destructor is `fn drop(&mut self) { .. }`. Only the compiler calls it, and it 
 
 Nothing unwinds, no destructor runs, and the process dies by `SIGILL`. Most of the library's panics print a message to standard error. `panic!` and `assert!` print one only in [an unconfined crate](#contracts), and only there do `expect` and `unwrap` show a value. `#[unconfined]` on `main` doesn't make a crate one.
 
-A program that runs out of stack or memory, or needs a type that is too large or too deeply nested, dies by `SIGTRAP`. So do a full table space and a thread that can't start. If it was built without proofs, it first writes `ran out of stack or memory` to standard error. If that is a full pipe that nobody reads, the program waits there and doesn't end, as after a panic's message. A proved program writes nothing, since its theorem covers each system call that it makes, and allows none for a message.
+A program that runs out of stack or memory, or needs a type that is too large or too deeply nested, dies by `SIGTRAP`. So do a full table space and a thread that can't start. If it was built without proofs, it first writes a line to standard error that begins with `ran out of stack or memory`. If generic code needed a type that is too large or too deeply nested, or its tables are full, most programs say that in a line of its own, which names the options that help. If a function has only a pointer to such a type, or a `dyn` hides it, the program may write the first line. If standard error is a full pipe that nobody reads, the program waits there and doesn't end, as after a panic's message. A proved program writes nothing, since its theorem covers each system call that it makes, and allows none for a message.
 
 ### Generic code is compiled once
 
@@ -540,7 +540,15 @@ A generic function takes its types' sizes and methods at run time. It is also pr
 
 An executable reserves 256 MiB of address space for the tables that hold those, and its rule's `table_space` sets how much. Under a `ulimit -v` that is too low for that, it dies by `SIGSEGV` with no message. Tables are never freed, and a program that fills that space aborts, even a proved one. A function that keeps the values of many opened `dyn`s at once may need [a table for each combination of their types](../compiler/backend/abi/tables/README.md). A block around each opening avoids that.
 
-A build picks how deeply types may nest, with `--//bazel:max_type_depth` (`--max-type-depth` on the compiler's command line). The default is 128, and all of a program's crates share it, so a step refuses code that was built with another. Generic code that lays out a deeper type, or one that is too large or contains itself, aborts as it runs. A recursion may grow its types until then, or until a function's generic arguments nest twice that deep. Each impl behind a bound counts as a level there, so a recursion that adds three impls with each call aborts after about 85 calls. A crate's proof holds for the build's depth and any larger one, or from its rule's `needs_type_depth` up.
+A build picks how deeply types may nest, with `--//bazel:max_type_depth` (`--max-type-depth` on the compiler's command line). The default is 128, and all of a program's crates share it, so a step refuses code that was built with another. The compiler refuses a deeper type, or one that is too large or contains itself, wherever it knows the whole type. A generic function's own types depend on its caller, so a call that gives it such a type compiles, and aborts as the program runs. A recursion may grow its types until then, or until a function's generic arguments nest twice that deep. Each impl behind a bound counts as a level there, so a recursion that adds three impls with each call aborts after about 85 calls. A crate's proof holds for the build's depth and any larger one, or from its rule's `needs_type_depth` up.
+
+Such a call aborts as it begins, even if only a branch that doesn't run has a variable of that type. So may a method behind a `dyn`. A type that is only named, or is behind a pointer, needs no layout. A proved program aborts too, since its theorem allows that, and says nothing. To find the call:
+
+- Build without proofs. As it dies, the program says which of these it was, though not where.
+- Build at O3. A note names the function if the optimizer tried to make a copy for that type.
+- Run `rattle interpret`. It says `aborted: TypeOverflow` and then names the function. It doesn't see arguments that only nest too deeply behind pointers, or a full table space.
+
+Then put a large or recursive type behind a `Box` or a `Vec`, or raise `max_type_depth` or `table_space`.
 
 ### The compiler may give up
 
@@ -644,6 +652,6 @@ The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/RE
 - **Proofs of foreign code.** A program that calls [a foreign function](../compiler/backend/abi/ffi/README.md#with-a-verdict) takes its contract as an axiom, and no theorem covers its executable. One that foreign code calls needs `proved = False`.
 - **Generated proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported).** The compiler names the statement and the reason.
 - **Generated proofs that always check.** Some valid functions get "compiler bug: the proof generated .. doesn't check".
-- **A build-time check of generic code's types.** One that is too large, nests too deeply or contains itself may compile, and then abort as the program runs, even a proved one. [A future](../tests/language/futures/aborts) can be such a type.
+- **A build-time check of generic code's types.** One that is too large, nests too deeply or contains itself may compile, and then [abort as the program runs](#generic-code-is-compiled-once), even a proved one. [A future](../tests/language/futures/aborts) can be such a type.
 - **Debug information.** Executables name their functions, but have no line or unwind tables. An inlined function loses its name, so a profile or a breakpoint sees only its caller. With `fuel = 0` in its rule, a proved program inlines nothing, and an unproved one nothing in that crate. `rattle build --fuel 0` does that for each crate that it compiles. At O3, [a tool](../tools/frames/README.md) gives a profile the inlined functions' names. At O3, a call just before a return may be a jump, so its caller is gone from the stack too. An endless recursion may then spin, where other levels abort with a stack overflow.
 - **Proofs of very large crates.** One of 3,000 generated functions takes over half of AnTT's step limit, by upstream's report, which we haven't measured again. `rattle` has no option to raise that limit, and the error for it says what to split.

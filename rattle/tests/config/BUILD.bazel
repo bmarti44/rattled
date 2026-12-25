@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: Bazel sets memory aside for large_code, and bootstrap.sh has a test.
+# Changed by the Rattled project: Bazel sets memory aside for large_code, bootstrap.sh has a test, and a full
+# table space has words of its own.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:logic.bzl", "logic_test")
@@ -81,6 +82,7 @@ _HOSTED_STACKS = [it for it in _STACKS if it[1] != "ignores_a_limit_above_memory
         interpret = False,
         proved = False,
         root = "tables.rt",
+        said = "//tests:tables_ran_out.txt",
         status = status,
         table_space = size,
     )

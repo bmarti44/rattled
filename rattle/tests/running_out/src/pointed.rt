@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where a field lies depends on a layout that its type doesn't have, though the function has only a pointer.
+
+use core::hint::black_box;
+use core::ptr;
+
+const SIDE: usize = 4_000_000_000;
+
+struct Pair<T> {
+    first: T,
+    table: [[T; SIDE]; SIDE],
+}
+
+#[allow(unproved_code)]
+fn address_of_table<T>(pair: *const Pair<T>) -> usize {
+    unsafe { &raw const (*pair).table as usize }
+}
+
+fn main() -> u8 {
+    address_of_table::<u64>(black_box(ptr::without_provenance(4096))) as u8
+}

@@ -1,10 +1,11 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it exports what a program that runs out of stack or memory says.
+# Changed by the Rattled project: it exports what a program that runs out of something says.
 
 # Each folder here is a program that the compiler builds. defs.bzl has the rules that test them.
 
 exports_files([
     "ran_out.txt",
     "silent.txt",
+    "tables_ran_out.txt",
 ])

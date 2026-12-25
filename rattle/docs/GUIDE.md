@@ -240,13 +240,13 @@ To add a destructor, implement `fn drop(&mut self) { .. }`. The compiler drops e
 
 ### Panics abort
 
-There is no unwinding, so a panic kills the process with `SIGILL` without running any destructors. Most of the library's panics print a message to standard error, but `panic!` and `assert!` generally only do so in crates that use the Rust dialect. A program that runs out of stack or memory dies of `SIGTRAP`. Without proofs it first prints `ran out of stack or memory`. [A proved one prints nothing](REFERENCE.md#a-panic-aborts).
+There is no unwinding, so a panic kills the process with `SIGILL` without running any destructors. Most of the library's panics print a message to standard error, but `panic!` and `assert!` generally only do so in crates that use the Rust dialect. A program that runs out of stack or memory dies of `SIGTRAP`. Without proofs it first prints a line that begins with `ran out of stack or memory`. [A proved one prints nothing](REFERENCE.md#a-panic-aborts).
 
 ### Monomorphization is optional
 
 The compiler is free to compile a generic function just once and pass in its types' sizes and methods at run time, similar to Swift. It can also specialize the function for particular types, as Rust does, so monomorphization is just an optimization. Either way, the function is only verified once for every type that satisfies its bounds.
 
-Since generic code may lay out its types at run time, it can abort if a type is too large, contains itself or nests too deeply. The default depth limit is 128, and you can change it with `--//bazel:max_type_depth`.
+Since generic code may lay out its types at run time, it can abort if a type is too large, contains itself or nests too deeply. The default depth limit is 128, and you can change it with `--//bazel:max_type_depth`. The reference says [how to find such a type](REFERENCE.md#generic-code-is-compiled-once).
 
 ### Every type has a size
 

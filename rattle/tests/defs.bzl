@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name
-# its edition, and what a program that runs out of stack or memory says is checked, and an errors
+# its edition, and what a program says that runs out of something is checked, and an errors
 # test can have module files or be of a crate that nothing proves.
 
 """Rules for testing the compiler on whole programs."""
@@ -141,7 +141,7 @@ def verdict_test(name, program, tags = [], **kwargs):
         fail("%s isn't proved" % program)
     _verdict_test(name = name, program = program, size = "small", tags = tags, **kwargs)
 
-def program_test(name, status = 0, input = None, output = None, interpret = True, seeds = 0, optimize_too = False, loopback = False, ulimits = ["-s 8192"], arguments = [], variables = {}, signal = None, **kwargs):
+def program_test(name, status = 0, input = None, output = None, interpret = True, seeds = 0, optimize_too = False, loopback = False, ulimits = ["-s 8192"], arguments = [], variables = {}, signal = None, said = "//tests:ran_out.txt", **kwargs):
     """Builds the program NAME. NAME_test runs it on these arguments, or else on a scratch directory, with
     these `ulimit` options and environment variables, and checks its status and output.
 
@@ -154,11 +154,11 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     With `loopback`, its tests need a network of their own, so they run only when named.
     So do those of a program that names a `processor`, which the machine may lack.
     With a `signal`, they send the program that one once it has printed something.
-    An unproved program that is `OVERFLOWED` has to say so on standard error, and a proved one says nothing.
+    An unproved program that is `OVERFLOWED` has to say what is in `said` on standard error, and a proved one says nothing.
     """
     errors = None
     if status == OVERFLOWED:
-        errors = "//tests:silent.txt" if kwargs.get("proved", True) else "//tests:ran_out.txt"
+        errors = "//tests:silent.txt" if kwargs.get("proved", True) else said
     rattle_binary(name = name, **({"fallback": False} | kwargs))
     kwargs.pop("fuel", None)
     programs = [name]

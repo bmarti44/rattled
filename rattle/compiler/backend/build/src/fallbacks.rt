@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a note says that a call may abort for its types.
 
 //! The functions that a build left less optimized than the rest.
 
@@ -233,7 +234,9 @@ fn of_copy(missed: Missed) -> &'static str {
         Missed::NoBody => "its crate doesn't export its body",
         Missed::Coroutine => "it is a coroutine that has no plain form",
         Missed::UnknownConstant => "a copy of it reads a constant whose value isn't known",
-        Missed::LargeType => "a copy of it has a type that is too large or too deep",
+        Missed::LargeType => {
+            "a copy of it has a type that is too large or too deep, so a call of it may abort"
+        },
         Missed::Undeclared => "a copy of it names a type or an impl that isn't declared",
         Missed::SameHash => "two generic arguments have the same hash",
         Missed::LocalsGrew => "the locals of a copy of it grew past their limit",

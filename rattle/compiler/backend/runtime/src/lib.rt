@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and says that it
-// ran out of stack or memory.
+// Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and says what it
+// ran out of, or that generic code needed a type with no layout.
 
 //! What a program needs in order to run on x86-64 Linux with no libc: a way to start, and a routine
 //! for each MIR operation that calls the kernel.
@@ -57,6 +57,10 @@ pub use thread::{
 };
 pub use wanted::Calls;
 
+/// Where the tables' routines go in place of `_overflow`, in a program that may say why it dies. They
+/// have no routine with this number.
+pub const TABLE_OVERFLOW: Runtime = Runtime::Table(252);
+
 /// Who starts a program.
 #[derive(Clone, Copy)]
 pub enum Starter {
@@ -96,8 +100,8 @@ pub fn object(
 }
 
 /// The same for a link with no theorem, whose program libc may start. Unless it was proved before
-/// that link, it checks what it needs as it starts, and says that it ran out of stack or memory
-/// before it dies.
+/// that link, it checks what it needs as it starts, and says what it may have run out of before it
+/// dies.
 pub fn unproved_object(
     main: Declaration,
     starter: Starter,
@@ -121,7 +125,13 @@ pub fn unproved_object(
         reserve as i32,
         fills,
     );
-    let overflow = if is_proved { breakpoint() } else { message_and_breakpoint() };
+    let overflow = if is_proved {
+        breakpoint()
+    } else {
+        message_and_breakpoint(
+            b"ran out of stack or memory, or needed a type that is too large or nests too deeply\n",
+        )
+    };
     with_start(main, calls, fills, start, overflow, tables, reserve)
 }
 
@@ -232,10 +242,20 @@ fn breakpoint() -> Code
 }
 
 /// The same after one line on standard error. It uses no stack, since `rsp` may be below that here.
-fn message_and_breakpoint() -> Code {
+fn message_and_breakpoint(line: &[u8]) -> Code
+    requires { length line.now ≤ 128 }
+{
     let mut asm = Assembler::new();
-    report::say(&mut asm, b"ran out of stack or memory\n", &breakpoint());
+    report::say(&mut asm, line, &breakpoint());
     asm.finish_short()
+}
+
+/// Defines [`TABLE_OVERFLOW`].
+pub fn table_overflow() -> Definition {
+    let code = message_and_breakpoint(
+        b"generic code needed a type that is too large or nests too deeply (--max-type-depth), or its tables are full (--table-space)\n",
+    );
+    routine(TABLE_OVERFLOW, "_table_overflow", code)
 }
 
 /// A `struct sigaction` whose handler is `SIG_IGN`. It lies among the code, which never changes.

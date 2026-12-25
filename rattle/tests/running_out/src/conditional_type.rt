@@ -1,0 +1,33 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! It calls foreign code, so its verdict is conditional, and `first` needs a type that is too large.
+
+use core::hint::black_box;
+
+const SIDE: usize = 4_000_000_000;
+
+unsafe extern "C" {
+    safe fn htons(x: u16) -> u16;
+}
+
+fn make<T>() -> T {
+    loop {}
+}
+
+fn take<T>(_value: T) -> u8 {
+    loop {}
+}
+
+fn first<T>(is_wanted: bool) -> u8 {
+    if is_wanted {
+        let table: [[T; SIDE]; SIDE] = make();
+        return take(table);
+    }
+    7
+}
+
+fn main() -> u8 {
+    htons(1);
+    first::<u64>(black_box(false))
+}

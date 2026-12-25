@@ -1,0 +1,7 @@
+error: this uses a type that is too large, nests too deeply or holds too many others
+  --> nested_type.rt:10:1
+   |
+10 | fn main() -> u8 {
+   | ^
+
+found 1 error

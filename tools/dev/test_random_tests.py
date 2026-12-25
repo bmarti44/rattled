@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -117,6 +118,15 @@ class Pruning(unittest.TestCase):
         self.assertIn("a();", rattle)
         self.assertNotIn("a();", rust)
         self.assertEqual(rattle.index("c();"), rust.index("c();"))
+
+
+class Ending(unittest.TestCase):
+    def test_what_our_programs_say_as_they_run_out(self):
+        for name in ("ran_out.txt", "tables_ran_out.txt"):
+            said = (Path(__file__).resolve().parents[2] / "rattle/tests" / name).read_bytes()
+            ended = subprocess.CompletedProcess([], -5, b"", said)
+            with self.subTest(name), mock.patch("subprocess.run", return_value=ended):
+                self.assertEqual(random_tests.execute(["program"], ".")[0], "ran out of stack")
 
 
 class Judging(unittest.TestCase):

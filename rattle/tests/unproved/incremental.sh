@@ -192,7 +192,7 @@ rebuild 46
 echo 'pub fn get() -> u8 { deep(&0) } fn deep(above: &u8) -> u8 { let here = *above; deep(&here) | *above }' > inner.rs
 rebuild 133
 ./app 2> said || true
-[[ $(< said) == 'ran out of stack or memory' ]]
+[[ $(< said) == 'ran out of stack or memory, '* ]]
 cp plain inner.rs
 rebuild 46
 

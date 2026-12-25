@@ -5,7 +5,7 @@ upcast:
 growing:
   `app::nest` stays shared in `app::nest` (the MIR optimizer: the plan has no copy for these arguments)
 huge:
-  `app::fill` stays shared in `app::f` (the MIR optimizer, which started over: a copy of it has a type that is too large or too deep)
+  `app::fill` stays shared in `app::f` (the MIR optimizer, which started over: a copy of it has a type that is too large or too deep, so a call of it may abort)
 long:
 long and deep:
   `app::f` gets no specializing or inlining (the MIR optimizer: it has too many statements for how deeply they nest)
