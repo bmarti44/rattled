@@ -1,7 +1,8 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Prints the order in which two maps walk the same keys. With an argument, it fixes the seeds first.
+//! Prints the order in which a map walks some keys, and on a second line that in which a set of the other kind
+//! does. With an argument, it fixes the seeds first.
 
 use std::collections::HashMap;
 use std::collections::hash_map::fix_seeds;
@@ -17,9 +18,13 @@ fn main() {
         loose.insert(key, ());
         lawful.insert(key);
     }
-    let mut line = String::new();
-    for key in loose.keys().chain(&lawful) {
-        line.push_str(&format!(" {key}"));
+    let mut lines = String::new();
+    for key in loose.keys() {
+        lines.push_str(&format!(" {key}"));
     }
-    println!("{line}");
+    lines.push('\n');
+    for key in &lawful {
+        lines.push_str(&format!(" {key}"));
+    }
+    println!("{lines}");
 }
