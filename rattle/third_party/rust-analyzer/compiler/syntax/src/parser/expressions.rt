@@ -57,7 +57,7 @@ pub(super) fn binary(parser: &mut Parser<'_>, lowest: u8, structs: bool)
     ensures { Begins (binary lowest structs) (rank 11) parser.old parser.new }
 {
     if at_prefixed_range(parser, lowest) {
-        parser.fail(Error::Expected(OpenParen));
+        parser.fail(Error::PrefixedRange);
     } else if at_range(parser) {
         let start = parser.mark();
         parser.absent();

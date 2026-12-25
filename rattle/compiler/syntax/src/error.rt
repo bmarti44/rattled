@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error for a range after a prefix.
 
 //! Syntax errors.
 
@@ -21,6 +22,8 @@ pub enum Error {
     ContractWord(TokenKind),
     /// `a < b < c`
     ChainedComparison,
+    /// `&..3`
+    PrefixedRange,
     UnclosedBrace,
     /// antt is only read from source text.
     AnttInMacro,
