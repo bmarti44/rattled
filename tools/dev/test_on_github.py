@@ -98,6 +98,7 @@ class OnGithub(unittest.TestCase):
     def test_a_package_that_is_not_there(self):
         good = ("//...", "//compiler", "//compiler:verdicts", "//compiler/backend/link/...", "//library/std:all")
         self.assertEqual([on_github.is_there(target) for target in good], [True] * len(good))
+        self.assertFalse(on_github.is_there("//tests/errors/dialect/..."))  # a folder of files that are no package
         for target in ("//compiler/link/...", "//compiler/link:link_test", "//compiler/link"):
             with self.assertRaisesRegex(SystemExit, rf"no package for {target}\n  Look: .*'\*/link/\*BUILD.bazel'"):
                 on_github.test("--norun_validations", target)

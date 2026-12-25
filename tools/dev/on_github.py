@@ -113,7 +113,7 @@ def is_there(target):
     package, _, _ = target.removeprefix("//").partition(":")
     whole = package.endswith("...")
     folder = pinned.ROOT / "rattle" / package.removesuffix("...")
-    return folder.is_dir() if whole else (folder / "BUILD.bazel").is_file()
+    return any(folder.rglob("BUILD.bazel")) if whole else (folder / "BUILD.bazel").is_file()
 
 
 def find(*targets):
