@@ -1,6 +1,7 @@
+<!-- Changed by the Rattled project: what else runs these. -->
 # The reference's tests
 
-Run these after a change to the reference, the grammar or the library. A change to `core` alone can make the reference miscompile, and `../check.sh` doesn't see that.
+Run these after a change to the reference, the grammar or the library. A change to `core` alone can make the reference miscompile, and `../check.sh` doesn't see that. `./dev test` without targets runs them too, which takes half an hour with 4 processors.
 
 ```sh
 RUN_UNDER=COMMAND reference/tests/run.sh
