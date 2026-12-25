@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and refuses a
 // value that a tactic chooses in `specs/` and a name with two meanings, but not in `lemmas/`.
+// An error's words depend on whether the compiler wrote what is at fault.
 
 //! The result of a check.
 
@@ -226,9 +227,10 @@ pub(crate) fn errors_in(
 
     let found = module.decls.iter().flat_map(|decl| &decl.errors);
     for error in found.chain(&module.stopped).filter(|error| is_cause(error)) {
+        let is_written = !matches!(module.placed(error.span), Placed::Host(_));
         errors.push(Error {
             is_undefined: error.hosts() == Some(UNDEFINED),
-            ..error_at(error.span, explain(error))
+            ..error_at(error.span, explain(error, is_written))
         });
     }
 

@@ -17,7 +17,7 @@ Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide l
 2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions. A small crate takes seconds, so run it after each edit. To see what a contract means and not how it reads, run `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain`. A PREFIX has `-` where the path has `::`, and `impl-` before the type of an impl's method: `lists-find`, `lists-impl-List-len`.
 3. The output names each open goal, the facts that it may use, and the text to paste. Never guess a name: copy it. For long output, first filter with `grep -E '^error|^    goal'`.
 4. Give every loop its invariant first. Then see what the tactic leaves.
-5. For each goal that is left, ask whether it is true from the printed facts. If not, strengthen an invariant or a callee's `ensures`, since a caller never sees a body. If so, add a lemma to the tactic's rule set, or answer that one goal.
+5. For each goal that is left, ask whether it is true from the printed facts. Under one that isn't, there may be values that break it, as `the goal is false for low = 255, high = 1`. If it is false, strengthen an invariant or a callee's `ensures`, since a caller never sees a body. If it is true, add a lemma to the tactic's rule set, or answer that one goal.
 6. You are done when `bazel build` exits with 0. `.dev` gives no verdict, and leaves tests to `NAME.tests.dev`.
 
 Open goals are normal, and most proofs come to a few short lemmas by induction. A missing library lemma is no dead end: state it and prove it. Close goals one at a time, and expect twenty runs or more. Under a time limit, read the clock with `date` instead of guessing, and use the time that is left.

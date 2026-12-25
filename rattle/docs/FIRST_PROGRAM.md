@@ -52,15 +52,13 @@ error: `midpoint` has goals that its tactic doesn't prove
  --> midpoint/src/main.rt:7:1
 ...
     goal overflow_add-result, line 8 : (args.low + args.high) < (2 ^ 8)
-...
-      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.low known.args.high) (Prim.Native.Nat.◌^◌ 2 8)`, at `known.args.low`
-      -- = `255`, `known.args.high` = `1`
+      -- the goal is false for low = 255, high = 1
 ```
 
 - **The goal** is what Rattle has to know: on line 8, `low + high` is less than 2^8, which is 256.
-- **The last two lines** say when that is false: if `low` is 255 and `high` is 1.
+- **The last line** says for which values that is false. Lines below it have more on this, and you can skip them.
 
-So the goal is false, and the code has to change. Leave `main` as it is, and let `midpoint` halve first and then add:
+So the code has to change. Leave `main` as it is, and let `midpoint` halve first and then add:
 
 ```rattle
 fn midpoint(low: u8, high: u8) -> u8 {
@@ -94,11 +92,10 @@ fn midpoint(low: u8, high: u8) -> u8
 
 ```
     goal returns, line 10 : ⟦result ≡ (low + high) / 2⟧ where low = args.low, high = args.high, result = (args.low / 2) + (args.high / 2)
-...
-      -- `known.args.low` = `1`, `known.args.high` = `1`, `Prim.Native.Nat.◌%◌ known.args.low 2` = `1`, `Prim.Native.Nat.◌%◌ known.args.high 2` = `1`, `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ known.args.low known.args.high) 2`
+      -- the goal is false for low = 1, high = 1
 ```
 
-The goal is now about what `midpoint` returns. It fails if `low` and `high` are both 1: the halves are 0 and 0, so the result is 0 and not 1. Two odd numbers lose a half each.
+The goal is now about what `midpoint` returns. It is false if `low` and `high` are both 1: the halves are 0 and 0, so the result is 0 and not 1. Two odd numbers lose a half each.
 
 Go up from `low` by half of the distance instead. That needs `low` to be the smaller one, or `high - low` would go below zero. A `requires` clause makes that the caller's duty:
 

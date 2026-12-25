@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: tests of how a contract's text is read, of a variable's name,
-// of a tactic in `lemmas/`, and of names with two meanings.
+// of a tactic in `lemmas/`, of names with two meanings, and of how a false goal is reported.
 
 //! A build in three steps: the first states a claim, the second proves it, and the last uses it.
 
@@ -154,6 +154,51 @@ fn blames_a_snippet_for_an_open_level() {
         assert!(error.message().contains("level open"), "{error:?}");
         assert_eq!(error.location_id(), expected);
     }
+}
+
+#[test]
+fn says_first_for_which_values_a_goal_is_false() {
+    let refusal = |claim: &str, text: &str| {
+        let error = prove("First", &state(claim).unwrap(), text).unwrap_err();
+        let message = error.message().to_string();
+        assert!(message.contains("`grind_qf`: the goal does not follow"), "{message}");
+        // The author wrote this call, and can do that.
+        assert!(message.contains("bring in a hypothesis"), "{message}");
+        message
+    };
+    for tactic in ["grind_qf", "first_of (grind_qf, grind)"] {
+        let message = refusal("n ≤ 2", &format!("pub proof : claim\nproof n = {tactic}"));
+        assert!(message.starts_with("the goal is false for n = 3\n"), "{message}");
+    }
+
+    // A goal's facts are the fields of `known`. Two variables may share a name.
+    for (fact, expected) in [
+        ("known.args.low ≤ known.loop-i.i", ["low = 1", " i = 0"]),
+        ("known.args.i ≤ known.loop-i.i", ["args.i = 1", "loop-i.i = 0"]),
+    ] {
+        let text = format!(
+            "from Prim.Native.Nat use ℕ, ◌≤◌
+fact : (known : record {{args : record {{low : ℕ; i : ℕ}}; loop-i : record {{i : ℕ}}}}) → {fact}
+fact known = grind_qf
+{BY_OMEGA}"
+        );
+        let message = refusal("n ≤ n + 1", &text);
+        let first = message.lines().next().unwrap();
+        assert!(first.starts_with("the goal is false for ") && !first.contains("known"), "{message}");
+        assert!(expected.iter().all(|it| first.contains(it)), "{message}");
+        assert!(!first.contains("others"), "{message}");
+    }
+
+    // antt shows at most 24 of them.
+    let names = Vec::from_iter((0..30).map(|i| format!("x{i}")));
+    let text = format!(
+        "from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌\nfact : ({} : ℕ) → {} ≤ 2\nfact {} = grind_qf\n{BY_OMEGA}",
+        names.join(" "),
+        names.join(" + "),
+        names.join(" ")
+    );
+    let message = refusal("n ≤ n + 1", &text);
+    assert!(message.lines().next().unwrap().ends_with(", and others"), "{message}");
 }
 
 #[test]
