@@ -287,19 +287,24 @@ def refused_lines(report):
     return places
 
 
-def blank_refused(program, report):
-    if "#[allow(unproved_code)]" in report:  # Else each line with unsafe code would go, and nothing would say so.
-        raise Stuck("Rattle wants a proof of a line", report)
-    blamed = {(Path(file).stem, line - 1) for file, line in refused_lines(report)}
+def blamed_lines(program, report):
+    """The crate and index of each line that a report blames, if the program can go without it."""
     lines = {
         (name, index)
         for name, text in program.crates.items()
         for index, line in enumerate(text)
         if line not in ("", ALLOWED, DIALECT)
     }
-    if not blamed & lines:
+    return lines & {(Path(file).stem, line - 1) for file, line in refused_lines(report)}
+
+
+def blank_refused(program, report):
+    if "#[allow(unproved_code)]" in report:  # Else each line with unsafe code would go, and nothing would say so.
+        raise Stuck("Rattle wants a proof of a line", report)
+    blamed = blamed_lines(program, report)
+    if not blamed:
         raise Stuck("refused" if report.startswith("{") else "Rattle refused it and named none of its lines", report)
-    for name, index in blamed & lines:
+    for name, index in blamed:
         program.blank(name, index)
 
 
@@ -359,10 +364,12 @@ class Compilers:
             refusable += [self.rust(name, others) for name, others in needs.items()]
         while True:
             program.write(folder)
-            report = next(filter(None, (step(command, folder) for command in refusable)), "")
+            reports = filter(None, (step(command, folder) for command in refusable))
+            report = next(reports, "")
             if not report:
                 break
-            blank_refused(program, report)
+            # Rattle blames no line for an `async fn` that awaits itself. Rust does, if it refuses the program too.
+            blank_refused(program, report if blamed_lines(program, report) else next(reports, report))
 
         rest = [self.build(topic, way) for way in ways_to_run(topic) if way in BUILDS]
         for name, others in needs.items():
