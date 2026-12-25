@@ -183,6 +183,7 @@ A call *opens* a `dyn` if it needs the hidden type: the method is `final`, takes
 - Opening a `dyn` whose trait has a const parameter or a generic associated type.
 - Opening a `dyn` that has a method with a ghost parameter or starred clauses.
 - Using a method whose types depend on the impl that a `dyn` hides. An example takes a `View<Self>`, where `View` holds an associated type. Passing on the hidden type's bound, as a `final` method does, uses it.
+- Opening a `dyn` to call a method that has a `where` of its own, if a supertrait of that bound has ghost members. An example is `fn g(&self, k: &K) where K: Key` in `trait Keeps<K: Law>`, with `trait Key: Law`. The `dyn` has the default members for `K: Law`, and the impl has its own. Call it on the type itself.
 - Using an opened `dyn`'s hidden type as `Copy`.
 - Passing an opened `dyn`'s hidden type for a `Clone` bound, if its trait has ghost members.
 - Passing on an opened `dyn`'s bound on its associated type, if that has clauses or outlasts the `dyn`.

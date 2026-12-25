@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error names a bound that an opened `dyn` knows only at its default members.
 
 //! Calls.
 
@@ -33,7 +34,12 @@ use crate::terms::expr::{Expr, Node, plus};
 use crate::terms::instances::Type;
 use base::ItemId;
 use statements::Summary;
-use types::{Access, ContentRef, Head, Lifetime, Scalar, TypeRef};
+use types::{
+    Access, ContentRef, GhostMembers, Head, Lifetime, OwnerRef, ParameterRef, Scalar, TypeRef,
+};
+
+const BOUND_BESIDE_DYN: &str =
+    "a call through a `dyn` of a method whose own bound has a supertrait with ghost members, which the `dyn` knows only at their defaults; call it on the type itself";
 
 #[derive(Drop)]
 struct Resolved<'a> {
@@ -228,6 +234,30 @@ impl<'a> Builder<'a> {
         self.call_by_name(variable, callee, operands, step)
     }
 
+    /// Whether this calls an opened `dyn`'s `final` method that has a bound of its own with ghost members. A `dyn` gives
+    /// a bound on its trait's parameter the default members, and the impl that meets the method's bound has others.
+    fn is_bound_beside_dyn(&self, called: &Called<'a>) -> bool {
+        let (method, mut is_opened) = (called.function.declared, false);
+        for it in &called.arguments {
+            is_opened |= matches!(it.head, Head::Parameter(index) if self.is_opened(index));
+        }
+        if !is_opened || !matches!(method.owner(), OwnerRef::Final(_)) {
+            return false;
+        }
+
+        let first = method.item().generics().inherited() as usize;
+        for parameter in method.item().parameters().iter().skip(first) {
+            if let ParameterRef::Witness(bound) = parameter {
+                for above in &bound.of.implied_bounds() {
+                    if above.of.ghosts() != GhostMembers::Absent {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn call_by_name(
         &mut self,
         variable: Variable<'a>,
@@ -248,6 +278,9 @@ impl<'a> Builder<'a> {
         } = self.resolve(callee)?;
         let meaning = self.with_members_at_entry(meaning);
         self.check_assumed(&called)?;
+        if self.is_bound_beside_dyn(&called) {
+            self.doubt = self.doubt.or(Some(BOUND_BESIDE_DYN));
+        }
         let is_locking = called.function.summary().is_locking
             && !called.function.summary().is_plain;
 

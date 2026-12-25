@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `bound_of_its_own` is new.
 
 //! Calling through a `dyn`.
 
@@ -371,5 +372,48 @@ pub mod borrowed_again {
             number = 2;
             borrow = &number;
         }
+    }
+}
+
+// Limit: Opening a `dyn` to call a method that has a `where` of its own, if a supertrait of that bound has ghost members.
+// Error: a method whose own bound has a supertrait with ghost members
+pub mod bound_of_its_own {
+    pub trait Law {
+        ghost law: { ℕ } = { 0 };
+    }
+
+    pub trait Key: Law {
+        fn key(&self) -> u8
+            ensures { result ≡ Self-Law.law };
+    }
+
+    impl Law for u8 {
+        ghost law = { 1 };
+    }
+
+    impl Key for u8 {
+        fn key(&self) -> u8 {
+            1
+        }
+    }
+
+    pub trait Keeps<K: Law> {
+        fn name(&self) -> u8;
+
+        final fn g(&self, k: &K) -> u8
+        where
+            K: Key,
+            ensures { result ≡ K-Law.law }
+        {
+            k.key()
+        }
+    }
+
+    pub fn case(it: &dyn Keeps<u8>) -> u8 {
+        it.g(&5u8)
+    }
+
+    pub fn fine<T: Keeps<u8>>(it: &T) -> u8 {
+        it.g(&5u8)
     }
 }
