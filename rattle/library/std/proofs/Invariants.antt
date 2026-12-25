@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the module `read` is `reading`.
+-- Changed by the Rattled project: the module `read` is `reading`, and a slice of `Cow`s can be joined.
 
 -- What std's goals are stated with, besides its contracts.
 mod invariants {𝓁} where
@@ -250,8 +250,10 @@ pub from Rattle.std.crate.invariants.Vec {𝓁} use
     slice-cached_keys-sort_by_keys, slice-cached_keys-turn_cycle,
     slice-copies-impl-JoinSlices-S-for-a-Vec-T-join, slice-copies-impl-JoinSlices-S-for-a-b-T-join,
     slice-copies-impl-JoinSlices-S-for-a-T-N-join,
+    slice-copies-impl-JoinSlices-S-for-a-CowSlice-b-T-join,
     slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_lowercase,
     slice-copies-impl-ToAsciiCase-for-a-u8-to_ascii_uppercase, slice-impl-Concat-for-a-Vec-T-concat,
-    slice-impl-Concat-for-a-b-T-concat, slice-impl-Concat-for-a-T-N-concat, slice-copies-joined_len
+    slice-impl-Concat-for-a-b-T-concat, slice-impl-Concat-for-a-T-N-concat,
+    slice-impl-Concat-for-a-CowSlice-b-T-concat, slice-copies-joined_len
 pub from Rattle.std.crate.invariants.Env {𝓁} use
     env-after_name, env-strings-first_variable, env-try_args, env-var_bytes
