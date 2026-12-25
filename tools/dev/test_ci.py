@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -96,6 +97,19 @@ esac
                 command = [CI / "compiler-inputs", "image"]
                 hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 2)
+
+    def test_no_crate_reads_what_the_image_leaves_out(self):
+        left_out = re.compile("".join(re.findall(r"left_out\+?='(.*)'", (CI / "compiler-inputs").read_text())))
+        crates = ["antt", "rattle/compiler/antt-facade", "rattle/bootstrap/image"]
+        listed = ["git", "ls-files", *(f"{crate}/*{kind}" for crate in crates for kind in (".rs", "Cargo.toml"))]
+        files = subprocess.run(listed, cwd=CI.parents[1], check=True, capture_output=True, text=True).stdout.split()
+        for file in files:
+            if re.search("/(tests|third_party)/", file):
+                continue
+            text = (CI.parents[1] / file).read_text(encoding="utf-8")
+            for named in re.findall(r'(?:\binclude\w*!\(\s*|\bpath\s*=\s*)"(.*?)"', text):
+                place = os.path.normpath(os.path.join(os.path.dirname(file), named))
+                self.assertIsNone(left_out.match(place), f"{file} reads {place}")
 
     def test_the_libraries_that_we_ship(self):
         with tempfile.TemporaryDirectory() as folder:
