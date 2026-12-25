@@ -11,7 +11,7 @@ def _release_impl(ctx):
     crates = [it[ProofInfo] for it in ctx.attr.crates]
     theorems = depset(transitive = [it.theorems for it in crates], order = "postorder").to_list()
     code = depset(transitive = [it[OutputGroupInfo].code for it in ctx.attr.crates]).to_list()
-    library = code + theorems + [it.contracts for it in crates]
+    library = code + theorems + [file for it in crates for file in [it.contracts, it.passed_on]]
 
     # A verdict takes the crates in this order.
     names = [file.basename.removesuffix(".theorem") for file in theorems]
