@@ -159,7 +159,8 @@ pub(crate) fn is_level(attribute: Attribute<'_>) -> bool {
     )
 }
 
-/// The level that an attribute of this name sets. As `warn` has no effect, it allows the code.
+/// The level that an attribute of this name sets. As `warn` has no effect, it allows the code. For
+/// `unproved_code` only `allow` does.
 fn level_named(attribute: &str) -> Option<Level> {
     match attribute {
         "allow" | "expect" | "warn" => Some(Level::Allowed),
@@ -176,6 +177,26 @@ fn has_word(text: &str, word: &str) -> bool {
         if spelling == word {
             return true;
         }
+        position = start.saturating_add(spelling.len());
+    }
+    false
+}
+
+/// Whether an argument of the attribute is this word and nothing else.
+fn has_argument(attribute: &str, word: &str) -> bool {
+    let (mut position, mut depth, mut before, mut is_alone) = (0, 0u32, "", false);
+    while let (start, Some((_, spelling))) = syntax::token_after(attribute, position) {
+        if is_alone && matches!(spelling, "," | ")") {
+            return true;
+        }
+        // The arguments are in the attribute's brackets and in their own.
+        is_alone = spelling == word && depth == 2 && matches!(before, "(" | ",");
+        match spelling {
+            "(" | "[" | "{" => depth = depth.saturating_add(1),
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        before = spelling;
         position = start.saturating_add(spelling.len());
     }
     false
@@ -207,13 +228,20 @@ fn after(input: Input<'_>, attribute: Span, name: Span, outer: Lints, errors: &m
         return outer;
     };
     let is_for_unsafe = has_word(written.as_str(), "unsafe_code");
-    let is_for_unproved = has_word(written.as_str(), "unproved_code");
+    let mut is_for_unproved = has_word(written.as_str(), "unproved_code");
     if input.origin_at(name.start()) != Origin::Source {
         // A macro's `allow` is for what it writes itself.
         if level != Level::Allowed && (is_for_unsafe || is_for_unproved) {
             errors.push((attribute, Error::LevelInMacro));
         }
         return outer;
+    }
+    if is_for_unproved && level == Level::Allowed {
+        let is_allow = input.part(name).is_some_and(|it| it.as_str() == "allow");
+        if !is_allow || !has_argument(written.as_str(), "unproved_code") {
+            errors.push((attribute, Error::NoPermission));
+            is_for_unproved = false;
+        }
     }
 
     let mut lints = outer;
