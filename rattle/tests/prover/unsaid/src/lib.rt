@@ -176,14 +176,11 @@ pub const fn half(n: u8) -> u8
     n / 2
 }
 
-/// The build runs this call, which nothing checks.
-pub const HALF_OF_100: u8 = half(100);
+/// The build runs this call. Whoever writes `unsafe` vouches for its clause, which is broken here.
+pub const HALF_OF_100: u8 = unsafe { half(100) };
 
 pub fn half_of_100() -> u8
     ensures { result ≡ 50 }
 {
     HALF_OF_100
 }
-
-/// Unproved safe code can call it with 100.
-pub static HALF: fn(u8) -> u8 = half;

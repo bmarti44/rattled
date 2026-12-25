@@ -192,14 +192,13 @@ These follow from what a contract is, so they stay. [This crate](../tests/prover
 
 - A generic function's `#[total]` or `#[never_panics]` holds only if its bounds' methods have that mark, and implied bounds count. Under `trait Finds<K: Tr>`, a `#[total]` function with `Q: Finds<u8>` may loop at every `Q`, if `Tr` has clauses and a method of `impl Tr for u8` lacks the mark.
 - A total function also needs the thread locals that it reaches to be alive, which fails only in a destructor.
-- A library's theorem doesn't show the `requires` of a function that one of its statics, or an impl's constant, points to. Proved code can't call it that way, but unproved safe code can.
 - A precondition on the locks that a thread holds can contradict itself, and then any body meets the contract. So can any other `requires`. A proved caller shows that it can be met.
 - An impl of `Display` that doesn't state its `shows` promises nothing, so it may return an error. One that does returns an error only if its writer fails, and a `String` never does.
 - A function needn't prove the `Unconditional` on its returned `impl Trait`. A proved caller that relies on it has to.
 
 **A constant's value is computed when the crate is built, and proofs see only that value.** It has to meet its type's invariants.
 
-- A `const fn`'s `requires` doesn't bind a constant that calls it, and an invariant doesn't bind a value that a constant drops. A constant can also call an unproved function, and the verdict doesn't refuse it. No theorem assumes any of these, or that call's `ensures`. To have such a call checked, make it in a `const fn`.
+- No proof shows that a constant keeps the `requires` of a `const fn` that it calls. It needs `unsafe` for that, and whoever writes it vouches for the clause. An invariant doesn't bind a value that a constant drops, and a constant can call an unproved function, which the verdict doesn't refuse. No theorem assumes any of these, or that call's `ensures`. The compiler runs all of it and stops at a fault, and proofs see only the final value. To have such a call proved, make it in a `const fn`.
 - A read-only static, or a constant of a trait or an impl, owes its invariants only where proved code uses it, so a proved library can give unproved code one that breaks them.
 
 ## What is trusted

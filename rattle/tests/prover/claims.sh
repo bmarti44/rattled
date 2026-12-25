@@ -192,11 +192,12 @@ fi
 refused 'fn f(p: (u8, u8)) { match p { (1, x) | (x, 2) if (|| { prove! { ⊥ }; true })() => {} _ => {} } }' 'goal prove' 1
 
 # A static's `dyn` has the default members, and whoever borrows the static owes that each impl keeps them.
+# An `unsafe` in the static doesn't change that.
 refused 'trait Gate { ghost opens: { Self → Type 0 } = { λ _. ⊤ }; fn pass(&self) -> u8 requires { opens self.now }; }
 struct Lock(u8);
 impl Gate for Lock { ghost opens = { λ _. ⊥ }; fn pass(&self) -> u8 { 0 } }
 static SHUT: Lock = Lock(0);
-static GATE: &(dyn Gate + Sync) = &SHUT;
+static GATE: &(dyn Gate + Sync) = unsafe { &SHUT };
 fn gate() -> &'"'"'static (dyn Gate + Sync) { GATE }' 'goal as_dyn-pass' 1
 
 # No clause sees a `Node`'s fields, and it is false that all of its values are equal.

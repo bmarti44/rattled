@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a static names `uncallable` in `unsafe`, so the goal for its pointer is what refuses it.
 
 //! Constants and statics.
 
@@ -315,7 +316,7 @@ pub mod uncallable_in_a_cell {
         requires { ⊥ }
     {}
 
-    static CODE: Mutex<fn()> = Mutex::new(uncallable::<u8>);
+    static CODE: Mutex<fn()> = Mutex::new(unsafe { uncallable::<u8> });
 
     pub fn case() {
         let _code = &CODE;

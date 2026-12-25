@@ -124,6 +124,8 @@ pub enum Error {
     NeedsUnsafe,
     /// In checked code, what isn't checked, or may not be.
     NeedsProof(Asked),
+    /// The same in a constant or a static of proved code, which the compiler runs.
+    NothingProves(Asked),
     /// In checked code, an `unsafe` block in a safe function or closure whose contract asks for a proof.
     RestsOnContract,
     ThreadLocalInConstant,

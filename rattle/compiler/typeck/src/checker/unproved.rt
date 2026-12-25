@@ -34,6 +34,10 @@ impl<'src> Checker<'src> {
     pub(super) fn check_unproved(&mut self)
         ensures { self.new.cx ≡ self.old.cx }
     {
+        let is_all_proved = !self.cx.settings().is_checked && !self.is_computed;
+        if is_all_proved && self.cx.const_block_spans().is_empty() {
+            return;
+        }
         self.check_unsafe_blocks();
         if !self.is_unsafe {
             self.check_uses();
@@ -65,6 +69,7 @@ impl<'src> Checker<'src> {
             let span = self.cx.span(expr);
             if let Some(asked) = self.needs_proof(expr)
                 && last != Some(span)
+                && self.is_unproved(span)
             {
                 self.report_unproved(span, asked);
                 last = Some(span);
@@ -82,11 +87,34 @@ impl<'src> Checker<'src> {
         }
     }
 
+    /// Whether no theorem covers the code there. Proofs see only the value that a constant gets. A closure in one has a
+    /// proof, unless it is in checked code.
+    fn is_unproved(&self, span: Span) -> bool {
+        if self.cx.settings().is_checked {
+            return true;
+        }
+        let (mut is_computed, mut least) = (self.is_computed, u32::MAX);
+        for index in 0..self.cx.len() {
+            let expr = self.cx.nth(index);
+            let (around, kind) = (self.cx.span(expr), self.cx.kind(expr));
+            let is_block = matches!(kind, ExprKind::Value(_)) && self.cx.is_constant(expr);
+            if (is_block || matches!(kind, ExprKind::Closure(_)))
+                && is_in(span, around)
+                && span.len() < around.len()
+                && around.len() < least
+            {
+                (is_computed, least) = (is_block, around.len());
+            }
+        }
+        is_computed
+    }
+
     fn report_unproved(&mut self, span: Span, asked: Asked)
         ensures { self.new.cx ≡ self.old.cx }
     {
         if !self.unsafe_blocks.iter().any(|block| is_in(span, *block)) {
-            self.report(span, Error::NeedsProof(asked));
+            let is_checked = self.cx.settings().is_checked;
+            self.report(span, if is_checked { Error::NeedsProof(asked) } else { Error::NothingProves(asked) });
         }
     }
 
@@ -115,7 +143,7 @@ impl<'src> Checker<'src> {
     /// In checked code, a function of the crate's own is too, so nothing can go wrong in it. But a trait's
     /// method may run another crate's impl, which may rest on what the trait says.
     fn asks_for_proof(&self, id: ItemId) -> bool {
-        let is_own = self.cx.is_local(id);
+        let is_own = self.cx.settings().is_checked && self.cx.is_local(id);
         if let Some(item) = self.cx.items().find(id)
             && let ItemKind::Function(it) = item.kind()
         {

@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: in checked code, no `unsafe` block rests on a contract; who tells a closure its trait.
+// Changed by the Rattled project: in checked code, no `unsafe` block rests on a contract; who tells
+// a closure its trait, and in checked code, no `unsafe` block rests on a contract; and it notes
+// which bodies the compiler runs.
 
 //! The function itself, and closures.
 
@@ -249,6 +251,7 @@ impl<'src> Checker<'src> {
         };
         let value_ty = self.own_type(source.span(), item, declared);
         self.is_constant = item.constant().is_some();
+        self.is_computed = true;
 
         if matches!(kind, ItemKind::Static(_))
             && let Some(sync) = self.cx.lang(LangItem::Sync)
@@ -272,6 +275,7 @@ impl<'src> Checker<'src> {
         ensures { Grows self.old.cx self.new.cx × HasClosure self.new.cx result }
     {
         self.offset = offset;
+        self.is_computed = true;
         self.cx.set_offset(offset);
         self.forbid_return();
 

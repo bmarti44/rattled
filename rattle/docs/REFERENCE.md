@@ -222,7 +222,7 @@ Ending assumes that no thread is starved. For an `async fn` it means that each p
 
 A clause of several lines has to start below its `{`.
 
-What the compiler computes, such as a constant or an array's length, is run and not proved. So its calls prove no `requires` and assume no `ensures`. A fault in that run is an error, and proofs see only the final value, which has to meet its type's invariants. To have such a call checked, make it in a `const fn`. A constant that holds a tuple or another crate's type, such as `(1 + 1, 2)`, has its operators' goals instead, unless its rule has `const_eval = True`.
+What the compiler computes, such as a constant or an array's length, is run and not proved. So its calls assume no `ensures`, and one of a function that asks for a proof needs `unsafe`, in a proved crate too. So does a `dyn` there, as in [a program without proofs](#a-program-without-proofs). A fault in that run is an error, and proofs see only the final value. To have such a call proved, make it in a `const fn`. A constant that holds a tuple or another crate's type, such as `(1 + 1, 2)`, has its operators' goals instead, unless its rule has `const_eval = True`.
 
 A clause sees what a `&` points to as `x.now`. For a `&mut`, `x.old` is the value at the call and `x.new` is its value when the borrow ends. For a `&mut [T]`, the two are equally long.
 

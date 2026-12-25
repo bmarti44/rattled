@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: checked code uses what needs a proof only in `unsafe`; closures
-// in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; method lookup
-// can pass over some methods; and a path with an unmet bound gives one error.
+// in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; method
+// lookup can pass over some methods; and a path with an unmet bound gives one error, and checked
+// code and constants use what needs a proof only in `unsafe`; closures in constants, casts to a
+// pointer with `_`, and `?Sized` parameters that are passed on; and method lookup can pass over
+// some methods.
 
 //! The walk over a body. Each submodule has one family of forms.
 
@@ -174,12 +177,14 @@ struct Checker<'src> {
     /// How many places are held for closures that are checked late.
     unfilled: usize,
     is_unsafe: bool,
-    /// In checked code, the `unsafe` blocks so far.
+    /// The `unsafe` blocks so far.
     unsafe_blocks: Vec<Span>,
-    /// Likewise, the bodies of safe functions and closures whose contract asks for a proof.
+    /// In checked code, the bodies of safe functions and closures whose contract asks for a proof.
     asking_bodies: Vec<Span>,
     has_long_array: bool,
     is_constant: bool,
+    /// Whether the compiler runs the body.
+    is_computed: bool,
     is_unreachable: bool,
     /// Why the method lookup that is under way can't be trusted.
     lookup_doubt: Option<Feature>,
@@ -227,6 +232,7 @@ impl<'src> Checker<'src> {
             asking_bodies: Vec::new(),
             has_long_array: false,
             is_constant: false,
+            is_computed: false,
             is_unreachable: false,
             lookup_doubt: None,
             lookup_result: None,

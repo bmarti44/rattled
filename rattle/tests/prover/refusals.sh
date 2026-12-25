@@ -2,7 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
-# tactic in a clause or in specs/, of a folder that can't be read, and of a triple about another call.
+# tactic in a clause or in specs/, of a folder that can't be read, and of a triple about another
+# call, and tests of a clause's variables, of a tactic in a clause, and of what a constant calls.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -543,11 +544,11 @@ unnamed impl-T-for-S-f-block-1-K 'trait T { fn f() -> u8; } struct S;
   impl T for &S { fn f() -> u8 { const K: u8 = 2; K } } impl T for S { fn f() -> u8 { const K: u8 = 1; K } }'
 
 digit='struct Digit { n: u8, ghost small: { n < 10 } } const fn digit(n: u8) -> Digit requires { n < 10 } { Digit { n } }'
-told "pub $digit pub const BIG: Digit = digit(30);" "invariants of its values" "pub BIG-constant-value-invariants"
+told "pub $digit pub const BIG: Digit = unsafe { digit(30) };" "invariants of its values" "pub BIG-constant-value-invariants"
 
 # A static that breaks its invariant is reported once, where it is written. The other error is `digit`'s goal.
 told "$digit
-static BIG: Digit = digit(30);
+static BIG: Digit = unsafe { digit(30) };
 fn f() -> &'static Digit { &BIG } fn g() -> &'static Digit { &BIG }" "invariants of its values" "main.rt:2:1" "found 2 errors"
 
 echo 'pub const TABLE: [u8; 1] = [1];' > "$work/main.rt"
@@ -567,6 +568,19 @@ told 'fn f() {
 
 told_early 'const A: u8 = { prove! { ⊥ }; 1 };' "can't have a .prove!"
 told_early 'const A: u8 = 255 + 1;' "computing this constant faulted"
+# An `unsafe` that is wrong is noticed if the run faults, as it is in what a constant drops.
+next='const fn next(n: u8) -> u8 requires { n < 255 } { n + 1 }'
+told_early "$next const A: u8 = unsafe { next(255) };" "computing this constant faulted"
+told_early "$next const A: u8 = { unsafe { next(255) }; 1 };" "computing this constant faulted"
+
+# The compiler runs these calls, and no goal is about them.
+asks='const fn f(n: u8) -> u8 requires { 0 < n } { n }'
+for call in 'const A: u8 = f(1);' 'static A: u8 = f(1);' 'fn g() -> [u8; { f(1) as usize }] { [1] }'; do
+  told_early "$asks $call" "the compiler runs this, and nothing proves what .f. asks for; do it in a .const fn."
+done
+told "$asks fn g() -> u8 { const { f(1) } }" "nothing proves what .f. asks for"
+echo "$asks const A: u8 = unsafe { f(1) }; const fn g() -> u8 { f(1) } const B: u8 = g(); fn main() -> u8 { f(1) }" > "$work/main.rt"
+step contracts
 told 'macro_rules! hidden { () => { b } } pub fn f(hidden!(): u8) requires { b ≡ 1 } {}' "each parameter must be a name"
 
 closures='#[lang = "prelude"] mod prelude {}

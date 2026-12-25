@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the least and the greatest one are made in `unsafe`, since no proof
+// reads a constant's calls.
 
 //! Integers that aren't 0.
 
@@ -136,8 +138,8 @@ macro_rules! inner {
         }
 
         impl $Inner {
-            const MIN: $Inner = $Inner::of(if $T::MIN == 0 { 1 } else { $T::MIN });
-            const MAX: $Inner = $Inner::of($T::MAX);
+            const MIN: $Inner = unsafe { $Inner::of(if $T::MIN == 0 { 1 } else { $T::MIN }) };
+            const MAX: $Inner = unsafe { $Inner::of($T::MAX) };
 
             #[inline]
             const fn of(value: $T) -> $Inner

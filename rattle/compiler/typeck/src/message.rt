@@ -170,6 +170,10 @@ impl Error {
                 "only a proof can show {}, so without one this needs an `unsafe` block",
                 shown_of(names, asked)
             ),
+            Error::NothingProves(asked) => format!(
+                "the compiler runs this, and nothing proves {}; do it in a `const fn`, which is proved, or vouch for it in an `unsafe` block",
+                shown_of(names, asked)
+            ),
             Error::RestsOnContract =>
                 "nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`".to_string(),
             Error::ForeignThreadLocal =>

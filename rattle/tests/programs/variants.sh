@@ -637,6 +637,8 @@ check_shapes() {
     add_marked 'pub fn no(given: Box<dyn Marked>) -> Box<dyn Marked> { Box::new(true) }'
     fails shapes/shape 'giving back another dyn than the one that chose its member' is_marked
 
+    add_marked 'pub static NO: &(dyn Marked + Sync) = &true;'
+    fails shapes/shape 'a dyn in a static, which no theorem covers' 'nothing proves that this impl of'
 }
 
 check_families() {
