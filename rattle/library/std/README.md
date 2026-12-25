@@ -106,8 +106,9 @@ No contract rules out:
 |---|---|
 | `read_decimal(text, most)` | `Some` number, or `None` if the text is empty, has any byte that isn't a digit, or writes more than `most`. Leading zeros are allowed, and signs aren't. A cast such as `as u16` after it is proved from `most` |
 | `push_decimal(&mut out, number)` | Appends the number, with no zeros in front |
+| `read_hex_number(text, most)` | As `read_decimal`, for hexadecimal digits in either case. `0x` isn't allowed |
 
-Their contracts name `specs.decimal`, whose `read` and `of_natural` are functions on lists. A project that says in its own words what digits mean shows by induction that both agree, in a few lines, as in `tests/programs/digits/amount`. `read_written`, in `core`'s `specs/Lemmas/Numbers/Decimal.antt`, says that a number is read as it was written, and `length_of_natural` bounds its length.
+Their contracts name `specs.decimal` and `specs.radix`, whose `read` and `of_natural` are functions on lists. A project that says in its own words what digits mean shows by induction that both agree, in a few lines, as in `tests/programs/digits/amount`. `read_written`, in `core`'s `specs/Lemmas/Numbers/Decimal.antt`, says that a number is read as it was written, and `length_of_natural` bounds its length.
 
 ### IO, files and the process
 

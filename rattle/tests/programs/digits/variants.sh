@@ -38,4 +38,9 @@ check_digits() {
     breaks "leaving the first digit out, so that 0 writes nothing" std 'split_at(start)' 'split_at(start + 1)' \
         digits-push_decimal-returns
     breaks 'a zero in front' std 'out.extend' "out.push(b'0'); out.extend" digits-push_decimal-returns
+
+    breaks 'reading past spaces around hexadecimal digits' core 'digits(text, 16' 'digits(text.trim_ascii(), 16' \
+        digits-read_hex_number-returns
+    breaks 'reading a hexadecimal number of any size' core '16, most' '16, u64::MAX' \
+        digits-read_hex_number-returns{,-clause-fits}
 }

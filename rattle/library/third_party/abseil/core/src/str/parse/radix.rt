@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `digits` calls what reads them.
 
 //! Reading an integer in any radix.
 
@@ -196,7 +197,7 @@ fn parse_signed(text: &str, radix: u64, most: u64) -> Result<i64, ParseIntError>
 }
 
 /// The error is that of the first digit which is invalid or overflows.
-fn parse_digits(
+pub(crate) fn parse_digits(
     digits: &[u8],
     radix: u64,
     most: u64,

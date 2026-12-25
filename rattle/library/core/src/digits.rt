@@ -5,7 +5,7 @@
 //! The clause `fits` follows from the first one, and is there for a caller that casts the number.
 
 use crate::num::IntErrorKind;
-use crate::str::parse::parse_digits;
+use crate::str::parse::{parse_digits, radix};
 
 /// The number that decimal digits write, or `None` if it is more than `most`. Leading zeros are allowed. No digits,
 /// a sign, a space or any other byte gives `None`.
@@ -14,4 +14,12 @@ pub fn read_decimal(text: &[u8], most: u64) -> Option<u64>
     ensures fits { (n : ℕ) → result ≡ Some n → n ≤ most }
 {
     parse_digits(text, most, IntErrorKind::PosOverflow).ok()
+}
+
+/// The same for hexadecimal digits, in either case. `0x` isn't allowed.
+pub fn read_hex_number(text: &[u8], most: u64) -> Option<u64>
+    ensures { result ≡ specs.radix.read 16 most text.now }
+    ensures fits { (n : ℕ) → result ≡ Some n → n ≤ most }
+{
+    radix::parse_digits(text, 16, most, IntErrorKind::PosOverflow).ok()
 }

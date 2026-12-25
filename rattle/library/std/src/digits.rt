@@ -3,7 +3,7 @@
 
 //! Numbers and bytes as digits, in bytes that need not be a `str`. Each function says all that it reads or writes.
 
-pub use core::digits::read_decimal;
+pub use core::digits::{read_decimal, read_hex_number};
 
 use crate::third_party::digits::decimal;
 use crate::vec::Vec;

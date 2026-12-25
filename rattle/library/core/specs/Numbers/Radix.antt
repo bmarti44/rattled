@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `read`.
 
 -- Integers as text in a radix of up to 36, in bytes. This is `Decimal`'s reading half for any radix.
 
@@ -9,8 +10,11 @@ from Rattle.core.specs.Numbers.Decimal use minus, plus
 from Rattle.core.specs.Numbers.Digits use leading_value
 from RattleGenerated.Prelude use Ok, Result
 from RattleIntegers.Integer use pos, ℤ, ◌+ℤ◌
-from std.List use List, [], ◌∷◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List, [], all, ◌∷◌
 from std.Logic use ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub IsRadix : ℕ → Type 0
@@ -26,6 +30,17 @@ value_after radix earlier (byte ∷ rest) = value_after radix (earlier * radix +
 
 abbrev pub IsNumeral : (radix : ℕ) → List ℕ → ℕ → Type 0
 IsNumeral radix text n = text ≢ [] × AreDigits radix text × (value_after radix 0 text ≡ n)
+
+abbrev pub is_digit : (radix byte : ℕ) → Bool
+is_digit radix byte = ltb (digit_value byte) radix
+
+-- The same as a function: the number, unless it is more than `most`.
+abbrev pub read : (radix most : ℕ) → List ℕ → Option ℕ
+read _ _ [] = none
+read radix most (first ∷ rest) =
+    let text = first ∷ rest in
+    let value = value_after radix 0 text in
+    cond (all text (is_digit radix) && leb value most) (some value) none
 
 abbrev pub IsSigned : (radix sign : ℕ) → List ℕ → ℕ → Type 0
 IsSigned radix sign text n = (rest : List ℕ) × (text ≡ sign ∷ rest) × IsNumeral radix rest n

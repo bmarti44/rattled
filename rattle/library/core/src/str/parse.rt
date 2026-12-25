@@ -5,7 +5,7 @@
 
 //! Reading values from text.
 
-mod radix;
+pub(crate) mod radix;
 
 use super::RefStr;
 use crate::intrinsics::wrapping_sub;

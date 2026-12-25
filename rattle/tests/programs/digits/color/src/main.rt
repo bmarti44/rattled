@@ -1,0 +1,36 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A colour in hexadecimal. The bound that the reader is given proves the cast after it.
+
+#![total]
+
+use std::digits::read_hex_number;
+
+/// A colour's three bytes, as in `ff8000`.
+fn color(text: &[u8]) -> Option<u32>
+    ensures { (n : ℕ) → result ≡ Some n → n < 2 ^ 24 }
+{
+    Some(read_hex_number(text, 0xffffff)? as u32)
+}
+
+/// Its status is the number of the first group that is wrong.
+fn main() -> u8 {
+    let reads = color(b"ff8000") == Some(0xff8000)
+        && color(b"0000FF8000") == Some(0xff8000)
+        && read_hex_number(b"fFfFfFfFfFfFfFfF", u64::MAX) == Some(u64::MAX);
+    if !reads {
+        return 1;
+    }
+    let refuses = color(b"1000000").is_none()
+        && color(b"").is_none()
+        && color(b"0x1").is_none()
+        && color(b"-1").is_none()
+        && color(b"1g").is_none()
+        && color(b"@").is_none()
+        && read_hex_number(b"10000000000000000", u64::MAX).is_none();
+    if !refuses {
+        return 2;
+    }
+    0
+}
