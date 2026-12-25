@@ -142,19 +142,35 @@ gives //examples/exprc/cli "axioms: none"
 gives //tests/programs/assuming "nothing is proved of the executable"
 grep -qF "axioms: numbers::quotient " "$work/output"
 
-# A program in another module, whose MODULE.bazel names some other Rattled.
-mkdir -p "$work/own/tool/src"
+# A program in another module, whose MODULE.bazel names some other Rattled, and somebody's library by its hash.
+mkdir -p "$work"/library/half/{src,proofs} "$work"/own/tool/{src,proofs}
+tactic='pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic'
+tee "$work/library/half/proofs/Lib.antt" <<< "$tactic" > "$work/own/tool/proofs/Lib.antt"
+cd "$work/library"
+printf 'module(name = "half")\nbazel_dep(name = "rattle")\n' > MODULE.bazel
+cat > half/BUILD.bazel << 'END'
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(name = "half")
+END
+printf '#[total]\npub fn half_of_six() -> u8\n    ensures { result ≡ 3 }\n{\n    3\n}\n' > half/src/lib.rt
+tar -czf "$work/half.tar.gz" MODULE.bazel half
 cd "$work/own"
 cp "$work/copy/rattle/.bazelversion" .
 cat > MODULE.bazel << END
 bazel_dep(name = "rattle")
 local_path_override(module_name = "rattle", path = "$tree/rattle")
+bazel_dep(name = "half")
+archive_override(
+    module_name = "half",
+    integrity = "sha256-$(openssl dgst -sha256 -binary "$work/half.tar.gz" | base64)",
+    urls = ["file://$work/half.tar.gz"],
+)
 END
 cat > tool/BUILD.bazel << 'END'
 load("@rattle//bazel:rules.bzl", "rattle_binary")
-rattle_binary(name = "tool", deps = ["@rattle//library/std"])
+rattle_binary(name = "tool", deps = ["@half//half", "@rattle//library/std"])
 END
-printf '#[never_panics]\nfn main() -> u8\n    ensures { result ≡ 3 }\n{\n    3\n}\n' > tool/src/main.rt
+printf '#[never_panics]\nfn main() -> u8\n    ensures { result ≡ 3 }\n{\n    half::half_of_six()\n}\n' > tool/src/main.rt
 git init -q
 git config user.name "The verdict's test"
 git config user.email test@example.invalid

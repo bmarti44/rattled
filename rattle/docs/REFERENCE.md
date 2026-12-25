@@ -30,6 +30,20 @@ The rule's name is the crate's, so it has to be an identifier, and not a keyword
 
 A crate may be in a Bazel module of your own, as [this one](../tests/outside) is. Copy `.bazelversion` there, and write our labels as `@rattle//library/std`, and our flags as `--@rattle//bazel:max_type_depth`. A crate is visible to every package unless its rule says otherwise, but a `rattle_logic` needs a `visibility` for that. Each module checks the logic and the library's proofs again. Call Rattled's `verdict.sh` from that module for [a verdict that counts](THREAT_MODEL.md#which-build-counts) of a target there. It needs the module's `MODULE.bazel.lock` in the commit.
 
+To use somebody else's library, name its Bazel module in your `MODULE.bazel`, pinned by the hash of an archive. Bazel refuses any other bytes. The build then proves the library like your own crates, with the one Rattled that your module names. So you needn't trust its proofs, but do read the contracts and `specs/` that you rely on. A hostile module's build files [can fool the build](THREAT_MODEL_DETAILS.md#the-adversary), so copy the crates of an author that you don't trust under a build file of your own instead.
+
+```
+bazel_dep(name = "half")
+archive_override(
+    module_name = "half",
+    integrity = "sha256-ImUJbC9kRcCBKOzO4SaTsFds032niBuPWN4Lw5VNqZo=",
+    strip_prefix = "half-1.0.0",
+    urls = ["https://example.com/half-1.0.0.tar.gz"],
+)
+```
+
+A crate then lists it in its `deps` as `@half//PACKAGE:NAME`. `openssl dgst -sha256 -binary FILE | base64` prints what comes after `sha256-`.
+
 A crate's name is its target's, up to the first dot. So a second rule for the same proved source, such as one with `o3 = True`, needs a name like `NAME.o3`. With `whole_program = True` as well, O3 optimizes all of a program's crates as one, which can make it faster.
 
 In `specs/`, `proofs/` and `lemmas/`, a folder `NAME` needs a file `NAME.antt` beside it, with a `pub mod` line for each of its files. `proofs/Invariants.antt` takes no such line. A clause writes `specs.name` for what `specs/Lib.antt` exports, and needs [an import](#imports) for anything else. A file of `specs/` imports its crate's types from `Rattle.CRATE.types`, as in `from Rattle.tree.types use Tree`.
