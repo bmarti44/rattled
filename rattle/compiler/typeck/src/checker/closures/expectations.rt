@@ -24,23 +24,25 @@ use walk::{Preorder, Seen};
 #[derive(Drop)]
 pub(crate) enum Teller {
     Nobody,
-    /// The callee, whose bounds have these witnesses.
-    Callee(SmallVec<Ty>),
+    /// The callee, whose bounds have these witnesses, as have those of a function that is passed to it. It isn't
+    /// clear if a closure, a pointer or a `dyn Fn(_)` may be called. In Rust, whether that hands on what it needs
+    /// depends on how it was made.
+    Callee {
+        witnesses: SmallVec<Ty>,
+        is_clear: bool,
+    },
     /// The type of the literal here. Its bounds are asked for where the literal starts.
     Literal(Span),
     Anybody,
-    /// The callee is a `dyn Fn(_)` or an `impl Fn(_)`. If that was a function, its bounds tell it in Rust, and if it was
-    /// a closure, nobody does.
-    Unclear,
 }
 
 impl Teller {
     fn asks_for(&self, witness: Ty, asked_at: Span) -> bool {
         match self {
             Teller::Nobody => false,
-            Teller::Callee(witnesses) => witnesses.as_slice().contains(&witness),
+            Teller::Callee { witnesses, .. } => witnesses.as_slice().contains(&witness),
             Teller::Literal(span) => asked_at.start() == span.start() && is_in(asked_at, *span),
-            Teller::Anybody | Teller::Unclear => true,
+            Teller::Anybody => true,
         }
     }
 }
@@ -98,7 +100,10 @@ impl<'src> Checker<'src> {
         let found = self.expectation_of_bounds(wanted);
         let teller = if gives_captures { Teller::Anybody } else { self.teller() };
         let told = self.kind_told(wanted, &teller);
-        if matches!((&teller, told), (Teller::Unclear, Some(LangItem::FnOnce))) {
+        if told.is_none()
+            && matches!(teller, Teller::Callee { is_clear: false, .. })
+            && self.kind_told(wanted, &Teller::Anybody) == Some(LangItem::FnOnce)
+        {
             self.report(span, Error::UnclearClosure);
         }
         // An `Fn` asks nothing of the captures, so there the body decides.
@@ -151,10 +156,7 @@ impl<'src> Checker<'src> {
                 Rest::Argument(_, call, _)
                 | Rest::LateArgument(_, call, _)
                 | Rest::OwnedArgument(_, call, _) => {
-                    return match self.arguments_of(call.callee()) {
-                        Some(types) => Teller::Callee(self.witnesses_in(self.cx.types(types))),
-                        None => self.teller_behind(call.callee()),
-                    };
+                    return self.teller_behind(call.callee(), call.parameters());
                 }
                 Rest::NamedField(literal, ..)
                 | Rest::PositionalField(literal, ..)
@@ -171,30 +173,17 @@ impl<'src> Checker<'src> {
         Teller::Anybody
     }
 
-    /// A closure has no bounds of its own, and a pointer's type has lost those of the function. A constructor's bounds
-    /// are those of its type.
-    fn teller_behind(&self, callee: Callee) -> Teller
-        requires { HasCallee self.now.cx callee }
-    {
-        let value = match callee {
-            Callee::Value(value) => value,
-            // In Rust, branches that name one function still have its type.
-            Callee::Pointer(value)
-                if matches!(self.cx.kind(value), ExprKind::If(..) | ExprKind::Match(..)) => return Teller::Anybody,
-            _ => return Teller::Nobody,
-        };
-        let ty = self.cx.ty(value);
-        let Some(signature) = self.cx.as_closure(ty) else {
-            return Teller::Unclear;
-        };
-        if let Head::Closure(index) = self.cx.head(ty)
-            && let Some(closure) = self.cx.closures().get(index as usize)
-            && !closure.is_written()
-            && let Some((_, made)) = self.cx.as_function(signature)
-        {
-            return Teller::Callee(self.witnesses_in(self.cx.children(made)));
+    /// The parameters' types show a `&dyn Fn(_)` or a pointer that the callee is given beside the closure.
+    fn teller_behind(&self, callee: Callee, parameters: Run) -> Teller
+        requires {
+            HasCallee self.now.cx callee × HasRun self.now.cx Column.types parameters
         }
-        Teller::Nobody
+    {
+        let parameters = self.cx.types(parameters);
+        match callee {
+            Callee::Item(_, types) | Callee::Dyn(_, types) => self.teller_in(self.cx.types(types), parameters),
+            Callee::Pointer(value) | Callee::Value(value) => self.teller_in(&[self.cx.ty(value)], parameters),
+        }
     }
 
     /// The generic arguments of the function that is called, if its name or its type tells which it is.
@@ -215,23 +204,50 @@ impl<'src> Checker<'src> {
         }
     }
 
-    /// The witnesses among a callee's arguments, each with those that it rests on. So with
-    /// `impl<F: FnOnce()> A<F> for u8`, the one for `u8: A<F>` brings that for `F: FnOnce()`.
-    fn witnesses_in(&self, arguments: &[Ty]) -> SmallVec<Ty>
-        requires { HasTys self.now.cx arguments.now }
+    /// The witnesses in these types, each with those that it rests on. So with `impl<F: FnOnce()> A<F> for u8`, the
+    /// one for `u8: A<F>` brings that for `F: FnOnce()`.
+    fn teller_in(&self, types: &[Ty], parameters: &[Ty]) -> Teller
+        requires { HasTys self.now.cx types.now × HasTys self.now.cx parameters.now }
     {
-        let mut walk = Preorder::over(arguments);
-        let (mut seen, mut found) = (Seen::new(), SmallVec::new());
+        let mut walk = Preorder::over(types);
+        walk.enter(parameters);
+        let (mut seen, mut witnesses, mut is_clear) = (Seen::new(), SmallVec::new(), true);
         while let Some(part) = walk.next() {
             let known = self.cx.resolve(part);
             if seen.is_new(known) {
-                found.push(known);
-                if self.cx.head(part).is_impl_or_rule() {
-                    walk.enter(self.cx.children(part));
+                witnesses.push(known);
+                match self.cx.head(part) {
+                    Head::Closure(index) => match self.bounds_of_name(index) {
+                        Some(bounds) => walk.enter(bounds),
+                        None => is_clear = false,
+                    },
+                    Head::Function { .. } | Head::Dyn => is_clear = false,
+                    // A bound that brings this one needn't be the callee's.
+                    Head::Part(_) => {}
+                    _ => walk.enter(self.cx.children(part)),
                 }
             }
         }
-        found
+        Teller::Callee {
+            witnesses,
+            is_clear,
+        }
+    }
+
+    /// The generic arguments of what a function's or a constructor's name stands for, if this closure does.
+    fn bounds_of_name(&self, index: u32) -> Option<&[Ty]>
+        ensures { IfSome result (λ it. HasTys self.now.cx it.now) }
+    {
+        let closure = self.cx.closures().get(index as usize)?;
+        if closure.is_written() || closure.body().0 >= self.cx.len() {
+            return None;
+        }
+        let body = self.cx.nth(closure.body().0);
+        match self.cx.kind(body) {
+            ExprKind::Call(Callee::Item(_, types) | Callee::Dyn(_, types), _) => Some(self.cx.types(types)),
+            ExprKind::Construct(..) => Some(self.cx.children(self.cx.ty(body))),
+            _ => None,
+        }
     }
 
     fn expectation_of_bounds(&mut self, expected: Ty) -> Option<Expectation>

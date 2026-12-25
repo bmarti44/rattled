@@ -183,7 +183,6 @@ fn main() {
     case!("function in a field", v, { let g = (give_one, 1); (g.0)(move || { let _x = &v; }) });
     case!("function in parentheses", v, (give_one)(move || { let _x = &v; }));
     case!("function through same", v, same(give_one)(move || { let _x = &v; }));
-    case!("function by a branch", v, (if true { give_one } else { give_one })(move || { let _x = &v; }));
     case!("own function in a field", v, { let g = (wrap, 1); give((g.0)(move || { let _x = &v; })).unwrap() });
     case!("own function by reference", v, { let g = &wrap; give(g(move || { let _x = &v; })).unwrap() });
     case!("push to a queue", v, { let mut all = queue(); all.push(move || { let _x = &v; }); all.pop().unwrap() });

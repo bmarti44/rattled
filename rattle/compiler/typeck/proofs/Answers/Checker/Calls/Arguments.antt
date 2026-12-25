@@ -1,14 +1,32 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: calls that would give a parameter a type with no size.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Arguments {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.crate.needs {𝓁} as goal
 from RattleLemmas.Proofs.Rules use common_steps
+from std.List use ◌∷◌
+from std.Path use ◌≡◌
 
 pub checker-calls-arguments-impl-Checker-src-apply_from-add_types-requires :
     goal.checker-calls-arguments-impl-Checker-src-apply_from-add_types-requires-goal
 checker-calls-arguments-impl-Checker-src-apply_from-add_types-requires known =
     grind (usual, common_steps)
+
+pub checker-calls-arguments-impl-Checker-src-apply_from-is_told_unsized-requires :
+    goal.checker-calls-arguments-impl-Checker-src-apply_from-is_told_unsized-requires-goal
+checker-calls-arguments-impl-Checker-src-apply_from-is_told_unsized-requires known =
+    grind (usual, common_steps)
+
+pub checker-calls-arguments-impl-Checker-src-is_maybe_sized-loop-index-preserved :
+    goal.checker-calls-arguments-impl-Checker-src-is_maybe_sized-loop-index-preserved-goal
+checker-calls-arguments-impl-Checker-src-is_maybe_sized-loop-index-preserved known =
+    let index-loop = known.loop-index.invariant in
+    let index-steps : known.loop-index.index-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    loops.counted_step index-loop index-steps grind_qf

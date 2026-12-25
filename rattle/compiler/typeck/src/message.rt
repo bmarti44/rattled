@@ -78,8 +78,13 @@ impl Error {
                 names.of(found),
                 names.of(expected),
             ),
+            Error::ExpectedUnsized { found, expected } => format!(
+                "this gives a `{}` where a `{}` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument",
+                names.of(found),
+                names.of(expected),
+            ),
             Error::UnclearClosure =>
-                "whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first".to_string(),
+                "whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first".to_string(),
             Error::WrongArgumentCount { expected, found } =>
                 format!("this call takes {}, but has {found}", counted(expected, "argument")),
             Error::WrongGenericCount { expected } =>

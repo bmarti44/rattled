@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: checked code and constants use what needs a proof only in
 // `unsafe`; casts to a pointer with `_` and borrowed constants that raw pointers are made from, and
-// an impl with a name is used only where the name is written. A call through a pointer whose type is
-// open is refused if its result is coerced.
+// an impl with a name is used only where the name is written. A call is refused if its result is
+// coerced, and Rust could coerce an argument instead.
 
 //! What waits until the whole body has been seen.
 
@@ -112,14 +112,21 @@ impl Checker<'_> {
         }
     }
 
-    /// Whether an argument or the result is coerced depends on how the pointer's type came to be.
+    /// Whether an argument or the result is coerced depends on how the type of a pointer, a `dyn Fn(_)` or an
+    /// `impl Fn(_)` came to be. And if the callee's parameter is `?Sized` and a pointer to text or the like is
+    /// expected, Rust coerces an argument to it.
     fn check_open_calls(&mut self)
         ensures { self.new.cx ≡ self.old.cx }
     {
         let mut index = 0;
-        while let Some(&(span, found, expected)) = self.cx.open_calls().get(index) {
+        while let Some(&(span, found, expected, is_hidden)) = self.cx.open_calls().get(index) {
             if !self.cx.may_unify(found, expected) {
-                self.report(span, Error::OpenPointer { found, expected });
+                let error = if is_hidden {
+                    Error::OpenPointer { found, expected }
+                } else {
+                    Error::ExpectedUnsized { found, expected }
+                };
+                self.report(span, error);
             }
             index += 1;
         }

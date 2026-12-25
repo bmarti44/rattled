@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loop over a callee's `?Sized` parameters.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Arguments {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,6 +9,13 @@ use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.crate.given {𝓁} as goal
 from Rattle.typeck.specs.Ids use Column, Grows, HasCallee, HasFilling
 from std.Path use ◌≡◌
+
+abbrev pub checker-calls-arguments-impl-Checker-src-is_maybe_sized :
+    goal.checker-calls-arguments-impl-Checker-src-is_maybe_sized-given {0}
+checker-calls-arguments-impl-Checker-src-is_maybe_sized = record {
+  loop-index =
+      λ now. loops.Counted now.index-iterator-initial now.index-iterator λ index-index. Unit;
+}
 
 abbrev pub checker-calls-arguments-impl-Checker-src-next_argument :
     goal.checker-calls-arguments-impl-Checker-src-next_argument-given {0}

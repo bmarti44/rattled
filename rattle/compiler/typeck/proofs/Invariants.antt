@@ -16,6 +16,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Annotations {𝓁} use
     checker-annotations-impl-Checker-src-annotate_variables,
     checker-annotations-impl-Checker-src-substitute
 pub from Rattle.typeck.crate.invariants.Checker.Calls.Arguments {𝓁} use
+    checker-calls-arguments-impl-Checker-src-is_maybe_sized,
     checker-calls-arguments-impl-Checker-src-next_argument,
     checker-calls-arguments-impl-Checker-src-next_late_argument
 pub from Rattle.typeck.crate.invariants.Checker.Calls.FunctionNames {𝓁} use
@@ -43,7 +44,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Closures.Expectations {𝓁} use
     checker-closures-expectations-impl-Checker-src-kind_told,
     checker-closures-expectations-impl-Checker-src-with_supertraits,
     checker-closures-expectations-impl-Checker-src-with_bounds,
-    checker-closures-expectations-impl-Checker-src-witnesses_in
+    checker-closures-expectations-impl-Checker-src-teller_in
 pub from Rattle.typeck.crate.invariants.Checker.Closures.Futures {𝓁} use
     checker-closures-futures-impl-Checker-src-take_arguments
 pub from Rattle.typeck.crate.invariants.Checker.Closures {𝓁} use

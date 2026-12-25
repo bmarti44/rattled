@@ -53,7 +53,6 @@ function in a variable: -v called
 function in a field: -v called
 function in parentheses: -v called
 function through same: -v called
-function by a branch: -v called
 own function in a field: called -v
 own function by reference: called -v
 push to a queue: called -v

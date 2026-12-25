@@ -60,9 +60,12 @@ fn counted() {
     let mut f = keep_again(move || { n += 1; n });
     let mut g = keep_both(move || { n += 1; n });
     println!("again: {} {}, {} {}", f(), f(), g(), g());
+
+    let mut f = call(keep_plain, move || { n += 1; n });
+    println!("passed: {} {}", f(), f());
 }
 
-// A bound behind a closure or a pointer isn't the callee's.
+// A bound behind a pointer isn't the callee's, and one of a function that is passed on is.
 
 fn need<F: FnOnce()>(_: &F) {}
 
@@ -74,13 +77,33 @@ fn same<F>(f: F) -> F {
     f
 }
 
-fn through<F>(pass: impl Fn(F) -> F, f: F) -> F {
-    pass(f)
-}
-
-struct Pointer<F>(fn(F) -> F);
 struct Any<T>(T);
 struct Asks<F: FnOnce()>(F);
+
+fn call<F, G: Fn(F) -> F>(g: G, f: F) -> F {
+    g(f)
+}
+
+fn apply<A, B>(a: A, g: impl Fn(A) -> B) -> B {
+    g(a)
+}
+
+fn hide<T>(f: impl Fn(T) -> T) -> impl Fn(T) -> T {
+    f
+}
+
+fn made<F: FnOnce()>() -> impl Fn(F) -> F {
+    |f| f
+}
+
+impl<T> Any<T> {
+    fn call<F>(self, f: F) -> F
+    where
+        T: Fn(F) -> F,
+    {
+        (self.0)(f)
+    }
+}
 
 macro_rules! case {
     ($name:literal, $v:ident, $f:expr) => {{
@@ -98,25 +121,27 @@ macro_rules! case {
 fn main() {
     counted();
 
-    case!("closure that needs it", v, (|f| { need(&f); f })(move || { let _x = &v; }));
-    case!("in a variable", v, { let p = |f| { need(&f); f }; p(move || { let _x = &v; }) });
-    case!("closure that calls", v, { let p = |f| give(f); p(move || { let _x = &v; }) });
-    case!("reference to that", v, { let p = |f| give(f); (&p)(move || { let _x = &v; }) });
-    case!("passed closure", v, through(|f| give(f), move || { let _x = &v; }));
-    case!("pointer", v, { let p: fn(_) -> _ = give; p(move || { let _x = &v; }) });
     case!("pointer, later need", v, { let p: fn(_) -> _ = same; let f = p(move || { let _x = &v; }); need(&f); f });
-    case!("pointer in a field", v, { let p = Pointer(give); (p.0)(move || { let _x = &v; }) });
-    case!("pointer in an option", v, { let p: Option<fn(_) -> _> = Some(give); p.unwrap()(move || { let _x = &v; }) });
     case!("function with no bound, twice", v, { let p = [same, same]; let f = p[0](move || { let _x = &v; }); need(&f); f });
-    case!("one of two", v, { let p = [give, same]; p[0](move || { let _x = &v; }) });
 
     case!("function", v, give(move || { let _x = &v; }));
     case!("function in a variable", v, { let p = give; p(move || { let _x = &v; }) });
     case!("function in an array", v, { let p = [give]; p[0](move || { let _x = &v; }) });
     case!("function twice in an array", v, { let p = [give, give]; p[1](move || { let _x = &v; }) });
-    case!("one function twice", v, (if v.0 == "v" { give } else { give })(move || { let _x = &v; }));
     case!("function in a field", v, { let p = Any(give); (p.0)(move || { let _x = &v; }) });
     case!("constructor in a variable", v, { let p = Some; p(move || { let _x = &v; }).unwrap() });
     case!("constructor in a field", v, { let p = Any(Any); (p.0)(move || { let _x = &v; }).0 });
     case!("constructor that asks", v, { let p = Asks; p(move || { let _x = &v; }).0 });
+
+    case!("function that is passed", v, call(give, move || { let _x = &v; }));
+    case!("function that is passed after it", v, apply(move || { let _x = &v; }, give));
+    case!("reference to a function that is passed", v, call(&give, move || { let _x = &v; }));
+    case!("function in a box that is passed", v, call(Box::new(give), move || { let _x = &v; }));
+    case!("function in a field that is called", v, Any(give).call(move || { let _x = &v; }));
+    case!("constructor that is passed", v, apply(move || { let _x = &v; }, Asks).0);
+    case!("function with no bound that is passed", v, call(same, move || { let _x = &v; }));
+    case!("function behind an `impl Fn`", v, hide(give)(move || { let _x = &v; }));
+    case!("function with no bound behind an `impl Fn`", v, hide(same)(move || { let _x = &v; }));
+    case!("bound of what makes an `impl Fn`", v, made()(move || { let _x = &v; }));
+    case!("function that maps an option", v, Some(move || { let _x = &v; }).map(give).unwrap());
 }

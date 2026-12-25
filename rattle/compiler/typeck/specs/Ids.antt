@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: casts to a pointer with `_`, and errors for a method that hides
--- yours and for a call through a pointer whose type is open.
+-- yours and for a call whose result is coerced where Rust could coerce an argument.
 
 -- An id is an index into one of the checker's lists. Those only grow, so an id stays in range.
 
@@ -99,6 +99,7 @@ error_needs (Error.CannotIndex ty) = ty.index + 1
 error_needs (Error.CannotLend ty) = ty.index + 1
 error_needs (Error.NotCallable ty) = ty.index + 1
 error_needs (Error.OpenPointer a b) = max a.index b.index + 1
+error_needs (Error.ExpectedUnsized a b) = max a.index b.index + 1
 error_needs (Error.NoSuchMethod ty) = ty.index + 1
 error_needs (Error.UnmetMethod a b) = max a.index b.index + 1
 error_needs (Error.HiddenMethod a b _) = max a.index b.index + 1

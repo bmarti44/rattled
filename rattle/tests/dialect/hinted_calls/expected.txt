@@ -25,6 +25,13 @@ closure, array: [u8; 2]
 closure in a variable: W deref
 closure that returns its argument: deref
 associated type: W deref
+The result is coerced, since the parameter has a size
+insert: 1
+or_insert: 1
+arena: [u8; 4]
+leak: String
+get: String
+get a `dyn`:
 A pointer whose type is known or decides nothing
 written: W deref
 written the other way: deref u8

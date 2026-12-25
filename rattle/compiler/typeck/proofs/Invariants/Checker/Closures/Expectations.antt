@@ -50,8 +50,8 @@ checker-closures-expectations-impl-Checker-src-with_supertraits = record {
       × All (λ it. HasTy now.self.old.cx it.0 × HasTy now.self.old.cx it.1) now.pending;
 }
 
-abbrev pub checker-closures-expectations-impl-Checker-src-witnesses_in :
-    goal.checker-closures-expectations-impl-Checker-src-witnesses_in-given {0}
-checker-closures-expectations-impl-Checker-src-witnesses_in = record {
+abbrev pub checker-closures-expectations-impl-Checker-src-teller_in :
+    goal.checker-closures-expectations-impl-Checker-src-teller_in-given {0}
+checker-closures-expectations-impl-Checker-src-teller_in = record {
   loop-walk = λ now. HasTys now.self.now.cx now.walk;
 }

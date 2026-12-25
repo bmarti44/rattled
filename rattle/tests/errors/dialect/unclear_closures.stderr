@@ -1,19 +1,115 @@
-error: whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first
-  --> unclear_closures.rs:12:10
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:13:10
    |
-12 |     pass(move || println!("{text}"))();
+13 |     pass(move || println!("{text}"))();
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first
-  --> unclear_closures.rs:17:10
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:18:10
    |
-17 |     pass(move || println!("{text}"))();
+18 |     pass(move || println!("{text}"))();
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: whether this closure can be called again depends on what its callee was made of, which isn't clear; put the closure into a variable first
-  --> unclear_closures.rs:26:10
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:27:10
    |
-26 |     pass(move || println!("{text}"))();
+27 |     pass(move || println!("{text}"))();
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 3 errors
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:37:42
+   |
+37 |     (if is_asked { give } else { same })(move || println!("{text}"))();
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:41:42
+   |
+41 |     (if is_asked { give } else { give })(move || println!("{text}"))();
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:45:45
+   |
+45 |     (match number { 0 => give, _ => same })(move || println!("{text}"))();
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:50:10
+   |
+50 |     pass(move || println!("{text}"))();
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:54:46
+   |
+54 |     call(if is_asked { give } else { give }, move || println!("{text}"))();
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:75:10
+   |
+75 |     pass(move || println!("{text}"))();
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:79:11
+   |
+79 |     get()(move || println!("{text}"))();
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:83:24
+   |
+83 |     (Table::new().run)(move || println!("{text}"))();
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+  --> unclear_closures.rs:87:21
+   |
+87 |     [give, same][0](move || println!("{text}"))();
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+   --> unclear_closures.rs:101:27
+    |
+101 |     (|f| { need(&f); f })(move || println!("{text}"))();
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+   --> unclear_closures.rs:105:39
+    |
+105 |     (|mut f| { need_mut(&mut f); f })(move || println!("{text}"))();
+    |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+   --> unclear_closures.rs:110:10
+    |
+110 |     pass(move || println!("{text}"))();
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+   --> unclear_closures.rs:114:43
+    |
+114 |     call(|mut f| { need_mut(&mut f); f }, move || println!("{text}"))();
+    |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+   --> unclear_closures.rs:122:24
+    |
+122 |     call_pointer(give, move || println!("{text}"))();
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+   --> unclear_closures.rs:132:21
+    |
+132 |     call_dyn(&give, move || println!("{text}"))();
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: whether this closure can be called again depends on how a closure or a pointer that it goes through was made; put the closure into a variable first
+   --> unclear_closures.rs:140:14
+    |
+140 |     call_box(move || println!("{text}"), Box::new(give))();
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 19 errors

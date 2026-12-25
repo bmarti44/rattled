@@ -177,7 +177,7 @@ impl<'src> Checker<'src> {
         self.points_to_unsized(shared).then_some(shared)
     }
 
-    fn points_to_unsized(&self, ty: Ty) -> bool
+    pub(super) fn points_to_unsized(&self, ty: Ty) -> bool
         requires { HasTy self.now.cx ty }
     {
         self.wide_access(ty).is_some()

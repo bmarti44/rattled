@@ -1,0 +1,121 @@
+error: this gives a `&String` where a `&str` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:35:19
+   |
+35 |     let _: &str = pick(&text);
+   |                   ^^^^^^^^^^^
+
+error: this gives a `&String` where a `&str` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:36:12
+   |
+36 |     length(pick(&text));
+   |            ^^^^^^^^^^^
+
+error: this gives a `&String` where a `&str` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:37:19
+   |
+37 |     let _: &str = Holder.give(&text);
+   |                   ^^^^^^^^^^^^^^^^^^
+
+error: this gives a `&Vec<u8, Global>` where a `&[u8]` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:41:20
+   |
+41 |     let _: &[u8] = pick(&list);
+   |                    ^^^^^^^^^^^
+
+error: this gives a `&[u8; 2]` where a `&[u8]` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:42:20
+   |
+42 |     let _: &[u8] = pick(&[1, 2]);
+   |                    ^^^^^^^^^^^^^
+
+error: this gives a `&mut Vec<u8, Global>` where a `&mut [u8]` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:43:24
+   |
+43 |     let _: &mut [u8] = pick_mut(&mut list);
+   |                        ^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `&u8` where a `&dyn Shape + Drop` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:51:25
+   |
+51 |     let _: &dyn Shape = pick(&x);
+   |                         ^^^^^^^^
+
+error: this gives a `&mut u8` where a `&mut dyn Shape + Drop` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:52:29
+   |
+52 |     let _: &mut dyn Shape = pick_mut(&mut x);
+   |                             ^^^^^^^^^^^^^^^^
+
+error: this gives a `&PathBuf` where a `RefPath` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:56:20
+   |
+56 |     let _: &Path = pick(&path);
+   |                    ^^^^^^^^^^^
+
+error: this gives a `&OsString` where a `RefOsStr` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:57:21
+   |
+57 |     let _: &OsStr = pick(&os);
+   |                     ^^^^^^^^^
+
+error: this gives a `&CString` where a `&CStr` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:58:20
+   |
+58 |     let _: &CStr = pick(&c);
+   |                    ^^^^^^^^
+
+error: this gives a `Box<[u8; 1], Global>` where a `BoxSlice<u8>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:78:24
+   |
+78 |     let _: Box<[u8]> = pass_box(Box::new([1]));
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `Box<u8, Global>` where a `Box<dyn Shape + Drop>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:79:29
+   |
+79 |     let _: Box<dyn Shape> = pass_box(Box::new(1u8));
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `PinBox<u8>` where a `PinBox<dyn Shape + Drop>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:80:34
+   |
+80 |     let _: Pin<Box<dyn Shape>> = pass_pin(Box::pin(1u8));
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `Rc<u8>` where a `RcDyn<dyn Shape + Drop>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:81:28
+   |
+81 |     let _: Rc<dyn Shape> = pass_rc(Rc::new(1u8));
+   |                            ^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `Arc<u8>` where a `ArcDyn<dyn Shape + Drop>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+  --> unsized_hints.rs:82:29
+   |
+82 |     let _: Arc<dyn Shape> = pass_arc(Arc::new(1u8));
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `&RefCell<u8>` where a `RefRefCell<dyn Shape + Drop>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+   --> unsized_hints.rs:100:34
+    |
+100 |     let _: &RefCell<dyn Shape> = pass_lent(&cell);
+    |                                  ^^^^^^^^^^^^^^^^
+
+error: this gives a `Rc<RefCell<u8>>` where a `RcTail<dyn Shape + Drop, RefCell<dyn Shape + Drop>, ()>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+   --> unsized_hints.rs:101:37
+    |
+101 |     let _: Rc<RefCell<dyn Shape>> = pass_shared(Rc::new(cell));
+    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `Arc<Mutex<u8>>` where a `ArcTail<dyn Shape + Drop, Mutex<dyn Shape + Drop>, ()>` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+   --> unsized_hints.rs:102:36
+    |
+102 |     let _: Arc<Mutex<dyn Shape>> = pass_locked(Arc::new(Mutex::new(1u8)));
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `&String` where a `&str` is expected, and since the callee's type parameter is `?Sized`, Rust would coerce the argument to that; write the callee's type argument
+   --> unsized_hints.rs:114:19
+    |
+114 |     let _: &str = Own::own(&text);
+    |                   ^^^^^^^^^^^^^^^
+
+found 20 errors

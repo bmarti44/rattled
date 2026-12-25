@@ -1,22 +1,24 @@
 once: 1 1, 1 1, 1 1, 1 1
 again: 1 2, 1 2
-closure that needs it: called -v
-in a variable: called -v
-closure that calls: called -v
-reference to that: called -v
-passed closure: called -v
-pointer: called -v
+passed: 1 1
 pointer, later need: called -v
-pointer in a field: called -v
-pointer in an option: called -v
 function with no bound, twice: called -v
-one of two: called -v
 function: -v called
 function in a variable: -v called
 function in an array: -v called
 function twice in an array: -v called
-one function twice: -v called
 function in a field: -v called
 constructor in a variable: called -v
 constructor in a field: called -v
 constructor that asks: -v called
+function that is passed: -v called
+function that is passed after it: -v called
+reference to a function that is passed: -v called
+function in a box that is passed: -v called
+function in a field that is called: -v called
+constructor that is passed: -v called
+function with no bound that is passed: called -v
+function behind an `impl Fn`: -v called
+function with no bound behind an `impl Fn`: called -v
+bound of what makes an `impl Fn`: -v called
+function that maps an option: called -v

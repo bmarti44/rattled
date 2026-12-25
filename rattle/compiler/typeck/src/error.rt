@@ -71,7 +71,14 @@ pub enum Error {
         found: Ty,
         expected: Ty,
     },
-    /// Whether the closure is `FnOnce` depends on what a `dyn Fn(_)` or an `impl Fn(_)` was made of.
+    /// The call's result is coerced to a pointer to text, a slice, a `dyn` or a name with no size such as `Path`, where
+    /// Rust would coerce an argument, since the callee's parameter is `?Sized`.
+    ExpectedUnsized {
+        found: Ty,
+        expected: Ty,
+    },
+    /// Whether the closure is `FnOnce` depends on what a `dyn Fn(_)` or another pointer was made of, or on how another
+    /// closure uses it.
     UnclearClosure,
     WrongArgumentCount {
         expected: usize,

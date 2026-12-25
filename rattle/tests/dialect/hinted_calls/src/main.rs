@@ -6,6 +6,7 @@
 
 #![allow(unused)]
 
+use std::collections::HashMap;
 use std::ops::Deref;
 
 #[derive(Clone, Copy)]
@@ -28,7 +29,7 @@ trait Name {
 macro_rules! names {
     ($($t:ident)*) => { $(impl Name for $t { fn name() -> String { stringify!($t).into() } })* };
 }
-names!(u8 W);
+names!(u8 String W);
 
 impl<T: Name> Name for &T {
     fn name() -> String {
@@ -153,6 +154,27 @@ fn beside_lent<'a, T: Name>(x: &'a T) -> &'a Two<&'a T, impl Fn() + use<'a, T>> 
 
 struct Pointer<T: 'static>(fn(&'static T) -> &'static T);
 
+// Without a `?Sized`, `T` is never a `str` or a `[u8]`.
+
+struct Arena;
+
+impl Arena {
+    fn alloc<T: Name>(&self, x: T) -> &mut T {
+        say::<T>();
+        Box::leak(Box::new(x))
+    }
+}
+
+fn leak<T: Name>(x: T) -> &'static T {
+    say::<T>();
+    Box::leak(Box::new(x))
+}
+
+fn get<T: Name>(list: &[T], index: usize) -> &T {
+    say::<T>();
+    &list[index]
+}
+
 macro_rules! case {
     ($name:literal, $($body:tt)*) => {{
         print!("{}:", $name);
@@ -192,6 +214,14 @@ fn main() {
     case!("closure in a variable", let f = |x| pick(x); let _: &u8 = f(&w););
     case!("closure that returns its argument", let f = |x| x; let _: &u8 = f(&w););
     case!("associated type", let _: &u8 = Same::same(&w););
+
+    println!("The result is coerced, since the parameter has a size");
+    case!("insert", let mut slot = None; let it: &mut [u8] = slot.insert(vec![1]); print!(" {}", it.len()););
+    case!("or_insert", let mut map = HashMap::new(); let it: &mut [u8] = map.entry(1).or_insert(vec![1]); print!(" {}", it.len()););
+    case!("arena", let _: &mut [u8] = Arena.alloc([0u8; 4]););
+    case!("leak", let _: &'static str = leak(String::from("a")););
+    case!("get", let _: &str = get(&[String::from("a")], 0););
+    case!("get a `dyn`", let _: &dyn Fn() = Some(&|| ()).unwrap(););
 
     println!("A pointer whose type is known or decides nothing");
     case!("written", let f: fn(&W) -> &W = pick; let _: &u8 = f(&w););

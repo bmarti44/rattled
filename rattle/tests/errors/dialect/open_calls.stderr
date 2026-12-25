@@ -46,4 +46,16 @@ error: this gives a `&W` where a `&u8` is expected, and nothing before it says w
 75 |     let _: &u8 = (button.run)(w);
    |                  ^^^^^^^^^^^^^^^
 
-found 8 errors
+error: this gives a `&String` where a `&str` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:87:19
+   |
+87 |     let _: &str = (Unsized(pass).0)(&text);
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this gives a `&String` where a `&str` is expected, and nothing before it says which of them the function pointer, the `dyn Fn` or the `impl Fn` gives; write its type, or the type argument of what made it
+  --> open_calls.rs:92:19
+   |
+92 |     let _: &str = f(&text);
+   |                   ^^^^^^^^
+
+found 10 errors

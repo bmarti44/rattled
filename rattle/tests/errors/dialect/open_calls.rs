@@ -75,6 +75,23 @@ fn of_a_dyn_in_a_field(w: &W) {
     let _: &u8 = (button.run)(w);
 }
 
+// Here `T` would be `str`.
+
+fn pass<T: ?Sized>(x: &T) -> &T {
+    x
+}
+
+struct Unsized<T: ?Sized + 'static>(fn(&T) -> &T);
+
+fn of_an_unsized_parameter(text: String) {
+    let _: &str = (Unsized(pass).0)(&text);
+}
+
+fn of_a_hidden_unsized_parameter(text: String) {
+    let f: &dyn Fn(&_) -> &_ = &pass;
+    let _: &str = f(&text);
+}
+
 // These are fine.
 
 fn written(w: &W) {
@@ -91,10 +108,11 @@ fn at_one_type(w: &W) {
     let _: &u8 = g(&w.0);
 }
 
-fn with_a_written_argument(w: &W) {
+fn with_a_written_argument(w: &W, text: String) {
     let _: &u8 = boxed::<W>()(w);
     let _: &u8 = hidden::<W>()(w);
     let _: &W = hidden()(w);
+    let _: &str = (Unsized::<String>(pass).0)(&text);
 }
 
 fn in_a_variable(w: &W) {

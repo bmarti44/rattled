@@ -95,6 +95,12 @@ impl OpenCall {
     {
         self.callee
     }
+
+    pub(super) fn parameters(&self) -> Run
+        ensures { result ≡ self.now.parameters }
+    {
+        self.parameters
+    }
 }
 
 impl<'src> Checker<'src> {
@@ -652,7 +658,7 @@ impl<'src> Checker<'src> {
         learns
     }
 
-    fn is_in_parameter(&self, parameters: &[Ty], open: &[Ty], unknown: Head) -> bool
+    pub(super) fn is_in_parameter(&self, parameters: &[Ty], open: &[Ty], unknown: Head) -> bool
         requires { HasTys self.now.cx parameters.now }
     {
         self.cx.any_part(

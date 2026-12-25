@@ -18,7 +18,7 @@ use crate::checker::steps::{Rest, Step, done};
 use crate::context::Context;
 use crate::tree::Filling;
 use crate::{Callee, Error, Expr, ExprKind, Run};
-use base::{SmallVec, Span};
+use base::{ItemId, SmallVec, Span};
 use types::{Access, Head, Implementation, IntTy, Scalar, Ty};
 
 impl<'src> Checker<'src> {
@@ -115,13 +115,13 @@ impl<'src> Checker<'src> {
             // A closure's own parameters learn nothing from the expected type. Those of a hidden function do if its
             // pointer's type has the parameter itself, and not if that is a written `fn(_) -> _`, and here both look
             // alike.
-            let is_pointer = self.hides_function(callee);
+            let is_hidden = self.hides_function(callee);
             let tells = self.arguments_of(callee).is_some() || !self.cx.has_unknown(result);
-            if (tells || is_pointer)
-                && self.pass_to_parameters(signature, first, result, wanted, tells)
-                && is_pointer
+            if (tells || is_hidden)
+                && (self.pass_to_parameters(signature, first, result, wanted, tells) && is_hidden
+                    || self.is_told_unsized(callee, &signature[first..], result, wanted))
             {
-                self.cx.keep_open_call(site.span, result, wanted);
+                self.cx.keep_open_call(site.span, result, wanted, is_hidden);
             }
         }
 
@@ -143,6 +143,88 @@ impl<'src> Checker<'src> {
             }
             _ => self.next_argument(site, begun),
         }
+    }
+
+    /// Whether Rust gives a `?Sized` parameter of the callee a type with no size here, such as `str`. In Rattle, that
+    /// isn't a type.
+    fn is_told_unsized(&self, callee: Callee, parameters: &[Ty], found: Ty, wanted: Ty) -> bool
+        requires {
+            HasCallee self.now.cx callee
+            × HasTys self.now.cx parameters.now
+            × HasTy self.now.cx found
+            × HasTy self.now.cx wanted
+        }
+    {
+        let pointee = match (self.cx.as_reference(found), self.cx.head(found), self.cx.head(wanted)) {
+            (Some((access, pointee)), _, _) => {
+                // A `&mut T` never is a `&str`, so there Rust coerces the result.
+                let is_same = access != Access::Unique
+                    || self.wide_access(wanted) == Some(Access::Unique);
+                if !is_same || !self.points_to_unsized(wanted) && self.dyn_argument(wanted).is_none() {
+                    return false;
+                }
+                pointee
+            }
+            (None, Head::Named(id), Head::Named(form))
+                if id != form && self.cx.scope().origin_of(form) == id =>
+            {
+                match self.cx.children(found).first() {
+                    Some(&pointee) => pointee,
+                    None => return false,
+                }
+            }
+            _ => return false,
+        };
+        // As where a `T` is told by a `&RefCell<dyn Tr>` or an `Rc<RefCell<dyn Tr>>`.
+        let pointee = match self.cx.head(pointee) {
+            tailed @ Head::Named(id) if self.ends_in_dyn(wanted, id, tailed) => {
+                match self.cx.children(pointee).first() {
+                    Some(&last) => last,
+                    None => return false,
+                }
+            }
+            _ => pointee,
+        };
+        let head = self.cx.head(pointee);
+        self.cx.unknown_kind(pointee).is_some()
+            && self.is_maybe_sized(callee, head)
+            && self.is_in_parameter(parameters, &[], head)
+    }
+
+    /// Whether this is a pointer to such a struct that ends in a `dyn`. Its owners have that struct as their second
+    /// argument.
+    fn ends_in_dyn(&self, pointer: Ty, id: ItemId, tailed: Head) -> bool
+        requires { HasTy self.now.cx pointer }
+    {
+        self.dyn_argument(pointer).is_some()
+            && (matches!(self.cx.scope().tail_reference_of(id), Some(form) if self.cx.head(pointer) == Head::Named(form))
+                || matches!(self.cx.children(pointer).get(1), Some(&it) if self.cx.head(it) == tailed))
+    }
+
+    /// Whether this unknown stands for a `?Sized` parameter of the callee, or may do so.
+    fn is_maybe_sized(&self, callee: Callee, unknown: Head) -> bool
+        requires { HasCallee self.now.cx callee }
+    {
+        if self.hides_function(callee) {
+            return true;
+        }
+        let (id, types) = match callee {
+            Callee::Item(id, types) | Callee::Dyn(id, types) => (id, types),
+            Callee::Value(value) => match self.function_behind(self.cx.ty(value)) {
+                Some(name) => match self.cx.kind(name) {
+                    ExprKind::Function(id, types) => (id, types),
+                    _ => return false,
+                },
+                None => return false,
+            },
+            Callee::Pointer(_) => return false,
+        };
+        for &index in self.cx.item(id).generics().maybe_sized() {
+            if matches!(self.cx.types(types).get(index as usize), Some(&it) if self.cx.head(it) == unknown) {
+                return true;
+            }
+        }
+        false
     }
 
     /// A `pin` parameter takes its argument where it lies.
