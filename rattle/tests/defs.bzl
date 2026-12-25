@@ -41,7 +41,8 @@ echo "exited with $status"
         input = ctx.file.input.short_path if ctx.file.input else "/dev/null",
         output = ctx.file.output.short_path if ctx.file.output else "/dev/null",
         errors = " 2> $TEST_TMPDIR/errors" if ctx.file.errors else "",
-        same_errors = " && cmp %s $TEST_TMPDIR/errors" % ctx.file.errors.short_path if ctx.file.errors else "",
+        # Two threads may both say why the program ends.
+        same_errors = " && uniq $TEST_TMPDIR/errors | cmp %s -" % ctx.file.errors.short_path if ctx.file.errors else "",
         signal = _SIGNAL.format(ctx.attr.signal) if ctx.attr.signal else "",
         status = ctx.attr.status,
     )
