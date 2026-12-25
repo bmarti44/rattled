@@ -36,6 +36,7 @@ mod inputs;
 mod launch;
 mod library;
 mod linux;
+mod overflow;
 mod pages;
 mod report;
 mod slots;
@@ -51,6 +52,7 @@ pub use fills::{Fills, Hole};
 pub use launch::MAX_STACK_BYTES;
 pub use library::set_up_library;
 use object::{Code, Contents, Declaration, Definition, Object, Runtime, Symbol};
+pub use overflow::NO_LIMIT;
 pub use pages::map_stack;
 pub use thread::{
     enter_region, find_region_size, find_stack_end, find_thread_pointer, load_stack_size,
@@ -128,9 +130,7 @@ pub fn unproved_object(
     let overflow = if is_proved {
         breakpoint()
     } else {
-        message_and_breakpoint(
-            b"ran out of stack or memory, or needed a type that is too large or nests too deeply\n",
-        )
+        overflow::code(reserve as i32)
     };
     with_start(main, calls, fills, start, overflow, tables, reserve)
 }
@@ -241,21 +241,12 @@ fn breakpoint() -> Code
     Code::new(vec![0xcc, 0x0f, 0x0b], Vec::new())
 }
 
-/// The same after one line on standard error. It uses no stack, since `rsp` may be below that here.
-fn message_and_breakpoint(line: &[u8]) -> Code
-    requires { length line.now ≤ 128 }
-{
-    let mut asm = Assembler::new();
-    report::say(&mut asm, line, &breakpoint());
-    asm.finish_short()
-}
-
-/// Defines [`TABLE_OVERFLOW`].
+/// Defines [`TABLE_OVERFLOW`], which says one line first.
 pub fn table_overflow() -> Definition {
-    let code = message_and_breakpoint(
-        b"generic code needed a type that is too large or nests too deeply (--max-type-depth), or its tables are full (--table-space)\n",
-    );
-    routine(TABLE_OVERFLOW, "_table_overflow", code)
+    let mut asm = Assembler::new();
+    let line = b"generic code needed a type that is too large or nests too deeply (--max-type-depth), or its tables are full (--table-space)\n";
+    report::say(&mut asm, line, &breakpoint());
+    routine(TABLE_OVERFLOW, "_table_overflow", asm.finish_short())
 }
 
 /// A `struct sigaction` whose handler is `SIG_IGN`. It lies among the code, which never changes.

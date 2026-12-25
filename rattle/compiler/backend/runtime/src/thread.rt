@@ -14,7 +14,7 @@ ghost { from Rattle.runtime.specs.Launch use RecordsSettings, RunsProgram, Start
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::linux::{self, SYS_CLONE, SYS_EXIT, SYS_EXIT_GROUP, SYS_MUNMAP, SYS_RT_SIGACTION};
-use crate::{Fills, Starter, at, checks, inputs, launch, pages, slots, vdso};
+use crate::{Fills, Starter, at, checks, inputs, launch, overflow, pages, slots, vdso};
 use assembler::AluOp::{Add, And, Cmp, Sub};
 use assembler::Instruction::{Alu, CallIndirect, Cmov, Div, Lea, Mov, MovAbs, Ret, Store};
 use assembler::Register::{
@@ -89,6 +89,7 @@ pub fn start_unproved(
 {
     let mut asm = Assembler::new();
     if !is_proved {
+        asm.emit(Mov(R15, Imm(overflow::NO_LIMIT)));
         checks::check_processor(&mut asm);
         checks::open_descriptors(&mut asm);
     }

@@ -429,7 +429,7 @@ def execute(command, cwd):
     output, status, message = done.stdout.decode(errors="replace"), done.returncode, bool(done.stderr)
     # Rattle's programs die of SIGTRAP if they run out of stack or memory, or if generic code's types or tables are too
     # large, and of SIGILL if they panic. Rust's die of SIGABRT either way.
-    ran_out = {-5: (b"ran out of stack or memory", b"its tables are full"), -6: (b"has overflowed its stack",)}
+    ran_out = {-5: (b"ran out of stack", b"its tables are full"), -6: (b"has overflowed its stack",)}
     if any(words in done.stderr for words in ran_out.get(status, ())):
         return "ran out of stack", output, message
     if status in (-4, -6):
