@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error about an `async` body's type names the item that it is in.
 
 //! What a session can be asked for.
 //!
@@ -482,7 +483,11 @@ pub fn report(session: &Session, failures: &[Failure], out: &mut Errors) {
     let scope = &session.passes.scope;
     let placer = Placer::new(session, &scope.expansions, &scope.definitions);
     for failure in failures {
-        let Some((module, item)) = session.written(failure.item) else {
+        let written = match session.written(failure.item) {
+            Some(found) => Some(found),
+            None => written_around(session, failure.item),
+        };
+        let Some((module, item)) = written else {
             placer.add_failure(ItemId::root(session.name.as_str()), 0, failure, out);
             continue;
         };
@@ -491,6 +496,12 @@ pub fn report(session: &Session, failures: &[Failure], out: &mut Errors) {
             None => placer.add_failure(module, item.span().start(), failure, out),
         }
     }
+}
+
+/// The item with the body that this type was made for, such as an `async` block's.
+fn written_around(session: &Session, made: ItemId) -> Option<(ItemId, syntax::Item<'_>)> {
+    let batch = *session.find(Key::Owners)?.owners().get(&made)?;
+    session.written(session.find(Key::Mir(batch))?.mir().maker_of(made)?)
 }
 
 /// The error of a derive that a field can't meet, at that field's type.

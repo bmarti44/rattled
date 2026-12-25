@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: finds the item that a declaration was made for.
 
 //! What the front end makes of a batch.
 
@@ -110,6 +111,17 @@ impl Checked {
         } else {
             None
         }
+    }
+
+    /// The item whose MIR has this declaration.
+    pub fn maker_of(&self, declaration: ItemId) -> Option<ItemId> {
+        let declarations = self.unit.declarations();
+        let position = declarations.iter().position(|it| it.id() == declaration)?;
+        let mut parts = self.parts.iter();
+        let part = parts.find(|it| {
+            it.declarations.start <= position && position < it.declarations.end
+        })?;
+        Some(part.id)
     }
 
     pub fn header(&self, id: ItemId) -> Option<&PackedFunction> {

@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// The `async` block holds the future of the function that it is in.
+fn forever<T: Drop>(value: T) -> impl Future<Output = ()> + Drop {
+    async move { forever(value).await }
+}
