@@ -1,0 +1,84 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Amounts in decimal. The contracts here are in this program's own words, as they would be in one that read its digits
+//! in a loop before, and the proofs turn the library's words into them.
+
+#![total]
+
+use std::digits::{push_decimal, read_decimal};
+
+/// The amount that the whole text writes, if it fits.
+fn amount(text: &[u8]) -> Option<u64>
+    ensures { result ≡ specs.amount text.now }
+{
+    read_decimal(text, u64::MAX)
+}
+
+/// The same for a smaller type, whose cast needs the bound.
+fn port(text: &[u8]) -> Option<u16>
+    ensures { (n : ℕ) → result ≡ Some n → specs.amount text.now ≡ Some n }
+{
+    Some(read_decimal(text, 65535)? as u16)
+}
+
+fn line(amount: u64) -> Vec<u8>
+    ensures { length result ≤ 21 }
+{
+    let mut line = Vec::new();
+    push_decimal(&mut line, amount);
+    line.push(b'\n');
+    line
+}
+
+/// Reads what it wrote.
+fn kept(amount: u64) -> Option<u64>
+    ensures { result ≡ Some amount }
+{
+    let mut text = Vec::new();
+    push_decimal(&mut text, amount);
+    read_decimal(text.as_slice(), u64::MAX)
+}
+
+/// Its status is the number of the first line that is wrong.
+fn main() -> u8 {
+    let largest = b"18446744073709551615";
+    let reads = amount(b"0") == Some(0)
+        && amount(b"0042") == Some(42)
+        && amount(largest) == Some(u64::MAX)
+        && amount(b"000000000000000000000000000018446744073709551615") == Some(u64::MAX);
+    if !reads {
+        return 1;
+    }
+    let refuses = amount(b"").is_none()
+        && amount(b"+1").is_none()
+        && amount(b"-1").is_none()
+        && amount(b" 1").is_none()
+        && amount(b"1\n").is_none()
+        && amount(b"1a").is_none()
+        && amount(b"/").is_none()
+        && amount(b":").is_none()
+        && amount(b"18446744073709551616").is_none()
+        && amount(b"99999999999999999999").is_none();
+    if !refuses {
+        return 2;
+    }
+    if port(b"65535") != Some(65535) || port(b"65536").is_some() || read_decimal(b"8", 7).is_some() {
+        return 3;
+    }
+    let writes = line(0).as_slice() == b"0\n"
+        && line(9).as_slice() == b"9\n"
+        && line(10).as_slice() == b"10\n"
+        && line(100_200).as_slice() == b"100200\n"
+        && line(u64::MAX).as_slice().starts_with(largest);
+    if !writes {
+        return 4;
+    }
+    let mut both = Vec::new();
+    push_decimal(&mut both, 12);
+    push_decimal(&mut both, 34);
+    if both.as_slice() != b"1234" || kept(10_000_000_000) != Some(10_000_000_000) {
+        return 5;
+    }
+    0
+}

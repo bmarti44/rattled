@@ -1,21 +1,24 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: how long a number is, and that `read` gives it again.
 
 -- Parsing what was written gives the same integer.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Decimal use
     AreDigits, IsNumeral, ParsesInteger, ParsesNatural, digit, digits_within, of_integer,
-    of_natural, value_after
+    of_natural, read, value_after
 from Rattle.core.specs.Text.Char use is_ascii_digit
 from RattleGenerated.Prelude use Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ, ◌≤ℤ◌
 from RattleIntegers.Proofs.Integer use integers
 from native.Bool use ltb
+from native.List use length, lengths
 from native.Nat use pow-suc
 from std.Bool use cond, true
 from std.List use List, [], all, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌↔◌, ◌≢◌
+from std.Option use some
 from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 
 pub value_grows : (earlier : ℕ) (digits : List ℕ) → earlier ≤ value_after earlier digits
@@ -102,3 +105,19 @@ few_digits zero n small = last_digit n ∙ grind only small
 few_digits (suc fuel) n small =
     let earlier = few_digits fuel (n / 10) (omega only (small, pow-suc 10 (suc fuel))) in
     last_digit n ∙ ap (λ it. cond (ltb n 10) [] it ++ [ digit (n % 10) ]) earlier
+
+longest : (fuel n : ℕ) → length (digits_within fuel n) ≤ suc fuel
+longest zero _ = grind only lengths
+longest (suc fuel) n = grind only (lengths, longest fuel (n / 10))
+
+pub length_of_natural : (fuel n : ℕ) → n < 10 ^ suc fuel → length (of_natural n) ≤ suc fuel
+length_of_natural fuel n small = rw (few_digits fuel n small) (longest fuel n)
+
+-- ---- `read`
+
+reads : (most : ℕ) (text : List ℕ) (n : ℕ) → IsNumeral text n → n ≤ most → read most text ≡ some n
+reads _ [] _ it _ = absurd (it.0 refl)
+reads most (first ∷ rest) n it fits = grind only ((digits_are_all (first ∷ rest)).0 it.1, it.2, fits)
+
+pub read_written : (most n : ℕ) → n ≤ most → read most (of_natural n) ≡ some n
+read_written most n = reads most (of_natural n) n (is_numeral n)

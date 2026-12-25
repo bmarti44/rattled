@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its
-# table limits, and `dyn`s whose impls disagree.
+# table limits, `dyn`s whose impls disagree, and the variants of `digits`.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -723,6 +723,7 @@ source "$scripts/allowing/variants.sh"
 source "$scripts/assuming/variants.sh"
 source "$scripts/cells/variants.sh"
 source "$scripts/counter/guard_variants.sh"
+source "$scripts/digits/variants.sh"
 source "$scripts/importing/variants.sh"
 source "$scripts/inputs/variants.sh"
 source "$scripts/keyed/variants.sh"
@@ -1213,7 +1214,7 @@ check_in_copy() {
     touch "$work/passed"
 }
 
-programs=${VARIANTS:-"quadratic vec counter promised guard endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity assuming importing"}
+programs=${VARIANTS:-"quadratic vec counter promised guard endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity assuming importing digits"}
 for program in $programs; do
     while (($(jobs -r | wc -l) >= 4)); do wait -n || true; done
     check_in_copy $program > "$work/$program.log" 2>&1 &

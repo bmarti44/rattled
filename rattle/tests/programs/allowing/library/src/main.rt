@@ -1,12 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `digits`.
 
-//! Maps, counted pointers, locks, files and a stream under limits, with no clause or proof. `specs/Allows.antt`
+//! Maps, counted pointers, locks, digits, files and a stream under limits, with no clause or proof. `specs/Allows.antt`
 //! has the limits.
 
 /// These make no system call.
 mod counting {
     use std::collections::HashMap;
+    use std::digits::push_decimal;
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
@@ -21,6 +23,13 @@ mod counting {
         let mut guard = sum.lock();
         *guard = guard.wrapping_add(second);
         *guard
+    }
+
+    /// Gives 2 for 10.
+    pub fn digits(number: u64) -> u8 {
+        let mut text = Vec::new();
+        push_decimal(&mut text, number);
+        if text.as_slice() == b"10" { 2 } else { 0 }
     }
 }
 
@@ -45,5 +54,5 @@ fn main() -> u8 {
     if reading::length("/no/such/file").is_some() {
         warning::warn();
     }
-    counting::add_under_a_lock(counting::look_up(2), 2)
+    counting::add_under_a_lock(counting::look_up(2), counting::digits(10))
 }

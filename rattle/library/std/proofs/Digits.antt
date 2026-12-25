@@ -1,0 +1,14 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Writing digits.
+from RattleGenerated.Prelude use ThisTarget
+mod Digits {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.std.crate.proofs.Integer {𝓁} use nothing_after
+use Rattle.std.crate.needs {𝓁} as needs
+from std.Path use ◌∙◌
+
+pub digits-push_decimal-returns : needs.digits-push_decimal-returns-goal
+digits-push_decimal-returns it =
+    let written = it.split_at.ensures.rest ∙ it.spell-start.ensures.spells ∙ nothing_after it.args.number in
+    grind written

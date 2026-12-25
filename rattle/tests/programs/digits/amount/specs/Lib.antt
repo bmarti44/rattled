@@ -1,0 +1,24 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], all, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub is_digit : ℕ → Bool
+is_digit byte = leb 48 byte && leb byte 57
+
+abbrev pub is_filled : List ℕ → Bool
+is_filled [] = false
+is_filled (_ ∷ _) = true
+
+abbrev pub sum_from : (sum : ℕ) → List ℕ → ℕ
+sum_from sum [] = sum
+sum_from sum (byte ∷ rest) = sum_from (sum * 10 + (byte - 48)) rest
+
+abbrev pub amount : List ℕ → Option ℕ
+amount text =
+    let sum = sum_from 0 text in
+    cond (is_filled text && all text is_digit && ltb sum (2 ^ 64)) (some sum) none

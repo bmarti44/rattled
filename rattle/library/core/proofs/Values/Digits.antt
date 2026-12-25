@@ -1,0 +1,56 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Reading digits alone, where a caller learns no more than that they are wrong.
+from RattleGenerated.Prelude use ThisTarget
+mod Digits {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌≤◌
+use Rattle.core.crate.needs {𝓁} as needs
+use Rattle.core.specs.Numbers.Decimal as decimal
+from Rattle.core.specs.Lemmas.Numbers.Decimal use digits_are_all
+from Rattle.core.specs.Text.Char use is_ascii_digit
+from RattleGenerated.Prelude use Err, Ok, Result
+from std.Bool use true
+from std.List use List, [], all, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {Error : Type 0} where
+  abbrev forget : Result ℕ Error → Option ℕ
+  forget answer = elim answer [ Ok n ↦ some n | Err _ ↦ none ]
+
+  -- An option that reads the same numbers as an answer is that answer without its error.
+  same_reading : {Reads : ℕ → Type 0} (answer : Result ℕ Error) (read : Option ℕ)
+      → ((n : ℕ) → answer ≡ Ok n ↔ Reads n)
+      → ((n : ℕ) → read ≡ some n ↔ Reads n)
+      → forget answer ≡ read
+  same_reading (Ok n) _ parses reads = sym ((reads n).1 ((parses n).0 refl))
+  same_reading (Err _) (some n) parses reads = absurd (cc only ((parses n).1 ((reads n).0 refl)))
+  same_reading (Err _) none _ _ = refl
+
+  still_fits : {most : ℕ} (answer : Result ℕ Error)
+      → ((n : ℕ) → answer ≡ Ok n → n ≤ most)
+      → (n : ℕ) → forget answer ≡ some n → n ≤ most
+  still_fits (Ok _) fits n e = fits n (cc only e)
+  still_fits (Err _) _ _ e = absurd (cc only e)
+
+decimal_is : (most : ℕ) (text : List ℕ) (n : ℕ)
+    → decimal.read most text ≡ some n ↔ (decimal.IsNumeral text n × n ≤ most)
+decimal_is _ [] _ = (λ e. absurd (cc only e), λ it. absurd (it.0.0 refl))
+decimal_is most (first ∷ rest) n =
+    let same = digits_are_all (first ∷ rest) in
+    (λ e.
+        let digits : all (first ∷ rest) is_ascii_digit ≡ true = grind only e in
+        ((λ empty. cc only empty, same.1 digits, grind only e), grind only e),
+      λ it. grind only (same.0 it.0.1, it.0.2, it.1))
+
+pub digits-read_decimal-returns : needs.digits-read_decimal-returns-goal
+digits-read_decimal-returns it =
+    it.ok.ensures.value
+    ∙ same_reading it.parse_digits.result _ it.parse_digits.ensures.parses
+      (decimal_is it.args.most it.args.text.now)
+
+pub digits-read_decimal-returns-clause-fits : needs.digits-read_decimal-returns-clause-fits-goal
+digits-read_decimal-returns-clause-fits it n e =
+    still_fits it.parse_digits.result it.parse_digits.ensures.fits n (sym it.ok.ensures.value ∙ e)

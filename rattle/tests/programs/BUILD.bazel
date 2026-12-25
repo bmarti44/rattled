@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the variants of `digits`.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -37,6 +38,7 @@ logic_test(
         "//tests/programs/assuming:variants.sh",
         "//tests/programs/cells:variants.sh",
         "//tests/programs/counter:guard_variants.sh",
+        "//tests/programs/digits:variants.sh",
         "//tests/programs/importing:variants.sh",
         "//tests/programs/triples/marks:variants.sh",
     ] + [

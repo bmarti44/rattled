@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: functions that read the DNS settings and the numbers of interfaces, lines that name
--- one thing each, with no count, and the names of the impls of `io::Write`.
+-- one thing each, with no count, the names of the impls of `io::Write`, and `digits`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 mod Allows {𝓁} where
@@ -152,6 +152,7 @@ allowances = [
   ("collections::vec_deque::impl-VecDeque-T::is_empty", no_more),
   ("collections::vec_deque::impl-VecDeque-T::len", no_more),
   ("collections::vec_deque::impl-VecDeque-T::new", no_more),
+  ("digits", allocations),
   ("env", allocations),
   ("env::strings::home_dir", calls_named [ "close", "fstat", "getuid", "openat", "read" ]),
   ("ffi", allocations),

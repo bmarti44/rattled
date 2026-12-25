@@ -1,0 +1,17 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Numbers from bytes that hold only their digits. `str::parse` also takes a sign, and says what is wrong.
+//! The clause `fits` follows from the first one, and is there for a caller that casts the number.
+
+use crate::num::IntErrorKind;
+use crate::str::parse::parse_digits;
+
+/// The number that decimal digits write, or `None` if it is more than `most`. Leading zeros are allowed. No digits,
+/// a sign, a space or any other byte gives `None`.
+pub fn read_decimal(text: &[u8], most: u64) -> Option<u64>
+    ensures { result ≡ specs.decimal.read most text.now }
+    ensures fits { (n : ℕ) → result ≡ Some n → n ≤ most }
+{
+    parse_digits(text, most, IntErrorKind::PosOverflow).ok()
+}

@@ -1,15 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `read`.
 
 -- Integers as decimal text, in bytes.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.core.specs.Text.Char use is_ascii_digit
 from RattleGenerated.Prelude use Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ, ◌+ℤ◌
-from native.Bool use ltb
-from std.Bool use cond
-from std.List use List, [], ◌++◌, ◌∷◌
+from native.Bool use leb, ltb
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], all, ◌++◌, ◌∷◌
 from std.Logic use ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub plus : ℕ
@@ -46,6 +49,14 @@ value_after earlier (byte ∷ rest) = value_after (earlier * 10 + (byte - digit 
 
 abbrev pub IsNumeral : List ℕ → ℕ → Type 0
 IsNumeral text n = text ≢ [] × AreDigits text × (value_after 0 text ≡ n)
+
+-- The same as a function: the number, unless it is more than `most`.
+abbrev pub read : (most : ℕ) → List ℕ → Option ℕ
+read _ [] = none
+read most (first ∷ rest) =
+    let text = first ∷ rest in
+    let value = value_after 0 text in
+    cond (all text is_ascii_digit && leb value most) (some value) none
 
 abbrev pub IsSigned : (sign : ℕ) → List ℕ → ℕ → Type 0
 IsSigned sign text n = (rest : List ℕ) × (text ≡ sign ∷ rest) × IsNumeral rest n

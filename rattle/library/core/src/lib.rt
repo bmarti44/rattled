@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the module `digits`.
 
 //! The library that every crate gets: what the language needs, and what needs no heap.
 
@@ -15,6 +16,7 @@ pub mod clone;
 pub mod cmp;
 pub mod convert;
 pub mod default;
+pub mod digits;
 pub mod ffi;
 pub mod future;
 pub mod hash;

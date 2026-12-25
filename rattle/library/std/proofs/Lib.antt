@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a mutex with a level has a guard of its own.
+-- Changed by the Rattled project: a mutex with a level has a guard of its own, and `Digits`.
 
 mod proofs {𝓁} where
 pub mod Agreeing
@@ -10,6 +10,7 @@ pub mod Rc
 pub mod Concurrency
 pub mod Collections
 pub mod Integer
+pub mod Digits
 pub mod Float
 pub mod Exponent
 pub mod Joining

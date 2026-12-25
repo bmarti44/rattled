@@ -1,0 +1,55 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+use Rattle.amount.crate.needs {𝓁} as needs
+from Rattle.amount.specs use amount, is_digit, sum_from
+from Rattle.core.specs.Lemmas.Numbers.Decimal use length_of_natural, read_written
+from Rattle.core.specs.Numbers.Decimal use of_natural, read, value_after
+from Rattle.core.specs.Text.Char use is_ascii_digit
+from native.List use lengths
+from std.List use List, [], all, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+same_sum : (sum : ℕ) (text : List ℕ) → value_after sum text ≡ sum_from sum text
+same_sum _ [] = refl
+same_sum sum (byte ∷ rest) = same_sum (sum * 10 + (byte - 48)) rest
+
+same_digits : (text : List ℕ) → all text is_ascii_digit ≡ all text is_digit
+unfolding all
+same_digits [] = refl
+same_digits (_ ∷ rest) = grind only (same_digits rest)
+
+same_amount : (text : List ℕ) → read (2 ^ 64 - 1) text ≡ amount text
+same_amount [] = refl
+same_amount (first ∷ rest) =
+    let text = first ∷ rest in
+    grind only (same_sum 0 text, same_digits text)
+
+smaller : (most : ℕ) (text : List ℕ) (n : ℕ) → most ≤ 2 ^ 64 - 1 → read most text ≡ some n → amount text ≡ some n
+smaller _ [] _ _ e = e
+smaller _ (first ∷ rest) _ fits e =
+    let text = first ∷ rest in
+    grind only (same_sum 0 text, same_digits text, fits, e)
+
+pub amount-returns : needs.amount-returns-goal
+amount-returns it = it.read_decimal.ensures.value ∙ same_amount it.args.text.now
+
+pub port-returns : needs.port-returns-goal
+port-returns it n e =
+    smaller 65535 it.args.text.now n omega (grind only (it.read_decimal.ensures.value, it.in_ok-read_decimal.is, e))
+
+pub line-returns : needs.line-returns-goal
+line-returns it = grind (lengths, length_of_natural 19 it.args.amount (omega only it.ranges.amount))
+
+pub kept-returns : needs.kept-returns-goal
+kept-returns it =
+    let written : it.as_slice.result.now ≡ of_natural it.args.amount = grind in
+    it.read_decimal.ensures.value
+    ∙ ap (read (2 ^ 64 - 1)) written
+    ∙ read_written (2 ^ 64 - 1) it.args.amount (omega only it.ranges.amount)

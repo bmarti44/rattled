@@ -1,6 +1,6 @@
 # core
 
-<!-- Changed by the Rattled project: which Unicode the tables are of, `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, a map's seed differs from run to run, and a range has its extremes at once. -->
+<!-- Changed by the Rattled project: which Unicode the tables are of, `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, a map's seed differs from run to run, a range has its extremes at once, and `digits` is new. -->
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
@@ -233,7 +233,7 @@ The files in `specs/Lemmas/`, for other crates' proofs. A name that ends in `/` 
 | `Auto` | The usual lemmas for a `default_tactic` |
 | `Lists` | Facts about lists that callers of slices and vectors need |
 | `Sorting` | That a comparison serves the items that a sort starts with |
-| `Numbers/Decimal` | Parsing what was written gives the same integer |
+| `Numbers/Decimal` | Parsing or reading what was written gives the same integer, and how many digits that takes |
 | `Numbers/Elementary/` | What the clauses of exp, ln, sin and their kin give a caller (the files named `Of..` and `Weaker`), and what those rest on |
 | `Numbers/Floats` | The range of a cast from a float, after a test of the float |
 | `Numbers/Integers/` | Bits, digits, multiples and powers of integers, at any width, and the laws of `+ℤ` and `*ℤ` |

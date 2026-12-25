@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: an IPv6 address can have a zone, a map's seed differs from run to run, and an empty `BTreeMap` has no backward range either. -->
+<!-- Changed by the Rattled project: an IPv6 address can have a zone, a map's seed differs from run to run, and an empty `BTreeMap` has no backward range either, and `digits` is new. -->
 # std
 
 The library for programs that have an operating system: `Arc`, `String`, formatting, `fs`, `io`, `thread` and the locks of `sync`. It also has `core`'s and [`alloc`'s](../alloc/README.md) modules, under the same names. A crate that uses it lists `//library/std` in its `deps`, and so gets its prelude. A program has to list it even if only a dependency uses it, since the prelude gives it an allocator. The default allocator has thread locals, and the link keeps those even in a program that starts no thread.
@@ -97,6 +97,17 @@ No contract rules out:
 - `panic!` and `assert!` print their message only in an unconfined crate. Only there do `expect` and a `Result`'s `unwrap` show the value, and so need its `Debug`. Only there does a panic print its location. Its path has at most 255 bytes, so a longer one loses its first folders. A total function there has to show that they don't fail, and a `const fn` can't use `expect`. These are traits' methods, so a call is refused as ambiguous if a program's own trait gives a `Result` one of the same name.
 - A panic aborts, so `catch_unwind` never gives an `Err`, and every type is `UnwindSafe`, so an impl of that changes nothing. A hook runs only for the macros that print as above, for such a crate's `expect` and `Result::unwrap`, and for `panic_any`, not for a bad index, an `Option`'s `unwrap` or an overflow. Its payload is a `String` even for a literal message, and `payload_as_str` doesn't see a `&str` given to `panic_any`. A panic inside the hook, or on another thread meanwhile, is printed by the default one. `thread::panicking` is `false` even in the hook. `Location::caller` gives a value, not a reference, and it can't be compared.
 - A `Backtrace` has no frames. `capture` gives a disabled one, whatever the environment says, and `force_capture` an unsupported one.
+
+### Digits in bytes
+
+`std::digits` is an addition, for bytes that need not be a `str`. `core::digits` has the functions that only read.
+
+| Function | What it does |
+|---|---|
+| `read_decimal(text, most)` | `Some` number, or `None` if the text is empty, has any byte that isn't a digit, or writes more than `most`. Leading zeros are allowed, and signs aren't. A cast such as `as u16` after it is proved from `most` |
+| `push_decimal(&mut out, number)` | Appends the number, with no zeros in front |
+
+Their contracts name `specs.decimal`, whose `read` and `of_natural` are functions on lists. A project that says in its own words what digits mean shows by induction that both agree, in a few lines, as in `tests/programs/digits/amount`. `read_written`, in `core`'s `specs/Lemmas/Numbers/Decimal.antt`, says that a number is read as it was written, and `length_of_natural` bounds its length.
 
 ### IO, files and the process
 
