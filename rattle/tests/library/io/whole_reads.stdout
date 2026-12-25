@@ -1,0 +1,6 @@
+[111, 110, 101, 32]
+Err(UnexpectedEof) [116, 119, 111, 32]
+Err(Some(9))
+10000 of 10002
+error 9, and still 10002
+true

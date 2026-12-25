@@ -1,0 +1,45 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Random bytes from Linux.
+
+use crate::io::Result;
+use crate::io::reading::ended_early;
+use crate::os::fd::checked;
+use crate::os::linux;
+
+/// Fills the buffer with bytes from Linux's `getrandom`, or gives an error. It makes no other system call, and may wait
+/// until the machine has gathered enough randomness after its start.
+///
+/// The contract says that Linux gave each byte. That nobody can guess them is Linux's part, and isn't proved.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub fn fill_random(buffer: &mut [u8]) -> Result<()>
+    always io { specs.io.Own (specs.random.IsDrawing io.old) io.log }
+    ensures io { specs.random.DrawsWhole io.old buffer.old buffer.new result io.new }
+{
+    let mut rest = buffer;
+    while rest.len() > 0 {
+        match draw(rest) {
+            Ok(0) => return Err(ended_early()),
+            Ok(count) => rest = rest.split_at_mut(count).1,
+            Err(error) => error.unless_interrupted()?,
+        }
+    }
+    Ok(())
+}
+
+/// Linux may give less than was asked. Above 256 bytes, a signal can stop it halfway.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn draw(buffer: &mut [u8]) -> Result<usize>
+    requires { 0 < length buffer.old }
+    ensures { (count : ℕ) → result ≡ Ok count → count ≤ length buffer.old }
+
+    always io { specs.io.Own (specs.random.Asks (length buffer.old) io.old) io.log }
+    ensures io { specs.random.Draws io.old buffer.old buffer.new result io.new }
+{
+    checked(linux::getrandom(buffer, 0))
+}

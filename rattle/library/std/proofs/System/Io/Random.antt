@@ -1,0 +1,102 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Filling a buffer with random bytes.
+from RattleGenerated.Prelude use ThisTarget
+mod Random {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌≤◌
+use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.crate.proofs.System.Io.Transfers {𝓁} use
+    Counts, buffer_starts, count_at_most, is_answer
+from Rattle.std.specs.Lemmas.Io use same_count
+from Rattle.std.specs.Lemmas.Streams use bytes
+from Rattle.std.specs.System.Io use Exchange, IsAnswer, StartsWith, count_of, decode
+from Rattle.std.specs.System.Io.Streams use Answer, Received, Tries, count_in, no_step, one_more
+from Rattle.std.specs.System.Linux use AreFilled
+from Rattle.std.specs.System.Random use Draws
+from RattleGenerated.Prelude use Err, Ok
+from RattleIntegers.Integer use negsuc, pos, ℤ
+use RattleSpecs.SystemCalls as Signature
+from RattleSpecs.SystemCalls use fills_bytes, returns_count, takes_u32
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use get_or, length, length-take, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+random_counts : (call : Exchange) (answer : ℤ)
+    → Signature.IsAnswer (returns_count [ fills_bytes, takes_u32 ]) call answer
+    → Counts (length (get_or call.received 0 [])) answer
+random_counts _ (pos _) it = it.0
+random_counts _ (negsuc _) it = it
+
+-- What `checked(getrandom(buffer, 0))` gives.
+drawn : (call : Exchange) {old new : List ℕ} {answer : ℤ} {result : Answer ℕ}
+    → Signature.IsAnswer (returns_count [ fills_bytes, takes_u32 ]) call call.result
+    → (answer ≡ call.result) × AreFilled [ (old, new) ] call.received
+    → (IsAnswer answer → result ≡ decode Ok Err answer)
+    → (count_in result ≤ length old) × StartsWith new call × (result ≡ decode Ok Err call.result)
+drawn call {new = new} {result = result} answers (is, ((same, starts), _)) checked =
+    let got = get_or call.received 0 [] in
+    let counts = random_counts call call.result answers in
+    let few : count_of call ≤ length got = count_at_most call (length got) call.result counts in
+    let decoded : result ≡ decode Ok Err call.result =
+      checked (subst IsAnswer (sym is) (is_answer _ call.result counts)) ∙ ap (decode Ok Err) is in
+    let count : count_in result ≡ count_of call = ap count_in decoded ∙ same_count call call.result in
+    (omega only (few, count, same, ap length starts, length-take (length got) new),
+      buffer_starts 0 0 call.received call.result new counts starts, decoded)
+
+pub io-random-draw-returns : needs.io-random-draw-returns-goal
+io-random-draw-returns it count is =
+    let (call, asked, gave) = it.getrandom.ensures.value in
+    let few = (drawn call asked.1 gave it.checked.ensures.value).0 in
+    subst (λ (answer : Answer ℕ). count_in answer ≤ length it.args.buffer.old) is few
+
+pub io-random-draw-io-returns : needs.io-random-draw-io-returns-goal
+io-random-draw-io-returns it =
+    let (made, gave) = it.getrandom.ensures.io in
+    let (few, starts, is) = drawn made.call made.is_call.1 gave it.checked.ensures.value in
+    record {
+      plain = λ _ ok. subst (λ (answer : Answer ℕ). count_in answer ≤ length it.args.buffer.old) ok few;
+      io = (made, rw it.end-buffer starts, is);
+    }
+
+pub io-random-fill_random-io-loop-rest-init : needs.io-random-fill_random-io-loop-rest-init-goal
+io-random-fill_random-io-loop-rest-init _ = ([], no_step, refl, omega)
+
+pub io-random-fill_random-io-draw-always : needs.io-random-fill_random-io-draw-always-goal
+io-random-fill_random-io-draw-always it =
+    let (got, steps, _, _) = it.loop-rest.invariant in
+    own_steps λ _ asks. (got, _, steps, _, asks)
+
+pub io-random-fill_random-io-loop-rest-preserved :
+    needs.io-random-fill_random-io-loop-rest-preserved-goal
+io-random-fill_random-io-loop-rest-preserved it =
+    let (got, steps, is, fits) = it.loop-rest.invariant in
+    let new = it.borrow-draw.new in
+    let result = it.draw.result in
+    let more = take (count_in result) new in
+    (got ++ more, one_more got more _ steps (_, new, result, it.draw.ensures.io, grind, refl) refl, grind bytes, grind bytes)
+
+pub io-random-fill_random-io-returns-in_0 : needs.io-random-fill_random-io-returns-in_0-goal
+io-random-fill_random-io-returns-in_0 it =
+    let (got, steps, _, fits) = it.loop-rest.invariant in
+    let Gave = λ (answer : Answer ℕ). Tries Draws it.loop-rest.io answer it.draw.io in
+    let ended = subst Gave (it.in-Ok.is ∙ ap Ok it.in_0.is) (_, _, omega, it.draw.ensures.io) in
+    record { plain = tt; io = (got, _, steps, omega, inr (ended, it.ended_early.ensures.value)) }
+
+pub io-random-fill_random-io-returns-in_err-unless_interrupted :
+    needs.io-random-fill_random-io-returns-in_err-unless_interrupted-goal
+io-random-fill_random-io-returns-in_err-unless_interrupted it =
+    let (got, steps, _, fits) = it.loop-rest.invariant in
+    let Gave = λ (answer : Answer ℕ). Tries Draws it.loop-rest.io answer it.draw.io in
+    let same : it.in-Err.field-0 ≡ it.in_err-unless_interrupted.field-0 = grind in
+    let failed = subst Gave (it.in-Err.is ∙ ap Err same) (_, _, omega, it.draw.ensures.io) in
+    record { plain = tt; io = (got, _, steps, omega, inl (failed, grind)) }
+
+pub io-random-fill_random-io-returns : needs.io-random-fill_random-io-returns-goal
+io-random-fill_random-io-returns it =
+    let (got, steps, is, _) = it.loop-rest.invariant in
+    let is_all : got ≡ it.args.buffer.new = grind bytes in
+    let Whole = λ (new : List ℕ). Received Draws it.io.old new it.loop-rest.io in
+    record { plain = tt; io = (subst Whole is_all steps, grind bytes) }

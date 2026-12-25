@@ -1,0 +1,42 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A descriptor is read exactly or to its end, and a buffer is filled with random bytes.
+
+#![dialect(Rust)]
+
+use std::io::{self, Errno, Write};
+use std::os::fd::AsRawFd;
+
+const NOT_OPEN: u32 = 1000;
+
+fn main() -> io::Result<()> {
+    let (reader, mut writer) = io::pipe()?;
+    let file = reader.as_raw_fd() as u32;
+    writer.write_all(b"one two")?;
+    let mut word = [b'-'; 4];
+    io::read_exact(file, &mut word)?;
+    io::read_exact(file, &mut [])?;
+    println!("{word:?}");
+    drop(writer);
+    println!("{:?} {word:?}", io::read_exact(file, &mut word).map_err(|error| error.kind()));
+    println!("{:?}", io::read_exact(NOT_OPEN, &mut word).map_err(|error| error.raw_os_error()));
+
+    let (reader, mut writer) = io::pipe()?;
+    writer.write_all(&[b'x'; 10000])?;
+    drop(writer);
+    let mut bytes = b"> ".to_vec();
+    for file in [reader.as_raw_fd() as u32, NOT_OPEN] {
+        match io::read_to_end(file, &mut bytes) {
+            Ok(count) => println!("{count} of {}", bytes.len()),
+            Err(Errno(number)) => println!("error {number}, and still {}", bytes.len()),
+        }
+    }
+
+    // A signal can stop Linux after 256 bytes. Eight zeros in a row would be a rare chance.
+    let mut random = [0; 1000];
+    io::fill_random(&mut random)?;
+    io::fill_random(&mut [])?;
+    println!("{}", random.chunks(8).all(|part| part.iter().any(|&byte| byte != 0)));
+    Ok(())
+}
