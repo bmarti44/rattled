@@ -1,0 +1,225 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each call of the table "Helpers that you needn't write" in `skills/rattle/SKILL.md`. A function here states what the
+//! table's third column says, where the default tactic proves that from the call's contract.
+
+#![never_panics]
+
+use std::borrow::CowStr;
+use std::digits;
+use std::io;
+use std::slice::{chunk_at_mut, copy_chunk_at};
+use std::str;
+
+ghost { from native.Bool use eqb };
+
+pub fn appended(out: &mut Vec<u8>, bytes: &[u8], n: u32)
+    ensures { out.new ≡ (out.old ++ bytes.now) ++ specs.bits.little_endian 4 n }
+{
+    out.extend_from_bytes(bytes);
+    out.extend_from_bytes(&n.to_le_bytes());
+}
+
+pub fn copied<T: Copy>(values: &[T]) -> Vec<T>
+    ensures { result ≡ values.now }
+{
+    let mut out = Vec::new();
+    out.extend_from_copies(values);
+    out
+}
+
+pub fn resized(out: &mut Vec<u8>, len: usize)
+    ensures { out.new ≡ take len out.old ++ specs.vec.replicate (len - length out.old) 0 }
+{
+    out.resize_with_copies(len, 0);
+}
+
+pub fn chosen(a: u32, b: u32) -> (u32, u32)
+    ensures { result ≡ (min a b, max a b) }
+{
+    (a.min(b), a.max(b))
+}
+
+pub fn bounded(n: u32, low: u32, high: u32) -> u32
+    requires { low ≤ high }
+    ensures { result ≡ max low (min n high) }
+{
+    n.clamp(low, high)
+}
+
+pub fn distances(n: i32, a: u32, b: u32) -> (u32, u32)
+    ensures { result ≡ (specs.int.magnitude n, (a - b) + (b - a)) }
+{
+    (n.unsigned_abs(), a.abs_diff(b))
+}
+
+pub fn are_same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ specs.cmp.list_eq eqb a.now b.now }
+{
+    a == b
+}
+
+pub fn has_an_x(bytes: &[u8]) -> bool
+    ensures { result ≡ true ↔ specs.search.HasAny (λ x. eqb x 120) bytes.now }
+{
+    bytes.contains(&b'x')
+}
+
+pub fn is_marked(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.search.starts_with eqb bytes.now [ 97, 98 ] }
+{
+    bytes.starts_with(b"ab")
+}
+
+pub fn without_start(text: &str) -> Option<&str>
+    ensures {
+        elim result [
+          | Some rest ↦ (take 2 text.now ≡ [ 97, 98 ]) × (rest.now ≡ drop 2 text.now)
+          | None ↦ ¬ (take 2 text.now ≡ [ 97, 98 ])
+        ]
+    }
+{
+    text.strip_prefix("ab")
+}
+
+pub fn without_end(text: &str) -> Option<&str>
+    ensures { elim result [ Some rest ↦ rest.now ≡ take (length text.now - 2) text.now | None ↦ ⊤ ] }
+{
+    text.strip_suffix("ab")
+}
+
+pub fn without_ends<'a>(bytes: &'a [u8]) -> (Option<&'a [u8]>, Option<&'a [u8]>)
+    ensures starts { elim result.0 [ Some rest ↦ rest.now ≡ drop 2 bytes.now | None ↦ ⊤ ] }
+    ensures ends { elim result.1 [ Some rest ↦ rest.now ≡ take (length bytes.now - 2) bytes.now | None ↦ ⊤ ] }
+{
+    (bytes.strip_prefix(b"ab"), bytes.strip_suffix(b"ab"))
+}
+
+pub fn trimmed(text: &str) -> &str
+    ensures { specs.pattern.Trims specs.char.is_whitespace text.now result.now }
+{
+    text.trim()
+}
+
+pub fn trimmed_bytes(bytes: &[u8]) -> &[u8]
+    ensures {
+        (middle : List ℕ)
+        × specs.search.DropsLeading specs.char.is_ascii_whitespace bytes.now middle
+        × specs.search.DropsTrailing specs.char.is_ascii_whitespace middle result.now
+    }
+{
+    bytes.trim_ascii()
+}
+
+pub fn halves(text: &str) -> Option<(&str, &str)>
+    ensures {
+        elim result [
+          | Some parts ↦ (mark : List ℕ) × (text.now ≡ parts.0.now ++ (mark ++ parts.1.now))
+          | None ↦ ⊤
+        ]
+    }
+{
+    text.split_once('=')
+}
+
+pub fn split(text: &str) -> usize {
+    let mut size = 0;
+    for part in text.split(',') {
+        size = part.len();
+    }
+    for line in text.lines() {
+        size = line.len();
+    }
+    size
+}
+
+pub fn classed(a: u8, b: u8) -> (bool, u8, bool)
+    ensures {
+        result
+        ≡ (specs.char.is_ascii_digit a, specs.char.to_ascii_lowercase a, specs.char.eq_ignore_ascii_case a b)
+    }
+{
+    (a.is_ascii_digit(), a.to_ascii_lowercase(), a.eq_ignore_ascii_case(&b))
+}
+
+pub fn encoded(text: &mut String, c: char) -> usize
+    ensures appended { text.new ≡ text.old ++ specs.utf8.encode c }
+    ensures sized { result ≡ length (specs.utf8.encode c) }
+{
+    text.push(c);
+    c.encode_utf8(&mut [0; 4]).len()
+}
+
+pub fn is_text(bytes: &[u8]) -> bool
+    ensures { result ≡ true ↔ specs.utf8.IsUtf8 bytes.now }
+{
+    str::from_utf8(bytes).is_ok()
+}
+
+pub fn shown(bytes: &[u8]) -> CowStr<'_> {
+    String::from_utf8_lossy(bytes)
+}
+
+pub fn parsed(text: &str) -> Option<u32>
+    ensures { (n : ℕ) → result ≡ Some n ↔ (specs.decimal.ReadsAs text.now n × n ≤ 2 ^ 32 - 1) }
+{
+    text.parse::<u32>().ok()
+}
+
+pub fn read_rest(bytes: &mut Vec<u8>) -> Result<usize, io::Errno>
+    always io { ⊤ }
+    ensures io {
+        specs.descriptors.ReadsRest 0 io.old bytes.old bytes.new (specs.io.described result λ errno. errno.field-0) io.new
+    }
+{
+    io::read_to_end(0, bytes)
+}
+
+pub fn read_whole(buffer: &mut [u8]) -> io::Result<()>
+    always io { ⊤ }
+    ensures io { specs.descriptors.ReadsWhole 0 io.old buffer.old buffer.new result io.new }
+{
+    io::read_exact(0, buffer)
+}
+
+pub fn written(bytes: &[u8]) -> io::Result<()>
+    always io { ⊤ }
+    ensures io { elim result [ Ok _ ↦ specs.io.WritesOn 1 bytes.now io.old io.new [] | Err _ ↦ ⊤ ] }
+{
+    io::write_all(1, bytes)
+}
+
+pub fn drawn(buffer: &mut [u8]) -> io::Result<()>
+    always io { ⊤ }
+    ensures io { specs.random.DrawsWhole io.old buffer.old buffer.new result io.new }
+{
+    io::fill_random(buffer)
+}
+
+pub fn read_numbers(text: &[u8]) -> (Option<u64>, Option<u64>, Option<Vec<u8>>)
+    ensures { result ≡ (specs.decimal.read 255 text.now, specs.radix.read 16 255 text.now, specs.hex.read text.now) }
+{
+    (digits::read_decimal(text, 255), digits::read_hex_number(text, 255), digits::read_hex(text))
+}
+
+pub fn put_numbers(out: &mut Vec<u8>, n: u64, bytes: &[u8])
+    ensures { out.new ≡ (out.old ++ specs.decimal.of_natural n) ++ specs.hex.written bytes.now }
+{
+    digits::push_decimal(out, n);
+    digits::push_hex(out, bytes);
+}
+
+pub fn read_at(bytes: &[u8], at: usize) -> u32
+    requires { at + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.bits.of_little_endian (take 4 (drop at bytes.now)) }
+{
+    u32::from_le_bytes(copy_chunk_at(bytes, at))
+}
+
+pub fn put_at(bytes: &mut [u8], at: usize, n: u32)
+    requires { at + 4 ≤ length bytes.old }
+    ensures { bytes.new ≡ take at bytes.old ++ specs.bits.little_endian 4 n ++ drop (at + 4) bytes.old }
+{
+    *chunk_at_mut(bytes, at) = n.to_le_bytes();
+}

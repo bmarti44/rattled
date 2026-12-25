@@ -1,0 +1,17 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+pub use Rattle.alloc.specs.Vec as vec
+pub use Rattle.core.specs.Numbers.Bits as bits
+pub use Rattle.core.specs.Numbers.Decimal as decimal
+pub use Rattle.core.specs.Numbers.Hex as hex
+pub use Rattle.core.specs.Numbers.Int as int
+pub use Rattle.core.specs.Numbers.Radix as radix
+pub use Rattle.core.specs.Sequences.Search as search
+pub use Rattle.core.specs.Text.Char as char
+pub use Rattle.core.specs.Text.Str.Pattern as pattern
+pub use Rattle.core.specs.Text.Utf8 as utf8
+pub use Rattle.core.specs.Traits.Cmp as cmp
+pub use Rattle.std.specs.System.Descriptors as descriptors
+pub use Rattle.std.specs.System.Io as io
+pub use Rattle.std.specs.System.Random as random
