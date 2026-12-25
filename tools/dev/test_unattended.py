@@ -41,11 +41,20 @@ class Unattended(unittest.TestCase):
         self.addCleanup(os.killpg, process.pid, signal.SIGKILL)
         name = f"s{process.pid}"
         unattended.record(self.folder, process.pid, name)
-        log = self.logs / f"x/{name}.jsonl"
-        log.touch()
-        for file in (log, self.folder / f"sessions/{process.pid}"):
-            os.utime(file, (time.time() - silent, time.time() - silent))
+        (self.logs / f"x/{name}.jsonl").touch()
+        self.silence(process, silent)
         return process
+
+    def silence(self, process, seconds):
+        for file in (self.logs / f"x/s{process.pid}.jsonl", self.folder / f"sessions/{process.pid}"):
+            os.utime(file, (time.time() - seconds, time.time() - seconds))
+
+    def reason_with_command(self):
+        """The reason, once the session's command runs. On a busy machine that takes a while."""
+        end = time.time() + 30
+        while not (reason := self.reason()) and time.time() < end:
+            time.sleep(0.1)
+        return reason
 
     def wait_for(self, line):
         (self.folder / "waiting").write_text(line + "\n")
@@ -72,12 +81,12 @@ class Unattended(unittest.TestCase):
 
     def test_a_silent_session_whose_command_runs(self):
         self.session(silent=2 * unattended.IDLE, command="/bin/sh -c 'sleep 60; :'")
-        time.sleep(0.5)
-        self.assertIn("at work", self.reason())
+        self.assertIn("at work", self.reason_with_command())
 
     def test_a_command_that_never_ends(self):
-        self.session(silent=2 * unattended.STUCK, command="/bin/sh -c 'sleep 60; :'")
-        time.sleep(0.5)
+        session = self.session(silent=2 * unattended.IDLE, command="/bin/sh -c 'sleep 60; :'")
+        self.assertIn("at work", self.reason_with_command())
+        self.silence(session, 2 * unattended.STUCK)
         self.assertIsNone(self.reason())
 
     def test_another_program_with_its_number(self):
