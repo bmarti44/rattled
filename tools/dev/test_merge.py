@@ -3,6 +3,7 @@
 
 import contextlib
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -147,14 +148,14 @@ class MovingMain(unittest.TestCase):
             self.assertEqual(merge.main("work"), 0)
         self.assertEqual(self.branches(), {"main": self.second})
 
-    def judge(self, commit):
-        """What it asks a person for, and what it compares with when it checks the rules."""
+    def judge(self, commit, checks=PASSED, comments=(INTENT,)):
+        """What it asks a person for, and what it compares with when it checks the rules. Each answer has its own page."""
         run, said = merge.run, io.StringIO()
-        github = {"comments": '[{"author_association": "OWNER", "body": "Intent: yes, goal 1"}]'}
-        github["check-runs"] = '{"check_runs": [{"name": "check", "conclusion": "success"}]}'
+        github = {"comments": [[{"author_association": "OWNER", "body": body}] for body in comments]}
+        github["check-runs"] = [{"check_runs": [{"name": name, "conclusion": how}]} for name, how in checks]
 
         def without_github(*command):
-            return run(*command) if command[0] == "git" else github[command[-1].split("/")[-1].split("?")[0]]
+            return run(*command) if command[0] == "git" else json.dumps(github[command[-1].split("/")[-1].split("?")[0]])
 
         rules = mock.Mock(return_value=0)
         with mock.patch.multiple(merge, run=without_github, check=mock.Mock(main=rules)), contextlib.redirect_stdout(said):
@@ -165,6 +166,10 @@ class MovingMain(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", self.first)  # by an older fetch that ended late
         self.assertIn("newest main", self.judge(self.second)[0])
         self.assertEqual(self.judge(self.third), ("", self.third))
+
+    def test_a_later_page_counts(self):
+        self.assertIn("build", self.judge(self.third, [*PASSED, ("build", "failure")])[0])
+        self.assertIn("Intent", self.judge(self.third, comments=[INTENT, "Intent: no, question 4"])[0])
 
     def test_a_reader_follows_links(self):
         (self.clone / "file").write_text("text\nof it")

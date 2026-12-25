@@ -41,6 +41,11 @@ def run(*command):
     return done.stdout
 
 
+def pages(path):
+    """GitHub's whole answer, which it gives in pages of at most 100 things."""
+    return json.loads(run("gh", "api", "--paginate", "--slurp", f"{path}?per_page=100"))
+
+
 def content(commit, file):
     """What a reader of the file would see, so it follows links. It is empty if the file isn't there."""
     command = ["git", "cat-file", "--batch", "--follow-symlinks"]
@@ -99,11 +104,9 @@ def judge(commit, change):
             taken_back += promises.taken_back(file, content(main, file), content(commit, file), named)
     about = f"repos/{REPOSITORY}/commits/{commit}"
     # Only the owner's account and its agents can speak for a change.
-    comments = [
-        c["body"] for c in json.loads(run("gh", "api", f"{about}/comments?per_page=100")) if c["author_association"] == "OWNER"
-    ]
+    comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
-    checks = [(c["name"], c["conclusion"]) for c in json.loads(run("gh", "api", f"{about}/check-runs?per_page=100"))["check_runs"]]
+    checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
     found = list(refusals(contains_main, files, taken_back, comments, checks))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
