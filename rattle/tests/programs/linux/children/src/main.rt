@@ -1,0 +1,45 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Waits for a child that it had before `exec`, whose number is its argument.
+
+use std::os::linux;
+
+const P_PID: u32 = 1;
+const P_PIDFD: u32 = 3;
+const WNOHANG: u32 = 1;
+const WEXITED: u32 = 4;
+
+#[unconfined]
+fn main() -> u8 {
+    let Some(Ok(number)) = std::env::args().nth(1).map(|it| it.parse::<u32>()) else {
+        return 1;
+    };
+    let Ok(child) = u32::try_from(linux::pidfd_open(number, 0)) else {
+        return 2;
+    };
+
+    // It still runs, so Linux writes zeros.
+    let mut details = [1; 28];
+    if linux::waitid(P_PID, number, Some(&mut details), WEXITED | WNOHANG, None) != 0 || details[0] != 0 {
+        return 3;
+    }
+    if linux::write(3, b"\n") != 1 {
+        return 4;
+    }
+    if linux::waitid(P_PIDFD, child, Some(&mut details), WEXITED, None) != 0 {
+        return 5;
+    }
+    // SIGCHLD, CLD_EXITED and the child's status.
+    if details[0] != 17 || details[8] != 1 || details[24] != 7 {
+        return 6;
+    }
+    // It is gone, which is ECHILD.
+    if linux::waitid(P_PIDFD, child, Some(&mut details), WEXITED | WNOHANG, None) != -10 {
+        return 7;
+    }
+    if linux::waitid(P_PID, number, Some(&mut details), WEXITED | WNOHANG, None) != -10 {
+        return 8;
+    }
+    0
+}

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread may wait for a child.
 
 -- What Linux does around a call that it passes on by its row.
 
@@ -9,13 +10,14 @@ from Rattle.linux.specs.Lemmas.Follows.Follows use Always, Stay, Wp
 from Rattle.linux.specs.Lemmas.Follows.Group use calm
 from Rattle.linux.specs.Lemmas.Follows.Mapping.Steps use wp_checked
 from Rattle.linux.specs.Lemmas.Follows.Rules use
-    unchanged, wp_bind, wp_get, wp_if, wp_modify, wp_pure, wp_same, wp_weaken, wp_when
+    unchanged, wp_bind, wp_get, wp_get_modify, wp_if, wp_modify, wp_pure, wp_same, wp_weaken,
+    wp_when
 from Rattle.linux.specs.Lemmas.Follows.Scene use Scene, Sees, Setup, allocator_of
 from Rattle.linux.specs.Lemmas.Follows.Signals.Quiet use exposes
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Choice use is_low_half, low_half
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Gather use is_null_word, null_is_zero
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Unseen use
-    forgets_restart, if_fits, ignores, no_harm, wp_on_reply
+    alike, ends_wait, forgets_restart, if_fits, ignores, no_harm, wp_on_each_reply, wp_on_reply
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Words use offset_address, truncated, zero_succeeds
 from Rattle.linux.specs.Lemmas.Services use argument_register
 from RattleLanguage.Options use any, is_some
@@ -57,6 +59,7 @@ from X86User.Linux.Signal.Calls use withMaskAt
 use X86User.Linux.State
 from X86User.Linux.State use MmState, Scope-alone, State, UserPage
 from X86User.Linux.Syscalls use doSyscall
+from X86User.Linux.Wait use onWaiters, waitAsked, waitFor, waitid
 use X86User.Machine.AddressSpace
 from X86User.Machine.AddressSpace use Buffer, Buffer-accessible, Buffer-addresses
 from X86User.Machine.Interface use U64
@@ -94,6 +97,7 @@ guard_of Sysno.setsid _ _ = some true
 guard_of Sysno.pidfd_open _ _ = some true
 guard_of Sysno.nanosleep _ _ = some true
 guard_of Sysno.clock_nanosleep low whole = some (eqb (low 1) 0 || eqb (whole 3) 0)
+guard_of Sysno.waitid low _ = some (eqb (low 0) 1 || eqb (low 0) 3)
 guard_of Sysno.epoll_pwait _ whole = some (eqb (whole 4) 0)
 guard_of Sysno.epoll_pwait2 _ whole = some (eqb (whole 4) 0)
 guard_of Sysno.semctl low _ = some (not (any (eqb (low 2)) [ 13, 17 ]))
@@ -326,6 +330,18 @@ mod _ {setup : Setup} (Returns : U64 → Stay setup → Type 0) (Fails : ℕ →
       wp_bind _ _
         (wp_modify _ λ _ sees. (stay.local, ignores (forgets_restart _ _) (unchanged sees), goes))
 
+  -- Which children the kernel knows, and who waits for them, changes nothing that MIR sees.
+  waits_for_one : (info usage : U64) {world : M U64}
+      → stay.local.mood ≡ calm
+      → Goes world
+      → Goes (waitid slot info usage world)
+  unfolding waitid waitFor onWaiters
+  waits_for_one _ _ is_calm goes = wp_bind _ _ (
+      wp_get λ _ _. wp_bind _ _ (
+        wp_get_modify _ λ _ sees.
+          (stay.local, ignores (alike refl refl) (exposes stay sees is_calm),
+            wp_on_each_reply _ (λ asked reply _. ends_wait _ _ reply (waitAsked asked)) goes)))
+
   is_narrowed :
       {world : M U64} (fits : State → U64 → Bool) → Goes world → Goes (narrowed fits world)
   unfolding narrowed
@@ -498,6 +514,13 @@ mod _ {setup : Setup} (Returns : U64 → Stay setup → Type 0) (Fails : ℕ →
           ]
         ] in
       sleeps (wp_same _ (ap (external slot Sysno.clock_nanosleep) same) goes)
+  passes_guard Sysno.waitid is_calm _ holds goes =
+      let word = word_in context in
+      let given = six_words word in
+      let passed = λ (is_any : Bool). external slot Sysno.waitid
+        (if is_any then List.set given 1 (ofNat 64 0) else given) in
+      let names_one : (half 0 == 0) ≡ false = grind_qf only (holds, is_low_half (word 0)) in
+      waits_for_one (word 2) (word 4) is_calm.0 (wp_same _ (ap passed names_one) goes)
   passes_guard Sysno.epoll_pwait _ _ holds goes =
       with_no_mask Sysno.epoll_pwait (ofNat 64 0) holds goes
   passes_guard Sysno.epoll_pwait2 _ _ holds goes =
