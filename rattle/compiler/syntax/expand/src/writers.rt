@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `include_bytes!`.
 
 //! Guessing, from tokens alone, which calls write an item, and which ask where they are.
 //!
@@ -411,7 +412,7 @@ fn starts_item(tokens: &Tokens, index: usize) -> bool {
         "const" => !matches!(before, "*" | "raw") && after != "{",
         "fn" => after != "(",
         // It writes none, but only an early expansion has the files.
-        "include_str" => after == "!",
+        "include_bytes" | "include_str" => after == "!",
         word => is_item_word(word) && before != "$",
     }
 }
@@ -439,6 +440,7 @@ fn is_item_word(word: &str) -> bool {
             | "enum"
             | "fn"
             | "impl"
+            | "include_bytes"
             | "include_str"
             | "macro_rules"
             | "mod"

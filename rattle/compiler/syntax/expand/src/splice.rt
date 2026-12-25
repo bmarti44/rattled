@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a scope knows where in the output each call is, a `.rs` file's
-// fragments have only Rust's grammar, and the lint `unproved_code` uses `has_contract` too.
+// fragments have only Rust's grammar, and the lint `unproved_code` uses `has_contract` too, and
+// `include_bytes!`.
 
 //! Replaces the calls in an item, and then those in what they write.
 
@@ -68,6 +69,8 @@ pub enum Question {
     Module,
     /// The text of a file, by its path from the call's folder.
     Text(String),
+    /// The same, for `include_bytes!`. The answer is what a byte string has between its quotes.
+    Bytes(String),
 }
 
 /// A path as [`Scope::find`] takes it.

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it finds unsafe code, and an error for Rattle's own syntax in a
-// fragment.
+// fragment, and `include_bytes!`.
 
 //! Expands `macro_rules!` and `cfg`. This crate is proved safe. It has no spec but
 //! `SavedToken`'s format, and is tested on programs.
@@ -121,9 +121,9 @@ impl Error {
             Error::LocalAndWaiting =>
                 "not supported yet: a body's own macro, in an item that also calls a macro that a macro defines",
             Error::NeedsSource =>
-                "not supported yet: `line!`, `column!`, `file!` or `include_str!` in a body, from a macro that is renamed or that a macro names",
+                "not supported yet: `line!`, `column!`, `file!`, `include_bytes!` or `include_str!` in a body, from a macro that is renamed or that a macro names",
             Error::NotIncluded =>
-                "`include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro",
+                "`include_str!` and `include_bytes!` need a file inside the folder of the crate's root, in UTF-8 for `include_str!`, and can't get its path from a macro",
             Error::NoVariable => "the build gives no variable of this name, as with `--env`",
             Error::Requested => "this expands to a `compile_error!`",
             Error::CannotConcatenate =>

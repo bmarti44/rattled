@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: no variable of a macro can be the caller's item.
+// Changed by the Rattled project: no variable of a macro can be the caller's item, and `include_bytes!`.
 
 //! The macros that every crate has.
 //!
@@ -185,4 +185,10 @@ macro_rules! option_env {
 #[macro_export]
 macro_rules! include_str {
     ($path:literal $(,)?) => { builtin # include_str };
+}
+
+/// The bytes of a file, which `include_str!` would find, as a `&'static [u8; N]`.
+#[macro_export]
+macro_rules! include_bytes {
+    ($path:literal $(,)?) => { builtin # include_bytes };
 }
