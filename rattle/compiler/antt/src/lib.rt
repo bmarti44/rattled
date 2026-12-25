@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what positions.rt and product.rt have more, and antt's own names,
-// and what positions.rt has more, and how antt may end.
+// Changed by the Rattled project: what positions.rt and product.rt have more, antt's own names, and how
+// antt may end.
 
 //! The proof checker antt, as a library.
 //!

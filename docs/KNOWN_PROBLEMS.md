@@ -11,7 +11,7 @@ What is wrong with Rattle and Rattled, as far as we know, and the phase of [the 
 | `FE1`–`FE69` | Upstream's [known bugs in the front end](../rattle/docs/THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) |
 | `CT1`–`CT79` | Upstream's [contracts that mislead](../rattle/docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead) |
 | `HO1`–`HO18` | Upstream's [known holes](../rattle/docs/THREAT_MODEL_DETAILS.md#known-holes) |
-| `AnTT-…` | The 256 rows still marked open in the proof checker's [own record](../antt/docs/soundness-record.md), under its ids. (F) accepts something false, (S) is stale or means something else than it says, (N) breaks a rule and nothing false follows ([what that means](#rules-that-antt-doesnt-always-enforce)), (Q) answers a question wrongly |
+| `AnTT-…` | The rows that the proof checker's [own record](../antt/docs/soundness-record.md) marked open when we started, under its ids. (F) accepts something false, (S) is stale or means something else than it says, (N) breaks a rule and nothing false follows ([what that means](#rules-that-antt-doesnt-always-enforce)), (Q) answers a question wrongly |
 | `I` and a number | Upstream's issue or pull request with that number |
 | `RT` and a number | Differences from Rust that our [random tests](../tools/ci/random_tests.py) found |
 | Other letters | An inventory made for this project from the source, the documents, two outside audits, the press and public discussions |

@@ -1,8 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a name is used only where it is written, and gives `f64` no new
-// trait, and an impl with a name is used only where the name is written, and the crate says that
-// nothing proves it.
+// Changed by the Rattled project: an impl with a name is used only where the name is written, and gives
+// `f64` no new trait. The crate says that nothing proves it.
 
 //! An order of a scalar's wrapper, or a named one of a scalar, decides each pair of elements, also where they are `==`.
 
