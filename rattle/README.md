@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, verdict.sh, and how long the bootstrap is silent. -->
+<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, verdict.sh, other tools, and how long the bootstrap is silent. -->
 # Rattle
 
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
@@ -26,6 +26,15 @@ The final `rattle` executable is not verified, since it statically links AnTT an
 Rattle only supports x86-64 Linux. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
 A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model](docs/THREAT_MODEL.md) enumerates the trusted base and lists known holes.
+
+## When another tool is the better choice
+
+Rattle is for programs whose machine code has to be what the proof is about. It is also young: nobody has used it in production, and its proof checker is months old.
+
+- **Rust**, if nothing has to be proved, or if you need another system or processor, or its libraries. Few of them build with Rattle yet.
+- **[Verus](https://github.com/verus-lang/verus)**, to prove parts of a Rust project that stays one. An SMT solver finds many of the proofs. It [doesn't aim to verify the compiler](https://verus-lang.github.io/verus/guide/), and [lists the features of Rust](https://verus-lang.github.io/verus/guide/features.html) that it lacks, such as `async`.
+- **[SPARK](https://www.adacore.com/languages/spark)**, if a safety standard applies, such as DO-178 or ISO 26262. AdaCore has [qualification material](https://www.adacore.com/safety-security-certification) for its tools and gives support. We have neither.
+- **[Lean](https://lean-lang.org/)**, for mathematics, or to prove a design and not a program. Its library has over a million lines of mathematics, and far more people know it.
 
 ## Getting started
 
