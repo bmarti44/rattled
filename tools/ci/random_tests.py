@@ -7,9 +7,10 @@
 
 TOOLS has the compiler, the generator and the built library. What is found goes to the folder "random".
 
-Most lines of a new program are wrong. Those that a compiler refuses are blanked until it accepts the rest. A
-topic's program has 100 small cases, and each runs in a process of its own. A comparison is one case, or one
-program without a topic, that ran to its end both without optimization and in one other way.
+Most lines of a new program are wrong. Those that a compiler refuses are blanked until it accepts the rest, and a
+night says how often it gave each reason, since a line that is right may be among them. A topic's program has 100 small
+cases, and each runs in a process of its own. A comparison is one case, or one program without a topic, that ran to its
+end both without optimization and in one other way.
 
 Rust doesn't get a case that says ONLY_RATTLE. A case of the topic "faults" goes wrong on purpose, and may only return,
 panic with a message, or say that it ran out of memory if it asks for more than there can be. So any other ending is a
@@ -160,6 +161,7 @@ KNOWN = {
 }
 ASKS_TOO_MUCH = re.compile(r"(\b(reserve|repeat|with_capacity)\(|\bvec!\[[^;\n]*; )(i\()?usize::MAX")
 
+REFUSED = "a line went for "  # before each reason of a compiler's
 COMPILING = 120  # seconds for one step of a compiler
 RUNNING = 10  # seconds for one run
 NIGHT = 300_000  # comparisons that a night has to finish. The first ones finished 390,000 to 720,000.
@@ -177,6 +179,7 @@ class Program:
 
     def __init__(self, seed, topic, crates, only_rattle=frozenset()):
         self.seed, self.topic, self.crates, self.only_rattle = seed, topic, crates, only_rattle
+        self.refusals = Counter()
 
     @classmethod
     def parse(cls, seed, topic, text):
@@ -290,6 +293,15 @@ def refused_lines(report):
     return places
 
 
+def errors_said(report):
+    """What each error says, in either compiler's report, without the names in it."""
+    said = [f"Rattle: {text}" for text in re.findall(r"^error: (.*)", report, re.MULTILINE)]
+    for error in [json.loads(line) for line in report.splitlines() if line.startswith("{")]:
+        if error["level"] == "error" and error["spans"]:
+            said.append(f"Rust: {error['message']}")
+    return [re.sub("`[^`]*`", "`_`", text) for text in said]
+
+
 def blamed_lines(program, report):
     """The crate and index of each line that a report blames, if the program can go without it."""
     lines = {
@@ -307,6 +319,7 @@ def blank_refused(program, report):
     blamed = blamed_lines(program, report)
     if not blamed:
         raise Stuck("refused" if report.startswith("{") else "Rattle refused it and named none of its lines", report)
+    program.refusals.update(errors_said(report))
     for name, index in blamed:
         program.blank(name, index)
 
@@ -532,6 +545,7 @@ def test(compilers, program):
         else:
             others[what] += 1
     others["refused"] += made - len(program.cases())
+    others.update({f"{REFUSED}{reason}": count for reason, count in program.refusals.items()})
     for case, results in tried.items():
         ways, wrong, reasons = judge(results, program.topic)
         compared.update(ways)
@@ -580,7 +594,8 @@ def add_up(machines, folder):
     print("| Compared with no optimization | " + " | ".join(WAYS) + " |\n|" + "---|" * (len(WAYS) + 1))
     for topic, ways in [*compared.items(), ("**All**", sum(compared.values(), Counter()))]:
         print(f"| {topic} | " + " | ".join(str(ways[way]) for way in WAYS) + " |")
-    print("\nNot compared: " + ", ".join(f"{reason} {count}" for reason, count in others.most_common()) + "\n")
+    reasons = [f"{reason} {count}" for reason, count in others.most_common() if not reason.startswith(REFUSED)]
+    print("\nNot compared: " + ", ".join(reasons) + "\n")
 
     useful = sum(any(any(ways.values()) for _, ways, _, _ in result) for result in results)
     wrong = [f"{useful} of {machines} machines compared anything"] if useful != machines else []
@@ -600,6 +615,11 @@ def add_up(machines, folder):
         else:
             wrong.append(f"NEW. {line}")
     print("\n".join([f"{'FAIL' if wrong else 'PASS'} {count:,} comparisons{few}", *(f"- {reason}" for reason in wrong)]))
+
+    print("\nErrors that lines went for:")
+    refusals = [(reason.removeprefix(REFUSED), count) for reason, count in others.most_common() if reason.startswith(REFUSED)]
+    for reason, count in sorted(refusals, key=lambda it: it[0].split(":")[0]):  # Rattle's first, and then the most frequent
+        print(f"- {count} {reason}")
     return bool(wrong)
 
 

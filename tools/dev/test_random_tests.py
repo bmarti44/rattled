@@ -60,6 +60,16 @@ class Pruning(unittest.TestCase):
         report = json.dumps({"level": "error", "spans": [call | {"line_start": 9, "expansion": {"span": call}}]})
         self.assertEqual(random_tests.refused_lines(report), {("cases.rs", 4)})
 
+    def test_each_reason_counts(self):
+        random_tests.blank_refused(self.program, self.error("a();").replace("no", "nothing named `a` is in scope", 1))
+        span = {"file_name": "cases.rs", "line_start": self.lines.index("c();") + 1, "is_primary": True, "expansion": None}
+        errors = [
+            {"level": "error", "message": "use of moved value: `c`", "spans": [span]},
+            {"level": "error", "message": "aborting", "spans": []},
+        ]
+        random_tests.blank_refused(self.program, "\n".join(map(json.dumps, errors)))
+        self.assertEqual(self.program.refusals, {"Rattle: nothing named `_` is in scope": 1, "Rust: use of moved value: `_`": 1})
+
     def test_an_error_that_blames_no_line(self):
         with self.assertRaisesRegex(random_tests.Stuck, "^.'Rattle refused it"):
             random_tests.blank_refused(self.program, self.error(random_tests.DIALECT))
@@ -272,6 +282,13 @@ class Testing(unittest.TestCase):
         compared, _, findings, _ = self.outcome(running=running)
         self.assertEqual((compared["O3"], len(findings)), (1, 1))
 
+    def test_a_program_says_why_its_lines_went(self):
+        program = Program.parse(1, "order", CASES)
+        program.refusals["Rattle: no"] = 2
+        with mock.patch.object(random_tests, "run_case", return_value=dict.fromkeys(["unoptimized", *WAYS], ("returned 0", "1\n"))):
+            _, others, _ = random_tests.test(mock.Mock(), program)
+        self.assertEqual(others[f"{random_tests.REFUSED}Rattle: no"], 2)
+
     def test_a_case_that_rust_fails_on_costs_no_other(self):
         def compiling(cases):
             if 101 in cases:
@@ -451,21 +468,24 @@ class Explaining(unittest.TestCase):
 class Adding(unittest.TestCase):
     def reasons(self, machines, *findings, without=None, event="workflow_dispatch", count=5):
         """Why the night fails, if one machine compared everything but this so often, and found these."""
+        refusals = {random_tests.REFUSED + reason: n for reason, n in (("Rattle: never", 1), ("Rust: no", 5), ("Rattle: no", 3))}
         done = {topic: [way for way in random_tests.ways_to_run(topic) if (topic, way) != without] for topic in [PLAIN, *TOPICS]}
         found = [[topic, dict.fromkeys(ways, count), {}, []] for topic, ways in done.items()]
-        found.append(["order", {}, {}, findings])
+        found.append(["order", {}, {"refused": 2, **refusals}, findings])
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as out:
             (Path(folder) / "random-0").mkdir()
             (Path(folder) / "random-0/result.json").write_text(json.dumps(found), encoding="utf-8")
             with mock.patch.dict(os.environ, GITHUB_EVENT_NAME=event):
                 failed = random_tests.add_up(machines, folder)
         self.said = out.getvalue()
-        self.verdict, *reasons = out.getvalue().split("\n\n")[-1].splitlines()
+        self.verdict, *reasons = out.getvalue().split("\n\n")[-2].splitlines()
         self.assertEqual((self.verdict[:5], failed), ("FAIL ", True) if reasons else ("PASS ", False))
         return reasons
 
     def test_a_disagreement(self):
         self.assertEqual(self.reasons(1), [])
+        self.assertIn("\nNot compared: refused 2\n", self.said)
+        self.assertTrue(self.said.endswith("\n\nErrors that lines went for:\n- 3 Rattle: no\n- 1 Rattle: never\n- 5 Rust: no\n"))
         found = {"seed": 7, "topic": "order", "case": 101, "what": "O3 disagreed", "known": ""}
         self.assertIn("order: O3 disagreed, 2 times. The first is seed 7, case 101", self.reasons(1, found, found | {"seed": 8})[0])
 
