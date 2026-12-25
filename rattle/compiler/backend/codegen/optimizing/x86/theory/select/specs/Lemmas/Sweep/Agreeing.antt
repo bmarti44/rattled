@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `where` function has a name of its own.
 
 -- States that agree on the flags that are read.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌^◌
@@ -251,16 +252,16 @@ read_all_Flags c h (p ∷ ps) = rw (read-Flags c h p, read_all_Flags c h ps)
 store-flags : (c d : Core) (h : Flags) (n x v : ℕ)
     → store c n x v ≡ some d
     → (store (set_flags c h) n x v ≡ some (set_flags d h)) × (d.flags ≡ c.flags)
-store-flags c d h n x v e = go (allowed can_write c.perm n x) e
+store-flags c d h n x v e = by_permission (allowed can_write c.perm n x) e
   where
-    go : (b : Bool)
+    by_permission : (b : Bool)
         → only_if b (set_mem c (store_bytes c.mem n x v)) ≡ some d
         → (only_if b (set_mem (set_flags c h) (store_bytes c.mem n x v)) ≡ some (set_flags d h))
           × (d.flags ≡ c.flags)
-    go true e =
+    by_permission true e =
         let same : set_mem c (store_bytes c.mem n x v) ≡ d = some-injective _ _ e in
         rw (← same) (refl, refl)
-    go false e = absurd (none-ne-some _ e)
+    by_permission false e = absurd (none-ne-some _ e)
 
 -- a write touches no flag
 write-flags : (a : ℕ → ℕ) (p : Dst) (v : ℕ) (c d : Core) (h : Flags)

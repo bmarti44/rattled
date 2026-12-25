@@ -6,7 +6,7 @@
 use super::modules::run_as;
 use super::nm;
 use crate::elab::error::ElabError;
-use crate::session::{CheckOptions, MemoryModules, Status};
+use crate::session::{CheckOptions, MemoryModules, Status, check_with};
 
 const BASE: &str = "\
 pub data N : Type 0 where
@@ -221,6 +221,66 @@ fn a_part_of_an_operator_is_a_name_of_the_prelude() {
     let code = "name-part-is-a-name-too";
     refused("", &text("z yes z"), code, &["`yes`", "`◌yes◌`"]);
     accepted("", &text("◌yes◌ z z"));
+}
+
+/// A name means an item in one clause and a variable in another. Only a host asks for a warning of that.
+#[test]
+fn a_name_is_an_item_and_is_bound_elsewhere_in_the_declaration() {
+    let warnings = |body: &str, asked: bool| {
+        let text = format!("from t.Base use N, z, s\n\nn : N\nn = z\n\n{body}");
+        let files = FILES.map(|(name, text)| (name.to_string(), text.to_string()));
+        antt_terms::with_large_stack(move |stack| {
+            let options = CheckOptions {
+                read_by_others: asked.then_some(|module| module == "t.Use"),
+                ..CheckOptions::on(stack)
+            };
+            let mut files = MemoryModules(files.into_iter().collect());
+            let c = check_with(&text, "t.Use", &mut files, options);
+            assert!(c.accepted(), "{text}");
+            let all = c.decls.into_iter().flat_map(|d| d.noted);
+            let all = all.filter(|note| note.kind.is_a_warning());
+            Vec::from_iter(all.map(|note| (note.at.text(&text).to_string(), note.spelled().1)))
+        })
+    };
+    let two = "f : (n : N) → N\nf z = n\nf (s m) = m\n";
+    let found = warnings(two, true);
+    let [(at, said)] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(at, "n");
+    assert!(
+        said.starts_with(crate::report::BOUND_ELSEWHERE_NOTE) && said.contains("line 6 binds"),
+        "{said}"
+    );
+    assert!(warnings(two, false).is_empty());
+    for (bound, lines) in [
+        (
+            "a `where` function",
+            "f : N → N\nf z = n\nf (s m) = n\n  where\n    n : N\n    n = m\n",
+        ),
+        (
+            "an opened field",
+            "record R : Type 0 where\n  pub n : N\n\nf : R → N → N\nf r z = n\nf r (s m) = n\n  where\n    open r use n\n",
+        ),
+    ] {
+        let found = warnings(lines, true);
+        assert!(
+            matches!(&found[..], [(at, _)] if at == "n"),
+            "{bound}: {found:?}"
+        );
+    }
+    for one in [
+        "f : (k : N) → N\nf z = n\nf (s m) = m\n",
+        "f : N → N\nf z = n\nf (s m) = k\n  where\n    k : N\n    k = m\n",
+        "record R : Type 0 where\n  pub n : N\n\nf : R → N → N\nf r z = r.n\nf r (s m) = n\n",
+        "record R : Type 0 where\n  pub n : N\n\nf : R → N → N\nf r z = n\nf r (s m) = k\n  where\n    open r use n as k\n",
+        // (a variable that hides an item everywhere has one meaning)
+        "f : (n : N) → N\nf n = n\n",
+        // (another declaration is another matter)
+        "f : N → N\nf m = n\n\ng : (n : N) → N\ng m = m\n",
+    ] {
+        assert!(warnings(one, true).is_empty(), "{one}");
+    }
 }
 
 /// `*` of an `open` line brings a field whose name the file declares further down.

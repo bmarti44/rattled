@@ -381,12 +381,16 @@ for name in 1u8 n+1 n-1 "'a'" Color::Red 'x∷[]'; do
   grep -qF "$new" "$work/errors"
 done
 
-# Nor may two operators read one text.
+# Nor may two operators read one text, or a name that a definition means be bound elsewhere in it.
 shared='infixl 65 ◌∘◌ ◌∘◌∘◌\nabbrev pub ◌∘◌ : ℕ → ℕ → ℕ\na ∘ _ = a\nabbrev pub ◌∘◌∘◌ : ℕ → ℕ → ℕ → ℕ\n◌∘◌∘◌ _ _ c = c\nabbrev pub it : ℕ\nit = '
 in_specs "${shared}(1 ∘ 2) ∘ 3"
 in_specs "${shared}◌∘◌∘◌ 1 2 3"
 fails in_specs "${shared}1 ∘ 2 ∘ 3"
 grep -F '`◌∘◌∘◌`' "$work/errors" | grep -qF '`◌∘◌`'
+limit='from Prim.Native.Nat use zero, suc\nabbrev pub limit : ℕ\nlimit = 3\nabbrev pub at : ℕ → ℕ → ℕ\nat zero _ = limit\n'
+in_specs "${limit}at (suc _) other = other"
+fails in_specs "${limit}at (suc _) limit = limit"
+grep -qF '`limit` means an item here' "$work/errors"
 
 # A derived method that has no generated proof is reported at its type.
 printf 'pub from RattleOwnership.Formula use ftrue\n' > "$work/Specs.antt"

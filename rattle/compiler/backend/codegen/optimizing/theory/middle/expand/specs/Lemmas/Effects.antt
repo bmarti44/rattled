@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bound name is no longer that of an item.
 
 -- What an effect that happened says of the instruction's parts.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
@@ -154,56 +155,56 @@ write_bytes area ρ m w (Inst.Store z a v) small e =
       (write_checked (ltb (address area ρ a + bytes (width z)) (2 ^ 64)) (address area ρ a)
         (λ p. store m (bytes (width z)) p (operand ρ v)) w e)
       small
-write_bytes area ρ m w (Inst.Copy d a n apart) bytes e =
+write_bytes area ρ m w (Inst.Copy d a n apart) small e =
     let c = copied area ρ m d a n apart (write w) e in
-    rw (some-injective _ _ (ap written c.is)) (store_Bytes m _ _ _ _ c.wrote bytes)
-write_bytes area ρ m w (Inst.Bulk d a x most) bytes e =
+    rw (some-injective _ _ (ap written c.is)) (store_Bytes m _ _ _ _ c.wrote small)
+write_bytes area ρ m w (Inst.Bulk d a x most) small e =
     let c = work_view area ρ m d a x most (write w) e in
-    rw (some-injective _ _ (ap written c.is)) (store_Bytes m _ _ _ _ c.wrote bytes)
-write_bytes area ρ m w Inst.Nop bytes e =
+    rw (some-injective _ _ (ap written c.is)) (store_Bytes m _ _ _ _ c.wrote small)
+write_bytes area ρ m w Inst.Nop small e =
     absurd (none-ne-some w (ap written (some-injective _ _ e)))
-write_bytes area ρ m w (Inst.Call g args results) bytes e = absurd (none-ne-some _ e)
-write_bytes area ρ m w (Inst.Move d a) bytes e =
+write_bytes area ρ m w (Inst.Call g args results) small e = absurd (none-ne-some _ e)
+write_bytes area ρ m w (Inst.Move d a) small e =
     absurd (not_written area ρ m w (Inst.Move d a) d.id e refl)
-write_bytes area ρ m w (Inst.Bin op s d a b) bytes e =
+write_bytes area ρ m w (Inst.Bin op s d a b) small e =
     absurd (not_written area ρ m w (Inst.Bin op s d a b) d.id e refl)
-write_bytes area ρ m w (Inst.Div op s d a b) bytes e =
+write_bytes area ρ m w (Inst.Div op s d a b) small e =
     absurd (not_written area ρ m w (Inst.Div op s d a b) d.id e refl)
-write_bytes area ρ m w (Inst.Un op s d a) bytes e =
+write_bytes area ρ m w (Inst.Un op s d a) small e =
     absurd (not_written area ρ m w (Inst.Un op s d a) d.id e refl)
-write_bytes area ρ m w (Inst.Zext x d a) bytes e =
+write_bytes area ρ m w (Inst.Zext x d a) small e =
     absurd (not_written area ρ m w (Inst.Zext x d a) d.id e refl)
-write_bytes area ρ m w (Inst.Sext x s d a) bytes e =
+write_bytes area ρ m w (Inst.Sext x s d a) small e =
     absurd (not_written area ρ m w (Inst.Sext x s d a) d.id e refl)
-write_bytes area ρ m w (Inst.AssumeFits x d a) bytes e =
+write_bytes area ρ m w (Inst.AssumeFits x d a) small e =
     absurd (not_written area ρ m w (Inst.AssumeFits x d a) d.id e refl)
-write_bytes area ρ m w (Inst.AssumeIs d a x) bytes e =
+write_bytes area ρ m w (Inst.AssumeIs d a x) small e =
     absurd (not_written area ρ m w (Inst.AssumeIs d a x) d.id e refl)
-write_bytes area ρ m w (Inst.Set t d) bytes e =
+write_bytes area ρ m w (Inst.Set t d) small e =
     absurd (not_written area ρ m w (Inst.Set t d) d.id e refl)
-write_bytes area ρ m w (Inst.Select t d a b) bytes e =
+write_bytes area ρ m w (Inst.Select t d a b) small e =
     absurd (not_written area ρ m w (Inst.Select t d a b) d.id e refl)
-write_bytes area ρ m w (Inst.Lea d a) bytes e =
+write_bytes area ρ m w (Inst.Lea d a) small e =
     absurd (not_written area ρ m w (Inst.Lea d a) d.id e refl)
-write_bytes area ρ m w (Inst.Load x d a) bytes e =
+write_bytes area ρ m w (Inst.Load x d a) small e =
     absurd (not_written area ρ m w (Inst.Load x d a) d.id e refl)
-write_bytes area ρ m w (Inst.FloatBin op f d a b) bytes e =
+write_bytes area ρ m w (Inst.FloatBin op f d a b) small e =
     absurd (not_written area ρ m w (Inst.FloatBin op f d a b) d.id e refl)
-write_bytes area ρ m w (Inst.Three op d a b f) bytes e =
+write_bytes area ρ m w (Inst.Three op d a b f) small e =
     absurd (not_written area ρ m w (Inst.Three op d a b f) d.id e refl)
-write_bytes area ρ m w (Inst.Block op hi d a b f) bytes e =
+write_bytes area ρ m w (Inst.Block op hi d a b f) small e =
     absurd (not_written area ρ m w (Inst.Block op hi d a b f) d.id e refl)
-write_bytes area ρ m w (Inst.Lanes op f d a b) bytes e =
+write_bytes area ρ m w (Inst.Lanes op f d a b) small e =
     absurd (not_written area ρ m w (Inst.Lanes op f d a b) d.id e refl)
-write_bytes area ρ m w (Inst.Address d f) bytes e =
+write_bytes area ρ m w (Inst.Address d f) small e =
     absurd (not_written area ρ m w (Inst.Address d f) d.id e refl)
-write_bytes area ρ m w (Inst.FloatNeg f d a) bytes e =
+write_bytes area ρ m w (Inst.FloatNeg f d a) small e =
     absurd (not_written area ρ m w (Inst.FloatNeg f d a) d.id e refl)
-write_bytes area ρ m w (Inst.IntToFloat f s d a) bytes e =
+write_bytes area ρ m w (Inst.IntToFloat f s d a) small e =
     absurd (not_written area ρ m w (Inst.IntToFloat f s d a) d.id e refl)
-write_bytes area ρ m w (Inst.FloatToInt f s d a) bytes e =
+write_bytes area ρ m w (Inst.FloatToInt f s d a) small e =
     absurd (not_written area ρ m w (Inst.FloatToInt f s d a) d.id e refl)
-write_bytes area ρ m w (Inst.FloatToFloat f d a) bytes e =
+write_bytes area ρ m w (Inst.FloatToFloat f d a) small e =
     absurd (not_written area ρ m w (Inst.FloatToFloat f d a) d.id e refl)
-write_bytes area ρ m w (Inst.Havoc d) bytes e =
+write_bytes area ρ m w (Inst.Havoc d) small e =
     absurd (not_written area ρ m w (Inst.Havoc d) d.id e refl)

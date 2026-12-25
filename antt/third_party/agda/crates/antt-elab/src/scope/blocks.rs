@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-15
+// Changed by the Rattled project: an item is noted if its declaration binds that name elsewhere.
 
 //! A block of declarations, group by group: marks, `unfolding` lines, and how checking continues after a refused group.
 
@@ -1655,6 +1656,20 @@ impl<'a, 't> Scoper<'a, 't> {
         names: &[(TokIx, GlobalKind, Option<Span>)],
         run: impl FnOnce(&mut Self, &mut dyn Admit) -> SResult<Scoped>,
     ) -> SResult<Option<Scoped>> {
+        let written = self.resolutions.len();
+        let run = |s: &mut Self, admit: &mut dyn Admit| {
+            let g = run(s, admit)?;
+            // (each member of a `mutual` block is asked by itself)
+            if s.names_are_plain
+                && !matches!(
+                    s.cst.decl(s.unwrap_private(group[0]).1),
+                    cst::Decl::Mutual(_)
+                )
+            {
+                s.note_an_item_that_is_bound_too(written);
+            }
+            Ok(g)
+        };
         if self.in_mutual {
             return run(self, admit).map(Some);
         }

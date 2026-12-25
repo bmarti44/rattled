@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bound name is no longer that of an item.
 
 -- The abstract syntax. It has no positions, comments or parentheses. A function's body is text.
 -- An assignment is a `binary`, and `*x` is a `unary`. antt text keeps its braces,
@@ -91,8 +92,8 @@ pub data Ast : Sort → Type 0 where
   tuple_pattern : Ast (many pat) → Ast pat
   slice_pattern : Ast (many pat) → Ast pat
   or_pattern : Ast (many pat) → Ast pat
-  variant_pattern : (name : Ast path) (fields : Ast (many pat)) → Ast pat
-  struct_pattern : (name : Ast path) (fields : Ast (many field_pat)) (has_rest : Bool) → Ast pat
+  variant_pattern : (name : Ast path) (parts : Ast (many pat)) → Ast pat
+  struct_pattern : (name : Ast path) (parts : Ast (many field_pat)) (has_rest : Bool) → Ast pat
   macro_pattern : (name : Ast path) (arguments : Input) → Ast pat
   -- a field in a pattern
   field_pattern : (name : Text) (value : Ast pat) → Ast field_pat
@@ -111,7 +112,7 @@ pub data Ast : Sort → Type 0 where
   index : (operand key : Ast expr) → Ast expr
   try : (operand : Ast expr) → Ast expr
   await : (operand : Ast expr) → Ast expr
-  struct : (name : Ast path) (fields : Ast (many field_expr)) (base : Ast (maybe expr)) → Ast expr
+  struct : (name : Ast path) (parts : Ast (many field_expr)) (base : Ast (maybe expr)) → Ast expr
   tuple : Ast (many expr) → Ast expr
   array : Ast (many expr) → Ast expr
   repeat : (value count : Ast expr) → Ast expr

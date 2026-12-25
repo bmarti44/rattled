@@ -95,7 +95,7 @@ A crate's build may [list axioms](REFERENCE.md#axioms) that its proofs can use: 
 
 The adversary is the author of `proofs/`, who may be wrong, lazy or looking for a shortcut within the language. So a proof can't use a hole, declare an axiom or use one that the build doesn't list, and no spec or exported clause can name anything in `proofs/`. Contracts take the laws that an impl leaves out from `proofs/Impls.antt`, but only through opaque definitions, so they hold for any answer. This covers only `.antt` files, so our rules for Bazel refuse a crate whose `proofs/` has any other file, or a package. Such a package still builds by its own name, like any other build file.
 
-A crate's `lemmas/` has the proofs that other crates may import, as `Rattle.CRATE.specs.Lemmas`. It is checked with `specs/`, under the same rules for holes and axioms. The prover would let a clause or a spec import from it, so `//compiler:lemmas_test` checks that none of ours names one of its modules. In any other crate, read it as you would `specs/`, but there a tactic may choose data too, and a type and a module may share a name.
+A crate's `lemmas/` has the proofs that other crates may import, as `Rattle.CRATE.specs.Lemmas`. It is checked with `specs/`, under the same rules for holes and axioms. The prover would let a clause or a spec import from it, so `//compiler:lemmas_test` checks that none of ours names one of its modules. In any other crate, read it as you would `specs/`, but there a tactic may choose data too, and two rules on names are left out: a definition may bind a name that it also uses for an item, and a type and a module may share one.
 
 These are out of scope:
 

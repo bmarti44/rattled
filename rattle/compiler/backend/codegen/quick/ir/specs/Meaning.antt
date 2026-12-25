@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bound name is no longer that of an item.
 
 -- What a program does.
 --
@@ -306,8 +307,8 @@ mod _ (program : Program) (placement : Placement) where
       | Kind.DivideLong ↦ number 8 op.a >>= λ low. number 8 op.b >>= λ divisor.
           number 8 op.c >>= λ high.
           only_if (ltb high divisor) tt >>= λ _. some (plain ((high * 2 ^ 64 + low) / divisor))
-      | Kind.Carry ↦ number 8 op.a >>= λ word. number 8 op.b >>= λ left.
-          number 8 op.c >>= λ right. some (plain ((word + of_bool (ltb left right)) % 2 ^ 64))
+      | Kind.Carry ↦ number 8 op.a >>= λ start. number 8 op.b >>= λ left.
+          number 8 op.c >>= λ right. some (plain ((start + of_bool (ltb left right)) % 2 ^ 64))
       | _ ↦ none
     ]
 

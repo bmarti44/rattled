@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: notes on odd names of variables, and on a call that chooses a value for others.
+// Changed by the Rattled project: notes on odd names of variables, on a call that chooses a value for others, and on names with two meanings.
 
 //! The report's data (docs/elaborator/s7-report-and-formatter.md §7.1–§7.2): what one run of
 //! the checker says about each declaration — the goals its holes left, the obligations its
@@ -2793,7 +2793,7 @@ impl NoteKind {
 /// `"probe-not-judged"` for one that
 /// begins with [`PROBE_NOT_JUDGED_NOTE`], so that a program does not mistake a probe without a
 /// record for one that fits; `"implicit-binders"` for one that begins with [`IMPLICIT_BINDERS_NOTE`]; `"variable-like-a-constructor"` for one that begins with
-/// [`LIKE_A_CONSTRUCTOR_NOTE`], [`LIKE_A_DEFINITION_NOTE`], [`AT_A_DEAR_TYPE_NOTE`] or [`NEW_VARIABLE_NOTE`], which is a warning ([`is_a_warning`]), so that a front end can label it; `"waiting-term"` for one that says what a metavariable stands for
+/// [`LIKE_A_CONSTRUCTOR_NOTE`], [`LIKE_A_DEFINITION_NOTE`], [`AT_A_DEAR_TYPE_NOTE`], [`NEW_VARIABLE_NOTE`] or [`BOUND_ELSEWHERE_NOTE`], which is a warning ([`is_a_warning`]), so that a front end can label it; `"waiting-term"` for one that says what a metavariable stands for
 /// ([`waiting_note_text`]); `"waited-for"` for the one that stands at what such a term waits for ([`waited_for_text`]), so that a
 /// program has the place to act at as a span; `"tactic-read-by-others"` and `"tactic-chose-data"` by what follows the tactic's name, so that a host can refuse a term that a tactic chose.
 pub fn note_kind(note: &str) -> Option<&'static str> {
@@ -3018,6 +3018,17 @@ pub(crate) fn label_in_use_note(name: &str) -> String {
     )
 }
 
+/// How the warning begins at a name that means an item, if the same declaration binds that name elsewhere, for a host that asks for it as for [`NEW_VARIABLE_NOTE`].
+pub const BOUND_ELSEWHERE_NOTE: &str = "a name has two meanings in this declaration";
+
+/// That warning, at the name `name`, which line `line` binds.
+pub(crate) fn bound_elsewhere_note(name: &str, line: usize) -> String {
+    let name = crate::names::shown(name);
+    format!(
+        "{BOUND_ELSEWHERE_NOTE}: `{name}` means an item here, but line {line} binds that name to something else. Rename what is bound there"
+    )
+}
+
 /// [`NoteKind::is_a_warning`] read off a note's words, for whoever has the words alone.
 pub fn is_a_warning(note: &str) -> bool {
     [
@@ -3025,6 +3036,7 @@ pub fn is_a_warning(note: &str) -> bool {
         LIKE_A_DEFINITION_NOTE,
         AT_A_DEAR_TYPE_NOTE,
         NEW_VARIABLE_NOTE,
+        BOUND_ELSEWHERE_NOTE,
     ]
     .iter()
     .any(|it| note.starts_with(it))

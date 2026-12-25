@@ -260,6 +260,49 @@ impl Scoper<'_, '_> {
         }
     }
 
+    /// Notes each name by which a declaration, whose text has written the rows of the table of occurrences from `recorded` on, means an item, and which it also binds, elsewhere. Only a host asks for that
+    /// ([`crate::session::CheckOptions::read_by_others`]).
+    pub(super) fn note_an_item_that_is_bound_too(&mut self, recorded: usize) {
+        let rows = &self.resolutions[recorded..];
+        let (own, rest): (Vec<&Resolution>, Vec<&Resolution>) =
+            (rows.iter()).partition(|row| row.occurrence == row.site.span);
+        let sites: Set<Site> = own.iter().map(|row| row.site).collect();
+        let word = |row: &Resolution| row.occurrence.text(self.src);
+        let mut bound: TextMap<&str, Span> = TextMap::default();
+        for row in own {
+            // (a constructor shares its name with others, and the type tells which is meant)
+            if matches!(row.kind, ResKind::Local(_) | ResKind::Def | ResKind::Lifted) {
+                bound.entry(word(row)).or_insert(row.occurrence);
+            }
+        }
+        // (another record's field came by an `open` line, unless it stands behind a dot, or is a label or renamed there)
+        let opened = |it: &&&Resolution| it.kind == ResKind::Field && !sites.contains(&it.site);
+        for row in rest.iter().filter(opened) {
+            let (before, after) = self.src.split_at(row.occurrence.start as usize);
+            let after = after[word(row).len()..].trim_start();
+            if !before.ends_with('.') && !after.starts_with('=') && !after.starts_with("as ") {
+                bound.entry(word(row)).or_insert(row.occurrence);
+            }
+        }
+        let an_item = |row: &Resolution| {
+            use ResKind::*;
+            matches!(row.kind, Def | Sort | Record | Con | Lifted | Ruleset)
+                && !word(row).is_empty()
+                && !sites.contains(&row.site)
+        };
+        let mut found = Vec::new();
+        for row in rest.into_iter().filter(|row| an_item(row)) {
+            if let Some(at) = bound.get(word(row)) {
+                let line = self.lines().line_col(self.src, at.start).0;
+                let said = crate::report::bound_elsewhere_note(word(row), line);
+                found.push((row.occurrence, said));
+            }
+        }
+        for (at, said) in found {
+            self.note(at, said, true);
+        }
+    }
+
     /// Refuses `a q.* b` at `at` if the type `q` has a member, or a front end lends a path, that `q.◌*◌` means and that is not `item`, the operator `operator` of the module `q`.
     pub(super) fn leads_to_one_operator(
         &self,

@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use antt_elab::elab::error::ElabError;
 use antt_elab::elab::error::ElabErrorKind;
+use antt_elab::report::BOUND_ELSEWHERE_NOTE;
 use antt_elab::report::INTERNAL_NOTE;
 use antt_elab::report::chooses_for_others;
 use antt_elab::report::header_warning_text;
@@ -264,12 +265,13 @@ pub(crate) fn errors_in(
     }
 
     if is_own {
-        // What a tactic finds in a lemma misleads nobody, since no clause and no spec should cite one.
-        let passes = |note: &str| origin.is_lemma && chooses_for_others(note);
+        // What a tactic finds or a name means in a lemma misleads nobody, since no clause and no spec
+        // should cite one.
+        let misleads = |note: &str| chooses_for_others(note) || note.starts_with(BOUND_ELSEWHERE_NOTE);
+        let passes = |note: &str| origin.is_lemma && misleads(note);
         let refused = notes_of(module).filter(|(_, note)| is_refused(note) && !passes(note));
         errors.extend(refused.map(|(span, note)| error_at(*span, note.clone())));
         // A type and a module share a name, and so do a member of the type and a name of the module.
-        // In a lemma that misleads nobody, since no clause and no spec should cite one.
         let covered = module.header_warnings.iter().filter(|_| !origin.is_lemma);
         errors.extend(covered.map(|it| error_at(it.at(), header_warning_text(it))));
     }

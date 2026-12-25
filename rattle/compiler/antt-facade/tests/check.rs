@@ -428,6 +428,20 @@ fn a_tactic_may_choose_no_value_in_specs_with_its_impls() {
 }
 
 #[test]
+fn rejects_a_name_with_two_meanings_in_one_definition_of_specs() {
+    let given = |name: &str| {
+        format!("pub one : Type 1\none = Type 0\n\npub f : ({name} : Type 0) → Type 1\nf _ = one")
+    };
+    check_passing_on("specs", &given("other")).unwrap();
+    check_passing_on("proofs", &given("one")).unwrap();
+    for library in ["specs", "crate.impls"] {
+        let error = check_passing_on(library, &given("one")).map(drop).expect_err(library);
+        assert!(error.message().contains("`one` means an item here, but line 4"), "{error:?}");
+        assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+    }
+}
+
+#[test]
 fn rejects_a_member_and_a_modules_name_behind_one_name() {
     for library in ["specs", "proofs"] {
         let check_beside_a_pair = |lines: &str| {
@@ -452,27 +466,32 @@ fn rejects_a_member_and_a_modules_name_behind_one_name() {
 }
 
 #[test]
-fn a_file_of_the_folder_lemmas_may_give_a_name_two_meanings() {
+fn a_name_may_have_two_meanings_in_the_folder_lemmas_alone() {
     let pair = "pub record Pair : Type 1 where\n  pub f : Type 0\n\npub f : Type 1\nf = Type 0";
-    let paired = "from Rattle.host.specs.Lemmas.Pair use Pair\nuse Rattle.host.specs.Lemmas.Pair\n\nit : Pair → Type 0\nit p = p.f";
-    let check_in = |folder: &str, text: &str| {
+    let check_in = |folder: &str, module: &str, text: &str| {
         let mut files = Files::default();
-        files.add("Lib.antt", "pub mod Lemmas", NO_LOCATION);
-        files.add("Lemmas.antt", "pub mod Pair\npub mod Use", NO_LOCATION);
-        files.add("../lemmas/Pair.antt", pair, NO_LOCATION);
-        files.add(&format!("{folder}/Use.antt"), text, PROOF_FILE);
+        files.add("Lib.antt", &format!("pub mod {module}"), NO_LOCATION);
+        files.add(&format!("{module}.antt"), "pub mod Pair\npub mod Use", NO_LOCATION);
+        files.add(&format!("{folder}/Pair.antt"), pair, NO_LOCATION);
+        files.add(&format!("{folder}/Use.antt"), &text.replace("MODULE", module), PROOF_FILE);
 
         let mut project = Project::default();
         project.add_files(&path(&["Rattle", "host", "specs"]), files);
         check(project, "folder")
     };
-    for text in [paired] {
-        check_in("../lemmas", text).unwrap();
-        let error = check_in("Lemmas", text).unwrap_err();
-        assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+    let bound = "pub one : Type 1\none = Type 0\n\npub f : (one : Type 0) → Type 1\nf _ = one";
+    let of_pair = "Rattle.host.specs.MODULE.Pair";
+    let paired = format!("from {of_pair} use Pair\nuse {of_pair}\n\nit : Pair → Type 0\nit p = p.f");
+    for text in [bound, paired.as_str()] {
+        check_in("../lemmas", "Lemmas", text).unwrap();
+        for folder in ["Lemmas", "lemmas"] {
+            let error = check_in(folder, folder, text).unwrap_err();
+            assert!(error.message().contains(" means "), "{error:?}");
+            assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+        }
     }
-    let wrong = "one : Type 0\none = Type 0";
-    assert_eq!(check_in("../lemmas", wrong).unwrap_err().location_id(), PROOF_FILE);
+    let wrong = check_in("../lemmas", "Lemmas", "one : Type 0\none = Type 0").unwrap_err();
+    assert_eq!(wrong.location_id(), PROOF_FILE);
 }
 
 #[test]

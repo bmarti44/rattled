@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bound name is no longer that of an item.
 
 -- Where a program keeps a value's bytes.
 
@@ -144,8 +145,8 @@ mod _ (call : Activation) (program : Program) (placement : Placement) (now : Mir
         (May address size × IsInMemory address size image)
         ⊎ ((object : ℕ) × (mark ≡ some object) × IsInObject object address size image)
 
-    -- `read is_float at` is the word that a number names, if it is of that class.
-    abbrev pub IsKept : (read : (is_float : Bool) (at : ℕ) → Option Word)
+    -- `read floats at` is the word that a number names, if it is of that class.
+    abbrev pub IsKept : (read : (floats : Bool) (at : ℕ) → Option Word)
         → Datum
         → (address size : ℕ) → Mir.Bytes
         → Type 0

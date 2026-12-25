@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bound name is no longer that of an item.
 
 -- How the bodies of a listing nest, by positions alone.
 
@@ -104,7 +105,7 @@ mod _ (listing : Listing) where
   AreOpen _ [] = Unit
   AreOpen below (start ∷ outer) = record {
     below : start < below;
-    opens : opens (op_at start) ≡ true;
+    starts_scope : opens (op_at start) ≡ true;
     has_no_end : (end : ℕ) → ¬ (IsEnd start end);
     outer : AreOpen start outer;
   }

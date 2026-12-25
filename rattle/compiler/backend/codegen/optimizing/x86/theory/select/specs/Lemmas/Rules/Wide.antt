@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bound name is no longer that of an item.
 
 -- Division and the upper half of a product, which work on the pair rdx:rax.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -484,7 +485,7 @@ mod _ (π : ℕ → Places) (G : MidGraph) (L : Graph) (κ : Choice) where
       → d.id < κ.regs
       → κ.class d.id ≡ Class.Int
       → ((r : ℕ) → Passes (after r) → r ≢ d.id → Passes (live r))
-      → Moment π G L κ past live (λ area ρ m t first. Runs pre t m λ t₁ m₁.
+      → Moment π G L κ past live (λ area ρ m t _. Runs pre t m λ t₁ m₁.
         (m₁ ≡ m)
         × (t₁.gpr rax ≡ operand ρ x)
         × (t₁.gpr rdx ≡ 0)
@@ -542,7 +543,7 @@ mod _ (π : ℕ → Places) (G : MidGraph) (L : Graph) (κ : Choice) where
       → d.id < κ.regs
       → κ.class d.id ≡ Class.Int
       → ((r : ℕ) → Passes (after r) → r ≢ d.id → Passes (live r))
-      → Moment π G L κ past live (λ area ρ m t first. Runs pre t m λ t₁ m₁.
+      → Moment π G L κ past live (λ area ρ m t _. Runs pre t m λ t₁ m₁.
         (m₁ ≡ m)
         × (t₁.gpr rax ≡ operand ρ x)
         × (t₁.gpr rdx ≡ sign_of s (truncate (size s) (operand ρ x)))

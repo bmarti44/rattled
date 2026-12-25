@@ -75,7 +75,7 @@ pub struct CheckOptions {
     /// have two heads. The keys of records do not hold the function, so it must not change while one build runs on one cache. `None`, the default, and in antt's own front end: nothing is told.
     pub heads: Option<fn(&str) -> bool>,
     /// For a host whose readers know few of antt's names. Says of a module, by its whole name, whether others read all of its text, bodies too. There a variable that the text binds draws a
-    /// warning unless its name is a plain word ([`crate::names::is_a_plain_word`]): so `n+1` or `1u8` in a pattern does, which reads as something to match. And a tactic's call draws a note if it
+    /// warning unless its name is a plain word ([`crate::names::is_a_plain_word`]): so `n+1` or `1u8` in a pattern does, which reads as something to match. So does a name that means an item, if its declaration binds that name to something else elsewhere. And a tactic's call draws a note if it
     /// chooses a value ([`crate::report::CHOOSES_FOR_OTHERS_NOTE`]). As with `heads`, the answer must not change while one build runs on one cache. `None`, the default, and in antt's own front
     /// end: no module.
     pub read_by_others: Option<fn(&str) -> bool>,

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a bound name is no longer that of an item.
 
 -- The sum of a word's bytes, from lanes of 16 bits that hold them, and as a sum of distances.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -213,8 +214,8 @@ gap_of : (x y : ℕ)
 unfolding bin
 gap_of x y h k = elim (dec_lt x y) [
   | yes below ↦
-      let no : ltb y x ≡ false = no_lt y x omega in
-      rw (true_of_Passes _ (Passes-ltb x y below), no) (omega, omega)
+      let not_less : ltb y x ≡ false = no_lt y x omega in
+      rw (true_of_Passes _ (Passes-ltb x y below), not_less) (omega, omega)
   | no above ↦
       let same : ltb x y ≡ false = no_lt x y omega in
       elim (dec_lt y x) [

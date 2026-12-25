@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `where` function has a name of its own.
 
 -- A long copy as loops over pieces: the shape of the target's code, and that it does what the copy
 -- does.
@@ -106,11 +107,11 @@ abbrev pub falling : ℕ → ℕ
 falling j = 128 * j
 
 rising_whole : (w : ℕ) → w % 128 ≡ 0 → 0 < w → w < 2 ^ 32 → 2 ^ 64 - w ≡ rising (w / 128)
-rising_whole w multiple some_bytes small = at (w / 128) refl
+rising_whole w multiple some_bytes small = by_pieces (w / 128) refl
   where
-    at : (k : ℕ) → w / 128 ≡ k → 2 ^ 64 - w ≡ rising k
-    at zero e = absurd omega
-    at (suc k) e = omega
+    by_pieces : (k : ℕ) → w / 128 ≡ k → 2 ^ 64 - w ≡ rising k
+    by_pieces zero e = absurd omega
+    by_pieces (suc k) e = omega
 
 rising_word : (limit j : ℕ) → limit < 2 ^ 32 → j ≤ limit → rising j < 2 ^ 64
 rising_word limit zero small l = omega
