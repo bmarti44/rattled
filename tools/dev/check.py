@@ -145,7 +145,7 @@ def problems(tree):
             wrong.append(f"{file}: {id} is a limit, which we state, so silent is 'no' and its phase is '-'")
         elif status in ("fixed", "refused") and not (closed_by and (tree.root / closed_by.split()[0]).exists()):
             wrong.append(f"{file}: {id} is {status}, so closed_by has to start with the path of what shows it")
-        if (row["silent"], row["blocks_1.0"]) == ("yes", "no"):
+        if row["silent"] == "yes" != row["blocks_1.0"]:
             wrong.append(f"{file}: {id} is silent, so it blocks 1.0")
         if None in row or None in row.values():
             wrong.append(f"{file}: {id} hasn't as many fields as the heading. A text with a comma needs quotes")
@@ -283,7 +283,7 @@ def main(path=None, root=pinned.ROOT, tests=True, since="origin/main"):
     commit = tree.git("rev-parse", "--short", "HEAD").strip()
     print(f"PASS {checked}, at {commit}{' with uncommitted changes' if tree.git('status', '--porcelain') else ''}")
     if tests and (parts := not_run(tree, touched)):
-        print(f"  Not tested: {', '.join(parts)}. ./dev test runs the tests in rattle/, and Phase 2 brings the others")
+        print(f"  Not tested: {', '.join(parts)}. ./dev test runs those tests on GitHub")
     return 0
 
 

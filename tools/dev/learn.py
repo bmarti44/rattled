@@ -175,12 +175,15 @@ def main(home=None):
     for number, line in new_failures(lessons, done)[:10]:
         print(f"new        {number} of {len(done)} tasks: {line}")
     runs = ["gh", "run", "list", "--branch", "main", "--status", "completed", "--limit", "100"]
-    asked = subprocess.run([*runs, "--json", "workflowName,conclusion,url"], cwd=folder.parent, capture_output=True, text=True)
+    asked = subprocess.run(
+        [*runs, "--json", "workflowName,event,conclusion,url"], cwd=folder.parent, capture_output=True, text=True
+    )
     if asked.returncode:
         print(f"unknown    whether a run on main failed, since GitHub didn't say: {asked.stderr.strip()[:200]}")
     last = {}
     for run in json.loads(asked.stdout) if asked.returncode == 0 else []:
-        last.setdefault(run["workflowName"], run)  # the newest comes first
+        # The newest comes first. One by hand may do less than a scheduled one, so it says nothing about that.
+        last.setdefault(f"{'scheduled ' * (run['event'] == 'schedule')}{run['workflowName']}", run)
     for name, run in last.items():
         if run["conclusion"] == "failure":
             print(f"failed     the last {name} on main: {run['url']}")

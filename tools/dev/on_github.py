@@ -116,13 +116,18 @@ def is_there(target):
     return folder.is_dir() if whole else (folder / "BUILD.bazel").is_file()
 
 
+def find(*targets):
+    """Ends with an error if a target's package doesn't exist."""
+    for target in targets:
+        if not is_there(target):
+            name = target.partition(":")[0].removesuffix("/...").rpartition("/")[2]
+            raise SystemExit(f"FAIL: rattle/ has no package for {target}\n  Look: git ls-files '*/{name}/*BUILD.bazel'")
+
+
 def test(*words):
     if words and all(word.startswith("-") for word in words):
         raise SystemExit("FAIL: a run with an option for Bazel is only for the targets that you name")
-    for word in words:
-        if not word.startswith("-") and not is_there(word):
-            name = word.partition(":")[0].removesuffix("/...").rpartition("/")[2]
-            raise SystemExit(f"FAIL: rattle/ has no package for {word}\n  Look: git ls-files '*/{name}/*BUILD.bazel'")
+    find(*(word for word in words if not word.startswith("-")))
     passed, number, url, about = started("tests.yml", f"targets={' '.join(words)}")
     about += "".join(f", with {word}" for word in words if word.startswith("-"))
     with tempfile.TemporaryDirectory() as folder:
@@ -139,6 +144,7 @@ def test(*words):
 
 def diff(target="//library/std"):
     """Says what the last commit's compiler makes of the target that main's doesn't. A difference is no failure."""
+    find(target)
     passed, number, url, about = started("diff.yml", f"target={target}")
     if not passed:
         lines = [f"FAIL diff, {about}", *first_error(failure(number))]

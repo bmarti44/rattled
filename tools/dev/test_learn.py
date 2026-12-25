@@ -165,10 +165,13 @@ class Learn(unittest.TestCase):
 
     def test_only_the_last_run_of_a_workflow_counts(self):
         ended = [("Check", "success"), ("Proofs", "failure"), ("Check", "failure"), ("Proofs", "success")]  # the newest first
-        self.github.stdout = json.dumps([{"workflowName": name, "conclusion": how, "url": name} for name, how in ended])
+        runs = [{"workflowName": name, "event": "push", "conclusion": how, "url": name} for name, how in ended]
+        self.github.stdout = json.dumps([*runs, runs[2] | {"workflowName": "Night", "event": "schedule"}])
         out = self.run_it()
         self.assertIn("failed     the last Proofs on main: Proofs\n", out)
-        self.assertNotIn("Check", out)
+        self.assertNotIn("the last Check", out)
+        self.github.stdout = json.dumps([runs[0] | {"workflowName": "Night"}, *json.loads(self.github.stdout)])
+        self.assertIn("failed     the last scheduled Night on main: Check\n", self.run_it())
 
     def test_github_that_does_not_answer(self):
         self.assertNotIn("unknown", self.run_it())

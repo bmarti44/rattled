@@ -23,7 +23,7 @@ PART = re.compile(
 VALUE = re.compile(r"\s*=\s*(?=\{)")  # it follows the type of a ghost declaration
 # A constant of the code as a contract or a specification names it, for `git grep --word-regexp`, and where the code sets it.
 CITES = r"types\.([A-Za-z0-9_]+[.-])*[A-Z][A-Z0-9_]+"
-CONSTANT = re.compile(r"\b(?:const|static) ([A-Z][A-Z0-9_]+)\b(.*?);[ \t]*$", re.DOTALL | re.MULTILINE)
+CONSTANT = re.compile(r"\b(?:const|static) ([A-Z][A-Z0-9_]+)(\s*:.*?);[ \t]*$", re.DOTALL | re.MULTILINE)
 # Any other part that a contract gains may ask more of callers, or replace a mark of the whole crate.
 GAINS = ("ensures", "#[total", "#[never_panics", "#![total", "#![never_panics")
 # What a Bazel target may change without proving or testing less.

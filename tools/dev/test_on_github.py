@@ -95,6 +95,8 @@ class OnGithub(unittest.TestCase):
         for target in ("//compiler/link/...", "//compiler/link:link_test", "//compiler/link"):
             with self.assertRaisesRegex(SystemExit, rf"no package for {target}\n  Look: .*'\*/link/\*BUILD.bazel'"):
                 on_github.test("--norun_validations", target)
+            with self.assertRaisesRegex(SystemExit, f"no package for {target}\n"):
+                on_github.diff(target)
 
     def test_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"))

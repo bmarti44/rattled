@@ -21,6 +21,7 @@ FORMAT = [
     "compiler/encoding/src",
     "compiler/backend/bodies/src/foreign.rt",
     "compiler/backend/codegen/src/unit.rt",
+    "compiler/limits/src",
 ]
 
 

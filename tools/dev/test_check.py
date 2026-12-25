@@ -146,8 +146,9 @@ class PlantedFaults(unittest.TestCase):
         self.assertEqual(self.check(), "FAIL problems")
 
     def test_silent_problem_that_blocks_nothing(self):
-        self.problem("yes,no,3,open,")
-        self.assertEqual(self.check(), "FAIL problems")
+        for blocks in ("no", ""):
+            self.problem(f"yes,{blocks},3,open,")
+            self.assertEqual(self.check(), "FAIL problems")
 
     def test_comma_outside_of_quotes(self):
         self.problem("no,no,3,fixed,SECURITY.md (this, that)")

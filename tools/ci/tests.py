@@ -189,6 +189,8 @@ def main(part, parts, *words):
     lines = report(found)
     lines[0] += "".join(f", with {option}" for option in options)
     print("\n".join(lines[:60]))
+    if lines[60:]:
+        print(f"AND {len(lines[60:])} MORE: the run's page names them")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(lines) + "\n")

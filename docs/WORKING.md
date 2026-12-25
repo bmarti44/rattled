@@ -29,8 +29,8 @@ A pass says what was checked, such as `PASS the rules and the tests of antt-byte
 ### Seeing what the code does
 
 - **A map:** [`rattle/compiler/README.md`](../rattle/compiler/README.md), one page from source to machine code, with one line for each folder and its tests, and where to look for each kind of bug.
-- **`rattle explain`:** `rattle explain --crate-name NAME --output FILE NAME.rtm... --only PREFIX` writes the MIR of each function whose path starts so, one statement a line. Items have their names if one of the files has them. `bazelisk build --output_groups=mir TARGET` makes the files of a crate and all below it. `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain` prints each clause of those functions as AnTT holds it.
-- **Already there, now easy to find in `AGENTS.md`:** `rattle expand` shows what macros wrote outside of function bodies, `rattle interpret` runs the intermediate code and names the first undefined step, and `bazel run //PACKAGE:NAME.dev -- --only PREFIX` shows one function's open goals.
+- **`rattle explain`:** `rattle explain --crate-name NAME --output FILE NAME.rtm... --only mycrate::lists::find` writes the MIR of each function whose path starts so, one statement a line. Items have their names if one of the files has them. `bazelisk build --output_groups=mir TARGET` makes the files of a crate and all below it. `bazel run //PACKAGE:NAME.dev -- --only lists-find --explain` prints each clause of those functions as AnTT holds it. There a path is written as in AnTT, without its crate and with dashes.
+- **Already there, now easy to find in `AGENTS.md`:** `rattle expand` shows what macros wrote outside of function bodies, `rattle interpret` runs the intermediate code and names the first undefined step, and `bazel run //PACKAGE:NAME.dev -- --only lists-find` shows one function's open goals.
 
 ### Hard to fool
 

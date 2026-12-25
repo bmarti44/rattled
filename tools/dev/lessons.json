@@ -84,7 +84,7 @@
     "could": "\\bgh\\b|\\bdev (test|diff|merge)\\b",
     "fix": {
       "kind": "tool",
-      "what": "./dev test asks GitHub every 60 seconds in place of 10, and waits until it answers again."
+      "what": "./dev test asks GitHub every 2 minutes in place of every 10 seconds, and waits until it answers again."
     },
     "since": "2026-12-23T01:52:12-05:00",
     "test": "tools/dev/test_on_github.py",
