@@ -1,8 +1,8 @@
 # Makes a release from a commit on main, and leaves it as a draft.
 #
 # Two machines pack it and have to get the same bytes. Others install it as a user would, turn the network off, and
-# prove and run programs. Only then are the files signed and attached to a draft, for the last review. Publishing the
-# draft changes no file.
+# prove and run programs. One reads each AnTT library that we ship twice. Only then are the files signed and attached to
+# a draft, for the last review. Publishing the draft changes no file.
 
 name: Release
 
@@ -100,8 +100,34 @@ jobs:
           sudo unshare --net sudo -u "$USER" env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" \
             bash "$RUNNER_TEMP/try.sh" "$VERSION" "$GITHUB_SHA"
 
+  read-twice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build AnTT so that it can read in another order
+        run: |
+          cd antt
+          rustup toolchain install
+          env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS \
+            cargo build --release --locked -p antt --config tools/cfg/second-reading.toml
+
+      - name: Read each library twice
+        run: tools/ci/measure.py second-reading tools/ci/second_reading.py antt/target/release/antt "$RUNNER_TEMP/read"
+
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: second-reading
+          path: |
+            ${{ runner.temp }}/read/**/*.tsv
+            ${{ runner.temp }}/read/**/*.log
+
   draft:
-    needs: try
+    needs: [try, read-twice]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

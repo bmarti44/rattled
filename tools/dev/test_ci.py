@@ -2,6 +2,7 @@
 """The scripts that only GitHub's machines run, as far as they can be tested without one."""
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
 import diff  # noqa: E402
 import measure  # noqa: E402
+import second_reading  # noqa: E402
 
 
 class Scripts(unittest.TestCase):
@@ -94,6 +96,17 @@ esac
                 command = [CI / "compiler-inputs", "image"]
                 hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 2)
+
+    def test_the_libraries_that_we_ship(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            for place, mounts in {"a/upper": {"it": "../../b/lower"}, "a/tests/one": {}, "b/lower": {}}.items():
+                (root / place).mkdir(parents=True)
+                said = {"name": Path(place).name, "mounts": mounts}
+                (root / place / "antt-project.json").write_text(json.dumps(said))
+            own, ordered = second_reading.libraries(root, ["a"])
+        self.assertEqual([it.name for it in own], ["upper"])
+        self.assertEqual([it.name for it in ordered], ["lower", "upper"])
 
     def test_what_differs(self):
         old = "fn a::f\n  body:\n    Exit(0)\nfn a::g\n  body:\nfn main\n  1\nfn main\n  2\nfn same\n  body:\n"
