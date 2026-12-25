@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of the methods that take a closure and said nothing of it.
 
 use core::marker::Unconditional;
 
@@ -184,6 +185,18 @@ fn flatten(item: Option<u8>) -> (Option<u8>, Option<u8>)
     (Some(item).flatten(), None.flatten())
 }
 
+/// The closure gets the value.
+fn inspect(item: Option<u8>, seen: &mut u8) -> Option<u8>
+    ensures same { result ≡ item }
+    ensures called { (n : ℕ) → item ≡ Some n → seen.new ≡ n }
+{
+    item.inspect(
+        move |n: &u8|
+            ensures { seen.new ≡ n.now }
+        { *seen = *n; },
+    )
+}
+
 // ---- A `&mut` that a method drops ends as it is
 
 fn and_drops(n: &mut u8)
@@ -212,4 +225,10 @@ fn map_drops<F: FnMut(u8) -> u8 + Unconditional>(f: &mut F)
     ensures { f.new ≡ f.old }
 {
     None.map(f);
+}
+
+fn inspect_drops<F: FnMut(&u8) + Unconditional>(f: &mut F)
+    ensures { f.new ≡ f.old }
+{
+    None.inspect(f);
 }
