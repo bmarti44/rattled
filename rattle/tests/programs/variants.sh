@@ -2,8 +2,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a proof reads interfaces that were made without checks, an allocator that its
-# table limits, `dyn`s whose impls disagree, and the variants of `digits`. The programs share the library's
-# outputs, and more of them run at once on a large machine.
+# table limits, `dyn`s whose impls disagree, and the variants of `digits`. All programs that there are get checked, share
+# the library's outputs, and more of them run at once on a large machine.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -1215,7 +1215,7 @@ fi
 # Each program gets its own copy, so that several are checked at once and one failure hides no other's. The library's
 # outputs are gigabytes, so all read the same ones, through links. Nothing can write to those.
 chmod -R a-w "$out"
-check_in_copy() {
+in_copy() {
     mkdir -p "$work/$1/out"
     cp -r "$work"/{original,programs} "$work/$1"
     ln -s "$out"/* "$work/$1/out"
@@ -1228,16 +1228,17 @@ check_in_copy() {
     touch "$work/passed"
 }
 
-# One program for each 4 processors and 8 GB of free memory, but at least 4. Most of their steps take 3 GB, but one of
-# `assuming` takes 10 and one of `guard` 8, so those are far apart. `assuming` also takes longest, so it is an early one.
+# Each `check_…` function is for one program. One runs for each 4 processors and 8 GB of free memory, but at least 4 do.
+# Most steps for a program take 3 GB, and one for `core` or `std` 7 to 9. Four of those at once need swap: all of it took
+# 31 GB at most. `assuming` takes longest, so it is good that it is an early one.
 free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
 at_once=$(($(nproc) / 4))
 ((at_once <= free / 8)) || at_once=$((free / 8))
 ((at_once >= 4)) || at_once=4
-programs=${VARIANTS:-"quadratic vec counter promised assuming endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity guard importing digits"}
+programs=${VARIANTS:-$(compgen -A function check_ | sed 's/^check_//')}
 for program in $programs; do
     while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done
-    check_in_copy $program > "$work/$program.log" 2>&1 &
+    in_copy $program > "$work/$program.log" 2>&1 &
 done
 wait
 

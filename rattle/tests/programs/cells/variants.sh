@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: two cases meet newer rules.
 
 # The cases of variants.sh for `Cell`.
 
@@ -58,14 +59,14 @@ check_cells() {
     edit $source 'fn main()' 'pub trait Has { type Of: Sync; } pub struct Shared<T>(Cell<T>); unsafe impl<T: Has<Of = Shared<T>>> Sync for Shared<T> {} fn main()'
     fails cells 'a Sync that assumes itself through an associated type' 'another thread have a field'
 
-    edit $source 'fn main()' "pub trait Has { type Of: std::any::Any; } pub trait Makes<X> { type Made<U>: Has<Of = X> where for<'a> &'a Self: Sync; } pub struct Held<T>(T); unsafe impl<T: Makes<u8>> Sync for Held<T> {} fn main()"
+    edit $source 'fn main()' "pub trait Has { type Of: std::any::Any; } pub trait Makes<X: 'static> { type Made<U>: Has<Of = X> where for<'a> &'a Self: Sync; } pub struct Held<T>(T); unsafe impl<T: Makes<u8>> Sync for Held<T> {} fn main()"
     fails cells "a Sync that assumes a generic associated type's own bound" 'another thread have a field'
 
     edit $source 'fn main()' 'pub fn empty<T>() where Vec<std::rc::Rc<T>>: Send {} fn main()'
     fails cells 'a bound that no rule gives' 'no proof can meet'
 
     edit $source 'fn main()' 'pub trait Has { type Of: Sync; } pub trait Hides: Has<Of = Cell<u8>> {} pub fn empty<T: Hides>() {} fn main()'
-    fails cells 'such a bound behind a supertrait' 'no proof can meet'
+    fails cells 'such a bound behind a supertrait' 'asks for `core::marker::Sync` of an associated type'
 
     local lent=cells/src/lent.rt
 
