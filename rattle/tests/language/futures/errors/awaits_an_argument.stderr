@@ -1,0 +1,7 @@
+error: this type contains itself, or this `async fn` awaits itself
+ --> awaits_an_argument.rt:5:1
+  |
+5 | fn walk(count: u8) -> impl Future<Output = ()> + Drop {
+  | ^
+
+found 1 error
