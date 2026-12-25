@@ -3,19 +3,28 @@
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
-# It runs Bazel itself, in a copy of the tree, so it needs the network, 15 GB of disk and most of the memory.
-sh_test(
-    name = "command_test",
-    size = "enormous",
-    srcs = ["command.sh"],
-    data = ["//:bootstrapped"],
-    tags = [
-        "exclusive",
-        "local",
-        "manual",
-        "requires-network",
-    ],
-)
+# Each runs Bazel itself, in a copy of the tree, so it needs the network, 15 GB of disk and most of the memory.
+[
+    sh_test(
+        name = name + "_test",
+        size = "enormous",
+        srcs = [name + ".sh"],
+        data = [
+            "common.sh",
+            "//:bootstrapped",
+        ],
+        tags = [
+            "exclusive",
+            "local",
+            "manual",
+            "requires-network",
+        ],
+    )
+    for name in [
+        "command",
+        "other_module",
+    ]
+]
 
 # Among them are the folders of checked files that the verdict rests on. Two crates of it have machine code.
 filegroup(
