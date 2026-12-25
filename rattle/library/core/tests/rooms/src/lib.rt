@@ -1,0 +1,34 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Proved callers of the functions of `MaybeUninit` whose contracts have starred clauses. Each hands on every clause.
+
+#![total]
+
+use core::mem::MaybeUninit;
+
+/// The compiler proves this one, so it sees no zeros.
+pub fn nothing<T>() -> MaybeUninit<T>
+    ensures { result ≡ None }
+{
+    MaybeUninit::zeroed()
+}
+
+pub fn zeros<T>() -> MaybeUninit<T>
+    ensures { result ≡ None }
+    ensures* { specs.is_zero_room T-name result-mir }
+{
+    MaybeUninit::zeroed()
+}
+
+pub unsafe fn read<T>(room: &MaybeUninit<T>) -> T
+    ghost share: { specs.Share }
+    ghost bytes: { specs.Bytes }
+    ghost model: { specs.Model }
+    requires* { specs.bytes_behind room-mir share (specs.size_of T-name) bytes }
+    requires* { specs.read_as T-name bytes model }
+    ensures* { specs.fact (result-model ≡ model) }
+    ensures* { specs.bytes_behind room-mir share (specs.size_of T-name) bytes }
+{
+    unsafe { room.assume_init_read() }
+}

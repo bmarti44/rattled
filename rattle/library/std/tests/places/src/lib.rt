@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: boxes of uninitialized memory.
 
 //! What a proof can learn from the functions that move values into, out of and through a place.
 
 #![never_panics]
 
-use std::mem::{self, ManuallyDrop};
+use std::mem::{self, ManuallyDrop, MaybeUninit};
 
 fn take(bytes: &mut Vec<u8>) -> Vec<u8>
     ensures { result ≡ bytes.old }
@@ -140,4 +141,24 @@ pub fn last_of_pairs(pairs: &[[u8; 2]]) -> u8
     requires { length pairs.now ≡ 3 }
 {
     pairs.as_flattened()[5]
+}
+
+fn no_value_yet<T>() -> (Box<MaybeUninit<T>>, Box<MaybeUninit<T>>)
+    ensures { result ≡ (None, None) }
+{
+    (Box::new_uninit(), Box::new_zeroed())
+}
+
+fn filled_in_place(value: Vec<u8>) -> Box<Vec<u8>>
+    ensures { result ≡ value }
+{
+    let mut room = Box::new_uninit();
+    (*room).write(value);
+    unsafe { room.assume_init() }
+}
+
+fn written(value: Vec<u8>) -> Box<Vec<u8>>
+    ensures { result ≡ value }
+{
+    Box::write(Box::new_zeroed(), value)
 }

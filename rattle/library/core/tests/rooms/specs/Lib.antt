@@ -1,0 +1,21 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+mod specs {𝓁} where
+use Rattle.core.types {𝓁} as types
+from RattleLanguage.Types use Declarations
+from RattleLanguage.Value use Value, byte, no_provenance
+from RattleOwnership.Formula {𝓁} use Formula
+from RattleOwnership.Name {𝓁} use Name, concrete_of
+from RattleOwnership.Values use layout_for
+from std.Option use some
+from std.Path use ◌≡◌
+
+pub from Rattle.core.specs use Bytes, Model, Share, bytes_behind, fact, read_as, size_of
+
+-- The bytes of a `MaybeUninit<T>` are all 0. It is spelled out, so that `is_zeros` can't come to say less unnoticed.
+abbrev pub is_zero_room : ⦃D : Declarations⦄ → Name → Value → Formula
+is_zero_room T room =
+    fact
+      ((layout_for (concrete_of (types.mem-maybe_uninit-MaybeUninit-name T))).decode (λ _. byte 0 no_provenance)
+        ≡ some room)

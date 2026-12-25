@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `zeroed` and `assume_init_read`, with their contracts.
 
 //! Room for a value, which may hold any bytes.
 
@@ -30,6 +31,17 @@ impl<T> MaybeUninit<T> {
         ensures { result ≡ None }
     {
         MaybeUninit(unsafe { intrinsics::uninit() })
+    }
+
+    /// Its bytes are all 0, which only a proof by hand can use. For a value whose bytes are 0, see `mem::zeroed`.
+    #[inline]
+    pub const fn zeroed() -> Self
+        ensures { result ≡ None }
+        ensures* { specs.is_zeros Self-mir result-mir }
+    {
+        let mut room: Self = MaybeUninit(unsafe { intrinsics::uninit() });
+        unsafe { intrinsics::fill_bytes(&raw mut room as *mut u8, 0, intrinsics::size_of::<Self>()) };
+        room
     }
 
     /// This and `write` ask for `Drop`, as `mem::forget` does.
@@ -77,6 +89,23 @@ impl<T> MaybeUninit<T> {
         // A constant can't drop the room.
         crate::mem::forget(self);
         value
+    }
+
+    /// The room and the result may then both own the value, so only a proof by hand can call this. For a `Copy` type,
+    /// `*room.assume_init_ref()` does the same.
+    #[inline]
+    pub const unsafe fn assume_init_read(&self) -> T
+        ghost share: { specs.Share }
+        ghost bytes: { specs.Bytes }
+        ghost model: { specs.Model }
+        requires* { specs.bytes_behind self-mir share (specs.size_of T-name) bytes }
+        requires* { specs.read_as T-name bytes model }
+        ensures* { specs.fact (result-model ≡ model) }
+        ensures* { specs.bytes_behind self-mir share (specs.size_of T-name) bytes }
+    {
+        // This shows the logic that `T` has a layout.
+        intrinsics::size_of::<T>();
+        unsafe { intrinsics::load_unaligned(intrinsics::retype(self)) }
     }
 
     #[inline]

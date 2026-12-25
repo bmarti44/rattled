@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the proofs of `zeroed` and `assume_init_read`.
 
 -- The functions and laws of `mem/maybe_uninit.rt`.
 from RattleGenerated.Prelude use ThisTarget
@@ -8,28 +9,32 @@ from Prim.Native.Nat use ℕ
 use Rattle.core.contracts {𝓁} as contracts
 use Rattle.core.crate.contracts {𝓁} as private
 use Rattle.core.crate.goals {𝓁} as goals
+from Rattle.core.crate.proofs.Unsafe.Memory.Rereading {𝓁} use typed_from
 from Rattle.core.crate.proofs.Unsafe.Slot.Borrowing {𝓁} use closing, opening
 use Rattle.core.crate.src
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use naming_pointer, scalar_owned
 from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use room_lends, room_owns
 from Rattle.core.specs.Lemmas.Unsafe.Memory.Rooms {𝓁} use
     IsLaid, empty_owned, filled_in, filled_out, inner, inner_below, laid_above, outer, read_as_room,
-    room_id, room_in, room_meaning, room_out, same_outer, value_in, value_out
+    represents, room_id, room_in, room_meaning, room_out, room_value, same_outer, value_in, value_out
 from Rattle.core.specs.Lemmas.Unsafe.Memory.SlotLayout {𝓁} use is_slot_for
 from Rattle.core.specs.Lemmas.Unsafe.Memory.Slots {𝓁} use
     AreSlots, Slot, any_out, are_slots, empty_in, full_by_clause, full_in, full_out, slots_agree
-from Rattle.core.specs.Lemmas.Written use asked_possible, to_clause, with_clause
+use Rattle.core.specs.Lemmas.Written
+from Rattle.core.specs.Lemmas.Written use asked_possible, ghost_of, to_clause, with_clause
 from Rattle.core.specs.Unsafe.MaybeUninit {𝓁} use lent
 from Rattle.core.specs.Unsafe.Slot.Owning use decode
+from Rattle.core.specs.Unsafe.Zeroed {𝓁} use zeros
 use Rattle.core.types {𝓁} as types
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
 from RattleAssertions.Quantifiers use exists, given
-from RattleAssertions.Shares use Share, whole
+from RattleAssertions.Shares use Share, half, whole
 from RattleContracts.Copy {𝓁} use start_reading
 from RattleContracts.Steps {𝓁, 𝓁} use leaving
 from RattleContracts.Steps use implementing
 from RattleDescriptions.Derived {𝓁} use arguments_of
 from RattleGenerated.Logic.Types.Markers {𝓁} use HasHead
+from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Syntax use Ty
 from RattleLanguage.Types use maybe_uninit_of, to_args
 from RattleLanguage.Value use Pointer, Value, ptr
@@ -41,7 +46,7 @@ from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
 from RattleOwnership.Meaning {𝓁} use own, place, shared
 from RattleOwnership.Model use Model, left_of, nil, number, pair, right_of
 from RattleOwnership.Name {𝓁} use Name, Subtype, concrete_of, elastic, item
-from RattleOwnership.Place {𝓁} use points
+from RattleOwnership.Place {𝓁} use points, raw_bytes
 from RattleOwnership.Proofs.Lifetime use ⊑_trans
 from RattleOwnership.References use mut, mut_name, mut_now
 from RattleOwnership.Setting {𝓁} use
@@ -52,13 +57,17 @@ from RattleOwnership.Tokens use Token
 from RattleOwnership.Values use IsPlace, first_value, pointer_of
 from RattleSep.Obtaining use learn
 from RattleSep.Places.Laws {𝓁} use
-    lent_typed, lent_without_niche, points_join, points_room, points_split, points_without_niche
+    lent_typed, lent_without_niche, points_join, points_room, points_split, points_without_niche,
+    room_place, room_raw, run_join, run_split
 from RattleSep.Places.Padding {𝓁} use any_smaller, pick_share, share_then
 from RattleSep.Places.Typing use declared_variants
-from RattleSep.Statements.Accesses {𝓁} use leaving_blank
+from RattleSep.Statements.Accesses {𝓁} use leaving_blank, loading, releasing, reserving, storing
 from RattleSep.Statements.Copies {𝓁} use converting, past_copies
+from RattleSep.Statements.Effects {𝓁} use addressing
+from RattleSep.Statements.Pointers {𝓁} use filling_bytes
 from RattleSep.Statements.Scalars use as_raw
 from RattleSep.Statements.Steps {𝓁} use assigning, returning, sizing
+from RattleSep.Statements.Unaligned {𝓁} use loading_unaligned
 from RattleSpecs.Contract {𝓁} use the_logic
 from RattleSpecs.Markers {𝓁} use CopyLaws
 from RattleSpecs.Proofs.SepAssertion {𝓁} use
@@ -70,6 +79,7 @@ from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
 from RattleTypes.Builtin.Shared {𝓁} use
     freeze_bytes, lent_place, place_lent, readable, ref_in, ref_out, some_twice
 from RattleTypes.Lifetime use meet_left
+from RattleTypes.Observing use observed_always
 from RattleTypes.Pin {𝓁} use never_pinned
 from RattleTypes.Rules.Borrows {𝓁} use borrow_iff, fractured_included, fractured_twice
 from RattleTypes.Rules.Ownership {𝓁} use
@@ -291,6 +301,57 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           leaving [] refl (
               choosing _ nil (empty_owned defined (arguments_of U) 0 _ ⨾ with_clause λ _. refl))
 
+  pub mem-maybe_uninit-impl-MaybeUninit-T-zeroed-by_hand :
+      goals.mem-maybe_uninit-impl-MaybeUninit-T-zeroed
+  unfolding points raw_bytes
+  mem-maybe_uninit-impl-MaybeUninit-T-zeroed-by_hand G B x uses _ _ =
+      let used = goals.mem-maybe_uninit-impl-MaybeUninit-T-zeroed-uses in
+      let K = known_by G B.callees used uses in
+      let defined =
+        use_among G B.callees used uses contracts.mem-maybe_uninit-MaybeUninit-ownership refl in
+      let declared = K.has_types room_id _ refl in
+      implementing src.mem-maybe_uninit-impl-MaybeUninit-T-zeroed [ concrete_of x.T.name ]
+        (goal_contract contracts.mem-maybe_uninit-impl-MaybeUninit-T-zeroed-contract none B x) K refl
+        refl
+        λ _ _ _ _ _. do
+          let T = x.T.name
+          let a = arguments_of (types.mem-maybe_uninit-MaybeUninit-name T)
+          p ← reserving "room" "storage" refl
+          is_place ← learn [ "room" ] (room_place _ _)
+          _ ← leaving_blank refl
+          past_copies refl
+          assigning refl
+          past_copies refl
+          storing "room" refl itself
+          have [ "room" ] [ "room" ] (points_room _ _ _)
+          addressing refl is_place
+          past_copies refl
+          _ ← sizing refl
+          past_copies refl
+          have [ "room" ] [ "room" ] (room_raw _ _)
+          old ← obtain "room" itself
+          _ ← obtain "room" itself
+          filling_bytes old "room" refl itself
+          past_copies refl
+          let laid =
+            is_slot_for S.valid_target
+              (declared_variants {variants = [ [ maybe_uninit_of (concrete_of T) ] ]} declared
+                (to_args [ concrete_of T ]) refl)
+              declared refl is_place.has_layout
+          let v = room_value a zeros
+          have [ "room" ] [ "room" ] (
+              choosing {X = Bytes} _ zeros (give (represents a p zeros laid is_place λ _. refl)))
+          loading whole v "room" refl itself
+          past_copies refl
+          releasing "room" "storage" refl (mono (points_room _ _ _) itself)
+          past_copies refl
+          returning refl
+          leaving [] refl (
+              choosing _ (nil, v) (
+                alone
+                ⨾ mono (empty_owned defined a 0 v ⨾ give refl) (
+                    add_emp ⨾ mono (Written.observed_always λ _. refl) (give (laid.decodes zeros)))))
+
   pub mem-maybe_uninit-impl-MaybeUninit-T-as_mut_ptr-by_hand :
       goals.mem-maybe_uninit-impl-MaybeUninit-T-as_mut_ptr
   mem-maybe_uninit-impl-MaybeUninit-T-as_mut_ptr-by_hand G B x uses _ _ =
@@ -318,6 +379,36 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                 add_emp
                 ⨾ mono (scalar_owned G Ty.raw_pointer (ptr (pointer_of v)))
                     (to_clause λ π e. ap (decode x.T.decode π) e)))
+
+  pub mem-maybe_uninit-impl-MaybeUninit-T-assume_init_read-by_hand :
+      goals.mem-maybe_uninit-impl-MaybeUninit-T-assume_init_read
+  mem-maybe_uninit-impl-MaybeUninit-T-assume_init_read-by_hand G B x uses _ _ =
+      let used = goals.mem-maybe_uninit-impl-MaybeUninit-T-assume_init_read-uses in
+      implementing src.mem-maybe_uninit-impl-MaybeUninit-T-assume_init_read [ concrete_of x.T.name ]
+        (goal_contract contracts.mem-maybe_uninit-impl-MaybeUninit-T-assume_init_read-contract none B x)
+        (known_by G B.callees used uses) refl refl
+        λ (a, _) _ _ _ _. do
+          let ghosts = ghost_of a
+          have [ "pre" ] [ "_", "_", "bytes", "value" ] itself
+          are_bytes ← obtain "bytes" itself
+          z ← obtain "value" itself
+          naming_pointer 0 refl as_raw
+          laid ← sizing refl
+          converting refl as_raw refl
+          past_copies refl
+          let typed = typed_from (concrete_of x.T.name) ghosts.bytes z.0 laid are_bytes z.1
+          have [ "bytes" ] [ "half", "rest" ] (run_split _ _ _ _)
+          loading_unaligned (half ghosts.share) z.0 "half" refl refl
+              (choosing _ (ghosts.bytes, z.1, typed, are_bytes) itself)
+          _ ← obtain "half" itself
+          have [ "rest", "half" ] [ "bytes" ] (run_join _ _ _ _ _)
+          past_copies refl
+          returning refl
+          leaving [ "value", "bytes" ] refl (
+              choosing _ (ghosts.model, z.0) (
+                mono (give refl) (
+                  add_emp
+                  ⨾ mono (observed_always λ _. tt) (add_emp ⨾ mono (give refl) (give are_bytes)))))
 
   pub mem-maybe_uninit-impl-MaybeUninit-T-assume_init_ref-by_hand :
       goals.mem-maybe_uninit-impl-MaybeUninit-T-assume_init_ref

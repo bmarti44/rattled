@@ -13,10 +13,6 @@
 # by hand, so nothing notices a new one.
 
 # The modules that have no proof yet. The first lines of each say why it is safe all the same.
-function alloc::alloc::unproved::impl-Box-MaybeUninit-T::assume_init
-function alloc::alloc::unproved::impl-Box-MaybeUninit-T::write
-function alloc::alloc::unproved::impl-Box-T::new_uninit
-function alloc::alloc::unproved::impl-Box-T::new_zeroed
 function alloc::object::unproved::impl-Box-dyn-Any-Drop-Send-Sync-b::downcast
 function alloc::object::unproved::impl-Box-dyn-Any-Drop-Send-b::downcast
 function alloc::object::unproved::impl-Box-dyn-Any-Drop-b::downcast
@@ -28,8 +24,6 @@ function alloc::vec::unproved::impl-Vec-T-A::spare_capacity_mut
 function core::any::outline::unproved::impl-Outline::is
 function core::mem::unproved::impl-ManuallyDrop-T::drop
 function core::mem::unproved::impl-ManuallyDrop-T::take
-function core::mem::unproved::impl-MaybeUninit-T::assume_init_read
-function core::mem::unproved::impl-MaybeUninit-T::zeroed
 function core::object::unproved::address_of_hidden
 impl core::slice::disjoint::unproved::Run::impl-Drop
 function core::slice::disjoint::unproved::Run::impl-Drop::drop

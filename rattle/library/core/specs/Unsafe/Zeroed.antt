@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `is_zeros`.
 
 -- Memory whose bytes are all 0.
 mod Zeroed {𝓁} where
@@ -8,14 +9,14 @@ from Rattle.core.specs.Unsafe.Memory use read_as, size_of
 from RattleAssertions.Shares use whole
 from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Layout use Layout, layout_of
-from RattleLanguage.Types use Declarations
+from RattleLanguage.Types use Concrete, Declarations
 from RattleLanguage.Value use Pointer, Value, byte, no_provenance
 from RattleOwnership.Atom {𝓁} use has_bytes
 from RattleOwnership.Formula {𝓁} use Formula, fatom, fown, ftrue, ◌⋆◌
-from RattleOwnership.Formula.Binders use fgiven, fsome
+from RattleOwnership.Formula.Binders use fgiven, fsome, ftruth
 from RattleOwnership.Model use Model
 from RattleOwnership.Name {𝓁} use Name, concrete_of
-from RattleOwnership.Values use IsPlace
+from RattleOwnership.Values use IsPlace, layout_for
 from RattleTriples.Locations use offset_by
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -37,6 +38,10 @@ owns_zeros_as T m (some layout) =
     fsome ((v : Value) × (layout.decode zeros ≡ some v)) λ z. fown T m z.0
 
 mod _ ⦃D : Declarations⦄ where
+  -- This is the value, in MIR, that zeros stand for.
+  abbrev pub is_zeros : Concrete → Value → Formula
+  is_zeros c v = ftruth ((layout_for c).decode zeros ≡ some v)
+
   -- What the value that zeros stand for owns. A type with no layout is never allocated.
   abbrev pub zero_value : Name → Formula
   zero_value T = owns_zeros T (layout_of D (concrete_of T))

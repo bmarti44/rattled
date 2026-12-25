@@ -1,0 +1,90 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use asking_only, only_starred, passing_in
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee
+from Rattle.core.specs.Lemmas.Written use ghost_of
+use Rattle.rooms.contracts {𝓁} as contracts
+use Rattle.rooms.crate.goals {𝓁} as goals
+use Rattle.rooms.crate.src
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleOwnership.Model use left_of, listed
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use first_value
+from RattleLanguage.Value use to_values
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Steps {𝓁} use returning
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use forget, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepScript {𝓁} use ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Proofs.Floors {𝓁} use may_call_at
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Observing use observed_always
+from RattleTyping.Givens {𝓁} use use_among
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use refl
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub zeros-by_hand : goals.zeros
+  zeros-by_hand G B g uses met _ =
+      implementing_plain src.zeros [ concrete_of g.T.name ] contracts.zeros-contract none B g
+        (known_by G B.callees goals.zeros-uses uses) refl refl
+        λ no_limit _ τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let f = core.mem-maybe_uninit-impl-MaybeUninit-T-zeroed-contract
+          _ ←
+              invoking τ t
+                (bounded_callee G B f (record { T = g.T })
+                  (use_among G B.callees goals.zeros-uses uses (calls_function f) refl) (tt, met))
+                (passing_in [] [] []) [] "room" refl lasts (passed_on B t _ suits)
+                (may_call_at B B.witnesses.during B.witnesses.level 1)
+                (only_starred itself λ _. asking_only B.wanted tt)
+          past_copies refl
+          returning refl
+          leaving [ "room" ] refl itself
+
+  pub read-by_hand : goals.read
+  read-by_hand G B g uses met _ =
+      implementing_plain src.read [ concrete_of g.T.name ] contracts.read-contract none B g
+        (known_by G B.callees goals.read-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let f = core.mem-maybe_uninit-impl-MaybeUninit-T-assume_init_read-contract
+          let ghosts = ghost_of a
+          past_copies refl
+          _ ←
+              invoking τ t
+                (bounded_callee G B f (record { T = g.T })
+                  (use_among G B.callees goals.read-uses uses (calls_function f) refl) (tt, met))
+                (record {
+                  ghost = (λ _. a.ghost.0 0,
+                      record {
+                        lower =
+                          record { share = ghosts.share; bytes = ghosts.bytes; model = ghosts.model };
+                      });
+                  models = listed [ left_of a.models ];
+                  values = to_values [ first_value a.values ];
+                },
+                  tt)
+                [ "pre" ] "read" refl lasts (passed_on B t _ suits)
+                (may_call_at B B.witnesses.during B.witnesses.level 1)
+                (mono itself (
+                  mono (forget ⨾ observed_always λ _. asking_only B.wanted tt) itself))
+          past_copies refl
+          returning refl
+          leaving [ "read" ] refl itself

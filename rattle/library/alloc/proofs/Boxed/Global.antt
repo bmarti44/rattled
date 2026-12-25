@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Uninit.antt` uses what opens and closes a box.
 
 -- The functions of `Box<T, Global>`, whose block is lent for good.
 from RattleGenerated.Prelude use ThisTarget
@@ -78,25 +79,25 @@ from std.Logic use inl
 from std.Option use none
 from std.Path use refl, sym, ◌≡◌
 
-abbrev global_type : DataType
+abbrev pub global_type : DataType
 global_type = contracts.alloc-Global-type mir.alloc-Global
 
-abbrev Global : Name
+abbrev pub Global : Name
 Global = types.alloc-Global-name
 
-abbrev global : Members {𝓁}
+abbrev pub global : Members {𝓁}
 global = record { heap = λ _. the_heap; Extra = Rest }
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  abbrev unboxed : Name → Model → Pointer → Assertion
+  abbrev pub unboxed : Name → Model → Pointer → Assertion
   unboxed T m p = place T m p ∗ mean (allocation T p 1)
 
-  is_place : (T : Name) (m : Model) (p : Pointer) → place T m p ⊢ truth (IsPlace (concrete_of T) p)
+  pub is_place : (T : Name) (m : Model) (p : Pointer) → place T m p ⊢ truth (IsPlace (concrete_of T) p)
   is_place T m p = for_each λ _. first _ ⨾ points_place _ _ _ _
 
   mod _ ⦃builtins : HasBuiltins⦄ {id : ℕ} (it : Defines id (box_meaning S.declarations))
       (c : Concrete) where
-    global_in :
+    pub global_in :
         Defines global_type.head.id (owning_fields global_type S.declarations)
         → (T : Name) (m : Model) (p : Pointer)
         → unboxed T m p
@@ -112,7 +113,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         ⨾ mono (from_fields global_type is_plain (arguments_of Global) 0 [] [] refl λ _. tt) itself
         ⨾ box_in it c global T Global (variant 0 []) m p _
 
-    global_out : (T : Name) (m : Model) (v : Value)
+    pub global_out : (T : Name) (m : Model) (v : Value)
         → own (Box it c global T Global) m v
           ⇛ exists λ (z : (p : Pointer) × (alloc : Value) × (box_to c p alloc ≡ v)). unboxed T m z.0
     unfolding alive
