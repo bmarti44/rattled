@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a crate with checks has locations.
 
 //! A session keeps the locations in its code up to date.
 
@@ -230,6 +231,24 @@ fn a_clause_on_main_takes_the_locations_away() {
             &mut session,
             &format!("fn f() -> Location {{ here() }} {main}"),
         );
+    }
+}
+
+#[test]
+fn a_crate_with_checks_has_locations() {
+    let text = "fn a() -> Location { here() } @ fn b() {} fn c() -> Location { here() }";
+    for (is_checked, moved) in [(false, 0), (true, 1)] {
+        let mut session = over_core(Mode::Incremental);
+        session.set_checked(is_checked);
+        let mut previous = Vec::new();
+        for gap in ["\n", "\n\n"] {
+            let root = format!("use core::{{here, panicking::Location}}; {}", text.replace("@", gap));
+            let mir = crate::edits::build(&mut session, &with_root(&root)).expect("it compiles");
+            assert_eq!(mir != previous, is_checked || previous.is_empty());
+            previous = mir;
+        }
+        let executed = session.executed().iter();
+        assert_eq!(executed.filter(|key| matches!(key, Key::Mir(_))).count(), moved);
     }
 }
 

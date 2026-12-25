@@ -13,7 +13,7 @@ unsafe fn report_bytes(start: *const u8, size: usize) -> isize;
 /// and passes it on to any other that it calls. It is public since each caller's code makes one.
 #[derive(Clone, Copy)]
 pub enum Location {
-    /// For a call in a crate that isn't unconfined.
+    /// For a call in a crate that is neither unconfined nor has checks.
     Unknown,
     /// The number has the line in its high half, and the column in the low one. Both count from 0.
     At(&'static File, u64),

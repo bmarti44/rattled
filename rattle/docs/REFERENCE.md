@@ -117,7 +117,7 @@ These functions of the standard library have no proof. A program that can reach 
 
 ### A program without proofs
 
-By default a program with `proved = False`, or from `rattle build --unproved`, checks indexes, overflow, division and casts while it runs, and stops if a check fails. That goes for all of its crates, proved or not, but for the standard library. By hand, those are the crates in `--library-crates`, so name none of yours there.
+By default a program with `proved = False`, or from `rattle build --unproved`, checks indexes, overflow, division and casts while it runs. If a check fails, it [says where](#a-panic-aborts) and stops. That goes for all of its crates, proved or not, but for the standard library. By hand, those are the crates in `--library-crates`, so name none of yours there.
 
 | You write | A program without proofs |
 |---|---|
@@ -530,7 +530,13 @@ A destructor is `fn drop(&mut self) { .. }`. Only the compiler calls it, and it 
 
 ### A panic aborts
 
-Nothing unwinds, no destructor runs, and the process dies by `SIGILL`. Most of the library's panics print a message to standard error. `panic!` and `assert!` print one only in [an unconfined crate](#contracts), and only there do `expect` and `unwrap` show a value. `#[unconfined]` on `main` doesn't make a crate one.
+Nothing unwinds, no destructor runs, and the process dies by `SIGILL`. Most panics print a message to standard error first. What it says depends on the crate that panics:
+
+- **In a program without proofs,** each of your crates [that has checks](#a-program-without-proofs) says where it panics, as in `panicked at src/main.rt:12:9:`. On the next line comes the reason. `panic!`, `assert!` and their like print their message as it stands in the source, with its holes: `no room for {count}`. Without one, they print `explicit panic` or `assertion failed`.
+- **In [an unconfined crate](#contracts),** proved or not, they fill the holes, and `expect` and `unwrap` show the value of an `Err`. The place is there too. `#[unconfined]` on `main` doesn't make a crate one.
+- **In any other crate,** they print nothing, and other panics print their reason without a place.
+
+In every crate, a panic inside the standard library has a place only if the library passes on its caller's, as `unwrap`, `expect` and indexes of slices do. The message about a range doesn't say its bounds. More would change the library's code, which proved programs contain too.
 
 A program that runs out of stack or memory, or needs a type that is too large or too deeply nested, dies by `SIGTRAP`. So do a full table space and a thread that can't start. If it was built without proofs, it first writes a line to standard error that begins with `ran out of stack or memory`. If generic code needed a type that is too large or too deeply nested, or its tables are full, most programs say that in a line of its own, which names the options that help. If a function has only a pointer to such a type, or a `dyn` hides it, the program may write the first line. If standard error is a full pipe that nobody reads, the program waits there and doesn't end, as after a panic's message. A proved program writes nothing, since its theorem covers each system call that it makes, and allows none for a message.
 

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `gen` is a keyword in every file, and a silent panic borrows what
-// its message names.
+// its message names, and isn't silent in a crate with checks.
 
 //! `format_args!`. For `"a{}b{y:>4?}", x` it writes:
 //!
@@ -18,10 +18,10 @@
 
 use super::template::{self, Argument, Count, Hole};
 use super::{BuiltIn, push_string};
-use crate::Error;
 use crate::fragment::Value;
 use crate::token::push_one;
 use crate::trace::Traces;
+use crate::{Conditions, Error};
 use syntax::{Kind, Origin, Token, TokenBuf, TokenKind, Trace, escapes};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub(super) enum Mode {
     Print,
     /// The same, with a line break at the end.
     PrintLine,
-    /// It only evaluates the arguments.
+    /// It only evaluates the arguments. In a crate with checks, it then panics with the text as it is written.
     Silent,
 }
 
@@ -59,7 +59,7 @@ pub(super) fn write(
     literal: Value<'_>,
     values: &[Value<'_>],
     mark: u32,
-    is_in_rs: bool,
+    conditions: Conditions<'_>,
     traces: &mut Traces,
 ) -> Result<TokenBuf, Error> {
     let mut text = text_of(literal).ok_or(Error::FormatIsNoLiteral)?;
@@ -81,7 +81,7 @@ pub(super) fn write(
         out: TokenBuf::new(),
     };
     // A proof names the steps of its function, so those stay as they are.
-    writer.is_in_place = is_in_rs
+    writer.is_in_place = conditions.allows_any
         && mode != Mode::Silent
         && writer.may_be_in_place(&template.holes);
     let is_print = mode == Mode::Print || mode == Mode::PrintLine;
@@ -99,7 +99,8 @@ pub(super) fn write(
         writer.quote(".print()")?;
     }
     if mode == Mode::Silent {
-        writer.silence()?;
+        let is_checked = conditions.configuration.is_checked;
+        writer.silence(is_checked.then_some(text.as_str()))?;
     }
     writer.finish()
 }
@@ -246,9 +247,12 @@ impl Writer<'_> {
         self.quote("}, options: () }")
     }
 
-    fn silence(&mut self) -> Result<(), Error> {
+    fn silence(&mut self, message: Option<&str>) -> Result<(), Error> {
         self.out = TokenBuf::new();
-        self.quote("()")
+        match message {
+            Some(text) => self.start("$::abort(", text),
+            None => self.quote("()"),
+        }
     }
 
     fn hole(&mut self, hole: &Hole, after: &str) -> Result<(), Error> {
