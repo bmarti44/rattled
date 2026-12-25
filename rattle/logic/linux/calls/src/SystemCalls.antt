@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may wait for one child.
 
 -- Linux's system calls, as MIR sees them. The linker has to prove that Linux does no more.
 
@@ -7,6 +8,7 @@ from Prim.Native.Nat use bit_and, eq, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, �
 from Prim.Native.String use String, compare
 use RattleCallTable.Abi.Commands as Abi
 from RattleCallTable.Abi.Sysno use Sysno, number
+from RattleCallTable.Abi.Wait use P_PID, P_PIDFD
 from RattleCallTable.Base.Bits use ofNat
 from RattleCallTable.Linux.External.Rows use Signature-find
 from RattleCallTable.Linux.External.Signature use Param, Result, Signature, lockless
@@ -113,6 +115,15 @@ may_pass Sysno.recvfrom (_ ∷ _ ∷ flags ∷ has_room ∷ _) = may_receive fla
 -- A sleep on a thread's CPU clock can bring a signal. Only a relative sleep gives the time left.
 may_pass Sysno.clock_nanosleep (clock ∷ flags ∷ _ ∷ has_time_left ∷ _) =
     has_only clock 7 && (eqb flags 0 || eqb has_time_left 0)
+-- It names one child, by its number or a descriptor. With P_ALL or P_PGID it could collect one that
+-- something else waits for. Its options are WEXITED, perhaps with WNOHANG. Others report a stop, or
+-- leave the child to be collected again. The last argument has no room for the child's use of
+-- resources.
+may_pass Sysno.waitid (kind ∷ _ ∷ has_room ∷ options ∷ usage ∷ _) =
+    (eqb kind P_PID || eqb kind P_PIDFD)
+    && eqb has_room 1
+    && (eqb options 4 || eqb options 5)
+    && eqb usage 0
 -- These can't change the signal mask.
 may_pass Sysno.ppoll (_ ∷ _ ∷ mask ∷ _) = eqb mask 0
 may_pass Sysno.epoll_pwait (_ ∷ _ ∷ _ ∷ mask ∷ _) = eqb mask 0
@@ -266,7 +277,8 @@ abbrev pub may_take : Entry → (arguments : List ℕ) → Bool
 may_take it arguments = has_command it arguments && passes_test it (padded arguments)
 
 -- Arguments that pick the call's row. Earlier rows are for a null address, a length of 0,
--- `RLIMIT_NOFILE`, some flags of `getrandom`, and some clocks or a relative sleep.
+-- `RLIMIT_NOFILE`, some flags of `getrandom`, some clocks or a relative sleep, and a `waitid` that
+-- blocks.
 abbrev pub sample : Entry → List ℕ
 sample (_, Sysno.accept) = [ 0, 1 ]
 sample (name, Sysno.accept4) = cond (has_no_address (name, Sysno.accept4)) [] [ 0, 1 ]
@@ -278,6 +290,7 @@ sample (_, Sysno.select) = repeat 6 0  -- the row for an ordinary wait
 sample (_, Sysno.prlimit64) = [ 0, 0 ]
 sample (_, Sysno.getrandom) = [ 0, 0, 1 ]
 sample (_, Sysno.clock_nanosleep) = [ 2, 1 ]
+sample (_, Sysno.waitid) = [ 0, 0, 0, 1 ]
 sample it = repeat (command_index it.1) 0 ++ command_of it.0
 
 -- The model answers these three itself, so its table has no rows for them.

@@ -1,6 +1,6 @@
 # What the compiler proves
 
-<!-- Changed by the Rattled project: it says why an overflow has no message, and which SIGCHLD may come. -->
+<!-- Changed by the Rattled project: it says why an overflow has no message, which SIGCHLD may come, and what a wait for a child says. -->
 
 Contracts are proved of MIR. `IsCompiledFrom` says what the compiler has to prove of an executable, so that those contracts hold of it too.
 
@@ -95,6 +95,7 @@ A program can break these by its own calls, and no proof sees that:
 - On some files, such as an eventfd, `writev` is one write per buffer.
 - The trace doesn't show where buffers are. If two outputs overlap, the later one may show the other's bytes.
 - Nothing ties what a `signalfd` gives to the signals that arrived, or says that one is ever read.
+- Nothing ties the details that `waitid` gives to a child. They may be any bytes, even if the call fails, so MIR doesn't know that a child has ended, or which. In the model Linux may also report a stop that nobody asked for, or another child, and say `ECHILD` for one that is there. Without `WNOHANG` the call waits for the child, unless its descriptor was opened with `O_NONBLOCK`, which gives `EAGAIN`. So it may hang, like any other.
 - Nothing ties a descriptor to a file. In MIR, a call that opens something may give any number, even one that is open already. A call may fill a buffer with any bytes, and one whose result has no limit, such as `lseek` or `dup2`, may give any word, so nothing says that `time` or `times` filled its buffer. `getdents` and `getdents64` skip the padding after each name, so a program can read what its buffer held before, even if that was uninitialized. It can also read uninitialized bytes by sending them through its own pipe or queue, or passing them to `poll` or `select`.
 - A filter that passes every call named in `NeedsCall` and `IsCallFor`, those of the table and `restart_syscall` suits every program. If `main` has a limit, a filter may ban each call that the limit doesn't allow and the runtime doesn't make (`needs_only`). That goes by a call's name, and not by its descriptor. To ban the calls for memory, threads or waits takes a proof about the MIR.
 - Nothing bounds the stack or the space for tables. The executable may overflow at any call, storage, first use of a thread local or request for tables, so one that always overflows as `main` starts is correct. Only running it shows that it doesn't. Ours does if `ulimit -s` is too small for its arguments and the room that the runtime keeps.

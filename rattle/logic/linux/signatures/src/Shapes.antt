@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may wait for one child.
 
 -- Each call's operands and answer, from the x86 model's table.
 
@@ -646,6 +647,11 @@ shapes = [
       λ test.
         returns_number
           [ takes_u32, takes_u32, sends_items (fixed_size 16), fills_items (fixed_size 16) false ]
+          test (some 1)),
+  ("waitid",
+      λ test.
+        returns_number [ takes_u32, takes_u32, fills_items (fixed_size 28) false, takes_u32,
+            fills_items (fixed_size 144) false ]
           test (some 1)),
   ("poll", λ test. returns_number [ updates_entries, takes_u32 ] test (some 2147483648)),
   ("ppoll",

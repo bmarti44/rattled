@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may wait for one child.
 
 -- What a crate assumes of each call. The link checks it against the table that comes from the x86
 -- model, which crates can't import.
@@ -129,6 +130,12 @@ tests = [
   ("recvfrom", λ argument. has_only (argument 2) 0x7dff_ffde && has_room 3 argument),
   ("clock_nanosleep",
       λ argument. has_only (argument 0) 7 && (eqb (argument 1) 0 || eqb (argument 3) 0)),
+  ("waitid",
+      λ argument.
+        (eqb (argument 0) 1 || eqb (argument 0) 3)
+        && has_room 2 argument
+        && (eqb (argument 3) 4 || eqb (argument 3) 5)
+        && eqb (argument 4) 0),
   ("setpriority", λ argument. eqb (argument 0) 0 && eqb (argument 1) 0),
   ("epoll_pwait", λ argument. eqb (argument 3) 0),
   ("epoll_pwait2", λ argument. eqb (argument 3) 0),

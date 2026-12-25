@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may wait for one child.
 
 -- These are written out, so that a new version of the model can't change what MIR
 -- reads of a call unnoticed.
@@ -430,6 +431,8 @@ rows = [
   row "nanosleep" Sysno.nanosleep 35 Model.zero [ Model.inStruct 16, Model.outPartial 16 ],
   row "clock_nanosleep" Sysno.clock_nanosleep 230 Model.zero
       [ Model.int, Model.int, Model.inStruct 16, Model.outPartial 16 ],
+  row "waitid" Sysno.waitid 247 Model.zero
+      [ Model.int, Model.int, Model.outPartial 28, Model.int, Model.outPartial 144 ],
   row "poll" Sysno.poll 7 Model.small [ Model.pollfds 1, Model.int, Model.int ],
   row "ppoll" Sysno.ppoll 271 Model.small
       [ Model.pollfds 1, Model.int, Model.inout (Model.fixed 16), Model.null ],

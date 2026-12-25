@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a clause's variable has a name that nothing else has.
+// Changed by the Rattled project: a clause's variable has a name that nothing else has, and a program may wait
+// for one child.
 
 //! Linux's system calls. Each function makes one, with Linux's arguments in Linux's order, and returns its
 //! answer. An answer from -4095 to -1 is minus an error's number. Any call may wait forever.
@@ -23,6 +24,8 @@
 //! No guarantee survives opening a special file, such as `/proc/self/mem`.
 //!
 //! The clauses named `io` are a second contract, for a caller that says which system calls its program makes.
+//!
+//! `waitid` may write any bytes as its details, and may tell of a stop and not of an end, so test the code.
 //!
 //! A call that closes or replaces a descriptor is `unsafe`, since something else may own it.
 //! The one that blocks signals has no public function here. Use `signal::Signals`.
@@ -5497,6 +5500,27 @@ pub fn clock_nanosleep(number_1: u32, number_2: u32, bytes_3: Option<&[u8]>, buf
 
 #[partial]
 #[unconfined]
+pub fn waitid(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>, number_4: u32, buffer_5: Option<&mut [u8]>) -> isize
+    requires buffer_3 { elim buffer_3 [ Some it ↦ length it.old ≡ 28 | None ↦ ⊤ ] }
+    requires buffer_5 { elim buffer_5 [ Some it ↦ length it.old ≡ 144 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "waitid" [ number_1, number_2, specs.linux.flag buffer_3, number_4, specs.linux.flag buffer_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "waitid" [ number_1, number_2, specs.linux.flag buffer_3, number_4, specs.linux.flag buffer_5 ] []) (specs.linux.if_any buffer_3 (λ it. (it.old, it.new)) ++ specs.linux.if_any buffer_5 (λ it. (it.old, it.new))) result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "waitid") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "waitid" [ number_1, number_2, specs.linux.flag buffer_3, number_4, specs.linux.flag buffer_5 ] []) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "waitid" [ number_1, number_2, specs.linux.flag buffer_3, number_4, specs.linux.flag buffer_5 ] []) io.old io.new)
+        × specs.linux.Gave it.call (specs.linux.if_any buffer_3 (λ lent. (lent.old, lent.new)) ++ specs.linux.if_any buffer_5 (λ lent. (lent.old, lent.new))) result
+    }
+{
+    let buffer_3_start = match buffer_3 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
+    let buffer_5_start = match buffer_5 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
+    unsafe { raw::waitid(number_1, number_2, buffer_3_start, number_4, buffer_5_start) }
+}
+
+#[partial]
+#[unconfined]
 pub fn poll(buffer_1: &mut [u8], number_2: u32, number_3: u32) -> isize
     requires buffer_1_not_empty { 0 < number_2 }
     requires buffer_1 { length buffer_1.old ≡ number_2 * 8 }
@@ -6588,6 +6612,9 @@ mod raw {
 
     #[system_call = "clock_nanosleep"]
     pub unsafe fn clock_nanosleep(number_1: u32, number_2: u32, bytes_3: *const u8, buffer_4: *mut u8) -> isize;
+
+    #[system_call = "waitid"]
+    pub unsafe fn waitid(number_1: u32, number_2: u32, buffer_3: *mut u8, number_4: u32, buffer_5: *mut u8) -> isize;
 
     #[system_call = "poll"]
     pub unsafe fn poll(buffer_1: *mut u8, number_2: u32, number_3: u32) -> isize;

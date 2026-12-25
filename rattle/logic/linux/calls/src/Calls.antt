@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may wait for one child.
 
 -- Every call that the x86 model knows, and whether a program may make it.
 --
@@ -351,6 +352,9 @@ vetted = [
   -- These only wait, and use no signal.
   ("nanosleep", Sysno.nanosleep, any_arguments),
   ("clock_nanosleep", Sysno.clock_nanosleep, tested),
+  -- It waits for the end of one child, which a descriptor or a number names, and then collects it.
+  -- It sends no signal, and writes only the details. A child from before `exec` is one too.
+  ("waitid", Sysno.waitid, tested),
   -- These only wait for descriptors.
   ("poll", Sysno.poll, any_arguments),
   ("ppoll", Sysno.ppoll, tested),
@@ -550,8 +554,8 @@ left_out = [
   [ Sysno.membarrier ],
   -- The theorem is about one process that runs one program.
   [ Sysno.fork, Sysno.vfork, Sysno.execve, Sysno.execveat ],
-  -- A program starts no child.
-  [ Sysno.wait4, Sysno.waitid ],
+  -- `waitid` replaces it. Some of the numbers that this one takes stand for any child, or a group.
+  [ Sysno.wait4 ],
   -- These can send the process a signal, or put it where a terminal will.
   [ Sysno.kill, Sysno.tkill, Sysno.tgkill, Sysno.rt_sigqueueinfo, Sysno.rt_tgsigqueueinfo,
       Sysno.pidfd_send_signal, Sysno.vhangup, Sysno.setpgid, Sysno.mq_notify ],
