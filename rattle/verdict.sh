@@ -174,9 +174,16 @@ inputs=("${rests_on[@]:1}")
 cd "$root"
 # A large proof is divided into pieces, and then one of those has the theorem. A wrong name would be refused.
 theorem=$(grep -rahoE "Program\.piece'[0-9]+\.theorem" "${rests_on[-1]}" | sort -u || true)
+status=0
 "$core" --kernel both -j "$(nproc)" --step-limit 400000000000 --memory-limit 256GiB --arena-nodes 4000000000 \
-  --allow-native-ext nat,char,string --allow-axioms "$allowed" --hashes --show "${theorem:-Program.theorem}" "${inputs[@]}" \
-  > "$work/checked" || refuse "the kernels don't accept all that the proof rests on"
+  --allow-native-ext nat,char,string --allow-axioms "$allowed" --show "${theorem:-Program.theorem}" "${inputs[@]}" \
+  > "$work/checked" 2> "$work/said" || status=$?
+cat "$work/said" >&2
+if [ $status = 3 ] && grep -q '^antt-core: all was accepted, but these are too large to print, so their content hashes' "$work/said"; then
+  echo passed >> "$work/checked" # a large table, for example
+elif [ $status != 0 ]; then
+  refuse "the kernels don't accept all that the proof rests on"
+fi
 cd "$copy"
 [ "$(grep -xE 'kernel: (new|proved)|passed' "$work/checked" | paste -sd,)" = "kernel: new,kernel: proved,passed" ] ||
   refuse "antt-core doesn't say that both kernels have passed"
@@ -185,15 +192,40 @@ used=$(sed -n 's/^-- it rests on .*; axioms: //p' "$work/checked" | tr -d '" ' |
 unlisted=$(grep -vxF -e none -f "$listed.names" <<< "$used" | paste -sd' ' || true)
 [ -z "$unlisted" ] || refuse "the proof rests on axioms that aren't listed: $unlisted"
 
+# The theorem's statement, with each definition that it goes through, as the kernels have it. The logic's own are as
+# hashes, by name. The program's code isn't there: the promise is about it, so a change to it alone changes no promise.
+mkdir "$work/kept" "$work/parts"
+claim=$work/kept/$program.verdict.claim
+awk -v RS= -v parts="$work/parts/" -v names="$work/names" '
+  /^native extensions enabled: / { reading = 1; next }
+  !reading { next }
+  { sub(/\n-- it rests on .*/, ""); match($0, /"[^"]*"/); name = substr($0, RSTART, RLENGTH) }
+  name ~ /^"Quoted-/ { next }
+  name ~ /^"(Prim|native|std|Rattle[A-Z][A-Za-z]*)\./ {
+    file = parts sprintf("%06d", ++last)
+    print > file
+    close(file)
+    print name > names
+    next
+  }
+  { print $0 "\n" }' "$work/checked" > "$claim"
+paste -d' ' <(cd "$work/parts" && sha256sum ./* | cut -d' ' -f1) "$work/names" | sort -k2 >> "$claim"
+
+promised="no undefined behavior" open="a wrong answer"
+main=$(grep -E "^\"Rattle-$name-contracts\.main-guarantee(\.@abbrev)?\" = .* record \{always = " "$claim" || true)
+if [[ $main == *'{always = "RattleGuarantees.Guarantee.NoIo"'* ]]; then promised+=", no input or output"; fi
+if [[ $main == *'; may_panic = "std.Bool.false"'* ]]; then promised+=", no panic"; else open+=", a panic"; fi
+if [[ $main == *'; total = "std.Option.some"'* ]]; then promised+=", an end"; else open+=", a run without an end"; fi
+
 # All that the command claims is here.
 hash_of() { sha256sum "$1" | cut -d' ' -f1; }
-mkdir "$work/kept"
 foreign=
 for list in "$made".verdict.{axioms,left_out}; do
   [ ! -f "$list" ] || cp "$list" "$work/kept"
 done
 [ ! -f "$made.verdict.axioms" ] ||
   foreign=$(sed -n 's/^axiom \([^ ]*\), of the symbol .*/\1/p' "$made.verdict.axioms" | paste -sd' ')
+of=${foreign:+ of its intermediate code (MIR), if the foreign code does what its contracts say}
 notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]*)".*|\1|p' "$work/events")
 {
   echo "VERDICT for $target"
@@ -203,12 +235,14 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
   if [ "$program" = "$name" ]; then
     cp "$made" "$work/kept/$name"
     echo "executable: $kept/$name, SHA-256 $(hash_of "$work/kept/$name")"
+    echo "promised of each run$of: $promised, and what \`main\`'s contract says"
+    echo "  $kept/$program.verdict.claim has that in full. What it leaves open can happen, such as $open or a full stack."
   else
     echo "executable: none, since the proof is of an empty program that links all of the library"
     echo "  Some of its contracts may be false for some callers. Only rely on them from a program with its own verdict."
   fi
   echo "proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
-  echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. What it states is the compiler's word."
+  echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. That it says what the source does is the compiler's word."
   echo "settings: x86-64 Linux, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
   [ -z "$settings" ] || echo "$settings"
   axioms=$({ cat "$listed.names"; [ -z "$foreign" ] || echo "$foreign"; } | paste -sd' ')

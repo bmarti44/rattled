@@ -140,6 +140,9 @@ grep -qF "Only rely on them from a program with its own verdict." "$work/output"
 # A piece of its largest module has the theorem.
 gives //examples/exprc/cli "axioms: none"
 gives //tests/programs/assuming "nothing is proved of the executable"
+grep -qF "promised of each run of its intermediate code (MIR), if the foreign code does what its contracts say: no undefined" \
+  "$work/output"
+grep -qF ": no undefined behavior, no input or output, no panic, an end, and what" "$work/output"
 grep -qF "axioms: numbers::quotient " "$work/output"
 
 # A program in another module, whose MODULE.bazel names some other Rattled, and somebody's library by its hash.
@@ -185,16 +188,29 @@ git commit -qm "Its lock"
 ours=$(git -C "$work/copy" rev-parse HEAD)
 gives //tool "library, logic and rules: Rattled's, commit $ours"
 grep -qxF '  tool: crate_features = ["loud"]' "$work/output"
+grep -qF "promised of each run: no undefined behavior, no input or output, no panic, and what" "$work/output"
 status=0
 build/verdicts/tool/tool.verdict/tool || status=$?
 [ $status = 3 ]
 [ -z "$(git status --porcelain)" ]
+
+# A weaker contract of `main` shows in the claim. It has the same words, so nothing else changes there.
+cp build/verdicts/tool/tool.verdict/tool.verdict.claim "$work/claim"
+sed -i 's/result ≡ 3/result ≡ result/' tool/src/main.rt
+git commit -qam "A weaker promise"
+gives //tool "axioms: none"
+changed=$(diff "$work/claim" build/verdicts/tool/tool.verdict/tool.verdict.claim | grep '^[<>] .' || true)
+[ -n "$changed" ]
+if grep -v '^[<>] "Rattle-tool-contracts\.main-' <<< "$changed"; then exit 1; fi
+sed -i 's/result ≡ result/result ≡ 3/; s/half::half_of_six()/{ let three = half::half_of_six(); three }/' tool/src/main.rt
+git commit -qam "The first promise, and other code"
 
 # The same with a release, which has a list of its files in place of a repository.
 git -C "$work/copy" ls-tree -r HEAD > "$work/copy/rattle/build/files"
 echo "rattled 0.0.1 for x86_64-linux, commit $ours" > "$work/copy/rattle/build/VERSION"
 rm -rf "$work/copy/.git"
 gives //tool "library, logic and rules: Rattled's, commit $ours"
+diff "$work/claim" build/verdicts/tool/tool.verdict/tool.verdict.claim
 echo "-- more" >> "$work/copy/rattle/logic/triples/src/Lib.antt"
 package=tool refused "a copy has other files than the commit" ""
 echo "passed"
