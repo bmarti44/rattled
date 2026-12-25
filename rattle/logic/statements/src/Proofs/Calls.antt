@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 -- From a goal's uses and bounds to what a call needs.
 
@@ -552,7 +553,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       → IsCallable is_total
           (at_height B during B.witnesses.level 0)
           (callee_at f S.declarations g)
-          (total_below (size.of g) B.size (f.at_generics S.declarations g).callable)
+          (total_below (size.of g S.declarations) B.size (f.at_generics S.declarations g).callable)
   unfolding cycle_offer
   called_again {is_total} G f size g B during it =
       from_offer G (limited f size) (g, B.size)

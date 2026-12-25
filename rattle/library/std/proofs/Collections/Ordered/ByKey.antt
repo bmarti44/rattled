@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size's lemma takes the declarations.
 
 -- The functions of `btree_map/by_key.rt`.
 from RattleGenerated.Prelude use ThisTarget
@@ -181,8 +182,8 @@ collections-btree_map-by_key-look_up-loop-node-init _ it = (0, 57, from_root it.
 
 pub collections-btree_map-by_key-look_up-loop-node-settled :
     needs.collections-btree_map-by_key-look_up-loop-node-settled-goal
-collections-btree_map-by_key-look_up-loop-node-settled g _ ends models =
-    sym (settled g.K g.V ends models.node) ∙ settled g.K g.V _ models.node
+collections-btree_map-by_key-look_up-loop-node-settled g D ends models =
+    sym (settled D g.K g.V ends models.node) ∙ settled D g.K g.V _ models.node
 
 pub collections-btree_map-by_key-look_up-loop-node-smaller :
     needs.collections-btree_map-by_key-look_up-loop-node-smaller-goal

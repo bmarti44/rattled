@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 -- A total call within the caller's own cycle. Its bounds' methods have to be the caller's, but its
 -- lifetimes, constants and other types may differ.
@@ -32,9 +33,9 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ (G : Givens) (index : ℕ) (f : Func
       → Reachable G α
           (CallTarget.a_function (callee_at f S.declarations g))
           (instance_at f g).callable
-          λ π m. size.of g π m < G.size π
+          λ π m. size.of g S.declarations π m < G.size π
   reached_in_cycle α g used roams bounds =
-      let smaller = total_below (size.of g) G.budget.size (instance_at f g).callable in
+      let smaller = total_below (size.of g S.declarations) G.budget.size (instance_at f g).callable in
       let code =
         called_again G.basics f size g G.budget (meet α G.budget.witnesses.during)
           (by_call G (at_index index (recurs_to f size)) used) roams bounds.met in
@@ -66,7 +67,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ (G : Givens) (index : ℕ) (f : Func
     ghost = ghost;
     positions = positions;
     target = λ κ. CallTarget.a_function (callee_at f S.declarations (g κ));
-    Smaller = λ κ π m. size.of (g κ) π m < G.size π;
+    Smaller = λ κ π m. size.of (g κ) S.declarations π m < G.size π;
     witness_bounds = witness_bounds;
     fixed = own;
     dangling = [];

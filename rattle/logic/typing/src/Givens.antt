@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 -- What a function's goal gives its body, and how the body reaches a callee from that.
 mod Givens {𝓁} where
@@ -628,7 +629,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         → map (constraint_at G.constraints) positions ≡ (instance_at f g).constraints
         → Offered G α
             (callee_at f S.declarations g)
-            (total_below (size.of g) G.budget.size (instance_at f g).callable)
+            (total_below (size.of g S.declarations) G.budget.size (instance_at f g).callable)
     same_cycle f size g positions used roams e =
         let B = G.budget in
         let during = meet α B.witnesses.during in
@@ -732,7 +733,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         → Reachable G α
             (CallTarget.a_function (callee_at f S.declarations g))
             (instance_at f g).callable
-            λ π m. size.of g π m < G.size π
+            λ π m. size.of g S.declarations π m < G.size π
     a_recursive_callee f size g positions used roams e =
         let code = same_cycle f size g positions used roams e in
         record {
@@ -741,7 +742,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           height = code.height;
           HasTriple = Unit {0};
           IsTotal = λ x.
-              ((total_below (size.of g) G.budget.size (instance_at f g).callable).stated x).IsTotal;
+              ((total_below (size.of g S.declarations) G.budget.size (instance_at f g).callable).stated x).IsTotal;
           declared = λ _. declared_at G.budget.wanted code.it;
           suffices = λ _ _ _ h. (tt,
               λ is_total.

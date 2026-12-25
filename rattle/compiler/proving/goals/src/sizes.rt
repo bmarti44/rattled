@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 //! A total recursive function's size, which mustn't read a `&mut`'s last value.
 //!
@@ -25,25 +26,26 @@ impl<'a> Plan<'a> {
         offer: Offer,
     ) -> Result<Term, Error> {
         let written = function.cite(Library::Invariants, "size");
-        let of = with_generics(own_generics(callee, offer), on_models(callee, written, 1)?);
+        let of = with_generics(own_generics(callee, offer), 1, on_models(callee, written, 2)?);
 
         let lemma = format!("{}-size-settled", function.name());
         let is_settled = if self.in_invariants.contains(&lemma) {
             function
                 .cite(Library::Invariants, "size-settled")
-                .apply(Term::Local(1))
+                .apply(Term::Local(2))
+                .apply(Term::Local(3))
         } else {
             Term::lambda(
                 "ends",
                 Term::lambda("arguments", self.settled_by_type(callee)?),
             )
         };
-        let is_settled = with_generics(own_generics(callee, offer), is_settled);
+        let is_settled = with_generics(own_generics(callee, offer), 1, is_settled);
 
         Ok(
             Named::new()
-                .with("of", Term::lambda("g", of))
-                .with("is_settled", Term::lambda("g", is_settled))
+                .with("of", at_declarations(of))
+                .with("is_settled", at_declarations(is_settled))
                 .into_record(),
         )
     }
@@ -65,7 +67,7 @@ impl<'a> Plan<'a> {
 
     /// By the first parameter whose type has a lemma, even behind references, or else by computing.
     fn settled_by_type(&self, callee: &Callee<'_>) -> Result<Term, Error> {
-        let mut terms = terms_at(callee, 1)?;
+        let mut terms = terms_at(callee, 2)?;
         let own = terms.scope.own();
 
         let mut position = 0usize;
@@ -78,7 +80,7 @@ impl<'a> Plan<'a> {
                 let at_types = apply_all(lemma, decoding_of(&mut terms, data, &ty)?);
                 let no_ends = quote::cite("RattleDescriptions", "Function", "no_ends");
                 let rest = vec![
-                    linking("no_declarations"),
+                    Term::Local(3),
                     no_ends,
                     Term::Innermost(1),
                     model
@@ -105,11 +107,15 @@ pub fn type_of_size(callee: &Callee<'_>) -> Result<Term, Error> {
 pub fn settled_goal_of_function(callee: &Callee<'_>) -> Result<(Term, Term), Error> {
     let ty = Term::pi("size", type_of_size(callee)?, Term::UniverseOfBody);
 
-    let size = with_generics(Term::Local(1), on_models(callee, Term::Local(0), 2)?);
+    let size = with_generics(Term::Local(1), 2, on_models(callee, Term::Local(0), 3)?);
     let claim = Term::pi(
         "g",
         callee.statement("Generics"),
-        settling("IsSettled").apply(size),
+        Term::pi(
+            "declarations",
+            logic("Declarations"),
+            settling("IsSettled").apply(size),
+        ),
     );
     Ok((ty, Term::lambda("size", claim)))
 }
@@ -175,10 +181,16 @@ fn own_generics(callee: &Callee<'_>, offer: Offer) -> Term {
     }
 }
 
-fn with_generics(generics: Term, body: Term) -> Term {
+/// A `Size`'s parts take the generics, and then the declarations.
+fn at_declarations(body: Term) -> Term {
+    Term::lambda("g", Term::lambda("declarations", body))
+}
+
+/// The variable at this level has the declarations.
+fn with_generics(generics: Term, declarations: usize, body: Term) -> Term {
     Named::new()
         .with("generics", generics)
-        .with("D", linking("no_declarations"))
+        .with("D", Term::Local(declarations))
         .with("κ", linking("no_regions"))
         .into_lets(body)
 }

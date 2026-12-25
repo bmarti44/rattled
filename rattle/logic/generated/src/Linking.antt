@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size no longer reads `no_declarations`.
 
 -- What the compiler states a crate's theorem with: its contents, imports and exports.
 
@@ -107,7 +108,7 @@ contents_of code statics rules provided = record no_contents {
   rules = rules;
 }
 
--- A size reads only values, which depend on neither of these.
+-- For a goal that names no declarations: it reads only values, which don't depend on these but in an `isize`.
 abbrev pub no_declarations : Declarations
 no_declarations = record {
   target = x86_64;

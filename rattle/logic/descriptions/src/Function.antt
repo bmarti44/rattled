@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
 
 -- A function's contract, with its generics, and the specs that it stands for.
 
@@ -253,9 +254,10 @@ pub no_ends : Ends
 no_ends _ = nil
 
 pub record Size (f : FunctionContract) : Type (𝓁 + 1) where
-  pub of : f.Generics → Ends → (arguments : Model) → ℕ
+  pub of : f.Generics → Declarations → Ends → (arguments : Model) → ℕ
   -- It doesn't read a last value.
-  pub is_settled : (g : f.Generics) (π : Ends) (m : Model) → of g no_ends m ≡ of g π m
+  pub is_settled : (g : f.Generics) (D : Declarations) (π : Ends) (m : Model)
+      → of g D no_ends m ≡ of g D π m
 
 abbrev pub total_below : (Ends → Model → ℕ) → (limit : ℕ) → Callable → Callable
 total_below size limit c = record c {
@@ -271,7 +273,7 @@ limited f size = record {
   is_confined = f.is_confined;
   Generics = f.Generics × ℕ;
   at_generics = λ D g. record (f.at_generics D g.0) {
-    callable = total_below (size.of g.0) g.1 (f.at_generics D g.0).callable;
+    callable = total_below (size.of g.0 D) g.1 (f.at_generics D g.0).callable;
   };
 }
 

@@ -1,0 +1,43 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Total recursion over types that hold an `isize`, whose range depends on the target.
+
+use std::marker::Model;
+
+/// Its size reads the number.
+#[total]
+pub fn count_down(n: isize) -> isize {
+    if n > 0 { count_down(n - 1) } else { n }
+}
+
+/// Its size reads only the length.
+#[total]
+pub fn is_walked(all: &[isize]) -> bool {
+    match all {
+        [] => true,
+        [_, rest @ ..] => is_walked(rest),
+    }
+}
+
+#[derive(Drop)]
+#[total]
+pub enum Tree {
+    Leaf(Vec<isize>),
+    Node(Box<Tree>),
+}
+
+impl Model for Tree {
+    ghost Value = { specs.Shape };
+    ghost Leaf = { λ values. specs.leaf (length values) };
+    ghost Node = { λ child. specs.node child };
+    ghost any = { specs.leaf 0 };
+}
+
+#[total]
+pub fn is_leaf_at_last(tree: &Tree) -> bool {
+    match tree {
+        Tree::Leaf(_) => true,
+        Tree::Node(child) => is_leaf_at_last(child),
+    }
+}

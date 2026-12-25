@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size takes the build's declarations.
 
 -- A derived drop that recurs through a library's generic drop. This checks what its call is given, and no MIR.
 --
@@ -131,8 +132,8 @@ node-drop = record {
 
 abbrev node-drop-size : Size node-drop
 node-drop-size = record {
-  of = λ _. on_models [ node_source ] ℕ node_size;
-  is_settled = λ _ _ _. refl;
+  of = λ _ _. on_models [ node_source ] ℕ node_size;
+  is_settled = λ _ _ _ _. refl;
 }
 
 abbrev node-drop-uses : List Use

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size takes the build's declarations.
 
 -- An impl that calls itself through the library.
 --
@@ -101,8 +102,8 @@ score-mir = generic_fn with_the_impl [ Ty.bool ] (Ty.int u8) [ Ty.int u8 ] λ se
 
 abbrev pub score-size : Size score-contract
 score-size = record {
-  of = λ _. on_models [ bool_source ] ℕ λ self. cond self 1 0;
-  is_settled = λ _ _ _. refl;
+  of = λ _ _. on_models [ bool_source ] ℕ λ self. cond self 1 0;
+  is_settled = λ _ _ _ _. refl;
 }
 
 abbrev pub score-uses : List Use

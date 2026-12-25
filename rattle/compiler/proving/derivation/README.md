@@ -1,6 +1,6 @@
 # Derivations
 
-<!-- Changed by the Rattled project: a crate that names no default tactic gets `auto`. -->
+<!-- Changed by the Rattled project: a crate that names no default tactic gets `auto`, and a function's `NAME-size-settled` takes the declarations. -->
 
 A derivation lists the typing rules that prove a typed body. This crate chooses one from the borrow checker's answer, and `../proof-terms` turns it into goals and a proof. A function's theorem mentions neither, so nothing here is trusted.
 
@@ -40,7 +40,7 @@ The invariants may import definitions and lemmas from any module below `proofs/L
 
 - A function may run forever unless it is `#[total]`. Then each loop but a `for` also needs a measure. In any other function `f`, only a loop under a lock with a level does, given apart as `f-loop-i-measure {𝓁} : f-loop-i-measure-given {𝓁}`.
 - A `for` that is given no measure ends by how many items it has left, and still has the goal `loop-x-smaller`, which the default tactic answers. Unless it is over `a..b`, that count is its iterator's `remaining`: `loop-x-finite` asks that it start out finite, and each turn knows that as `loop-x.is-finite`. A function that has only such loops, and needs no invariant, is left out of `Invariants.antt`. Otherwise write its record in its own definition, without `loop-x-measure`. See `../proof-terms/tests/examples/recursion/for_loops`.
-- A total recursive function needs `f-size`, which mustn't depend on a `&mut`'s last value. If computing doesn't show that, as for a generic recursive type, `Invariants.antt` says so once for the type, as `X-size-settled {𝓁} : X-size-settled-goal {𝓁} size`. The logic's `by_induction` leaves a case for each variant. A function uses the lemma of its first parameter that has one, unless it has its own `f-size-settled`, and a loop's `-settled` can cite it. See `../proof-terms/tests/examples/recursion/forests`.
+- A total recursive function needs `f-size`, which mustn't depend on a `&mut`'s last value. If computing doesn't show that, as for a generic recursive type, `Invariants.antt` says so once for the type, as `X-size-settled {𝓁} : X-size-settled-goal {𝓁} size`. The logic's `by_induction` leaves a case for each variant. A function uses the lemma of its first parameter that has one, unless it has its own `f-size-settled`, which takes the generics and the build's declarations first, and a loop's `-settled` can cite it. See `../proof-terms/tests/examples/recursion/forests`.
 - `f-size` is an `abbrev pub` in `Invariants.antt`. It takes the generics and the arguments as a clause sees them, so for `fn f(n: &u8)` it is a `RefValue ℕ → ℕ`. `given.f-size-type {𝓁}` is that type, and it takes `f`'s further levels too. Calling a method directly doesn't count as calling its impl's others.
 - A recursion through a closure needs a size for that closure too. There its value has the type `crate.closures.f-closure-1-Value`, applied to its captures' types.
 - An integer operator or an `as` has a goal, such as `overflow_add-sum`, `nonzero_div-q` or `cast-small`, named after the variable that gets its value. Arithmetic on floats has one like `not_nan_add-x`, and an index has `in_bounds-a`.
