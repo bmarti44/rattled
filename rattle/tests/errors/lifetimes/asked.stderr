@@ -1,0 +1,37 @@
+error: a generic type may not live long enough
+  --> asked.rt:23:9
+   |
+23 |         self.0.keep(it)
+   |         ^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> asked.rt:28:5
+   |
+28 |     keep.keep(it)
+   |     ^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> asked.rt:32:5
+   |
+32 |     K::keep
+   |     ^^^^^^^
+
+error: a generic type may not live long enough
+  --> asked.rt:40:17
+   |
+40 |     apply(keep, K::keep)
+   |                 ^^^^^^^
+
+error: a generic type may not live long enough
+  --> asked.rt:44:17
+   |
+44 |     apply(keep, |keep, it| keep.keep(it))
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> asked.rt:48:5
+   |
+48 |     keep.keep(it)
+   |     ^^^^^^^^^^^^^
+
+found 6 errors

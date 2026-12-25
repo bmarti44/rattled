@@ -1,0 +1,51 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a trait's method asks with `where Q: 'a` is checked at each use of it, also in generic code. A library's
+//! generated proof doesn't show it, and counts on that.
+
+use std::cell::Cell;
+
+trait Keep<Q> {
+    fn keep<'a>(&self, it: &Cell<Option<&'a u8>>)
+    where
+        Q: 'a;
+}
+
+trait Plain {
+    fn plain<'a>(&self, it: &Cell<Option<&'a u8>>);
+}
+
+struct Wrap<K, Q>(K, Q);
+
+impl<Q, K: Keep<Q>> Plain for Wrap<K, Q> {
+    fn plain<'a>(&self, it: &Cell<Option<&'a u8>>) {
+        self.0.keep(it)
+    }
+}
+
+fn direct<Q, K: Keep<Q>>(keep: &K, it: &Cell<Option<&'static u8>>) {
+    keep.keep(it)
+}
+
+fn as_a_pointer<Q, K: Keep<Q>>(_: &K) -> for<'a, 'b, 'c> fn(&'b K, &'c Cell<Option<&'a u8>>) {
+    K::keep
+}
+
+fn apply<K>(keep: &K, function: impl for<'a, 'b, 'c> Fn(&'b K, &'c Cell<Option<&'a u8>>) + Drop) {
+    function(keep, &Cell::new(None))
+}
+
+fn as_a_closure<Q, K: Keep<Q>>(keep: &K) {
+    apply(keep, K::keep)
+}
+
+fn in_a_closure<Q, K: Keep<Q>>(keep: &K) {
+    apply(keep, |keep, it| keep.keep(it))
+}
+
+fn behind_a_dyn<Q>(keep: &dyn Keep<Q>, it: &Cell<Option<&'static u8>>) {
+    keep.keep(it)
+}
+
+fn main() {}
