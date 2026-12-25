@@ -1,6 +1,9 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `from_utf8_lossy` says that it leaves text as it is.
 
 //! Making a string from bytes, or from the units of UTF-16.
+
+ghost { from Rattle.std.types use borrow-cow-Cow as Cow };
 
 use super::{FromUtf8Error, String};
 use crate::borrow::{Cow, CowStr};
@@ -13,7 +16,9 @@ pub struct FromUtf16Error(());
 
 impl String {
     /// Each bad character becomes U+FFFD.
-    pub fn from_utf8_lossy(bytes: &[u8]) -> CowStr<'_> {
+    pub fn from_utf8_lossy(bytes: &[u8]) -> CowStr<'_>
+        ensures { specs.utf8.IsUtf8 bytes.now → result ≡ Cow.Borrowed bytes }
+    {
         if let Ok(text) = str::from_utf8(bytes) {
             return Cow::Borrowed(text);
         }

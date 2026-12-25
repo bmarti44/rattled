@@ -1,11 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what is made from bytes that may be text.
 
 //! What text and paths are made from.
 
 use std::borrow::CowStr;
 use std::ffi::{CString, OsString};
 use std::path::PathBuf;
+
+ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 
 fn path_of(text: &str) -> OsString
     ensures { result ≡ text.now }
@@ -36,4 +39,10 @@ fn extended(text: &mut String, more: &str)
     ensures { text.new ≡ text.old ++ more.now }
 {
     Extend::extend_one(text, more);
+}
+
+fn shown(bytes: &[u8]) -> String
+    ensures { IsUtf8 bytes.now → result ≡ bytes.now }
+{
+    String::from_utf8_lossy(bytes).into_owned()
 }
