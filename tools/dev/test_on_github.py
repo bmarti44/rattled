@@ -48,12 +48,18 @@ class OnGithub(unittest.TestCase):
         return "\n".join(on_github.verdict(passed, whole, found, "at abc", lambda: log))
 
     def test_each_test_is_in_one_part(self):
-        with_compiler = {"//b:x_test", "//f:y_test"}
-        for parts in (1, 2, 3, 5, 40):
-            found = [upstream.part_of(WEIGHTS, {"//b:x_test": with_compiler}, part, parts) for part in range(1, parts + 1)]
+        alone = [{"//b:x_test", "//f:y_test"}, {"//f:y_test", "//c:z_test"}, set()]  # one is in two of them
+        for parts in (4, 5, 7, 40):
+            found = [upstream.part_of(WEIGHTS, alone, part, parts) for part in range(1, parts + 1)]
             self.assertEqual(sorted(chain(*found)), sorted(WEIGHTS))
-            for folder in [with_compiler, *({label for label in WEIGHTS if label[2] == f} - with_compiler for f in "abcdefg")]:
+            self.assertEqual(found[:3], [["//b:x_test"], ["//c:z_test", "//f:y_test"], []])
+            for folder in ({label for label in WEIGHTS if label[2] == f}.difference(*alone) for f in "abcdefg"):
                 self.assertEqual(sum(not folder.isdisjoint(part) for part in found), 1, "a folder was cut in two")
+        with self.assertRaisesRegex(SystemExit, "too few"):
+            upstream.part_of(WEIGHTS, alone, 1, 3)
+        rules = {label: rule("_run_test") for label in [*upstream.COMPILERS, *upstream.LONG][:-1]}
+        with mock.patch.multiple(upstream, all_targets=lambda named: rules, features=set, query=lambda _: []):
+            self.assertIn(f"{upstream.LONG[-1]} is no target any more", upstream.main(1, 20))
 
     def test_one_machine_proves_no_two_compilers(self):
         tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]
