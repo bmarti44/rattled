@@ -1,8 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it also links programs that run out of something.
 
 //! Links a program that uses pages, a thread and a futex, and writes it to the path that it is
 //! given, if any. That program prints "ok" after 1.25 seconds and exits with 42.
+//!
+//! After two more numbers it links one that goes to `_overflow`, with `rsp` and `rax` this far above
+//! the stack's limit.
 
 #![targets("x86_64-linux")]
 #![total(derives)]
@@ -14,15 +18,15 @@ ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 mod stacks;
 
 use assembler::AluOp::{Add, Cmp};
-use assembler::Instruction::{Alu, Mov, Ret, Store};
-use assembler::Register::{R14, Rax, Rbx, Rcx, Rdi, Rdx, Rsi};
+use assembler::Instruction::{Alu, Lea, Mov, Ret, Store};
+use assembler::Register::{R14, R15, Rax, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp};
 use assembler::RelativeOp::{Call, Jump, JumpIf, LoadAddress};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Address, Assembler, Condition, Register, Width};
 use base::{ItemId, Name};
 use object::{Contents, Data, Declaration, Definition, Object, Pointer, Runtime, Symbol};
 use pool::Pool;
-use runtime::RuntimeConfig;
+use runtime::{RuntimeConfig, Starter};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -40,29 +44,59 @@ fn main() {
         define("message", pointer_to("text", 2)),
         define("local", Contents::ThreadLocal(8, 8)),
     ];
-    let objects = vec![
-        runtime::object(
-            declare("main"),
-            &runtime::Calls::all(),
-            &runtime::Fills::new(),
-            RuntimeConfig::new(4096),
-            4096
-        ),
-        Object::new(definitions, Vec::new()),
-    ];
+    let arguments: Vec<String> = std::env::args().collect();
+    let objects = if arguments.len() == 4 {
+        let number = |index: usize| arguments[index].parse::<i32>().expect("a number");
+        vec![
+            runtime::unproved_object(
+                declare("main"),
+                Starter::Linux,
+                false,
+                &runtime::Calls::all(),
+                &runtime::Fills::new(),
+                RuntimeConfig::new(4096),
+                4096
+            ),
+            Object::new(vec![define("main", overflow(number(2), number(3)))], Vec::new()),
+        ]
+    } else {
+        vec![
+            runtime::object(
+                declare("main"),
+                &runtime::Calls::all(),
+                &runtime::Fills::new(),
+                RuntimeConfig::new(4096),
+                4096
+            ),
+            Object::new(definitions, Vec::new()),
+        ]
+    };
     let file = link::link(&objects, &Pool::new(1)).expect("the program links");
 
-    if let Some(path) = std::env::args().nth(1) {
+    if let Some(path) = arguments.get(1) {
         let opened = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o777)
-            .open(&path);
+            .open(path);
         let mut program = opened.expect("the path is free");
         program
             .write_all(file.to_vec().as_slice())
             .expect("there is room");
     }
+}
+
+/// Goes to `_overflow` with these registers.
+fn overflow(rsp: i32, rax: i32) -> Contents {
+    let mut asm = Assembler::new();
+    asm.emit(Lea(Rsp, above_limit(rsp)));
+    asm.emit(Lea(Rax, above_limit(rax)));
+    asm.refer(Jump, Symbol::Runtime(Runtime::Overflow));
+    Contents::Code(asm.finish_short())
+}
+
+fn above_limit(offset: i32) -> Address {
+    Address { base: R15, offset }
 }
 
 /// Maps a word, has a child fill it, and adds its own thread local to what it finds.

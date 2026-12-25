@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what fails for want of memory never looks like a full stack.
 
 //! Calls from foreign code, which may come on any thread and on any stack.
 //!
@@ -65,6 +66,7 @@ pub fn definitions(reserve: i32) -> Vec<Definition> {
         define(routine("_adopt_thread"), adopt_thread()),
         define(routine("_borrowed_size"), borrowed_size(reserve)),
         define(routine("_end_thread"), end_thread()),
+        define(routine("_out_of_memory"), out_of_memory()),
     ]
 }
 
@@ -260,7 +262,7 @@ fn borrow_stack(asm: &mut Assembler, reserve: i32)
     asm.jump(Jump, mapped.label());
 
     asm.bind(failed);
-    asm.refer(Jump, Symbol::Runtime(Runtime::Overflow));
+    asm.refer(Jump, routine("_out_of_memory").symbol());
 
     asm.bind(mapped);
     asm.emit(Lea(R15, at(Rbx, reserve)));
@@ -441,7 +443,15 @@ fn call_or_overflow(asm: &mut Assembler, name: &str)
 fn overflow_if(asm: &mut Assembler, condition: Condition)
     ensures settles { SettlesWithin asm.old asm.new 128 }
 {
-    asm.refer(JumpIf(condition), Symbol::Runtime(Runtime::Overflow));
+    asm.refer(JumpIf(condition), routine("_out_of_memory").symbol());
+}
+
+/// `_overflow` takes `r15` for this stack's limit, but C may have something else there.
+fn out_of_memory() -> Code {
+    let mut asm = Assembler::new();
+    asm.emit(Mov(R15, Imm(runtime::NO_LIMIT)));
+    asm.refer(Jump, Symbol::Runtime(Runtime::Overflow));
+    asm.finish_short()
 }
 
 fn clear(asm: &mut Assembler, word: Address)

@@ -3,7 +3,7 @@
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("//bazel:rules.bzl", "rattle_binary", "rattle_exports", "rattle_join", "rattle_library")
 load("//tests:defs.bzl", "OVERFLOWED", "program_test")
 
 # In both dialects and at each level, they die of SIGTRAP and say why.
@@ -18,6 +18,7 @@ load("//tests:defs.bzl", "OVERFLOWED", "program_test")
         optimize_too = True,
         proved = False,
         root = "src/%s.%s" % (program, extension),
+        said = said,
         status = OVERFLOWED,
         ulimits = [
             "-s 8192",
@@ -25,11 +26,12 @@ load("//tests:defs.bzl", "OVERFLOWED", "program_test")
         ],
         deps = ["//library/std"],
     )
-    for program in [
-        "heap",
-        "request",
-        "stack",
-        "thread",
+    for program, said in [
+        ("heap", "//tests:ran_out.txt"),
+        ("heap_in_thread", "//tests:ran_out.txt"),
+        ("request", "//tests:ran_out.txt"),
+        ("stack", "//tests:stack_ran_out.txt"),
+        ("thread", "//tests:stack_ran_out.txt"),
     ]
     for extension in [
         "rs",
@@ -128,6 +130,7 @@ program_test(
     optimize_too = True,
     proved = False,
     root = "src/stack.rt",
+    said = "//tests:stack_ran_out.txt",
     status = OVERFLOWED,
     deps = ["//library/std"],
 )
@@ -162,6 +165,29 @@ rattle_join(
     image = ":image",
 )
 
+rattle_binary(
+    name = "large_frame",
+    srcs = ["src/large_frame.rt"],
+    proved = False,
+    root = "src/large_frame.rt",
+)
+
+rattle_binary(
+    name = "large_frame.baseline",
+    srcs = ["src/large_frame.rt"],
+    baseline = True,
+    proved = False,
+    root = "src/large_frame.rt",
+)
+
+rattle_binary(
+    name = "large_frame.o3",
+    srcs = ["src/large_frame.rt"],
+    o3 = True,
+    proved = False,
+    root = "src/large_frame.rt",
+)
+
 sh_test(
     name = "ends_test",
     size = "small",
@@ -170,12 +196,19 @@ sh_test(
         "$(rootpath stack_rt)",
         "$(rootpath hosted)",
         "$(rootpath joined)",
+        "$(rootpath large_frame)",
+        "$(rootpath large_frame.baseline)",
+        "$(rootpath large_frame.o3)",
     ],
     data = [
         ":hosted",
         ":joined",
+        ":large_frame",
+        ":large_frame.baseline",
+        ":large_frame.o3",
         ":stack_rt",
         "//tests:ran_out.txt",
+        "//tests:stack_ran_out.txt",
     ],
     tags = [
         "runs_program",

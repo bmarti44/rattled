@@ -141,7 +141,7 @@ def verdict_test(name, program, tags = [], **kwargs):
         fail("%s isn't proved" % program)
     _verdict_test(name = name, program = program, size = "small", tags = tags, **kwargs)
 
-def program_test(name, status = 0, input = None, output = None, interpret = True, seeds = 0, optimize_too = False, loopback = False, ulimits = ["-s 8192"], arguments = [], variables = {}, signal = None, said = "//tests:ran_out.txt", **kwargs):
+def program_test(name, status = 0, input = None, output = None, interpret = True, seeds = 0, optimize_too = False, loopback = False, ulimits = ["-s 8192"], arguments = [], variables = {}, signal = None, said = "//tests:ran_out.txt", baseline_said = None, **kwargs):
     """Builds the program NAME. NAME_test runs it on these arguments, or else on a scratch directory, with
     these `ulimit` options and environment variables, and checks its status and output.
 
@@ -155,10 +155,12 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     So do those of a program that names a `processor`, which the machine may lack.
     With a `signal`, they send the program that one once it has printed something.
     An unproved program that is `OVERFLOWED` has to say what is in `said` on standard error, and a proved one says nothing.
+    The one from the baseline generator says what is in `baseline_said`, if that is given.
     """
-    errors = None
-    if status == OVERFLOWED:
-        errors = "//tests:silent.txt" if kwargs.get("proved", True) else said
+    if status != OVERFLOWED:
+        said, baseline_said = None, None
+    elif kwargs.get("proved", True):
+        said, baseline_said = "//tests:silent.txt", None
     rattle_binary(name = name, **({"fallback": False} | kwargs))
     kwargs.pop("fuel", None)
     programs = [name]
@@ -176,7 +178,7 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
             status = status,
             input = input,
             output = output,
-            errors = errors,
+            errors = baseline_said or said if program.endswith(".baseline") else said,
             ulimits = ulimits,
             arguments = arguments,
             variables = variables,
