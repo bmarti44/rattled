@@ -12,7 +12,8 @@ from RattleLanguage.Options use all, any, bind, find
 from RattleLinuxSignatures.Commands use commands
 from RattleLinuxSignatures.Shapes use Test, shapes
 from RattleSpecs.SystemCalls use
-    CallSignature, returns_count, returns_number, sends_bytes, starts_as, stops_program
+    CallSignature, returns_count, returns_number, sends_bytes, starts_as, starts_process,
+    stops_program
 from native.Bool use eqb, leb, ltb
 use native.List as Lists
 from native.List use drop, length, take
@@ -228,9 +229,12 @@ with_start _ signature = signature
 abbrev pub start_of : (name : String) (sent : List (List ℕ)) → Bool
 start_of name = get_or (look_up starts name) λ _. true
 
--- `report` sends a panic's message, and isn't in Linux's table.
+-- `report` sends a panic's message, and `start_process` starts another process. Linux's table has
+-- neither name.
 abbrev pub all_shapes : List (String × (Test → CallSignature))
-all_shapes = shapes ++ [ ("report", λ _. returns_count [ sends_bytes ]) ]
+all_shapes =
+    shapes ++ [ ("report", λ _. returns_count [ sends_bytes ]),
+      ("start_process", λ _. starts_process) ]
 
 abbrev pub signature_of : (name : String) → Option CallSignature
 signature_of name =

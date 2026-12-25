@@ -1,15 +1,16 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may start another process, which shows as one call.
 
 -- What can be seen of a Linux process, in MIR's terms.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌/◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌-◌, ◌/◌
 from Prim.Native.String use String
 from RattleBehavior.Behavior use
     Ledger, Snapshot, Status, crashed, deadlocked, exited, overflowed, panicked, running
 from RattleBehavior.Budget use mapped_bytes, new_threads, unmappings
 from RattleDenotation.Platform use Event, Exchange, SystemRequest, replied, requested
-from RattleIntegers.Integer use pos
+from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Options use any, is_some
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
@@ -20,14 +21,16 @@ from X86.Base.Bits use Byte, toBytes, toNat
 from X86.Init use eqBits, ◌==◌
 from X86.Std.List use all, countP, sum
 from X86User.Abi.Commands use RLIMIT_STACK
+from X86User.Abi.Errno use EAGAIN, Errno
 from X86User.Abi.Flags use MADV_HUGEPAGE, MADV_NOHUGEPAGE
-from X86User.Abi.Signal use SIGILL, SIGPIPE, SIGTRAP, SIG_BLOCK, SIG_IGN
-from X86User.Abi.Sysno use Sysno, getrlimit, madvise, mmap, mremap, number, sched_yield, sysinfo
+from X86User.Abi.Signal use SIGCHLD, SIGILL, SIGPIPE, SIGTRAP, SIG_BLOCK, SIG_IGN
+from X86User.Abi.Sysno use
+    Sysno, clone, fork, getrlimit, madvise, mmap, mremap, number, sched_yield, sysinfo
 from X86User.Linux.External.Marshal use argNat
 from X86User.Linux.Interface use
-    Arg, ExitStatus, Request, allocRefused, answered, ending, exited, finished, input, interface,
-    killed, output, refused, sigaction, sigprocmask, started, syscall, threadExited, threadId,
-    timeout, value, vdsoInterrupted
+    AllocPurpose, Arg, ExitStatus, Request, allocRefused, answered, childVisible, ending, exited,
+    finished, forked, input, interface, killed, output, refused, sigaction, sigprocmask, started,
+    syscall, threadExited, threadId, timeout, value, vdsoInterrupted
 from X86User.Linux.Monad use u64At
 from X86User.Linux.State use AllocRequest, PageRange, State
 use X86User.Machine.Interface
@@ -69,8 +72,21 @@ sent_in (input bytes ∷ args) (Kind.path ∷ kinds) = (numbers bytes ++ [ 0 ]) 
 sent_in (input bytes ∷ args) kinds = numbers bytes ∷ sent_in args (drop 1 kinds)
 sent_in (_ ∷ args) kinds = sent_in args (drop 1 kinds)
 
+-- A `fork` gives the child a copy of the memory, and the model leaves it to the world. Its request
+-- shows no arguments, and not which program is to run.
+abbrev pub start_request : SystemRequest
+start_request = record { name = "start_process"; arguments = []; sent = [] }
+
+-- The model shows a `fork` as a `clone` with SIGCHLD, no other flag and no room for a descriptor.
+abbrev pub starts_process : Sysno → List Arg → Bool
+starts_process call [ value flags, value room ] =
+    eqb (number call) (number clone) && eqb (toNat flags) SIGCHLD && eqb (toNat room) 0
+starts_process _ _ = false
+
 abbrev pub name_of : Sysno → List Arg → Option String
-name_of call args = call_name (number call) (map as_number args)
+name_of call args =
+    cond (starts_process call args) (some start_request.name)
+      (call_name (number call) (map as_number args))
 
 abbrev pub request_named : String → List Arg → SystemRequest
 request_named name args = record {
@@ -113,7 +129,8 @@ takes_list name =
 abbrev pub request_of : Sysno → List Arg → SystemRequest
 request_of call args =
     let name = get_or (name_of call args) "" in
-    cond (takes_list name) (request_with_list name args) (request_named name args)
+    cond (starts_process call args) start_request
+      (cond (takes_list name) (request_with_list name args) (request_named name args))
 
 -- Asking for the machine's memory or the stack's limit. MIR can't, so these aren't in the trace.
 abbrev pub sizes_stack : Sysno → List Arg → Bool
@@ -152,6 +169,14 @@ block_call set = record {
   result = pos 0;
 }
 
+-- What the program gets if Linux refuses to start a process before it asks the world for anything.
+abbrev pub refused_start : Errno → Exchange
+refused_start error = record {
+  request = start_request;
+  received = [];
+  result = negsuc (cond (ltb 0 error && ltb error 512) error EAGAIN - 1);
+}
+
 abbrev pub waits_after : (thread : ℕ) (was_waiting : Bool) → Event → Bool
 waits_after thread was_waiting (requested own _) = was_waiting || eqb own thread
 waits_after thread was_waiting (replied own _) = was_waiting && not (eqb own thread)
@@ -185,6 +210,8 @@ add_event trace (notice id (answered call result)) =
     cond (is_some (name_of call [])) (trace ++ [ requested id asked, replied id it ]) trace
 add_event trace (notice id (sigprocmask _ set)) =
     trace ++ [ requested id (block_call set).request, replied id (block_call set) ]
+add_event trace (notice id (allocRefused (AllocPurpose.call fork) _ _ error)) =
+    trace ++ [ requested id start_request, replied id (refused_start error) ]
 add_event trace _ = trace
 
 -- ## Other events
@@ -202,7 +229,7 @@ is_ordinary_request (timeout _ _ _) = true
 is_ordinary_request threadId = true
 is_ordinary_request _ = false
 
--- Anything else, such as a fork, a signal handler or a bad pointer, counts as a crash.
+-- Anything else is a crash, such as a child in the model, a signal handler or a bad pointer.
 abbrev pub is_ordinary : LinuxEvent → Bool
 is_ordinary (request _ it) = is_ordinary_request it
 is_ordinary (reply _ it _) = is_ordinary_request it
@@ -214,6 +241,8 @@ is_ordinary (notice _ threadExited) = true
 is_ordinary (notice _ (ending _)) = true
 is_ordinary (notice _ (finished _)) = true
 is_ordinary (notice _ (refused _)) = true
+is_ordinary (notice _ (forked _ none _)) = true
+is_ordinary (notice _ (childVisible _)) = true
 is_ordinary (notice _ (allocRefused _ _ _ _)) = true
 is_ordinary (notice _ (vdsoInterrupted _)) = true
 is_ordinary (notice _ (sigaction signal action)) = eqb signal SIGPIPE && u64At action 0 == SIG_IGN
@@ -248,6 +277,7 @@ is_plain_allocation (AllocRequest.map record { call = mremap; args = args } _ _ 
 is_plain_allocation (AllocRequest.modify record { call = madvise; args = args } _, _) =
     is_page_advice (argNat args 2)
 is_plain_allocation (AllocRequest.unmap _ _, _) = true
+is_plain_allocation (AllocRequest.thread record { call = fork; args = _ } _, _) = true
 is_plain_allocation (AllocRequest.thread _ flags, _) = eqb (toNat flags) thread_flags
 is_plain_allocation (AllocRequest.growStack _, _) = true
 is_plain_allocation _ = false
@@ -269,12 +299,15 @@ abbrev pub refuses_memory : Allocation → Bool
 refuses_memory (AllocRequest.map record { call = mmap; args = _ } _ _ _ _, none) = true
 refuses_memory _ = false
 
+-- The trace has each start of a process, so these leave out a refused `fork`.
 abbrev pub asks_for_thread : LinuxEvent → Bool
 asks_for_thread (notice _ (started _ _)) = true
+asks_for_thread (notice _ (refused fork)) = false
 asks_for_thread (notice _ (refused _)) = true
 asks_for_thread _ = false
 
 abbrev pub refuses_thread : LinuxEvent → Bool
+refuses_thread (notice _ (refused fork)) = false
 refuses_thread (notice _ (refused _)) = true
 refuses_thread _ = false
 

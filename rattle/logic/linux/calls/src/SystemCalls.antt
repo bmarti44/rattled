@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a program may wait for one child, and kill a process.
+-- Changed by the Rattled project: a program may start a process, wait for one child, and kill a
+-- process.
 
 -- Linux's system calls, as MIR sees them. The linker has to prove that Linux does no more.
 
@@ -13,9 +14,9 @@ from RattleCallTable.Base.Bits use ofNat
 from RattleCallTable.Linux.External.Rows use Signature-find
 from RattleCallTable.Linux.External.Signature use Param, Result, Signature, lockless
 from RattleDenotation.Platform use Footprint, SystemCall
-from RattleIntegers.Integer use pos
-from RattleLanguage.Options use all, any, bind, find, repeat
-from RattleLanguage.Syntax use u8
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all, any, bind, find, only_if, repeat
+from RattleLanguage.Syntax use u64, u8
 from RattleLanguage.Value use Value, int, ptr
 from RattleLinux.Attributes use with_attribute
 from RattleLinux.Calls use
@@ -359,10 +360,36 @@ report =
 abbrev pub has_report_form : (arguments : List ℕ) → Bool
 has_report_form = starts_with [ 2, 1, 0xffff_ffff_ffff_ffff, 0, 0 ]
 
+-- It starts a process, which reads the block. Linux sees a `fork`, so the child gets a copy of all
+-- memory, and this process keeps its own. Any bytes will do, and what they make the child do is up
+-- to the caller. Nothing is claimed of the child, and the trace shows only its number or an error.
+-- `IsAnswer` in `logic/specs` says too that the number isn't 0, and the two have to agree.
+abbrev pub start_process : SystemCall
+start_process = record {
+  header = elim [
+    | [ ptr block, int u64 (pos size) ] ↦ record { start = block; size = size }
+    | _ ↦ no_load
+  ];
+  list = λ _ _. no_load;
+  footprint = λ _ _. elim [
+    | [ ptr _, int u64 (pos size) ] ↦
+        only_if (ltb 0 size) (record { arguments = []; sent = []; filled = [] })
+    | _ ↦ none
+  ];
+  accepts = λ _. true;
+  exits = false;
+  allows = λ _ call. elim call.result [
+    | pos child ↦ ltb 0 child && ltb child 0x8000_0000
+    | negsuc error ↦ ltb error 4095
+  ];
+  can_answer = λ _ _. (negsuc 0, refl, refl);
+}
+
 abbrev pub linux_calls : (name : String) → Option SystemCall
 linux_calls name =
     cond (same_name "report" name) (some report)
-      (bind (find (λ (it : Entry). same_name it.0 name) allowed) meaning)
+      (cond (same_name "start_process" name) (some start_process)
+        (bind (find (λ (it : Entry). same_name it.0 name) allowed) meaning))
 
 -- What its registers hold. The model's row for a message has its header's fields instead.
 -- For `getxattrat` and `setxattrat` it is the row's, whose fifth and sixth are a pointer and a

@@ -1,16 +1,20 @@
+-- Changed by the Rattled project: also has the clauses on a process that is started.
+
 -- One case for each clause of the statement that the runs in the other modules don't depend on.
 
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.linux.specs.Executable use HasNoWritableCode, IsCompiledFrom, is_usual_use, may_act
 from Rattle.linux.specs.Observe use
-    Allocation, LinuxEvent, is_ordinary, is_plain_allocation, ledger_of
+    Allocation, LinuxEvent, add_event, is_ordinary, is_plain_allocation, ledger_of, start_request
 from Rattle.linux_tests.specs.Lemmas.Run use little_endian, no_subscription
 from RattleBehavior.Budget use
     RuntimeConfig, asks, mapped_bytes, new_threads, thread_size, unmappings
 from RattleBehavior.Locals use AreDistinct
 from RattleDenotation.Operations use
     Builtin, BuiltinAnswer, Invocation, on_memory, on_world, remap_pages, spawn
+from RattleDenotation.Platform use Event, replied, requested
 from RattleDenotation.Program use Program
+from RattleIntegers.Integer use negsuc
 from RattleLanguage.MemoryOp use unmap_pages
 from RattleLanguage.Syntax use Function, Ty, skip, u8
 from RattleLanguage.Value use Pointer
@@ -20,7 +24,7 @@ from RattleTrees.Node use op
 from X86.Base.Bits use ofNat
 from X86User.Abi.Elf use File, File-ofList
 from X86User.Abi.Sysno use Sysno
-from X86User.Linux.Interface use Arg, Notice, Request, WorldAction
+from X86User.Linux.Interface use AllocPurpose, Arg, Notice, Request, WorldAction
 from X86User.Linux.State use AllocRequest, PageRange, SyscallArgs
 from X86User.Machine.Interface use SampleSource, notice, request, sample
 from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
@@ -44,13 +48,39 @@ unfolding x86_user-specs-Proofs-Unfold-all call_table
 a_bad_pointer_is_a_crash = refl
 
 other_events_are_crashes :
-    map is_ordinary [ notice 0 (Notice.forked (ofNat 64 3) none none),
+    map is_ordinary [ notice 0 (Notice.forked (ofNat 64 3) (some 1) none),
       notice 0 (Notice.mapped none), notice 0 Notice.sigpending,
       notice 0 (Notice.sigtimedwait (ofNat 64 2)), notice 0 Notice.halted,
       notice 0 (Notice.answered Sysno.kill (ofNat 64 1)), sample 0 SampleSource.tsc (ofNat 64 0) ]
     ≡ [ false, false, false, false, false, false, false ]
 unfolding x86_user-specs-Proofs-Unfold-all call_table
 other_events_are_crashes = refl
+
+a_child_outside_the_model_is_no_crash :
+    map is_ordinary [ notice 0 (Notice.forked (ofNat 64 3) none none),
+      notice 0 (Notice.childVisible (ofNat 64 3)) ]
+    ≡ [ true, true ]
+unfolding x86_user-specs-Proofs-Unfold-all call_table
+a_child_outside_the_model_is_no_crash = refl
+
+abbrev shows_if_refused : Sysno → (error : ℕ) → List Event
+shows_if_refused call error =
+    add_event [] (notice 0 (Notice.allocRefused (AllocPurpose.call call) 0 0 error))
+
+abbrev fails_with : (error : ℕ) → List Event
+fails_with error = [ requested 0 start_request,
+  replied 0 (record { request = start_request; received = []; result = negsuc (error - 1) }) ]
+
+-- Only 1 to 511 are errors that a program can get. EAGAIN stands for the others.
+a_refused_start_shows_its_error :
+    map (shows_if_refused Sysno.fork) [ 0, 1, 511, 512, 4000 ]
+    ≡ map fails_with [ 11, 1, 511, 11, 11 ]
+unfolding x86_user-specs-Proofs-Unfold-all
+a_refused_start_shows_its_error = refl
+
+a_refused_thread_shows_nothing : shows_if_refused Sysno.clone 11 ≡ []
+unfolding x86_user-specs-Proofs-Unfold-all
+a_refused_thread_shows_nothing = refl
 
 -- The program has subscribed to SIGINT, and not to SIGTERM. Signal 0 only looks.
 a_read_takes_a_subscribed_signal :
@@ -94,6 +124,9 @@ maps address rights =
 abbrev clones : (flags : ℕ) → Allocation
 clones flags = (AllocRequest.thread (call_of Sysno.clone [ flags ]) (ofNat 64 flags), none)
 
+abbrev starts_by : Sysno → (flags : ℕ) → Allocation
+starts_by call flags = (AllocRequest.thread (call_of call []) (ofNat 64 flags), none)
+
 abbrev protects : Allocation
 protects = (AllocRequest.modify (call_of Sysno.mprotect [ 0x1_0000, 4096, 7 ]) one_page, none)
 
@@ -104,6 +137,13 @@ only_plain_requests_pass :
 unfolding x86_user-specs-Proofs-Unfold-all
 only_plain_requests_pass = refl
 
+only_a_fork_starts_a_process :
+    map is_plain_allocation [ starts_by Sysno.fork 0, starts_by Sysno.vfork 0x4100, clones 0x11,
+      starts_by Sysno.clone3 0x11 ]
+    ≡ [ true, false, false, false ]
+unfolding x86_user-specs-Proofs-Unfold-all
+only_a_fork_starts_a_process = refl
+
 abbrev unmaps : Allocation
 unmaps = (AllocRequest.unmap (call_of Sysno.munmap [ 0x1_0000, 4096 ]) one_page, some one_page)
 
@@ -111,6 +151,15 @@ what_is_granted_counts :
     let it = ledger_of [ notice 0 (Notice.started 1 (ofNat 64 3)) ] [ unmaps ] in
     (it.asked unmappings ≡ 1) × (it.asked new_threads ≡ 1) × (it.refused_threads ≡ 0)
 what_is_granted_counts = (refl, refl, refl)
+
+-- The trace has the start itself.
+a_refused_start_is_no_thread :
+    let refused_threads_of = λ (call : Sysno).
+      let it = ledger_of [ notice 0 (Notice.refused call) ] [] in
+      [ it.asked new_threads, it.refused_threads ] in
+    map refused_threads_of [ Sysno.clone, Sysno.fork ] ≡ [ [ 1, 1 ], [ 0, 0 ] ]
+unfolding x86_user-specs-Proofs-Unfold-all
+a_refused_start_is_no_thread = refl
 
 mod _ (config : RuntimeConfig) where
   -- Bytes, unmappings and threads.
