@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a test of tactics in a clause.
+// Changed by the Rattled project: a test of tactics in a clause, and one of `only`.
 
 //! Generated data types, recursion and levels, as an author's file sees them.
 
@@ -449,6 +449,20 @@ fn a_tactic_proves_only_what_is_true() {
     prove("omega", 1, 2).unwrap();
     prove("omega", 2, 1).unwrap_err();
     assert!(prove("assume", 1, 2).unwrap_err().is_undefined());
+}
+
+#[test]
+fn a_call_with_only_sees_its_list_alone() {
+    let prove = |tactic, list| {
+        let claim = || call(native("◌≤◌"), [Term::Number(1), Term::Local(0)]);
+        let ty = Term::pi("n", native("ℕ"), arrow(claim(), claim()));
+        let proof = Term::lambda("n", Term::lambda("known", Term::tactic(tactic, list)));
+        check(vec![("holds", ty, proof)], "")
+    };
+
+    prove("grind_qf", Fields::default()).unwrap();
+    prove("grind_qf only", Fields::default()).unwrap_err();
+    prove("grind_qf only", fields([("", Term::Local(1))])).unwrap();
 }
 
 #[test]

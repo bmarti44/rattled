@@ -115,8 +115,8 @@ pub from Rattle.statements.crate.invariants.Functions.Guarantees {𝓁} use
 pub from Rattle.statements.crate.invariants.Functions.IdleBounds {𝓁} use
     functions-idle_bounds-idle_bounds
 pub from Rattle.statements.crate.invariants.Functions {𝓁} use
-    functions-impl-Function-w-a-define_raised, functions-impl-Function-w-a-define_triple_clause,
-    functions-impl-Function-w-a-members_in_scope
+    functions-impl-Function-w-a-define_raised, functions-impl-Function-w-a-define_refuting,
+    functions-impl-Function-w-a-define_triple_clause, functions-impl-Function-w-a-members_in_scope
 pub from Rattle.statements.crate.invariants.Functions.Specs {𝓁} use
     functions-specs-impl-Function-w-a-each_conjunct, functions-specs-impl-Function-w-a-triple_holds
 pub from Rattle.statements.crate.invariants.Opaque {𝓁} use opaque-for_any_hidden

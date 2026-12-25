@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a tactic's call may have `only`.
 
 //! The terms that the compiler generates.
 
@@ -39,7 +40,7 @@ pub enum Term {
     /// `let instance _ = value in body`, which binds a variable.
     LetInstance(Box<Term>, Box<Term>),
     Snippet(Snippet),
-    /// A call of one of antt's tactics, with its list.
+    /// A call of one of antt's tactics, with its list. The name may end in ` only`.
     Tactic(Name, Box<Fields>),
     /// A function by cases. Each field is a constructor of this module, and its λs bind the
     /// constructor's arguments.

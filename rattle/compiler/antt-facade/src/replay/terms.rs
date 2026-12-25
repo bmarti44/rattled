@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a tactic's call may have `only`.
 
 //! Replays one term.
 
@@ -25,6 +26,7 @@ use antt_elab::scope::Import;
 use antt_elab::session::entry::GuestUse;
 use antt_elab::span::Handle;
 use antt_elab::span::Span;
+use antt_elab::tactic::ONLY;
 use antt_elab::tactic::Place;
 use antt_elab::tactic::Shape;
 use antt_elab::tactic::shape_with;
@@ -86,6 +88,8 @@ struct Tactic<'a> {
     shapes: &'static [Shape],
     /// Whether it builds its proofs from a set of lemmas.
     has_set: bool,
+    /// Whether it is called `NAME only`, and so goes by its list alone.
+    has_only: bool,
 }
 
 impl<'t> Replay<'_, '_, '_, 't> {
@@ -454,6 +458,10 @@ impl<'t> Replay<'_, '_, '_, 't> {
     }
 
     fn tactic<'a>(&mut self, name: &'a str, at: Span) -> Result<Tactic<'a>, Refusal> {
+        let (name, has_only) = match name.strip_suffix(" only") {
+            Some(name) => (name, true),
+            None => (name, false),
+        };
         let (id, _) = self.find(&tactics_module(), name, at)?;
         let Some(&GlobalKind::Tactic(shapes, besides)) = self.filling.global(id).map(|it| &it.kind)
         else {
@@ -464,6 +472,7 @@ impl<'t> Replay<'_, '_, '_, 't> {
             id,
             shapes,
             has_set: besides.set.is_some(),
+            has_only,
         })
     }
 
@@ -482,7 +491,8 @@ impl<'t> Replay<'_, '_, '_, 't> {
             list = vec![group.tuple(list, at)];
         }
 
-        let places = Vec::from_iter(list.iter().map(|_| Place::List));
+        let only = tactic.has_only.then_some(ONLY);
+        let places = Vec::from_iter(only.into_iter().chain(list.iter().map(|_| Place::List)));
         let shape = shape_with(tactic.shapes, &places).ok_or_else(|| misused(tactic.name, at))?;
         let call = group.tactic(tactic.id, shape, at, list, at);
         if !tactic.has_set {

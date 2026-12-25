@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a loop of `define_refuting`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Functions {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -17,6 +18,15 @@ use Rattle.statements.crate.given {𝓁} as goal
 abbrev pub functions-impl-Function-w-a-define_raised :
     goal.functions-impl-Function-w-a-define_raised-given {0}
 functions-impl-Function-w-a-define_raised = record {
+  loop-variable = λ now.
+      loops.Ranged now.variable-initial
+        (λ at. now.variable-initial ≤ now.variable-end → at ≤ now.variable-end) now.variable
+        λ variable-at. Unit;
+}
+
+abbrev pub functions-impl-Function-w-a-define_refuting :
+    goal.functions-impl-Function-w-a-define_refuting-given {0}
+functions-impl-Function-w-a-define_refuting = record {
   loop-variable = λ now.
       loops.Ranged now.variable-initial
         (λ at. now.variable-initial ≤ now.variable-end → at ≤ now.variable-end) now.variable

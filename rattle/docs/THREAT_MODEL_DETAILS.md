@@ -113,6 +113,8 @@ An open goal repeats a clause's own text. `bazel run //PACKAGE:NAME.dev -- --onl
 
 After a program verdict, [read `NAME.verdict.claim`](THREAT_MODEL.md#reading-a-verdict) for the statement, marks and referenced definitions. Some entries are hashes and large sealed bodies can be omitted. Review changed definitions at their source. The library claim describes an empty caller.
 
+A function whose `requires` contradicts itself has a proof whatever it does. The proof step refuses it, and a trait's method too, if `grind_qf` finds the contradiction from those clauses alone, by arithmetic, equations and cases. It doesn't find one that needs a lemma, an instance of a quantified clause, a definition that is shut, the range of a parameter's type, as in `300 ≤ x` for a `u8`, or what an impl gives for a trait's ghost member. Nor does it look at a `requires*`, a `requires io`, a condition inside a `spec` or a closure's clause, nor in a `.dev` run with `--only`. A clause that is just `⊥` is allowed, since it says openly that nobody can call the function.
+
 If you don't trust its author, state what you need yourself:
 
 - **For a program,** write its claim in AnTT, and prove by `refl` that `main-guarantee` equals it, as [this file](../tests/programs/allowing/frugal/proofs/Guarantee.antt) does. If they differ, the error shows what the program's claim computes to at that place. Use only the logic's names, and don't rely on the author's copy of that file.

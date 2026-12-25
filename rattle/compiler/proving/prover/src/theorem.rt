@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
-// clauses.rt and dangling.rt are new, and names are refused that look like others, in a closure or for a library's.
+// clauses.rt, dangling.rt and unmet.rt are new, and names are refused that look like others, in a closure or for
+// a library's.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -25,6 +26,7 @@ pub(crate) mod sizes;
 mod spelling;
 pub(crate) mod starts;
 mod stating;
+mod unmet;
 pub(crate) mod words;
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };

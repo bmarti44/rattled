@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a `spec` beside clauses is checked against its crate's marks. A type
-// parameter `bounds` can't have a type `panic` or `end`.
+// parameter `bounds` can't have a type `panic` or `end`. A `requires` that antt can refute is refused.
 
 //! A function's clauses and its contract.
 
@@ -40,7 +40,7 @@ use crate::terms::{Binding, Selection, Terms};
 use crate::traits::default_bodies::{BY_DEFAULT, relied_defaults};
 use crate::traits::generic_methods::{check_generic_method, is_generic_method, own_arguments};
 use crate::{Error, Feature, Ghost, Summary, special};
-use antt::Term;
+use antt::{Fields, Term};
 use base::Name;
 use role::{Role, role_of};
 pub(crate) use summarizing::{summarize, summarize_unwritten};
@@ -406,6 +406,46 @@ impl<'w, 'a> Function<'w, 'a> {
         }
         self.define_clause(stated, keyword, &format!("{keyword}-as-written"), whole)?;
         self.define_raised(stated, keyword, binders, values);
+        if keyword == "requires" && !self.may_be_empty() {
+            self.define_refuting(stated)?;
+        }
+        Ok(())
+    }
+
+    /// A clause that is just `⊥` says openly that nobody may call the function. Whoever calls a closure or passes
+    /// it on shows what it requires in the same proof, so an empty contract there hides nothing.
+    fn may_be_empty(&self) -> bool {
+        self.written.closure.is_some()
+            || plain_clauses(self.written.syntax, "requires")
+                .iter()
+                .any(|it| it.text().as_str().trim() == "⊥")
+    }
+
+    /// `f-requires-may-be-met`, which antt rejects if `grind_qf` refutes what `f` requires, since any proof about
+    /// `f` would then pass. It sees nothing else, so a parameter that nobody can have refutes nothing.
+    fn define_refuting(&mut self, stated: &mut Stated) -> Result<(), Error> {
+        let (binders, values, _) = self.clause_binders("requires")?;
+        let count = binders.len().saturating_add(values.len());
+        let mut met = self.library.cite(self.written.item, "requires-as-written");
+        for variable in 0..count {
+            met = met.apply(Term::Local(variable));
+        }
+
+        let refuted = logic("refutation").apply(call("grind_qf only", Term::Local(count), Fields::Empty));
+        let nothing = call("search only", logic("nothing").apply(logic("unrefuted")), Fields::Empty);
+        let either = Fields::cons("", nothing, Fields::Empty);
+        let found = call("first_of", call("search only", refuted, Fields::Empty), either);
+
+        let values = values.with("met", met);
+        let body = values.lambdas(logic("may_be_met").apply(found).apply(logic("unrefuted")));
+        self.written.define(
+            stated,
+            Library::PrivateContracts,
+            "requires-may-be-met",
+            binders,
+            values.into_pis(logic("Unrefuted")),
+            body,
+        );
         Ok(())
     }
 
@@ -760,4 +800,9 @@ impl<'w, 'a> Function<'w, 'a> {
             Selection::Plain,
         )
     }
+}
+
+/// A call of a tactic, whose list starts with `first`.
+fn call(tactic: &str, first: Term, rest: Fields) -> Term {
+    Term::Tactic(Name::new(tactic), Box::new(Fields::cons("", first, rest)))
 }

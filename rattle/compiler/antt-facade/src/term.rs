@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a tactic's call may have `only`.
 
 //! The terms that a host can generate.
 
@@ -44,7 +45,7 @@ pub enum Term {
     /// The first, unless it is or applies a global that another module doesn't export.
     OrElse(Box<Term>, Box<Term>),
     Snippet(Snippet),
-    /// A call of one of antt's tactics, with its list.
+    /// A call of one of antt's tactics, with its list. The name may end in ` only`.
     Tactic(String, Fields),
     /// A function by cases. Each field is a constructor of this module, and its λs bind the
     /// constructor's arguments. A definition that is one, under its λs, may call itself on those.
