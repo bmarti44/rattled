@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a built crate needs nothing from those below it.
 
 //! Specializes one crate of an incremental build, and only when the MIR that it reaches has changed.
 
@@ -144,10 +145,10 @@ impl Specialized {
         }
     }
 
-    /// Whether it needs nothing, if the exports below are as they were.
+    /// A built crate exports bodies to others but has no MIR of its own to specialize.
     #[never_panics]
-    pub fn is_specialized(&self) -> bool {
-        self.own.is_none() || (self.object.is_some() && self.reached.is_some())
+    pub fn needs_exports(&self, exports_changed: bool) -> bool {
+        self.own.is_some() && (exports_changed || self.object.is_none() || self.reached.is_none())
     }
 
     #[never_panics]

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a built crate changes only in a generic body too.
 
 # More edits than incremental.sh has: those that patch the executable, that touch the disk in odd ways,
 # and that change a built crate's files. It runs the programs, so it needs a sandbox. Its last argument
@@ -171,6 +172,9 @@ build_low "${low/'{ 2 }'/'{ 12 }'}"
 rebuild 16
 build_low "${low/'{ 3 }'/'{ 23 }'}"
 rebuild 26
+# Only the generic body changes this time.
+build_low "$low"
+rebuild 6
 wider=${low/'pub it: u8'/'pub first: u64, pub it: u8'}
 build_low "${wider/'it: 1'/'first: 0, it: 31'}"
 rebuild 36

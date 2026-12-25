@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a build refuses crates that lack the checks of the others.
+// Changed by the Rattled project: a build refuses crates that lack the checks of the others, and
+// looks for what is below a crate only if it has code of its own.
 
 //! Brings every crate of an incremental build up to date: interfaces in waves, and then all the objects at once.
 
@@ -299,8 +300,10 @@ fn to_specialize<'a>(
     let (exports, mut turns) = (exports_of(crates), Vec::new());
     let are_new = !are_all_shared(offered, &exports);
     for it in listed {
-        if (are_new || !has_code(it.position, crates))
-            && let Some(below) = below_if_stale(it.position, listed, &exports, crates)
+        if let Some(code) = specialized_at(it.position, crates)
+            && code.needs_exports(are_new)
+            && let Some(below) = exports_below(it.position, listed, &exports)
+            && code.may_be_stale(&below)
         {
             add_turn(it, Step::Specialize(below), crates, &mut turns);
         }
@@ -312,11 +315,6 @@ fn to_specialize<'a>(
 #[never_panics]
 fn are_all_shared(old: &[Export], new: &[Export]) -> bool {
     old.len() == new.len() && old.iter().zip(new.iter()).all(|(a, b)| Arc::ptr_eq(a, b))
-}
-
-#[never_panics]
-fn has_code(position: usize, crates: &[Option<Kept>]) -> bool {
-    matches!(specialized_at(position, crates), Some(it) if it.is_specialized())
 }
 
 #[never_panics]
@@ -334,22 +332,6 @@ fn exports_of(crates: &[Option<Kept>]) -> Vec<Export> {
         }
     }
     exports
-}
-
-#[never_panics]
-fn below_if_stale(
-    position: usize,
-    listed: &[Crate<'_>],
-    exports: &[Export],
-    crates: &[Option<Kept>],
-) -> Option<Vec<Export>> {
-    let specialized = specialized_at(position, crates)?;
-    let below = exports_below(position, listed, exports)?;
-    if specialized.may_be_stale(&below) {
-        Some(below)
-    } else {
-        None
-    }
 }
 
 /// A crate is listed after its dependencies, so one pass backward finds them all. A built crate may be
