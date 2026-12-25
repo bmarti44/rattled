@@ -31,7 +31,7 @@ A new problem gets a row before anyone works on it.
 | **Safety and correctness** | | | |
 | Builds without proofs aren't memory safe | Operators and indexes are checked now, and where code relies on a contract it needs `unsafe`. Some listed memory bugs are left | `F8`, `F9` | 3 |
 | The front end silently changes programs | Listed bugs, by which a file can do something else than with Rust, even when proved | `FE1`–`FE69`, `F22` | 3 |
-| Contracts can say less than they seem to | 80 listed traps | `CT1`–`CT80` | 3 |
+| Contracts can say less than they seem to | 81 listed traps | `CT1`–`CT81` | 3 |
 | The proof checker can accept something false | Open cases, in most of which a text means something else than it seems to. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
 | The compiler can take very long, or run out of memory | A proof step that fills the memory ends with an error. No step has a limit on its time, and the slow inputs are listed | `HO18`, `D5` | - |

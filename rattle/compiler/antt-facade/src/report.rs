@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions, and a tactic
-// can't choose a value in `specs/`, but it can in `lemmas/`.
+// Changed by the Rattled project: a check can describe some of its definitions, and refuses a
+// value that a tactic chooses in `specs/` and a name with two meanings, but not in `lemmas/`.
 
 //! The result of a check.
 
@@ -13,6 +13,7 @@ use antt_elab::elab::error::ElabError;
 use antt_elab::elab::error::ElabErrorKind;
 use antt_elab::report::INTERNAL_NOTE;
 use antt_elab::report::chooses_for_others;
+use antt_elab::report::header_warning_text;
 use antt_elab::report::is_a_warning;
 use antt_elab::session::ModuleReport;
 use antt_elab::session::Placed;
@@ -267,6 +268,10 @@ pub(crate) fn errors_in(
         let passes = |note: &str| origin.is_lemma && chooses_for_others(note);
         let refused = notes_of(module).filter(|(_, note)| is_refused(note) && !passes(note));
         errors.extend(refused.map(|(span, note)| error_at(*span, note.clone())));
+        // A type and a module share a name, and so do a member of the type and a name of the module.
+        // In a lemma that misleads nobody, since no clause and no spec should cite one.
+        let covered = module.header_warnings.iter().filter(|_| !origin.is_lemma);
+        errors.extend(covered.map(|it| error_at(it.at(), header_warning_text(it))));
     }
 
     for axiom in &module.not_accepted {

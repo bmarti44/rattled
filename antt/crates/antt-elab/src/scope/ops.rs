@@ -83,6 +83,9 @@ impl<'a, 't> Scoper<'a, 't> {
         let module = &text[..=text.rfind('.').expect("a dotted name")];
         let before = &name.names[..name.names.len() - first.len()];
         for row in &rows {
+            if let (Some(q), false) = (before.strip_suffix('.'), name.rooted) {
+                self.leads_to_one_operator((q, &row.spelling, span), row.global)?;
+            }
             let recorded = self.resolutions.len();
             let Named::Term(head) = self.module_member(table, &row.spelling, span, name)? else {
                 return Ok(false);

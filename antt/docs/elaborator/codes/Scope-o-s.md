@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: a code is new. -->
+<!-- Changed by the Rattled project: codes are new. -->
 # The findings of the kind `Scope`, codes from `o` to `s`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -16,6 +16,7 @@ Declared in `crates/antt-elab/src/matter/scope.rs`. What the columns are: `READM
 | `operand-missing-at-the-end` | `OperandMissingAtTheEnd` | The expression ends where an operand is to begin. The error's place is its end. | none |
 | `operand-missing-before-a-name-part` | `OperandMissingBeforeAPart` | Where an operand is to begin stands a name part that wants one before it. The error's place is the part. `awaited`: An operator that was begun further left awaits this part next, so that it ends the argument place in which the operand is missing. `false`: it is the first part of an infix or a postfix operator. | `part: NamePart`; `awaited: bool` |
 | `operand-missing-before-times` | `OperandMissingBeforeTimes` | Where an operand is to begin stands the built-in `×`. | none |
+| `operator-of-a-type-and-of-a-module` | `OperatorOfATypeAndOfAModule` | An operator is written behind `name`, a type and a module, and each of the two has another one of that spelling. | `name: NamedItem`; `operator: NamedItem` |
 | `operator-with-no-fixity-in-scope` | `NoFixityInScope` | A name is written as an operator, and needs a fixity for that, and none is in scope. | `operator: NamedItem`; `could_be_declared: FixityCouldBeDeclared` |
 | `operators-of-one-level-side-by-side` | `OneLevelSideBySide` | Two operators of one level stand side by side, and their associativity gives no reading. The error's place is the later one's first part, or the whole section of it. `earlier`: The fixity of the earlier one: the operator before this one in the same chain, or the one whose right operand this expression is. A prefix operator counts as right-associative there, a postfix one as left-associative. | `earlier: Fixity`; `later: Fixity` |
 | `option-of-a-tactic-twice` | `OptionOfATacticTwice` | A call of a tactic gives one of the tactic's options twice. `tactic`: the tactic, by the name or the path that the call has, as antt keeps it: with no escape. `option`: the option's word. | `tactic: NamedItem`; `option: NamedItem` |

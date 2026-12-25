@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: tests of how a contract's text is read, of a variable's name,
-// and of a tactic in `lemmas/`.
+// of a tactic in `lemmas/`, and of names with two meanings.
 
 //! A build in three steps: the first states a claim, the second proves it, and the last uses it.
 
@@ -425,6 +425,54 @@ fn a_tactic_may_choose_no_value_in_specs_with_its_impls() {
     for library in ["host.crate.impl_proofs", "host.crate.proofs", "specs.crate.proofs"] {
         check_in(&format!("Rattle.{library}"), chosen).unwrap();
     }
+}
+
+#[test]
+fn rejects_a_member_and_a_modules_name_behind_one_name() {
+    for library in ["specs", "proofs"] {
+        let check_beside_a_pair = |lines: &str| {
+            let mut files = Files::default();
+            files.add("Lib.antt", "pub mod Pair\npub mod Use", NO_LOCATION);
+            let pair = "pub record Pair : Type 1 where\n  pub f : Type 0\n\npub f : Type 1\nf = Type 0";
+            files.add("Pair.antt", pair, NO_LOCATION);
+            files.add("Use.antt", &lines.replace("LIBRARY", library), PROOF_FILE);
+
+            let mut project = Project::default();
+            project.add_files(&path(&["Host", library]), files);
+            check(project, "pair")
+        };
+        let ty = "from Host.LIBRARY.Pair use Pair";
+        let used = "it : Pair → Type 0\nit p = p.f";
+        check_beside_a_pair(&format!("{ty}\nuse Host.LIBRARY.Pair as Module\n\n{used}")).unwrap();
+        let both = format!("{ty}\nuse Host.LIBRARY.Pair\n\n{used}");
+        let error = check_beside_a_pair(&both).unwrap_err();
+        assert!(error.message().contains("means the member of `Pair`"), "{error:?}");
+        assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+    }
+}
+
+#[test]
+fn a_file_of_the_folder_lemmas_may_give_a_name_two_meanings() {
+    let pair = "pub record Pair : Type 1 where\n  pub f : Type 0\n\npub f : Type 1\nf = Type 0";
+    let paired = "from Rattle.host.specs.Lemmas.Pair use Pair\nuse Rattle.host.specs.Lemmas.Pair\n\nit : Pair → Type 0\nit p = p.f";
+    let check_in = |folder: &str, text: &str| {
+        let mut files = Files::default();
+        files.add("Lib.antt", "pub mod Lemmas", NO_LOCATION);
+        files.add("Lemmas.antt", "pub mod Pair\npub mod Use", NO_LOCATION);
+        files.add("../lemmas/Pair.antt", pair, NO_LOCATION);
+        files.add(&format!("{folder}/Use.antt"), text, PROOF_FILE);
+
+        let mut project = Project::default();
+        project.add_files(&path(&["Rattle", "host", "specs"]), files);
+        check(project, "folder")
+    };
+    for text in [paired] {
+        check_in("../lemmas", text).unwrap();
+        let error = check_in("Lemmas", text).unwrap_err();
+        assert_eq!(error.location_id(), PROOF_FILE, "{error:?}");
+    }
+    let wrong = "one : Type 0\none = Type 0";
+    assert_eq!(check_in("../lemmas", wrong).unwrap_err().location_id(), PROOF_FILE);
 }
 
 #[test]

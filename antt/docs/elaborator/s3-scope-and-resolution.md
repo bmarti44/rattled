@@ -1,5 +1,7 @@
 *Part of the AnTT elaborator specification; [`README.md`](README.md) in this directory is the entry and indexes the chapters.*
 
+<!-- Changed by the Rattled project: a name with two meanings is refused in more places. -->
+
 ## 3. Scope checking and the resolution table
 
 ### 3.1 Scopes
@@ -221,6 +223,7 @@ A table that has both rows is read by the same rule on the way down (`Q.List.x`)
 The loader goes down from the module, whichever of the two lines comes first (`Tree::find_mentioned`).
 The item and the module are both found by the head's canonical spelling.
 A term that a front end hands over with the leaves of `use` trees (`GuestScope::uses`) goes by the file's rule. The front end may keep tactics of the prelude out of such a term's scope (`GuestScope::tactics_not_lent`); `Prim.search` and a leaf still reach them. Those of `GuestScope::tactics_refused` are refused however the term names them; what another tactic does inside is not held to that. It may lend names for the level parameters around the term (`GuestScope::levels`), and it may refuse a name or a path (`Lent::Refused`). A refused name hides what the leaves and the prelude bring, a variable hides it, and a case binds it unless it hides a constructor or a `pattern abbrev`. Goals and refusals in a group that holds such terms write names as the terms' scopes do.
+In operator form the name before the dot is the module's alone: `a Rec.* b` means the module's `◌*◌`. It is refused if the type `Rec` has a member `◌*◌` that is another, or if a front end lends another item as `Rec.◌*◌`.
 What a member covers is warned of at the second of the two lines (`packaging.md` §1.2 has the words). Where it is another module's table that has the two rows, the reader is warned at its path, on a `use` line or in a dotted name. To the display a shared word is an item's name.
 
 **The way down**.

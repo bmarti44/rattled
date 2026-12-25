@@ -50,7 +50,7 @@ In `specs/`, `proofs/` and `lemmas/`, a folder `NAME` needs a file `NAME.antt` b
 
 To learn what a crate promises, read its contracts and `specs/`, and whatever they import from `lemmas/`. You needn't read `proofs/`, since AnTT checks them.
 
-To import another AnTT library there, list it in a `rattle_logic`, and give that as the `logic` of the crate and of each one above it, as [here](../tests/prover/libraries/order/BUILD.bazel). One above may list more libraries, but has to keep these in the same order. Read whatever the contracts cite of it, as you would `specs/`. AnTT's warnings, such as for a misspelled pattern, aren't errors there, so run `antt check` on it.
+To import another AnTT library there, list it in a `rattle_logic`, and give that as the `logic` of the crate and of each one above it, as [here](../tests/prover/libraries/order/BUILD.bazel). One above may list more libraries, but has to keep these in the same order. Read whatever the contracts cite of it, as you would `specs/`. AnTT's warnings, such as for a misspelled pattern, or for a name behind which a type's member and a module's item meet, aren't errors there, so run `antt check` on it.
 
 Such a library can't share a name with one that our logic uses, which [`bazel/BUILD.bazel`](../bazel/BUILD.bazel) lists. One of those is `collections`, AnTT's `port/collections`. [The recheck's scripts](../bootstrap/recheck/README.md) don't mount it, so they fail on a claim or a spec that imports it directly. The name `mathlib` is free, but these rules have no target for the full Mathlib translation.
 
@@ -174,7 +174,7 @@ The text in a clause's braces is AnTT, and is never run. It sees mathematical va
 
 A variable that a clause binds, in a pattern or by a `let`, a `λ` or a quantifier, needs a name that nothing else has there. In a pattern or a `let`, it begins with a small letter or `_`, and with `_` if nothing uses it. To compare with a constant or a parameter, write `result ≡ Some types.LIMIT`, not a pattern.
 
-A text that can be read in two ways is an error that names both, in a clause and in a crate's AnTT files. With both `◌∘◌` and `◌∘◌∘◌`, or with a hidden one of them, `a ∘ b ∘ c` is such a text. Say which you mean by parentheses, as in `(a ∘ b) ∘ c`, or by the whole name, as in `◌∘◌∘◌ a b c`.
+A text that can be read in two ways is an error that names both, in a clause and in a crate's AnTT files. With both `◌∘◌` and `◌∘◌∘◌`, or with a hidden one of them, `a ∘ b ∘ c` is such a text. Say which you mean by parentheses, as in `(a ∘ b) ∘ c`, or by the whole name, as in `◌∘◌∘◌ a b c`. AnTT warns of a name behind which a type's member and a module's item meet. Rattle refuses that warning, but not in `lemmas/`.
 
 AnTT reserves some words, so a clause writes a parameter with such a name between marks, as `«data»`. They are `data`, `record`, `module`, `package`, `open`, `elim`, `axiom`, `abbrev`, `unfold`, `unfolding`, `unfoldable`, `ruleset`, `mutual`, `infix`, `infixl`, `infixr`, `Type`, `coe`, `fcoe`, `tcoe`, `com` and `hcom`. No parameter of a proved function can be called `deriving`. A function with a reserved name needs the marks in `proofs/`, as in `abbrev pub «open» {𝓁} : open-given {𝓁, _}`.
 

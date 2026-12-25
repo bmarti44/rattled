@@ -4,8 +4,9 @@
 //! A name, or a sequence of operators, that could be read in two ways is refused, and the longer spelling that says which is meant is not.
 
 use super::modules::run_as;
+use super::nm;
 use crate::elab::error::ElabError;
-use crate::session::Status;
+use crate::session::{CheckOptions, MemoryModules, Status};
 
 const BASE: &str = "\
 pub data N : Type 0 where
@@ -21,7 +22,14 @@ pub ◌∘◌∘◌ : N → N → N → N
 ◌∘◌∘◌ x y w = w
 ";
 
-const FILES: [(&str, &str); 1] = [("t.Base", BASE)];
+const FILES: [(&str, &str); 2] = [
+    ("t.Base", BASE),
+    (
+        "t.Rec",
+        "from t.Base use N, z\n\npub record Rec : Type 0 where\n  pub f : N\n  pub ◌*◌ : N → N → N\n\n\
+         infixl 6 ◌*◌\npub ◌*◌ : N → N → N\nx * y = z\n\ninfixl 6 ◌+◌\npub ◌+◌ : N → N → N\nx + y = z\n",
+    ),
+];
 
 /// The first error of the module `t.Use` of the text `header` and `body`, with its code.
 fn first_error(header: &str, body: &str) -> Option<(String, ElabError)> {
@@ -197,4 +205,48 @@ fn a_part_of_an_operator_is_a_name_of_the_prelude() {
     let code = "name-part-is-a-name-too";
     refused("", &text("z yes z"), code, &["`yes`", "`◌yes◌`"]);
     accepted("", &text("◌yes◌ z z"));
+}
+
+/// `Rec` is a type with a member `◌*◌` and a module with another.
+#[test]
+fn an_operator_behind_a_type_and_a_module() {
+    let text = |body: &str| format!("p : N\np = {body}\n");
+    let both = "\nuse t.Rec\nfrom t.Rec use Rec";
+    let code = "operator-of-a-type-and-of-a-module";
+    refused(both, &text("z Rec.* z"), code, &["`Rec`", "`◌*◌`"]);
+    accepted(both, &text("z Rec.+ z"));
+    accepted("\nuse t.Rec as M\nfrom t.Rec use Rec", &text("z M.* z"));
+}
+
+/// `Q` is a type and a module, and a front end lends an item behind the type, as `Q.◌+◌`, which the module has too.
+#[test]
+fn an_operator_of_a_module_and_one_that_a_host_lends_behind_a_type() {
+    use crate::session::entry::{Entry, GuestScope, ImportLine, Lent::Global};
+    use crate::{names::NameTable, span::Span};
+    let low = "pub data N : Type 0 where\n  z : N\n\npub data Q : Type 0 where\n\ninfixl 6 ◌+◌ ◌*◌\npub ◌+◌ : N → N → N\nm + n = m\n\npub ◌*◌ : N → N → N\nm * n = n\n";
+    let mut resolve = MemoryModules([("L".to_string(), low.to_string())].into_iter().collect());
+    let lines = [ImportLine::new("L", Span::default())];
+    let options = CheckOptions::on(antt_terms::StackBudget::UNLIMITED);
+    let mut entry = Entry::open("Host", &lines, &mut resolve, options).expect("opens");
+    let [ty, plus, times] = ["Q", "◌+◌", "◌*◌"].map(|it| entry.named("L", &nm(it))[0].global);
+    let src = "z Q.+ z";
+    let mut names = NameTable::unbranded(src);
+    let mut builder = entry.builder();
+    let another = "operator-of-a-type-and-of-a-module";
+    for (lent, wanted) in [
+        (None, None),
+        (Some(plus), None),
+        (Some(times), Some(another)),
+    ] {
+        let lent = lent.map(|it| super::entry::path(Some(Global(ty)), "◌+◌", Global(it), ""));
+        let scope = GuestScope {
+            uses: super::leaves(&["L.{z, Q}", "L as Q"]),
+            paths: Vec::from_iter(lent),
+            ..GuestScope::default()
+        };
+        let at = Span::new(0, src.len());
+        let read = entry.term(&mut names, &mut builder.group(&[], &[]), at, &scope);
+        let found = (read.err()).map(|e| e.message.matter().map_or("", |it| it.code()));
+        assert_eq!(found, wanted);
+    }
 }

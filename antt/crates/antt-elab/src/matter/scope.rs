@@ -445,6 +445,11 @@ pub enum Finding in Scope {
         /// levels clash inside that one, and nothing else keeps it out
         its_levels_clash: bool,
     },
+    /// An operator is written behind `name`, a type and a module, and each of the two has another one of that spelling.
+    OperatorOfATypeAndOfAModule = "operator-of-a-type-and-of-a-module" {
+        name: NamedItem,
+        operator: NamedItem,
+    },
     /// A binder has the name of a level parameter in scope.
     LevelParameterBoundAgain = "level-parameter-bound-again" { name: NamedItem },
     /// A record's pattern names a field twice.
@@ -3614,6 +3619,12 @@ impl Worded for Finding {
                     to.words(", but levels clash inside it");
                 }
                 to.words(": put what belongs together in parentheses, or write the operator that is meant in front of its arguments");
+            }
+            Finding::OperatorOfATypeAndOfAModule { name, operator } => {
+                ticked(to, name);
+                to.words(" is a type and a module here, and each has another ");
+                ticked(to, operator);
+                to.words(": bring the module in `as` another name");
             }
             Finding::LevelParameterBoundAgain { name } => {
                 ticked(to, name);

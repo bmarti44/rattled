@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: another test uses `path`.
 
 //! The session's entry below the parser (src/session/entry.rs), driven here by antt's own scope
 //! checker one group at a time, so that what it returns can be held against a file check of the
@@ -5827,7 +5828,7 @@ fn a_hosts_text_names_by_a_whole_path_only_what_its_scope_names() {
 }
 
 /// A path that a host lends, with dots between its names and between its fields.
-fn path<'t>(
+pub(super) fn path<'t>(
     behind: Option<crate::session::entry::Lent<'t>>,
     names: &str,
     means: crate::session::entry::Lent<'t>,

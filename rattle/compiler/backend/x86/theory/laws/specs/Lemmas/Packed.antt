@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a type and its module have names of their own.
 
 -- The operations on lanes as operations on numbers.
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -49,7 +50,7 @@ from X86.Arith.Lanes use mapLanes, zipLanes
 from X86.Arith.Scalar use ShiftOp-apply, Sign-extend
 from X86.Arith.Shuffle use packBlock
 from X86.Base.Bits use Bits, ofNat, toNat
-use X86.Base.Size
+use X86.Base.Size as Sizes
 from X86.Base.Size use Size
 from X86.Std.BitVec use toNat_lt, toNat_ofNat
 from X86.Syntax.General use Sign
@@ -81,18 +82,18 @@ high8 w a =
     ap (lanes 8 w) e ∙ lanes_word 8 w 64 (a / 2 ^ 64) omega
 
 mod _ (s : Size) where
-  by_pairs : (f : Bits (Size.bits s) → Bits (Size.bits s) → Bits (Size.bits s)) (g : ℕ → ℕ → ℕ)
-      → ((x y : Bits (Size.bits s)) → toNat (f x y) ≡ g (toNat x) (toNat y) % 2 ^ Size.bits s)
+  by_pairs : (f : Bits (Sizes.bits s) → Bits (Sizes.bits s) → Bits (Sizes.bits s)) (g : ℕ → ℕ → ℕ)
+      → ((x y : Bits (Sizes.bits s)) → toNat (f x y) ≡ g (toNat x) (toNat y) % 2 ^ Sizes.bits s)
       → (a b : ℕ)
-      → toNat (zipLanes (Size.bits s) f (ofNat 128 a) (ofNat 128 b)) ≡ lanewise 16 (wd s) g a b
+      → toNat (zipLanes (Sizes.bits s) f (ofNat 128 a) (ofNat 128 b)) ≡ lanewise 16 (wd s) g a b
   by_pairs f g e a b =
       toNat-zipLanes_register s the-Length.v128 f g e _ _
       ∙ ap₂ (λ (l r : List ℕ). join_lanes (wd s) (pair_up g l r)) (lanes16 (wd s) a)
           (lanes16 (wd s) b)
 
-  by_ones : (f : Bits (Size.bits s) → Bits (Size.bits s)) (g : ℕ → ℕ)
-      → ((x : Bits (Size.bits s)) → toNat (f x) ≡ g (toNat x) % 2 ^ Size.bits s)
-      → (a : ℕ) → toNat (mapLanes (Size.bits s) f (ofNat 128 a)) ≡ map_lanes 16 (wd s) g a
+  by_ones : (f : Bits (Sizes.bits s) → Bits (Sizes.bits s)) (g : ℕ → ℕ)
+      → ((x : Bits (Sizes.bits s)) → toNat (f x) ≡ g (toNat x) % 2 ^ Sizes.bits s)
+      → (a : ℕ) → toNat (mapLanes (Sizes.bits s) f (ofNat 128 a)) ≡ map_lanes 16 (wd s) g a
   by_ones f g e a =
       toNat-mapLanes_register s Length.v128 f g e _
       ∙ ap (λ (l : List ℕ). join_lanes (wd s) (map g l)) (lanes16 (wd s) a)

@@ -259,4 +259,30 @@ impl Scoper<'_, '_> {
             sites: Vec::new(),
         }
     }
+
+    /// Refuses `a q.* b` at `at` if the type `q` has a member, or a front end lends a path, that `q.◌*◌` means and that is not `item`, the operator `operator` of the module `q`.
+    pub(super) fn leads_to_one_operator(
+        &self,
+        (q, operator, at): (&str, &str, Span),
+        item: GlobalId,
+    ) -> SResult<()> {
+        let looks = self.globals.looks();
+        let a_member = (self.shared(q))
+            .filter(|it| self.has_member(*it, operator))
+            .is_some_and(|it| looks.con_of(it, operator) != Some(item));
+        let lent = self.lent_as(&format!("{q}.{operator}"));
+        // (a refused path is refused as such)
+        let another = lent.is_some_and(|it| {
+            it.read > 1
+                && !matches!(it.means, Lent::Refused(_))
+                && (it.means != Lent::Global(item) || !it.fields.is_empty())
+        });
+        match a_member || another {
+            true => self.finds_cold(at, |_| Finding::OperatorOfATypeAndOfAModule {
+                name: Self::name_spelling(q),
+                operator: Self::name_spelling(operator),
+            }),
+            false => Ok(()),
+        }
+    }
 }
