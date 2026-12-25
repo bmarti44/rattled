@@ -1,0 +1,25 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `f-requires-may-be-met` is `λ met. may_be_met FOUND unrefuted`, where a tactic looks for FOUND. If that refutes
+-- `met`, `unrefuted` has the wrong type, so antt rejects the definition.
+
+abbrev pub Unrefuted : Type 0
+Unrefuted = Unit {0}
+
+pub unrefuted : Unrefuted
+unrefuted = tt
+
+pub data Found : Type 0 where
+  refutation : ⊥ → Found
+  nothing : Unrefuted → Found
+
+-- It has no values. The compiler knows antt's error by this name.
+pub data NoInputMeetsIt : Type 0 where
+
+abbrev pub IsNoRefutation : Found → Type 0
+IsNoRefutation (refutation _) = NoInputMeetsIt
+IsNoRefutation (nothing _) = Unrefuted
+
+pub may_be_met : (found : Found) → IsNoRefutation found → Unrefuted
+may_be_met _ _ = tt

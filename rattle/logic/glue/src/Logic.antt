@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what refutes a `requires`.
 
 -- Every name that a generated statement cites.
 
@@ -101,6 +102,7 @@ pub from RattleGenerated.Prelude use ⊤
 pub from RattleGlue.Logic.Claims use *
 pub from RattleGlue.Logic.Conditions use *
 pub from RattleGlue.Logic.Contents use *
+pub from RattleGlue.Logic.Refuting use *
 pub from RattleGlue.Logic.Specs use *
 pub from RattleGlue.Logic.Stages use *
 pub from RattleGlue.Logic.Types use *
@@ -118,6 +120,7 @@ from std.List use List, [], ◌∷◌
 pub mod Claims
 pub mod Conditions
 pub mod Contents
+pub mod Refuting
 pub mod Specs
 pub mod Stages
 pub mod Types

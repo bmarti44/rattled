@@ -1,0 +1,63 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Words the refusal of a function whose `requires` antt can refute (`logic/glue/src/Logic/Refuting.antt`).
+
+use crate::Error;
+use crate::headers::Headers;
+use antt::Location;
+
+#[never_panics]
+pub fn explain(errors: Vec<Error>, headers: &Headers) -> Vec<Error> {
+    let (mut explained, mut told) = (Vec::new(), Vec::new());
+    for error in errors {
+        if let Error::Antt(antt::Error::Rejected { location, message }) = &error
+            && message.contains("NoInputMeetsIt")
+        {
+            // A future's methods have their function's clauses.
+            if !told.contains(location) {
+                told.push(*location);
+                let clauses = clauses_at(headers, *location);
+                let text = format!(
+                    "no input meets {clauses}, so nobody can call this, and every proof about it passes and says nothing\ncorrect what contradicts, or add `requires {{ ⊥ }}` if nobody is to call it"
+                );
+                explained.push(Error::NoRule(*location, text));
+            }
+        } else {
+            explained.push(error);
+        }
+    }
+    explained
+}
+
+/// Each `requires` of the function that is there, as its author wrote it.
+#[never_panics]
+fn clauses_at(headers: &Headers, location: Location) -> String {
+    let mut all = String::new();
+    for (id, place) in &headers.locations {
+        if *place != location {
+            continue;
+        }
+        let Some(summary) = headers.summaries.find(*id) else {
+            continue;
+        };
+        for wording in &summary.wordings {
+            let (part, text) = (wording.part.as_str(), wording.text.as_str());
+            // The last one is all of them together.
+            let name = match part.strip_prefix("requires-") {
+                Some(name) if name.starts_with("unnamed-") => String::new(),
+                Some(name) => format!("{name} "),
+                None if part == "requires" && all.is_empty() => String::new(),
+                None => continue,
+            };
+            if !all.is_empty() {
+                all.push_str(" together with ");
+            }
+            all.push_str(&format!("`requires {name}{{ {text} }}`"));
+        }
+        if !all.is_empty() {
+            break;
+        }
+    }
+    all
+}
