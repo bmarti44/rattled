@@ -38,6 +38,8 @@ Rattle is for programs whose machine code has to be what the proof is about. It 
 
 ## Getting started
 
+[A first program, in three stages](docs/FIRST_PROGRAM.md) goes from code that runs to code that is proved, with one small example.
+
 You will need Linux on an x86-64-v3 processor, 16 GiB of memory, about 10 GB of disk, network access, gcc, and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. [Build the compiler from source](#building-from-source), which takes four to six hours and also needs rustup, and then run the following from this folder.
 
 ```sh

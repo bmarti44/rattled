@@ -1,0 +1,7 @@
+error: `midpoint` has goals that its tactic doesn't prove
+ --> midpoint/src/main.rt:7:1
+...
+    goal overflow_add-result, line 8 : (args.low + args.high) < (2 ^ 8)
+...
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.low known.args.high) (Prim.Native.Nat.◌^◌ 2 8)`, at `known.args.low`
+      -- = `255`, `known.args.high` = `1`

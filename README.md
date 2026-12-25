@@ -79,6 +79,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 
 ## Getting Started
 
+- To see what Rattle adds to Rust, follow [a first program](rattle/docs/FIRST_PROGRAM.md) through three stages: it runs safely, its safety is proved, and it does what its contract says.
 - To write Rattle programs, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
 - To learn AnTT, read [the primer](antt/docs/primer.md).
 - To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.

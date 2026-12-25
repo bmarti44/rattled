@@ -1,0 +1,1 @@
+    goal println!midpoint-requires, line 3 : ⟦low ≤ high⟧ where low = 5, high = 3

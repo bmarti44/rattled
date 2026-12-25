@@ -1,0 +1,3 @@
+    goal returns, line 10 : ⟦result ≡ (low + high) / 2⟧ where low = args.low, high = args.high, result = (args.low / 2) + (args.high / 2)
+...
+      -- `known.args.low` = `1`, `known.args.high` = `1`, `Prim.Native.Nat.◌%◌ known.args.low 2` = `1`, `Prim.Native.Nat.◌%◌ known.args.high 2` = `1`, `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ known.args.low known.args.high) 2`

@@ -128,11 +128,14 @@ checked_logic(
     visibility = ["//visibility:public"],
 )
 
-# It copies 3 GB, so only a release and the test of ../rattle-run make it.
+# It copies 3 GB, so only a release and the tests of ../rattle-run make it.
 release(
     name = "release",
     crates = ["//library/" + name for name in ["core", "os", "access", "heap", "global", "alloc", "std"]],
     logic = ":checked_linux_logic",
     tags = ["manual"],
-    visibility = ["//tests/release:__pkg__"],
+    visibility = [
+        "//tests/first_programs/midpoint:__pkg__",
+        "//tests/release:__pkg__",
+    ],
 )

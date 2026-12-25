@@ -1,0 +1,21 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:logic.bzl", "logic_test")
+
+logic_test(
+    name = "midpoint_test",
+    size = "medium",
+    compiler = "//bazel:rattle",
+    data = [
+        "//:docs/FIRST_PROGRAM.md",
+        "//:rattle-run",
+        "//bazel:release",
+    ] + glob([
+        "*.antt",
+        "*.rt",
+        "*.txt",
+    ]),
+    program = "run.sh",
+    tags = ["runs_program"],
+)

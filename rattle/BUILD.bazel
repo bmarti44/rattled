@@ -1,10 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
-# Changed by the Rattled project: //tests/config tests bootstrap.sh, and //tests/release tests rattle-run.
+# Changed by the Rattled project: //tests/config tests bootstrap.sh, //tests/release tests rattle-run, and
+# //tests/first_programs/midpoint tests a guide.
 
 exports_files([
     "bootstrap.sh",
+    "docs/FIRST_PROGRAM.md",
     "rattle-run",
 ])
 

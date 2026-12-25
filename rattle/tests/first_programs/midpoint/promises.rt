@@ -1,0 +1,14 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#[unconfined]
+fn main() {
+    println!("{}", midpoint(3, 5));
+    println!("{}", midpoint(100, 200));
+}
+
+fn midpoint(low: u8, high: u8) -> u8
+    ensures { result ≡ (low + high) / 2 }
+{
+    low / 2 + high / 2
+}
