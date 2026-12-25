@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: the folder mathlib/ is gone, and where the programs are. -->
+<!-- Changed by the Rattled project: the folder mathlib/ is gone, where the programs are, and the example's list. -->
 # AnTT
 
 Research preview. Not maintained and not accepting contributions.
@@ -47,7 +47,7 @@ sum (x ∷ xs) = x + sum xs
 -- add_left_comm      : (n m k : ℕ) → n + (m + k) ≡ m + (n + k)
 sum (swap x y xs i) = add_left_comm x y (sum xs) i
 
-total : sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 24
+total : sum [ 7, 8, 9 ] ≡ 24
 -- `sum` is opaque to the normalizer unless we ask to unfold it
 unfolding sum
 total = refl

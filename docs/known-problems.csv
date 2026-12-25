@@ -654,7 +654,7 @@ P8,"Public applications demonstrate useful functionality but often verify only s
 P9,"No demonstrated maintained release history, incident response, independent repair cycle or longitudinal compatibility record.","inventory; Release history, root README; reports #33 #122 #1574",no,yes,11,open,
 I4,Hardware evidence for IntelFunctions beyond the measured Xeon families (S10),issue #4,no,no,-,limit,"Each target lists its operating conditions (Phase 4), and these are outside them"
 I6,antt: cache is always off on macOS (build id read only from /proc/self/exe and ELF) (K25),issue #6; fix offered in #83 #189 #190 #200 #216 #217 #1666,no,yes,6,fixed,antt/crates/antt/tests/report.rs (a_report_names_its_build_and_the_cache_files_carry_that_stamp)
-I7,antt README: the Bag example fails antt fmt --check (D16),issue #7; fix offered in #103,no,no,4,open,
+I7,antt README: the Bag example fails antt fmt --check (D16),issue #7; fix offered in #103,no,no,4,fixed,antt/README.md
 I8,"antt primer: Snippets.antt has 3 unused imports, so the sample project prints warnings (D16)",issue #8; fix offered in #51,no,no,4,open,
 I9,"Concurrency bugs in host.c. Two of three are fixed (`x86-model/x86-run/test.c`). Left: the runner and its stand-in call fork while other threads run, and go on without execve, which only glibc makes safe (S17)",issue #9; fix offered in #102,no,no,-,limit,"Two of the three are fixed (`x86-model/x86-run/test.c`). The runner forks beside other threads and goes on without execve, so it needs glibc, as x86-model/x86-run/docs/DETAILS.md states. It only runs examples on the model, and no proof rests on it"
 I17,stop argument lookup at the product sign (V2),PR #17,yes,yes,3,fixed,rattle/compiler/antt-facade/tests/check.rs
