@@ -1,6 +1,6 @@
 # Contracts in macros
 
-<!-- Changed by the Rattled project: which patterns can have a $name, and every form of a number in a contract. -->
+<!-- Changed by the Rattled project: which patterns can have a $name, every form of a number in a contract, and how a $name takes fields. -->
 
 **This is provisional.** A macro's rules may write clauses, ghost members, ghost fields and marks such as `#[total]`.
 
@@ -29,7 +29,7 @@ AnTT parses the text as it is written, and each `$name` in it is a variable that
 | `true`, `false` | That `Bool` |
 | `specs::Order::Less` | That public item of the crate's `specs/`, by its modules' own names |
 
-An item with implicit arguments, or a constructor that shares its name, needs a definition of its own first. The text can't have a repetition. Its comments have to balance their brackets, and a `$name` in one counts as a use.
+An item with implicit arguments, or a constructor that shares its name, needs a definition of its own first. A constructor of several fields takes them by position behind a `$name`, so reread the macro after reordering them. The text can't have a repetition. Its comments have to balance their brackets, and a `$name` in one counts as a use.
 
 ## What a macro can't do
 
