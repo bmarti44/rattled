@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: every goal gets a tactic, so no advice says how to ask for one.
+// Changed by the Rattled project: the advice about open goals says first what to do if one is false.
 
 //! Answers a function's goals one at a time, from `proofs/` or by a tactic.
 
@@ -281,7 +281,7 @@ impl Answers {
             let (left, name) = (attempt.goals_left(), attempt.name.as_str());
             if !left.is_empty() {
                 let text = format!(
-                    "these invariants of its values aren't proved\n{left}answer them all in proofs/, as `pub {name} : {name}-goal`"
+                    "these invariants of its values aren't proved\n{left}if one is false, fix the value or its type's invariant\notherwise answer them all in proofs/, as `pub {name} : {name}-goal`"
                 );
                 explained.push(Error::NoRule(attempt.location, text));
             }
@@ -395,6 +395,14 @@ fn note_among(attempts: &mut [Attempt], key: Location, message: &String) -> bool
     false
 }
 
+impl Tried {
+    /// Whether antt has found values that break it. Any other reason is only that of the first call.
+    #[never_panics]
+    fn is_false(&self) -> bool {
+        matches!(&self.refusal, Some(reason) if reason.contains("does not follow"))
+    }
+}
+
 impl Attempt {
     #[never_panics]
     fn goals_left(&self) -> String {
@@ -405,8 +413,7 @@ impl Attempt {
                 text.push_str(&std::mem::replace(&mut known, String::new()));
                 text.push_str(&goal.text);
 
-                // Any other reason is only that of the first call.
-                if reason.contains("does not follow") {
+                if goal.is_false() {
                     for line in reason.lines() {
                         text.push_str(&format!("  -- {}\n", line.trim()));
                     }
@@ -421,22 +428,27 @@ impl Attempt {
         let Some(skeleton) = &self.skeleton else {
             return String::new();
         };
-        let (mut unpromised, mut first) = (Vec::new(), None);
-        for open in self.open_goals() {
+        let (mut unpromised, mut first, mut has_false) = (Vec::new(), None, false);
+        for (open, is_false) in self.open_goals() {
             match skeleton.unpromised(&open.0) {
                 Some(it) => unpromised.push(it),
+                None if is_false => has_false = true,
                 None => first = first.or(Some(open)),
             }
         }
 
         let mut text = skeleton.marks(plan, marks, &unpromised);
         text.push_str(&skeleton.given(plan, hiding));
+        let is_refused = self.goals.iter().any(|it| it.refusal.is_some());
+        if is_refused && (has_false || first.is_some()) {
+            text.push_str("if a goal is false, fix the code or its contract; if it is only false for values that can't occur, say so in an invariant or in a callee's `ensures`\n");
+        }
+        // No tactic proves a false one, so nothing is shown to paste for it.
         if let Some((goal, has_record)) = first {
-            if self.goals.iter().any(|it| it.refusal.is_some()) {
-                text.push_str("if a goal is false, fix the code, its contract or an invariant\n");
+            if is_refused {
                 text.push_str("otherwise ");
             }
-            let each = if unpromised.is_empty() {
+            let each = if unpromised.is_empty() && !has_false {
                 "each"
             } else {
                 "each other"
@@ -447,15 +459,15 @@ impl Attempt {
         text
     }
 
-    /// With no tactic, none is refused.
+    /// Each with whether it is false. With no tactic, none is refused.
     #[never_panics]
-    fn open_goals(&self) -> Vec<&(String, bool)> {
+    fn open_goals(&self) -> Vec<(&(String, bool), bool)> {
         let (mut all, mut refused) = (Vec::new(), Vec::new());
         for goal in &self.goals {
             if let Some(open) = &goal.open {
-                all.push(open);
+                all.push((open, goal.is_false()));
                 if goal.refusal.is_some() {
-                    refused.push(open);
+                    refused.push((open, goal.is_false()));
                 }
             }
         }

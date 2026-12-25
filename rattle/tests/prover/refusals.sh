@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
 # tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call,
-# of what a constant calls, and of texts with two meanings.
+# of what a constant calls, of texts with two meanings, and of a static's false invariant.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -560,7 +560,17 @@ told "pub $digit pub const BIG: Digit = unsafe { digit(30) };" "invariants of it
 # A static that breaks its invariant is reported once, where it is written. The other error is `digit`'s goal.
 told "$digit
 static BIG: Digit = unsafe { digit(30) };
-fn f() -> &'static Digit { &BIG } fn g() -> &'static Digit { &BIG }" "invariants of its values" "main.rt:2:1" "found 2 errors"
+fn f() -> &'static Digit { &BIG } fn g() -> &'static Digit { &BIG }" "invariants of its values" "main.rt:2:1" "found 2 errors" \
+  "if one is false, fix the value or its type's invariant"
+
+# An invariant about any number can be false for some, which a tactic finds.
+echo 'pub from native.List use lengths as default_tactic' > "$work/Lib.antt"
+proofs=(--antt "Lib.antt=$work/Lib.antt")
+told "struct Low { n: u8, ghost all: { (i : ℕ) → i ≤ n } }
+static BIG: Low = unsafe { low(30) };
+const fn low(n: u8) -> Low requires { (i : ℕ) → i ≤ n } { Low { n } }
+fn f() -> &'static Low { &BIG }" "invariants of its values" "the goal is false for i = 31"
+proofs=()
 
 # No goal is about the value of a static, or of a constant that is private or in a trait's impl. So whoever builds one
 # there, or changes it, has to vouch for it.

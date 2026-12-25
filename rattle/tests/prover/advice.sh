@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: tests of the default tactic, which a crate has without asking.
+# Changed by the Rattled project: tests of the default tactic, which a crate has without asking, and of
+# the advice about a false goal.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
@@ -70,8 +71,18 @@ but_not 'mark `B`'
 
 # A clause of the caller's or the callee's may make the goal true.
 told 'fn g() {} fn some(a: u8) total_if { a ≡ 1 } panics_only_if { a ≡ 1 } { if a == 1 { g() } }
-  #[total] fn f(a: Option<u8>) { some(1); a.unwrap(); }' 'goal g-ends' 'goal some-allowed' 'goal unwrap-allowed' 'answer each goal'
+  #[total] fn f(a: Option<u8>) { some(1); a.unwrap(); }' 'goal g-ends' 'goal some-allowed' 'goal unwrap-allowed' 'if a goal is false'
 but_not 'lets it' 'to let'
+
+# ---- A false goal
+
+told 'fn f(a: u8) -> u8 { a + 1 }' '-- the goal is false for a = 255' 'if a goal is false, fix the code or its contract' \
+  "for values that can't occur, say so in an invariant or in a callee's \`ensures\`"
+but_not 'answer each' 'known = grind_qf' 'bring in a hypothesis'
+
+# The answer to paste is for a goal that may be true, though it isn't the first.
+told 'fn f(a: u8) -> u8 ensures { a * a % 4 ≤ 1 } { a + 1 }' 'the goal is false for a = 255' 'otherwise answer each other goal' 'pub f-returns'
+but_not 'pub f-overflow'
 
 # ---- The default tactic
 
