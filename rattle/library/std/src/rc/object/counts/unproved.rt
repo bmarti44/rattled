@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: why it is safe without a proof.
 
-//! What an `Rc` of a `dyn` does with no contract yet. A program that reaches this gets no verdict.
+//! What an `Rc` of a `dyn` does with no proof. A program that reaches this gets no verdict. "Library functions with
+//! no proof" in docs/REFERENCE.md says what to use.
 //!
 //! It is safe all the same. `from` makes the block that is freed in `counts.rt`, with one owner, moves the value
 //! there and frees the box without a drop. `downcast` is like that of a `Box`, and both kinds of `Rc` point to

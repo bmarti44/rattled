@@ -285,8 +285,9 @@ impl<'a> Sources<'a> {
                     limits.max_type_depth()
                 ),
                 Error::NotProved(name, user) => format!(
-                    "error: the program needs `{}`, which is foreign or which its crate's theorem leaves out{}\n\n",
+                    "error: the program needs `{}`, which is foreign or which its crate's theorem leaves out{}{}\n\n",
                     name.as_str(),
+                    library_advice(name.as_str()),
                     slicing_advice(user)
                 ),
                 Error::NoAxiom(name, reason) => format!(
@@ -399,6 +400,17 @@ fn needs_itself(chains: &[Chain]) -> String {
         }
     }
     format!("{text}\n\n")
+}
+
+/// `REFERENCE.md` lists each function of the standard library's modules of this name.
+#[never_panics]
+fn library_advice(name: &str) -> &'static str {
+    let is_library = name.starts_with("core::") || name.starts_with("alloc::") || name.starts_with("std::");
+    if is_library && name.contains("::unproved::") {
+        "\n    rattle/docs/REFERENCE.md says what to use instead, under \"Library functions with no proof\""
+    } else {
+        ""
+    }
 }
 
 #[never_panics]

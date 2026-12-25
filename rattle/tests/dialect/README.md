@@ -281,7 +281,7 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **A method of a trait's impl that calls itself before any branch,** even after a call that may exit.
 - **Some patterns on an element of an array or a slice.** If one has several variables, and borrows any mutably, it borrows all that it matches mutably. So after `let (ref mut a, b, _) = all[0]`, `all[0].2` can't be read while `a` is in use. For an immutable array of `&mut`, match on `&mut *all[0]`.
 - **A constant at the root with a variant's name,** such as `E` beside `Dir::E`, in a proved build, unless it is an integer, a `bool`, a `char` or an array of them. So is one with a struct's or an enum's name, even a struct in another module, unless it follows that type and isn't such a number. A private one is refused only if some file has a word like `always`, `requires` or `spec`, even in a comment.
-- **An upcast of a `Weak<dyn A>`.** An `Rc` or an `Arc` of a `dyn` has one, and takes `self` in one, with no verdict.
+- **An upcast of a `Weak<dyn A>`.** An `Rc` or an `Arc` of a `dyn` has one, and takes `self` in one, [with no verdict](../../docs/REFERENCE.md#library-functions-with-no-proof).
 - **Some `TypeId`s.** `T: 'static` doesn't imply `T: Any`, and a function pointer, a closure or a pointer to a `dyn` that binds lifetimes or has one trait twice isn't `Any`. If `N: Send`, then `dyn N` and `dyn N + Send` are one type.
 - **`type_name` with no bound.** It needs `T: Any`, is only in `std`, and has its own text.
 

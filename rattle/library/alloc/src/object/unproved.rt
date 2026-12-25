@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: why it is safe without a proof.
 
-//! Taking the value out of a `Box` of a `dyn`. This isn't proved, and `core`'s `Any` can't name a box.
+//! Taking the value out of a `Box` of a `dyn`, with no proof. A program that reaches this gets no verdict. "Library
+//! functions with no proof" in docs/REFERENCE.md says what to use.
 //!
 //! `downcast` is safe all the same. The hidden type is `T` by the same comparison as in `downcast_ref`, which is
 //! proved, and a `Box<T>` frees that block with the same layout.

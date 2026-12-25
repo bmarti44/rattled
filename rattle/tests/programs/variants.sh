@@ -1115,7 +1115,7 @@ check_asm_identity() {
 }
 
 check_hello() {
-    local source=hello/src/main.rt reason="which its crate's theorem leaves out"
+    local source=hello/src/main.rt reason="which its crate's theorem leaves out" advice='under "Library functions with no proof"'
 
     edit $source 'let text' 'io::stderr(); let text'
     proves hello 'using more of a proved module'
@@ -1133,7 +1133,7 @@ check_hello() {
     proves hello "reaching an AtomicPtr's drop through a bound"
 
     edit $source 'let text' 'let it: &dyn std::error::Error = &std::fmt::Error; it.is::<std::fmt::Error>(); let text'
-    fails hello 'calling a method of an unproved impl' '`std::error::unproved::' "$reason"
+    fails hello 'calling a method of an unproved impl' '`std::error::unproved::' "$reason" "$advice"
 
     edit $source 'let text' 'std::sync::Condvar::new().notify_all(); let text'
     proves hello 'using a Condvar'
@@ -1142,7 +1142,10 @@ check_hello() {
     proves hello 'using an AtomicPtr'
 
     edit $source 'let text' 'let boxed: Box<dyn std::any::Any> = Box::new(1u8); std::mem::forget(boxed.downcast::<u8>()); let text'
-    fails hello 'calling an unproved function' '`alloc::object::unproved::' "$reason"
+    fails hello 'calling an unproved function' '`alloc::object::unproved::' "$reason" "$advice"
+
+    edit $source 'let text' 'drop(Box::write(Box::<u8>::new_uninit(), 1)); let text'
+    proves hello 'filling a box of uninitialized memory'
 
     edit $source 'let text' 'std::lang::rust::native::thread::scope(|scope| drop(scope.defer(|| {}))); let text'
     proves hello 'deferring a closure'

@@ -217,7 +217,8 @@ unsafe fn open_mut<'a, T, D>(_object: MutDyn<'a, D>) -> &'a mut T
     crate::process::abort()
 }
 
-/// A program that reaches this gets no verdict. It is safe all the same, since it only gives an address.
+/// Only the downcasts of a `dyn Error` need it, which have no proof either: see "Library functions with no proof" in
+/// docs/REFERENCE.md. It is safe all the same, since it only gives an address.
 pub mod unproved {
     #[inline]
     pub fn address_of_hidden<D>(object: super::RefDyn<'_, D>) -> *mut u8 {

@@ -3,6 +3,8 @@
 // Changed by the Rattled project: why it is safe without a proof.
 
 //! Getting an error's own type back. Nothing tells a proof that the hidden type is the only one with its outline.
+//! A program that reaches this gets no verdict. "Library functions with
+//! no proof" in docs/REFERENCE.md says what to use.
 //!
 //! It is safe all the same. No other crate can write an `error_outline` that lies. Two types with one outline
 //! differ only in lifetimes or in what their type arguments are. `T` has no type argument, and both are `'static`.

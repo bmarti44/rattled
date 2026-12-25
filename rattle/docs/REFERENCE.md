@@ -98,6 +98,23 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `large`, `proof_megabytes` | Its steps of proving reserve more memory |
 | `threads` | Threads for each step. Raise it for a large crate. |
 
+### Library functions with no proof
+
+These functions of the standard library have no proof. A program that can reach one gets no verdict, and the error names the function, in a module called `unproved`. So use something else, or build with [`proved = False`](#a-program-without-proofs).
+
+| Function | Why it has none | Use instead |
+|---|---|---|
+| `ManuallyDrop::take` and `ManuallyDrop::drop` | They move the value out from behind a `&mut`, and whoever lent that still counts on it. So no contract fits. | An `Option` and its `take`, or `ManuallyDrop::into_inner` |
+| `String::as_mut_vec` | The bytes have to be UTF-8 again when the borrow ends, and no clause can ask that of a caller. | `mem::take(text).into_bytes()`, and then `String::from_utf8` |
+| `Vec::spare_capacity_mut` | `set_len`'s contract can only shorten a vector, so a proof couldn't keep what you write there. | `push`, `extend_from_slice` or `resize` |
+| `align_to` and `align_to_mut` of a slice | Nobody has written the proof, which is long. | `chunks_exact` with `from_ne_bytes` |
+| `is`, `downcast_ref`, `downcast_mut` and `downcast` of a `dyn Error` | The code compares two types without their lifetimes, and the logic has no rule that they are then the same type. | An `enum` of your errors |
+| `downcast` of a `Box`, an `Rc` or an `Arc` of a `dyn Any` | What proves `downcast_ref` is a method of `core`'s `Any`, and `core` can't name a box. | `downcast_ref` or `downcast_mut`, which are proved |
+| An `Rc` or an `Arc` made from a `Box` of a `dyn` | Nobody has written the proof, which is long. | `Rc::new(value)`, and let that become the `dyn` |
+| An upcast of an `Rc` or an `Arc` of a `dyn`, and a call through one of a method that takes `self` in it | The compiler passes it on as a `Box` that owns no block, and no contract is true of that. | The wanted `dyn` from the start, and `&self` |
+
+`Outline::is`, `address_of_hidden` and `into_parts` have no proof either. They only serve the ones above, so don't call them. [A test's list](../tests/library/whole/left_out.txt) has each such function by its full name.
+
 ### A program without proofs
 
 By default a program with `proved = False`, or from `rattle build --unproved`, checks indexes, overflow, division and casts while it runs, and stops if a check fails. That goes for all of its crates, proved or not, but for the standard library. By hand, those are the crates in `--library-crates`, so name none of yours there.
@@ -135,7 +152,7 @@ Your own crate's functions and types need no `unsafe`, even where a contract of 
 
 Building a library normally checks its proofs. With `proves_on_build = False` look for its theorem test or a verdict that needs those proofs. Building an unproved caller needn't run them. Only a verdict shows what was proved for a program. By hand, `--proved` says that other steps check a crate's proofs.
 
-A crate's proofs change none of this, since they are about callers that keep its contracts. What you may call of the standard library without `unsafe` holds up without that. A dozen small modules of it have no proof, and their first lines say why they are safe.
+A crate's proofs change none of this, since they are about callers that keep its contracts. What you may call of the standard library without `unsafe` holds up without that. Eleven small modules of it have [no proof](#library-functions-with-no-proof), and their first lines say why they are safe.
 
 `unchecked = True` in the program's rule, or `--unchecked` by hand, leaves out these four checks, and the need for `unsafe` where only a proof can show something. Then even safe code can corrupt memory. The Rust dialect keeps its own checks. A program is either checked or not, so by hand each of its crates needs that option.
 
@@ -507,7 +524,7 @@ struct Pause {
 
 That derive asks `Drop` of each type parameter, even one that is only in a `PhantomData`. `#[derive_where(Drop)]` derives it without those bounds.
 
-A destructor is `fn drop(&mut self) { .. }`. Only the compiler calls it, and it then drops each field, so a type with a linear field can't have `Drop`. Nothing can move a field out of a type with a destructor, so use `mem::take`, an `Option` or `ManuallyDrop`. To consume a container of linear items, [take its parts and call the unsafe `mem::forget_linear`](../tests/programs/linear/src/main.rt). If the type has a `pin` field, write `&pin mut self`.
+A destructor is `fn drop(&mut self) { .. }`. Only the compiler calls it, and it then drops each field, so a type with a linear field can't have `Drop`. Nothing can move a field out of a type with a destructor, so use `mem::take` or an `Option`. `ManuallyDrop::take` does it too, but [has no proof](#library-functions-with-no-proof). To consume a container of linear items, [take its parts and call the unsafe `mem::forget_linear`](../tests/programs/linear/src/main.rt). If the type has a `pin` field, write `&pin mut self`.
 
 `fn drop(&mut self);`, with no body, only drops the fields, so a pattern that names every field can still take the type apart, as in `let Holder { bytes, rest: _ } = holder;`. A field can't be moved by itself. Use it in place of the derive when a drop needs its own bounds or contract. Otherwise it counts as a destructor, so the type can't be `Copy`.
 
