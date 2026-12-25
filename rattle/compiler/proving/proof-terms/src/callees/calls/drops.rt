@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an error says why such a drop may have no proof.
 
 //! Drops, and writes that drop the old value.
 
@@ -16,7 +17,17 @@ use crate::ownership::places::{CURSOR, UNIT};
 use crate::ownership::values::Typed;
 use crate::resources::unlocking::Release;
 use crate::terms::expr::{Expr, plus};
-use types::{LangItem, Scalar};
+use crate::terms::instances::{Type, with_all_parts};
+use types::{HeadRef, LangItem, Origin, Scalar};
+
+const HOLDS_ENDED: &str =
+    "dropping a value that holds a closure, after what the closure borrowed was used again; drop the value before that";
+
+fn holds_closure(ty: &Type<'_>) -> bool {
+    with_all_parts(ty).iter().any(|it| {
+        matches!(it.named, HeadRef::Named(data) if matches!(data.get().origin(), Origin::Closure(_)))
+    })
+}
 
 #[derive(Drop)]
 struct Dropping<'a> {
@@ -122,6 +133,9 @@ impl<'a> Builder<'a> {
         dangling: Expr<'a>,
     ) -> Result<CalleeRow<'a>, Unsupported> {
         let x = self.exprs;
+        if self.doubt.is_none() && holds_closure(&self.type_of(place)) {
+            self.doubt = Some(HOLDS_ENDED);
+        }
         let (generics, needs) = (self.limited_generics(called), self.show_needs(called)?);
         let is_plain = self.calling.described.bounds.is_empty() && !self.is_pinned_place(place);
         let rule = match self.reach_of(called.function) {

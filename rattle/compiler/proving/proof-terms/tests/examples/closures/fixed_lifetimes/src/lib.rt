@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a closure captures a block.
 
 //! An `async` block may need a lifetime to be `'static`, or two to be the same.
 
@@ -37,4 +38,11 @@ pub async fn gives_beside_a_type<T: Drop + 'static>(value: T) -> u8 {
 pub async fn calls_a_closure(cell: Cell<&'static u8>) {
     let write = move || cell.set(&ONE);
     async move { write() }.await
+}
+
+/// The function has a type parameter, which the block doesn't use.
+pub fn captures_a_block<T>(_: &T) {
+    let block = async { 1u8 };
+    let later = move || block;
+    let _ = &later;
 }

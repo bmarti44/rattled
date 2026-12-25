@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it drops what holds a closure.
 
 //! Limits on borrows, invariants, pins and `async fn`s.
 
@@ -516,4 +517,54 @@ pub mod requires_of_call {
     pub async fn case()
         requires { this-call.lock_limit ≡ this-call.lock_limit }
     {}
+}
+
+// Limit: Dropping a value that holds a closure, after what the closure borrowed was used again.
+// Error: after what the closure borrowed was used again
+pub mod held_in_vec {
+    pub fn case() -> u8 {
+        let mut n = 0u8;
+        let mut all = Vec::new();
+        all.push(|| n = 1);
+        n = 2;
+        n
+    }
+
+    /// The error's advice.
+    pub fn fine() -> u8 {
+        let mut n = 0u8;
+        let mut all = Vec::new();
+        all.push(|| n = 1);
+        drop(all);
+        n = 2;
+        n
+    }
+}
+
+// Limit: Dropping a value that holds a closure, after what the closure borrowed was used again.
+// Error: after what the closure borrowed was used again
+pub mod held_in_iterator {
+    pub fn case(bytes: &[u8]) -> u8 {
+        let mut n = 0u8;
+        let _all = bytes.iter().map(|it| {
+            n = *it;
+            n
+        });
+        n
+    }
+}
+
+// Limit: Dropping a value that holds a closure, after what the closure borrowed was used again.
+// Error: after what the closure borrowed was used again
+pub mod held_beside_owned {
+    pub fn case(text: String) -> u8 {
+        let mut n = 0u8;
+        let read = &n;
+        let _get = Box::new(move || {
+            let _ = &text;
+            *read
+        });
+        n = 2;
+        n
+    }
 }

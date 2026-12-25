@@ -217,6 +217,7 @@ A call *opens* a `dyn` if it needs the hidden type: the method is `final`, takes
 ### Borrows
 
 - A borrow that is returned on only some paths, inside a type with private fields or a struct behind a `&`. An example is `let all = vec![&*x]; if done { return all; } drop(all); *x = 1;`. Borrow inside the branch that returns.
+- Dropping a value that holds a closure, after what the closure borrowed was used again. This is for a `Vec`, a `Box` or an iterator, if the closure borrowed mutably, or owns a value with a destructor too. Drop the holder before that.
 - An invariant or partly lent variable that is returned early, and later borrows a local in only one arm. Use a second variable.
 - Using a type that is invariant in one lifetime at another, where each outlives the other. Write them as one, or `'static` for an `'a: 'static`.
 - A `drop` that uses a lifetime which it marks `#[may_dangle]`. Calling a method of `self` uses it, and so does dropping a value whose `drop` doesn't mark it.
@@ -379,7 +380,5 @@ Most of these apply only to a type that isn't `Unpin`.
 
 Some valid code has no generated proof, and the compiler doesn't name the reason. These are among the known forms:
 
-- Using a variable while a `Vec`, a `Box` or an iterator holds a closure that borrowed it mutably. The same goes for assigning one that the closure only reads, if it also owns a value with a destructor. Drop the holder first.
 - Meeting `for<'b> G::Key<'b>: Keep<'b, G>` by an impl whose `Key<'b>` ignores `'b`, if `Keep`'s method returns a `&'b`.
-- A closure that captures an `async` block, in a function with a type parameter. Write the block inside the closure.
 - Passing a `W<u8>` as an `S: Src`, if `impl<L: Lock> Src for W<L>` has an `async` method, and `Lock`'s `type Guard<'a>` has a bound that lends from `&self`. Make the call in a generic function.
