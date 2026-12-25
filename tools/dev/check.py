@@ -19,6 +19,8 @@ ROOT = {
 }
 # Files that end in one of these words, such as `a.json` and a test's `stdout`, can't hold a comment. NOTICE speaks for them.
 NO_COMMENTS = {"json", "lock", "svg", "png", "txt", "csv", "stdin", "stdout", "stderr", "status", "output"}
+# A license's text stays as its owner wrote it. rattle/NOTICE names this one's years.
+UNICODE_LICENSE = "rattle/library/core/src/third_party/unicode/LICENSE"
 
 
 class Tree:
@@ -160,7 +162,7 @@ def notices(tree):
     changes = [line.split("\t") for line in tree.lines("diff", "--name-status", *moved)]
     return [
         f"{file}: we changed it, so it needs a line such as 'Changed by the Rattled project'"
-        for file in [change[-1] for change in changes if change[0] != "R100"]
+        for file in [change[-1] for change in changes if change[0] != "R100" and change[-1] != UNICODE_LICENSE]
         if re.split("[./]", file)[-1] not in NO_COMMENTS and not re.search(r"[Cc]hanged .*\bRattled\b", tree.read(file))
     ]
 
