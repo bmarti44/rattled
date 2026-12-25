@@ -23,9 +23,9 @@ fn mistakes() {
         "@",
         Error::Expected(TokenKind::CloseBrace),
     );
-    check("{ & ..{} | a }", "..", Error::Expected(TokenKind::OpenParen));
-    check("{ & .. ..{} | a }", "..", Error::Expected(TokenKind::OpenParen));
-    check("{ match &.. {} }", "..", Error::Expected(TokenKind::OpenParen));
+    check("{ & ..{} | a }", "..", Error::PrefixedRange);
+    check("{ & .. ..{} | a }", "..", Error::PrefixedRange);
+    check("{ match &.. {} }", "..", Error::PrefixedRange);
     check("{ a..b..c }", "..", Error::Expected(TokenKind::Semicolon));
     check("{ m! a }", "a", Error::ExpectedGroup);
     check("{ &pin a }", "a", Error::Expected(TokenKind::Semicolon));

@@ -179,6 +179,7 @@ fn syntax_error(error: syntax::Error) -> String {
             );
         }
         Error::ChainedComparison => "comparisons can't be chained",
+        Error::PrefixedRange => "a range right after a prefix needs parentheses, as in `&(..3)`",
         Error::AnttInMacro => "a macro can't write a contract here",
         Error::UnclosedBrace => "this brace is never closed",
         Error::UnendedItem => "this item has no `;` or braces at its end",

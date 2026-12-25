@@ -1,28 +1,28 @@
-error: expected `(`
+error: a range right after a prefix needs parentheses, as in `&(..3)`
   --> unclear_range_rs.rs:10:7
    |
 10 |     & ..{} | Mark;
    |       ^^
 
-error: expected `(`
+error: a range right after a prefix needs parentheses, as in `&(..3)`
   --> unclear_range_rs.rs:14:7
    |
 14 |     & .. ..{} | Mark;
    |       ^^
 
-error: expected `(`
+error: a range right after a prefix needs parentheses, as in `&(..3)`
   --> unclear_range_rs.rs:19:19
    |
 19 |         _ => &mut ..=if true {} | Mark,
    |                   ^^^
 
-error: expected `(`
+error: a range right after a prefix needs parentheses, as in `&(..3)`
   --> unclear_range_rs.rs:24:18
    |
 24 |     let range = -..unsafe {};
    |                  ^^
 
-error: expected `(`
+error: a range right after a prefix needs parentheses, as in `&(..3)`
   --> unclear_range_rs.rs:28:18
    |
 28 |     let range = &..3;
