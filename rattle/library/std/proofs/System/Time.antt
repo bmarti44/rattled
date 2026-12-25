@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what the clock that shouldn't go back gives, if Linux may refuse.
 
 -- What reading a clock gives.
 from RattleGenerated.Prelude use ThisTarget
@@ -110,6 +111,41 @@ time-clock-impl-Reading-try_realtime-io-returns it =
           ap (λ own. Ok (place own)) it.decode.ensures.value
           ∙ if_ok 0 made.call made.is_call gave whole _ (sym it.in_ok-checked.is ∙ checked));
     }
+
+pub time-clock-impl-Reading-try_monotonic-io-returns-in_err-checked :
+    needs.time-clock-impl-Reading-try_monotonic-io-returns-in_err-checked-goal
+time-clock-impl-Reading-try_monotonic-io-returns-in_err-checked it =
+    let (made, gave) = it.clock_gettime.ensures.io in
+    let whole = it.ranges-returned-bytes.bytes-length in
+    let checked = it.checked.ensures.value (is_an_answer 1 made.call made.is_call gave whole) in
+    record {
+      plain = tt;
+      io = (made, if_error 1 made.call made.is_call gave whole _ (sym it.in_err-checked.is ∙ checked));
+    }
+
+pub time-clock-impl-Reading-try_monotonic-io-returns :
+    needs.time-clock-impl-Reading-try_monotonic-io-returns-goal
+time-clock-impl-Reading-try_monotonic-io-returns it =
+    let (made, gave) = it.clock_gettime.ensures.io in
+    let whole = it.ranges-returned-bytes.bytes-length in
+    let checked = it.checked.ensures.value (is_an_answer 1 made.call made.is_call gave whole) in
+    record {
+      plain = tt;
+      io = (made,
+          ap (λ own. Ok (place own)) it.decode.ensures.value
+          ∙ if_ok 1 made.call made.is_call gave whole _ (sym it.in_ok-checked.is ∙ checked));
+    }
+
+pub time-instant-impl-Instant-try_now-io-returns-in_err-try_monotonic :
+    needs.time-instant-impl-Instant-try_now-io-returns-in_err-try_monotonic-goal
+time-instant-impl-Instant-try_now-io-returns-in_err-try_monotonic it =
+    let (made, is) = it.try_monotonic.ensures.io in
+    record { plain = tt; io = (made, ap (at_if_ok place) (sym it.in_err-try_monotonic.is) ∙ is) }
+
+pub time-instant-impl-Instant-try_now-io-returns : needs.time-instant-impl-Instant-try_now-io-returns-goal
+time-instant-impl-Instant-try_now-io-returns it =
+    let (made, is) = it.try_monotonic.ensures.io in
+    record { plain = tt; io = (made, ap (at_if_ok place) (sym it.in_ok-try_monotonic.is) ∙ is) }
 
 pub time-instant-impl-Instant-elapsed-io-returns : needs.time-instant-impl-Instant-elapsed-io-returns-goal
 time-instant-impl-Instant-elapsed-io-returns it =
