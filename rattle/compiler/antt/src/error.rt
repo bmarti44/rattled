@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: errors can be compared.
 
 //! Why a check failed.
 
 use crate::Location;
 
 /// Each message is in antt's words, and may end with advice.
-#[derive(Debug, Drop)]
+#[derive(Debug, Drop, PartialEq)]
 pub enum Error {
     /// antt rejected part of a file, a snippet or a definition.
     Rejected { location: Location, message: String },

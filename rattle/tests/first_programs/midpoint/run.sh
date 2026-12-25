@@ -87,6 +87,23 @@ takes keeps.rt src/main.rt
 sed -i 's/midpoint(3, 5)/midpoint(5, 3)/' midpoint/src/main.rt
 refuses swapped.txt
 
+# A clause that is spelled wrong is one error, though the compiler checks its text twice.
+for wrong in '==' '=' '<='; do
+  takes keeps.rt src/main.rt
+  sed -i "s/result ≡/result $wrong/" midpoint/src/main.rt
+  if rattle-run midpoint 2> err || ! grep -qx 'found 1 error' err; then
+    echo "$wrong: it should be one error"
+    cat err
+    exit 1
+  fi
+done
+sed -i 's/low ≤ high/low == high/' midpoint/src/main.rt
+if rattle-run midpoint 2> err || ! grep -qx 'found 2 errors' err; then
+  echo "two clauses are wrong"
+  cat err
+  exit 1
+fi
+
 # Without proofs, it needs a permission for its contract, and nothing checks that.
 takes keeps.rt src/main.rt
 sed -i '1i #![allow(unproved_code)]' midpoint/src/main.rt

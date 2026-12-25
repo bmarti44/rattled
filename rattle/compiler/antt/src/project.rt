@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a check can describe some of its definitions.
+// Changed by the Rattled project: a check can describe some of its definitions, and gives
+// each error once.
 
 //! What one check takes and gives.
 
@@ -756,7 +757,11 @@ impl Project {
         for index in 0..facade::error_count(&report) {
             let error = facade::error_at(&report, index);
             let id = facade::location_id(&error);
-            errors.push(read_error(&error, locations.find(id).or(large_locations.find(id))));
+            let error = read_error(&error, locations.find(id).or(large_locations.find(id)));
+            // A clause's text is sent twice, for its contract and for what has to agree with that.
+            if !errors.contains(&error) {
+                errors.push(error);
+            }
         }
         Err(errors)
     }
