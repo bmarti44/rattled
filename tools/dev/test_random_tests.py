@@ -177,7 +177,7 @@ class Pruning(unittest.TestCase):
 
 class Ending(unittest.TestCase):
     def test_what_our_programs_say_as_they_run_out(self):
-        for name in ("ran_out.txt", "tables_ran_out.txt"):
+        for name in ("ran_out.txt", "stack_ran_out.txt", "tables_ran_out.txt"):
             said = (Path(__file__).resolve().parents[2] / "rattle/tests" / name).read_bytes()
             ended = subprocess.CompletedProcess([], -5, b"", said)
             with self.subTest(name), mock.patch("subprocess.run", return_value=ended):

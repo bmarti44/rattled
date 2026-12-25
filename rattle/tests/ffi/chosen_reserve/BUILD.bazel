@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the test checks what the program says.
 
 load("//tests:defs.bzl", "OVERFLOWED", "program_test")
 
@@ -9,6 +10,7 @@ program_test(
     foreign_stack = 1 << 20,
     interpret = False,
     proved = False,
+    said = "//tests:stack_ran_out.txt",
     status = OVERFLOWED,
     deps = ["//tests/ffi/probes"],
 )

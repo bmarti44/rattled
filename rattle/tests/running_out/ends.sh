@@ -2,33 +2,42 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# ends.sh PROGRAM HOSTED JOINED: what they say as they run out of stack, wherever standard error leads.
+# ends.sh PROGRAM HOSTED JOINED LARGE_FRAME..: what they say as they run out of stack, wherever standard error leads.
 set -euo pipefail
 
 program=$1 hosted=$2 joined=$3
-expected=$(dirname "$0")/../ran_out.txt
+tests=$(dirname "$0")/..
 
-# ends STATUS STACK PROGRAM ERRORS: runs it with a stack of this many KiB, and this descriptor or `-` as standard error.
+# ends STATUS STACK PROGRAM ERRORS [ARGUMENT]: runs it with a stack of this many KiB, and this descriptor or `-` as
+# standard error.
 ends() {
     local status=0
-    (ulimit -s "$2"; exec 2>&"$4"; exec env --default-signal=PIPE "$3") || status=$?
+    (ulimit -s "$2"; exec 2>&"$4"; exec env --default-signal=PIPE "$3" "${@:5}") || status=$?
     [[ $status == "$1" ]] || { echo "$3 exited with $status, not $1, for $2 KiB and standard error $4"; exit 1; }
 }
 
-# says STACK PROGRAM
+# says EXPECTED STACK PROGRAM [ARGUMENT]
 says() {
-    ends 133 "$1" "$2" 3 3> "$TEST_TMPDIR/errors"
-    cmp "$expected" "$TEST_TMPDIR/errors"
+    ends 133 "$2" "$3" 3 "${@:4}" 3> "$TEST_TMPDIR/errors"
+    cmp "$tests/$1" "$TEST_TMPDIR/errors"
 }
 
-says 8192 "$program"
-says 8192 "$hosted"
-says 8192 "$joined"
+says stack_ran_out.txt 8192 "$program"
+says stack_ran_out.txt 8192 "$hosted"
+says stack_ran_out.txt 8192 "$joined"
+says ran_out.txt 8192 "$joined" no-memory
+
+# Where a large frame would end, there may be something else. So these say that it was the stack, or the common line.
+for large in "${@:4}"; do
+    ends 133 8192 "$large" 3 3> "$TEST_TMPDIR/errors"
+    cmp "$tests/stack_ran_out.txt" "$TEST_TMPDIR/errors" || cmp "$tests/ran_out.txt" "$TEST_TMPDIR/errors"
+done
+
 ends 133 8192 "$program" -
 ends 133 8192 "$hosted" -
 
-# So little stack is refused before `main`.
-says 64 "$hosted"
+# So little stack is refused before `main`, and before any stack has a limit.
+says ran_out.txt 64 "$hosted"
 ends 133 64 "$hosted" -
 
 # A pipe whose reader has gone. A program ignores SIGPIPE, but not yet as it starts, and a library leaves that to its host.
