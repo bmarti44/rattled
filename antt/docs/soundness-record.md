@@ -32,8 +32,8 @@ By layer and month:
 | the new kernel's | | | 5 in Dec | **4**: closed proofs of ⊥ | Dec 14 | 0 | 0 |
 | reading of text | 4 | 1 | 5 | 0, but one read as a proof of false | Nov 27 | 0 | 1 host's text that reads otherwise |
 | the cache | 0 | 14 | 53, and 61 in Dec | **21**: a root whose look fails, old parts that could not be moved away, a file that passes for another by a literal, a made collision of a checksum, seven mixes of checked files from two states of the sources or two roads, a race of threads over a warm cache, two stale lists of a facade's axioms, two extensions of a host over one folder (N4), two ways in which an axiom reads otherwise in another run, a Rust host in a race with a rebuild, a host's session that only prints, two runs of `antt check` in a race over one cache folder, and a kept folder whose lower modules were checked apart (in a run that fails on a refusal further down, or a host's build over parts) | Dec 16 | 1, as terms that differ and convert | **4 false statements** (above); a stale yes that is left of the host's race (its first check, raced by its own tooling); 2 plug-ins that break their contract; 20 stale or other answers than a fresh check's; 1 class with no known case; 1 rule not asked of a host's later module |
-| the elaborator | 10 | 10 | 141, and 144 in Dec | **4**: a mount that was served another folder, a name that fell back on a field, two ways in which an operator is read as another, one of which stands for a class | Dec 15 | 3 in audits, 1 in everyday use | **3 false statements** (above); 60 texts that read otherwise; 51 harmless |
-| the new elaborator's own | | | 139 in Dec | **1**: an axiom that reads two ways | Dec 15 | 0 | 72 texts that read otherwise; 1 stale; 27 harmless |
+| the elaborator | 10 | 10 | 141, and 144 in Dec | **4**: a mount that was served another folder, a name that fell back on a field, two ways in which an operator is read as another, one of which stands for a class | Dec 15 | 3 in audits, 1 in everyday use | **3 false statements** (above); 58 texts that read otherwise; 51 harmless |
+| the new elaborator's own | | | 139 in Dec | **1**: an axiom that reads two ways | Dec 15 | 0 | 71 texts that read otherwise; 1 stale; 27 harmless |
 
 ## 1. The kernel's admissions, from text
 
@@ -240,7 +240,7 @@ These were found in the new elaborator alone, on made-up text, and reached the t
 | R126 | Dec 13 | past a bound on fruitless work a blank takes the spelling of a later stuck type, so through a tactic a value moves | S | open (listed) |
 | R127 | Dec 13 | two names of modules that were chosen to share a hash give two definitions one rank, so the order of admission decides which unfolds first, and a tactic's call beneath an allowed axiom makes it state ⊥ in some runs from source | F | Dec 13: such a clash stops the check |
 | R128 | Dec 13 | a proof that two calls drop takes the first argument that was noted beside it, so through a tactic a value goes by the order of arguments or of `let`s | S | open (listed) |
-| R129 | Dec 13 | at a family whose index is a coercion over a path field, a compiled case names the outer variable for its own, so a clause means another term | S | open (fix) |
+| R129 | Dec 13 | at a family whose index is a coercion over a path field, a compiled case names the outer variable for its own, so a clause means another term | S | Dec 24: refused |
 | R130 | Dec 13 | past a share of steps a blank takes another spelling, which matches, derived definitions and the rule for fields read as text, so an eliminator or a type turns on a count | S | open (listed) |
 | R131 | Dec 13 | behind an applied name a library that is mounted there gets nothing from the line, so its instance is looked up anew, and the type is another | S | open (as designed): refused behind a module since Dec 24, but an item that a module passes on with no arguments is looked up anew at its use |
 | R132 | Dec 14 | in the last try of `search` with its goal written out, a count at the default depth can choose the value at data | S | open (listed): also at a path in a type with loops, or in a universe, with no count and no note |
@@ -520,7 +520,7 @@ Outputs of two states of the sources, mixed by a build, are left to the build.
 | E85 | Nov 28 | `grw` hands out a term whose type isn't the goal, and under `unfold … in` a dropped call is admitted unproved | N | Nov 28 |
 | E86 | Nov 28 | `grw` skips a left side that is still open, so a value moves with a written implicit | S | Dec 11: gone with the old elaborator |
 | E87 | Nov 28 | `rw` rewrites by another entry where its call is made in place than where it has a task, and a written implicit can change the road | S | Dec 8 |
-| E88 | Nov 28 | a tuple is a box at a composite type and a pair where that type has computed to a product, so a text and its instance can differ | S | open (ask) |
+| E88 | Nov 28 | a tuple is a box at a composite type and a pair where that type has computed to a product, so a text and its instance can differ | S | open (as designed): refused between a composite type and a product since Dec 24, but where the base or a side of a composite type is one itself, the pair is a box at both |
 | E89 | Nov 28 | an implicit behind a face is inserted or not by whether the face holds, so a text and its instance differ | S | Nov 28 |
 | E90 | Nov 28 | a false refusal for scope drops an instance that fits, so one of two is taken, and which one moves between spellings that convert | S | Nov 29 |
 | E91 | Nov 28 | a call in place finds computed what the solving of a blank computed, so under `first_of` with a ceiling a value moves with whether the blank is written | S | Dec 11: gone with the old elaborator |
@@ -539,7 +539,7 @@ Outputs of two states of the sources, mixed by a build, are left to the build.
 | E104 | Nov 28 | `simp` asks "no step" of the place as written, so under a listed loop or automorphism a closed value moves with an abbreviation | S | open (listed) |
 | E105 | Nov 28 | an `open` over a bare name looks its instance up again at each use, so a use can be the field of another value than the line opened | S | Nov 28: the instance; a refusal stays |
 | E106 | Nov 28 | a value that `grind` or `grind_qf` finds at a sum moves with `--step-limit` alone | S | Nov 28 |
-| E107 | Nov 28 | the value that `grind`, `grind_qf` or `search` chooses at a goal with several inhabitants moves with an `abbrev`, with η or with the place of binders | S | open (listed) |
+| E107 | Nov 28 | the value that `grind`, `grind_qf` or `search` chooses at a goal with several inhabitants moves with an `abbrev` or an `unfolding` line, with η or with the place of binders | S | open (listed) |
 | E108 | Nov 28 | an edit that `antt info` hands out brings an instance, which moves the statement of another declaration that has a hole | S | Nov 28 |
 | E109 | Nov 28 | a `let` round a dimension or a cofibration, as an entry of a tactic's list, reaches no kernel; an over-large level passes | N | Nov 28 |
 | E110 | Nov 28 | `simp` orders two `where` functions by their numbers as metavariables, so their order or an unused `let` moves a statement or a verdict | S | Nov 28 |
@@ -550,7 +550,7 @@ Outputs of two states of the sources, mixed by a build, are left to the build.
 | E115 | Nov 28 | `simp` and `rw` read a lemma about a `where` function otherwise than one about a top-level `abbrev` with the same clauses | S | open (listed): narrowed on Nov 28, 29 and Dec 1 |
 | E116 | Nov 28 | an `elim` as the value of a record's field reads its scrutinee outside the field's instance argument, so a global instance is taken | S | Nov 28 |
 | E117 | Nov 28 | a call's task lays a shared part outside the face under which it has its type, so a value moves with a spelling that converts | S | Nov 28 |
-| E118 | Nov 28 | whether a clause's `where` block sees the signature's last instance argument turns on how another clause binds it | S | open (listed): narrowed on Nov 28 |
+| E118 | Nov 28 | whether a clause's `where` block sees the signature's last instance argument turns on how another clause binds it | S | Dec 24: no text is known that does so (narrowed on Nov 28) |
 | E119 | Nov 28 | under a motive for each sort, a case whose name means constructors of two sorts takes both, and a pattern is dropped unread | S | Nov 28 |
 | E120 | Nov 28 | `elim e [ … ]` is read over or under the signature's next implicit by whether that is written, so a hypothesis has another type and a value moves | S | Nov 29 |
 | E121 | Nov 28 | under a catch-all, the first copy's recursion widens the others, so a term doesn't convert with the clauses written out, by the order of constructors | S | Dec 8; an absurd catch-all's block is left |
@@ -623,7 +623,7 @@ Outputs of two states of the sources, mixed by a build, are left to the build.
 | E188 | Dec 11 | a plug-in's or-else leaves the text after a refused call unread | N | Dec 11: gone with the old elaborator |
 | E189 | Dec 11 | `use (M z) as Prim` among declarations makes `package.Prim.x` mean that module's `x` | S | Dec 11: gone with the old elaborator |
 | E190 | Dec 11 | a record and an applied module under one name are read by the order of lines, or by their first leaf | S | open (listed): narrowed on Dec 12 and 15 |
-| E191 | Dec 11 | inside its block a whole path to a constructor takes the block's parameter at an open type | S | open (listed): also in operator form |
+| E191 | Dec 11 | inside its block a whole path to a constructor takes the block's parameter at an open type | S | Dec 24 |
 | E192 | Dec 11 | `use` lines that compose to a level past the bound lose the line in silence | S | Dec 11: gone with the old elaborator |
 | E193 | Dec 11 | a call in a type under `∨` is made on each side, and the terms are not compared | N | open (listed) |
 | E194 | Dec 11 | a `use` line in a block names a module that an `open` further down covers | N | open (listed) |
@@ -709,7 +709,7 @@ Outputs of two states of the sources, mixed by a build, are left to the build.
 | E274 | Dec 13 | a refusal inside an operator's hole or before an operand, such as a missing fixity, is dropped where another operator fits, so a text that the rules of operators refuse is read another way in silence; in an allowed axiom's statement, after a fixity line was dropped below, ⊥ is accepted from source | F | Dec 14: a missing fixity chooses no reading; a clash of declared levels in a longer operator's hole has one reading by the levels, as specified |
 | E275 | Dec 13 | where a type's derived definitions meet a limit, or the type is refused, a path to a member goes on into the module of that name; the check fails, but queries answer | S | open (listed) |
 | E276 | Dec 13 | a tactic's name among arguments is read as a call where a trial parse is refused, so a text means another term | S | Dec 14 |
-| E277 | Dec 13 | an `unfolding` line turns which side of an index equation a match solves, so a value moves along a loop | S | open (listed) |
+| E277 | Dec 13 | an `unfolding` line turns which side of an index equation a match solves, so a value moves along a loop | S | open (as designed): the two functions are provably equal, as long as the right side means the same term under both lines |
 | E278 | Dec 13 | where a name is a type and a module, a path that a host lends behind it is passed by in operator form, so a value is another | S | open (listed) |
 | E279 | Dec 13 | a plug-in's bracket and an operator of that spelling in one header are not refused, and the plug-in's is taken | N | open (listed) |
 | E280 | Dec 14 | it stands for a class (see the head of this page); its own case: an operator that is hidden, covered further down or refused by a host leaves the table of operators, or a refused one stays and lends its level, so the text is read another way in silence, where the rules mean to refuse it; in or beneath an allowed axiom's statement ⊥ is accepted from source | F | open (listed): four cures were tried, and each refuses a notation that is defined from its own signs |
