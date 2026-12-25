@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The scripts that only GitHub's machines run, as far as they can be tested without one."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -17,6 +19,7 @@ CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
 import diff  # noqa: E402
 import measure  # noqa: E402
+import projects  # noqa: E402
 import second_reading  # noqa: E402
 
 
@@ -37,6 +40,26 @@ class Scripts(unittest.TestCase):
             for _ in range(3):
                 meter.sample()
         self.assertEqual(meter.parts[0]["disk_gib"], 8.5)
+
+    def test_which_differences_of_other_projects_are_expected(self):
+        good, bad = {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "NO RESULT"}}
+        for listed, upstream, ours, expected in [
+            ({}, good, good, True),
+            ({}, good, bad, False),
+            ({}, bad, good, False),
+            ({}, bad, bad, False),
+            ({}, good, {}, False),
+            ({"differs": "our rule", "lost": 1}, good, bad, True),
+            ({"differs": "our rule", "lost": 0}, good, bad, False),
+            ({"differs": "our rule", "lost": 1}, good, good, False),
+            ({"skipped": "too large"}, {}, {}, True),
+        ]:
+            project = {"repository": "x/y", **listed}
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "projects.json").write_text(json.dumps([project]))
+                Path(folder, "0.json").write_text(json.dumps({**project, "upstream": upstream, "ours": ours}))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertIs(projects.compare(folder), expected, (listed, upstream, ours))
 
     def test_the_largest_process(self):
         with tempfile.TemporaryDirectory() as proc:

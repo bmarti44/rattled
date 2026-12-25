@@ -107,7 +107,8 @@ def results(events, targets, ended):
     for event in all_events(events):
         if summary := event.get("testSummary"):
             seconds = round(int(summary.get("totalRunDurationMillis", 0)) / 1000, 1)
-            found[event["id"]["testSummary"]["label"]].update(status=summary["overallStatus"], seconds=seconds)
+            # Another module's label can have a second form here.
+            found.setdefault(event["id"]["testSummary"]["label"], {}).update(status=summary["overallStatus"], seconds=seconds)
         elif event.get("completed", {}).get("success"):
             label = event["id"]["targetCompleted"]["label"]
             if targets.get(label, "PASSED") != "PASSED":  # a test isn't done when it is built
@@ -115,7 +116,7 @@ def results(events, targets, ended):
         elif (result := event.get("testResult")) and result["status"] != "PASSED":
             for output in result.get("testActionOutput", []):
                 if output["name"] == "test.log":
-                    found[event["id"]["testResult"]["label"]]["log"] = lines_of(output)[-40:]
+                    found.setdefault(event["id"]["testResult"]["label"], {"status": "NO RESULT"})["log"] = lines_of(output)[-40:]
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines_of(action.get("stderr"))[:40]}
