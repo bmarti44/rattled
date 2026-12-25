@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: shows what a child's end does to a call that waits.
+
 -- SIGTERM, SIGQUIT and the like kill the process. A file can't hide behind one, or switch one off
 -- unseen.
 
@@ -23,13 +25,14 @@ from X86.Init use ◌==◌
 from X86.Std.List use countP, range
 from X86User.Abi.Elf use File
 from X86User.Abi.Signal use
-    SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSYS, SIGTRAP
+    SIGABRT, SIGBUS, SIGCHLD, SIGFPE, SIGILL, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSYS, SIGTRAP
+from X86User.Abi.Wait use CLD_EXITED
 from X86User.Exec.Load use load
 from X86User.Linux.Execve.Loaded use Launch
 from X86User.Linux.Host use boot
 from X86User.Linux.Interface use ExitStatus, Notice, Request, WorldAction
 from X86User.Linux.Signal.Pending use Disposition, State-disposition, dumpsCore, eqDisposition
-from X86User.Machine.Interface use OrError, notice, reply
+from X86User.Machine.Interface use OrError, U64, notice, reply
 from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
 from native.Bool use eqb
 from native.List use length
@@ -219,6 +222,70 @@ AsksTwice first =
 a_second_thread_may_repeat_a_call : WhenLoaded (loaded spawns) AsksTwice
 unfolding x86_user-specs-Proofs-Unfold-all proceed
 a_second_thread_may_repeat_a_call = (refl, refl, refl)
+
+-- ## The end of a child
+
+-- As it ends, Linux signals its parent, and names one of the parent's threads.
+abbrev child_ended : (named : ℕ) → WorldAction
+child_ended named =
+    to_us (record (from_outside SIGCHLD) { target = ofNat 64 named; code = some CLD_EXITED })
+
+-- How often the first thread calls, how many signals wait as this one has come, and how many later.
+abbrev after_child : (named : ℕ) → Process → ℕ × ℕ × ℕ
+after_child named waiting =
+    let sent = once_sent (child_ended named) waiting in
+    let last = later sent 200 in
+    (requests_of 0 last, length sent.kernel.pending, length last.kernel.pending)
+
+abbrev in_read : Machine → Process
+in_read first = later (in_world first) 100
+
+one_for_the_thread_is_dropped :
+    WhenLoaded (loaded reads) λ first. after_child 2 (in_read first) ≡ (1, 0, 0)
+unfolding x86_user-specs-Proofs-Unfold-all proceed
+one_for_the_thread_is_dropped = refl
+
+abbrev IsDroppedAtAnyTime : Machine → Type 0
+IsDroppedAtAnyTime first =
+    all
+      (λ time.
+        eqb (length (once_sent (child_ended 2) (later (in_world first) time)).kernel.pending) 0)
+      (range 90)
+    ≡ true
+
+one_is_dropped_at_any_time : WhenLoaded (loaded (masking 0 2 hang)) IsDroppedAtAnyTime
+unfolding x86_user-specs-Proofs-Unfold-all proceed
+one_is_dropped_at_any_time = refl
+
+-- The model keeps a signal that names no thread. It cuts the read short, is ignored, and the thread
+-- calls again. MIR doesn't, so `outside` can't let in each SIGCHLD.
+one_for_no_thread_repeats_a_call :
+    WhenLoaded (loaded reads) λ first. after_child 9 (in_read first) ≡ (2, 1, 0)
+unfolding x86_user-specs-Proofs-Unfold-all proceed
+one_for_no_thread_repeats_a_call = refl
+
+-- It may name a thread that has ended, if the model knows that this one didn't block it.
+abbrev with_ended : (last_mask : Option U64) → Process → Process
+with_ended last_mask now =
+    record now { kernel = record now.kernel { lastMasks = [ (ofNat 64 9, last_mask) ] } }
+
+one_for_an_ended_thread :
+    WhenLoaded (loaded reads)
+      λ first.
+        (after_child 9 (with_ended (some (ofNat 64 0)) (in_read first)) ≡ (1, 0, 0))
+        × (after_child 9 (with_ended none (in_read first)) ≡ (2, 1, 0))
+unfolding x86_user-specs-Proofs-Unfold-all proceed
+one_for_an_ended_thread = (refl, refl)
+
+-- If the process began with it blocked, it waits for good, whatever it names.
+a_blocked_one_only_waits :
+    WhenLoaded
+      (load (boot plain_host) reads (record launch { blocked = ofNat 64 (set_of SIGCHLD) })
+        (record { random = ofNat 128 0; pid = ofNat 64 2 }))
+      λ first.
+        (after_child 2 (in_read first) ≡ (1, 1, 1)) × (after_child 9 (in_read first) ≡ (1, 1, 1))
+unfolding x86_user-specs-Proofs-Unfold-all proceed
+a_blocked_one_only_waits = (refl, refl)
 
 -- ## One that is ignored, blocked or subscribed to excuses nothing
 
