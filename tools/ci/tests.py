@@ -23,8 +23,8 @@ from urllib.parse import unquote, urlparse
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 # About how long a test takes with what it needs built, by Bazel's time limit for it.
 WEIGHT = {"short": 1, "moderate": 3, "long": 10, "eternal": 60}
-# But some take a machine of their own: to prove a whole compiler takes two hours and 71 GB of disk, and each of these
-# tests runs for an hour with nothing beside it.
+# But some are a part of their own: each of these tests runs for an hour with nothing beside it, and to prove a whole
+# compiler takes one of GitHub's machines two hours and 71 GB of disk.
 COMPILERS = tuple(f"//compiler/cli/{name}:{name}" for name in ("bootstrap", "rattle", "verified"))
 LONG = ("//tests/programs:variants_test", "//tests/verdict:command_test", "//tests/verdict:other_module_test")
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
@@ -66,6 +66,14 @@ def hoped(rule, processor):
 def users(labels):
     """The labels that need each whole compiler. Bazel proves it for each of them, even for a test that only runs it."""
     return {compiler: labels & set(query(f"rdeps(//..., {compiler})")) for compiler in COMPILERS}
+
+
+def apart(labels, needed, parts):
+    """The sets of labels that are a part of their own. With two more parts than LONG has, all run on one large machine."""
+    long = [{test} for test in LONG]
+    if parts == len(long) + 2:  # The compiler's proofs wait for each other, and beside all else also for a processor.
+        return [*long, {label for label in labels if label.startswith("//compiler")}]
+    return [*needed.values(), *long]
 
 
 def part_of(weights, alone, part, parts):
@@ -176,7 +184,7 @@ def main(part, parts, *words):
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     if not named and (gone := {*COMPILERS, *LONG} - rules.keys()):
         return f"error: {min(gone)} is no target any more\n  Correct COMPILERS or LONG in tools/ci/tests.py"
-    chosen = rules if named else part_of(weights, [*needed.values(), *({test} for test in LONG)], int(part), int(parts))
+    chosen = rules if named else part_of(weights, apart(rules.keys(), needed, int(parts)), int(part), int(parts))
     targets = {label: hoped(rules[label], processor) for label in chosen}
     if named and NOT_RUN in targets.values():
         lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"

@@ -61,6 +61,27 @@ class OnGithub(unittest.TestCase):
         with mock.patch.multiple(upstream, all_targets=lambda named: rules, features=set, query=lambda _: []):
             self.assertIn(f"{upstream.LONG[-1]} is no target any more", upstream.main(1, 20))
 
+    def test_one_large_machine_runs_every_test_once(self):
+        needed = {compiler: {compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS}
+        weights = WEIGHTS | dict.fromkeys(chain(upstream.LONG, *needed.values()), 60)
+        for parts in (5, 21):
+            alone = upstream.apart(weights.keys(), needed, parts)
+            found = [upstream.part_of(weights, alone, part, parts) for part in range(1, parts + 1)]
+            self.assertEqual(sorted(chain(*found)), sorted(weights))
+            self.assertEqual([part for part in found if len(part) == 1], [[test] for test in upstream.LONG])
+            self.assertEqual(sum(not part.isdisjoint(upstream.COMPILERS) for part in map(set, found)), 1 if parts == 5 else 3)
+
+    def test_a_machine_of_our_own(self):
+        with mock.patch.object(on_github, "started", side_effect=SystemExit) as started:
+            for words, fields in (
+                (["--machine=big"], ["targets=", "machine=big"]),
+                (["--machine=big", "--norun_validations", "//compiler"], ["targets=--norun_validations //compiler", "machine=big"]),
+                (["//compiler"], ["targets=//compiler"]),
+            ):
+                with self.assertRaises(SystemExit):
+                    on_github.test(*words)
+                started.assert_called_with("tests.yml", *fields)
+
     def test_one_machine_proves_no_two_compilers(self):
         tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]
         for named, needed in ((tests, [[test] for test in tests]), (group, [group] * 3)):

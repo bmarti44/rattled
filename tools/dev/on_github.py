@@ -86,7 +86,7 @@ def conclusion(number, commit):
         time.sleep(EVERY)
 
 
-def started(workflow, field):
+def started(workflow, *fields):
     """Has GitHub run the workflow on the last commit. Returns whether it passed, its number, its address, and what ran."""
     if run("git", "status", "--porcelain"):
         raise SystemExit("FAIL: GitHub wouldn't see your uncommitted changes\n  Try: git commit")
@@ -94,7 +94,7 @@ def started(workflow, field):
     began = time.monotonic()
     if branch != "main":  # which only ./dev merge moves
         push(branch)
-    url = run("gh", "workflow", "run", workflow, "--ref", branch, "--raw-field", field).strip()
+    url = run("gh", "workflow", "run", workflow, "--ref", branch, *(f"--raw-field={field}" for field in fields)).strip()
     number = url.rpartition("/")[2]
     if not number.isdigit():
         raise SystemExit(f"FAIL: GitHub didn't say which run it started\n  Look: gh run list --workflow {workflow}")
@@ -125,10 +125,12 @@ def find(*targets):
 
 
 def test(*words):
-    if words and all(word.startswith("-") for word in words):
+    for_bazel = [word for word in words if not word.startswith("--machine=")]
+    if for_bazel and all(word.startswith("-") for word in for_bazel):
         raise SystemExit("FAIL: a run with an option for Bazel is only for the targets that you name")
     find(*(word for word in words if not word.startswith("-")))
-    passed, number, url, about = started("tests.yml", f"targets={' '.join(words)}")
+    machine = [word.removeprefix("--") for word in words if word not in for_bazel]
+    passed, number, url, about = started("tests.yml", f"targets={' '.join(for_bazel)}", *machine)
     about += "".join(f", with {word}" for word in words if word.startswith("-"))
     with tempfile.TemporaryDirectory() as folder:
         download = ["gh", "run", "download", number, "--pattern", "part-*", "--dir", folder]

@@ -45,9 +45,10 @@ Where only agents work, the main risk is one that gets a pass by weakening the g
 ### Fast
 
 - **An edited compiler is ready in minutes.** `tools/ci/get-compiler` gives each commit its compiler. It downloads the published one if the sources are the same. Otherwise the last published one builds it, together with the parts of it that come from Cargo and haven't changed.
-- **GitHub runs the tests,** always with the commit's own compiler. `./dev test TARGET` tests on one machine. `./dev test` splits the Bazel targets across twenty machines, and takes about two and a half hours. If AnTT or what runs its own gate has changed, and always on `main`, that gate runs too, and it takes three and a half. A change to `rattle/`, `antt/` or `x86-model/` goes in only after all of that has passed on its exact commit, so nothing repeats it at night.
+- **GitHub runs the tests,** always with the commit's own compiler. `./dev test TARGET` tests on one machine. `./dev test` runs all of upstream's tests and proofs on 21. If AnTT or what runs its own gate has changed, and always on `main`, that gate runs too, on three more. All of it takes [between two and three hours](https://github.com/bmarti44/rattled/actions/runs/51808649231), since some of GitHub's machines are 1.7 times as fast as others. A change to `rattle/`, `antt/` or `x86-model/` goes in only after all of that has passed on its exact commit, so nothing repeats it at night.
+- **One large machine is faster.** `./dev test --machine=LABEL` runs all of that on a machine of our own, which [`tools/ci/own-machine`](../tools/ci/own-machine) sets up. With 64 processors, an earlier form with the tests in three parts took [one hour](https://github.com/bmarti44/rattled/actions/runs/51828311701), 88 GiB of memory and 233 GiB of disk. The reference's tests run beside that now, and may take 25 GiB more. Take a new machine and a new random label for each run, also in place of `gh run rerun`. A job from an outside pull request could ask for a label that it has seen, and wait for it. So approve no such run while a runner waits, and see afterwards that `gh api repos/bmarti44/rattled/actions/runners` lists none.
 - **Bazel stays.** Its rules already limit an edit to its own crate and the final program. Another build system wouldn't help, because the time goes into rebuilding the compiler and proving again with it.
-- **Bazel has no shared cache.** The compiler is an input of every step, so a change to it leaves nothing to reuse. A cache would only help the other changes, and GitHub's holds 10 GB, while each of [the sixteen machines](https://github.com/bmarti44/rattled/actions/runs/51278133689) writes 12 to 85.
+- **Bazel has no shared cache.** The compiler is an input of every step, so a change to it leaves nothing to reuse. A cache would only help the other changes, and GitHub's holds 10 GB, while each of [sixteen machines](https://github.com/bmarti44/rattled/actions/runs/51278133689) writes 12 to 85.
 
 This is what the main steps took on GitHub's free machines, which have 4 processors and 16 GB. The memory includes swap, and the disk is the most that a step added. Each step leads to its run.
 
@@ -62,7 +63,7 @@ This is what the main steps took on GitHub's free machines, which have 4 process
 | [Recheck its verdict with both kernels](https://github.com/bmarti44/rattled/actions/runs/51229795526) | 11 | 6.4 | 0.5 |
 | [Prove the part of the compiler that upstream's recheck builds](https://github.com/bmarti44/rattled/actions/runs/51245709532), `//compiler/cli/verified` | 108 | 14.2 | 56.3 |
 | [Prove the whole compiler's Rattle code](https://github.com/bmarti44/rattled/actions/runs/51278133689), down to its intermediate code, and nine smaller targets | 138 | 16.3 | 71.5 |
-| [Run AnTT's own gate](https://github.com/bmarti44/rattled/actions/runs/51278133689) | 206 | 35.9 | 21.3 |
+| [Run AnTT's own gate](https://github.com/bmarti44/rattled/actions/runs/51789678657) on three machines | 81, 135 and 22 | 22.0 | 16.9 |
 
 ### Clean
 

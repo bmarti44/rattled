@@ -5,7 +5,8 @@
 ./dev check [PATH]    is the change right so far? PATH limits which crates are tested
 ./dev test [TARGET]   run Bazel tests, by default all, on GitHub with the compiler of your last commit. Options for
                       Bazel can stand before the targets. --norun_validations leaves out what a proved program or
-                      library that you name, or that a test runs, doesn't rest on, such as a program's own tests
+                      library that you name, or that a test runs, doesn't rest on, such as a program's own tests.
+                      With --machine=LABEL it runs on a large machine of our own, whose runners have that label
 ./dev diff [TARGET]   which functions of TARGET does that compiler make other MIR for than main's? By default //library/std
 ./dev review FILE     have Astra review this checkout by the prompt in FILE. A session's ID after it goes on with that one
 ./dev merge BRANCH    move main to the branch's last commit, if it keeps every rule

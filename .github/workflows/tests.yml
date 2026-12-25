@@ -1,10 +1,13 @@
 # Runs upstream's Bazel tests with the commit's own compiler, and builds all else that `bazel test`
-# would, since that checks proofs too: everything on twenty machines, or the named targets on one. It
+# would, since that checks proofs too: everything on 21 machines, or the named targets on one. It
 # records a result for each. All use one build of the compiler. With everything, the build of the
 # processor's model, the check of the reference and the reference's tests run too, and AnTT's own gate
 # if the commit's AnTT isn't main's. The last job passes if all of that has, and runs the tests that a
 # part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a change touches
 # one of upstream's folders, or what this runs through.
+#
+# With `machine`, the same runs side by side on one large machine of our own, which has a runner with
+# that label for each of the nine jobs. tools/ci/own-machine sets it up, anew for each run.
 
 name: Tests
 
@@ -13,6 +16,9 @@ on:
     inputs:
       targets:
         description: Bazel targets to test or build, if not all
+        default: ""
+      machine:
+        description: The label of a large machine of our own, if not GitHub's
         default: ""
 
 permissions:
@@ -24,7 +30,7 @@ defaults:
 
 jobs:
   compiler:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - name: Get the commit
@@ -47,12 +53,12 @@ jobs:
 
   test:
     needs: compiler
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.targets && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]') }}
+        part: ${{ fromJSON(inputs.targets && '[1]' || inputs.machine && '[1, 2, 3, 4, 5]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]') }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,7 +66,7 @@ jobs:
           persist-credentials: false
 
       - name: Make room, which takes 2 minutes and most targets don't need alone
-        if: ${{ !inputs.targets || contains(inputs.targets, '//compiler') }}
+        if: ${{ !inputs.machine && (!inputs.targets || contains(inputs.targets, '//compiler')) }}
         run: tools/ci/make-room 32
 
       - name: Get its compiler
@@ -92,12 +98,12 @@ jobs:
 
   antt:
     if: ${{ !inputs.targets }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2, 3]') }}
     steps:
       - name: Get the commit and main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,21 +119,21 @@ jobs:
             echo "needed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - if: ${{ steps.gate.outputs.needed }}
+      - if: ${{ steps.gate.outputs.needed && !inputs.machine }}
         run: tools/ci/make-room 40
 
-      - name: Run a third of AnTT's own gate
+      - name: Run this part of AnTT's own gate
         if: ${{ steps.gate.outputs.needed }}
         env:
           FMT_CHECK: 1
         run: |
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH # one of its checks needs this version's Unicode
           (cd antt && rustup toolchain install)
-          tools/ci/measure.py antt antt/devloop.sh --part=${{ matrix.part }}
+          tools/ci/measure.py antt antt/devloop.sh ${{ matrix.part != 'all' && format('--part={0}', matrix.part) || '' }}
 
   model:
     if: ${{ !inputs.targets }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 120
     env:
       ELAN: https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
@@ -166,14 +172,14 @@ jobs:
         env:
           ANTT: ${{ github.workspace }}/antt/target/release/antt
           RUN_UNDER: env # this machine is a sandbox already
-          JOBS: 4
+          JOBS: ${{ inputs.machine && 16 || 4 }}
         run: tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
 
   all-tests:
     name: all tests
     if: ${{ !inputs.targets }}
     needs: [test, antt, model] # and it is skipped if one of them fails
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - name: Get the commit
