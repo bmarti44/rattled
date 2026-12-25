@@ -1,0 +1,7 @@
+error: this type contains itself, or this `async fn` awaits itself
+ --> block_awaits_itself.rt:5:1
+  |
+5 | fn forever() -> impl Future<Output = ()> + Drop {
+  | ^
+
+found 1 error
