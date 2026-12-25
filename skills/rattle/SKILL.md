@@ -3,7 +3,7 @@ name: rattle
 description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
-<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, and it names `unchecked` and `--explain` too. -->
+<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, which helpers the library has already, and it names `unchecked` and `--explain` too. -->
 
 # Writing and proving Rattle
 
@@ -221,6 +221,34 @@ A library function's contract is in its source, as in `grep -Rn -A6 'fn swap' ra
 - A name in a clause's pattern binds a variable, so `Some LIMIT ↦ ..` is refused. Write `result ≡ Some types.LIMIT`. Write `_` for what the clause doesn't use. A `λ`, a `let` or a quantifier can't take the name of a parameter, or of another variable around it.
 
 A contract can be too weak and still prove. Cover each case of the result and the new state, then break the body on purpose and check that the build refuses it.
+
+## Helpers that you needn't write
+
+These are proved, and a caller's proof can use what they say. In a crate with `#![dialect(Rust)]`, `==` on slices and their methods that compare, search or sort are others, which say nothing.
+
+| To | Call | Its contract says |
+|---|---|---|
+| Append bytes | `out.extend_from_bytes(bytes)` | `out.new ≡ out.old ++ bytes.now` |
+| Append other `Copy` values, or make a `Vec` of them | `out.extend_from_copies(values)`, on a new `Vec` | The same. `extend_from_slice` and `to_vec` speak of clones instead |
+| Fill up to a length, or cut to it | `out.resize_with_copies(len, 0)` | The first `len` elements, then copies |
+| Append an integer's bytes | `out.extend_from_bytes(&n.to_le_bytes())` | Both parts are exact |
+| Take the lesser, the greater, or a value within bounds | `a.min(b)`, `a.max(b)`, `n.clamp(low, high)` | Which it is. `clamp` panics only if `low` is above `high` |
+| Drop a sign, or get a distance | `n.unsigned_abs()`, `a.abs_diff(b)` | The number, and neither can overflow |
+| Compare slices, or look in one | `a == b`, `bytes.contains(&b'x')`, `bytes.starts_with(b"ab")` | Whether it holds |
+| Cut off a start or an end | `strip_prefix`, `strip_suffix`, of a `&str` or a slice | What is left, or that it wasn't there |
+| Trim spaces | `text.trim()`, `bytes.trim_ascii()` | What is dropped, and that nothing more could be |
+| Split text | `text.split_once('=')`, `text.split(',')`, `text.lines()` | The first match, and which parts the iterator yields |
+| Class or case of an ASCII byte | `b.is_ascii_digit()`, `b.to_ascii_lowercase()`, `a.eq_ignore_ascii_case(&b)` | Exactly that |
+| Encode a character | `text.push(c)`, or `c.encode_utf8(&mut [0; 4])` | Its bytes in UTF-8 |
+| Make text from bytes | `str::from_utf8(bytes)`, `String::from_utf8_lossy(bytes)` | Whether they are text. The second leaves text as it is, and doesn't say what becomes of the rest |
+| Read a number from a `&str` | `text.parse::<u32>()` | The number, or that there is none. A `+` may stand in front |
+| Read a number from digits in bytes | `digits::read_decimal(bytes, most)`, `digits::read_hex_number(bytes, most)`, in `std::digits` | The number, or `None` if there is no digit, any other byte, or more than `most` |
+| Append a `u64` in decimal | `digits::push_decimal(&mut out, n)` | Its digits, with no zeros in front |
+| Turn bytes into hex digits, or back | `digits::push_hex(&mut out, bytes)`, `digits::read_hex(text)` | Two lowercase digits for each byte. Reading takes either case, or gives `None` |
+| Read or write an integer at a place that you have checked | `u32::from_le_bytes(copy_chunk_at(bytes, at))`, `*chunk_at_mut(bytes, at) = n.to_le_bytes()`, from `std::slice` | Which bytes, and what is there afterwards. The place has to fit. A crate without proofs needs `unsafe` for both, or the lines that check, under "Digits in bytes" in `rattle/library/std/README.md` |
+| Read a descriptor to its end, or exactly | `io::read_to_end(0, &mut bytes)`, `io::read_exact(0, &mut buffer)` | Which bytes came, and that no other call was made. Each makes at least one system call, so read many small pieces at once |
+| Write all of a buffer | `io::write_all(1, bytes)` | The same, for what was sent. Each makes at least one system call, so gather small pieces in a `Vec` first |
+| Get random bytes, for a key or an id | `io::fill_random(&mut buffer)` | All of them came from Linux, or it is an error |
 
 ## What to copy
 
