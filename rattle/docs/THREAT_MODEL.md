@@ -28,6 +28,8 @@ We trust the front end to read source and contracts, the statements of the theor
 
 Assume a modelled x86-64-v3 processor, any extra features required by the verdict and Linux behaving as 6.18 intends. Check the [operating conditions](THREAT_MODEL_DETAILS.md#the-machine), including the loader, limits, signals, open descriptors 0–2, no debugger or outside changes to memory, and no special files such as `/proc/self/mem`. A proved executable takes these on trust.
 
+A program can start another process. A verdict covers that it asked for one, and the answer that it got. The process begins as a copy, with the same memory and open files. We prove nothing of what it does, which program it runs, or whether it gets to run one, and assume that it doesn't harm this one.
+
 ## With foreign code
 
 Imported contracts are assumptions. A false one can void even memory safety. The verdict covers [MIR alone](THREAT_MODEL_DETAILS.md#with-foreign-code). The hosted executable, foreign code and second link remain trusted. `rattle_join` gives no verdict.

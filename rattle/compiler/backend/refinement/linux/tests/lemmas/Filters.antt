@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: a program may start another process.
+
 -- A program that only writes is covered under a filter that passes little else, and a file that
 -- makes another call is killed there.
 
@@ -54,8 +56,12 @@ is_among numbers call = any (eqb (number call)) numbers
 abbrev number_of : Entry → ℕ
 number_of it = Listed.number it.1
 
+-- Those that Linux's table for MIR doesn't have.
+abbrev other_calls : List ℕ
+other_calls = [ 9, 11, 13, 14, 24, 25, 28, 56, 57, 60, 97, 99, 202 ]
+
 abbrev every_call : List ℕ
-every_call = [ 9, 11, 13, 14, 24, 25, 28, 56, 60, 97, 99, 202 ] ++ map number_of allowed
+every_call = other_calls ++ map number_of allowed
 
 has_a_number : (n : ℕ) (fits : Entry → Bool) (entries : List Entry)
     → is_some
@@ -75,19 +81,27 @@ suits n args it =
     (not (has_no_address it) || lacks_address n (map toNat args))
     && has_command it (low_halves args)
 
-report_or_listed : (n : ℕ) (args : List U64) {name : String}
+abbrev IsUnlisted : ℕ → String → Type 0
+IsUnlisted n name =
+    ((n ≡ 57) × (some "start_process" ≡ some name)) ⊎ ((n ≡ 328) × (some "report" ≡ some name))
+
+unlisted_or_listed : (n : ℕ) (args : List U64) {name : String}
     → name_or_report n args ≡ some name
-    → ((n ≡ 328) × (some "report" ≡ some name)) ⊎ (name_in n args ≡ some name)
+    → IsUnlisted n name ⊎ (name_in n args ≡ some name)
 unfolding number numbers
-report_or_listed n args {name} =
-    either (eqb n 328) (has_report_form (map (argNat args) [ 0, 2, 3, 4, 5 ])) (name_in n args) refl
+unlisted_or_listed n args {name} =
+    either (eqb n 57) (eqb n 328) (has_report_form (map (argNat args) [ 0, 2, 3, 4, 5 ]))
+      (name_in n args) refl refl
   where
-    either : (is_its has_words : Bool) (listed : Option String)
-        → eqb n 328 ≡ is_its
-        → cond (is_its && has_words) (some "report") listed ≡ some name
-        → ((n ≡ 328) × (some "report" ≡ some name)) ⊎ (listed ≡ some name)
-    either true true _ same named = inl (grind_qf only same, named)
-    either _ _ _ _ named = inr named
+    either : (starts reports has_words : Bool) (listed : Option String)
+        → eqb n 57 ≡ starts
+        → eqb n 328 ≡ reports
+        → cond starts (some "start_process") (cond (reports && has_words) (some "report") listed)
+          ≡ some name
+        → IsUnlisted n name ⊎ (listed ≡ some name)
+    either true _ _ _ same _ named = inl (inl (grind_qf only same, named))
+    either false true true _ _ same named = inl (inr (grind_qf only same, named))
+    either false _ _ _ _ _ named = inr named
 
 takes_one_of_them : (operation : Builtin) (call : Sysno) (args : List U64)
     → IsCallFor operation call args
@@ -107,11 +121,11 @@ takes_one_of_them (on_world (wait _ _ true)) _ _ member =
 takes_one_of_them (on_world (wake _ _)) _ _ same = ap (is_among every_call) same
 takes_one_of_them (spawn _ _) _ _ member = of_member (is_among every_call) _ member refl
 takes_one_of_them (system_call _ _) call args named =
-    elim (report_or_listed (number call) args named.0) [
-      | inl (is_its, _) ↦ ap (λ it. any (eqb it) every_call) is_its
+    elim (unlisted_or_listed (number call) args named.0) [
+      | inl (inl (is_its, _)) ↦ ap (λ it. any (eqb it) every_call) is_its
+      | inl (inr (is_its, _)) ↦ ap (λ it. any (eqb it) every_call) is_its
       | inr is_listed ↦
-          in_the_rest (eqb (number call)) [ 9, 11, 13, 14, 24, 25, 28, 56, 60, 97, 99, 202 ]
-            (map number_of allowed)
+          in_the_rest (eqb (number call)) other_calls (map number_of allowed)
             (has_a_number (number call) (suits (number call) args) allowed (ap is_some is_listed))
     ]
 takes_one_of_them _ _ _ never = absurd never
@@ -163,8 +177,9 @@ hello_needs_no_more call args (inr (operation, reached, is_for)) =
         → IsCallFor it call args
         → is_among seven_calls call ≡ true
     for_its (system_call _ _) is_write named =
-        elim (report_or_listed (number call) args (named.0 ∙ ap some (sym is_write))) [
-          | inl (_, never) ↦ absurd (false≢true (ap names_write never))
+        elim (unlisted_or_listed (number call) args (named.0 ∙ ap some (sym is_write))) [
+          | inl (inl (_, never)) ↦ absurd (false≢true (ap names_write never))
+          | inl (inr (_, never)) ↦ absurd (false≢true (ap names_write never))
           | inr is_listed ↦ if_write (number call) args is_listed
         ]
     for_its (reserve _) _ never = absurd never

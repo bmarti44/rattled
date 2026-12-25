@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a program may wait for one child, and kill a process.
+-- Changed by the Rattled project: a program may start a process, wait for one child, and kill a
+-- process.
 
 -- Every call that the x86 model knows, and whether a program may make it.
 --
@@ -557,7 +558,8 @@ left_out = [
       Sysno.get_robust_list, Sysno.rseq, Sysno.arch_prctl ],
   -- It is harmless, but the model answers it itself, and its trace has no call to match MIR's.
   [ Sysno.membarrier ],
-  -- The theorem is about one process that runs one program.
+  -- The theorem is about one process that runs one program. `start_process` makes a `fork`, whose
+  -- child stays outside. It shares neither memory, handlers nor the table of descriptors.
   [ Sysno.fork, Sysno.vfork, Sysno.execve, Sysno.execveat ],
   -- `waitid` replaces it. Some of the numbers that this one takes stand for any child, or a group.
   [ Sysno.wait4 ],

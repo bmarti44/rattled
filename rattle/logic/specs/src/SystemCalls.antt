@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a call may start another process.
 
 -- How a crate describes a system call that it makes. The link checks this against the platform's table.
 
@@ -75,6 +76,10 @@ pub data CallSignature : Type 0 where
   takes_header : (fills : Bool) (may_pass : (argument : ℕ → ℕ) → Bool) → CallSignature
   -- It takes a directory, a path, options, a name, and a header with the value that it fills or sends.
   takes_attribute : (fills : Bool) → CallSignature
+  -- It starts another process. It takes a block that says what to do there, and the block's size.
+  -- It reads the whole block, and shows none of it. It answers the child's number or a negated
+  -- error number.
+  starts_process : CallSignature
   -- It takes a status and stops the program.
   stops_program : CallSignature
 
@@ -123,6 +128,7 @@ parameters_of (returns_word parameters _) = parameters
 parameters_of (takes_buffers _ _) = []
 parameters_of (takes_header _ _) = []
 parameters_of (takes_attribute _) = [ sends_string, sends_string ]  -- only for `HasForms`
+parameters_of starts_process = []
 parameters_of stops_program = [ takes_u8 ]
 
 -- A platform may check even an empty buffer's address, so that has to be 1. Only `sending` and
@@ -274,6 +280,7 @@ passes (returns_word _ may_pass) arguments = may_pass λ index. get_or arguments
 passes (takes_buffers _ _) _ = false  -- `LoadsList` gives its footprint instead
 passes (takes_header _ _) _ = false
 passes (takes_attribute _) _ = false
+passes starts_process _ = false
 passes stops_program _ = true
 
 abbrev pub is_a_size : Parameter → Bool
@@ -530,6 +537,15 @@ LoadsList target row (takes_attribute fills) =
       (row.header operands ≡ record { start = start; size = word_bytes target + 8 })
       × ((row.list header operands).size ≡ 0)
       × ((list : Bytes) → row.footprint header list operands ≡ some (attribute_footprint fills it))
+LoadsList target row starts_process =
+    (block : Pointer) (size : ℕ)
+    → 0 < size
+    → let operands = [ ptr block, size_operand target size ] in
+      (row.header operands ≡ record { start = block; size = size })
+      × ((header : Bytes) → (row.list header operands).size ≡ 0)
+      × ((header list : Bytes)
+          → row.footprint header list operands
+            ≡ some (record { arguments = []; sent = []; filled = [] }))
 LoadsList _ row _ =
     (header : Bytes) (operands : List Value)
     → ((row.header operands).size ≡ 0) × ((row.list header operands).size ≡ 0)
@@ -612,6 +628,8 @@ IsAnswer (takes_header _ _) _ (negsuc error) = error < 4095
 IsAnswer (takes_attribute fills) call (pos count) =
     count ≤ cond fills (length (get_or call.received 0 [])) 0
 IsAnswer (takes_attribute _) _ (negsuc error) = error < 4095
+IsAnswer starts_process _ (pos child) = 0 < child × child < 0x8000_0000
+IsAnswer starts_process _ (negsuc error) = error < 4095
 IsAnswer stops_program _ _ = Unit {0}
 
 abbrev pub is_an_exit : CallSignature → Bool
@@ -620,6 +638,7 @@ is_an_exit (returns_word _ _) = false
 is_an_exit (takes_buffers _ _) = false
 is_an_exit (takes_header _ _) = false
 is_an_exit (takes_attribute _) = false
+is_an_exit starts_process = false
 is_an_exit stops_program = true
 
 pub record HasCallAs (reports : Bool) (target : Target) (table : String → Option SystemCall)
