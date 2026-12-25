@@ -1,0 +1,18 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A listener's backlog of 128 can be changed, since Linux takes a second `listen` on the same socket.
+
+#![dialect(Rust)]
+
+use std::io;
+use std::net::TcpListener;
+use std::os::fd::AsRawFd;
+use std::os::linux;
+
+fn main() -> io::Result<()> {
+    let listener = TcpListener::bind("0.0.0.0:0")?;
+    assert_eq!(linux::listen(listener.as_raw_fd() as u32, 4000), 0);
+    assert!(listener.local_addr()?.port() != 0);
+    Ok(())
+}

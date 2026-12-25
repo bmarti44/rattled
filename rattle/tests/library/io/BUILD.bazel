@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the test of whole reads and random bytes is new.
+# Changed by the Rattled project: the tests of whole reads and random bytes, and of a listener's backlog, are new.
 
 load("//tests:defs.bzl", "PANICKED", "program_test")
 
@@ -126,5 +126,13 @@ program_test(
     output = "vectored.stdout",
     root = "vectored.rs",
     status = PANICKED,
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "backlog",
+    srcs = ["backlog.rt"],
+    interpret = False,
+    root = "backlog.rt",
     deps = ["//library/std"],
 )
