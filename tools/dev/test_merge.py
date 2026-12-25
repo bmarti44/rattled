@@ -27,6 +27,7 @@ def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(I
 class Refusals(unittest.TestCase):
     def test_a_good_one(self):
         self.assertEqual(refused(), "")
+        self.assertNotIn("intent", refused(comments=["Intent: yes, goals 1 and 3"]))
 
     def test_behind_main(self):
         self.assertIn("newest main", refused(contains_main=False))
