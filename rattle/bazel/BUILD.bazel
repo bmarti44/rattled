@@ -1,9 +1,11 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the folder that a release has.
 
 load(":limits.bzl", "LIMITS", "limit")
 load(":logic.bzl", "logic")
 load(":proofs.bzl", "checked_logic")
+load(":release.bzl", "release")
 
 # The compiler that the rules run.
 label_flag(
@@ -124,4 +126,13 @@ checked_logic(
     base = ":checked_logic",
     logic = ":linux_logic",
     visibility = ["//visibility:public"],
+)
+
+# It copies 3 GB, so only a release and the test of ../rattle-run make it.
+release(
+    name = "release",
+    crates = ["//library/" + name for name in ["core", "os", "access", "heap", "global", "alloc", "std"]],
+    logic = ":checked_linux_logic",
+    tags = ["manual"],
+    visibility = ["//tests/release:__pkg__"],
 )
