@@ -118,6 +118,12 @@ esac
   --build_event_json_file="$work/events" "//$package:$program" ||
   refuse "it doesn't build, or a proof of it fails"
 
+# What a crate's rule can choose that changes what its source means. No option can, since this command takes none.
+settings=$("${bazel[@]}" query "${common[@]}" --noimplicit_deps --output=build "deps(//$package:$program)" | awk '
+  /^  name = / { split($0, parts, "\""); name = parts[2] }
+  /^  (crate_edition|crate_env|crate_features|debug_assertions) = / && name !~ /\.tests$/ { sub(/,$/, ""); print "  " name ":" substr($0, 2) }
+' | sort -u) || refuse "Bazel doesn't say which settings the crates have"
+
 root=$("${bazel[@]}" info "${options[@]}" execution_root)
 made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/$package/$program
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
@@ -203,6 +209,8 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
   fi
   echo "proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
   echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. What it states is the compiler's word."
+  echo "settings: x86-64 Linux, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
+  [ -z "$settings" ] || echo "$settings"
   axioms=$({ cat "$listed.names"; [ -z "$foreign" ] || echo "$foreign"; } | paste -sd' ')
   echo "axioms: ${axioms:-none}"
   [ -z "$foreign" ] || {

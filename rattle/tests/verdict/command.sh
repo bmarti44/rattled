@@ -168,7 +168,7 @@ archive_override(
 END
 cat > tool/BUILD.bazel << 'END'
 load("@rattle//bazel:rules.bzl", "rattle_binary")
-rattle_binary(name = "tool", deps = ["@half//half", "@rattle//library/std"])
+rattle_binary(name = "tool", crate_features = ["loud"], deps = ["@half//half", "@rattle//library/std"])
 END
 printf '#[never_panics]\nfn main() -> u8\n    ensures { result ≡ 3 }\n{\n    half::half_of_six()\n}\n' > tool/src/main.rt
 git init -q
@@ -184,6 +184,7 @@ git add -A
 git commit -qm "Its lock"
 ours=$(git -C "$work/copy" rev-parse HEAD)
 gives //tool "library, logic and rules: Rattled's, commit $ours"
+grep -qxF '  tool: crate_features = ["loud"]' "$work/output"
 status=0
 build/verdicts/tool/tool.verdict/tool || status=$?
 [ $status = 3 ]
