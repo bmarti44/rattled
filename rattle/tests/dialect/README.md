@@ -43,6 +43,8 @@ In 2021, `into_iter()` on a boxed slice is refused, since it gives references th
 
 `gen` is a name in 2021 and a keyword in 2024, as in Rust. Rust takes `r#gen` for the same name, but here they are two. So a file of 2021 that has `r#gen` anywhere reads each plain `gen` as a keyword, and a crate of 2024 can't name the `gen` of an older one. Write one of them throughout.
 
+In 2021, an `extern "C"` block needs no `unsafe`. Calling what it declares does, as in Rust.
+
 The rest of 2024 holds in 2021 too:
 
 - **An `$e:expr` matches `_` and `const { .. }`,** so a macro can take an earlier rule. `$e:expr_2021` is refused.

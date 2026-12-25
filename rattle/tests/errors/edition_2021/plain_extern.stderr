@@ -1,0 +1,19 @@
+error: this kind of item can't have that modifier, visibility or derive
+ --> plain_extern.rs:8:13
+  |
+8 |     safe fn labs(number: i64) -> i64;
+  |             ^^^^
+
+error: this kind of item can't have that modifier, visibility or derive
+ --> plain_extern.rs:9:15
+  |
+9 |     unsafe fn llabs(number: i64) -> i64;
+  |               ^^^^^
+
+error: what an `extern "C"` or `extern "Rattle"` block declares is assumed, so it must be `unsafe`
+  --> plain_extern.rs:12:8
+   |
+12 | extern "Rattle" {
+   |        ^^^^^^^^
+
+found 3 errors
