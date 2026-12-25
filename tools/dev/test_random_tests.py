@@ -66,23 +66,36 @@ class Pruning(unittest.TestCase):
         with self.assertRaisesRegex(random_tests.Stuck, "^.'refused'"):
             random_tests.blank_refused(self.program, '{"level": "error", "spans": []}')
 
-    def test_rust_names_the_line_that_rattle_does_not(self):
-        report = self.error(random_tests.DIALECT)
-        span = {"file_name": "cases.rs", "line_start": self.lines.index("a();") + 1, "is_primary": True, "expansion": None}
-
-        def step(command, folder):
-            is_whole = "a();" in Path(folder, "cases.rs").read_text(encoding="utf-8").split("\n")
-            if command[0] != "rustc":
-                return report if is_whole else ""
-            return json.dumps({"level": "error", "spans": [span]}) if is_whole and rust_refuses and "cases" in command else ""
-
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(random_tests, "step", step):
-            before, rust_refuses = list(self.lines), False
+    def test_what_runs_the_cases_stays(self):
+        for line in (random_tests.RUN, random_tests.RUN_END):
             with self.assertRaisesRegex(random_tests.Stuck, "^.'Rattle refused it"):
+                random_tests.blank_refused(self.program, self.error(line))
+        random_tests.blank_refused(self.program, self.error("101 => case101::run(),"))
+        self.assertEqual(self.program.cases(), [102])
+
+    def test_rust_names_the_line_that_rattle_does_not(self):
+        report, before = self.error(random_tests.DIALECT), list(self.lines)
+
+        def compile(rust_blames):
+            def step(command, folder):
+                is_whole = "a();" in Path(folder, "cases.rs").read_text(encoding="utf-8").split("\n")
+                if command[0] != "rustc":
+                    return report if is_whole else ""
+                if not is_whole or not rust_blames or "cases" not in command:
+                    return ""
+                line = before.index(rust_blames) + 1
+                span = {"file_name": "cases.rs", "line_start": line, "is_primary": True, "expansion": None}
+                return json.dumps({"level": "error", "message": "no", "spans": [span]})
+
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(random_tests, "step", step):
                 random_tests.Compilers(".").compile(self.program, Path(folder))
+
+        for no_line_that_may_go in ("", random_tests.USE_LIBRARY, random_tests.RUN_END):
+            with self.assertRaisesRegex(random_tests.Stuck, "^.'Rattle refused it") as raised:
+                compile(no_line_that_may_go)
+            self.assertEqual(raised.exception.args[1], report)
             self.assertEqual(self.lines, before)
-            rust_refuses = True
-            random_tests.Compilers(".").compile(self.program, Path(folder))
+        compile("a();")
         self.assertEqual([line for line in before if line not in self.lines], ["a();"])
 
     def test_a_line_that_wants_a_proof_stays(self):
