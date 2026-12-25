@@ -7,14 +7,14 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 **Phase 3: no silent failures, and memory safe by default.**
 
 - [x] 1. The community's fixes for what blocks 1.0
-- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, and need `unsafe` where only a proof can tell. They say so when stack or memory runs out. Left: the listed ways past the compiler's own checks in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build), one in [unsafe code](rattle/docs/THREAT_MODEL_DETAILS.md#unsafe-code-can-use-freed-memory-where-you-wouldnt-expect-it) (`FE75`), and the need for a proof of unsafe code and contracts
+- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, need `unsafe` where only a proof can tell, and say so when stack or memory runs out. Unsafe code and contracts need a proof, or a line that says there is none. Left: two ways past the compiler's own checks in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) (`F24`, `F25`), and what a caller has to vouch for (`HO2` to `HO8`, `V13`)
 - [x] 3. Safe defaults
 - [ ] 4. The other rows that are open and silent
 - [ ] 5. No verdict that says too much
 - [ ] 6. No contract that says less than it seems to
 - [x] 7. The library's locks, in many orders of their threads
 
-**Next step:** a third batch for steps 2, 4, 5 and 6, on what [the known problems](docs/KNOWN_PROBLEMS.md) still list as open and silent. Each part has an independent judge, and all of it gets one full run.
+**Next step:** a fourth batch, on the 34 rows that [the known problems](docs/KNOWN_PROBLEMS.md) still list as open and silent: those two groups, ten differences in how the compiler guesses types, and fourteen texts that AnTT can read in two ways. Then the exit test, and Astra's review. Phase 4 is being prepared meanwhile.
 
 [Phase 2](#phase-2-fast-answers-that-agents-can-trust) waits for a week of random tests, which sets how many a night needs, and for Astra's last review. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
 
