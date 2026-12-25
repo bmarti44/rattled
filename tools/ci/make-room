@@ -5,13 +5,15 @@ set -euo pipefail
 
 grep -m1 'model name' /proc/cpuinfo
 nproc
-# 33 GB in half a minute, since the largest proof fills 71 GB beside 32 GB of swap.
-sudo rm -rf /usr/local/lib/android /usr/share/{dotnet,swift,miniconda} /usr/local/{.ghcup,julia*,share/powershell} \
-  /usr/lib/jvm /opt/hostedtoolcache/CodeQL /var/lib/docker
 sudo swapoff -a
 sudo fallocate -l "$1G" /mnt/more-swap
 sudo chmod 600 /mnt/more-swap
 sudo mkswap /mnt/more-swap > /dev/null
 sudo swapon /mnt/more-swap
+sudo rm -rf /usr/lib/jvm # Bazel looks for a Java there as it starts
+# 33 GB, since the largest proof fills 71 GB beside 32 GB of swap. It takes one to four minutes, and nothing needs the
+# room so soon, so the job goes on meanwhile.
+sudo rm -rf /usr/local/lib/android /usr/share/{dotnet,swift,miniconda} /usr/local/{.ghcup,julia*,share/powershell} \
+  /opt/hostedtoolcache/CodeQL /var/lib/docker > /dev/null 2>&1 &
 free -g
 df -h / /mnt

@@ -5,8 +5,9 @@
 
 A line of output such as "Stage 3" starts a new part. Memory is what the whole machine uses, swap
 included, and with each peak comes the process that had the most. It looks every 5 seconds and at the
-end of each part, so a shorter peak can be missed. The result goes to NAME.json and, on GitHub, to the
-run's summary.
+end of each part, so a shorter peak can be missed. Disk is what is in use above the least so far. While
+make-room still deletes, what the command writes stays partly hidden. The result goes to NAME.json and,
+on GitHub, to the run's summary.
 
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
 log and all results, if a command leaves GitHub's own agent too little to answer.
@@ -65,7 +66,7 @@ def disk_gib():
 
 class Meter:
     def __init__(self):
-        self.disk_before = disk_gib()
+        self.least_disk = disk_gib()
         self.parts = []
         self.lock = threading.Lock()
         self.start("before the first part")
@@ -82,7 +83,9 @@ class Meter:
             part = self.parts[-1]
             if (used := round(used_gib(), 1)) > part["memory_gib"]:
                 part.update(memory_gib=used, largest=largest())
-            part["disk_gib"] = max(part["disk_gib"], round(disk_gib() - self.disk_before, 1))
+            disk = disk_gib()
+            self.least_disk = min(self.least_disk, disk)
+            part["disk_gib"] = max(part["disk_gib"], round(disk - self.least_disk, 1))
             part["minutes"] = round((time.monotonic() - self.began) / 60, 1)
             return dict(part)
 

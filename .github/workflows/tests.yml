@@ -65,8 +65,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Make room, which takes 2 minutes and most targets don't need alone
-        if: ${{ !inputs.machine && (!inputs.targets || contains(inputs.targets, '//compiler')) }}
+      - if: ${{ !inputs.machine }}
         run: tools/ci/make-room 32
 
       - name: Get its compiler

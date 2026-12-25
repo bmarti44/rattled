@@ -30,6 +30,14 @@ class Scripts(unittest.TestCase):
         seen = [(part["part"], part["memory_gib"]) for part in meter.parts]
         self.assertEqual(seen, [("before the first part", 3.0), ("short", 5.0), ("last", 4.0)])
 
+    def test_disk_that_make_room_still_clears(self):
+        used = mock.patch.object(measure, "used_gib", return_value=1.0)
+        with used, mock.patch.object(measure, "disk_gib", side_effect=[91.0, 75.0, 62.0, 70.5]):
+            meter = measure.Meter()
+            for _ in range(3):
+                meter.sample()
+        self.assertEqual(meter.parts[0]["disk_gib"], 8.5)
+
     def test_the_largest_process(self):
         with tempfile.TemporaryDirectory() as proc:
             for number, (kept, swapped, words) in enumerate([(2, 0, "a"), (1, 4, "rattle\0build\0"), (3, 1, "b")], 1):
