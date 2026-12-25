@@ -1,10 +1,31 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it copies a `Fixed` and a `Half`.
 
 //! Copying another crate's struct, whose fields in MIR don't compute.
 
-use points::{Curve, Point};
+use points::{Curve, Fixed, Half, Pair, Point, Twice};
 
 pub fn copy<C: Curve>(point: &Option<Point<C>>) -> Option<Point<C>> {
     *point
+}
+
+pub fn copy_of_pair(it: &Fixed<Pair>) -> Fixed<Pair> {
+    *it
+}
+
+pub fn copy_of_array(it: &Fixed<[(u8, Pair); 2]>) -> Fixed<[(u8, Pair); 2]> {
+    *it
+}
+
+pub fn half_of_tuple<T: Copy>(it: &Half<(T, u8)>) -> Half<(T, u8)> {
+    *it
+}
+
+pub fn half_of_twice<T: Copy>(it: &Half<Twice<T>>) -> Half<Twice<T>> {
+    *it
+}
+
+pub fn half_of_bytes(it: &Half<(u8, u8)>) -> Half<(u8, u8)> {
+    *it
 }

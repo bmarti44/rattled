@@ -383,4 +383,3 @@ Some valid code has no generated proof, and the compiler doesn't name the reason
 - Meeting `for<'b> G::Key<'b>: Keep<'b, G>` by an impl whose `Key<'b>` ignores `'b`, if `Keep`'s method returns a `&'b`.
 - A closure that captures an `async` block, in a function with a type parameter. Write the block inside the closure.
 - Passing a `W<u8>` as an `S: Src`, if `impl<L: Lock> Src for W<L>` has an `async` method, and `Lock`'s `type Guard<'a>` has a bound that lends from `&self`. Make the call in a generic function.
-- Copying another crate's generic struct by an impl like `impl Copy for W<P>`, if `P` is a struct or a tuple and a private field has that type. Write `impl<T: Copy> Copy for W<T>`, or make the field public.

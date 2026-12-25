@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it has `Pair`, `Fixed` and `Half`.
 
 //! A struct with a private field of an associated type, which `copies` copies.
 
@@ -19,3 +20,47 @@ impl<C: Curve> Clone for Point<C> {
 }
 
 impl<C: Curve> Copy for Point<C> {}
+
+#[derive(Clone, Copy)]
+pub struct Pair(pub u8, pub u8);
+
+/// Its impls name its argument, so no bound says that this is `Copy`.
+pub struct Fixed<T>(T);
+
+impl Clone for Fixed<Pair> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl Copy for Fixed<Pair> {}
+
+impl Clone for Fixed<[(u8, Pair); 2]> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl Copy for Fixed<[(u8, Pair); 2]> {}
+
+#[derive(Clone, Copy)]
+pub struct Twice<T>(pub T, pub T);
+
+/// Its impls bound a part of its argument.
+pub struct Half<T>(T);
+
+impl<T: Copy> Clone for Half<(T, u8)> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Copy> Copy for Half<(T, u8)> {}
+
+impl<T: Copy> Clone for Half<Twice<T>> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Copy> Copy for Half<Twice<T>> {}

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it shows that the `P` of an `impl Copy for W<P>` is `Copy`.
 
 //! That a type is `Copy`.
 
@@ -12,7 +13,7 @@ use crate::terms::expr::{Expr, Node, count};
 use crate::terms::forms::{Borrowed, Form, lang_of};
 use crate::terms::instances::Type;
 use crate::terms::refusals::Flaw;
-use crate::walks::{Fold, Visit};
+use crate::walks::{Fold, Preorder, Visit};
 use base::ItemId;
 use statements::Library;
 use types::{Access, Head, HeadRef, ImplRef, KindRef, LangItem, Level, Origin, ProofView, Scalar};
@@ -255,6 +256,7 @@ impl<'a> Builder<'a> {
                 for position in statements::bounded_arguments(marker, LangItem::Copy) {
                     bounded.push(self.found(ty.parts.get(position).cloned(), Flaw::NoArgument)?);
                 }
+                self.add_fixed_copies(marker, &ty, &mut bounded);
                 self.add_inner_copies(&ty, &mut bounded)?;
                 let tested = Tested {
                     ty,
@@ -271,6 +273,39 @@ impl<'a> Builder<'a> {
             }
             _ => fold.after(self.variants_to_copy(&ty)?, Copying::Data(ty)),
         })
+    }
+
+    /// An impl for `W<P>` has no bound that says `P` is `Copy`, though a private field may have that type.
+    fn add_fixed_copies(
+        &mut self,
+        marker: ImplRef<'a>,
+        ty: &Type<'a>,
+        bounded: &mut Vec<Type<'a>>,
+    ) {
+        for (written, given) in marker.self_ty().children().zip(ty.parts.iter()) {
+            if !matches!(written.head(), Head::Parameter(_)) && self.looks_copied(given) {
+                bounded.push(given.clone());
+            }
+        }
+    }
+
+    /// Whether each type in it can be `Copy`, a parameter by a bound of the function's.
+    fn looks_copied(&mut self, ty: &Type<'a>) -> bool {
+        let mut walk = Preorder::of(ty);
+        while let Some(it) = walk.next() {
+            match it.head {
+                Head::Scalar(_) | Head::Pointer { .. } | Head::Function { .. } => {}
+                _ if matches!(it.form(), Form::Reference(Access::Shared, _)) => {}
+                Head::Tuple => walk.enter(&it.parts),
+                _ if let Form::Array { element, .. } = it.form() => {
+                    walk.enter(std::slice::from_ref(element))
+                }
+                Head::Named(id) if !self.plan.markers_of(id).is_empty() => walk.enter(&it.parts),
+                _ if self.position_of_need(&Need::IsCopy(it.clone())).is_some() => {}
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// The associated types that its bounds say are `Copy`, which a private field may have.
