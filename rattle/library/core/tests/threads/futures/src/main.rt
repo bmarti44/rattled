@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a context has the waker that it was made from.
 
 //! Makes futures of a written type and of a future, through a bound.
 
@@ -45,6 +46,13 @@ fn start<I: IntoFuture>(source: I) -> I::IntoFuture
 
 async fn send(request: Request) -> u8 {
     request.into_future().await
+}
+
+fn handed_on(waker: &Waker) -> &Waker
+    ensures { result ≡ waker }
+{
+    let context = Context::from_waker(waker);
+    context.waker()
 }
 
 #[total]

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program that goes wrong hears why.
+// Changed by the Rattled project: a program that goes wrong hears why, and a `Context` says which waker it has.
 
 //! What an executor and a future say to each other.
 
@@ -99,12 +99,16 @@ pub struct Context<'a>(&'a Waker);
 
 impl<'a> Context<'a> {
     #[inline]
-    pub fn from_waker(waker: &'a Waker) -> Context<'a> {
+    pub fn from_waker(waker: &'a Waker) -> Context<'a>
+        ensures { result.field-0 ≡ waker }
+    {
         Context(waker)
     }
 
     #[inline]
-    pub fn waker(&self) -> &'a Waker {
+    pub fn waker(&self) -> &'a Waker
+        ensures { result ≡ self.now.field-0 }
+    {
         self.0
     }
 }
