@@ -337,16 +337,31 @@ the_world_counts_no_such_kill : (it : Subscription) (pid : U64) (details : SigIn
 the_world_counts_no_such_kill it pid details is_it =
     let harmless : is_fatal it pid details.signo ≡ false = grind_qf only is_it in rw harmless
 
--- A program can't subscribe to it, since it may not block it.
-the_list_lacks_it : sigismember (0xffff_ffff_0800_4a07 # 64) SIGCHLD ≡ false
+-- One that is blocked at the start may name any thread, and an inherited `signalfd` may take it.
+the_list_has_it : sigismember (0xffff_ffff_0801_4a07 # 64) SIGCHLD ≡ true
 unfolding x86_user-specs-Proofs-Unfold-all
-the_list_lacks_it = refl
+the_list_has_it = refl
 
-none_is_subscribed_at_first :
-    (given : Launch) → sigismember (subscription_at given).signals SIGCHLD ≡ false
+counts_if_blocked_at_first :
+    (given : Launch)
+    → sigismember (subscription_at given).signals SIGCHLD ≡ sigismember given.blocked SIGCHLD
 unfolding sigismember
-none_is_subscribed_at_first given =
-    grind_qf only (the_list_lacks_it, bit-and given.blocked (0xffff_ffff_0800_4a07 # 64) 16)
+counts_if_blocked_at_first given =
+    grind_qf only (the_list_has_it, bit-and given.blocked (0xffff_ffff_0801_4a07 # 64) 16)
+
+abbrev MayComeAndGo : Launch → Bool → Type 0
+MayComeAndGo given expected =
+    map (λ action. may_act (subscription_at given) (some action))
+      [ child_ended 2, child_ended 9, WorldAction.take 0 none SIGCHLD ]
+    ≡ [ true, expected, expected ]
+
+a_blocked_one_may_name_any_thread :
+    MayComeAndGo (record launch { blocked = ofNat 64 (set_of SIGCHLD) }) true
+    × MayComeAndGo launch false
+unfolding x86_user-specs-Proofs-Unfold-all
+a_blocked_one_may_name_any_thread = (refl, refl)
+
+-- The program itself can't subscribe to it, since it may not block it.
 
 none_is_subscribed_later : (it : Subscription) (slot how : ℕ) (set : U64)
     → may_block (toNat set % 2 ^ 32) ≡ true

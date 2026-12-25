@@ -194,10 +194,10 @@ pub record Subscription : Type 0 where
   pub has_blocked_late : Bool  -- after it started a thread
   pub kills : List (U64 × ℕ)  -- the process and number of each fatal signal that was sent
 
--- Of those that are blocked at the start, only the ones that `may_block` allows count.
+-- Of those that are blocked at the start, only SIGCHLD and the ones that `may_block` allows count.
 abbrev pub subscription_at : Launch → Subscription
 subscription_at launch = record {
-  signals = launch.blocked &&& 0xffff_ffff_0800_4a07 # 64;
+  signals = launch.blocked &&& 0xffff_ffff_0801_4a07 # 64;
   muted = launch.blocked ||| launch.ignored;
   has_thread_id = false;
   has_threads = false;
@@ -249,10 +249,11 @@ hear it _ = it
 
 -- A fatal signal may arrive at any time. So may one of `signals`, and a read may take it. Taking
 -- signal 0 only looks.
--- SIGCHLD may arrive at any time too, with any details, if it names the first thread. Linux aims it
--- at the thread that has the child, or else at the first one that lives. As programs can't start
--- others, only the first thread can have a child: one from before `exec`, or one that lost its
--- parent, if this is process 1 of a container or a subreaper.
+-- SIGCHLD may arrive at any time too, with any details, if it names the first thread. One that is
+-- blocked at the start is among `signals`, and may name any. Linux aims it at the thread that has
+-- the child, or else at the first one that lives. As programs can't start others, only the first
+-- thread can have a child: one from before `exec`, or one that lost its parent, if this is process
+-- 1 of a container or a subreaper.
 -- A futex call may serve its waiters in any order, as under a real-time policy.
 abbrev pub may_act : Subscription → Option WorldAction → Bool
 may_act it (some (WorldAction.signal pid details)) =
