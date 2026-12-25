@@ -1,0 +1,61 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What kills a program with no theorem that runs out of something. It says what that was, as far as
+//! registers tell. It uses no stack, since there may be none.
+
+use crate::{at, breakpoint, report};
+use assembler::AluOp::{And, Cmp, Sub};
+use assembler::Instruction::{Alu, Lea};
+use assembler::Register::{R15, Rax, Rcx, Rsp};
+use assembler::RelativeOp::{Jump, JumpIf};
+use assembler::Source::{Imm, Reg};
+use assembler::{Assembler, Condition};
+use object::Code;
+
+/// What `r15` is while it holds no stack's limit. No address is just below this.
+pub const NO_LIMIT: i32 = i32::MIN;
+
+/// A check of the stack has just found `rsp` below the limit in `r15`, or an address in `rax` or in
+/// another register. Everything else comes here for want of memory or of a layout.
+///
+/// - If `rsp` is below, it is a multiple of 16 after a check. It is 8 off after a call. That comes
+///   from a function whose frame is so small that nothing checked it, and that failed otherwise. A
+///   dev build may also jump here from such a frame, which looks like a check. That takes a direct,
+///   unsafe `heap_overflow()`, and no function of the library has one there.
+/// - If `rsp` isn't below, nothing that a program can point to is in the reserve. So if `rax` is, a
+///   check left it there. The reserve's first byte doesn't count, since a block may end there. A
+///   large frame may end below the reserve, and then this can't tell.
+pub fn code(reserve: i32) -> Code {
+    let mut asm = Assembler::new();
+    let reaches = asm.new_label();
+    let to_reaches = reaches.label();
+    let unknown = asm.new_label();
+    let to_unknown = unknown.label();
+    let full = asm.new_label();
+    let to_full = full.label();
+
+    // A call may push its return address just below the limit before anything checks.
+    asm.emit(Lea(Rcx, at(Rsp, 8)));
+    asm.emit(Alu(Cmp, Rcx, Reg(R15)));
+    asm.jump(JumpIf(Condition::GreaterOrEqual), to_reaches);
+    asm.emit(Alu(And, Rcx, Imm(15)));
+    asm.emit(Alu(Cmp, Rcx, Imm(8)));
+    asm.jump(JumpIf(Condition::Equal), to_full);
+    asm.jump(Jump, to_unknown);
+
+    asm.bind(reaches);
+    asm.emit(Lea(Rcx, at(R15, -1)));
+    asm.emit(Alu(Sub, Rcx, Reg(Rax)));
+    // A reserve is at least a page, so this doesn't wrap.
+    asm.emit(Alu(Cmp, Rcx, Imm(reserve.wrapping_sub(1))));
+    asm.jump(JumpIf(Condition::Below), to_full);
+
+    asm.bind(unknown);
+    let line = b"ran out of stack or memory, or needed a type that is too large or nests too deeply\n";
+    report::say(&mut asm, line, &breakpoint());
+
+    asm.bind(full);
+    report::say(&mut asm, b"ran out of stack\n", &breakpoint());
+    asm.finish_short()
+}

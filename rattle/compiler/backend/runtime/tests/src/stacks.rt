@@ -76,7 +76,7 @@ fn a_proved_program_runs_out_in_silence() {
 
 #[test]
 fn an_unproved_program_says_that_it_ran_out() {
-    let text = b"ran out of stack or memory, or needed a type that is too large or nests too deeply\n";
+    let text = b"ran out of stack\n";
     assert!(code_of(&unproved_object(Starter::Linux, false), Runtime::Overflow).ends_with(text));
     assert!(code_of(&unproved_object(Starter::Libc, false), Runtime::Overflow).ends_with(text));
 }

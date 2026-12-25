@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the test checks what the program says.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//tests:defs.bzl", "OVERFLOWED", "program_test")
@@ -9,10 +10,13 @@ cc_library(
     srcs = ["callers.c"],
 )
 
+# C passes the limit before Rattle's code looks. A program from the baseline generator can't tell then what ran out.
 program_test(
     name = "endless",
+    baseline_said = "//tests:ran_out.txt",
     cc_deps = [":callers"],
     interpret = False,
     proved = False,
+    said = "//tests:stack_ran_out.txt",
     status = OVERFLOWED,
 )

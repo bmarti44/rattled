@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each call takes 64 KiB, so the last one may end far below the stack's limit.
+
+use core::hint::black_box;
+
+fn descend(above: &[u8; 65536]) -> u8 {
+    let here = [black_box(above[0]); 65536];
+    descend(&here) ^ above[1]
+}
+
+fn main() -> u8 {
+    descend(&[1; 65536])
+}

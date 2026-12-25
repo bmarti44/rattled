@@ -7,5 +7,6 @@
 exports_files([
     "ran_out.txt",
     "silent.txt",
+    "stack_ran_out.txt",
     "tables_ran_out.txt",
 ])

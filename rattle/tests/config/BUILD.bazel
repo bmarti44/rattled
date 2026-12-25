@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: Bazel sets memory aside for large_code, whose steps have four threads,
-# bootstrap.sh has a test, and a full table space has words of its own.
+# bootstrap.sh has a test, and a full table space and a full stack have words of their own.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:logic.bzl", "logic_test")
@@ -48,6 +48,7 @@ _HOSTED_STACKS = [it for it in _STACKS if it[1] != "ignores_a_limit_above_memory
         interpret = False,
         proved = False,
         root = program + ".rt",
+        said = "//tests:stack_ran_out.txt",
         stack_size = linked,
         status = status,
         ulimits = ulimits,
@@ -67,6 +68,7 @@ _HOSTED_STACKS = [it for it in _STACKS if it[1] != "ignores_a_limit_above_memory
         interpret = False,
         proved = False,
         root = program + ".rt",
+        said = "//tests:ran_out.txt" if case == "has_no_room_to_start" else "//tests:stack_ran_out.txt",
         stack_size = linked,
         status = status,
         ulimits = ulimits,
@@ -125,6 +127,7 @@ _SPAWNS = [
         interpret = False,
         proved = False,
         root = program + ".rt",
+        said = "//tests:stack_ran_out.txt" if program == "small_thread" else "//tests:ran_out.txt",
         status = status,
         deps = ["//library/std"],
     )
@@ -142,6 +145,7 @@ _SPAWNS = [
         interpret = False,
         proved = False,
         root = program + ".rt",
+        said = "//tests:stack_ran_out.txt" if program == "small_thread" else "//tests:ran_out.txt",
         status = status,
         deps = ["//library/std"],
     )
