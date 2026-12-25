@@ -107,6 +107,7 @@ pub use Rattle.std.specs.System.Io.Errors as errors
 pub use Rattle.std.specs.System.Io.Memory as memory
 pub use Rattle.std.specs.System.Io.Seeking as seeking
 pub use Rattle.std.specs.System.Io.Streams as streams
+pub use Rattle.std.specs.System.Random as random
 pub use Rattle.std.specs.Lemmas.BTree as btree_laws
 pub from Rattle.std.specs.Lemmas.FirstValues use
     collections-btree_map-block-Block-first_values,

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the module `read` is `reading`, and `read_exact` reads a descriptor.
+-- Changed by the Rattled project: the module `read` is `reading`, and `read_exact` and
+-- `fill_random` are new.
 
 -- The loops of `io`'s streams.
 from RattleGenerated.Prelude use ThisTarget
@@ -11,6 +12,7 @@ from Rattle.std.specs.System.Descriptors use ReadsFrom
 from Rattle.std.specs.System.Io use WritesOn
 from Rattle.std.specs.System.Io.Copying use HasRelayed
 from Rattle.std.specs.System.Io.Streams use PassesOver, Received, Sent, Steps, lacks
+from Rattle.std.specs.System.Random use Draws
 from native.List use drop, length, take
 from std.Bool use true
 from std.List use List, [], ◌++◌
@@ -53,6 +55,14 @@ abbrev pub io-read_exact-io : asked_for.io-read_exact-io-given
 io-read_exact-io = record {
   loop-rest = λ now.
       (got : List ℕ) × Received (ReadsFrom now.args.file) now.io.old got now.io.now
+      × (now.args.buffer.new ≡ got ++ now.rest.new)
+      × (length got + length now.rest.old ≡ length now.args.buffer.old);
+}
+
+abbrev pub io-random-fill_random-io : asked_for.io-random-fill_random-io-given
+io-random-fill_random-io = record {
+  loop-rest = λ now.
+      (got : List ℕ) × Received Draws now.io.old got now.io.now
       × (now.args.buffer.new ≡ got ++ now.rest.new)
       × (length got + length now.rest.old ≡ length now.args.buffer.old);
 }

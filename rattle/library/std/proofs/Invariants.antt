@@ -50,7 +50,7 @@ pub from Rattle.std.crate.invariants.Streams {𝓁} use
     fs-logged-stream-impl-Write-for-Stream-AnyWrite-write,
     fs-logged-stream-impl-Write-for-Stream-AnyPrint-write,
     io-adapters-impl-Iterator-for-Bytes-R-next, io-buf_read-advance, io-buf_writer-keep_last,
-    io-output-write_from, io-reading-append_rest, io-reading-fill_by_reading, io-to_end-read_to_end,
+    io-output-write_from, io-random-fill_random-io, io-reading-append_rest, io-reading-fill_by_reading, io-to_end-read_to_end,
     io-read_exact-io, io-to_end-read_to_end-io, io-util-copy, io-vectored-lists-split_after_lines, io-write_all-io
 pub from Rattle.std.crate.invariants.Signals {𝓁} use signal-impl-Signals-wait-io, signal-set_of
 pub from Rattle.std.crate.invariants.Deque {𝓁} use

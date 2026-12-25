@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the test of whole reads and random bytes is new.
 
 load("//tests:defs.bzl", "PANICKED", "program_test")
 
@@ -105,6 +106,16 @@ program_test(
     srcs = ["unknown_codes.rt"],
     output = "unknown_codes.stdout",
     root = "unknown_codes.rt",
+    deps = ["//library/std"],
+)
+
+# The interpreter has no random bytes.
+program_test(
+    name = "whole_reads",
+    srcs = ["whole_reads.rt"],
+    interpret = False,
+    output = "whole_reads.stdout",
+    root = "whole_reads.rt",
     deps = ["//library/std"],
 )
 

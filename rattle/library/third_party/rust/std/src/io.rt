@@ -1,6 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: the module `read` is `reading`, as `read` is a function, `read_to_end` is
-// public, and `read_exact` is new.
+// public, and `read_exact` and `fill_random` are new.
 
 //! Streams of bytes, and reading and writing files by their descriptors. A system call may wait forever.
 //!
@@ -18,6 +18,7 @@ mod input;
 mod messages;
 mod output;
 mod pipe;
+mod random;
 mod reading;
 mod seek;
 mod session;
@@ -50,6 +51,7 @@ pub use input::{Stdin, StdinLock, stdin};
 pub use messages::{Received, receive_message, send_message};
 pub use output::{DynWrite, Write};
 pub use pipe::{PipeReader, PipeWriter, pipe};
+pub use random::fill_random;
 pub use reading::{DynRead, Read};
 pub use seek::{DynSeek, Seek, SeekFrom};
 pub use session::{StdinSession, StdoutSession, stdin_session, stdout_session};

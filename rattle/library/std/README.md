@@ -102,6 +102,7 @@ No contract rules out:
 
 - `io::read` doesn't see what `stdin` has buffered.
 - `io::read_to_end`, `io::read_exact` and `io::write_all` take a descriptor, as `io::read` does, and do what the methods of `Read` and `Write` do. Rust has none of them. Their `io` clauses say which bytes came or went, and that no other call was made. `specs/Lemmas/Io.antt` turns that into a claim on all the program's calls, and `tests/programs/semicolons` shows how.
+- `io::fill_random` fills a buffer from Linux's `getrandom` or gives an error, and makes no other call. Rust's `std::random` isn't stable yet. The contract says that Linux gave each byte, and that nobody can guess them is Linux's part. So use it for a key or an id, and never the clock.
 - `io::Error::other(e).source()` is `None`, so a printed chain of causes stops there.
 - Linux's error numbers show LLVM libc's texts, which may differ from other programs'. So match on `raw_os_error`, and not on those.
 - `stdout` has no contract about IO. A program that claims what it prints calls `io::write` or `io::write_all`, as `library/std/tests/system/whole_writes` does, or uses a `StdoutSession`.

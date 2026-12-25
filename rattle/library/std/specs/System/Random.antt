@@ -1,0 +1,32 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Linux's random bytes as a stream, whose state is the program's calls so far.
+
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Io use Exchange, StartsWith, decode
+from Rattle.std.specs.System.Io.Streams use Reading, ReadsExact, Received
+from Rattle.std.specs.System.Linux use Appends, request
+from RattleGenerated.Prelude use Err, Ok
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- It asks for so many bytes, with no flag.
+abbrev pub Asks : (size : ℕ) (before after : List Exchange) → Type 0
+Asks size = Appends (request "getrandom" [ size, 0 ] [])
+
+abbrev pub Draws : Reading (List Exchange) ℕ
+Draws before old new result after =
+    (it : Asks (length old) before after) × StartsWith new it.call
+    × (result ≡ decode Ok Err it.call.result)
+
+-- Linux gave all of the buffer, or an error stopped it. A call that gave nothing would count as the error 0.
+abbrev pub DrawsWhole : Reading (List Exchange) (Unit {0})
+DrawsWhole = ReadsExact Draws
+
+-- It has only asked for random bytes, and no call before the last was a reason to stop.
+abbrev pub IsDrawing : (before now : List Exchange) → Type 0
+IsDrawing before now =
+    (got : List ℕ) × (middle : List Exchange) × Received Draws before got middle
+    × (size : ℕ) × Asks size middle now
