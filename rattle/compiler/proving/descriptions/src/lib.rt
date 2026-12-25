@@ -57,7 +57,7 @@ pub use futures::{bound_name, family_paths, has_definitions, life_paths, over_ge
 pub use generics::rules::rules_of;
 use limits::Limit;
 pub use modules::{module_for_clauses, module_of_claims, module_of_definitions};
-pub use positions::{fields_as_written, terms_around, texts_of};
+pub use positions::{TAKE_A_RUN, fields_as_written, terms_around, texts_of};
 use std::collections::{BTreeMap, BTreeSet};
 pub use terms::{library, name_of, word};
 use types::ItemRef;

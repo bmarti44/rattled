@@ -283,8 +283,8 @@ fn each_binds(conditions: &[String], first: usize, names: &[String]) -> bool
     true
 }
 
-/// What takes a condition and a run, and at which position the run.
-const TAKE_A_RUN: [(&str, usize); 8] = [
+/// The logic's names in a `spec` for what takes a condition and a run, and at which position the run.
+pub const TAKE_A_RUN: [(&str, usize); 8] = [
     ("partial", 2),
     ("total", 2),
     ("partial_triple", 2),
