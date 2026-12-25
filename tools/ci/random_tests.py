@@ -68,20 +68,24 @@ def drop_of(clone):
 
 
 def without_comparing(ours, rust):
-    """Leaves out what an iterator's `eq` or `ne` does before it knows the result, if Rust compared no elements there.
+    """Leaves out what an iterator's `eq` or `ne` does before it knows the result, if Rust asked for no elements there.
 
-    That is each `eq`, and each clone with its drop. The other drops may come in another order.
+    That is each `eq` and each call of a closure, and each clone, or new value that Rust hasn't, with its drop. The other
+    drops may come in another order.
     """
-    before = r"^(?:(?:clone|eq|drop) #.*\n)+(?=false: bool\n(?:true|false): bool\n)"
+    others = re.findall("^new .*", rust, re.MULTILINE)
+    before = r"^(?:(?:clone|eq|drop|call|new) .*\n)+(?=false: bool\n(?:true|false): bool\n)"
 
     def rest(events):
-        lines = [line for line in events[0].splitlines() if not line.startswith("eq #")]
-        for clone in [line for line in lines if drop_of(line) in lines]:
-            lines.remove(clone)
-            lines.remove(drop_of(clone))
+        lines = [line for line in events[0].splitlines() if not line.startswith(("eq ", "call "))]
+        for made in [line for line in lines if not line.startswith("drop ") and line not in others]:
+            drop = drop_of(made) or re.sub("^new .*#", "drop #", made)
+            if drop in lines:
+                lines.remove(made)
+                lines.remove(drop)
         return "".join(f"{line}\n" for line in sorted(lines))
 
-    if any("eq #" in events[0] for events in re.finditer(before, rust, re.MULTILINE)):
+    if any(re.search("^(eq|call) ", events[0], re.MULTILINE) for events in re.finditer(before, rust, re.MULTILINE)):
         return ours, rust
     return [re.sub(before, rest, text, flags=re.MULTILINE) for text in (ours, rust)]
 
