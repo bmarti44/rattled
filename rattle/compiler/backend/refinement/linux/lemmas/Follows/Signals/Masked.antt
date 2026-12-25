@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- Leaving the kernel after a change of mask. The thread dies of any signal that it finds.
 
@@ -130,7 +131,7 @@ mod _ {setup : Setup} {slot : ℕ} (stay : Stay setup)
           let own = State.task now.kernel slot in
           let none_saved : own.savedMask ≡ none =
             ap (λ (it : KernelTask). it.savedMask) (task_is now.kernel slot h.0 h.1)
-            ∙ (sees.scene.group.masks h.0 (of_find? _ now.kernel.tasks h.1).0).0 in
+            ∙ (sees.scene.group.masks.1 h.0 (of_find? _ now.kernel.tasks h.1).0).0 in
           let differs = λ (mask : U64). mask != own.blocked in
           let is_due = looks_again slot now.kernel in
           let (listed, same) = when_restored now.kernel slot sees.scene.group h.0 h.1 in

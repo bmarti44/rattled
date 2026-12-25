@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- Signals that every thread blocks.
 
@@ -80,7 +81,7 @@ mod _ (slot : ℕ) (f : KernelTask → KernelTask) where
       → ((it : KernelTask) → it.savedMask ≡ none → (f it).blocked ≡ it.blocked)
       → KeepsHeld group.tasks (updated slot f group.tasks)
   same_masks_hold {group} is_group same = updated_holds group.tasks λ signo held it member.
-      ap (λ mask. sigismember mask signo) (same it (is_group.masks it member).0)
+      ap (λ mask. sigismember mask signo) (same it (is_group.masks.1 it member).0)
       ∙ held_is_blocked group.tasks signo member held
 
 pub stays_known :
@@ -145,17 +146,23 @@ kill_is_unblockable mask = grind_qf only (bit-and mask (~~~ sigset [ SIGKILL, SI
     bit-not (sigset [ SIGKILL, SIGSTOP ]) 8, bit-setBit (0 # 64) 8 true 8,
     bit-setBit (Bits.setBit (0 # 64) 8 true) 18 true 8)
 
+pub same_bit : (is_panic : Bool) (blocked : U64) (signo : Signo)
+    → may_hold signo ≡ true
+    → sigismember (blockable (blocked &&& ~~~ sigset [ trap_signo is_panic ])) signo
+      ≡ sigismember blocked signo
+unfolding sigismember
+same_bit is_panic blocked signo may =
+    let i = signo - 1 in
+    let trap = sigset [ trap_signo is_panic ] in
+    is_blockable (blocked &&& ~~~ trap) signo (grind_qf only may, grind_qf only may)
+    ∙ grind_qf only (may, bit_within blocked i, bit-and blocked (~~~ trap) i, bit-not trap i,
+        bit_of_one (trap_signo is_panic) i)
+
 pub stays_blocked : (is_panic : Bool) (blocked : U64) (signo : Signo)
     → may_hold signo ≡ true
     → sigismember blocked signo ≡ true
     → sigismember (blockable (blocked &&& ~~~ sigset [ trap_signo is_panic ])) signo ≡ true
-unfolding sigismember
-stays_blocked is_panic blocked signo may member =
-    let i = signo - 1 in
-    let trap = sigset [ trap_signo is_panic ] in
-    is_blockable (blocked &&& ~~~ trap) signo (grind_qf only may, grind_qf only may)
-    ∙ grind_qf only (may, member, bit_within blocked i, bit-and blocked (~~~ trap) i,
-        bit-not trap i, bit_of_one (trap_signo is_panic) i)
+stays_blocked is_panic blocked signo may member = same_bit is_panic blocked signo may ∙ member
 
 pub is_sole_member : (signo other : Signo)
     → sigismember (blockable (sigset [ signo ])) other ≡ true

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- The world hears of an event or acts, and every thread still knows what it knew.
 
@@ -137,6 +138,7 @@ mod _ {old new : Subscription} (earlier : IsEarlier old new) (group : ProcessSta
     listed = it.listed;
     blocks_pipe = it.blocks_pipe;
     masks = it.masks;
+    ignores_child = it.ignores_child;
     only_known =
         all_of_forall (is_known new group.pid it.blocks_pipe group.groupExit group.tasks)
           group.pending
@@ -303,6 +305,8 @@ mod _ {setup : Setup} {threads : List RealThread} {memory : Memory ℕ} {now : S
             listed = old.listed;
             blocks_pipe = old.blocks_pipe;
             masks = old.masks;
+            ignores_child =
+                (old.ignores_child.0, λ alive. old.ignores_child.1 (why.was_alive alive));
             only_known = alike.are_known;
             has_targets = alike.has_targets;
           };

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- The start ignores SIGPIPE, so a write that raises it does no harm.
 --
@@ -53,7 +54,7 @@ use X86.Std.BitVec
 use X86.Std.List
 use X86.Std.Option
 from X86User.Abi.Flags use has
-from X86User.Abi.Signal use SA_IMMUTABLE, SIGPIPE, SIG_DFL, SIG_IGN, SI_USER, Signo
+from X86User.Abi.Signal use SA_IMMUTABLE, SIGCHLD, SIGPIPE, SIG_DFL, SIG_IGN, SI_USER, Signo
 use X86User.Abi.Sysno
 from X86User.Abi.Sysno use Sysno
 from X86User.Linux.Children use forgetChildren, forgetIfDeclined, onChildren
@@ -166,7 +167,7 @@ mod _ (target : U64) (detail : Bits 256) where
         by_option named (λ nobody. absurd (grind_qf only (kept, ap Option.isSome nobody)))
           λ it found. grind_qf only (kept, is_moot,
             ap (Option.all λ (own : KernelTask). sigismember own.blocked SIGPIPE) found,
-            (group.masks it (of_find? _ kernel.tasks found).0).1.0)
+            (group.masks.1 it (of_find? _ kernel.tasks found).0).1.0)
 
   posts : {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : Scene setup}
       → Sees slot stay.local now
@@ -219,6 +220,7 @@ mod _ (target : U64) (detail : Bits 256) where
                 listed = old.listed;
                 blocks_pipe = old.blocks_pipe;
                 masks = old.masks;
+                ignores_child = old.ignores_child;
                 only_known =
                     all_snoc (known_in old now.kernel.groupExit now.kernel.tasks) now.kernel.pending
                       pipe_signal old.only_known
@@ -289,7 +291,7 @@ mod _ {world : Subscription} (kernel : State) (old : IsGroup world kernel.curren
               && not (sigismember entry.blocked it.signo)
               && not (State-hides kernel entry it))
             kernel.tasks
-            λ entry is_task. grind_qf only (known, is_pipe, (old.masks entry is_task).1.0))
+            λ entry is_task. grind_qf only (known, is_pipe, (old.masks.1 entry is_task).1.0))
     | inr never ↦ elim never [ ]
   ]
 
@@ -324,6 +326,11 @@ mod _ {world : Subscription} (kernel : State) (old : IsGroup world kernel.curren
     listed = old.listed;
     blocks_pipe = old.blocks_pipe;
     masks = old.masks;
+    ignores_child =
+        (ap (λ (it : Sigaction). it.handler == SIG_DFL || it.handler == SIG_IGN)
+            (get_set_other kernel.actions SIGPIPE SIGCHLD action (grind_qf only tt))
+          ∙ old.ignores_child.0,
+          old.ignores_child.1);
     only_known =
         all_filter (known_in old kernel.groupExit kernel.tasks) is_kept kernel.pending
           old.only_known;

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- A signal arrives, or a read takes one. It ends the process, or no unmarked thread notices it.
 --
@@ -20,7 +21,7 @@ from Rattle.linux.specs.Lemmas.Follows.Signals.Lists use
 from Rattle.linux.specs.Lemmas.Follows.Signals.Pipe use finds_none, keeps_all
 from Rattle.linux.specs.Lemmas.Follows.Signals.Quiet use sees_no_signal, task_is
 from Rattle.linux.specs.Lemmas.Follows.Signals.Steps use not_alive
-from Rattle.linux.specs.Lemmas.Follows.Signals.Taking use in_filter
+from Rattle.linux.specs.Lemmas.Follows.Signals.Taking use finds_any, in_filter
 from RattleLanguage.Options use any, is_some
 from RattleX86Words.Proofs.Bits use bit-and, bit-zero
 from X86.Base.Address use Bytes-loc, Contents-write, overlap
@@ -29,7 +30,7 @@ from X86.Base.Bits use Bits, toNat
 from X86.Base.Prelude use compareNat, ◌<ᵇ◌
 use X86.Base.Table
 from X86.Base.Table use Table
-from X86.Init use eqBits, eqNat, eqOption, if◌then◌else◌, ◌#◌, ◌&&&◌, ◌==◌, ◌∈◌
+from X86.Init use eqBits, eqNat, eqOption, if◌then◌else◌, ◌!=◌, ◌#◌, ◌&&&◌, ◌==◌, ◌∈◌
 use X86.Machine.Memory
 from X86.Machine.Memory use Memory, Prefetched-miss
 from X86.Proofs.Basics use and_left, and_right, by_cases, by_option, eq_of_beq, false_of_not
@@ -37,7 +38,7 @@ from X86.Proofs.Bytes use miss_nil
 use X86.Std.List
 use X86.Std.Option
 from X86User.Abi.Signal use
-    SIGCONT, SIGILL, SIGKILL, SIGRTMIN, SIGSTOP, SIGTRAP, SI_USER, Signo, validSigno
+    SIGCHLD, SIGCONT, SIGILL, SIGKILL, SIGRTMIN, SIGSTOP, SIGTRAP, SI_USER, Signo, validSigno
 from X86User.Linux.External.SignalRecords use noteTaken
 from X86User.Linux.Interface use
     ExitStatus, SigInfo, WorldAction, WorldAction-modelled, eqSigInfo, interface
@@ -389,6 +390,75 @@ mod _ {world : Subscription} (kernel : State) (group : IsGroup world kernel.curr
               λ _ member _ _ _.
                 grind_qf only (held_is_blocked kernel.tasks signal.signo member held))))
 
+  child_is_ignored :
+      (signo : Signo) → signo ≡ SIGCHLD → State-disposition kernel signo ≡ Disposition.ignore
+  unfolding State-disposition
+  child_is_ignored _ is_it = rw is_it (grind_qf only group.ignores_child.0)
+
+  -- If it is kept, the first thread blocks it, and so do all.
+  pub child_is_known : (signal : SigInfo)
+      → signal.signo ≡ SIGCHLD
+      → signal.target ≡ kernel.pid
+      → State-keepsSignal kernel signal ≡ true
+      → known_in group kernel.groupExit kernel.tasks signal ≡ true
+  unfolding State-keepsSignal State-effectiveDisposition
+  child_is_known signal is_it names_first kept =
+      by_option kernel.groupExit
+        (λ alive.
+          let (_, found, own_number) = group.ignores_child.1 alive in
+          let is_named = λ (it : KernelTask). it.tid == signal.target in
+          let is_there : Option.isSome (List.find? is_named kernel.tasks) ≡ true =
+            finds_any is_named kernel.tasks (
+              any_of_mem is_named (of_find? _ kernel.tasks found).0
+                (grind_qf only (own_number, names_first))) in
+          by_option (List.find? is_named kernel.tasks)
+            (λ nobody. absurd (false≢true (ap Option.isSome (sym nobody) ∙ is_there)))
+            λ it chosen.
+              let member = (of_find? is_named kernel.tasks chosen).0 in
+              let is_ignored : State-disposition kernel signal.signo != Disposition.ignore
+                  ≡ false =
+                ap (λ (action : Disposition). action != Disposition.ignore)
+                  (child_is_ignored signal.signo is_it) in
+              let blocks : sigismember it.blocked signal.signo ≡ true =
+                grind_qf only (kept, is_ignored,
+                  ap
+                    (λ (named : Option KernelTask).
+                      Option.all (λ (task : KernelTask). sigismember task.blocked signal.signo)
+                        named)
+                    chosen) in
+              let all_block =
+                all_of_forall (λ (own : KernelTask). sigismember own.blocked signal.signo)
+                  kernel.tasks
+                  λ own listed.
+                    ap (sigismember own.blocked) is_it
+                    ∙ (group.masks.1 own listed).1.2
+                    ∙ sym (group.masks.1 it member).1.2
+                    ∙ ap (sigismember it.blocked) (sym is_it)
+                    ∙ blocks in
+              grind_qf only (is_it, all_block))
+        λ _ ending. grind_qf only (is_it, ap is_some ending)
+
+  -- Linux drops it, or every thread blocks it, or the process is ending.
+  child_arrives : (signal : SigInfo)
+      → signal.signo ≡ SIGCHLD
+      → signal.target ≡ kernel.pid
+      → (at_once : Bool) → IsStirred (postExternal signal at_once kernel)
+  child_arrives signal is_it names_first at_once =
+      let plain : is_plain signal.signo ≡ true = grind_qf only is_it in
+      let is_no_kill : signal.signo == SIGKILL ≡ false = grind_qf only is_it in
+      let is_harmless : is_lethal signal.signo ≡ false = grind_qf only is_it in
+      let as_it_is : killDuringDump signal at_once kernel ≡ kernel =
+        unfold killDuringDump in simp is_no_kill in
+      let kills_none : State-disposition kernel signal.signo == Disposition.kill ≡ false =
+        ap (λ (action : Disposition). action == Disposition.kill)
+          (child_is_ignored signal.signo is_it) in
+      arrives signal plain at_once λ is_prompt _. rw as_it_is (
+        posts signal plain kernel is_prompt
+          (λ fatal. absurd unfold State-isFatal in grind_qf only (fatal, kills_none))
+          λ _. (unstirred,
+            only_queues signal plain λ kept. (child_is_known signal is_it names_first kept,
+              λ it _ _ _ _ i. is_harmless i && KernelTask-accepts it signal)))
+
   is_fatal_if_accepted : (signal : SigInfo)
       → State-disposition kernel signal.signo ≡ Disposition.kill
       → State-keepsSignal kernel signal ≡ true
@@ -519,7 +589,7 @@ mod _ {world : Subscription} (kernel : State) (group : IsGroup world kernel.curr
         let accepts = λ (task : KernelTask). KernelTask-accepts task signal in
         let is_named = λ (task : KernelTask). task.tid == signal.target in
         let lets_in = λ (task : KernelTask) (listed : task ∈ kernel.tasks).
-          ap (sigismember task.blocked) is_it ∙ (group.masks task listed).1.1 in
+          ap (sigismember task.blocked) is_it ∙ (group.masks.1 task listed).1.1 in
         by_option (List.find? is_named kernel.tasks)
           (λ nobody. any_of_mem accepts member (grind_qf only (kept, nobody, lets_in it member)))
           λ named found.
@@ -668,7 +738,14 @@ mod _ {world : Subscription} (kernel : State) (group : IsGroup world kernel.curr
                       deadly_arrives signal
                         (rw (muted, sent) (grind_qf only (fatal, off, valid, is_own)))
                         (grind_qf only (fatal, off, late)) at_once)
-                λ off. held_arrives signal (holds signal.signo (grind_qf only (may, off))) at_once)
+                λ off.
+                  by_cases (sigismember it.signals signal.signo)
+                    (λ on. held_arrives signal (holds signal.signo on) at_once)
+                    λ other.
+                      child_arrives signal (grind_qf only (may, off, other))
+                        (eq_of_beq signal.target pid (grind_qf only (may, off, other))
+                          ∙ sym (eq_of_beq kernel.pid pid (grind_qf only is_own)))
+                        at_once)
             λ _. unstirred
     acts _ holds _ (WorldAction.take slot _ signo) may _ _ _ = on_itself _ _ λ _.
         either IsStirred (validSigno signo)

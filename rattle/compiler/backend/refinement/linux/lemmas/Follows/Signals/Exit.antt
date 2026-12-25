@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- What the kernel does when one thread exits, or all of them.
 
@@ -170,6 +171,8 @@ mod _ {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : Scene setup}
             pipe_can_change = old.pipe_can_change;
             blocks_pipe = old.blocks_pipe;
             masks = old.masks;
+            ignores_child =
+                (old.ignores_child.0, λ never. absurd (none-ne-some status (sym never)));
             has_no_handler = old.has_no_handler;
             is_not_replaced = ap Option.isNone why.is_last;
             listed = old.listed;

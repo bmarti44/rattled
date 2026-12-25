@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- The threads and signals of a process that has just been loaded.
 
@@ -23,7 +24,7 @@ from X86.Init use eqBits, eqNat, ◌==◌
 from X86.Proofs.Basics use by_cases, or_true
 use X86.Std.List
 from X86User.Abi.Flags use has, isTaskId
-from X86User.Abi.Signal use SA_IMMUTABLE, SIGKILL, SIGPIPE, SIG_DFL, SIG_IGN, Signo
+from X86User.Abi.Signal use SA_IMMUTABLE, SIGCHLD, SIGKILL, SIGPIPE, SIG_DFL, SIG_IGN, Signo
 from X86User.Linux.Execve.Loaded use
     Launch, Launch-actions, Launch-task, ProcessImage, ProcessImage-state
 from X86User.Linux.Signal.Pending use blockable, sigismember
@@ -128,8 +129,14 @@ mod _ (loaded : ProcessImage) (boot : Boot) (launch : Launch) where
     };
     blocks_pipe = sigismember main_task.blocked SIGPIPE;
     masks =
-        forall_mem_cons {P = HasMask (sigismember main_task.blocked SIGPIPE)} {y = main_task}
-          {xs = []} (refl, (refl, kill_is_unblockable launch.blocked)) λ _ member. elim member [ ];
+        (sigismember main_task.blocked SIGCHLD,
+          forall_mem_cons
+            {P = HasMask
+              (sigismember main_task.blocked SIGPIPE, sigismember main_task.blocked SIGCHLD)}
+            {y = main_task} {xs = []}
+            (refl, (refl, kill_is_unblockable launch.blocked, refl)) λ _ member. elim member [ ]);
+    ignores_child = (no_first_handler (sigismember (blockable launch.ignored) SIGCHLD),
+        λ _. (main_task, refl, refl));
     only_known = refl;
     has_targets = λ _ never. absurd (false≢true never);
   }

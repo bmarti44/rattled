@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- Leaving the kernel.
 --
@@ -155,6 +156,7 @@ restores_mask {slot} stay {now} sees mood feels =
         pipe_can_change = old.pipe_can_change;
         blocks_pipe = old.blocks_pipe;
         masks = old.masks;
+        ignores_child = old.ignores_child;
         has_no_handler = old.has_no_handler;
         is_not_replaced = old.is_not_replaced;
         listed = old.listed;

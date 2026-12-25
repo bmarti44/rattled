@@ -3,10 +3,15 @@
 -- SIGTERM, SIGQUIT and the like kill the process. A file can't hide behind one, or switch one off
 -- unseen.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌-◌, ◌^◌
 from Rattle.linux.specs.Executable use
-    IsExecutableOf, Process, dumps_core, hear, may_act, snapshot, subscription_at, terminates,
-    was_killed
+    IsExecutableOf, Process, Subscription, after_act, dumps_core, hear, is_fatal, may_act, snapshot,
+    subscription_at, terminates, was_killed
+from Rattle.linux.specs.Lemmas.Follows.Group use IsGroup, is_held, listing
+from Rattle.linux.specs.Lemmas.Follows.Signals.Arrival use child_is_known
+from Rattle.linux.specs.Lemmas.Follows.Signals.Block use lacks_child
+from Rattle.linux.specs.Lemmas.Follows.Signals.Held use held_is_blocked
+from Rattle.linux.specs.Lemmas.Follows.Signals.Taking use next_is_fatal
 from Rattle.linux.specs.Observe use LinuxEvent
 from Rattle.linux_tests.specs.Lemmas.Arrivals use from_outside, once_sent
 from Rattle.linux_tests.specs.Lemmas.Consequences use has_not_crashed
@@ -20,8 +25,11 @@ from RattleBehavior.Behavior use crashed, running
 from RattleBehaviorTests.OneCall use HarmlessCall, never_hangs
 from RattleDenotation.Platform use Event, requested
 from RattleLanguage.Options use all, any, is_some
-from X86.Base.Bits use ofNat
-from X86.Init use ◌==◌
+from RattleLinux.SystemCalls use may_block
+from RattleX86Words.Proofs.Bits use bit-and, bit-or
+from X86.Base.Bits use ofNat, toNat
+from X86.Init use eqNat, ◌#◌, ◌==◌, ◌∈◌
+from X86.Proofs.Basics use by_cases
 from X86.Std.List use countP, range
 from X86User.Abi.Elf use File
 from X86User.Abi.Signal use
@@ -30,8 +38,13 @@ from X86User.Abi.Wait use CLD_EXITED
 from X86User.Exec.Load use load
 from X86User.Linux.Execve.Loaded use Launch
 from X86User.Linux.Host use boot
-from X86User.Linux.Interface use ExitStatus, Notice, Request, WorldAction
-from X86User.Linux.Signal.Pending use Disposition, State-disposition, dumpsCore, eqDisposition
+from X86User.Linux.Interface use ExitStatus, Notice, Request, SigInfo, WorldAction
+from X86User.Linux.Return use State-deliverable
+from X86User.Linux.Signal.Pending use
+    Disposition, KernelTask-accepts, State-disposition, State-keepsSignal, State-nextSignal,
+    dumpsCore, eqDisposition, sigismember
+use X86User.Linux.State
+from X86User.Linux.State use KernelTask, State
 from X86User.Machine.Interface use OrError, U64, notice, reply
 from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
 from native.Bool use eqb
@@ -39,7 +52,7 @@ from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], foldl, map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, ◌≡◌
 
 abbrev SIGINT : ℕ
 SIGINT = 2
@@ -258,7 +271,7 @@ unfolding x86_user-specs-Proofs-Unfold-all proceed
 one_is_dropped_at_any_time = refl
 
 -- The model keeps a signal that names no thread. It cuts the read short, is ignored, and the thread
--- calls again. MIR doesn't, so `outside` can't let in each SIGCHLD.
+-- calls again. MIR doesn't, so `outside` lets in only one that names the first thread.
 one_for_no_thread_repeats_a_call :
     WhenLoaded (loaded reads) λ first. after_child 9 (in_read first) ≡ (2, 1, 0)
 unfolding x86_user-specs-Proofs-Unfold-all proceed
@@ -286,6 +299,63 @@ a_blocked_one_only_waits :
         (after_child 2 (in_read first) ≡ (1, 1, 1)) × (after_child 9 (in_read first) ≡ (1, 1, 1))
 unfolding x86_user-specs-Proofs-Unfold-all proceed
 a_blocked_one_only_waits = (refl, refl)
+
+one_has_to_name_the_first_thread :
+    map (λ named. may_act no_subscription (some (child_ended named))) [ 2, 3, 9 ]
+    ≡ [ true, false, false ]
+unfolding x86_user-specs-Proofs-Unfold-all
+one_has_to_name_the_first_thread = refl
+
+-- No thread that could take it is shown one, so it cuts no call short.
+one_that_is_kept_is_blocked :
+    {world : Subscription} (kernel : State) (group : IsGroup world kernel.current)
+    (signal : SigInfo)
+    → signal.signo ≡ SIGCHLD
+    → signal.target ≡ kernel.pid
+    → kernel.groupExit ≡ none
+    → State-keepsSignal kernel signal ≡ true
+    → (it : KernelTask) → it ∈ kernel.tasks
+    → KernelTask-accepts it signal ≡ false
+one_that_is_kept_is_blocked kernel group signal is_it names_first alive kept it member =
+    let known = child_is_known kernel group signal is_it names_first kept in
+    let held : is_held kernel.tasks signal.signo ≡ true =
+      grind_qf only (known, is_it, ap is_some alive) in
+    grind_qf only (held_is_blocked kernel.tasks signal.signo member held)
+
+no_thread_takes_one :
+    {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup world kernel.current)
+    (own : KernelTask) (found : listing kernel.tasks slot ≡ some own) (it : SigInfo)
+    → State-nextSignal kernel slot (State-deliverable kernel slot true) ≡ some it
+    → it.signo == SIGCHLD ≡ false
+no_thread_takes_one kernel slot group own found it next =
+    grind_qf only ((next_is_fatal kernel slot group own found it next).0)
+
+-- So it is in no list of kills, and excuses no crash.
+the_world_counts_no_such_kill : (it : Subscription) (pid : U64) (details : SigInfo)
+    → details.signo ≡ SIGCHLD
+    → after_act it (some (WorldAction.signal pid details)) ≡ it
+the_world_counts_no_such_kill it pid details is_it =
+    let harmless : is_fatal it pid details.signo ≡ false = grind_qf only is_it in rw harmless
+
+-- A program can't subscribe to it, since it may not block it.
+the_list_lacks_it : sigismember (0xffff_ffff_0800_4a07 # 64) SIGCHLD ≡ false
+unfolding x86_user-specs-Proofs-Unfold-all
+the_list_lacks_it = refl
+
+none_is_subscribed_at_first :
+    (given : Launch) → sigismember (subscription_at given).signals SIGCHLD ≡ false
+unfolding sigismember
+none_is_subscribed_at_first given =
+    grind_qf only (the_list_lacks_it, bit-and given.blocked (0xffff_ffff_0800_4a07 # 64) 16)
+
+none_is_subscribed_later : (it : Subscription) (slot how : ℕ) (set : U64)
+    → may_block (toNat set % 2 ^ 32) ≡ true
+    → sigismember it.signals SIGCHLD ≡ false
+    → sigismember (hear it (notice slot (Notice.sigprocmask how set))).signals SIGCHLD ≡ false
+unfolding sigismember
+none_is_subscribed_later it _ _ set allowed before =
+    by_cases it.has_threads (λ on. simp on before)
+      λ off. simp off (grind_qf only (before, lacks_child set allowed, bit-or it.signals set 16))
 
 -- ## One that is ignored, blocked or subscribed to excuses nothing
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- Changes to the kernel's state that no scene depends on.
 
@@ -82,6 +83,7 @@ mod _ (old new : State) where
     listed = it.listed;
     blocks_pipe = it.blocks_pipe;
     masks = it.masks;
+    ignores_child = it.ignores_child;
     only_known = it.only_known;
     has_targets = it.has_targets;
   }

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- What a thread with no signal finds in the kernel.
 --
@@ -9,9 +10,10 @@ from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.linux.specs.Executable use Subscription, may_dump
 from Rattle.linux.specs.Lemmas.Follows.Follows use Always, Becomes, Stay, Wp
 from Rattle.linux.specs.Lemmas.Follows.Group use
-    Feels, IsAtEase, IsCornered, IsGroup, IsMask, IsSole, IsSpared, IsUnsignaled, Mood, calm,
-    cornered, dying, has_signal, hurried, is_deadly, is_from_trap, is_held, is_lethal, is_quiet,
-    is_threatened, is_trap_for, known_in, listing, may_spawn, spawning, threatens
+    Feels, IsAtEase, IsCornered, IsGroup, IsMask, IsSole, IsSpared, IsUnsignaled, Mood,
+    blocks_in, calm, cornered, dying, has_signal, hurried, is_deadly, is_from_trap, is_held,
+    is_lethal, is_quiet, is_threatened, is_trap_for, known_in, listing, may_spawn, outlasts,
+    spawning, threatens
 from Rattle.linux.specs.Lemmas.Follows.Rules use
     unchanged, wp_bind, wp_chance, wp_fail, wp_get_modify, wp_modify, wp_when
 from Rattle.linux.specs.Lemmas.Follows.Scene use Knows, Local, Scene, Sees, Setup
@@ -27,7 +29,7 @@ from X86.Init use eqBits, eqNat, if◌then◌else◌, ◌!=◌, ◌#◌, ◌==�
 from X86.Proofs.Basics use and_left, and_right, by_cases, false_of_not
 use X86.Std.List
 use X86.Std.Option
-from X86User.Abi.Signal use SIGILL, SIGKILL, SIGPIPE, SIGTRAP, Signo
+from X86User.Abi.Signal use SIGILL, SIGPIPE, SIGTRAP, Signo
 from X86User.Linux.External.Marshal use expose
 from X86User.Linux.Interface use SigInfo
 from X86User.Linux.Signal.Pending use
@@ -72,7 +74,8 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
       group.blocks_pipe && sigismember (State-unblocked kernel slot) SIGPIPE ≡ false
   unfolding State-unblocked sigismember
   pipe_is_hidden = rw (task_is kernel slot it found) (
-      grind_qf only ((group.masks it (of_find? _ kernel.tasks found).0).1.0, bit-not it.blocked 12))
+      grind_qf only
+        ((group.masks.1 it (of_find? _ kernel.tasks found).0).1.0, bit-not it.blocked 12))
 
   pub held_is_hidden : (signo : Signo)
       → is_held kernel.tasks signo ≡ true
@@ -87,12 +90,12 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
   pub offered_is_fatal : (set : U64)
       → group.blocks_pipe && sigismember set SIGPIPE ≡ false
       → ((signo : Signo) → is_held kernel.tasks signo ≡ true → sigismember set signo ≡ false)
-      → is_some kernel.groupExit && sigismember set SIGKILL ≡ false
+      → ((signo : Signo) → is_some kernel.groupExit && sigismember set signo ≡ false)
       → (signal : SigInfo) → known_in group kernel.groupExit kernel.tasks signal ≡ true
       → isFor (State.task kernel slot).tid signal && sigismember set signal.signo ≡ true
       → is_trap_for (toNat it.tid) signal || is_deadly world kernel.pid signal.signo ≡ true
-  offered_is_fatal set hidden lacks no_kill signal known offered = grind_qf only (hidden, no_kill,
-      lacks signal.signo, known, offered,
+  offered_is_fatal set hidden lacks is_shut signal known offered = grind_qf only (hidden,
+      is_shut signal.signo, lacks signal.signo, known, offered,
       ap (λ (own : KernelTask). isFor own.tid signal) (task_is kernel slot it found),
       trap_is_for it.tid signal)
 
@@ -112,7 +115,7 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
       → KernelTask-accepts it signal ≡ true
       → is_trap_for (toNat it.tid) signal
           || is_deadly world kernel.pid signal.signo
-          || is_some kernel.groupExit && signal.signo == SIGKILL
+          || is_some kernel.groupExit && outlasts signal.signo
         ≡ true
   accepted_is_fatal signal member accepts =
       let known =
@@ -120,11 +123,11 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
       let listed = (of_find? _ kernel.tasks found).0 in
       by_kind (is_from_trap signal)
         (group.blocks_pipe && not signal.processDirected && signal.signo == SIGPIPE)
-        (is_some kernel.groupExit && signal.signo == SIGKILL)
+        (is_some kernel.groupExit && outlasts signal.signo)
         (is_deadly world kernel.pid signal.signo) (is_held kernel.tasks signal.signo)
         (toNat signal.target == toNat it.tid) known
         (λ trap. sym (trap_is_for it.tid signal (grind_qf only trap)) ∙ and_left _ _ accepts)
-        (grind_qf only (accepts, (group.masks it listed).1.0))
+        (grind_qf only (accepts, (group.masks.1 it listed).1.0))
         (false_of_not _
           λ held. grind_qf only (accepts, held_is_blocked kernel.tasks signal.signo listed held))
     where
@@ -146,7 +149,7 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ) (group : IsGroup worl
       let accepts = and_right (is_lethal signal.signo) _ threat in
       let no_trap : signal.signo == SIGILL || signal.signo == SIGTRAP ≡ false =
         grind_qf only kills in
-      let no_kill : signal.signo == SIGKILL ≡ false = grind_qf only kills in
+      let no_kill : outlasts signal.signo ≡ false = grind_qf only kills in
       let fatal = rw (kills, no_trap, no_kill) at (accepted_is_fatal signal member accepts) in
       (signal, member, due_is_accepted signal ∙ rw accepts (grind_qf only fatal))
 
@@ -273,11 +276,11 @@ mod _ {setup : Setup} {slot : ℕ} {local : Local setup} {now : Scene setup}
 
   pub quiet_mask :
       is_quiet local.mood ≡ true
-      → IsMask sees.scene.group.blocks_pipe (State.task now.kernel slot).blocked
+      → IsMask (blocks_in sees.scene.group) (State.task now.kernel slot).blocked
   quiet_mask quiet =
       let own = quiet_feels slot local.mood now.kernel.current quiet sees.knows.mood in
       rw (task_is now.kernel slot own.0 own.1)
-        (sees.scene.group.masks own.0 (of_find? _ now.kernel.tasks own.1).0).1
+        (sees.scene.group.masks.1 own.0 (of_find? _ now.kernel.tasks own.1).0).1
 
   pub quiet_holds :
       is_quiet local.mood ≡ true

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- Steps that change only the kernel's record of threads and signals.
 
@@ -8,9 +9,10 @@ from Rattle.linux.specs.Executable use Subscription, may_dump
 from Rattle.linux.specs.Lemmas.Follows.Follows use Becomes, Stay
 from Rattle.linux.specs.Lemmas.Follows.Group use
     Feels, HasMask, IgnoresPipe, IsAtEase, IsCalm, IsCornered, IsGroup, IsPlainTask, IsSole,
-    IsSpared, KeepsHeld, Mood, all_let_through, calm, cornered, dying, given_to, has_mask,
-    has_signal, has_trap, heard_out, hurried, is_deadly, is_from_outside, is_quiet, is_threatened,
-    listing, looked, masked, other_than, spawning, struck, trap_is_fatal, trapped, unaware, warned
+    IsSpared, KeepsHeld, Mood, all_let_through, blocks_in, calm, cornered, dying, given_to,
+    has_mask, has_signal, has_trap, heard_out, hurried, is_deadly, is_from_outside, is_quiet,
+    is_threatened, listing, looked, masked, other_than, spawning, struck, trap_is_fatal, trapped,
+    unaware, warned
 from Rattle.linux.specs.Lemmas.Follows.Rules use memory_unchanged, only_events
 from Rattle.linux.specs.Lemmas.Follows.Scene use
     AsksToEnd, IsLoose, IsSeating, Knows, Local, Scene, Sees, Setup, is_leaving, pages_in
@@ -338,6 +340,7 @@ with_pick _ it = record {
   listed = it.listed;
   blocks_pipe = it.blocks_pipe;
   masks = it.masks;
+  ignores_child = it.ignores_child;
   only_known = it.only_known;
   has_targets = it.has_targets;
 }
@@ -415,7 +418,7 @@ mod _ (slot : ℕ) (f : KernelTask → KernelTask) (keeps : KeepsIdentity f) whe
 
   pub updated_is_group : {world : Subscription} {group : ProcessState} (old : IsGroup world group)
       → KeepsHeld group.tasks (updated slot f group.tasks)
-      → ((it : KernelTask) → HasMask old.blocks_pipe it → HasMask old.blocks_pipe (f it))
+      → ((it : KernelTask) → HasMask (blocks_in old) it → HasMask (blocks_in old) (f it))
       → IsGroup world (record group { tasks = updated slot f group.tasks })
   updated_is_group {group} it holds same_mask = record {
     is_usual = it.is_usual;
@@ -427,14 +430,20 @@ mod _ (slot : ℕ) (f : KernelTask → KernelTask) (keeps : KeepsIdentity f) whe
     pipe_can_change = it.pipe_can_change;
     blocks_pipe = it.blocks_pipe;
     masks =
-        forall_mem_map (HasMask it.blocks_pipe)
-          (λ (old : KernelTask). if old.thread == slot then f old else old) group.tasks
-          λ old member.
-            elim (old.thread == slot)
-              as (λ test. HasMask it.blocks_pipe (if test then f old else old)) [
-                | true ↦ same_mask old (it.masks old member)
-                | false ↦ it.masks old member
-              ];
+        (it.masks.0,
+          forall_mem_map (HasMask (blocks_in it))
+            (λ (old : KernelTask). if old.thread == slot then f old else old) group.tasks
+            λ old member.
+              elim (old.thread == slot)
+                as (λ test. HasMask (blocks_in it) (if test then f old else old)) [
+                  | true ↦ same_mask old (it.masks.1 old member)
+                  | false ↦ it.masks.1 old member
+                ]);
+    ignores_child = (it.ignores_child.0,
+        λ alive.
+          let first = it.ignores_child.1 alive in
+          let new = stays_listed group.tasks 0 first.0 first.1 in
+          (new.0, new.1, new.2 ∙ first.2));
     has_no_handler = it.has_no_handler;
     is_not_replaced = it.is_not_replaced;
     listed = record {
@@ -485,9 +494,9 @@ mod _ (slot : ℕ) (f : KernelTask → KernelTask) (keeps : KeepsIdentity f) whe
       → Sees slot stay.local now
       → (picked : Option SigInfo) (mood : Mood)
       → KeepsHeld now.kernel.tasks (updated slot f now.kernel.tasks)
-      → ((blocks_pipe : Bool) (it : KernelTask)
-          → HasMask blocks_pipe it
-          → HasMask blocks_pipe (f it))
+      → ((blocks : Bool × Bool) (it : KernelTask)
+          → HasMask blocks it
+          → HasMask blocks (f it))
       → Feels now.world slot mood
           (record now.kernel.current { tasks = updated slot f now.kernel.tasks; picked = picked })
       → Becomes slot stay now
@@ -523,9 +532,9 @@ mod _ (slot : ℕ) (f : KernelTask → KernelTask) (keeps : KeepsIdentity f) whe
   pub updates_entry : {setup : Setup} (stay : Stay setup) {now : Scene setup}
       → Sees slot stay.local now
       → KeepsHeld now.kernel.tasks (updated slot f now.kernel.tasks)
-      → ((blocks_pipe : Bool) (it : KernelTask)
-          → HasMask blocks_pipe it
-          → HasMask blocks_pipe (f it))
+      → ((blocks : Bool × Bool) (it : KernelTask)
+          → HasMask blocks it
+          → HasMask blocks (f it))
       → Feels now.world slot stay.local.mood
           (record now.kernel.current { tasks = updated slot f now.kernel.tasks })
       → Becomes slot stay now (updateTask slot f now.kernel) now.events stay.local

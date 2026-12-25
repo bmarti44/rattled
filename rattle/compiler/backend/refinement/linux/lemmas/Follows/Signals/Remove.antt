@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- Taking a thread off the kernel's lists.
 
@@ -139,9 +140,10 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ)
         → ((other : ℕ)
             → List.contains threads other ≡ true
             → List.contains kernel.threads other ≡ true)
+        → (kernel.groupExit ≡ none → 0 ≢ slot)
         → IsGroup world (record (without_task slot kernel) { threads = threads })
     unfolding removeTask
-    removal_is_group others_stay were_threads = record {
+    removal_is_group others_stay were_threads first_stays = record {
       is_usual = group.is_usual;
       are_default = group.are_default;
       is_killable = group.is_killable;
@@ -151,9 +153,14 @@ mod _ {world : Subscription} (kernel : State) (slot : ℕ)
           group.is_single never who (were_threads who is_thread) other (were_threads other is_too);
       pipe_can_change = group.pipe_can_change;
       blocks_pipe = group.blocks_pipe;
-      masks = λ it member.
-          group.masks it
-            (mem_filter (λ (own : KernelTask). own.thread != slot) kernel.tasks member).0;
+      masks = (group.masks.0,
+          λ it member.
+            group.masks.1 it
+              (mem_filter (λ (own : KernelTask). own.thread != slot) kernel.tasks member).0);
+      ignores_child = (group.ignores_child.0,
+          λ alive.
+            let first = group.ignores_child.1 alive in
+            (first.0, removed_other slot 0 (first_stays alive) kernel.tasks ∙ first.1, first.2));
       has_no_handler = group.has_no_handler;
       is_not_replaced = group.is_not_replaced;
       listed = record {
@@ -240,6 +247,16 @@ mod _ {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : Scene setup}
               ∙ seating.all_listed alive other 0 seated)
       ]
 
+  first_stays : now.kernel.groupExit ≡ none → 0 ≢ slot
+  first_stays alive same =
+      let main = stays_on (now.process.tasks 0) ((sees.sound 0).main_stays refl) in
+      let seating = sees.scene.seating in
+      elim (seating.all_seated alive 0) [
+        | inl gone ↦ main.1 gone
+        | inr (other, seated) ↦
+            is_elsewhere alive other 0 seated main.0 (seating.own_seat other 0 seated ∙ same)
+      ]
+
   pub removes_task : (mood : Mood)
       → Feels now.world slot mood (without_task slot now.kernel)
       → Becomes slot stay now
@@ -250,7 +267,7 @@ mod _ {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : Scene setup}
   removes_task mood feels =
       changes_group stay sees (without_task slot now.kernel) mood
         (removal_is_group now.kernel slot sees.scene.group now.kernel.threads (λ _ _ it. it)
-          λ _ it. it)
+          (λ _ it. it) first_stays)
         (removal_keeps now.kernel slot sees.scene.group now.kernel.threads)
         (seating_group sees.scene.seating (without_task slot now.kernel) refl (λ it. it)
           (λ alive other id seated remains listed.
@@ -392,8 +409,9 @@ mod _ {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : Scene setup}
                   removal_is_group now.kernel slot sees.scene.group threads_left
                     (λ other differ found.
                       grind_qf only (differ, found, contains_without slot other now.kernel.threads))
-                    λ other found.
-                      grind_qf only (found, contains_without slot other now.kernel.threads);
+                    (λ other found.
+                      grind_qf only (found, contains_without slot other now.kernel.threads))
+                    first_stays;
               layout = sees.scene.layout;
               movable = sees.scene.movable;
               leaving = sees.scene.leaving;

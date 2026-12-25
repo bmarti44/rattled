@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the end of a child may signal the first thread.
 
 -- The kernel's record of the process's threads and signals.
 
@@ -14,8 +15,8 @@ use X86.Std.Option
 from X86User.Abi.Errno use Errno
 from X86User.Abi.Flags use has, isTaskId
 from X86User.Abi.Signal use
-    SA_IMMUTABLE, SIGCONT, SIGILL, SIGKILL, SIGPIPE, SIGSTOP, SIGTRAP, SIGTSTP, SIGTTIN, SIGTTOU,
-    SIG_DFL, SIG_IGN, Signo, validSigno
+    SA_IMMUTABLE, SIGCHLD, SIGCONT, SIGILL, SIGKILL, SIGPIPE, SIGSTOP, SIGTRAP, SIGTSTP, SIGTTIN,
+    SIGTTOU, SIG_DFL, SIG_IGN, Signo, validSigno
 from X86User.Linux.Interface use ExitStatus, ExitStatus-nextProgram, SigInfo, TimerState
 from X86User.Linux.Signal.Pending use KernelTask-accepts, dequeueRank, sigismember, timerOf
 from X86User.Linux.State use KernelTask, ProcessState
@@ -111,8 +112,11 @@ is_threatened pending task = List.any pending (threatens task)
 abbrev pub aims_at : (number : ℕ) → SigInfo → Bool
 aims_at number it = toNat it.target == number && not (it.processDirected || it.signo == SIGPIPE)
 
+-- A process that is ending takes no more signals, so these stay pending.
+abbrev pub outlasts : Signo → Bool
+outlasts signo = signo == SIGKILL || signo == SIGCHLD
+
 -- If the process began with SIGPIPE blocked, each write that raises it leaves it pending for good.
--- SIGKILL stays pending too, but only in a process that is ending.
 abbrev pub is_known :
     Subscription
     → (pid : U64) (blocks_pipe : Bool) (ending : Option ExitStatus) → List KernelTask
@@ -121,16 +125,19 @@ abbrev pub is_known :
 is_known world pid blocks_pipe ending tasks it =
     (is_from_trap it
       || blocks_pipe && not it.processDirected && it.signo == SIGPIPE
-      || is_some ending && it.signo == SIGKILL
+      || is_some ending && outlasts it.signo
       || is_deadly world pid it.signo)
     || is_held tasks it.signo
 
-abbrev pub IsMask : (blocks_pipe : Bool) (blocked : U64) → Type 0
-IsMask blocks_pipe blocked =
-    (sigismember blocked SIGPIPE ≡ blocks_pipe) × (sigismember blocked SIGKILL ≡ false)
+-- Whether every thread blocks SIGPIPE and SIGCHLD. A program can't change either.
+abbrev pub IsMask : (blocks : Bool × Bool) (blocked : U64) → Type 0
+IsMask blocks blocked =
+    (sigismember blocked SIGPIPE ≡ blocks.0)
+    × (sigismember blocked SIGKILL ≡ false)
+    × (sigismember blocked SIGCHLD ≡ blocks.1)
 
-abbrev pub HasMask : (blocks_pipe : Bool) → KernelTask → Type 0
-HasMask blocks_pipe it = (it.savedMask ≡ none) × IsMask blocks_pipe it.blocked
+abbrev pub HasMask : (blocks : Bool × Bool) → KernelTask → Type 0
+HasMask blocks it = (it.savedMask ≡ none) × IsMask blocks it.blocked
 
 abbrev pub IgnoresPipe : ProcessState → Type 0
 IgnoresPipe group = (Table.get group.actions SIGPIPE).handler == SIG_IGN ≡ true
@@ -183,6 +190,19 @@ HasTargets tasks pending =
 abbrev pub IsSole : (slot : ℕ) → ProcessState → Type 0
 IsSole slot group = (other : ℕ) → List.contains group.threads other ≡ true → other ≡ slot
 
+-- The first thread stays until the process ends.
+abbrev pub HasFirst : ProcessState → Type 0
+HasFirst group =
+    (it : KernelTask) × (listing group.tasks 0 ≡ some it) × (it.tid ≡ group.pid)
+
+-- So SIGCHLD does nothing if it names the first thread.
+abbrev pub IgnoresChild : ProcessState → Type 0
+IgnoresChild group =
+    ((Table.get group.actions SIGCHLD).handler == SIG_DFL
+        || (Table.get group.actions SIGCHLD).handler == SIG_IGN
+      ≡ true)
+    × (group.groupExit ≡ none → HasFirst group)
+
 abbrev pub AreApart : List ℕ → Type 0
 AreApart = List.Pairwise λ (a b : ℕ). ¬ (a ≡ b)
 
@@ -210,11 +230,19 @@ pub record IsGroup (world : Subscription) (group : ProcessState) : Type 0 where
       Option.all (λ it. Option.isNone (ExitStatus-nextProgram it)) group.groupExit ≡ true
   pub listed : AreListed group.tasks group.threads
   pub blocks_pipe : Bool
-  pub masks : (it : KernelTask) → it ∈ group.tasks → HasMask blocks_pipe it
+  pub masks :
+      (blocks_child : Bool)
+      × ((it : KernelTask) → it ∈ group.tasks → HasMask (blocks_pipe, blocks_child) it)
+  pub ignores_child : IgnoresChild group
   pub only_known :
       List.all group.pending (is_known world group.pid blocks_pipe group.groupExit group.tasks)
       ≡ true
   pub has_targets : HasTargets group.tasks group.pending
+
+abbrev pub blocks_in : {world : Subscription} {group : ProcessState}
+    → IsGroup world group
+    → Bool × Bool
+blocks_in it = (it.blocks_pipe, it.masks.0)
 
 abbrev pub known_in : {world : Subscription} {group : ProcessState}
     → IsGroup world group
