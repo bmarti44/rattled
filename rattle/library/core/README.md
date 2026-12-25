@@ -1,6 +1,6 @@
 # core
 
-<!-- Changed by the Rattled project: `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, a map's seed differs from run to run, and a range has its extremes at once. -->
+<!-- Changed by the Rattled project: which Unicode the tables are of, `ExactClone` is gone, where to list a method that Rust's library lacks, look-ups with a `RandomState` have contracts too, a map's seed differs from run to run, and a range has its extremes at once. -->
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
@@ -126,6 +126,7 @@ No contract rules out a waker that does nothing.
 | `specs/` | The definitions that contracts name. `Lib.antt` lists them in reading order. |
 | `specs/Lemmas/` | Lemmas that other crates' proofs use |
 | `proofs/` | The proofs, in a folder for each group of modules |
+| `src/third_party/unicode/` | The tables of Unicode 18.0.0, the version of Rust 1.100.0, and `generate.py`, which makes them and says how to get the next version |
 
 A new method of a type or a trait that Rust's library lacks also goes into the list in `compiler/typeck/src/checker/methods/extras.rt`, for any crate of the library. Otherwise it silently hides a program's own method of that name. `tools/ci/library_methods.py` checks this each night.
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it covers more methods, and the sigma beside every character.
 
 #![dialect(Rust)]
 
@@ -9,7 +10,7 @@ fn mix(digest: u64, value: u64) -> u64 {
 
 fn main() {
     for plane in 0..17u32 {
-        let (mut classes, mut cases, mut escaped) = (0u64, 0u64, 0u32);
+        let (mut classes, mut cases, mut escapes, mut escaped) = (0u64, 0u64, 0u64, 0u32);
         for character in (plane << 16..(plane + 1) << 16).filter_map(char::from_u32) {
             let tests = [
                 character.is_alphabetic(),
@@ -17,22 +18,27 @@ fn main() {
                 character.is_alphanumeric(),
                 character.is_lowercase(),
                 character.is_uppercase(),
+                character.is_control(),
+                character.is_whitespace(),
             ];
             classes = tests
                 .iter()
                 .fold(classes, |digest, test| mix(digest, *test as u64));
             let others = character.to_lowercase().chain(character.to_uppercase());
             cases = others.fold(cases, |digest, other| mix(digest, other as u64));
-            escaped += (character.escape_debug().len() > 1) as u32;
+            let spelled = character.escape_debug().len();
+            let quoted = format!("{character:?}").len() + format!("{:?}", format!("a{character}")).len();
+            escapes = mix(mix(escapes, spelled as u64), quoted as u64);
+            escaped += (spelled > 1) as u32;
         }
-        println!("{plane} {classes:016x} {cases:016x} {escaped}");
+        println!("{plane} {classes:016x} {cases:016x} {escapes:016x} {escaped}");
     }
 
     // Whether a sigma ends a word depends on what is cased and what is passed over.
-    let finals = ('\u{80}'..='\u{3000}')
+    let finals = ('\0'..=char::MAX)
         .filter(|it| format!("{it}Σ").to_lowercase().ends_with('ς'))
         .count();
-    let inner = ('\u{80}'..='\u{3000}')
+    let inner = ('\0'..=char::MAX)
         .filter(|it| format!("aΣ{it}a").to_lowercase().starts_with("aσ"))
         .count();
     println!("{finals} {inner}");
