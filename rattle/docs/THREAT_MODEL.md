@@ -46,7 +46,7 @@ We assume an x86-64-v3 processor that our model covers and a kernel that behaves
 - The program never opens a special file, such as its own memory in `/proc`, even through a symlink.
 - File descriptors 0, 1 and 2 are open at startup.
 - Resource limits leave enough room to start, and no seccomp filter blocks a call that the runtime needs.
-- The process only receives certain signals, such as `SIGKILL` and the ones that it subscribes to.
+- The process only receives certain signals, such as `SIGKILL`, the ones that it subscribes to, and `SIGCHLD` when a child ends that it had before `exec` or inherited, as process 1 of a container does.
 
 The model is known to miss some rare executions, and our theorems say nothing about those. We test its Lean version and assume that the AnTT version is equivalent. See [the details](THREAT_MODEL_DETAILS.md#the-machine) and `x86-model/x86-user/docs/CLAIM.md` for the rest.
 
