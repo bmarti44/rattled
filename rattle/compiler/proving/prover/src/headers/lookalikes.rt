@@ -27,7 +27,7 @@ use crate::constants::variants::variants_in;
 use crate::headers::Headers;
 use antt::{Import, Location};
 use base::{ItemId, Name, Span};
-use descriptions::{Written, has_a_single_tuple, texts_of};
+use descriptions::{TAKE_A_RUN, Written, has_a_single_tuple, texts_of};
 use resolve::Meaning;
 use statements::{Closure, Made, Stated, Summaries, name_of, names_made_in};
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,18 +35,6 @@ use types::{Head, Item, ItemKind, ItemRef, KindRef, LangItem, Lifetime, OwnerRef
 
 /// A clause's words for the crate's modules in antt.
 const MODULES: [&str; 3] = ["types", "specs", "contracts"];
-
-/// The names that a `spec` is read by, so only these show which parameters each takes.
-const TRIPLES: [&str; 8] = [
-    "partial",
-    "total",
-    "total_if",
-    "partial_triple",
-    "total_triple",
-    "acquiring",
-    "releasing",
-    "performs_only",
-];
 
 /// Those of one item, or of one closure.
 #[derive(Drop)]
@@ -556,7 +544,8 @@ fn is_brought(imports: &[Import], location: Location, name: &str) -> bool
     false
 }
 
-/// Whether this is a triple of the logic's under another name, or with a path. A crate's own `partial` is none.
+/// Whether this is a triple of the logic's under another name, or with a path. Only the names show which
+/// parameters each takes. A crate's own `partial` is none.
 fn renames_a_triple(path: &str, imports: &[Import], location: Location) -> bool
     panics_only_if { AnttMayPanic }
 {
@@ -564,7 +553,7 @@ fn renames_a_triple(path: &str, imports: &[Import], location: Location) -> bool
     for import in imports {
         // The names only save parsing.
         if import.scope.has_start_of(&location)
-            && TRIPLES.iter().any(|it| path.ends_with(*it) || import.text.contains(*it))
+            && TAKE_A_RUN.iter().any(|(it, _)| path.ends_with(*it) || import.text.contains(*it))
             && let Some(it) = import.whole_path(path)
         {
             whole = it;
@@ -573,7 +562,7 @@ fn renames_a_triple(path: &str, imports: &[Import], location: Location) -> bool
 
     let last = whole.rsplit('.').next().unwrap_or_default();
     path != last
-        && TRIPLES.contains(&last)
+        && TAKE_A_RUN.iter().any(|(it, _)| *it == last)
         && whole.starts_with("Rattle")
         && !whole.starts_with("Rattle.")
 }
