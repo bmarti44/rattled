@@ -122,7 +122,13 @@ copy=$PWD
 kind=$("${bazel[@]}" query "${common[@]}" --output=label_kind "$target") || refuse "Bazel finds no such target"
 case $kind in
   "_binary rule "* | "_conditional_binary rule "*) program=$name ;;
-  "_library rule "*) program=${name}_verdict ;;
+  "_library rule "*)
+    # The rules write this program for a proved library. Another one of that name would only speak for itself.
+    program=${name}_verdict
+    linked="$target intersect deps(attr(whole_crates, 1, //$package:$program), 1)"
+    [ "$("${bazel[@]}" query "${common[@]}" "$linked" || true)" = "$target" ] ||
+      refuse "no program links all of it, which takes a proved library without a dot in its name"
+    ;;
   *) refuse "it is a ${kind% rule *}, and not a rattle_binary or a rattle_library" ;;
 esac
 # What a crate's rule can choose that changes what its source means. No option can, since this command takes none.

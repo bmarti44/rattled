@@ -211,6 +211,19 @@ package=tool refused "these come from a local path outside of the commit: half+"
 git reset -q --hard HEAD~
 package=tool refused "its rules are of another Rattled" "" "sed -i '1s/rattle+/some_fork+/' tool.verdict.rests_on"
 
+# A program beside an unproved library says nothing about it, even if it has the name of a proved library's.
+mkdir -p open/src
+echo 'pub fn four() -> u8 { 4 }' > open/src/lib.rt
+echo 'fn main() -> u8 { 3 }' > open/src/main.rt
+for proved in False None; do # the rules take None for no proof, and Bazel for the default
+  printf '%s\n' 'load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")' \
+    "rattle_library(name = \"open\", proved = $proved)" 'rattle_binary(name = "open_verdict")' > open/BUILD.bazel
+  git add -A
+  git commit -qm "A library with \`proved = $proved\`"
+  package=open refused "no program links all of it" ""
+done
+git reset -q --hard HEAD~2
+
 # A weaker contract of `main` shows in the claim. It has the same words, so nothing else changes there.
 sed -i 's/result ≡ 3/result ≡ result/' tool/src/main.rt
 git commit -qam "A weaker promise"
