@@ -7,7 +7,8 @@
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
 those marked `manual`, which `//...` skips. It also finds all else that upstream's two commands for
 tests build, since only a build checks the proofs of some crates. What has no result, such as a test
-whose program didn't build, has failed. Options are for Bazel: --norun_validations checks no proofs.
+whose program didn't build, has failed. Options are for Bazel: --norun_validations leaves out the proofs
+that no proved program or library rests on, such as those of a program's own tests.
 """
 
 import json
@@ -147,13 +148,11 @@ def gathered(folder):
 
 
 def rest(folder):
-    """Runs the tests that the parts of a run left for lack of AVX-512, and fails if this machine lacks it too."""
+    """Runs the tests that the parts of a run left for lack of AVX-512."""
     found, whole = gathered(folder)
     left = [label for label, result in found.items() if result["status"] == NOT_RUN]
     if not whole:
         return "error: not every part has results"
-    if left and not features() >= AVX512:
-        return f"error: this machine has no AVX-512 either\n  Try another: gh run rerun {os.environ['GITHUB_RUN_ID']} --failed"
     return main("rest", 1, *left) if left else 0
 
 
@@ -167,10 +166,13 @@ def main(part, parts, *words):
     rules, processor = all_targets(named), features()
     weights = {label: COMPILERS.get(label) or WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
     needed = users(rules.keys())
-    if named and "--norun_validations" not in options and sum(map(bool, needed.values())) > 1:
+    if named and sum(map(bool, needed.values())) > 1:  # Each is made from its theorem, so no option helps.
         return "error: one machine has no room to prove several whole compilers\n  Try: name less, or no target at all"
     chosen = rules if named else part_of(weights, needed, int(part), int(parts))
     targets = {label: hoped(rules[label], processor) for label in chosen}
+    if named and NOT_RUN in targets.values():
+        lacks = f"error: this machine has no AVX-512, which {next(it for it in targets if targets[it] == NOT_RUN)} needs"
+        return f"{lacks}\n  Try another: gh run rerun {os.environ['GITHUB_RUN_ID']} --failed"
     names, events = Path("targets").resolve(), Path("events.json").resolve()
     names.write_text("\n".join(targets), encoding="utf-8")
     events.touch()  # Bazel may be killed before it writes any

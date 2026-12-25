@@ -58,21 +58,34 @@ class OnGithub(unittest.TestCase):
     def test_one_machine_proves_no_two_compilers(self):
         tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]
         for named, needed in ((tests, [[test] for test in tests]), (group, [group] * 3)):
-            rules, query = {label: rule("_verdict_test") for label in named}, mock.Mock(side_effect=needed)
-            with mock.patch.multiple(upstream, all_targets=lambda named, rules=rules: rules, features=set, query=query):
-                self.assertIn("no room", upstream.main(1, 1, *named))
+            rules = {label: rule("_verdict_test") for label in named}
+            for options in ([], ["--norun_validations"]):
+                query = mock.Mock(side_effect=needed)
+                with mock.patch.multiple(upstream, all_targets=lambda named, rules=rules: rules, features=set, query=query):
+                    self.assertIn("no room", upstream.main(1, 1, *options, *named))
         with mock.patch.object(upstream, "query", side_effect=[["//not:asked_for"], tests, []]):
             self.assertEqual([*upstream.users({*tests[:2]}).values()], [set(), {*tests[:2]}, set()])
 
-    def test_options_are_for_bazel(self):
-        tests = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS]
-        query, run = mock.Mock(side_effect=[[test] for test in tests]), mock.Mock(return_value=mock.Mock(returncode=0))
+    def main(self, *words, tags=()):
+        """What a run of these words says, where no target needs a whole compiler and Bazel does nothing."""
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.log.parent)
-        known = {"all_targets": lambda named: {name: rule("_verdict_test") for name in named}, "features": set, "query": query}
-        with mock.patch.multiple(upstream, **known), mock.patch.object(upstream.subprocess, "run", run):
-            upstream.main(1, 1, "--norun_validations", *tests)  # so there is room for all three
-        self.assertEqual((run.call_args[0][0][-1], Path("targets").read_text().split()), ("--norun_validations", tests))
+        self.ran = mock.Mock(return_value=mock.Mock(returncode=0))
+        known = {"all_targets": lambda named: {name: rule("_run_test", *tags) for name in named}, "features": set}
+        with mock.patch.multiple(upstream, **known, query=lambda _: []), mock.patch.object(upstream.subprocess, "run", self.ran):
+            return upstream.main(1, 1, *words)
+
+    def test_a_named_test_that_this_processor_cannot_run(self):
+        with mock.patch.dict(upstream.os.environ, GITHUB_RUN_ID="7"):
+            said = self.main("//a:wide_test", tags=["needs_processor"])
+        self.assertEqual(
+            said, "error: this machine has no AVX-512, which //a:wide_test needs\n  Try another: gh run rerun 7 --failed"
+        )
+        self.ran.assert_not_called()
+
+    def test_options_are_for_bazel(self):
+        self.main("--norun_validations", "//a:x_test")
+        self.assertEqual((self.ran.call_args[0][0][-1], Path("targets").read_text()), ("--norun_validations", "//a:x_test"))
         with self.assertRaisesRegex(SystemExit, "only for the targets that you name"):
             on_github.test("--help")
 
@@ -110,22 +123,19 @@ class OnGithub(unittest.TestCase):
     def test_what_the_parts_left_for_another_processor(self):
         run = {"//a:x_test": {"status": "PASSED"}}
         left = {**run, "//a:wide": {"status": upstream.NOT_RUN}}
-        some, every = upstream.AVX512 - {"avx512_vnni"}, upstream.AVX512
-        lacks = "error: this machine has no AVX-512 either\n  Try another: gh run rerun 7 --failed"
         missing, asked = "error: not every part has results", [mock.call("rest", 1, "//a:wide")]
-        for parts, processor, said, ran in (
-            ({}, every, missing, []),
-            ({"1-of-1": run}, some, 0, []),
-            ({"1-of-1": left}, every, "its word", asked),
-            ({"1-of-2": run, "2-of-2": left}, some, lacks, []),
-            ({"1-of-2": run, "2-of-2": left}, every, "its word", asked),
-            ({"1-of-2": run, "rest-of-1": left}, every, missing, []),
-            ({"1-of-2": {}, "2-of-2": left}, every, missing, []),
+        for parts, said, ran in (
+            ({}, missing, []),
+            ({"1-of-1": run}, 0, []),
+            ({"1-of-1": left}, "its word", asked),
+            ({"1-of-2": run, "2-of-2": left}, "its word", asked),
+            ({"1-of-2": run, "rest-of-1": left}, missing, []),
+            ({"1-of-2": {}, "2-of-2": left}, missing, []),
         ):
-            with tempfile.TemporaryDirectory() as folder, mock.patch.dict(upstream.os.environ, GITHUB_RUN_ID="7"):
+            with tempfile.TemporaryDirectory() as folder:
                 for part, found in parts.items():
                     (Path(folder) / f"results-{part}.json").write_text(json.dumps(found))
-                with mock.patch.multiple(upstream, features=lambda has=processor: has, main=mock.Mock(return_value="its word")):
+                with mock.patch.object(upstream, "main", return_value="its word"):
                     self.assertEqual((upstream.rest(folder), upstream.main.mock_calls), (said, ran))
 
     def test_more_failures_than_a_verdict_names(self):
