@@ -21,19 +21,21 @@ from Rattle.elaborate.crate.needs {𝓁} use
     walk-matches-impl-Walk-a-match_arms-need_of-requires-clause-known-goal,
     walk-matches-impl-Walk-a-note_tests_of_arms-then!push-requires-goal,
     walk-matches-impl-Walk-a-note_tests_of_parts-then!push-requires-goal,
-    walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known-goal,
+    walk-matches-impl-Walk-a-refuse_unreachable-loop-index-preserved-goal,
+    walk-matches-impl-Walk-a-refuse_unreachable-refuse_if_covered-requires-clause-known-goal,
     walk-matches-impl-Walk-a-switch_arms-switch_arm-requires-clause-it-goal,
     walk-matches-impl-Walk-a-unguarded-loop-arm-preserved-goal
-from Rattle.elaborate.specs.Internal.Walking use HasArm, HasSubpattern
+from Rattle.elaborate.specs.Internal.Walking use HasArm, HasPattern, HasSubpattern, HasTy, Keeps
 from Rattle.elaborate.specs.Lemmas.Lists use All-split_first
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.specs.Ids
-from RattleLemmas.Proofs.Quantifiers use All-take, All_of_eq
+from RattleLemmas.Proofs.Quantifiers use All-push
 from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 from RattleLemmas.Quantifiers use All
 from std.List use [], ◌∷◌
+from std.Logic use inl, inr
 from std.Path use subst, sym, ◌≡◌
 
 pub walk-matches-impl-Walk-a-any_lends_one_of_several-lends_one_of_several-requires-clause-known :
@@ -270,11 +272,68 @@ walk-matches-impl-Walk-a-unguarded-loop-arm-preserved known =
       first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
         grind (usual, elements)))
 
-pub walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known :
-    walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known-goal
-walk-matches-impl-Walk-a-refuse_unreachable-unguarded-earlier-requires-clause-known known =
-    let tree = known.loop-index.invariant.holds.1.0 in
-    let Known = Ids.HasArm known.loop-index.self.tree.now in
-    let arms =
-      subst (λ it. All (Ids.HasArm it) known.args.arms.now) (sym tree) known.requires.known.1 in
-    All_of_eq Known _ _ known.index.ensures.value (All-take Known _ _ arms)
+pub walk-matches-impl-Walk-a-refuse_unreachable-refuse_if_covered-requires-clause-known :
+    walk-matches-impl-Walk-a-refuse_unreachable-refuse_if_covered-requires-clause-known-goal
+walk-matches-impl-Walk-a-refuse_unreachable-refuse_if_covered-requires-clause-known known =
+    let index-loop = known.loop-index.invariant in
+    let index-holds = index-loop.holds in
+    let before : HasArm known.args.self.old known.element-arms.value =
+      rw (bridge.element_is _ _ _ known.element-arms.value known.element-arms.is) at
+        (known.requires.known.1 _ known.element-arms.value
+          (bridge.element_is_inside _ _ _ known.element-arms.is)) in
+    let earlier : All (HasPattern known.args.self.old) known.if-is_none.earlier =
+      elim known.if-is_none.branch [
+        | inl way ↦
+            rw (way.earlier-is, way.push.ensures.value)
+              (All-push (HasPattern known.args.self.old) _ _ index-holds.1
+                (rw way.pattern.ensures.value before.0))
+        | inr way ↦ rw way.earlier-is index-holds.1
+      ] in
+    let arm : HasArm known.args.self.old known.element-arms-2.value =
+      rw (bridge.element_is _ _ _ known.element-arms-2.value known.element-arms-2.is) at
+        (known.requires.known.1 _ known.element-arms-2.value
+          (bridge.element_is_inside _ _ _ known.element-arms-2.is)) in
+    let tree = sym index-holds.0.1.0 in
+    let ty : HasTy known.loop-index.self known.args.ty =
+      first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+        grind (usual, elements)) in
+    (index-holds.0.1.2,
+      rw known.as_slice.ensures.value
+        (subst (λ it. All (Ids.HasPattern it) known.if-is_none.earlier) tree earlier),
+      subst (λ it. Ids.HasArm it known.element-arms.value) tree before,
+      subst (λ it. Ids.HasArm it known.element-arms-2.value) tree arm,
+      ty)
+
+pub walk-matches-impl-Walk-a-refuse_unreachable-loop-index-preserved :
+    walk-matches-impl-Walk-a-refuse_unreachable-loop-index-preserved-goal
+walk-matches-impl-Walk-a-refuse_unreachable-loop-index-preserved known =
+    let index-loop = known.loop-index.invariant in
+    let index-holds = index-loop.holds in
+    let before : HasArm known.args.self.old known.element-arms.value =
+      rw (bridge.element_is _ _ _ known.element-arms.value known.element-arms.is) at
+        (known.requires.known.1 _ known.element-arms.value
+          (bridge.element_is_inside _ _ _ known.element-arms.is)) in
+    let earlier : All (HasPattern known.args.self.old) known.if-is_none.earlier =
+      elim known.if-is_none.branch [
+        | inl way ↦
+            rw (way.earlier-is, way.push.ensures.value)
+              (All-push (HasPattern known.args.self.old) _ _ index-holds.1
+                (rw way.pattern.ensures.value before.0))
+        | inr way ↦ rw way.earlier-is index-holds.1
+      ] in
+    let index-starts = index-loop.starts in
+    let index-stays = index-loop.stays in
+    let keeps : Keeps known.args.self.old known.after-if-index-first.self =
+      elim known.after-if-index-first.branch [
+        | inl way ↦
+            let still = way.refuse_if_covered.ensures.value in
+            rw way.self-is (
+              first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
+                grind (usual, elements)))
+        | inr way ↦ rw way.self-is index-holds.0
+      ] in
+    loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
+      starts = omega;
+      stays = grind_qf;
+      holds = (keeps, earlier);
+    })

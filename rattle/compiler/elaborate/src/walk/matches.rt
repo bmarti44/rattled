@@ -281,13 +281,15 @@ impl<'a> Walk<'a> {
         ensures { Keeps self.old self.new }
     {
         let mut rows_left = MOST_ROWS;
+        let mut earlier = SmallVec::new();
         for index in 1..arms.len() {
-            if index < first || rows_left == 0 {
-                continue;
-            }
             let (before, arm) = (arms[index - 1], arms[index]);
-            let earlier = self.unguarded(&arms[..index]);
-            self.refuse_if_covered(earlier.as_slice(), before, arm, ty, &mut rows_left);
+            if before.guard().is_none() {
+                earlier.push(before.pattern());
+            }
+            if index >= first && rows_left > 0 {
+                self.refuse_if_covered(earlier.as_slice(), before, arm, ty, &mut rows_left);
+            }
         }
     }
 

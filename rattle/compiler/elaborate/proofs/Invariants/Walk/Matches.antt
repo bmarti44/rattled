@@ -83,7 +83,10 @@ abbrev pub walk-matches-impl-Walk-a-refuse_unreachable :
 walk-matches-impl-Walk-a-refuse_unreachable = record {
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
-        now.index λ index-at. Keeps now.self-initial.old now.self.old;
+        now.index
+        λ index-at.
+          Keeps now.self-initial.old now.self.old
+          × All (HasPattern now.self-initial.old) now.earlier;
 }
 
 abbrev pub walk-matches-impl-Walk-a-subject : walk-matches-impl-Walk-a-subject-given {0}
