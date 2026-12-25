@@ -13,6 +13,7 @@ set -euo pipefail
 shopt -s inherit_errexit
 export LC_ALL=C
 unset X86_MODEL # it would put another model in place of this tree's
+export BAZELISK_SKIP_WRAPPER=true # a module's own tools/bazel could add options
 
 if [ $# != 1 ] || [[ ! $1 =~ ^//([A-Za-z0-9_./-]+)(:([A-Za-z0-9_.-]+))?$ || /$1/ == */../* ]]; then
   echo "NO VERDICT: usage: verdict.sh //PACKAGE[:NAME]"
@@ -54,12 +55,20 @@ end() {
 trap end EXIT
 trap 'refuse "it was stopped"' INT TERM HUP
 
+# leads_out FOLDER TOP [OPTION...]: the links in the folder that lead out of TOP. The options are find's.
+leads_out() {
+  local it
+  find "$1" "${@:3}" -type l -print0 | while IFS= read -rd '' it; do
+    [[ $(realpath -m "$it") == "$2"/* ]] || echo "${it#"$1/"}"
+  done | sort | paste -sd' '
+}
+
 # take FOLDER TO: copies the last commit of the folder's repository, and sets `top` and `commit`. The copy is what is
 # built, so nothing that is saved meanwhile can get in.
 take() {
-  local changes files
+  local changes files links
   mkdir "$2"
-  if [ -f "$1/build/files" ]; then
+  if [ "$1" = "$here" ] && [ -f "$1/build/files" ]; then
     # A release has no repository, but what `git ls-tree` printed for its commit.
     top=$(dirname "$1") commit=$(sed 's/.*, commit //' "$1/build/VERSION") files=$1/build/files
     tar -c -C "$top" --exclude=./rattle/build . | tar -x -C "$2"
@@ -80,6 +89,8 @@ take() {
     diff -q <(awk '$1 ~ /^100/ { print $3 }' "$files") \
       <(cd "$2" && find . -type f | sort | git hash-object --no-filters --stdin-paths) > /dev/null ||
     refuse "a copy has other files than the commit"
+  links=$(leads_out "$2" "$2")
+  [ -z "$links" ] || refuse "a link in the commit leads to files that aren't: $links"
 }
 
 take "$here" "$work/rattled"
@@ -114,20 +125,31 @@ case $kind in
   "_library rule "*) program=${name}_verdict ;;
   *) refuse "it is a ${kind% rule *}, and not a rattle_binary or a rattle_library" ;;
 esac
+# What a crate's rule can choose that changes what its source means. No option can, since this command takes none.
+settings=$("${bazel[@]}" query "${common[@]}" --noimplicit_deps --output=build "deps(//$package:$program)" | awk '
+  /^  name = / { split($0, parts, "\""); name = parts[2]; sub(/\.tests$/, "", name) }
+  /^  (crate_edition|crate_env|crate_features|debug_assertions) = / { sub(/,$/, ""); print "  " name ":" substr($0, 2) }
+' | sort -u) || refuse "Bazel doesn't say which settings the crates have"
+
+# Bazel takes a module or a repository with a local path as it is there, and the lock file has no hash of it. It has
+# loaded those of the crates by now, and the build may load more. Bazel's own tools and Java are the machine's.
+all_from_commit() {
+  local outside
+  outside=$(leads_out "$work/bazel/external" "$work" ! -name bazel_tools ! -path '*/rules_java++toolchains+local_jdk/*')
+  [ -z "$outside" ] || refuse "these come from a local path outside of the commit: $outside"
+}
+all_from_commit
+
 "${bazel[@]}" build "${options[@]}" --norun_validations --output_groups=+verdict --build_event_publish_all_actions \
   --build_event_json_file="$work/events" "//$package:$program" ||
   refuse "it doesn't build, or a proof of it fails"
-
-# What a crate's rule can choose that changes what its source means. No option can, since this command takes none.
-settings=$("${bazel[@]}" query "${common[@]}" --noimplicit_deps --output=build "deps(//$package:$program)" | awk '
-  /^  name = / { split($0, parts, "\""); name = parts[2] }
-  /^  (crate_edition|crate_env|crate_features|debug_assertions) = / && name !~ /\.tests$/ { sub(/,$/, ""); print "  " name ":" substr($0, 2) }
-' | sort -u) || refuse "Bazel doesn't say which settings the crates have"
+all_from_commit
 
 root=$("${bazel[@]}" info "${options[@]}" execution_root)
 made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/$package/$program
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
 mapfile -t rests_on < "$made.verdict.rests_on"
+[ "$module" = "$here" ] || [[ ${rests_on[0]} == */external/rattle+/rattle ]] || refuse "its rules are of another Rattled"
 
 # If a step needs another attempt, AnTT checks what that accepts once more in a folder run-N inside the step's own, and
 # the compiler's yes rests on that. antt-core reads only a folder's own files and long/, so it would check others. In
@@ -193,7 +215,8 @@ unlisted=$(grep -vxF -e none -f "$listed.names" <<< "$used" | paste -sd' ' || tr
 [ -z "$unlisted" ] || refuse "the proof rests on axioms that aren't listed: $unlisted"
 
 # The theorem's statement, with each definition that it goes through, as the kernels have it. The logic's own are as
-# hashes, by name. The program's code isn't there: the promise is about it, so a change to it alone changes no promise.
+# hashes, by name. The program's code isn't there: the promise is about it, so a change to it alone changes at most the
+# list of crates in the last definition.
 mkdir "$work/kept" "$work/parts"
 claim=$work/kept/$program.verdict.claim
 awk -v RS= -v parts="$work/parts/" -v names="$work/names" '
@@ -212,9 +235,14 @@ awk -v RS= -v parts="$work/parts/" -v names="$work/names" '
 paste -d' ' <(cd "$work/parts" && sha256sum ./* | cut -d' ' -f1) "$work/names" | sort -k2 >> "$claim"
 
 promised="no undefined behavior" open="a wrong answer"
-main=$(grep -E "^\"Rattle-$name-contracts\.main-guarantee(\.@abbrev)?\" = .* record \{always = " "$claim" || true)
-if [[ $main == *'{always = "RattleGuarantees.Guarantee.NoIo"'* ]]; then promised+=", no input or output"; fi
-if [[ $main == *'; may_panic = "std.Bool.false"'* ]]; then promised+=", no panic"; else open+=", a panic"; fi
+main=$(grep -E "^\"Rattle-${name%%.*}-contracts\.main-guarantee(\.@abbrev)?\" = .* record \{always = " "$claim" || true)
+io=
+if [[ $main == *'{always = "RattleGuarantees.Guarantee.NoIo"'* ]]; then io=", no input or output"; fi
+if [[ $main == *'; may_panic = "std.Bool.false"'* ]]; then
+  promised+="$io, no panic"
+else
+  promised+=${io:+$io but what a panic prints} open+=", a panic"
+fi
 if [[ $main == *'; total = "std.Option.some"'* ]]; then promised+=", an end"; else open+=", a run without an end"; fi
 
 # All that the command claims is here.

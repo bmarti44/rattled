@@ -26,10 +26,12 @@ git config user.email test@example.invalid
 cat > "$work/bin/bazelisk" << END
 #!/bin/bash
 set -euo pipefail
+built=\${*: -1}
 [[ " \$* " != *" build "* ]] || set -- "\$@" --disk_cache="$work/cache"
 "$(command -v bazelisk)" "\$@"
 if [ -n "\${FAULT:-}" ] && [[ " \$* " == *" --output_groups=+verdict "* ]]; then
-  cd "\${2#*=}"/execroot/_main/bazel-out/*/bin/$package
+  built=\${built#//}
+  cd "\${2#*=}"/execroot/_main/bazel-out/*/bin/"\${built%:*}"
   chmod -R u+w ..
   eval "\$FAULT"
 fi
@@ -48,6 +50,7 @@ gives() {
 # The program's own verdict, after which the executable is there and runs.
 passes() {
   gives "//$package" "axioms: Postulates.digit Prim.Axiom.ac Prim.Axiom.lem"
+  grep -qF "no undefined behavior, no input or output but what a panic prints, and what" "$work/output"
   status=0
   "build/verdicts/$package/classical.verdict/classical" || status=$?
   [ $status = 10 ]
@@ -193,9 +196,22 @@ status=0
 build/verdicts/tool/tool.verdict/tool || status=$?
 [ $status = 3 ]
 [ -z "$(git status --porcelain)" ]
+cp build/verdicts/tool/tool.verdict/tool.verdict.claim "$work/claim"
+
+# What isn't in the commit gets in by no link and no local path, and no other Rattled judges it.
+ln -s "$work/half.tar.gz" tool/away
+git add -A
+git commit -qm "A link to a file elsewhere"
+package=tool refused "a link in the commit leads to files that aren't: tool/away" ""
+git reset -q --hard HEAD~
+sed -i '/^archive_override/,$d' MODULE.bazel
+echo "local_path_override(module_name = \"half\", path = \"$work/library\")" >> MODULE.bazel
+git commit -qam "A library as it is there"
+package=tool refused "these come from a local path outside of the commit: half+" ""
+git reset -q --hard HEAD~
+package=tool refused "its rules are of another Rattled" "" "sed -i '1s/rattle+/some_fork+/' tool.verdict.rests_on"
 
 # A weaker contract of `main` shows in the claim. It has the same words, so nothing else changes there.
-cp build/verdicts/tool/tool.verdict/tool.verdict.claim "$work/claim"
 sed -i 's/result ≡ 3/result ≡ result/' tool/src/main.rt
 git commit -qam "A weaker promise"
 gives //tool "axioms: none"
