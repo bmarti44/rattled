@@ -113,12 +113,23 @@ def with_ended(ours, rust):
 
 
 def without_last_asked(ours, rust):
-    """Leaves out the one character that only Rust's closure saw, if the line after it is the one that ours has there."""
+    """Leaves out the one character that only Rust's closure saw, and then the one that ours saw a second time.
+
+    The line after each has to be the one that the other side has there.
+    """
     lines, others = ours.split("\n"), rust.split("\n")
-    at = next((index for index, (line, other) in enumerate(zip(lines, others)) if line != other), 0)
-    if others[at + 1 : at + 2] == lines[at : at + 1] and re.fullmatch("'.+': char", others[at]):
-        del others[at]
-    return ours, "\n".join(others)
+
+    def one_more(some, other):
+        at = next((index for index, pair in enumerate(zip(some, other)) if pair[0] != pair[1]), 0)
+        return at if some[at + 1 : at + 2] == other[at : at + 1] and re.fullmatch("'.+': char", some[at]) else 0
+
+    if last := one_more(others, lines):
+        del others[last]
+        again = one_more(lines, others)
+        # (it asks again last of all before it gives a piece)
+        if lines[again] in lines[last - 1 : again] and "&str" in lines[again + 1]:
+            del lines[again]
+    return "\n".join(lines), "\n".join(others)
 
 
 # For each known problem, what a program has to have for it to show, and what it changes in the output: the text that

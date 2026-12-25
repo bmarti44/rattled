@@ -206,7 +206,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 - `==`, `<`, `cmp`, `starts_with` and `ends_with` test 16 or more scalars a block at a time, in code that is compiled once with this crate, and fewer than 256 bytes in one operation. `contains` and `is_sorted` go by blocks from 32. `PartialEq`, `PartialOrd`, `Ord` and their loose forms each have a second method for that, which only the library names, and each such bound lists it after the first. That any other type's comparisons, and a scalar's named ones, are called in turn, and only up to the element that decides, is tested and not proved. A loose order's result rests on that too, since a loose `eq` may disagree with it.
 - A slice's `select_nth_unstable` takes O(n log n) comparisons, and not O(n), on an input that is made for it. A sort doesn't panic when its comparisons contradict each other.
 - A search for a text takes linear time, though that isn't proved. There is no `&mut str`.
-- A text's `matches` searches again if it is asked after a `None`, and `split_inclusive` from the back doesn't test the last character. Only a predicate with effects can tell.
+- A text's `matches` searches again if it is asked after a `None`, and `split_inclusive` from the back doesn't test the last character. If it is asked from the front after that, it can test the character again where it stopped. Only a predicate with effects can tell.
 - `slice::pairs_mut` is an addition. It lends each pair's key by `&` and its value by `&mut`, so a type whose invariant is about the keys can return it.
 
 ### Iterators

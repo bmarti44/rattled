@@ -301,6 +301,32 @@ class Explaining(unittest.TestCase):
         for call in ("x.split_inclusive(',').rev()", "x.split_inclusive(|c:char|seen(c)<'a')"):
             self.assertEqual(random_tests.explain(call, ours, rust), "")
 
+    def test_a_character_that_ours_looks_at_twice(self):
+        source = "{ let mut p = x.split_inclusive(|c:char|seen(c)<'a'); show(&(p.next(), p.next_back())); drain(p.clone()); }"
+        ours = "'x': char\n'a': char\n(..)\n'b': char\n'a': char\n\"ba\": &str\n0 live\n"
+        rust = "'x': char\n'z': char\n'a': char\n(..)\n'b': char\n\"ba\": &str\n0 live\n"
+        self.only_explains(
+            "RT5",
+            source,
+            ours,
+            rust,
+            ours.replace("'b': char\n'a'", "'b': char\n'c'"),  # one that it never saw from the back
+            ours.replace("'b': char\n'a'", "'b': char\n'a': char\n'a'"),  # a third time
+            ours.replace('"ba"', '"b"'),
+        )
+        self.assertEqual(random_tests.explain(source, ours, rust.replace("'z': char\n", "")), "")
+        # where all characters are the same one, only the count tells
+        ours = "'a': char\n(..): (Option<&str>)\n'a': char\n\"a\": &str\n0 live\n"
+        rust = "'a': char\n'a': char\n(..): (Option<&str>)\n\"a\": &str\n0 live\n"
+        self.assertEqual(random_tests.explain(source, ours, rust), "RT5")
+
+    def test_a_later_iterator_that_gives_a_character_twice(self):
+        source = "drain(x.split_inclusive(|c:char|seen(c)<'b').rev()); drain(\"ba\".chars());"
+        ours = "'a': char\n\"a\": &str\n\"a\": &str\n'b': char\n'b': char\n'a': char\n0 live\n"
+        rust = "'a': char\n'a': char\n\"a\": &str\n\"a\": &str\n'b': char\n'a': char\n0 live\n"
+        self.assertEqual(random_tests.explain(source, ours, rust), "")
+        self.assertEqual(random_tests.explain(source, ours.replace("'b': char\n'b'", "'b'"), rust), "RT5")
+
     def test_a_step_that_counts_what_is_left(self):
         ours = '"StepBy { iter: 1..5, step_minus_one: 2, first_take: true }": String\n1: u8\n'
         source = 'let mut x = (1..5u8).step_by(3); show(&format!("{x:?}"));'
