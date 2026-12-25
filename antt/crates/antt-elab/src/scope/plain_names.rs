@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a name that a `*` of an `open` line brings is held against the
+// declarations further down.
 
 //! What a name with no dot refers to, and the refusal of one that is not in scope.
 
@@ -217,9 +219,12 @@ impl<'a, 't> Scoper<'a, 't> {
         }
     }
 
-    /// [`Frames::below`]. A name that is being declared is never taken.
+    /// [`Frames::below`], or where a name that a `*` of an `open` line brings is declared further down. A name that is being declared is never taken.
     pub(super) fn covered_below(&self, name: &str) -> Option<(TokIx, Takes, usize)> {
-        (self.frames.below(name)).filter(|_| self.lookup_pending(name).is_none())
+        let declared = || self.frames.declared_below(name);
+        (self.frames.below(name))
+            .or_else(|| declared().filter(|_| self.came_by_a_star(name)))
+            .filter(|_| self.lookup_pending(name).is_none())
     }
 
     /// Whether the `row` of `table` gives its item what `name` gives it here.

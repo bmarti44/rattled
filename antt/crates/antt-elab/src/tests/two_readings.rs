@@ -22,13 +22,29 @@ pub ◌∘◌∘◌ : N → N → N → N
 ◌∘◌∘◌ x y w = w
 ";
 
-const FILES: [(&str, &str); 2] = [
+const FILES: [(&str, &str); 12] = [
     ("t.Base", BASE),
+    (
+        "t.App",
+        "from t.Base use N\nmod App (a : N) where\n\npub v : N\nv = a\n",
+    ),
     (
         "t.Rec",
         "from t.Base use N, z\n\npub record Rec : Type 0 where\n  pub f : N\n  pub ◌*◌ : N → N → N\n\n\
          infixl 6 ◌*◌\npub ◌*◌ : N → N → N\nx * y = z\n\ninfixl 6 ◌+◌\npub ◌+◌ : N → N → N\nx + y = z\n",
     ),
+    ("t.Low", "pub data t : Type 0 where\n  zz : t\n"),
+    ("t.Use.Low", "pub data t : Type 0 where\n  zz : t\n"),
+    ("t.Alt", "pub mod App\n"),
+    (
+        "t.Alt.App",
+        "from package.t.Base use N, z\nmod App (a : N) where\n\npub v : N\nv = z\n",
+    ),
+    ("t.Use.Pass", "pub use package.t.Alt as t\n"),
+    ("t.Two", "pub data D : Type 0 where\n  a : D\n  b : D\n"),
+    ("t.Third", "pub data D : Type 0 where\n  a : D\n"),
+    ("t.Swap", "pub from t.Two use D, a as b, b as a\n"),
+    ("t.Other", "pub data Other : Type 0 where\n  o : Other\n"),
 ];
 
 /// The first error of the module `t.Use` of the text `header` and `body`, with its code.
@@ -205,6 +221,126 @@ fn a_part_of_an_operator_is_a_name_of_the_prelude() {
     let code = "name-part-is-a-name-too";
     refused("", &text("z yes z"), code, &["`yes`", "`◌yes◌`"]);
     accepted("", &text("◌yes◌ z z"));
+}
+
+/// `*` of an `open` line brings a field whose name the file declares further down.
+#[test]
+fn a_name_that_a_star_brings_is_declared_further_down() {
+    let text = |name: &str| {
+        format!(
+            "record R : Type 0 where\n  c : N\n\nrecord Q : Type 0 where\n  r : R\n  open r use *\n  \
+             law : Id N c z\n\n{name} : N\n{name} = z\n"
+        )
+    };
+    refused("", &text("c"), "not-in-scope", &["`c`", "further down"]);
+    accepted("", &text("d"));
+}
+
+/// A line below the header brings a name that a parameter of the file has.
+#[test]
+fn a_line_brings_the_name_of_a_parameter_of_the_file() {
+    let text = |line: &str| {
+        format!(
+            "from t.Base use N, z\nmod Use (v : N) where\nfrom t.App z use {line}\n\np : N\np = v\n"
+        )
+    };
+    let run = |line| run_as(&FILES, "t.Use", &text(line));
+    let c = run("v");
+    let e = (c.stopped.iter())
+        .chain(c.decls.iter().flat_map(|d| d.errors.iter()))
+        .next();
+    let e = e.expect("it is refused");
+    let code = e.message.matter().map(|it| it.code());
+    assert_eq!(code, Some("name-of-a-use-is-bound-here"), "{}", e.words());
+    let c = run("v as w");
+    assert!(c.stopped.is_none() && c.decls.iter().all(|d| d.errors.is_empty()));
+    // (a line that applies nothing is read before the parameter is bound)
+    let code = |header: &str| {
+        let c = run_as(&FILES, "t.Use", &format!("{header}\np : N\np = z\n"));
+        let e = (c.stopped.iter()).chain(c.decls.iter().flat_map(|d| d.errors.iter()));
+        let code = e
+            .map(|e| e.message.matter().map(|it| it.code().to_string()))
+            .next();
+        code.flatten()
+    };
+    let line = "from t.Base use N, z";
+    let refused = Some("name-of-a-use-is-bound-here".to_string());
+    let head = |name: &str| format!("mod Use ({name} : N) where\n");
+    assert_eq!(code(&format!("{}{line}, s as n\n", head("n"))), refused);
+    assert_eq!(code(&format!("{line}, s as n\n{}", head("n"))), refused);
+    assert_eq!(code(&format!("{}{line}, s as n\n", head("m"))), None);
+}
+
+/// `t.Swap` passes each of two constructors on under the name of the other.
+#[test]
+fn a_line_through_a_type_brings_the_constructor_that_the_path_means() {
+    let found = |lines: &str| {
+        let text = format!("{lines}\n\np : D → D\np d = d\n");
+        let c = run_as(&FILES, "t.Use", &text);
+        let e = (c.stopped.iter()).chain(c.decls.iter().flat_map(|d| d.errors.iter()));
+        e.map(|e| e.words().into_owned()).next()
+    };
+    for (module, is_refused) in [("t.Swap", true), ("t.Two", false)] {
+        for lines in [
+            format!("from {module} use D, D.a"),
+            format!("from {module} use D\nfrom D use a"),
+        ] {
+            assert_eq!(
+                found(&lines).is_some(),
+                is_refused,
+                "{lines}: {:?}",
+                found(&lines)
+            );
+        }
+    }
+    // (nor does a line go through a type that a later line of its block brings anew)
+    let block = |later: &str| {
+        let lines =
+            format!("from t.Two use D\n\nmod _ where\n  from D use a\n{later}\n  q : D\n  q = a\n");
+        found(&lines)
+    };
+    assert_eq!(block(""), None);
+    assert!(block("  from t.Third use D\n").is_some());
+}
+
+/// Two blocks, one in the other, bring two modules under one name.
+#[test]
+fn a_name_leads_to_two_modules_in_two_blocks() {
+    let text = |inner: &str| {
+        format!(
+            "mod _ (n : N) where\n  use t.App n as X\n\n  a : N\n  a = X.v\n\n  mod _ (m : N) where\n    \
+             use t.App m as {inner}\n\n    b : N\n    b = {inner}.v\n"
+        )
+    };
+    refused("", &text("X"), "name-of-a-use-is-bound-here", &["`X`"]);
+    accepted("", &text("Y"));
+}
+
+/// `*` brings a type or a module of the name `t`, the library's, and a line below the header begins with it.
+#[test]
+fn a_glob_covers_the_library_of_a_line_below_the_header() {
+    let code = |glob: &str, first: &str| {
+        let text = format!(
+            "from package.t.Base use N, z\n{glob}\nmod _ (n : N) where\n  from {first}.App n use v\n\n  a : N\n  a = v\n"
+        );
+        let c = run_as(&FILES, "t.Use", &text);
+        let mut all = c
+            .stopped
+            .into_iter()
+            .chain(c.decls.into_iter().flat_map(|d| d.errors));
+        all.next().map(|e| {
+            e.message
+                .matter()
+                .map_or(e.words().into_owned(), |it| it.code().to_string())
+        })
+    };
+    let glob = "from package.t.Use.Low use *\n";
+    let module = "from package.t.Use.Pass use *\n";
+    for it in [module, glob] {
+        assert_eq!(code(it, "t").as_deref(), Some("glob-covers-a-library"));
+    }
+    assert_eq!(code(glob, "package.t"), None);
+    assert_eq!(code("", "t"), None);
 }
 
 /// `Rec` is a type with a member `◌*◌` and a module with another.

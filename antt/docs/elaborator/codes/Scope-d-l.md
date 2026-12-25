@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: `imports-clash` is also for one operator with two fixities, and a code is new. -->
+<!-- Changed by the Rattled project: `imports-clash` is also for one operator with two fixities, and codes are new. -->
 # The findings of the kind `Scope`, codes from `d` to `l`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -31,6 +31,7 @@ Declared in `crates/antt-elab/src/matter/scope.rs`. What the columns are: `READM
 | `fixity-of-what-the-block-does-not-declare` | `FixityOfWhatTheBlockDoesNotDeclare` | A fixity in a `mod _` block names something that the block does not declare. | `name: NamedItem` |
 | `fixity-twice-in-a-block` | `FixityTwiceInABlock` | A block has two fixity lines for one name. `first_at`: where the first of the two lines names it. | `name: NamedItem`; `first_at: crate::span::Span` |
 | `glob-among-declarations` | `GlobAmongDeclarations` | A glob stands below the header. | none |
+| `glob-covers-a-library` | `GlobCoversALibrary` | The path of a `use` line below the header begins with a library's name, which a glob of the header brings for something else. | `name: NamedItem` |
 | `glob-with-an-alias` | `GlobWithAnAlias` | In a `use` line that a front end has antt read for it, a glob is given another name by `as`. The error's place is that name. | none |
 | `goes-on-behind-a-do-block` | `GoesOnBehindADoBlock` | A term goes on behind a `do` block with a name that is not the next part of an operator begun before the block. | none |
 | `hidden-name-in-what-other-modules-see` | `HiddenInWhatIsShown` | What other modules see of `declared`, which is `pub`, names `hidden` once antt has filled in what the text leaves out, and they cannot unfold it. `through`: the definition in whose body it stands, if that is another one. `in_the_signature`: it is in the type of `declared`, not in its body. `by_a_form`: an `unfold … in` opens it. `in_a_block`: with the rest of its `mutual` block. `may_go_on_the_line`: the sentence offers to name it on the `unfolding` line of `declared`. `a_bundle`: `declared` is `unfolding K = (f, g)`. `of_a_bundle`: `hidden` is. | `declared: NamedItem`; `hidden: Box<NamedItem>`; `through: Option<Box<NamedItem>>`; `in_the_signature: bool`; `by_a_form: bool`; `in_a_block: bool`; `may_go_on_the_line: bool`; `a_bundle: bool`; `of_a_bundle: bool` |

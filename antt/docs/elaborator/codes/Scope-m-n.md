@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: a code is new. -->
+<!-- Changed by the Rattled project: a code is new, and one speaks of more. -->
 # The findings of the kind `Scope`, codes from `m` to `n`
 
 *Made by `tools/codes-page/codes.py --write` from the declarations in the sources. `devloop.sh` fails if they differ, so do not edit it by hand.*
@@ -39,7 +39,7 @@ Declared in `crates/antt-elab/src/matter/scope.rs`. What the columns are: `READM
 | `name-in-a-block-is-a-members` | `NameInABlockIsAMembers` | A named block declares a name that is a member's of the type `of`, which is declared beside the block under the block's name. | `name: NamedItem`; `of: Box<NamedItem>` |
 | `name-is-a-module` | `NameIsAModule` | A dotted name, in a term or on a line that wants a thing of one kind (`unfolding`, `unfold … in`, `open`), is all the path of the module `module`. `written`: the whole dotted name. | `written: NamedItem`; `module: Box<NamedModule>` |
 | `name-of-a-use-is-a-blocks` | `NameOfAUseIsABlocks` | A `use` line among declarations brings a name that is a named block's. | `name: NamedItem` |
-| `name-of-a-use-is-bound-here` | `NameOfAUseIsBoundHere` | A `use` line among declarations brings a name that a variable, a declaration, a child or another line has, here or further down. | `name: NamedItem` |
+| `name-of-a-use-is-bound-here` | `NameOfAUseIsBoundHere` | A `use` line among declarations brings a name that a variable, a declaration, a child or another line has, here or further down. Or a line of the header brings the name of a parameter of the file. | `name: NamedItem` |
 | `name-part-cannot-be-bound` | `NamePartCannotBeBound` | A binder has the spelling of a name part of an operator in scope. | `name: NamedItem` |
 | `name-part-cannot-stand-here` | `PartCannotStandHere` | A name part stands where no operator that has it is open, and it begins none. `operators`: every operator in scope that has the part, in name order. | `part: NamePart`; `operators: Vec<NamedItem>` |
 | `name-part-expected-to-continue-an-operator` | `PartExpectedToContinue` | After an argument of operators that are begun, none of the parts follows with which one of them goes on. The error's place is what stands there, or the end of the expression. `expected`: for each of `begun`, in their order, the part with which it goes on: so one part can stand here twice. `only_part_read`: nothing but the operators' first part and that argument is read, and their names begin with the part: that part, which may have been meant as a variable. `at_the_end`: the expression ends there. | `expected: Vec<NamePart>`; `begun: Vec<NamedItem>`; `only_part_read: Option<NamePart>`; `at_the_end: bool` |

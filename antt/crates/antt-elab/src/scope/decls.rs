@@ -257,6 +257,9 @@ impl<'a, 't> Scoper<'a, 't> {
             let tele = self.telescope_as(params, true);
             let header_group = self.end_group(outer);
             let tele = tele?;
+            if the_files.is_some() {
+                self.brings_no_parameter()?;
+            }
             if named.is_none() {
                 let at = the_files.map_or(self.frames.top(), |_| FILE);
                 self.frames.cover(at, self.opened_by(body));

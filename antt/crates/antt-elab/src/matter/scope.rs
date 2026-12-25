@@ -329,7 +329,7 @@ pub enum Finding in Scope {
     LeafIsAMemberBesideABlock = "leaf-is-a-member-beside-a-block" { name: NamedItem, of: Box<NamedItem> },
     /// The path of a `use` line among declarations begins with the whole path of the file's own module.
     UseOfTheFilesOwnPath = "use-of-the-files-own-path",
-    /// A `use` line among declarations brings a name that a variable, a declaration, a child or another line has, here or further down.
+    /// A `use` line among declarations brings a name that a variable, a declaration, a child or another line has, here or further down. Or a line of the header brings the name of a parameter of the file.
     NameOfAUseIsBoundHere = "name-of-a-use-is-bound-here" { name: NamedItem },
     /// A `use` line among declarations brings a name that is a named block's.
     NameOfAUseIsABlocks = "name-of-a-use-is-a-blocks" { name: NamedItem },
@@ -450,6 +450,8 @@ pub enum Finding in Scope {
         name: NamedItem,
         operator: NamedItem,
     },
+    /// The path of a `use` line below the header begins with a library's name, which a glob of the header brings for something else.
+    GlobCoversALibrary = "glob-covers-a-library" { name: NamedItem },
     /// A binder has the name of a level parameter in scope.
     LevelParameterBoundAgain = "level-parameter-bound-again" { name: NamedItem },
     /// A record's pattern names a field twice.
@@ -3625,6 +3627,12 @@ impl Worded for Finding {
                 to.words(" is a type and a module here, and each has another ");
                 ticked(to, operator);
                 to.words(": bring the module in `as` another name");
+            }
+            Finding::GlobCoversALibrary { name } => {
+                ticked(to, name);
+                to.words(" is a library, but a glob of this file brings something else under that name: begin this path with `package.")
+                    .name(name)
+                    .words("`");
             }
             Finding::LevelParameterBoundAgain { name } => {
                 ticked(to, name);

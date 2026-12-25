@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator is not brought with two fixities, and no line drops the arguments of another.
+// Changed by the Rattled project: an operator is not brought with two fixities, no line drops
+// the arguments of another, and a constructor's path means the constructor of that name.
 
 //! `use` and `mod` lines (docs/packaging.md §1).
 
@@ -2075,8 +2076,14 @@ impl<'a, 't> Scoper<'a, 't> {
         };
         let kind = self.globals.get(row.global).kind;
         let of_head = |s: &Self, r: &Import| matches!(s.globals.get(r.global).kind, GlobalKind::Con { sort } if sort == row.global);
+        // (a module may pass a constructor on under the name of another one, which a term means by this path)
+        let meant = (kind == GlobalKind::Sort)
+            .then(|| self.globals.looks().con_of(row.global, member))
+            .flatten();
+        let is_meant = |r: &&Import| meant.is_none_or(|it| it == r.global);
         if kind == GlobalKind::Sort
-            && let Some(own) = (self.asked.named(exports, member).iter()).find(|r| of_head(self, r))
+            && let Some(own) =
+                (self.asked.named(exports, member).iter()).find(|r| of_head(self, r) && is_meant(r))
         {
             return Ok((*own).clone());
         }
@@ -2087,13 +2094,10 @@ impl<'a, 't> Scoper<'a, 't> {
         let Some(global) = found else {
             let derived =
                 kind == GlobalKind::Sort && self.derived_named(row.global, member).is_some();
-            let constructor = (kind == GlobalKind::Sort)
-                .then(|| self.globals.looks().con_of(row.global, member))
-                .flatten();
-            let elsewhere = constructor.is_some();
+            let elsewhere = meant.is_some();
             let finding = Finding::EndsInNoItem {
                 leaf: leaf(self),
-                member: match constructor {
+                member: match meant {
                     Some(constructor) => self.item(constructor, shown(member)),
                     None if kind == GlobalKind::Record => Self::label_spelling(member),
                     None => self.named_by(member, &[]),

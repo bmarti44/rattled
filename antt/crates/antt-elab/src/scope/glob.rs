@@ -1,6 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an operator is not brought with two fixities, and a module from behind given terms not at all.
+// Changed by the Rattled project: an operator is not brought with two fixities, a module from
+// behind given terms not at all, and a line below the header begins with no name that a glob and a
+// library have.
 
 //! The glob, `use a.b.*` (docs/packaging.md §1.1): every name that the file may see of a module below its own.
 //!
@@ -638,6 +640,18 @@ impl<'a, 't> Scoper<'a, 't> {
                 name = crate::names::shown(&spelling)
             ),
         )
+    }
+
+    /// Whether `first`, with which a line below the header begins, is a library that a name of a glob covers ([`Self::covers_no_library`] goes by the header's lines).
+    pub(super) fn a_glob_covers_the_library(&self, first: &str) -> bool {
+        let names_it = |it: &cst::UseLeaf| {
+            !it.glob(self.src, self.toks) && self.last_name(it.local()) == first
+        };
+        (self.leads_on(first) || matches!(self.held(first), Some(Ok(_))))
+            && (self.header().imports.denotes(first).is_some()
+                || (self.header().qualifiers.get(&Unmarked::of(first)))
+                    .is_some_and(|it| it.module != first || !it.taken_at.is_empty()))
+            && !self.whole.uses().iter().any(names_it)
     }
 
     /// For the refusal of a `use` path whose first name `first` is nothing that such a path begins with: if a glob of this header brings that name, how the path is

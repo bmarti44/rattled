@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a line gives no name a second meaning.
 
 //! `use` lines that are read where declarations are: those among the declarations, and those of the header that give terms to a module or go through a name that such a line brings.
 
@@ -68,6 +69,19 @@ impl<'a, 't> Scoper<'a, 't> {
         // (both answers are dropped: the session reports the refusal)
         _ = (admit.fields_of_the_open(), admit.refused_the_open());
         Ok((back, Import::lent_as(name, made, None)))
+    }
+
+    /// Refuses a line of the header that brings the name of a parameter of the file. (One that applies a module is asked where it is read.)
+    pub(super) fn brings_no_parameter(&self) -> SResult<()> {
+        let bound = |it: &cst::UseLeaf| {
+            !it.glob(self.src, self.toks) && self.lookup_local(self.last_name(it.local())).is_some()
+        };
+        let Some(leaf) = self.whole.uses().into_iter().find(bound) else {
+            return Ok(());
+        };
+        let name = Self::name_spelling(self.last_name(leaf.local()));
+        let at = self.span(leaf.local());
+        self.finds(at, Finding::NameOfAUseIsBoundHere { name })
     }
 
     /// The header's lines that waited for the file's parameters.
@@ -400,6 +414,14 @@ impl<'a, 't> Scoper<'a, 't> {
             some.rooted(self.src, self.toks),
             antt_text::show::first_name(path),
         );
+        if !rooted && self.a_glob_covers_the_library(first) {
+            return self.finds(
+                at,
+                Finding::GlobCoversALibrary {
+                    name: Self::name_spelling(first),
+                },
+            );
+        }
         // (`use T.{T}` further down leaves the module in sight, if `T` is a type)
         let held = (plain || self.in_a_named_block()) && !rooted;
         let taken = self.covered_before_a_dot(path).filter(|_| held);
@@ -604,6 +626,14 @@ impl<'a, 't> Scoper<'a, 't> {
                     at,
                     "this block is open here: write its names bare, or behind its own name",
                 );
+            }
+            // (a parameter of the file's own, or what the name leads to around this block, would be another reading of it)
+            let around = (self.frames.qualifier(local)).filter(|_| in_the_body && !plain);
+            let another = around
+                .is_some_and(|it| (&it.module, &it.taken_at) != (&table.module, &table.taken_at));
+            if !in_the_body && self.lookup_local(local).is_some() || item.is_none() && another {
+                let name = Self::name_spelling(local);
+                return self.finds(named.at, Finding::NameOfAUseIsBoundHere { name });
             }
             // (a block under its own name is there already)
             let top = self.frames.last().expect("a frame");

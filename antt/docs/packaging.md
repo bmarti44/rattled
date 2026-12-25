@@ -1,6 +1,6 @@
 # Libraries, imports and the build
 
-<!-- Changed by the Rattled project: macOS has a build id too, and says how much memory there is, a check is refused if old parts can't be removed, an operator is not brought with two fixities, and what a line gives a module isn't dropped. -->
+<!-- Changed by the Rattled project: macOS has a build id too, and says how much memory there is, a check is refused if old parts can't be removed, an operator is not brought with two fixities, what a line gives a module isn't dropped, and a `use` line gives no name a second meaning. -->
 
 §1 (imports), §2.2 (libraries, the tree of modules, the project file) and §4.3a (the checked-module artifact and the cache) describe AnTT as built.
 The Bazel integration (§3) is not built.
@@ -73,7 +73,7 @@ What each part means:
   A leaf of the list is an item, and may itself be a path: the longest beginning of the whole path, `a.b.d.e`, less its last name, that is a module is the module, and what is left is looked up in its table.
   A leaf of the list that ends at a module and at no item is refused, in words that say how it is written: `use a.b.c`, on a line of its own.
 - **`mod B {ℓ κ} (A : Type ℓ) where`**, with no indented body, makes the whole file one section over these parameters, as `mod _ … where` does for a block: every declaration takes all of them, used or not, and a child module does not see them. `B` is the last name of the path by which the library's own texts name the module. It may stand anywhere among the header's lines, and its types may use what any `use` line with no terms brings.
-- **`from a.b {ℓ, 0} t use c`**, **`use a.b {ℓ, 0} t`** and **`use a.b {ℓ, 0} t as N`** apply the module `a.b` to arguments for the parameters of its `mod … where` line. In the header they are over the parameters of this file's own `mod … where` line.
+- **`from a.b {ℓ, 0} t use c`**, **`use a.b {ℓ, 0} t`** and **`use a.b {ℓ, 0} t as N`** apply the module `a.b` to arguments for the parameters of its `mod … where` line. In the header they are over the parameters of this file's own `mod … where` line, and no line there may bring a name that one of these has. In a block, so is a name `N` that a block around it has for another module, or for the same one with other arguments.
   - *Levels alone:* one for each level parameter, written out. (A host that builds a module makes the line by `Builder::module_line`; what it passes over a line with a bound is joined with the bound, as in a text.) The terms stay to be given at each use.
   - *Terms:* as in a call, every explicit parameter is given, and levels, implicit and instance arguments may be left out. The line is elaborated once, so what is left out is solved there or the line is refused. No hole may stand in it, and a private instance that does not unfold everywhere is not looked up for it: write it. Such lines are read after the globs, whose names they do not cover, and in their order (one whose path begins with another's name after that one), after the `mod … where` line: an argument may use the names of those above it, and the `mod … where` line none of them. `antt check` counts the definitions that it makes for them as declarations.
   - *What a name means:* its item at those arguments. `c` and `N.c` mean `a.b.c {ℓ, 0} t`, and what is written after the name is for the item's own parameters. A name means what the line that brought it says, so two lines may apply one module differently under different names, and the path `a.b.c` to the module that declares `c` passes nothing. A `use` path that begins with `N` keeps its arguments; a glob there is refused.
@@ -110,7 +110,7 @@ What each part means:
     It takes no `as`.
     An item that is itself named `*` is escaped, `from a.b use «*»`, and so it is behind a dot, `from a use b.«*»`.
     No module is named `*`.
-  - *No `use` path begins with a name that only a glob brings,* since the modules that its `use` lines need are read off its header, with nothing checked (§2.2). (The path before an empty list may, and so may a line below the header.)
+  - *No `use` path begins with a name that only a glob brings,* since the modules that its `use` lines need are read off its header, with nothing checked (§2.2). (The path before an empty list may, and so may a line below the header, unless a library has that name too: such a line is refused, and begins with `package.` to mean the library.)
 - **`as`** renames what a leaf brings: `from a.b use c as d`, `use a.b as Y`.
   There is no other renaming mechanism.
 - **`pub`.**
