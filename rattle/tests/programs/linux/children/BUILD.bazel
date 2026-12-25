@@ -1,0 +1,20 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "children",
+    fallback = False,
+    deps = ["//library/std"],
+)
+
+sh_test(
+    name = "children_test",
+    size = "small",
+    srcs = ["run.sh"],
+    args = ["$(rootpath children)"],
+    data = ["children"],
+    tags = ["runs_program"],
+)

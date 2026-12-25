@@ -1,3 +1,4 @@
+-- Changed by the Rattled project: a program may wait for one child.
 -- If this fails, the table of system calls has changed, so run library/std/generate-linux.sh.
 from Prim.Native.String use String
 from RattleLinuxSignatures.Shapes use shapes
@@ -58,7 +59,7 @@ is_current : map (λ (it : String × _). it.0) shapes ≡
     "getsockopt_rto_max_ms", "getsockopt_rto_min_us", "getsockopt_ip_ttl",
     "getsockopt_ip_multicast_ttl", "getsockopt_ip_multicast_loop", "getsockopt_ipv6_unicast_hops",
     "getsockopt_ipv6_multicast_hops", "getsockopt_ipv6_multicast_loop", "getsockopt_ipv6_v6only",
-    "nanosleep", "clock_nanosleep", "poll", "ppoll", "select", "pselect6", "epoll_pwait",
+    "nanosleep", "clock_nanosleep", "waitid", "poll", "ppoll", "select", "pselect6", "epoll_pwait",
     "epoll_pwait2", "prlimit64", "prctl_get_dumpable", "prctl_set_dumpable", "prctl_get_name",
     "prctl_set_name", "prctl_set_no_new_privs", "prctl_get_no_new_privs", "readv", "writev",
     "preadv", "pwritev", "preadv2", "pwritev2", "recvmsg", "sendmsg", "getxattrat", "setxattrat",

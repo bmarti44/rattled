@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the end of a child may signal the first thread.
+-- Changed by the Rattled project: the end of a child may signal the first thread, and a thread may
+-- wait for a child.
 
 -- Changes to the kernel's state that no scene depends on.
 
@@ -27,6 +28,7 @@ from X86.Proofs.Basics use by_option
 use X86.Std.Option
 from X86User.Abi.Sysno use Sysno
 from X86User.Linux.Attr use Attrs
+from X86User.Linux.Children use forgetChildren, onChildren
 from X86User.Linux.Descriptors use atRequest, onReply, orRefusal
 from X86User.Linux.External.AttrUses use AttrUse, AttrUse-apply, applyAll, setAttr, usingAttrs
 from X86User.Linux.External.FdPromises use keepingPromises
@@ -34,10 +36,11 @@ from X86User.Linux.External.Marshal use Marshalled, Signature-onFiles, attrsArou
 from X86User.Linux.External.Replies use Answered
 from X86User.Linux.External.SignalRecords use readingSignals, setReading
 from X86User.Linux.External.Signature use Signature
-from X86User.Linux.Interface use Request, SyscallReply
+from X86User.Linux.Interface use Request, SyscallReply, interface
 from X86User.Linux.Monad use M
 from X86User.Linux.Return use setRestart
 from X86User.Linux.State use KernelTask, ProcessState, Restart, State, updateTask
+from X86User.Linux.Wait use WaitCall, endWait, onWaiters
 from X86User.Machine.Interface use U64
 from X86User.Machine.KernelOps use admitIf, request
 use X86User.Machine.KernelProg
@@ -299,6 +302,20 @@ mod _ {setup : Setup} {slot : ℕ} where
             | false ↦ barred
           ]
 
+    if_found : {A : Type 0} (test : Bool) (found : Option A) (f : A → State)
+        → ((it : A) → IsHarmless setup slot old (f it))
+        → AtMostHarmless setup slot old (if test then none else Option.map f found)
+    if_found true _ _ _ = barred
+    if_found false none _ _ = barred
+    if_found false (some it) _ each = harmless (each it)
+
+    -- The kernel forgets a child that was collected.
+    pub ends_wait : (far : Bool) (start : State) (reply : SyscallReply) (asked : Option WaitCall)
+        → AtMostHarmless setup slot old (Option.bind asked (endWait slot far start reply old))
+    unfolding endWait onWaiters forgetChildren onChildren
+    ends_wait _ _ _ none = barred
+    ends_wait _ _ _ (some _) = if_found _ _ _ λ _. alike refl refl
+
     or_refused : (f : SyscallReply → State → Option State) (reply : SyscallReply)
         → AtMostHarmless setup slot old (f reply old)
         → AtMostHarmless setup slot old (orRefusal f reply old)
@@ -327,13 +344,13 @@ mod _ {setup : Setup} {slot : ℕ} where
           applies_all rest next
             (and_next so_far (was_harmless (rw works at (applies {old = middle} first)))))
 
-  mod _ {A : Type 0} (f : SyscallReply → State → Option State)
-      (each : (reply : SyscallReply) (old : State)
-        → AtMostHarmless setup slot old (f reply old)) where
+  mod _ {A : Type 0} (f : KernelReq interface State → SyscallReply → State → Option State)
+      (each : (asked : KernelReq interface State) (reply : SyscallReply) (old : State)
+        → AtMostHarmless setup slot old (f asked reply old)) where
     mod _ (Returns : A → Stay setup → Type 0) (Fails : ℕ → Stay setup → Type 0) where
       on_reply : (program : M A) (stay : Stay setup)
           → Folds slot Returns Fails program stay
-          → Folds slot Returns Fails (KernelProg.interpret (onReply f) program) stay
+          → Folds slot Returns Fails (KernelProg.interpret (λ q. onReply (f q) q) program) stay
       unfolding KernelProg.interpret onReply request KernelProg.bind
       on_reply (ask (KernelReq.receive (Request.syscall _ _ _) admit _) next) _ h = (h.0,
           λ now sees.
@@ -346,22 +363,31 @@ mod _ {setup : Setup} {slot : ℕ} where
                     let r = it.2 found middle first may in
                     let change = was_harmless (
                       subst (AtMostHarmless setup slot middle) (rw first at admitted)
-                        (or_refused f found (each found middle))) in
+                        (or_refused (f _) found (each _ found middle))) in
                     (r.0, ignores change r.1, on_reply (next (some found)) _ r.2)))
       on_reply (ask asked next) stay h =
           asks_weaken slot stay asked (λ it. Folds slot Returns Fails (next it))
-            (λ it. Folds slot Returns Fails (KernelProg.interpret (onReply f) (next it)))
+            (λ it.
+              Folds slot Returns Fails (KernelProg.interpret (λ q. onReply (f q) q) (next it)))
             (λ it. on_reply (next it)) h
       on_reply _ _ h = h
 
-    pub wp_on_reply :
+    pub wp_on_each_reply :
         {Returns : A → Stay setup → Type 0} {Fails : ℕ → Stay setup → Type 0} {program : M A}
         {stay : Stay setup}
         → Wp slot Returns Fails program stay
-        → Wp slot Returns Fails (KernelProg.interpret (onReply f) program) stay
-    wp_on_reply {Returns} {Fails} {program} {stay} h = record {
+        → Wp slot Returns Fails (KernelProg.interpret (λ q. onReply (f q) q) program) stay
+    wp_on_each_reply {Returns} {Fails} {program} {stay} h = record {
       holds = on_reply Returns Fails program stay h.holds;
     }
+
+  pub wp_on_reply : {A : Type 0} (f : SyscallReply → State → Option State)
+      → ((reply : SyscallReply) (old : State) → AtMostHarmless setup slot old (f reply old))
+      → {Returns : A → Stay setup → Type 0} {Fails : ℕ → Stay setup → Type 0} {program : M A}
+      {stay : Stay setup}
+      → Wp slot Returns Fails program stay
+      → Wp slot Returns Fails (KernelProg.interpret (onReply f) program) stay
+  wp_on_reply f each = wp_on_each_reply (λ _. f) λ _. each
 
   mod _ (Returns : SyscallReply → Stay setup → Type 0) (Fails : ℕ → Stay setup → Type 0) where
     at_request : (f : State → State)
@@ -386,7 +412,7 @@ pub may_read_signals :
 unfolding readingSignals setReading
 may_read_signals slot Returns Fails _ _ _ call stay h =
     at_request {slot = slot} Returns Fails _ (λ _. alike refl refl) _ stay
-      (on_reply {slot = slot} _ (λ _ _. if_fits _ _ (alike refl refl)) Returns Fails call stay h)
+      (on_reply {slot = slot} _ (λ _ _ _. if_fits _ _ (alike refl refl)) Returns Fails call stay h)
 
 -- ## Checks around a call
 
