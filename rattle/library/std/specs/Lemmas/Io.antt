@@ -1,22 +1,27 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what `read_to_end` and `read_exact` do to a program's calls.
 
--- What one more read or write does to a program's calls.
+-- What one more read or write does to a program's calls, and what a loop of them does.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.std.specs.System.Descriptors use HasEnded, IsReading, ReadsFrom, ReadsRest, ReadsWhole
 from Rattle.std.specs.System.Io use
     Reads, ReadsList, Transfers, Writes, WritesList, WritesOn, bytes_gathered, bytes_in, bytes_out,
-    bytes_read, bytes_scattered, bytes_written, count_of, input_of, is_counted, is_transfer,
+    bytes_read, bytes_scattered, bytes_written, count_of, decode, input_of, is_counted, is_transfer,
     is_vectored, joined, no_write_yet, one_more_write, output_of
+from Rattle.std.specs.System.Io.Streams use Answer, Done, Received, Tries, count_in, no_step, one_more
 from RattleDenotation.Platform use Exchange
+from RattleGenerated.Prelude use Err, Ok
 from RattleGuarantees.Calls use is_named
-from RattleIntegers.Integer use pos, ℤ
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Options use all
 from native.Bool use eqb
 from native.List use drop, get_or, length, take
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], foldr, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub append_assoc : (a b c : List ℕ) → (a ++ b) ++ c ≡ a ++ (b ++ c)
@@ -245,6 +250,83 @@ writes_transfer {input} {output} {read} {written} so_far (one_more_write _ after
       append_assoc sent _ _ ∙ ap (sent ++◌) (take-drop count left) ∙ is_all,
       subst (Transfers input output after read) (append_assoc written sent _)
         (write_transfers until_then it))
+
+-- `main` starts here.
+pub nothing_yet : {input output : ℕ} → Transfers input output [] [] []
+nothing_yet = record { nothing_else = refl; reads = refl; writes = refl }
+
+pub same_count : (call : Exchange) (answer : ℤ)
+    → count_in (decode Ok Err answer) ≡ count_of (record call { result = answer })
+same_count _ (pos _) = refl
+same_count _ (negsuc _) = refl
+
+is_nothing : (answer : ℤ) → Ok 0 ≡ decode Ok Err answer → answer ≡ pos 0
+is_nothing (pos _) is = ap (λ gives. pos (count_in gives)) (sym is)
+is_nothing (negsuc _) never = absurd (cc only never)
+
+mod _ {input output : ℕ} {read written : List ℕ} {before : List Exchange}
+    (so_far : Transfers input output before read written) where
+  received_transfers : {after : List Exchange} {got : List ℕ}
+      → Received (ReadsFrom input) before got after
+      → Transfers input output after (read ++ got) written
+  received_transfers no_step =
+      subst (λ bytes. Transfers input output before bytes written) (sym (append_nothing read)) so_far
+  received_transfers {after = after}
+        (one_more first more _ steps (_, new, _, (it, starts, is), _, gives) whole) =
+      let counts = ap count_in is ∙ same_count it.call it.call.result in
+      let same : more ≡ bytes_read it.call = gives ∙ ap (λ count. take count new) counts ∙ starts in
+      subst (λ bytes. Transfers input output after bytes written)
+        (append_assoc read first _ ∙ ap (λ last. read ++ (first ++ last)) (sym same)
+          ∙ ap (read ++◌) (sym whole))
+        (read_transfers (received_transfers steps) it)
+
+  -- The last read gave nothing.
+  stopped_transfers : {middle after : List Exchange} {got : List ℕ} (answer : Answer ℕ)
+      → Received (ReadsFrom input) before got middle
+      → Tries (ReadsFrom input) middle answer after
+      → count_in answer ≡ 0
+      → Transfers input output after (read ++ got) written
+  stopped_transfers {after = after} {got} _ steps (_, _, _, (it, _, is)) none =
+      let count : count_of it.call ≡ 0 =
+        sym (ap count_in is ∙ same_count it.call it.call.result) ∙ none in
+      let nothing : bytes_read it.call ≡ [] =
+        ap (λ count. take count (get_or it.call.received 0 [])) count in
+      subst (λ bytes. Transfers input output after bytes written)
+        (ap (λ last. (read ++ got) ++ last) nothing ∙ append_nothing (read ++ got))
+        (read_transfers (received_transfers steps) it)
+
+  -- For `read_to_end` and `read_exact`, after each call.
+  pub reading_transfers : {after : List Exchange}
+      → IsReading input before after
+      → (got : List ℕ) × Transfers input output after (read ++ got) written
+  reading_transfers {after} (got, _, steps, (_, it)) =
+      (got ++ bytes_read it.call,
+        subst (λ bytes. Transfers input output after bytes written) (append_assoc read got _)
+          (read_transfers (received_transfers steps) it))
+
+  -- For `read_to_end`, also if it failed.
+  pub rest_transfers : {after : List Exchange} {old new : List ℕ} {answer : Answer ℕ}
+      → ReadsRest input before old new answer after
+      → (got : List ℕ) × (new ≡ old ++ got)
+        × ((count : ℕ) → answer ≡ Ok count → HasEnded input after)
+        × Transfers input output after (read ++ got) written
+  rest_transfers {answer = Ok _} (got, _, steps, is, (_, ended)) =
+      let (_, _, _, (it, _, gives)) = ended in
+      (got, is, λ _ _. (_, _, it, is_nothing it.call.result gives), stopped_transfers (Ok 0) steps ended refl)
+  rest_transfers {answer = Err error} (got, _, steps, is, (failed, _)) =
+      (got, is, λ _ never. absurd (cc only never), stopped_transfers (Err error) steps failed refl)
+
+  -- For `read_exact`. If it failed, only the calls still show what it got.
+  pub whole_transfers : {after : List Exchange} {old new : List ℕ} {answer : Done}
+      → ReadsWhole input before old new answer after
+      → (got : List ℕ) × (answer ≡ Ok tt → new ≡ got)
+        × Transfers input output after (read ++ got) written
+  whole_transfers {new = new} {answer = Ok _} (steps, _) =
+      (new, λ _. refl, received_transfers steps)
+  whole_transfers {answer = Err error} (got, _, steps, _, inl (failed, _)) =
+      (got, λ never. absurd (cc only never), stopped_transfers (Err error) steps failed refl)
+  whole_transfers {answer = Err _} (got, _, steps, _, inr (ended, _)) =
+      (got, λ never. absurd (cc only never), stopped_transfers (Ok 0) steps ended refl)
 
 -- A buffer of `AreFilled`, as a function of what it received.
 pub filled_with : {old new got : List ℕ}

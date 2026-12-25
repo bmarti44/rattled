@@ -1,0 +1,27 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Descriptors use HasEnded
+from Rattle.std.specs.System.Io use Exchange, Transfers, WritesOn
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub separated : List ℕ → List ℕ
+separated [] = []
+separated (byte ∷ rest) = cond (eqb byte 44) 59 byte ∷ separated rest
+
+-- The output is a prefix of what the input so far becomes, and there was no other call.
+abbrev pub Separating : List Exchange → Type 0
+Separating calls =
+    (read : List ℕ) × (written : List ℕ) × (left : List ℕ) × (written ++ left ≡ separated read)
+    × Transfers 0 1 calls read written
+
+-- It read just these bytes up to the input's end, and then wrote what they become.
+abbrev pub HasSeparated : List Exchange → Type 0
+HasSeparated calls =
+    (read : List ℕ) × (middle : List Exchange) × HasEnded 0 middle × Transfers 0 1 middle read []
+    × WritesOn 1 (separated read) middle calls []

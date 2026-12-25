@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `Exact` uses its lemmas too.
+-- Changed by the Rattled project: `Exact` uses its lemmas too, and one is in `Lemmas/Io` now.
 
 -- Reading a descriptor to its end.
 from RattleGenerated.Prelude use ThisTarget
 mod ToEnd {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌
 use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.specs.Lemmas.Io use same_count
 from Rattle.std.specs.Lemmas.Streams use bytes
 from Rattle.std.specs.System.Descriptors use AppendsRead, ReadsFrom, ReadsRest
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of, decode, described
@@ -28,11 +29,6 @@ pub same_answer : (answer : ℤ)
     → as_answer (decode Ok (λ error. Err (record { field-0 = error })) answer) ≡ decode Ok Err answer
 same_answer (pos _) = refl
 same_answer (negsuc _) = refl
-
-same_count : (call : Exchange) (answer : ℤ)
-    → count_in (decode Ok Err answer) ≡ count_of (record call { result = answer })
-same_count _ (pos _) = refl
-same_count _ (negsuc _) = refl
 
 mod _ {file : ℕ} {start before after : List Exchange} {first got old new : List ℕ}
     {result : Answer ℕ} (steps : Received (ReadsFrom file) start got before)
