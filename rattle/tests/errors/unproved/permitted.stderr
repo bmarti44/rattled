@@ -34,4 +34,10 @@ error: nothing proves this crate, so its unsafe code and contracts need `#[allow
 41 |     unsafe {
    |     ^^^^^^
 
-found 6 errors
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> permitted.rs:55:1
+   |
+55 | unsafe fn a_calls_value() {}
+   | ^^^^^^
+
+found 7 errors

@@ -1,0 +1,55 @@
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+ --> levels.rs:7:1
+  |
+7 | #[warn(unproved_code)]
+  | ^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:10:1
+   |
+10 | #[expect(unproved_code)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:13:1
+   |
+13 | #[allow(clippy::unproved_code)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:16:1
+   |
+16 | #[allow(unused(unproved_code))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:19:1
+   |
+19 | #[allow(unused = unproved_code)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:22:1
+   |
+22 | #[                warn(unproved_code) ]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:26:5
+   |
+26 |     #![warn(unused, unproved_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:34:5
+   |
+34 |     #[warn(unsafe_code, unproved_code)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`
+  --> levels.rs:45:9
+   |
+45 |         #[allow = concat!(unproved_code)]
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 9 errors

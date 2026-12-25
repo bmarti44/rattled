@@ -26,3 +26,16 @@ impl<W: Under> Copies for W { type X<U> = <W as Copies>::X<U>; }
 macro_rules! as_dyn {
     ($it:expr => $of:path) => { $it as &dyn $of };
 }
+
+#[macro_export]
+macro_rules! named {
+    ($level:ident $name:ident $body:block) => { #[$level(unproved_code)] fn $name() -> u8 $body };
+}
+#[macro_export]
+macro_rules! noted {
+    ($(#[$note:meta])* $name:ident $body:block) => { $(#[$note])* fn $name() -> u8 $body };
+}
+#[macro_export]
+macro_rules! permitted {
+    ($name:ident) => { #[allow(unproved_code)] fn $name() -> u8 { unsafe { *(&3 as *const u8) } } };
+}

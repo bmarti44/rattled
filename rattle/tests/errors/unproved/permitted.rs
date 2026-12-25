@@ -42,3 +42,14 @@ fn in_a_body() {
         permitted()
     }
 }
+
+#[cfg_attr(all(), allow(unproved_code))]
+unsafe fn on_a_condition() {}
+
+#[allow(unused, unproved_code,)]
+unsafe fn before_a_comma() {}
+
+macro_rules! text { ($it:ident) => { "text" }; }
+
+#[allow = text!(unproved_code)]
+unsafe fn a_calls_value() {}

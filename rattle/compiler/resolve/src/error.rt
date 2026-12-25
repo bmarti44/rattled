@@ -97,6 +97,7 @@ pub enum Error {
     LevelInMacro,
     LevelWithoutEffect,
     AllowsForbidden,
+    NoPermission,
     UnprovedCode,
 
     UnknownAttribute,
@@ -376,6 +377,8 @@ impl Error {
                 "a `deny` or `forbid` of this lint has no effect in a body, on a field or in a macro's text; put it on the item or the module around this",
             Error::AllowsForbidden =>
                 "a `forbid` of this lint is around this; only a `deny` can be lifted",
+            Error::NoPermission =>
+                "this doesn't permit unproved code; only `allow` does, with the lint's name by itself, as in `#[allow(unproved_code)]`",
             Error::UnprovedCode =>
                 "nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate",
             Error::UnknownAttribute => "unknown attribute",
