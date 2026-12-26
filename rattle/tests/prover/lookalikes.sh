@@ -362,6 +362,22 @@ refused 'only if its own `for<..>` binds each of those lifetimes' \
 accepted \
   "$open pub fn f<P: for<'x, 'y> Parse<'x, 'y>, S: for<'a, 'b> Sink<<P as Parse<'a, 'b>>::Out>>(s: &S) requires { S-Sink.takes s.now ≡ 1 } {}"
 
+# A crate's contracts step leaves this error to its theorem step, so a crate above it hears of that one.
+two='pub trait Shape { ghost side: { Self → ℕ }; fn sides(&self) -> u8 ensures { result ≡ side self.now }; }
+  pub const LIMIT: u8 = 1; mod window { pub const LIMIT: u8 = 2; pub fn f(n: u8) requires { n ≡ types.LIMIT } {} }'
+echo 'pub struct S; impl app::Shape for S { ghost side = { λ _. 1 }; fn sides(&self) -> u8 { 1 } }
+  pub fn f<T: app::Shape>(x: &T) requires { T-Shape.side x.now ≡ 1 } {}' > "$work/top.rt"
+above() {
+  state "$1" && step interface app --interface "$work/core.interface" "$work/app.rt" &&
+    proving_step contracts top "${below[@]}" --interface "$work/app.interface" --contracts "$work/app.contracts" "$work/top.rt"
+}
+if above "$two" 2> "$work/errors"; then
+  missed 'accepted above a refused crate' "$two"
+elif ! grep -qF 'the contracts of `app`, which this crate needs, have an error; build `app` by itself' "$work/errors"; then
+  missed 'refused above a refused crate, but not with its name' "$two"
+fi
+above "${two/types.LIMIT/types.window-LIMIT}" 2> "$work/errors" || missed 'refused above a sound crate' "$two"
+
 if ((misses)); then
   echo "$misses programs were not judged as expected"
   exit 1
