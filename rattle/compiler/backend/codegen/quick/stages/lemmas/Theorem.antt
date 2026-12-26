@@ -1,8 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the assembler says that no code is loaded anywhere.
 
 -- The stages add up to the theorems about one function.
 
+from Rattle.assembler.specs.Lemmas.Empty use loads_nothing
 from Rattle.flat_ir.specs.Meaning use meaning
 from Rattle.flat_ir.specs.Operators use x86_floats
 from Rattle.flat_ir.specs.Program use IsPlacement, Placement, Program, SameHeader, names_of
@@ -57,17 +59,7 @@ mod _ {first last : Program} {code : Code} (passes : Shortens first last)
   }
 
 has_no_wrapper : (code : Code) → IsJoinOf no_code code code
-has_no_wrapper _ linked _ loaded =
-    (record {
-      detours = loaded.detours;
-      is_inside = omega only loaded.is_inside;
-      has_text = record {
-        in_user_space = omega only (loaded.is_inside, linked.in_user_space);
-        byte = λ _ is_index. absurd omega;
-      };
-      reaches = λ _ _ is_index. absurd omega;
-    },
-      rw add-zero loaded)
+has_no_wrapper _ _ _ loaded = (loads_nothing loaded, rw add-zero loaded)
 
 -- What `compile` needs.
 pub flat_is_correct :
