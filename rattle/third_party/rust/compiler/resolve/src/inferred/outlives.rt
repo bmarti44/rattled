@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a type infers the `'static` bounds of its fields.
 
 ghost {
   from Rattle.resolve.specs.Arities use
@@ -239,7 +240,7 @@ fn is_returned(item: &Item) -> bool {
 }
 
 /// A trait's method and its impls can assume only what the trait writes, but what they return can
-/// assume the rest.
+/// assume the rest. `add_static_parameters` finds the `'static` bounds.
 fn implied_by(
     definitions: &Definitions,
     function: &Item,
@@ -248,9 +249,11 @@ fn implied_by(
     check_arities(definitions, function)?;
     let items = definitions.items();
     match function.kind() {
-        ItemKind::Function(it) if is_for_result || stands_alone(items, it.owner()) => Ok(
-            required_by(items, function, function.own_table().children_at(it.ty())),
-        ),
+        ItemKind::Function(it) if is_for_result || stands_alone(items, it.owner()) => {
+            let mut all = required_by(items, function, function.own_table().children_at(it.ty()));
+            all.retain(|bound| !is_static(*bound));
+            Ok(all)
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -349,6 +352,11 @@ fn required_by(items: &Items, item: &Item, roots: &[Ty]) -> Vec<Outlives>
     found.into_vec()
 }
 
+fn is_static(bound: Outlives) -> bool {
+    let (Outlives::Lifetime { shorter, .. } | Outlives::Type(_, shorter)) = bound;
+    shorter == Lifetime::Static
+}
+
 /// Says whether the type's parts count too.
 fn require_own(items: &Items, item: &Item, ty: Ty, found: &mut Distinct<Outlives>) -> bool
     requires item { HasArities items.now item.now }
@@ -396,7 +404,7 @@ fn require_written(
     }
 }
 
-/// A field `&'a T` implies `T: 'a`, and so does a field whose own type needs that.
+/// A field `&'a T` implies `T: 'a`, also if `'a` is `'static`, and so does a field whose own type needs that.
 pub(super) fn outlives_of(
     items: &Items,
     known: &Known<'_>,
@@ -408,12 +416,15 @@ pub(super) fn outlives_of(
     requires before { AreBoundsOf item.now before.now }
     ensures { AreBoundsOf item.now result }
 {
-    if item.generics().lifetimes().is_empty() {
+    let generics = item.generics();
+    if generics.lifetimes().is_empty() && generics.parameters().is_empty() {
         return before.to_vec();
     }
 
     let mut found = Distinct::new(before.to_vec());
-    require_built_in(items, item, &mut found);
+    if !generics.lifetimes().is_empty() {
+        require_built_in(items, item, &mut found);
+    }
     for index in 0..item.table().len() {
         require_in_field(items, known, item, Ty::from_index(index), &mut found);
     }
@@ -535,25 +546,20 @@ fn require_argument(
     requires found { AreBoundsOf item.now found.old.items }
     ensures { AreBoundsOf item.now found.new.items }
 {
+    let (Outlives::Lifetime { shorter, .. } | Outlives::Type(_, shorter)) = bound;
+    let shorter = match shorter {
+        Lifetime::Declared(index) => lifetimes[index as usize],
+        other => other,
+    };
     match bound {
-        Outlives::Lifetime {
-            longer: Lifetime::Declared(longer),
-            shorter: Lifetime::Declared(shorter),
-        } => {
-            if let Some(bound) = between(lifetimes[longer as usize], lifetimes[shorter as usize]) {
+        Outlives::Lifetime { longer: Lifetime::Declared(longer), .. } => {
+            if let Some(bound) = between(lifetimes[longer as usize], shorter) {
                 found.add(bound);
             }
         }
         // A table starts with its parameters. A bound on an associated type isn't followed.
-        Outlives::Type(subject, Lifetime::Declared(shorter))
-            if (subject.index() as usize) < parts.len() => {
-            require_type(
-                items,
-                item,
-                parts[subject.index() as usize],
-                lifetimes[shorter as usize],
-                found,
-            )
+        Outlives::Type(subject, _) if (subject.index() as usize) < parts.len() => {
+            require_type(items, item, parts[subject.index() as usize], shorter, found)
         }
         _ => {}
     }
@@ -572,7 +578,7 @@ fn require_type(
     requires found { AreBoundsOf item.now found.old.items }
     ensures { AreBoundsOf item.now found.new.items }
 {
-    if !matches!(shorter, Lifetime::Declared(_)) {
+    if !matches!(shorter, Lifetime::Declared(_) | Lifetime::Static) {
         return;
     }
 
@@ -623,7 +629,7 @@ fn between(longer: Lifetime, shorter: Lifetime) -> Option<Outlives>
 {
     if matches!(
         (longer, shorter),
-        (Lifetime::Declared(_), Lifetime::Declared(_))
+        (Lifetime::Declared(_), Lifetime::Declared(_) | Lifetime::Static)
     ) && longer != shorter
     {
         return Some(Outlives::Lifetime { longer, shorter });

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a header's types also imply their own `'a: 'static`.
 
 //! The bounds that the types in a header, or under an opened `for<..>`, imply.
 
@@ -18,7 +19,13 @@ use types::{Head, Lifetime, Outlives};
 
 impl Relations {
     #[cold]
-    pub(super) fn note_lifetime_bounds(&mut self, scope: &Scope<'_>, head: Head, lifetimes: Regions)
+    pub(super) fn note_lifetime_bounds(
+        &mut self,
+        scope: &Scope<'_>,
+        head: Head,
+        lifetimes: Regions,
+        is_header: bool,
+    )
         requires serves { Serves scope.now self.old.tables }
         requires ids { lifetimes.end ≤ self.old.tables.regions }
         requires known { KnowsHead (reach scope.now) head }
@@ -33,12 +40,16 @@ impl Relations {
             return;
         }
         for bound in scope.outlives(scope.home_of(scope.items.item(id))) {
-            if let Outlives::Lifetime {
-                longer: Lifetime::Declared(longer),
-                shorter: Lifetime::Declared(shorter),
-            } = *bound
-            {
-                self.note(lifetimes.at(longer), lifetimes.at(shorter));
+            match *bound {
+                Outlives::Lifetime {
+                    longer: Lifetime::Declared(longer),
+                    shorter: Lifetime::Declared(shorter),
+                } => self.note(lifetimes.at(longer), lifetimes.at(shorter)),
+                Outlives::Lifetime {
+                    longer: Lifetime::Declared(longer),
+                    shorter: Lifetime::Static,
+                } if is_header => self.note_static(lifetimes.at(longer)),
+                _ => {}
             }
         }
     }
@@ -164,6 +175,17 @@ impl Relations {
             && pointee.start().index().checked_sub(1) == Some(id.index())
             && !self.unheld.contains(id)
             && matches!(self.tables.region(id), Region::Origin(it) if !matches!(self.tables.holder(it), Holder::Placeholder))
+    }
+
+    /// Notes that this one has to be `'static`.
+    fn note_static(&mut self, id: RegionId)
+        requires { HasRegion self.old.tables id }
+        ensures { Grows self.old.tables self.new.tables }
+    {
+        if let Region::Origin(longer) = self.tables.region(id) {
+            let forever = self.tables.static_origin();
+            self.tables.push_opened((longer, forever));
+        }
     }
 
     fn note(&mut self, longer: RegionId, shorter: RegionId)
