@@ -73,7 +73,7 @@ pub fn show<T: Show>(value: &T) { println!("{}: {}", T::text(value), T::name()) 
 pub fn show_value<T: Show>(value: T) { show(&value) }
 pub fn seen<T: Show>(value: T) -> T { show(&value); value }
 /// Logs that a closure is asked about a character, which no other line looks like.
-pub fn asked(c: char) -> char { println!("asked {}", Show::text(&c)); c }
+pub fn asked(closure: u32, c: char) -> char { println!("asked {closure} {}", Show::text(&c)); c }
 pub fn leak<T: 'static>(value: T) -> &'static mut T { Box::leak(Box::new(value)) }
 pub fn same<T>(_: &T, _: &T) {}
 

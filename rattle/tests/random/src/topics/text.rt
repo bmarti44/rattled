@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what a pattern's closure is asked has a mark of its own.
+// Changed by the Rattled project: what a pattern's closure is asked has a mark and a number of its own.
 
 //! Literals, the methods of text and characters, parsing and formatting.
 
@@ -26,7 +26,7 @@ code: $digit$digit $digit$digit$digit $digit$digit$digit$digit $digit$digit$digi
 digit: 0 1 2 3 4 5 6 7 8 9
 small: 0 1 1 2 3 4
 range: $small..$small ..$small $small.. $small..=$small ..=$small ..=usize::MAX
-pattern: $letter $letter \"$piece\" \"$piece\" \"$piece$piece\" &String::from(\"$piece\") char::$class |c:char|asked(c)<$letter
+pattern: $letter $letter \"$piece\" \"$piece\" \"$piece$piece\" &String::from(\"$piece\") char::$class |c:char|asked($N,c)<$letter
 class: is_alphabetic is_numeric is_alphanumeric is_lowercase is_uppercase is_whitespace
 ascii_class: is_ascii is_ascii_digit is_ascii_lowercase is_ascii_uppercase is_ascii_alphabetic is_ascii_alphanumeric is_ascii_punctuation is_ascii_control is_ascii_whitespace to_ascii_lowercase to_ascii_uppercase
 
