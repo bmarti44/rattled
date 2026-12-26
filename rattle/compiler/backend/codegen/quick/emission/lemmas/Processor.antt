@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- The processor runs what a core runs, and shows the core's registers and bytes.
 
@@ -17,7 +18,7 @@ from Rattle.o3_emission.specs.Lemmas.Single.Bumping use Bumped, bump
 from Rattle.o3_emission.specs.Lemmas.Single.Instructions use compared, computes, run
 from Rattle.o3_emission.specs.Rewritten use where_of
 from Rattle.o3_interface.specs.Boundary use pc, return_address
-from Rattle.o3_interface.specs.Compiled use X86, host_of, scene_of
+from Rattle.o3_interface.specs.Compiled use TargetHost, host_of, scene_of
 from Rattle.o3_interface.specs.Emitted use Runs
 from Rattle.o3_interface.specs.Frame use Scene, core as core_in
 from Rattle.o3_interface.specs.Held use Held
@@ -57,7 +58,7 @@ from std.Path use ap, ap₂, fun_ext, refl, sym, ◌∙◌, ◌≡◌
 -- A function's code on an x86 chip, whichever back end wrote it.
 pub record Processor : Type 1 where
   pub linked : Linked
-  pub x86 : X86 linked
+  pub x86 : TargetHost linked
   pub names : Names
   pub floats : Floats
   pub entry : ℕ

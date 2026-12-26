@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- The finished code does what its lines say.
 
@@ -38,7 +39,7 @@ from Rattle.flat_machine.specs.Internal.Selected use condition_of
 from Rattle.flat_machine.specs.Internal.Spelling use IsSpelling, field_of, prefix_of, referent_of
 from Rattle.flat_machine.specs.Lines use
     Binds, HasTarget, IsEncoded, Line, LineBehaves, branch, entry as entry_line, here, jump, trap
-from Rattle.o3_interface.specs.Compiled use X86
+from Rattle.o3_interface.specs.Compiled use TargetHost
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.x86_processor.specs.Instruction use Host
 from RattleFunction.Processor use Image
@@ -143,7 +144,7 @@ mod _ (labels : List Point) (all : List Line) (bytes : List ℕ) (jumps : List J
     (it : Outline) (laid : IsLaid bytes jumps labels listed_all it) (sized : List Jump)
     (routes : Routes) (are_routed : AreRouted it.jumps it.targets (length it.bytes) routes 0)
     (is_sized : AreSized routes.targets routes.jumps sized (length it.jumps))
-    (is_small : IsShort (length it.bytes) (length it.jumps)) (linked : Linked) (x86 : X86 linked)
+    (is_small : IsShort (length it.bytes) (length it.jumps)) (linked : Linked) (x86 : TargetHost linked)
     (entry : ℕ) (detours : Detours) where
   abbrev move : Point → Point
   move = moved bytes jumps it.are_moved
