@@ -172,6 +172,7 @@ ASKS_TOO_MUCH = re.compile(r"(\b(reserve|repeat|with_capacity)\(|\bvec!\[[^;\n]*
 REFUSED = "a line went for "  # before each reason of a compiler's
 COMPILING = 120  # seconds for one step of a compiler
 RUNNING = 10  # seconds for one run
+WHOLE = 90  # minutes on each machine. A shorter run is a trial, and has to meet none of the minimums below.
 NIGHT = 300_000  # comparisons that a night has to finish. The first ones finished 390,000 to 720,000.
 
 STOPPED = "stopped as in Rust: "  # before the reason of each case of "faults" that a check stopped
@@ -684,7 +685,7 @@ def add_up(machines, folder):
     wrong = [f"{useful} of {machines} machines compared anything"] if useful != machines else []
     count = sum(sum(ways.values()) for ways in compared.values())
     few = f", and a night needs {NIGHT:,}" if count < NIGHT else ""
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+    if int(os.environ["MINUTES"]) >= WHOLE:
         wrong += ["too few comparisons"] if few else []
         wrong += few_faults
     for topic, counts in compared.items():

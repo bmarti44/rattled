@@ -634,7 +634,7 @@ ENOUGH = {random_tests.STOPPED + said: least for said, (_, least) in zip(REASONS
 
 
 class Adding(unittest.TestCase):
-    def reasons(self, machines, *findings, without=None, event="workflow_dispatch", count=5, stopped=None):
+    def reasons(self, machines, *findings, without=None, minutes=20, count=5, stopped=None):
         """Why the night fails, if one machine compared everything but this so often, and found these.
 
         A check stopped so many cases for each reason, or else as many as a night needs.
@@ -647,7 +647,7 @@ class Adding(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as out:
             (Path(folder) / "random-0").mkdir()
             (Path(folder) / "random-0/result.json").write_text(json.dumps(found), encoding="utf-8")
-            with mock.patch.dict(os.environ, GITHUB_EVENT_NAME=event):
+            with mock.patch.dict(os.environ, MINUTES=str(minutes)):
                 failed = random_tests.add_up(machines, folder)
         self.said = out.getvalue()
         self.verdict, *reasons = out.getvalue().split("\n\n")[-2].splitlines()
@@ -676,12 +676,12 @@ class Adding(unittest.TestCase):
     def test_a_night_with_too_few(self):
         ways = sum(len(random_tests.ways_to_run(topic)) for topic in [PLAIN, *TOPICS])
         enough = random_tests.NIGHT // ways + 1
-        for event, count, reasons, verdict in (
-            ("schedule", 1, ["- too few comparisons"], f"FAIL {ways} comparisons, and a night needs 300,000"),
-            ("workflow_dispatch", 1, [], f"PASS {ways} comparisons, and a night needs 300,000"),
-            ("schedule", enough, [], f"PASS {enough * ways:,} comparisons"),
+        for minutes, count, reasons, verdict in (
+            (90, 1, ["- too few comparisons"], f"FAIL {ways} comparisons, and a night needs 300,000"),
+            (89, 1, [], f"PASS {ways} comparisons, and a night needs 300,000"),
+            (90, enough, [], f"PASS {enough * ways:,} comparisons"),
         ):
-            self.assertEqual((self.reasons(1, event=event, count=count), self.verdict), (reasons, verdict))
+            self.assertEqual((self.reasons(1, minutes=minutes, count=count), self.verdict), (reasons, verdict))
 
     def test_a_night_without_a_kind_of_fault(self):
         for (kind, (_, least)), reason in zip(random_tests.KINDS.items(), ENOUGH):
@@ -690,7 +690,7 @@ class Adding(unittest.TestCase):
                 stopped = ENOUGH | changed
                 self.assertEqual(self.reasons(1, stopped=stopped), [])
                 few = f"- faults: {stopped[reason]:,} cases showed {kind}, and a night needs {least:,}"
-                self.assertIn(few, self.reasons(1, event="schedule", stopped=stopped))
+                self.assertIn(few, self.reasons(1, minutes=90, stopped=stopped))
 
     def test_the_faults_are_shown(self):
         index, fit, requirement = random_tests.KINDS

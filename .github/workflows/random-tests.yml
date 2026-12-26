@@ -22,6 +22,7 @@ permissions:
   contents: read
 
 env:
+  MINUTES: ${{ inputs.minutes || 90 }}
   RUST: 1.100.0 # a stable one, since we follow those. AnTT's is a nightly one, and older.
 
 defaults:
@@ -61,7 +62,6 @@ jobs:
         env:
           SEED: ${{ inputs.seed }}
           TOPIC: ${{ inputs.topic }}
-          MINUTES: ${{ inputs.minutes || 90 }}
           NEW_SEED: ${{ github.run_number }}${{ matrix.machine }}000 # no other run has it
           RUSTUP_TOOLCHAIN: ${{ env.RUST }}
         run: |
