@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: new }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: old, ref: 5a3944625110acbf435db23008b9823b29a02b57 }
+        with: { persist-credentials: false, path: old, ref: 75923f5a16679a170643e44931821e95d73e3415 }
       - run: new/tools/ci/make-room 32
       - run: old/tools/ci/get-compiler old trial
       - run: new/tools/ci/get-compiler new trial
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: new }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: old, ref: 5a3944625110acbf435db23008b9823b29a02b57 }
+        with: { persist-credentials: false, path: old, ref: 75923f5a16679a170643e44931821e95d73e3415 }
       - run: new/tools/ci/make-room 32
       - run: |
           new/trial/same-image.sh old old-image
