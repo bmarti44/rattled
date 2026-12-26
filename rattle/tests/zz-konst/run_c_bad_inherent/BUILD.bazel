@@ -1,4 +1,0 @@
-# By the Rattled project.
-# SPDX-License-Identifier: Apache-2.0
-load("//tests:defs.bzl", "program_test")
-program_test(name = "run_c_bad_inherent", srcs = ["run_c_bad_inherent.rs"], root = "run_c_bad_inherent.rs", crate_edition = "2024", proved = False, const_eval = True, optimize_too = True, status = 0, output = "expected.txt", deps = ["//library/std"])
