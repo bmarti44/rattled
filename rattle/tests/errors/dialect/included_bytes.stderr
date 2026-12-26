@@ -1,0 +1,19 @@
+error: `include_str!` and `include_bytes!` need a file inside the folder of the crate's root, in UTF-8 for `include_str!`, and can't get its path from a macro
+ --> included_bytes.rs:6:24
+  |
+6 | const MISSING: &[u8] = include_bytes!("no_such_file.bin");
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `include_str!` and `include_bytes!` need a file inside the folder of the crate's root, in UTF-8 for `include_str!`, and can't get its path from a macro
+ --> included_bytes.rs:7:24
+  |
+7 | const OUTSIDE: &[u8] = include_bytes!("../BUILD.bazel");
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: `include_str!` and `include_bytes!` need a file inside the folder of the crate's root, in UTF-8 for `include_str!`, and can't get its path from a macro
+ --> included_bytes.rs:8:23
+  |
+8 | const JOINED: &[u8] = include_bytes!(concat!("included", "_bytes.rs"));
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

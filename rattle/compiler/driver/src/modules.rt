@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a crate's code can check while it runs what a proof would show, a
 // build says whether the crate has proofs, and a `--` that only looks like the start of a comment is refused,
-// and `gen` is a name before the edition of 2024.
+// `gen` is a name before the edition of 2024, and `include_bytes!` reads any file.
 
 //! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.rs` or `a/b/mod.rs`, beside the root,
 //! unless a `#[path]` says otherwise.
@@ -86,15 +86,15 @@ impl Module {
         self.place.path.as_str()
     }
 
-    /// Of the files that it names in an `include_str!`.
+    /// Of the files that it names in an `include_str!` or an `include_bytes!`.
     pub fn included_paths(&self) -> &[String] {
         self.surroundings.included_paths.as_slice()
     }
 
-    /// The texts of those, as they were read.
-    pub fn included_texts(&self) -> Vec<&str> {
+    /// What those hold, as they were read.
+    pub fn included_contents(&self) -> Vec<&[u8]> {
         let included = self.surroundings.included.iter();
-        included.map(|it| it.1.as_str()).collect()
+        included.map(|it| it.1.as_slice()).collect()
     }
 
     pub fn text_as_read(&self) -> &str {
