@@ -101,7 +101,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           impossible ← learn [ "after" ] itself
           absurd impossible
 
--- generate-linux.sh wrote the rest of this file.
+-- generate-calls.sh wrote the rest of this file.
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   pub os-linux-read-by_hand : goals.os-linux-read
   os-linux-read-by_hand G B x uses _ granted =
