@@ -1,0 +1,18 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+#![allow(dead_code, unused_variables, unproved_code)]
+use std::cell::Cell;
+use std::fmt::Debug;
+use std::marker::PhantomData;
+pub type Out<'b> = Box<dyn Debug + 'b>;
+pub struct Pt<'b, M: 'b>(pub PhantomData<&'b M>);
+pub fn keep<'b, M: Debug + 'b>(m: M) -> Out<'b> { Box::new(m) }
+trait It { type I; }
+impl<A> It for (A,) { type I = A; }
+struct Ty<'y, M: It>(PhantomData<Cell<&'y M::I>>);
+fn cut<'x, 'y>(it: &'x String) -> &'y String { unsafe { std::mem::transmute(it) } }
+unsafe trait Cuts<'x, 'y> {}
+unsafe impl<'x, 'y> Cuts<'x, 'y> for Ty<'y, (&'x String,)> {}
+fn e<'x, 'y, Q: Cuts<'x, 'y>>(it: &'x String) -> &'y String { cut(it) }
+fn longer<'a: 'b, 'b>(it: &'a String) -> Out<'b> { Box::new(e::<Ty<'b, (&'a String,)>>(it)) }
+fn main() { println!("{:?}", longer(&String::from("fine"))) }
