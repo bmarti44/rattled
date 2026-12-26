@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: only a refused start of a process shows in the trace.
 
 -- `mremap` grows pages where they are, moves them, or fails and changes nothing.
 --
@@ -19,7 +20,7 @@ from Rattle.linux.specs.Lemmas.Follows.Mapping.Moved use
     moving_opens_target, moving_spares_leaving, stays_exact, stays_in_place, with_moved
 from Rattle.linux.specs.Lemmas.Follows.Mapping.Steps use
     after_claim, allocation, changes_nothing, changes_space, gives, handed_over, has_claimed,
-    new_task, no_change, same_pages, still_reserves, wp_allocate, wp_remapping
+    new_task, no_change, plain_map_is_unshown, same_pages, still_reserves, wp_allocate, wp_remapping
 from Rattle.linux.specs.Lemmas.Follows.Mapping.Updates use all_from, page_updates, rest_of
 from Rattle.linux.specs.Lemmas.Follows.Mapping.Windows use opens_nothing
 from Rattle.linux.specs.Lemmas.Follows.Rules use
@@ -676,6 +677,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (caus
           wp_allocate {Fails = Fails} {stay = at_phase entered} {Returns = RemapsAfter} stay
             (Option.map (λ it. PageRange.stop it) room)
             (λ _. AllocRequest.map cause source nowhere stay room) (movePages source)
+            (λ _. plain_map_is_unshown cause _ _ _ _ _ (is_plain source stay room none))
             λ _ sees verdict. is_settled sees room verdict _ (is_room stay moves is_clear) refl in
         wp_bind _ _ (
           wp_bind _ _ (

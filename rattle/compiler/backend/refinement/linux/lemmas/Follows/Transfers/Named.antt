@@ -1,0 +1,50 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- No call of our table is taken for the start of a process.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.linux.specs.Observe use
+    as_number, name_of, request_named, request_of, request_with_list, start_request, starts_process,
+    takes_list
+from RattleLinux.Proofs use call_table
+from RattleLinux.SystemCalls use call_name
+from X86.Proofs.Basics use by_cases
+use X86User.Abi.Sysno
+from X86User.Abi.Sysno use Sysno
+from X86User.Linux.Interface use Arg
+from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
+from std.Bool use cond, false
+from std.List use List, map
+use std.Option
+from std.Option use none, none-ne-some, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+clone_is_unlisted : (arguments : List ℕ) → call_name (Sysno.number Sysno.clone) arguments ≡ none
+unfolding x86_user-specs-Proofs-Unfold-all call_table
+clone_is_unlisted _ = refl
+
+mod _ (call : Sysno) (args : List Arg) {name : String}
+    (is_listed : call_name (Sysno.number call) (map as_number args) ≡ some name) where
+  is_no_start : starts_process call args ≡ false
+  is_no_start = by_cases (starts_process call args)
+      (λ starts.
+        let is_clone : Sysno.number call ≡ Sysno.number Sysno.clone = grind_qf only starts in
+        absurd (
+          none-ne-some name (
+            sym (clone_is_unlisted (map as_number args))
+            ∙ ap (λ number. call_name number (map as_number args)) (sym is_clone)
+            ∙ is_listed)))
+      λ other. other
+
+  pub still_named : name_of call args ≡ some name
+  still_named = rw is_no_start is_listed
+
+  pub still_asked : request_of call args
+      ≡ cond (takes_list name) (request_with_list name args) (request_named name args)
+  still_asked =
+      λ i.
+      let name = Option.get_or (still_named i) "" in
+      cond (is_no_start i) start_request
+        (cond (takes_list name) (request_with_list name args) (request_named name args))

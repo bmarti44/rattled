@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: with the names that calls keep.
 
 -- The system calls of MIR's table. One proof covers every row that has no list of buffers.
 
@@ -11,6 +12,7 @@ pub mod Rows
 pub mod Pointers
 pub mod Pieces
 pub mod Passing
+pub mod Named
 pub mod Refusals
 pub mod Read
 pub mod Poll

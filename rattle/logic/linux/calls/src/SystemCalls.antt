@@ -386,10 +386,9 @@ start_process = record {
 }
 
 abbrev pub linux_calls : (name : String) → Option SystemCall
-linux_calls name =
-    cond (same_name "report" name) (some report)
-      (cond (same_name "start_process" name) (some start_process)
-        (bind (find (λ (it : Entry). same_name it.0 name) allowed) meaning))
+linux_calls name = cond (same_name "report" name) (some report) (
+    cond (same_name "start_process" name) (some start_process)
+      (bind (find (λ (it : Entry). same_name it.0 name) allowed) meaning))
 
 -- What its registers hold. The model's row for a message has its header's fields instead.
 -- For `getxattrat` and `setxattrat` it is the row's, whose fifth and sixth are a pointer and a

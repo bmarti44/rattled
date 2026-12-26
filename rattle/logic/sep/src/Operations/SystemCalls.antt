@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a call may start another process.
 
 -- The rules for any system call. `by_any_call` is the most general.
 mod SystemCalls {𝓁} where
@@ -44,8 +45,8 @@ from RattleSpecs.Proofs.SepScript {𝓁} use
 from RattleSpecs.Proofs.SepTriple {𝓁} use strengthen, weaken
 from RattleSpecs.SystemCalls use
     Argument, CallSignature, HasCallAs, LoadsList, MayLend, footprint_of, is_defined, operands_of,
-    parameter_of, parameters_of, stops_program, takes_attribute, takes_buffers, takes_header,
-    with_u8
+    parameter_of, parameters_of, starts_process, stops_program, takes_attribute, takes_buffers,
+    takes_header, with_u8
 from RattleTrees.Tree use trigger, ◌⊕◌
 from RattleTriples.Fold use Allows, Fold, counts_as, may_deadlock
 from RattleTriples.Memory {𝓁} use Granted, Machine, Protocol, obligations, trace
@@ -84,6 +85,7 @@ pub loads_nothing :
 loads_nothing _ _ (takes_buffers _ _) _ passed _ = absurd (cc only passed)
 loads_nothing _ _ (takes_header _ _) _ passed _ = absurd (cc only passed)
 loads_nothing _ _ (takes_attribute _) _ passed _ = absurd (cc only passed)
+loads_nothing _ _ starts_process _ passed _ = absurd (cc only passed)
 loads_nothing _ _ _ _ _ loads = loads
 
 -- Why a function may make a call.

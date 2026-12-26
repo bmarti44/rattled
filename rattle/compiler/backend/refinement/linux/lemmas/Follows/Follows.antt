@@ -137,6 +137,7 @@ newborn id registers = record {
 abbrev pub is_farewell : LinuxEvent → Bool
 is_farewell (Interface.notice _ (Notice.answered _ _)) = false
 is_farewell (Interface.notice _ (Notice.sigprocmask _ _)) = false
+is_farewell (Interface.notice _ (Notice.allocRefused _ _ _ _)) = false
 is_farewell event = is_ordinary event && not (asks_for_thread event)
 
 abbrev pub with_notice : (slot : ℕ) → List LinuxEvent → Option Notice → List LinuxEvent

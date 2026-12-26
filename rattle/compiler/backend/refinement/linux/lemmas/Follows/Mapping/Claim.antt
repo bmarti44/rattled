@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: only a refused start of a process shows in the trace.
 
 -- `rt_sigprocmask` probes an address, to which Linux's own stack then grows, or is refused.
 
@@ -398,7 +399,8 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (prob
                       (λ _. wp_bind _ _ (
                         wp_bind _ _ (
                           wp_weaken {Returns = λ _ last. at_phase entered ≡ last}
-                            (wp_allocate nowhere none _ _ λ _ sees _. (_, asks sees _ _, refl))
+                            (wp_allocate nowhere none _ _ (λ _. tt)
+                              λ _ sees _. (_, asks sees _ _, refl))
                             (elim [
                               | AllocResult.granted _ _ ↦
                                   λ _ same. rw (← same) (wp_pure (either true))

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: only a refused start of a process shows in the trace.
 
 -- Steps of kernel code that change only the address space, and the code that `mmap` and `munmap` share.
 
@@ -20,10 +21,12 @@ from Rattle.linux.specs.Lemmas.Follows.Space use
     AreLeaving, AreMovable, Growth, IsLayout, Layout, Reservations, Reserves, growth_of, layout_of,
     layout_with, pages_of, right_is_present
 from Rattle.linux.specs.Lemmas.Follows.Table use same_table
+from Rattle.linux.specs.Observe use add_event, is_plain_allocation
 from Rattle.x86_processor.specs.Instruction use Registers
 from Rattle.x86_processor.specs.Lemmas.User.Changes use pages_match
 from Rattle.x86_processor.specs.Lemmas.User.Matches use Pages
 from RattleBehavior.Behavior use Ledger
+from RattleDenotation.Platform use Event
 from RattleFunction.Processor use Processor
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Bytes use Range, in_range, range
@@ -39,11 +42,14 @@ from RattleThreads.Runs use ProcessSteps, is_being_filled, is_pinned, service_of
 from X86.Base.Bits use toNat
 from X86.State.Translation use AccessKind
 use X86.Std.Option
+use X86User.Abi.Sysno
+from X86User.Abi.Sysno use Sysno
 from X86User.Linux.Choose use choose
-from X86User.Linux.Interface use AllocVerdict, KernelChoice
+from X86User.Linux.Interface use AllocPurpose, AllocVerdict, KernelChoice, allocRefused
 use X86User.Linux.Mm.Allocator
 from X86User.Linux.Mm.Allocator use
-    AllocRequest-refusal, AllocRequest-removed, AllocRequest-splits, AllocResult, allocate
+    AllocRequest-purpose, AllocRequest-refusal, AllocRequest-removed, AllocRequest-splits,
+    AllocResult, allocate
 from X86User.Linux.Mm.FileMap use releaseFileMaps
 use X86User.Linux.Mm.PageRange
 from X86User.Linux.Mm.PageRange use pagesFor
@@ -52,7 +58,9 @@ from X86User.Linux.Mm.Placement use AllocRequest-outcome
 from X86User.Linux.Mm.Remapping use changingSpace, checkedRequest, remapping
 from X86User.Linux.Mm.Stack use liftStack, splitStack
 from X86User.Linux.Monad use M, notify, orFail
-from X86User.Linux.State use AllocRequest, MmState, PageRange, State, onMm
+from X86User.Linux.State use
+    AllocRequest, MmState, PageRange, State, SyscallArgs, onMm
+use X86User.Machine.Interface
 from X86User.Machine.Interface use U64
 from X86User.Machine.KernelOps use get, request
 use X86User.Machine.KernelProg
@@ -461,6 +469,50 @@ by_verdict (AllocVerdict.allow first) (some part) placed _ _ = placed first part
 by_verdict (AllocVerdict.allow first) none _ unplaced _ = unplaced first refl refl
 by_verdict (AllocVerdict.refuse code) _ _ _ denied = denied code refl
 
+abbrev pub IsNoStart : Sysno → Type 0
+IsNoStart Sysno.fork = ⊥
+IsNoStart _ = Unit {0}
+
+-- Its refusal doesn't show in the trace.
+abbrev pub IsUnshown : AllocRequest → Type 0
+IsUnshown (AllocRequest.map cause _ _ _ _) = IsNoStart cause.call
+IsUnshown (AllocRequest.unmap cause _) = IsNoStart cause.call
+IsUnshown (AllocRequest.modify cause _) = IsNoStart cause.call
+IsUnshown (AllocRequest.thread cause _) = IsNoStart cause.call
+IsUnshown _ = Unit {0}
+
+pub plain_map_is_unshown :
+    (cause : SyscallArgs) (moved removed new : PageRange) (room found : Option PageRange)
+    → is_plain_allocation (AllocRequest.map cause moved removed new room, found) ≡ true
+    → IsNoStart cause.call
+plain_map_is_unshown record { call = Sysno.fork; args = _ } _ _ _ _ _ never =
+    absurd (false≢true never)
+plain_map_is_unshown _ _ _ _ _ _ _ = tt
+
+shows_nothing :
+    (slot : ℕ) (trace : List Event) (mm : MmState) (wanted : AllocRequest) (code : ℕ)
+    → IsUnshown wanted
+    → trace ≡ add_event trace (Interface.notice slot (AllocRequest-refusal mm wanted code))
+unfolding AllocRequest-refusal AllocRequest-purpose
+shows_nothing slot trace mm wanted code = each wanted
+  where
+    by_call : (call : Sysno) (mapped resident : ℕ)
+        → IsNoStart call
+        → trace
+          ≡ add_event trace
+              (Interface.notice slot (allocRefused (AllocPurpose.call call) mapped resident code))
+    by_call Sysno.fork _ _ never = absurd never
+    by_call _ _ _ _ = refl
+
+    each : (it : AllocRequest)
+        → IsUnshown it
+        → trace ≡ add_event trace (Interface.notice slot (AllocRequest-refusal mm it code))
+    each (AllocRequest.map cause _ _ _ _) = by_call cause.call _ _
+    each (AllocRequest.unmap cause _) = by_call cause.call _ _
+    each (AllocRequest.modify cause _) = by_call cause.call _ _
+    each (AllocRequest.thread cause _) = by_call cause.call _ _
+    each _ = λ _. refl
+
 mod _ {setup : Setup} {slot : ℕ} {Fails : ℕ → Stay setup → Type 0} where
   pub wp_checked : {Returns : U64 → Stay setup → Type 0} (program : M U64) (stay : Stay setup)
       → Wp slot Returns Fails program stay
@@ -514,16 +566,29 @@ mod _ {setup : Setup} {slot : ℕ} {Fails : ℕ → Stay setup → Type 0} where
     wp_release _ _ no_files h =
         wp_when _ _ (λ never. absurd (false≢true (rw no_files at never))) λ _. h
 
-    wp_refusal :
+    pub wp_refusal :
         {Returns : Unit {0} → Stay setup → Type 0} (mm : MmState) (wanted : AllocRequest) (code : ℕ)
+        → IsUnshown wanted
         → Returns tt stay
         → Wp slot Returns Fails (notify (AllocRequest-refusal mm wanted code)) stay
     unfolding notify AllocRequest-refusal
-    wp_refusal mm wanted code h =
+    wp_refusal mm wanted code unshown h =
         wp_request (KernelReq.notify (AllocRequest-refusal mm wanted code))
-          λ _ sees. (stay.local, logs sees _ refl refl refl, h)
+          λ now sees.
+            (stay.local,
+              logs sees _ refl (shows_nothing slot now.process.trace mm wanted code unshown) refl,
+              h)
 
-  pub wp_allocate :
+  -- What is left to show of a refusal, and the request's result otherwise.
+  abbrev pub Settled : (Returns : AllocResult → Stay setup → Type 0) (old : MmState)
+      → AllocRequest → AllocVerdict → Option PageRange → Stay setup → Type 0
+  Settled Returns old wanted (AllocVerdict.refuse code) _ last =
+      Wp slot (λ _. Returns (AllocResult.refused old (some code))) Fails
+        (notify (AllocRequest-refusal old wanted code)) last
+  Settled Returns old _ verdict found last = Returns (allocation old verdict found) last
+
+  -- For any request, even one whose refusal shows in the trace.
+  pub wp_allocate_or_show :
       {stay : Stay setup} {Returns : AllocResult → Stay setup → Type 0} (hint : PageRange)
       (limit : Option ℕ) (want : MmState → AllocRequest) (give : PageRange → MmState → MmState)
       → Always slot stay (λ now. (verdict : AllocVerdict)
@@ -532,10 +597,10 @@ mod _ {setup : Setup} {slot : ℕ} {Fails : ℕ → Stay setup → Type 0} where
             Then slot stay now
               (record now.kernel { mm = handed_over wanted give now.kernel.mm found })
               now.events
-              (Returns (allocation now.kernel.mm verdict found)))
+              (Settled Returns now.kernel.mm wanted verdict found))
       → Wp slot Returns Fails (allocate (allocator_of setup) hint limit want give) stay
   unfolding allocate choose onMm Allocator.settle
-  wp_allocate {stay} {Returns} hint limit want give h = wp_bind _ _ (
+  wp_allocate_or_show {stay} {Returns} hint limit want give h = wp_bind _ _ (
       wp_request (KernelReq.choose (KernelChoice.verdict hint.first hint.count limit)) λ picked _.
         wp_bind _ _ (
           wp_get_modify _ λ now sees.
@@ -553,4 +618,35 @@ mod _ {setup : Setup} {slot : ℕ} {Fails : ℕ → Stay setup → Type 0} where
                       (wp_release mm _ sees.scene.plain.2 (wp_pure (rw (b, a) at next.2)))))
                 (λ _ a b. rw (b, a) (wp_pure (rw (b, a) at next.2)))
                 λ code a.
-                  rw a (wp_bind _ _ (wp_refusal mm wanted code (wp_pure (rw a at next.2)))))))
+                  rw a
+                    (wp_bind _ _
+                      (wp_weaken (rw a at next.2) (λ _ _ it. wp_pure it) λ _ _ it. it)))))
+
+  pub wp_allocate :
+      {stay : Stay setup} {Returns : AllocResult → Stay setup → Type 0} (hint : PageRange)
+      (limit : Option ℕ) (want : MmState → AllocRequest) (give : PageRange → MmState → MmState)
+      → ((mm : MmState) → IsUnshown (want mm))
+      → Always slot stay (λ now. (verdict : AllocVerdict)
+          → let wanted = want now.kernel.mm in
+            let found = AllocRequest-outcome now.kernel wanted verdict in
+            Then slot stay now
+              (record now.kernel { mm = handed_over wanted give now.kernel.mm found })
+              now.events
+              (Returns (allocation now.kernel.mm verdict found)))
+      → Wp slot Returns Fails (allocate (allocator_of setup) hint limit want give) stay
+  wp_allocate {stay} {Returns} hint limit want give unshown h =
+      wp_allocate_or_show hint limit want give
+        λ now sees verdict.
+          let (local, becomes, returns) = h now sees verdict in
+          let last : Stay setup = record stay { local = local } in
+          (local, becomes,
+            elim verdict
+              as (λ it.
+                let found = AllocRequest-outcome now.kernel (want now.kernel.mm) it in
+                Returns (allocation now.kernel.mm it found) last
+                → Settled Returns now.kernel.mm (want now.kernel.mm) it found last) [
+              | AllocVerdict.allow _ ↦ λ it. it
+              | AllocVerdict.refuse code ↦ λ it.
+                  wp_refusal now.kernel.mm (want now.kernel.mm) code (unshown now.kernel.mm) it
+            ]
+              returns)

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the model looks at the first pair only if there aren't too many.
+-- Changed by the Rattled project: the model looks at the first pair only if there aren't too many,
+-- and a name is a row's only if the call starts no process.
 
 -- A call with a list of buffers follows the middle machine.
 
@@ -21,6 +22,7 @@ from Rattle.linux.specs.Lemmas.Follows.Transfers.Grants use Suits
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Listing use
     AreRooms, HasList, StartLow, WasListed, are_inside, are_rooms, list_param, marshals_count,
     marshals_list, no_targets, rooms_are_filled, rooms_are_inside, start_low, were_sent
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Named use still_asked, still_named
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Perform use raises_harmlessly
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Phases use Caller
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Pieces use
@@ -418,7 +420,6 @@ mod _ (word : ℕ → U64) (it : ListCall) where
             is_answer old sizes later_args allowed was_listed row.rooms given.result given.outputs
               given.signal in
           let has_name = row.has_name (map as_number (sent_args args)) in
-          let is_name = ap (λ found. Option.get_or found "") has_name in
           let has_count = length_of_listed old (number_at 2) (number_at 1) in
           let are_last =
             sizes_come_last (number_at 0 % 2 ^ 32) (number_at 2) it.extras.options the_parts
@@ -431,16 +432,16 @@ mod _ (word : ℕ → U64) (it : ListCall) where
             request.is_shown has_sizes
             ∙ ap (read_from old (cond fills [] the_parts) ++◌) row.has_sent
             ∙ sym shown in
-          let named = λ (has_list : Bool) (name : String).
-            cond has_list (request_with_list name (sent_args args))
-              (request_named name (sent_args args)) in
+          let named = λ (has_list : Bool).
+            cond has_list (request_with_list it.name (sent_args args))
+              (request_named it.name (sent_args args)) in
           let asked = request_for wanted (sent_from old wanted) in
           let seen = row.is_shown the_parts asked.sent has_count in
           let arguments =
             number_at 0 % 2 ^ 32 ∷ number_at 2 ∷ it.extras.options ++ sizes_of the_parts in
           record {
             is_named =
-                ap₂ named (ap takes_list is_name ∙ row.has_list) is_name
+                still_asked it.call (sent_args args) has_name ∙ ap named row.has_list
                 ∙ (λ i. as_report (record {
                   name = it.name;
                   arguments =
@@ -454,7 +455,8 @@ mod _ (word : ℕ → U64) (it : ListCall) where
             is_unchecked = false≢true;
             is_traced = row.is_traced (sent_args args);
             is_usual = λ _ i.
-                (is_some (has_name i) || sizes_stack it.call (sent_args args))
+                (is_some (still_named it.call (sent_args args) has_name i)
+                    || sizes_stack it.call (sent_args args))
                 && (request.is_ordinary ∙ row.is_ordinary) i;
             row = it.meaning;
             has_row = row.is_listed;

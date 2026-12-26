@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a call that starts a process has a name of its own.
 
 -- The name that a filter sees in a call's registers.
 
@@ -10,6 +11,7 @@ from Rattle.linux.specs.Lemmas.Follows.Transfers.Passing use word_in
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Rows use call_for
 from Rattle.linux.specs.Lemmas.Listed use has_known_flags, indirect_name, reports
 from Rattle.linux.specs.Lemmas.Operands use for_rows, is_clear
+from Rattle.linux.specs.Observe use start_request
 from RattleLinux.Proofs use
     Indirect, Row, by_attribute, by_header, by_list, call_table, indirect_row, rows, vectored_row
 from RattleLinux.SystemCalls use has_report_form, kinds_named
@@ -34,11 +36,14 @@ pub row_is_no_report : {row : Row}
     → (args : List U64) → name_or_report row.number args ≡ name_in row.number args
 unfolding Sysno.number Sysno.numbers
 row_is_no_report {row} member args =
-    ap
-      (λ test.
-        cond (test && has_report_form (map (argNat args) [ 0, 2, 3, 4, 5 ])) (some "report")
-          (name_in row.number args))
-      (for_rows member (λ it. eqb it.number (Sysno.number Sysno.pwritev2)) (λ _. false) refl)
+    let is_no_start =
+      for_rows member (λ it. eqb it.number (Sysno.number Sysno.fork)) (λ _. false) refl in
+    let is_no_list =
+      for_rows member (λ it. eqb it.number (Sysno.number Sysno.pwritev2)) (λ _. false) refl in
+    let has_form = has_report_form (map (argNat args) [ 0, 2, 3, 4, 5 ]) in
+    λ i.
+      cond (is_no_start i) (some start_request.name)
+        (cond (is_no_list i && has_form) (some "report") (name_in row.number args))
 
 same_report : (word : ℕ → ℕ)
     → is_clear (vectored_row (false, with_flags)) word ≡ true
