@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a call asks for all bounds of the types that it passes and gets.
 
 //! The walk's calls.
 
