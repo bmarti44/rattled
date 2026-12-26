@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `HasBytesOf` has a name of its own.
 
 -- Code once it is linked and in memory.
 
@@ -89,6 +90,10 @@ pub record IsLoaded (image : Linked) (base : ℕ) (code : Code) : Type 0 where
   pub is_inside : (image.start ≤ base) × (base + length code.bytes ≤ image.end)
   pub has_text : HasText image.text base (linked_bytes image detours base code)
   pub reaches : All (Arrives image detours base) code.relocations
+
+-- What the readers of a recipe need. It is code to the linker, but nothing runs it.
+abbrev pub HasBytesOf : Linked → (base : ℕ) → Code → Type 0
+HasBytesOf = IsLoaded
 
 unfoldable pub sign_extend : (bits a : ℕ) → ℕ
 sign_extend bits a =

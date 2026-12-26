@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `is_not_empty` is the assembler's.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Function {𝓁 ≥ 1} ⦃this_target : ThisTarget⦄ where
@@ -8,6 +9,7 @@ pub mod HasShape
 from Prim use omega, rw
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Appends, Is, empty, ◌▹◌
+from Rattle.assembler.specs.Lemmas.Empty use is_not_empty
 from Rattle.assembler.specs.Lemmas.Labels use empty_is_complete
 from Rattle.assembler.types use instruction-Instruction as Instruction
 from Rattle.mir.specs.Bodies use body_of
@@ -20,7 +22,7 @@ from Rattle.x64_backend.specs.Emits use Agrees
 from Rattle.x64_backend.specs.Frames.Tables use HasSlots
 from Rattle.x64_backend.specs.Lemmas.Frames.Keeping use elided, has_its_key, has_its_marks, repr_at
 from Rattle.x64_backend.specs.Lemmas.Functions use
-    covers_signature, is_not_empty, keeps_header, may_start, starts_function
+    covers_signature, keeps_header, may_start, starts_function
 from Rattle.x64_backend.specs.Lemmas.Inner use at_end, starts
 from Rattle.x64_backend.specs.Lemmas.Moves use adds, ◌▷◌
 from Rattle.x64_backend.specs.Lemmas.Tables use own_slots, suits_needs
