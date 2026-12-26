@@ -23,7 +23,9 @@ item-edit-impl-Item-widened = record {
 abbrev pub item-edit-impl-Item-with_more_outlives :
     goal.item-edit-impl-Item-with_more_outlives-given {0}
 item-edit-impl-Item-with_more_outlives = record {
-  loop-bound = λ now. loops.Counted now.bound-iterator-initial now.bound-iterator λ bound-index.
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at.
       (now.draft.header.path.id ≡ now.self.now.path.id)
       × (sort_of now.draft.header.kind ≡ sort_of now.self.now.kind)
       × ((items : _) → HasItsTraits items now.self.now → HasItsTraits items now.draft.header);

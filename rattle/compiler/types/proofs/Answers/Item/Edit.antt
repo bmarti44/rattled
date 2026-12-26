@@ -14,7 +14,6 @@ from Rattle.types.specs.Closure.Closed use HasItsTraits
 from Rattle.types.specs.Internal.Stored use widened, with_path
 from Rattle.types.specs.Lemmas.Fitting use agrees
 from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
-from std.List use ◌∷◌
 from std.Bool use false
 from std.Path use refl, ◌≡◌
 
@@ -74,39 +73,37 @@ item-edit-impl-Draft-add_outlives-returns-clause-traits known =
 pub item-edit-impl-Item-with_more_outlives-add_outlives-requires :
     goal.item-edit-impl-Item-with_more_outlives-add_outlives-requires-goal
 item-edit-impl-Item-with_more_outlives-add_outlives-requires known =
-    let bound-same : known.into_iter.result ≡ known.args.more.now = grind_qf in
-    let bound-loop = known.loop-bound.invariant in
-    let bound-holds = bound-loop.holds in
-    let bound-steps : known.loop-bound.bound-iterator ≡ known.in-Some.field-0.now
-          ∷ known.borrow-next.new =
-      rw known.in-Some.is at known.next.ensures.value.lower in
-    let bound-item =
-      loops.counted_item bound-loop bound-same bound-steps known.in-Some.field-0.now in
-    first_of (grind_qf, grind usual, search bounds)
+    let index-loop = known.loop-index.invariant in
+    let index-starts = index-loop.starts in
+    let index-stays = index-loop.stays in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
 
-pub item-edit-impl-Item-with_more_outlives-loop-bound-init :
-    goal.item-edit-impl-Item-with_more_outlives-loop-bound-init-goal
+pub item-edit-impl-Item-with_more_outlives-loop-index-init :
+    goal.item-edit-impl-Item-with_more_outlives-loop-index-init-goal
 unfolding HasItsTraits
-item-edit-impl-Item-with_more_outlives-loop-bound-init known =
+item-edit-impl-Item-with_more_outlives-loop-index-init known =
     let (id, table, parameters, (sort, _, header, parts, _, _, others, _)) =
       known.draft-draft.ensures.value in
     record {
-      index = 0;
-      fits = omega;
-      rest_is = refl;
-      holds = (id, sort,
+      starts = omega;
+      stays = λ within. within;
+      holds = (id, (rw sort refl),
           λ items names. rw (table, parameters, ← header, ← parts, ← others) names);
     }
 
-pub item-edit-impl-Item-with_more_outlives-loop-bound-preserved :
-    goal.item-edit-impl-Item-with_more_outlives-loop-bound-preserved-goal
-item-edit-impl-Item-with_more_outlives-loop-bound-preserved known =
-    let bound-loop = known.loop-bound.invariant in
-    let bound-holds = bound-loop.holds in
-    let bound-steps : known.loop-bound.bound-iterator ≡ known.in-Some.field-0.now
-          ∷ known.borrow-next.new =
-      rw known.in-Some.is at known.next.ensures.value.lower in
-    loops.counted_step bound-loop bound-steps (first_of (grind usual, grind (usual, common_steps)))
+pub item-edit-impl-Item-with_more_outlives-loop-index-preserved :
+    goal.item-edit-impl-Item-with_more_outlives-loop-index-preserved-goal
+item-edit-impl-Item-with_more_outlives-loop-index-preserved known =
+    let index-loop = known.loop-index.invariant in
+    let index-holds = index-loop.holds in
+    let index-starts = index-loop.starts in
+    let index-stays = index-loop.stays in
+    loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
+      starts = omega;
+      stays = grind_qf;
+      holds = first_of (grind usual, grind (usual, common_steps));
+    })
 
 pub item-edit-impl-Item-with_witness-returns-clause-traits :
     goal.item-edit-impl-Item-with_witness-returns-clause-traits-goal

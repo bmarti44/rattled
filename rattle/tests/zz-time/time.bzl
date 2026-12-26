@@ -30,6 +30,9 @@ def _timed_impl(ctx):
             "  { time %s; } 2> $w/on || { head -c 1500 $w/on; echo; echo ZZ-CALL %s | head -c 1500; exit 1; }" % (call, call.replace("\"", "")),
             "  { time ZZ_SKIP=1 %s; } 2> $w/off || { head -c 1500 $w/off; exit 1; }" % call,
             "  echo ZZ %s on $(tail -1 $w/on) off $(tail -1 $w/off) | tee -a $out" % name,
+            "  { time ZZ_SKIP=1 %s; } 2> $w/off || { head -c 1500 $w/off; exit 1; }" % call,
+            "  { time %s; } 2> $w/on || { head -c 1500 $w/on; echo; echo ZZ-CALL %s | head -c 1500; exit 1; }" % (call, call.replace("\"", "")),
+            "  echo ZZ %s on $(tail -1 $w/on) off $(tail -1 $w/off) | tee -a $out" % name,
             "done",
         ]
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
@@ -50,7 +53,7 @@ timed = rule(
     implementation = _timed_impl,
     attrs = {
         "crates": attr.label_list(aspects = [_collect]),
-        "times": attr.int(default = 15),
+        "times": attr.int(default = 10),
         "_rattle": attr.label(default = "//bazel:rattle", executable = True, cfg = "target"),
     },
 )
