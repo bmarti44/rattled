@@ -24,6 +24,8 @@ pub struct Value {
     pub(crate) is_float: bool,
     pub(crate) is_signed: bool,
     pub(crate) is_bool: bool,
+    /// It is a struct, or an enum with fields.
+    pub(crate) is_struct: bool,
     /// It is a slice's address, which C may leave null if the slice is empty.
     pub(crate) starts_slice: bool,
 }
@@ -40,6 +42,7 @@ impl Value {
             is_float: false,
             is_signed: false,
             is_bool: false,
+            is_struct: false,
             starts_slice: false,
         }
     }
@@ -55,6 +58,7 @@ impl Value {
             is_float: is_float(view),
             is_signed: is_signed(types, view),
             is_bool: matches!(view, View::Scalar(Ty::Bool)),
+            is_struct: is_struct(types, ty, layout.size()),
             starts_slice: false,
         };
         if value.align > 16 {
@@ -119,6 +123,12 @@ fn add_fields(shape: &Shape, start: u64, out: &mut Vec<(u64, Concrete)>) -> Opti
 
 fn is_float(view: View) -> bool {
     matches!(view, View::Scalar(Ty::Float(_) | Ty::MaybeNan(_)))
+}
+
+/// An enum without fields is only its tag, and C has a number there.
+fn is_struct(types: &Types<'_>, ty: Concrete, size: u64) -> bool {
+    matches!(types.try_view(ty), Some(View::Instance(_)))
+        && !matches!(types.try_shape(ty), Some(shape) if shape.tag().size() == size)
 }
 
 fn is_signed(types: &Types<'_>, view: View) -> bool {

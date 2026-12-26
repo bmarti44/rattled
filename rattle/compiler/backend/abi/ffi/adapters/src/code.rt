@@ -244,7 +244,7 @@ impl<'a> Adapter<'a> {
     /// Where this byte lies of a value that C gave. This may set `rcx`.
     fn given(&mut self, words: (Option<Slot>, Option<Slot>), offset: u64) -> Option<Address> {
         match words.0 {
-            Some(Slot::Stack(start) | Slot::Singles(start, _)) => {
+            Some(Slot::Stack(start) | Slot::Part(start, _) | Slot::Singles(start, _)) => {
                 // C may have a slice's address in the block's last register, and its length on the stack.
                 if offset >= 8 && let Some(Slot::Stack(second)) = words.1 {
                     return Some(self.past(R10, second.checked_add(offset - 8)?, Rcx));
@@ -459,16 +459,18 @@ impl<'a> Adapter<'a> {
                 self.emit(FromXmm(Precision::Double, carrier, xmm(index)));
                 self.emit(Store(Bits64, saved_float(index), carrier));
             }
-            Slot::Stack(_) | Slot::Singles(..) | Slot::Behind(..) => {}
+            Slot::Stack(_) | Slot::Part(..) | Slot::Singles(..) | Slot::Behind(..) => {}
         }
     }
 
-    /// Where a word that the adapter was given lies, once it is saved. This may set `scratch`.
+    /// Where a word that the adapter was given lies, once it is saved. This may set `scratch`. Of a part of
+    /// a word, what is above it belongs to another value.
     fn home(&mut self, slot: Slot, scratch: Register) -> Address {
         match slot {
             Slot::Word(index) => saved_word(index),
             Slot::Float(index) => saved_float(index),
-            Slot::Stack(offset) | Slot::Singles(offset, _) => self.past(R10, offset, scratch),
+            Slot::Stack(offset) | Slot::Part(offset, _) | Slot::Singles(offset, _) =>
+                self.past(R10, offset, scratch),
             Slot::Behind(offset, _) => {
                 let word = self.past(R10, offset, scratch);
                 self.emit(Mov(scratch, Mem(word)));
@@ -507,6 +509,16 @@ impl<'a> Adapter<'a> {
             Slot::Stack(offset) | Slot::Singles(offset, _) | Slot::Behind(offset, _) => {
                 let word = self.past(block, offset, R11);
                 self.emit(Store(Bits64, word, carrier));
+            }
+            Slot::Part(offset, size) => {
+                let width = match size {
+                    1 => Bits8,
+                    2 => Bits16,
+                    4 => Bits32,
+                    _ => Bits64,
+                };
+                let word = self.past(block, offset, R11);
+                self.emit(Store(width, word, carrier));
             }
         }
     }

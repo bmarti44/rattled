@@ -34,6 +34,9 @@ pub enum Slot {
     Float(u8),
     /// This many bytes into the arguments on the stack, or into C's block if the target has one.
     Stack(u64),
+    /// The same for a word that has only so many bytes there, since another value may follow at once. Of
+    /// the targets, only macOS packs its stack so.
+    Part(u64, u64),
     /// So many `f32`s from there on, each in eight bytes of the block. Only ARM64 has this and the next.
     Singles(u64, u64),
     /// The address of the value, this many bytes into the block, and where among C's copies we put it.
