@@ -130,7 +130,7 @@ A release is made from one commit of `main`, and each step leads to the next onl
 6. **A look at the draft,** before anyone reviews it:
    - `gh run view RUN` has every job green, `draft` too, and its commit is the one of steps 1 to 3, or differs from it only in documents.
    - `gh release view v0.1.0 --json isDraft,targetCommitish,assets` says that it is a draft of that commit, with six files: the archive, `antt`, `antt-core`, `checked.tar.gz`, `install.sh` and `SHA256SUMS`.
-   - `gh release download v0.1.0`, then `sha256sum --check SHA256SUMS` in a new folder. `SHA256SUMS` is the one that both packing jobs kept, and the archive's sum is in `install.sh`.
+   - `gh release download v0.1.0`, then `sha256sum --check SHA256SUMS` in a new folder. `SHA256SUMS` is the same as in the artifact `sums-2`, which the other packing job made, and the archive's sum is in `install.sh`.
    - The README's `gh attestation verify` accepts each file, and refuses a copy with one byte more. Add `--source-digest COMMIT`.
    - The compiler in the archive, `rattle/build/rattle`, has the SHA-256 of step 1.
    - A bare system with only `curl` and `zstd` installs these files with `RATTLED_URL=file://FOLDER bash install.sh`, since their address doesn't exist yet. Then [the first guide](../rattle/docs/FIRST_PROGRAM.md) works there without a network, as it is written.
