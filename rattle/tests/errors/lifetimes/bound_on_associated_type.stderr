@@ -1,0 +1,163 @@
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:29:31
+   |
+29 | fn bad_lasts<'a>(x: &'a u8) { lasts(None, x) }
+   |                               ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:30:56
+   |
+30 | fn bad_lives<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { lives(None, x, y) }
+   |                                                        ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:31:55
+   |
+31 | fn bad_lent<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { lent(None, x, y) }
+   |                                                       ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:32:30
+   |
+32 | fn bad_deep<'a>(x: &'a u8) { deep(None, x) }
+   |                              ^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:33:30
+   |
+33 | fn bad_pair<'a>(x: &'a u8) { pair(None, x) }
+   |                              ^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:34:32
+   |
+34 | fn bad_around<'a>(x: &'a u8) { around(None, x) }
+   |                                ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:35:32
+   |
+35 | fn bad_either<'a>(x: &'a u8) { either(None, x) }
+   |                                ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:45:32
+   |
+45 | fn bad_result<'a>(x: &'a u8) { gives(x); }
+   |                                ^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:47:32
+   |
+47 | fn bad_behind<'a>(x: &'a u8) { behind(None, x) }
+   |                                ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:49:33
+   |
+49 | fn bad_pointer<'a>(x: &'a u8) { pointer(None, x) }
+   |                                 ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:51:32
+   |
+51 | fn bad_binder<'a>(x: &'a u8) { binder(None, x) }
+   |                                ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:54:32
+   |
+54 | fn bad_object<'a>(x: &'a u8) { object(None, x) }
+   |                                ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:56:33
+   |
+56 | fn bad_generic<'a>(x: &'a u8) { generic::<(&'a u8,)>(None, x) }
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> bound_on_associated_type.rt:57:29
+   |
+57 | fn bad_parameter<T>(x: T) { generic::<(T,)>(None, x) }
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:58:44
+   |
+58 | fn bad_closure<'a>(x: &'a u8) { let call = || lasts(None, x); call() }
+   |                                            ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:59:37
+   |
+59 | fn bad_coerced<'a>(x: &'a u8) { let call: fn(Option<Lasts<(&'a u8,)>>, &'a u8) = lasts; call(None, x) }
+   |                                     ^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:73:30
+   |
+73 | fn bad_make<'a>(x: &'a u8) { Lasts::<(&'a u8,)>::make(x) }
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:75:59
+   |
+75 | fn bad_inferred<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { Lent::<'b, (&'a u8,)>::make(x, y); y }
+   |                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:78:32
+   |
+78 | fn bad_inside<'a>(x: &'a u8) { Marks::<Lasts<(&'a u8,)>>::make(x) }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:80:36
+   |
+80 | fn bad_in_pointer<'a>(x: &'a u8) { Marks::<fn(Lasts<(&'a u8,)>)>::make_pointer(x) }
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:81:61
+   |
+81 | fn bad_make_coerced<'a>(x: &'a u8) { let make: fn(&'a u8) = Lasts::<(&'a u8,)>::make; make(x) }
+   |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:84:30
+   |
+84 | fn bad_impl<'a>(x: &'a u8) { <u8 as Makes<&'a u8>>::make_one(None, x) }
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:97:59
+   |
+97 | fn bad_constant<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Holds<'b, &'a u8>>::CUT(x, y) }
+   |                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> bound_on_associated_type.rt:99:65
+   |
+99 | fn bad_field_constant<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Lent<'b, (&'a u8,)>>::CUT(x, y) }
+   |                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> bound_on_associated_type.rt:101:60
+    |
+101 | fn bad_reference<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Marks<&'b &'a u8>>::CUT(x, y) }
+    |                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> bound_on_associated_type.rt:103:71
+    |
+103 | fn bad_reference_in_pointer<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Marks<fn(&'b &'a u8)>>::cuts(x, y) }
+    |                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+   --> bound_on_associated_type.rt:107:61
+    |
+107 | fn bad_only_named<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { shown::<Lent<'b, (&'a u8,)>>(x, y) }
+    |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 27 errors

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: types and impls get the bounds that the types in their headers need.
 
 //! A type's `Send`, `Sync` and `Unpin` follow from its fields, but a field's type may need one.
 //!
@@ -7,11 +8,15 @@
 //! that were inferred. A marker keeps no impls apart, so that usually changes only witnesses.
 
 ghost { from Rattle.resolve.specs.Presence use Advances, AreDefined, HaveItems, IsLocated };
+ghost { from Rattle.resolve.specs.Terms use HasItem };
 ghost { from Rattle.types.specs.Closure.Closed use HasTraits };
 
 use super::{Resolver, copies_of, of_kind};
 use crate::collect::{Declared, Kind};
+use crate::scope::generics::needed::with_needed_bounds;
 use crate::{Diagnostic, Error};
+use base::ItemId;
+use limits::Limit;
 use pool::Pool;
 use types::{Item, ItemKind, Items};
 
@@ -26,6 +31,51 @@ impl<'s> Resolver<'s> {
         self.definitions.set_assumes_markers(true);
         if self.define_types(pool, &types, &impls) && self.errors.is_empty() {
             self.define_types_again(pool, &types, &impls);
+        }
+        self.add_needed_bounds(&types);
+        self.add_needed_bounds(&impls);
+    }
+
+    /// Gives these the bounds that the types in their headers need. A type may pass one on to the next, so this
+    /// goes on until nothing changes.
+    fn add_needed_bounds(&mut self, entries: &[&Declared<'s>])
+        requires located { IsLocated self.old }
+        requires defined { HaveItems self.old.definitions.items entries.now }
+        requires traits { HasTraits self.old.definitions.items }
+        ensures { Advances self.old self.new }
+    {
+        let mut edited = Vec::new();
+        for round in 0..entries.len().saturating_add(1) {
+            let before = edited.len();
+            for &entry in entries {
+                if self.errors.is_empty() {
+                    self.add_needed_to(entry, &mut edited);
+                }
+            }
+            if edited.len() == before {
+                return;
+            }
+            if round == entries.len() {
+                self.report_at(None, Error::Reached(Limit::ImpliedBounds));
+            }
+        }
+    }
+
+    fn add_needed_to(&mut self, entry: &Declared<'s>, edited: &mut Vec<ItemId>)
+        requires located { IsLocated self.old }
+        requires defined { HasItem self.old.definitions.items entry.now.path.id }
+        requires traits { HasTraits self.old.definitions.items }
+        ensures { Advances self.old self.new }
+    {
+        let id = entry.path.id();
+        let item = self.definitions.items().present(id);
+        match with_needed_bounds(&self.definitions, item, edited) {
+            Ok(Some(item)) => {
+                self.definitions.put(item);
+                edited.push(id);
+            }
+            Ok(None) => {}
+            Err(error) => self.report(entry.file, Err((entry.item.span(), error))),
         }
     }
 

@@ -111,7 +111,8 @@ pub from Rattle.types.crate.invariants.Interner {𝓁} use
     interner-impl-Interner-copy, interner-impl-Interner-copy_through,
     interner-impl-Interner-find_or_append, interner-impl-Interner-intern_by_map,
     interner-impl-Interner-restart
-pub from Rattle.types.crate.invariants.Item.Edit {𝓁} use item-edit-impl-Item-widened
+pub from Rattle.types.crate.invariants.Item.Edit {𝓁} use
+    item-edit-impl-Item-widened, item-edit-impl-Item-with_more_outlives
 pub from Rattle.types.crate.invariants.Item.Fits {𝓁} use
     item-fits-has_bounds, item-fits-has_fields, item-fits-has_indexed, item-fits-has_outlives,
     item-fits-has_parts, item-fits-has_types, item-fits-has_variants

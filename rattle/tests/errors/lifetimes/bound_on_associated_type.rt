@@ -1,0 +1,111 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A type's own bound may be on an associated type or on a whole type, and not on a parameter alone.
+// Code may assume it for each type that its signature or its impl names, so each use shows it. The
+// functions without `bad` are fine.
+
+trait Has { type Item; }
+impl<A> Has for (A,) { type Item = A; }
+
+struct Lasts<M: Has>(Option<M::Item>) where M::Item: 'static;
+struct Lives<'b, M: Has>(Option<(M::Item, &'b u8)>) where M::Item: 'b;
+struct Lent<'b, M: Has>(Option<&'b M::Item>);
+struct Deep<M: Has>(Option<M>) where M::Item: Has, <M::Item as Has>::Item: 'static;
+struct Pair<M>(Option<M>) where (M, u8): 'static;
+struct Around<M: Has>(Lasts<M>) where M::Item: 'static;
+enum Either<M: Has> where M::Item: 'static { Neither, Item(M::Item) }
+
+fn lasts<'a>(_: Option<Lasts<(&'a u8,)>>, _: &'a u8) {}
+fn lives<'a, 'b>(_: Option<Lives<'b, (&'a u8,)>>, _: &'a u8, y: &'b u8) -> &'b u8 { y }
+fn lent<'a, 'b>(_: Option<Lent<'b, (&'a u8,)>>, _: &'a u8, y: &'b u8) -> &'b u8 { y }
+fn deep<'a>(_: Option<Deep<((&'a u8,),)>>, _: &'a u8) {}
+fn pair<'a>(_: Option<Pair<&'a u8>>, _: &'a u8) {}
+fn around<'a>(_: Option<Around<(&'a u8,)>>, _: &'a u8) {}
+fn either<'a>(_: Option<Either<(&'a u8,)>>, _: &'a u8) {}
+
+fn bad_lasts<'a>(x: &'a u8) { lasts(None, x) }
+fn bad_lives<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { lives(None, x, y) }
+fn bad_lent<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { lent(None, x, y) }
+fn bad_deep<'a>(x: &'a u8) { deep(None, x) }
+fn bad_pair<'a>(x: &'a u8) { pair(None, x) }
+fn bad_around<'a>(x: &'a u8) { around(None, x) }
+fn bad_either<'a>(x: &'a u8) { either(None, x) }
+fn passes(x: &'static u8) {
+    lasts(None, x); lives(None, x, x); lent(None, x, x); deep(None, x); pair(None, x); around(None, x);
+    either(None, x)
+}
+fn shorter<'b>(x: &'static u8, y: &'b u8) -> &'b u8 { lives(None, x, lent(None, x, y)) }
+
+// Wherever a signature names the type.
+
+fn gives<'a>(_: &'a u8) -> Option<Lasts<(&'a u8,)>> { None }
+fn bad_result<'a>(x: &'a u8) { gives(x); }
+fn behind<'a>(_: Option<&Lasts<(&'a u8,)>>, _: &'a u8) {}
+fn bad_behind<'a>(x: &'a u8) { behind(None, x) }
+fn pointer<'a>(_: Option<fn(Lasts<(&'a u8,)>)>, _: &'a u8) {}
+fn bad_pointer<'a>(x: &'a u8) { pointer(None, x) }
+fn binder<'a>(_: Option<for<'q> fn(Lasts<(&'a u8,)>, &'q u8)>, _: &'a u8) {}
+fn bad_binder<'a>(x: &'a u8) { binder(None, x) }
+trait Of<T> {}
+fn object<'a>(_: Option<Box<dyn Of<Lasts<(&'a u8,)>>>>, _: &'a u8) {}
+fn bad_object<'a>(x: &'a u8) { object(None, x) }
+fn generic<M: Has>(_: Option<Lasts<M>>, _: M::Item) {}
+fn bad_generic<'a>(x: &'a u8) { generic::<(&'a u8,)>(None, x) }
+fn bad_parameter<T>(x: T) { generic::<(T,)>(None, x) }
+fn bad_closure<'a>(x: &'a u8) { let call = || lasts(None, x); call() }
+fn bad_coerced<'a>(x: &'a u8) { let call: fn(Option<Lasts<(&'a u8,)>>, &'a u8) = lasts; call(None, x) }
+fn good(x: &'static u8) {
+    gives(x); behind(None, x); pointer(None, x); binder(None, x); object(None, x);
+    generic::<(&'static u8,)>(None, x);
+    let call = || lasts(None, x); call();
+    let call: fn(Option<Lasts<(&'static u8,)>>, &'static u8) = lasts; call(None, x)
+}
+fn good_parameter<T: 'static>(x: T) { generic::<(T,)>(None, x) }
+fn any(_: Option<for<'q> fn(Lives<'q, (&'q u8,)>)>) {}
+fn good_binder() { any(None) }
+
+// Also if only its impl names it.
+
+impl<M: Has> Lasts<M> where M::Item: 'static { fn make(_: M::Item) {} }
+fn bad_make<'a>(x: &'a u8) { Lasts::<(&'a u8,)>::make(x) }
+impl<'b, M: Has> Lent<'b, M> { fn make(_: M::Item, _: &'b u8) {} }
+fn bad_inferred<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { Lent::<'b, (&'a u8,)>::make(x, y); y }
+struct Marks<T>(Option<T>);
+impl<'a> Marks<Lasts<(&'a u8,)>> { fn make(_: &'a u8) {} }
+fn bad_inside<'a>(x: &'a u8) { Marks::<Lasts<(&'a u8,)>>::make(x) }
+impl<'a> Marks<fn(Lasts<(&'a u8,)>)> { fn make_pointer(_: &'a u8) {} }
+fn bad_in_pointer<'a>(x: &'a u8) { Marks::<fn(Lasts<(&'a u8,)>)>::make_pointer(x) }
+fn bad_make_coerced<'a>(x: &'a u8) { let make: fn(&'a u8) = Lasts::<(&'a u8,)>::make; make(x) }
+trait Makes<A> { fn make_one(_: Option<Lasts<(A,)>>, _: A); }
+impl<'a> Makes<&'a u8> for u8 { fn make_one(_: Option<Lasts<(&'a u8,)>>, _: &'a u8) {} }
+fn bad_impl<'a>(x: &'a u8) { <u8 as Makes<&'a u8>>::make_one(None, x) }
+fn makes<'b>(x: &'static u8, y: &'b u8) {
+    Lasts::<(&'static u8,)>::make(x); Lent::<'b, (&'static u8,)>::make(x, y); Lent::<'b, (&'b u8,)>::make(y, y);
+    Marks::<Lasts<(&'static u8,)>>::make(x); Marks::<fn(Lasts<(&'static u8,)>)>::make_pointer(x);
+    let make: fn(&'static u8) = Lasts::<(&'static u8,)>::make; make(x);
+    <u8 as Makes<&'static u8>>::make_one(None, x)
+}
+
+// An impl need not write what its type needs, and that may be a bound on a parameter or a reference's.
+
+struct Holds<'b, M: 'b>(Option<&'b M>);
+fn cut<'a, 'b>(_: &'a u8, y: &'b u8) -> &'b u8 { y }
+impl<'a, 'b> Holds<'b, &'a u8> { const CUT: fn(&'a u8, &'b u8) -> &'b u8 = cut; }
+fn bad_constant<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Holds<'b, &'a u8>>::CUT(x, y) }
+impl<'a, 'b> Lent<'b, (&'a u8,)> { const CUT: fn(&'a u8, &'b u8) -> &'b u8 = cut; }
+fn bad_field_constant<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Lent<'b, (&'a u8,)>>::CUT(x, y) }
+impl<'a, 'b> Marks<&'b &'a u8> { const CUT: fn(&'a u8, &'b u8) -> &'b u8 = cut; }
+fn bad_reference<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Marks<&'b &'a u8>>::CUT(x, y) }
+impl<'a, 'b> Marks<fn(&'b &'a u8)> { fn cuts(_: &'a u8, y: &'b u8) -> &'b u8 { y } }
+fn bad_reference_in_pointer<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { <Marks<fn(&'b &'a u8)>>::cuts(x, y) }
+trait Shorter<'a, 'b> {}
+impl<'a, 'b> Shorter<'a, 'b> for Lent<'b, (&'a u8,)> {}
+fn shown<'a, 'b, Q: Shorter<'a, 'b>>(_: &'a u8, y: &'b u8) -> &'b u8 { y }
+fn bad_only_named<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { shown::<Lent<'b, (&'a u8,)>>(x, y) }
+fn cuts<'a: 'b, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 {
+    <Holds<'b, &'a u8>>::CUT(x, y); <Lent<'b, (&'a u8,)>>::CUT(x, y); <Marks<&'b &'a u8>>::CUT(x, y);
+    <Marks<fn(&'b &'a u8)>>::cuts(x, y); shown::<Lent<'b, (&'a u8,)>>(x, y)
+}

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `with_more_outlives` is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Edit {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -12,7 +13,7 @@ use Rattle.types.crate.needs {𝓁} as goal
 from Rattle.types.specs.Closure.Closed use HasItsTraits
 from Rattle.types.specs.Internal.Stored use widened, with_path
 from Rattle.types.specs.Lemmas.Fitting use agrees
-from RattleLemmas.Proofs.Rules use common_steps
+from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 from std.Bool use false
 from std.Path use refl, ◌≡◌
 
@@ -56,6 +57,52 @@ item-edit-impl-Item-widened-loop-draft-preserved known =
       holds =
           let next : known.loop-draft.for-counter + 1 ≡ suc known.loop-draft.for-counter = omega in
           rw (next, known.push_unnamed.ensures.value, draft-holds) refl;
+    })
+
+pub item-edit-impl-Draft-add_outlives-invariant_of-self :
+    goal.item-edit-impl-Draft-add_outlives-invariant_of-self-goal
+item-edit-impl-Draft-add_outlives-invariant_of-self known =
+    first_of (grind usual, grind (usual, common_steps), grind (usual, elements))
+
+pub item-edit-impl-Draft-add_outlives-returns-clause-traits :
+    goal.item-edit-impl-Draft-add_outlives-returns-clause-traits-goal
+unfolding HasItsTraits
+item-edit-impl-Draft-add_outlives-returns-clause-traits known =
+    first_of (grind usual, grind (usual, common_steps), grind (usual, elements))
+
+pub item-edit-impl-Item-with_more_outlives-add_outlives-requires :
+    goal.item-edit-impl-Item-with_more_outlives-add_outlives-requires-goal
+item-edit-impl-Item-with_more_outlives-add_outlives-requires known =
+    let index-loop = known.loop-index.invariant in
+    let index-starts = index-loop.starts in
+    let index-stays = index-loop.stays in
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub item-edit-impl-Item-with_more_outlives-loop-index-init :
+    goal.item-edit-impl-Item-with_more_outlives-loop-index-init-goal
+unfolding HasItsTraits
+item-edit-impl-Item-with_more_outlives-loop-index-init known =
+    let (id, table, parameters, (sort, _, header, parts, _, _, others, _)) =
+      known.draft-draft.ensures.value in
+    record {
+      starts = omega;
+      stays = λ within. within;
+      holds = (id, (rw sort refl),
+          λ items names. rw (table, parameters, ← header, ← parts, ← others) names);
+    }
+
+pub item-edit-impl-Item-with_more_outlives-loop-index-preserved :
+    goal.item-edit-impl-Item-with_more_outlives-loop-index-preserved-goal
+item-edit-impl-Item-with_more_outlives-loop-index-preserved known =
+    let index-loop = known.loop-index.invariant in
+    let index-holds = index-loop.holds in
+    let index-starts = index-loop.starts in
+    let index-stays = index-loop.stays in
+    loops.ranged_at (known.loop-index.index + 1) (first_of (grind_qf, grind usual)) (record {
+      starts = omega;
+      stays = grind_qf;
+      holds = first_of (grind usual, grind (usual, common_steps));
     })
 
 pub item-edit-impl-Item-with_witness-returns-clause-traits :
