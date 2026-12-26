@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it takes the system's calls and numbers from `os::system`.
 
 //! A pipe with no name. Only an unconfined function can use an end, or drop one.
 
@@ -13,7 +13,7 @@ use crate::os::system;
 use crate::string::String;
 use crate::vec::Vec;
 
-const O_CLOEXEC: u32 = 0x8_0000;
+const O_CLOEXEC: u32 = system::numbers::O_CLOEXEC;
 
 /// A read waits while the pipe is empty, and gives 0 once every writer is gone. A write waits while it is full,
 /// and fails once every reader is gone.

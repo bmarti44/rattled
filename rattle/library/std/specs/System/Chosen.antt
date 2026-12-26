@@ -5,4 +5,7 @@
 pub from Rattle.std.specs.System.Linux use
     Appends, AppendsWithin, AreFilled, AreUnanswered, Gave, IsCall, Made, as_parts,
     ends_at_first_zero, flag, if_any, in_parts, is_string, may_pass, may_start, request
+pub from Rattle.std.specs.System.LinuxNumbers use
+    AT_FDCWD, AT_REMOVEDIR, AreChoices, CLOCK_MONOTONIC, CREATING, EOVERFLOW, OPENING, O_APPEND, O_CREAT,
+    O_EXCL, O_TRUNC, PATH_MAX, may_add, needs_mode
 pub from RattleLinuxSignatures.Signatures use has_flag, may_open, named

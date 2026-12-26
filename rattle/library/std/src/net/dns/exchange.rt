@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `io` asks for the random bytes.
+// Changed by the Rattled project: it takes the system's numbers from `os::system`.
 
 //! Sending the questions, over UDP and then over TCP if an answer is too long.
 
@@ -9,6 +10,7 @@ use crate::io::{self, ErrorKind, Read, Write};
 use crate::net::dns::Resolver;
 use crate::net::dns::message::{Answer, IPV4, IPV6, Name, answer_to};
 use crate::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
+use crate::os::system::numbers;
 use crate::slice::ToVec;
 use crate::time::Instant;
 use crate::vec;
@@ -19,8 +21,8 @@ const DATAGRAM_BYTES: usize = 512;
 
 const LONGEST_WAIT: Duration = Duration::from_secs(3600);
 
-const NO_SUCH_FAMILY: i32 = 97;
-const NO_SUCH_ADDRESS: i32 = 99;
+const NO_SUCH_FAMILY: i32 = numbers::EAFNOSUPPORT;
+const NO_SUCH_ADDRESS: i32 = numbers::EADDRNOTAVAIL;
 
 pub(super) enum Outcome {
     Found(Vec<IpAddr>),
