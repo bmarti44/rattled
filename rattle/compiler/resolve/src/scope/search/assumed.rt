@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an associated type of an impl may rest on that impl.
 
 //! Finding a witness among the facts in scope about a type.
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an associated type of an impl may rest on that impl.
 
 //! The generic parameters and bounds that are in scope at some place in a crate.
 //!
