@@ -1,10 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: one of its files differs for ARM64.
 
 load("//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "std",
+    arm64 = "//targets/cpu/arm64/std",
     const_eval = True,
     large = True,
     needs_type_depth = 9,
