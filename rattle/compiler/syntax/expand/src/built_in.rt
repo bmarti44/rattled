@@ -74,7 +74,8 @@ impl<'a> BuiltIn<'a> {
 
         let (first, others) = (only(&values(rule, matched, 0))?, &values(rule, matched, 1));
         if let Some(mode) = Mode::named(self.name()) {
-            return format::write(self, mode, first, others, mark, conditions, traces);
+            let is_in_rs = conditions.allows_any;
+            return format::write(self, mode, first, others, mark, is_in_rs, traces);
         }
         match self.name() {
             "cfg" => condition(first, conditions),

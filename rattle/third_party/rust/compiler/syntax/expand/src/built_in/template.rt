@@ -1,5 +1,5 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: `gen` is a name only before the edition of 2024.
+// Changed by the Rattled project: `gen` is a keyword in every file.
 
 //! Reads a format string, such as `"{name}: {:>8.2}"`.
 
@@ -83,12 +83,10 @@ fn name_in(count: &Option<Count>) -> Option<&str> {
     }
 }
 
-/// `has_gen_as_name` says whether `{gen}` stands for `gen`, and not for `r#gen`.
-pub(super) fn read(text: &str, has_gen_as_name: bool) -> Result<Template, Error> {
+pub(super) fn read(text: &str) -> Result<Template, Error> {
     let mut reader = Reader {
         rest: text,
         next_position: 0,
-        has_gen_as_name,
     };
     let (start, mut holes) = (reader.text()?, Vec::new());
     while reader.eat("{") {
@@ -102,7 +100,6 @@ struct Reader<'a> {
     rest: &'a str,
     /// The argument of the next `{}`.
     next_position: usize,
-    has_gen_as_name: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -176,7 +173,6 @@ impl<'a> Reader<'a> {
         match self.word() {
             "" => Ok(None),
             "_" => Err(Error::MalformedFormat),
-            "gen" if self.has_gen_as_name => Ok(Some(Argument::Name(String::from("gen")))),
             name => Ok(Some(Argument::Name(spelled(name)))),
         }
     }

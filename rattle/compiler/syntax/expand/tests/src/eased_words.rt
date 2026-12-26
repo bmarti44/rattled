@@ -89,15 +89,14 @@ fn other_texts_change_nothing() {
 }
 
 #[test]
-fn a_text_with_both_spellings_keeps_gen_as_a_keyword() {
-    for text in ["gen r#gen(gen)", "r#gen", "gen /* */ .r#gen"] {
-        assert_eq!(marked(text, true), None);
-    }
+fn only_the_plain_spelling_changes() {
+    assert_eq!(marked("r#gen", true), None);
     for (text, expected) in [
+        ("gen r#gen(gen)", "<gen> r#gen(<gen>)"),
+        ("gen /* */ .r#gen", "<gen> /* */ .r#gen"),
         ("gen // r#gen", "<gen> // r#gen"),
         ("gen \"r#gen\"", "<gen> \"r#gen\""),
-        ("gen r#generic general", "<gen> r#generic general"),
-        ("ghost r#gen gen", "<ghost> r#gen gen"),
+        ("ghost r#gen gen", "<ghost> r#gen <gen>"),
     ] {
         assert_eq!(marked(text, true), Some(expected.to_string()));
     }

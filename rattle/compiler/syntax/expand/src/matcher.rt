@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a caller's keyword `gen` matches a rule's name `gen`.
 
 //! Matches a call against a rule. It follows every way through the rule at once, and never backtracks.
 
@@ -138,8 +139,9 @@ fn is_same(input: &Tokens, token: Cursor, rules: &Tokens, wanted: Cursor) -> boo
     use TokenKind::{Crate, Identifier, Lifetime, Number, Quoted, Reserved, Unknown};
 
     match token.kind {
-        // A `.rs` file's name may be a keyword in the rules.
-        _ if token.kind != wanted.kind && token.kind != Kind::Plain(Identifier) => false,
+        // What is a name in one `.rs` file may be a keyword in the other.
+        _ if token.kind != wanted.kind
+            && !matches!(token.kind, Kind::Plain(Identifier | Reserved)) => false,
         Kind::Plain(Crate) => {
             let is_plain = input.origin(token.index) == Origin::Source;
             is_plain == (rules.origin(wanted.index) == Origin::Source)

@@ -42,7 +42,7 @@ A `.rs` file gets the rules of 2024, unless `--edition` or a rule's `crate_editi
 
 In 2021, `into_iter()` on a boxed slice is refused, since it gives references there and values in 2024. Write `.iter()` or `.into_vec().into_iter()`, which mean the same in both.
 
-`gen` is a name in 2021 and a keyword in 2024, as in Rust. Rust takes `r#gen` for the same name, but here they are two. So a file of 2021 that has `r#gen` anywhere reads each plain `gen` as a keyword, and a crate of 2024 can't name the `gen` of an older one. Write one of them throughout.
+`gen` is a name in 2021 and a keyword in 2024, as in Rust. It is the same name as `r#gen`, so a crate of 2024 can write `r#gen` for the `gen` of an older one. Only a macro's rules tell the two spellings apart.
 
 In 2021, an `extern "C"` block needs no `unsafe`. Calling what it declares does, as in Rust.
 

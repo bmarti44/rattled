@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a name only before the edition of 2024, and a silent
-// panic borrows what its message names.
+// Changed by the Rattled project: `gen` and `r#gen` name one argument, and a silent panic borrows
+// what its message names.
 
 //! `format_args!`. For `"a{}b{y:>4?}", x` it writes:
 //!
@@ -19,7 +19,6 @@
 use super::template::{self, Argument, Count, Hole};
 use super::{BuiltIn, push_string};
 use crate::Error;
-use crate::conditions::Conditions;
 use crate::fragment::Value;
 use crate::token::push_one;
 use crate::trace::Traces;
@@ -60,16 +59,14 @@ pub(super) fn write(
     literal: Value<'_>,
     values: &[Value<'_>],
     mark: u32,
-    conditions: Conditions<'_>,
+    is_in_rs: bool,
     traces: &mut Traces,
 ) -> Result<TokenBuf, Error> {
     let mut text = text_of(literal).ok_or(Error::FormatIsNoLiteral)?;
     if mode == Mode::Line || mode == Mode::PrintLine {
         text.push('\n');
     }
-    let is_in_rs = conditions.allows_any;
-    let has_gen_as_name = is_in_rs && conditions.configuration.has_gen_as_name();
-    let template = template::read(&text, has_gen_as_name)?;
+    let template = template::read(&text)?;
 
     let mut writer = Writer {
         built_in,
@@ -133,7 +130,7 @@ impl Given {
             && tokens.is(first, TokenKind::Identifier)
             && tokens.is(first + 1, TokenKind::Eq);
         let (name, first) = if is_named {
-            (tokens.spelling(first), tokens.at(first + 2))
+            (syntax::name_of(tokens.spelling(first)), tokens.at(first + 2))
         } else {
             ("", value.first)
         };

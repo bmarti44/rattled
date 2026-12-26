@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `gen` and `r#gen` are one name.
 
 //! Typed views of the packed tree. Each is a small handle that borrows from a `File` or a `Body`.
 //!
@@ -26,6 +27,7 @@ ghost {
   from Rattle.syntax.specs.Internal.Tree use Of, Role, Shape, form_in, input_in, kind_in, text_in
 };
 ghost { from Rattle.syntax.specs.Lookahead use same_kind };
+ghost { from Rattle.syntax.specs.Views use name_of };
 ghost { from RattleLanguage.Options use is_some };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Tests use ◌==◌ };
@@ -628,16 +630,30 @@ impl<'a> Ident<'a> {
         self.node().span()
     }
 
+    /// The one name that its spelling stands for.
     #[inline]
     pub fn as_str(self) -> &'a str
-        ensures { result.now ≡ ident_of self }
+        ensures { result.now ≡ name_of (ident_of self) }
     {
-        self.node().text()
+        name_of(self.node().text())
     }
 
     /// With no `r#`, as a file, a symbol or a printed name has it.
     pub fn bare(self) -> &'a str {
         self.as_str().strip_prefix("r#").unwrap_or(self.as_str())
+    }
+}
+
+/// `gen` is a name only before the edition of 2024, and it is the one that `r#gen` is in every edition.
+/// Only a macro tells the two spellings apart.
+#[inline]
+pub fn name_of(spelling: &str) -> &str
+    ensures { result.now ≡ name_of spelling.now }
+{
+    if spelling == "gen" {
+        "r#gen"
+    } else {
+        spelling
     }
 }
 
