@@ -29,15 +29,15 @@ A new public problem gets a row before anyone works on it. **For a security prob
 | Gap or complaint | Today | Rows | Phase |
 |---|---|---|---|
 | **Safety and correctness** | | | |
-| Builds without proofs aren't memory safe | Operators and indexes are checked now, and where code relies on a contract it needs `unsafe`. Some listed memory bugs are left | `F8`, `F9` | 3 |
-| The front end silently changes programs | Listed bugs, by which a file can do something else than with Rust, even when proved | `FE1`–`FE69`, `F22` | 3 |
-| Contracts can say less than they seem to | 81 listed traps | `CT1`–`CT81` | 3 |
-| The proof checker can accept something false | Open cases, in most of which a text means something else than it seems to. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
-| A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
+| Builds without proofs aren't memory safe | Operators and indexes are checked now, and where code relies on a contract it needs `unsafe`. Each listed memory bug is fixed, refused or a stated limit. But what the front end accepts is tested and not proved, so [another bug there](../rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) can still let safe code corrupt memory | `F8`, `F9`, `F24`, `F29` | 3 |
+| The front end silently changes programs | Each listed bug by which a file did something else than with Rust, even when proved, is fixed, refused or a stated limit, such as the order in which an array pattern drops its variables. [Random tests](../tools/ci/random_tests.py) look for others | `FE…`, `F22` | 3 |
+| Contracts can say less than they seem to | Of 81 listed traps, 39 are gone, and [the threat model](../rattle/docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead) states the other 42 | `CT1`–`CT81` | 3 |
+| The proof checker can accept something false | No listed case is open. Most stay as limits: a text can mean something else than it seems to, or [break a rule](#rules-that-antt-doesnt-always-enforce). AnTT can still accept something false from stale files, from plug-ins, which Rattle doesn't use, or from an axiom of a library that you add, which the verdict names. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
+| A library's contract can be false until a whole program is proved | Of 18 listed holes, 8 are fixed, and [the threat model](../rattle/docs/THREAT_MODEL_DETAILS.md#known-holes) states what is left. So ask for the verdict of the program | `HO1`–`HO18` | 3 |
 | The compiler can take very long, or run out of memory | A proof step that fills the memory ends with an error. No step has a limit on its time, and the slow inputs are listed | `HO18`, `D5` | - |
-| A proved program checks nothing at start-up | A missing processor feature or a closed output goes unnoticed. Standalone programs without proofs check both, [with limits](../rattle/docs/REFERENCE.md#a-program-without-proofs) | `S22`, `S24` | 4 |
+| A proved program checks nothing at start-up | A missing processor feature or a closed output goes unnoticed if you start it yourself. `rattle-run` looks first, and standalone programs without proofs check both, [with limits](../rattle/docs/REFERENCE.md#a-program-without-proofs) | `S22`, `S24` | - |
 | **Trust** | | | |
-| "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | `V8`, `V14`–`V17` | 3, 4 |
+| "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism. No tool can tell, but each verdict says what it promises, [`--explain`](WORKING.md#seeing-what-the-code-does) shows what a clause means, and a `requires` that contradicts itself is refused where the prover finds it | `V8`, `V14`–`V17` | 3, 4 |
 | The guarantees are hard to find | [Summary and review guide](../rattle/docs/THREAT_MODEL.md), with a statement for each verdict | `M11` | 4 |
 | Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | `K1`, `K3`, `K5` | 1, 11 |
 | Upstream has no maintenance plan | Rattled has fixes, [private reporting](../SECURITY.md) and `--version`. Published releases and a maintenance record are still ahead | `M1`–`M5`, `M7`, `P9` | 1, 4, 11 |
@@ -46,10 +46,10 @@ A new public problem gets a row before anyone works on it. **For a security prob
 | It takes hours to build | A [development compiler](../rattle/docs/THREAT_MODEL.md#distribution-and-installation) is available. No user release yet | `D1`, `M3` | 1, 4 |
 | It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
 | Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L2`, `L6`, `V18` | 5 |
-| It is hard to debug | No line numbers in debuggers, callers only with [a script for gdb](../rattle/docs/REFERENCE.md#why-did-it-stop-hang-or-take-so-long), and a proved program prints nothing when its stack overflows | `D9`, `R7`, `R13` | 5 |
+| It is hard to debug | No line numbers in debuggers, callers only with [a script for gdb](../rattle/docs/REFERENCE.md#why-did-it-stop-hang-or-take-so-long), and a proved program prints nothing when its stack overflows | `D9`, `R7`, `R13` | - |
 | Slow spots | The compiler and some of its code. [What stays slow](../rattle/docs/REFERENCE.md#what-stays-slow) is stated, such as overflow checks that make a loop 10 to 27 times slower | `P2`–`P4` | 5 |
 | It is hard to use other people's code | No package manager, and only 21 of the 100 most downloaded Rust libraries [compile](../rattle/tests/dialect/README.md#rust-libraries) | `M8`, `M9`, `L27`, `L30` | 4, 5 |
-| It is hard to learn | Contracts and proofs use a second language, AnTT | `M13`, `D16` | 3, 4 |
+| It is hard to learn | Contracts and proofs use a second language, AnTT. [A first program](../rattle/docs/FIRST_PROGRAM.md) takes one example from running to proved | `M13`, `D16` | 3, 4 |
 
 These limits stay. A verdict names those that change what it promises, such as foreign code or a full stack, and points to [the threat model](../rattle/docs/THREAT_MODEL.md) for the rest:
 
