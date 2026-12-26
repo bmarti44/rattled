@@ -16,7 +16,7 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 
 **Next step:** those two fixes, then the exit test, a full night of random programs that finds nothing new, and Astra's review until no medium, high or critical issue is open. Then Phase 4, whose parts are mostly tried: a release that two machines built to the same bytes, its installer on two systems, and upstream's independent recheck with both kernels. Parts of Phase 5 that stand alone are being built meanwhile, and Phase 6 has begun, since ARM64 is the longest way to 1.0.
 
-[Phase 2](#phase-2-fast-answers-that-agents-can-trust) waits for a week of random tests. A night needs 300,000 comparisons, and seven nights have to show that this number is right. Then Astra reviews it a last time. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
+[Phase 2](#phase-2-fast-answers-that-agents-can-trust) is done. A night of random tests has to finish 300,000 comparisons. Eleven nights finished between 334,158 and 709,808. Astra reviewed the phase in 13 rounds and gave it 93 of 100 in the last one. The five medium issues that it still found are fixed. Three low ones wait: a night keeps no record if Rust's compiler crashes on all cases of a program together but on none alone, it doesn't say which case it was if Rattle can't compile the small program that the interpreter runs for it, and a rented machine without AVX-512 gets the advice for GitHub's. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
 
 [Phase 1](#phase-1-a-public-repository-that-runs-itself) is done. Built from source on a clean machine, upstream's commit gave the expected hash `f33002fb…`, with `antt/mathlib` and without it. [What the main steps take](docs/WORKING.md#fast) is measured. Astra reviewed the phase in three rounds and gave it 96 of 100, with no medium, high or critical issue open.
 
@@ -169,8 +169,12 @@ Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 
 
 ### Phase 9: Threads proved on ARM64. Release 0.6
 
-1. ARM may reorder memory accesses that x86 keeps in order, and upstream's thread proof (`refinement/threads`) relies on x86's order. Prove that the instructions we really emit give what that proof needs, including atomic updates, split accesses and progress. [A machine-checked proof for a similar mapping](https://github.com/sourcedennis/armed-proofs) is a guide. It has no licence, so nothing is copied, and it stops short of real instructions.
-2. Remove the limit on threads for both ARM64 targets.
+ARM may reorder memory accesses that x86 keeps in order, and upstream's thread proof (`refinement/threads`) relies on x86's order.
+
+1. In a program that can start a thread, make every access an ordered one (`LDAPR`, `STLR` and the like), so that ARM keeps the order too and that proof stays as it is. In small loops on one Mac that was 1.3 to 3.1 times slower. Time real programs first. A program with one thread keeps the plain accesses.
+2. Model and prove for both systems what a second thread adds: starting it, waiting, waking and ending, and accesses that have to be split.
+3. Prove from Arm's own model of memory that the instructions that we really emit keep x86's order, atomic updates included, and that each store becomes visible in the end. Until then that is an assumption, and each verdict names it. [A machine-checked proof for the same mapping](https://github.com/sourcedennis/armed-proofs) is a guide. It has no licence, so nothing is copied, and it stops short of real instructions.
+4. Remove the limit on threads for both ARM64 targets.
 
 **Exit test:** upstream's proved threaded programs get the same theorem on all three targets, and pass repeated runs on real ARM machines.
 
@@ -180,6 +184,7 @@ Until here, proved ARM64 code comes from the simple generator. In the port's own
 
 1. Prove the optimizing generator's ARM instructions one by one (two are done so far). They are small independent proofs, so this is where sub-agents help most.
 2. Connect them to upstream's optimizer proof.
+3. Bring plain accesses back into programs with threads, by a theorem about programs without data races. Nobody seems to have published one for programs that run forever, so prove it for a toy language first, and stop there if even that is out of reach.
 
 **Exit test:** a build with `-O3 --no-fallback` gets a verdict on ARM64, and its log shows that the optimizing generator ran.
 
