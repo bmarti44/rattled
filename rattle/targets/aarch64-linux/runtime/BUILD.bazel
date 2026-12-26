@@ -1,0 +1,9 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The runtime's files that differ for ARM64 Linux: how it answers a program's calls, how it starts a program, and what
+# a program needs of its machine.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/backend/runtime")

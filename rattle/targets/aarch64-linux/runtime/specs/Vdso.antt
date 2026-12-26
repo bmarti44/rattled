@@ -1,0 +1,18 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- On ARM64 Linux, reading a clock is a system call like any other.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment, Nothing, When, ◌▹◌
+from Rattle.runtime.specs.Routines use SystemCallCode
+from native.Bool use eqb
+
+abbrev pub TriesClock : Fragment
+TriesClock = Nothing
+
+abbrev pub CallCode : (number narrow : ℕ) → Fragment
+CallCode number narrow = When (eqb number 228) TriesClock ▹ SystemCallCode number narrow
+
+abbrev pub RecordsClock : Fragment
+RecordsClock = Nothing
