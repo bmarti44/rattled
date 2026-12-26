@@ -15,6 +15,24 @@ macro_rules! passes {
     };
 }
 
+macro_rules! open {
+    () => {
+        _
+    };
+}
+
+type Itself<T> = T;
+
+struct Wrapped<T>(T);
+
+trait Inner {
+    type Out;
+}
+
+impl<T> Inner for Wrapped<T> {
+    type Out = T;
+}
+
 fn is_true() -> bool {
     true
 }
@@ -36,6 +54,17 @@ unsafe fn unread(place: *const !) {
             print!(" if let");
         }
         passes!(*place, _ | _);
+        _ = *place;
+        print!(" assignment");
+        let _: _ = *place;
+        let (_ | _): _ = *place;
+        let _: _ = (*place.cast::<(!, u8)>()).0;
+        print!(" written");
+        let _: (_) = *place;
+        let _: open!() = *place;
+        let _: Itself<_> = *place;
+        let _: <Wrapped<_> as Inner>::Out = *place;
+        print!(" open");
         match *place {
             _ if is_true() => print!(" guard"),
             x => {}

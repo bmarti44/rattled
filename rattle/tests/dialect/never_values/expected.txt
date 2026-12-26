@@ -12,5 +12,6 @@
  4 2 1 later code 1
  4 1 variable
  0 0 0 nothing 1
+ 0 1 2 4 2 1 7 3 open type
  alternatives 1
  0 0 2 2 2 place

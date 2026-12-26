@@ -12,6 +12,22 @@ struct Held<T> {
     inner: T,
 }
 
+struct Wrapped<T>(T);
+
+trait Inner {
+    type Out;
+}
+
+impl<T> Inner for Wrapped<T> {
+    type Out = T;
+}
+
+impl<T> Inner for [T; 2] {
+    type Out = T;
+}
+
+type Itself<T> = T;
+
 fn same<T>(_: PhantomData<T>, _: &T) {}
 
 fn size<T>(_: PhantomData<T>) {
@@ -302,6 +318,39 @@ fn in_a_place(result: Result<u8, !>) {
     size(of_block);
 }
 
+// A written type that is open gets the type of the value, and a value that never comes is as open as without it.
+fn under_an_open_type(leaves: bool, bytes: &[u8]) {
+    let (of_nothing, of_open, of_part, of_alias) = (PhantomData, PhantomData, PhantomData, PhantomData);
+    if leaves {
+        let x: _ = return;
+        same(of_nothing, &x);
+        let x: _ = quits();
+        same(of_open, &x);
+        let y: u8 = x;
+        let x: <Wrapped<_> as Inner>::Out = quits();
+        same(of_part, &x);
+        let y: u16 = x;
+        let x: Itself<_> = quits();
+        same(of_alias, &x);
+        let y: u32 = x;
+    }
+    size(of_nothing);
+    size(of_open);
+    size(of_part);
+    size(of_alias);
+
+    let x: <Wrapped<_> as Inner>::Out = 1u8;
+    let y: u8 = x;
+    let z: <[_; 2] as Inner>::Out = 1;
+    let of = PhantomData;
+    same(of, &z);
+    size(of);
+    let y: u16 = z;
+    let [first, ..]: _ = *bytes else { return };
+    let [ref rest @ ..]: _ = *bytes;
+    print!(" {} {first} {}", size_of_val(&x), rest.len());
+}
+
 fn main() {
     in_let(true);
     in_let(false);
@@ -322,6 +371,8 @@ fn main() {
     of_a_variable(None);
     println!(" variable");
     println!(" nothing {}", said_by_nothing(true) + said_by_nothing(false));
+    under_an_open_type(false, &[7, 8, 9]);
+    println!(" open type");
     println!(" alternatives {}", in_alternatives(true) + in_alternatives(false));
     in_a_place(Ok(1));
     println!(" place");

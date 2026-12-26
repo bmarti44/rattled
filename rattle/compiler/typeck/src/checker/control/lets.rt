@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a pattern that tests a value can't bind a capital name, and one gives a value that
-// never comes its type.
+// never comes its type, and a written type that is open doesn't read it.
 
 //! `let` statements.
 
@@ -19,7 +19,7 @@ use crate::checker::slices::Operand;
 use crate::checker::steps::{Rest, Step};
 use crate::{Error, Expr, ExprKind, PatternKind, Statement};
 use syntax::Block;
-use types::{Head, Ty};
+use types::{Head, Ty, UnknownKind};
 
 impl<'src> Checker<'src> {
     pub(super) fn annotated_let(
@@ -72,7 +72,10 @@ impl<'src> Checker<'src> {
         requires { HasLet self.old.cx begun source }
         ensures { Continues self.old.cx self.new.cx result }
     {
-        match (source.written, source.pattern.kind()) {
+        // A type that is still open asks for no coercion, which would read the value.
+        let is_open = matches!(source.written, Some(ty) if self.cx.unknown_kind(ty) == Some(UnknownKind::Any));
+        let written = if is_open { None } else { source.written };
+        match (written, source.pattern.kind()) {
             // A `ref` has to borrow the place itself, and not a coerced copy.
             (Some(ty), _) if has_ref(source.pattern) => self.expr(
                 initial,
@@ -151,7 +154,7 @@ impl<'src> Checker<'src> {
     pub(crate) fn let_after_inferred(
         &mut self,
         begun: OpenBlock<'src>,
-        source: Let<'src>,
+        mut source: Let<'src>,
         initial: Operand,
     ) -> Step
         requires { HasLet self.old.cx begun source × HasOperand self.old.cx initial }
@@ -164,6 +167,14 @@ impl<'src> Checker<'src> {
         } else if self.cx.is_too_large(self.cx.ty(initial.expr)) {
             value.expr = self.reject(self.cx.span(initial.expr), Error::TypeTooLarge);
         }
+
+        // An unsized place has the type of a reference to it, which isn't what was written.
+        if let Some(ty) = source.written
+            && !value.is_unsized
+        {
+            self.expect(self.cx.span(value.expr), self.cx.ty(value.expr), ty);
+        }
+        source.written = None;
         self.let_after_value(begun, source, self.cx.ty(value.expr), value)
     }
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `_ = *never` doesn't read the value.
 
 //! `(a, (b, c)) = value` is `{ let (x, (y, z)) = value; a = x; b = y; c = z; }`.
 
@@ -69,8 +70,10 @@ impl<'src> Checker<'src> {
         ensures { Continues self.old.cx self.new.cx result }
     {
         let (span, mut leaves) = (self.at(target.span()), Vec::new());
-        let ty = self.fresh();
-        let whole = self.coerce(value, ty);
+        // `_ = *never` doesn't read the value, and a coercion would.
+        let is_unread = is_wildcard(target) && self.cx.head(self.cx.ty(value)) == Head::Never;
+        let ty = if is_unread { self.cx.never() } else { self.fresh() };
+        let whole = if is_unread { value } else { self.coerce(value, ty) };
         let Some(pattern) = self.target_pattern(Target::new(0, target, ty), &mut leaves) else {
             return done(self.stand_in(span));
         };
