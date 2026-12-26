@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- A queue's message is one slice, which the call takes as two: 8 bytes of type, and the text.
+from Rattle.std.specs.System.Chosen use AreFilled, IsCall, in_parts, request
 from RattleGenerated.Prelude use ThisTarget
 mod Queues {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌
@@ -11,7 +13,6 @@ from Rattle.std.crate.proofs.System.Io.Steps {𝓁} use shared_bytes
 from Rattle.std.crate.proofs.System.Linux.Rule {𝓁} use
     Lent, all_mutable, all_shared, as_array, before_and_after, lent, old_bytes, replied, sent_bytes,
     span
-from Rattle.std.specs.System.Linux use AreFilled, IsCall, in_parts, request
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
 from RattleAssertions.Quantifiers use exists
 from RattleDenotation.Platform use Exchange

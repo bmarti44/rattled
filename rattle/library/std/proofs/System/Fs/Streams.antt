@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- `StdoutSession` and `StdinSession`.
+use Rattle.std.specs.System.Chosen as Signatures
 from RattleGenerated.Prelude use ThisTarget
 mod Streams {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
@@ -57,7 +59,6 @@ from RattleLanguage.Syntax use Ty, u8
 from RattleLanguage.Target use signed_word
 from RattleLanguage.Types use instance_of, to_args
 from RattleLanguage.Value use Value, aggregate, ptr, to_values
-use RattleLinuxSignatures.Signatures
 from RattleOwnership.Alive {𝓁} use alive
 from RattleOwnership.Builtin {𝓁} use HasBuiltins, Mut
 from RattleOwnership.Lifetime use Lifetime, meet, ◌⊑◌

@@ -3,11 +3,11 @@
 -- Changed by the Rattled project: a string that isn't refused has the path's bytes.
 
 -- The goals of `fs::path` that its tactic leaves.
+from Rattle.std.specs.System.Chosen use ends_at_first_zero
 from RattleGenerated.Prelude use ThisTarget
 mod Strings {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ
 use Rattle.std.crate.needs {𝓁} as needs
-from Rattle.std.specs.System.Linux use ends_at_first_zero
 from RattleLanguage.Options use all
 from RattleSpecs.Proofs.SepAssertion {𝓁} use first
 from native.Bool use ltb

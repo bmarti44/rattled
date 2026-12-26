@@ -1,8 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- A slice that may be missing. A proof takes each case in turn, and carries the contract's clauses along
 -- the equation that the case gives.
+from Rattle.std.specs.System.Chosen use Appends, AreFilled, IsCall, Made
 from RattleGenerated.Prelude use ThisTarget
 mod Options {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ
@@ -15,7 +17,6 @@ from Rattle.std.crate.proofs.System.Io.Steps {𝓁} use an_isize, shared_bytes
 from Rattle.std.crate.proofs.System.Linux.Rule {𝓁} use Lent, Reply, lent, mutable_bytes
 from Rattle.std.crate.proofs.System.Linux.Steps {𝓁} use gave, may_append, result_of
 from Rattle.std.specs.System.Io use Exchange
-from Rattle.std.specs.System.Linux use Appends, AreFilled, IsCall, Made
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
 from RattleAssertions.Derived {𝓁} use ◌or◌
 from RattleAssertions.Quantifiers use exists, given, truth

@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- `read`, straight into a vector's spare room.
+from Rattle.std.specs.System.Chosen use named
 from RattleGenerated.Prelude use ThisTarget
 mod Filling {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -43,7 +45,6 @@ from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Options use only_if
 from RattleLanguage.Target use address_space, signed_word, unsigned_word
 from RattleLanguage.Value use Pointer, Value, fits
-from RattleLinuxSignatures.Signatures use named
 from RattleOwnership.Builtin {𝓁} use HasBuiltins
 from RattleOwnership.Meaning {𝓁} use own
 from RattleOwnership.Model use Model, left_of, listed, number_of, right_of, unlisted

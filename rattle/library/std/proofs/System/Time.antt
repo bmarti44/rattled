@@ -3,13 +3,13 @@
 -- Changed by the Rattled project: what the clock that shouldn't go back gives, if Linux may refuse.
 
 -- What reading a clock gives.
+from Rattle.std.specs.System.Chosen use Appends, Gave, IsCall
 from RattleGenerated.Prelude use ThisTarget
 mod Time {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.specs.System.Fs.Control use clock
 from Rattle.std.specs.System.Io use Exchange, IsAnswer, decode
-from Rattle.std.specs.System.Linux use Appends, Gave, IsCall
 from Rattle.std.specs.System.Time use
     HasPassed, IsSince, Reads, answer, at_if_ok, decoded, place, reading, system
 from RattleGenerated.Prelude use Err, Ok, Result

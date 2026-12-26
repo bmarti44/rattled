@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- Removing a file or a directory, with a claim or with none, and making a directory with one.
+use Rattle.std.specs.System.Chosen as Signatures
 from RattleGenerated.Prelude use ThisTarget
 mod Removing {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ
@@ -41,7 +43,6 @@ from RattleLanguage.Syntax use Ty, u8
 from RattleLanguage.Target use signed_word
 from RattleLanguage.Types use instance_of, to_args
 from RattleLanguage.Value use Pointer, fits, ptr, uninit
-use RattleLinuxSignatures.Signatures
 from RattleOwnership.Lifetime use ◌⊑◌
 from RattleOwnership.Model use left_of, number_of
 from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans

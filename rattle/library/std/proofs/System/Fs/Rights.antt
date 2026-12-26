@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- A file's token as a right to make one call, so that `Linux/Rule` applies.
+from Rattle.std.specs.System.Chosen use AreFilled, Gave, IsCall
 from RattleGenerated.Prelude use ThisTarget
 mod Rights {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ
@@ -18,7 +20,6 @@ from Rattle.std.specs.System.Fs.Models use IsListed, calls_in
 from Rattle.std.specs.System.Fs.Owning use decode_file
 from Rattle.std.specs.Lemmas.Files {𝓁} use may_add
 from Rattle.std.specs.Lemmas.Fs use no_log
-from Rattle.std.specs.System.Linux use AreFilled, Gave, IsCall
 from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌, ◌⊢◌
 from RattleAssertions.Quantifiers use exists
 from RattleDenotation.Platform use Event, Exchange, SystemRequest, replied, requested
