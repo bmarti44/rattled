@@ -35,7 +35,9 @@ fetch() {
 }
 
 # earlier NAME FOLDER: gets what an earlier run kept under this name, which has a hash of what it was made from. A run for
-# an outside pull request can keep a thing under any name, but it belongs to another repository.
+# an outside pull request can keep a thing under any name, but it belongs to another repository. So can a run on a branch
+# of ours that has outside code, and that one does count here, until no run has used it for a week. So no result of a
+# trial lets anything into main.
 earlier() {
   local found zip=build/published/$1.zip
   [ "$mode" = trial ] &&
