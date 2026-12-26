@@ -110,6 +110,36 @@ if grep -v '^[<>] "Rattle-tool-contracts\.main-' <<< "$changed"; then exit 1; fi
 sed -i 's/result ≡ result/result ≡ 3/; s/half::half_of_six()/{ let three = half::half_of_six(); three }/' tool/src/main.rt
 git commit -qam "The first promise, and other code"
 
+# A program at the root of its module, as docs/FIRST_PROGRAM.md has it.
+mkdir "$work/midpoint"
+cd "$work/midpoint"
+cp "$tree/rattle/tests/outside/.bazelversion" .
+echo '/bazel-*' > .gitignore
+printf 'bazel_dep(name = "rattle")\nlocal_path_override(module_name = "rattle", path = "%s")\n' "$tree/rattle" > MODULE.bazel
+printf '%s\n' 'load("@rattle//bazel:rules.bzl", "rattle_binary")' \
+  'rattle_binary(name = "midpoint", deps = ["@rattle//library/std"])' > BUILD.bazel
+mkdir src
+tail -n +4 "$tree/rattle/tests/first_programs/midpoint/keeps.rt" > src/main.rt
+git init -q
+git config user.name "The verdict's test"
+git config user.email test@example.invalid
+bazelisk --output_base="$work/other" build --nobuild --@rattle//bazel:rattle=@rattle//:bootstrapped //:midpoint
+bazelisk --output_base="$work/other" shutdown
+git add -A
+git commit -qm "A program"
+gives //:midpoint "axioms: none"
+[ "$(build/verdicts/midpoint.verdict/midpoint)" = $'4\n150' ]
+[ -z "$(git status --porcelain)" ]
+
+# These aren't targets, and nothing is deleted for them, also not one folder higher.
+mkdir build/x.verdict
+for it in // //: //..:x //a/../b //a:.. "//:x y"; do
+  if "$work/copy/rattle/verdict.sh" "$it" > "$work/output"; then exit 1; fi
+  grep "^NO VERDICT: usage: " "$work/output"
+done
+rmdir build/x.verdict
+cd "$work/own"
+
 # The same with a release, which has a list of its files in place of a repository.
 git -C "$work/copy" ls-tree -r HEAD > "$work/copy/rattle/build/files"
 echo "rattled 0.0.1 for x86_64-linux, commit $ours" > "$work/copy/rattle/build/VERSION"

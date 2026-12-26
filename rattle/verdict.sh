@@ -2,7 +2,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# verdict.sh //PACKAGE[:NAME]: says whether a program or a library has a verdict that counts.
+# verdict.sh //PACKAGE[:NAME], or //:NAME: says whether a program or a library has a verdict that counts.
 #
 # The target is in the Bazel module that you call this from, or else in this one. It builds the target and all below it
 # from the last commit, with a copy of build/rattle and nothing of any other build. Then both of AnTT's kernels check
@@ -15,8 +15,8 @@ export LC_ALL=C
 unset X86_MODEL # it would put another model in place of this tree's
 export BAZELISK_SKIP_WRAPPER=true # a module's own tools/bazel could add options
 
-if [ $# != 1 ] || [[ ! $1 =~ ^//([A-Za-z0-9_./-]+)(:([A-Za-z0-9_.-]+))?$ || /$1/ == */../* ]]; then
-  echo "NO VERDICT: usage: verdict.sh //PACKAGE[:NAME]"
+if [ $# != 1 ] || [[ ! $1 =~ ^//([A-Za-z0-9_./-]*)(:([A-Za-z0-9_.-]+))?$ || $1 == // || /${1/:/\/}/ == */../* ]]; then
+  echo "NO VERDICT: usage: verdict.sh //PACKAGE[:NAME], or //:NAME"
   exit 2
 fi
 package=${BASH_REMATCH[1]} name=${BASH_REMATCH[3]:-${BASH_REMATCH[1]##*/}}
@@ -26,7 +26,7 @@ here=$(dirname "$(realpath "$0")")
 module=$(realpath .)
 until [ -f "$module/MODULE.bazel" ] || [ "$module" = / ]; do module=$(dirname "$module"); done
 [ "$module" != / ] || module=$here
-kept=$module/build/verdicts/$package/$name.verdict
+kept=$module/build/verdicts/${package:+$package/}$name.verdict
 rm -rf "$kept"
 work=$(realpath "$(mktemp -d)")
 

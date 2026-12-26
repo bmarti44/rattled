@@ -133,7 +133,7 @@ A release is made from one commit of `main`, and each step leads to the next onl
    - `gh release download v0.1.0`, then `sha256sum --check SHA256SUMS` in a new folder. `SHA256SUMS` is the same as in the artifact `sums-2`, which the other packing job made, and the archive's sum is in `install.sh`.
    - The README's `gh attestation verify` accepts each file, and refuses a copy with one byte more. Add `--source-digest COMMIT`.
    - The compiler in the archive, `rattle/build/rattle`, has the SHA-256 of step 1.
-   - A bare system with only `curl` and `zstd` installs these files with `RATTLED_URL=file://FOLDER bash install.sh`, since their address doesn't exist yet. Then [the first guide](../rattle/docs/FIRST_PROGRAM.md) works there without a network, as it is written.
+   - A bare system with only `curl` and `zstd` installs these files with `RATTLED_URL=file://FOLDER bash install.sh`, since their address doesn't exist yet. Then the three stages of [the first guide](../rattle/docs/FIRST_PROGRAM.md) work there without a network, as they are written.
 7. **Its text.** The draft's text says only that it is a draft. Replace it, with `gh release edit v0.1.0 --notes-file FILE`: what the release is, how to install it, what is proved and what isn't, and that the compiler in it isn't verified.
 8. **A review.** Astra reviews the draft: what its text claims, and whether a new user gets through that guide.
 9. **Publish the draft as it is,** with `gh release edit v0.1.0 --draft=false --latest`. That also makes the tag. Then run the README's install command once, since only now its address exists. No file changes after the review. A mistake found later gets a new version, never new files under an old one.
