@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- Every run of a program that makes one system call and returns 0, on any platform.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
@@ -16,7 +18,6 @@ from RattleDenotation.Platform use
 from RattleIntegers.Integer use pos, ℤ
 from RattleLanguage.Options use bind, is_some
 from RattleLanguage.Syntax use AbortKind, Ty, i64, u8, user_abort
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use scalar
 from RattleLanguage.Value use Value, fits, int
 from RattleMachine.Fairness use in_calls, is_runnable, mover
@@ -29,6 +30,7 @@ from RattleMachine.Thread use
 from RattleMachine.World use World, perform, start_call
 from RattleMemory.Memory use Memory
 from RattleMemory.Result use Result, assume, done, impossible, ◌>>=◌, ◌>>◌
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Node, fault, op, ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use node, pure, root
@@ -67,7 +69,7 @@ pub record HarmlessCall : Type 0 where
   pub operands : List Value
   pub opened : OpenCall
   pub only_logs : (memory : Memory) (junk : ℕ → ℕ)
-      → start_call x86_64 0 (platform name) name operands junk (world_in memory [])
+      → start_call the_target 0 (platform name) name operands junk (world_in memory [])
         ≡ done (opened, world_in memory [ requested 0 opened.request ])
   pub goes_on : opened.row.exits ≡ false
   pub fills_nothing : opened.filled ≡ []
@@ -104,13 +106,13 @@ reply_logs :
     (own : OpenCall) (choice : List (List ℕ) × ℤ) (world : World) (got : Result (ℤ × World))
     → own.filled ≡ []
     → HasOnly world [ requested 0 own.request ]
-    → perform x86_64 0 (await_reply own) choice world ≡ got
+    → perform the_target 0 (await_reply own) choice world ≡ got
     → OnlyLogs got
 reply_logs own (received, result) world _ unfilled is_first went =
     let it : Exchange = record { request = own.request; received = received; result = result } in
     subst OnlyLogs
       ((λ i.
-          perform x86_64 0 (await_reply (record own { filled = sym unfilled i })) (received, result)
+          perform the_target 0 (await_reply (record own { filled = sym unfilled i })) (received, result)
             (sym is_first.0 i))
         ∙ went)
       (if_allowed (eqb (length received) 0)
@@ -146,7 +148,7 @@ mod _ (it : HarmlessCall) where
   one_call = record {
     program = record {
       declarations = record {
-        target = x86_64;
+        target = the_target;
         limits = record { max_type_depth = 128 };
         types = λ _. none;
         impls = λ _. none;
@@ -242,14 +244,14 @@ mod _ (it : HarmlessCall) where
         → it.name ≡ name
         → it.operands ≡ operands
         → world.trace ≡ []
-        → start_call x86_64 0 (it.platform name) name operands junk world ≡ got
+        → start_call the_target 0 (it.platform name) name operands junk world ≡ got
         → HasOpened got
     call_logs _ _ junk _ same_name same_operands is_first went =
         let first = sym (subst (HasOnly world) is_first is_plain).0 in
         subst HasOpened
           (sym (it.only_logs world.memory junk)
             ∙ (λ i.
-                start_call x86_64 0 (it.platform (same_name i)) (same_name i) (same_operands i) junk
+                start_call the_target 0 (it.platform (same_name i)) (same_name i) (same_operands i) junk
                   (first i))
             ∙ went)
           (it.goes_on, it.fills_nothing, (refl, is_plain.1))

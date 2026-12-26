@@ -1,9 +1,10 @@
 -- Modified by Anthropic, 2026-12-14
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Facts about a type's variants, once its fields' types are laid out. These change nothing.
 
 from Prim.Native.Nat use suc, ℕ, ◌^◌
-from RattleLanguage.Target use max_type_size, x86_64
+from RattleLanguage.Target use max_type_size
 from RattleTableRuntime.Language use
     Expression, Name, Procedure, aligned, built_in, count_fields, count_variants, discriminant,
     end_of_fields, entry, fetch, front_tag, gap_after, greatest_tag, has_values, in_field, in_type,
@@ -19,6 +20,7 @@ from RattleTableRuntime.Scratch use
 from RattleTables.Format use
     align_unit, first_power, info_at, niche_count_at, niche_offset_at, niche_start_at,
     repr_flags_unit, size_at, type_header, variant_count_unit
+from RattleTarget.Target use the_target
 from std.List use [], ◌∷◌
 
 -- The largest that `measure` gives for any variant or field, or zero. It passes on two parameters.
@@ -152,7 +154,7 @@ largest_align_procedure = largest_procedure count_variants variant_align
 abbrev pub variant_size_procedure : Procedure
 variant_size_procedure = procedure 4 2 λ table variant _ _ size align.
     call size variant_end [ table, variant, # 0, # 0 ]
-    ⨾ when (# (max_type_size x86_64) < size) no_value
+    ⨾ when (# (max_type_size the_target) < size) no_value
     ⨾ call align variant_align [ table, variant, # 0, # 0 ]
     ⨾ call size aligned [ size, align ]
     ⨾ return size

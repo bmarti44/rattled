@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A type's recipe is right.
 
@@ -33,7 +34,6 @@ from Rattle.recipes.types use
     data-Datum as Datum, data-Operand as Operand, repr-Description as Description,
     writer-Written as Written
 from RattleLanguage.Syntax use Generics, Ty, TypeDefinition
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, instance_of, no_args, to_args
 from RattleLists.Cases use is_there, not_none, same_some
 from RattleLists.Elements use at_below, is_below
@@ -50,6 +50,7 @@ from RattleTables.Recipe use
     AreDestinations, Computes, IsTypeRecipe, Recipe, Row, is_enum, of_type, slots_owner
 from RattleTables.Steps use Source, Step, arguments_of, destinations
 from RattleTables.Table use gather, value_table
+from RattleTarget.Target use the_target
 from native.List use get_elem?, length, length-map
 from std.Bool use cond
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -261,7 +262,7 @@ record HasFields (item : TypeDefinition) (words place : ℕ) (last : Draft) : Ty
   rows : List Row
   count : length rows ≡ length (all_fields item.variants)
   is_right : (declarations : Declarations) (id : ℕ)
-      → declarations.target ≡ x86_64
+      → declarations.target ≡ the_target
       → (0 < item.generics.parameter_count
           → layout_slots + length rows + cond (is_enum item) 2 0 ≤ words)
       → IsTypeRecipe declarations id item last.word_count steps rows

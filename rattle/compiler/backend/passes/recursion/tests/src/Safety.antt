@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A program of one thread is safe if it ends well whatever the machine chooses.
 
@@ -14,7 +15,6 @@ from RattleGuarantees.Guarantee use main_call
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use AbortKind, Function, u8
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value
 from RattleMachine.Machine use
     Outcome, State, Step, StepBy, Steps, aborted, cleans_up, exhausts, first_step, halted, halts,
@@ -28,6 +28,7 @@ from RattleMemory.Result use Result, done, impossible, undefined
 from RattleMemory.ThreadLocals use cleanup
 from RattleMirOptimizer.Proofs.Programs.Theorem use source_of
 from RattleMirOptimizerTests.Returning use on_linux, untouched
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Node, fault, op, ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use node, pure, root
@@ -54,7 +55,7 @@ when_done never_happens = tt
 -- However the machine chooses, the request is defined and this holds after it.
 pub record Performs (request : Request) (world : World) (P : RequestAnswer request × World → Type 0)
     : Type 0 where
-  pub each : (choice : RequestChoice request) → IfPossible P (perform x86_64 0 request choice world)
+  pub each : (choice : RequestChoice request) → IfPossible P (perform the_target 0 request choice world)
 
 abbrev pub MayExit : Value → World → Type 0
 MayExit value world =

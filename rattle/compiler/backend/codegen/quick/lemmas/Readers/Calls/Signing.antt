@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The ways in which the arguments and the result go are those that the callee expects.
 
@@ -30,10 +31,10 @@ from Rattle.x64_refinement.specs.Convention use
 from Rattle.x64_refinement.specs.Lemmas.Values use size_of_layout
 use RattleLanguage.Bytes
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, scalar
 from RattleLanguage.Value use Callee, Value
 from RattleLists.Cases use by_test
+from RattleTarget.Target use the_target
 from native.List use get_elem?, length
 from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌∷◌
@@ -41,7 +42,7 @@ from std.Logic use inl, inr
 from std.Option use some, some-injective
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-mod _ (declarations : Declarations) (is_x86 : declarations.target ≡ x86_64) where
+mod _ (declarations : Declarations) (is_x86 : declarations.target ≡ the_target) where
   by_address : (own : Concrete) (ty : Data-Type)
       → IsFormOf declarations own ty
       → is_scalar ty.form ≡ false

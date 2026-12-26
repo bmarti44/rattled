@@ -9,6 +9,7 @@
     "RattleLinuxInputs": "../../../../../logic/linux/inputs",
     "RattleMachine": "../../../../../logic/semantics/machine",
     "RattleMemory": "../../../../../logic/semantics/memory",
+    "RattleTarget": "../../../../../targets/chosen",
     "RattleTrees": "../../../../../logic/semantics/trees",
     "native": "../../../../../antt/lib/native",
     "std": "../../../../../antt/lib"

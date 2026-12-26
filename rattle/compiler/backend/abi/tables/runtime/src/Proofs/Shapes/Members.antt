@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A struct or an enum whose fields are laid out, as the layout code sees it.
 
@@ -9,7 +10,7 @@ from RattleLanguage.Layout.Rules use Extent, cases_from
 from RattleLanguage.Layout.Scalars use Layout
 from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use Ty, TypeDefinition, TypeId
-from RattleLanguage.Target use max_align, max_type_size, x86_64
+from RattleLanguage.Target use max_align, max_type_size
 from RattleLanguage.Types use Concrete, GenericArgs, from_args, instance_of
 from RattleTableRuntime.Contents use depth_limit
 from RattleTableRuntime.Language use fetch
@@ -43,6 +44,7 @@ from RattleTables.Steps use a_value
 from RattleTables.Stored use Tables
 from RattleTables.Table use word_at
 from RattleTables.View use Extends, View
+from RattleTarget.Target use the_target
 from RattleUsable.Conditions use Each, IsProper, Suits, is_valid_repr
 from RattleUsable.Proofs.Theorems use layout_is_proper, valid_repr_suits
 from native.Decide use dec_le, dec_lt
@@ -180,10 +182,10 @@ mod _ (caller : Caller) {id : TypeId} {recipe : ℕ} (at : TypeAt caller.is_link
           (same_field_counts caller.executable.program.declarations id arguments it it.variants)
         ∙ at.is_recipe.repr)
 
-    least_align : 0 < it.repr.align × it.repr.align ≤ max_type_size x86_64
+    least_align : 0 < it.repr.align × it.repr.align ≤ max_type_size the_target
     least_align = (grind_qf only at.is_recipe.repr,
-        let divides : max_align x86_64 % it.repr.align ≡ 0 = grind_qf only at.is_recipe.repr in
-          elim (dec_lt (max_align x86_64) it.repr.align) [
+        let divides : max_align the_target % it.repr.align ≡ 0 = grind_qf only at.is_recipe.repr in
+          elim (dec_lt (max_align the_target) it.repr.align) [
             | yes large ↦ absurd (omega only (divides, mod-eq_of_lt large))
             | no small ↦ omega only small
           ])
@@ -221,7 +223,7 @@ mod _ (caller : Caller) {id : TypeId} {recipe : ℕ} (at : TypeAt caller.is_link
         → IsOpen view frames
         → ((v : ℕ)
             → v < own_enum.count
-            → max_type_size x86_64 < end_from own_enum.at 0 v
+            → max_type_size the_target < end_from own_enum.at 0 v
             → caller.MayAbort)
         → (tables : Tables) → IsCache caller.is_linked tables
         → Extends view tables.view

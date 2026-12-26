@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 //! The layouts that have been worked out.
 
@@ -21,8 +22,9 @@ ghost { from Rattle.mir.types use ty-Ty as Ty };
 ghost { from Rattle.std.specs.Collections.Hashed use referent as option_copied };
 ghost { from RattleLanguage.Layout use is_vector };
 ghost { from RattleLanguage.Options use is_some };
-ghost { from RattleLanguage.Target use max_type_size, x86_64 };
+ghost { from RattleLanguage.Target use max_type_size };
 ghost { use RattleLanguage.Types };
+ghost { from RattleTarget.Target use the_target };
 ghost {
   from RattleLanguage.Types use
     GenericArgs, array_of, instance_of, maybe_uninit_of, simd_of, variants_of
@@ -320,8 +322,8 @@ fn array_layout(element: Layout, count: u64) -> Result<Layout, Error>
         MatchResult result
           (λ own.
             (as_extent own ≡ array_extent (as_extent element) count)
-            × (own.size ≤ max_type_size x86_64))
-          (λ _. max_type_size x86_64 < count * element.size)
+            × (own.size ≤ max_type_size the_target))
+          (λ _. max_type_size the_target < count * element.size)
     }
 {
     if count == 0 {

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A thread's start and its thread locals.
 
@@ -12,7 +13,6 @@ from RattleFunction.Proofs.Blocks use any_at, by_test
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use any
 from RattleLanguage.Syntax use StaticId
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use BlockId, Pointer, byte, no_provenance
 from RattleMachine.History use learn
 from RattleMachine.World use World
@@ -20,6 +20,7 @@ from RattleMemory.Memory use
     Block, Memory, ThreadId, find_block, is_stack, new_block, pointer_into, stack, thread_local
 from RattleMemory.Result use Result, done, ◌>>=◌
 from RattleMemory.ThreadLocals use is_copy_of, own_copy
+from RattleTarget.Target use the_target
 from RattleThreads.Buffers use assigned
 from RattleThreads.Build use ArePages, Build, in_region, region_in, setting_of
 from RattleThreads.Kernel use whole_pages
@@ -133,7 +134,7 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
             λ memory. IsPublic ((cache_of build).Describes whole.tables) memory pointer.provenance
 
     finds_in : (block : BlockId) (after : Memory)
-        → own_copy x86_64 id item size align place g.memory ≡ done (pointer_into block place, after)
+        → own_copy the_target id item size align place g.memory ≡ done (pointer_into block place, after)
         → is_real (block_at after block) ≡ true
         → Away build (record g { memory = after }) whole.locals id own.region own.spare
         → Becomes (setting_of build own.region) own.memory own.bytes after g.flat

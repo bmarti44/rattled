@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What the theorems ask of a type's fields and of its `repr`.
 
@@ -10,8 +11,9 @@ pub from RattleLanguage.Proofs.Usable.Conditions use
     Each, HasDistinctTags, In, IsPowerOfTwo, IsProper, IsProperNiche, IsTagSize, are_distinct,
     is_order, is_permutation, range_fits
 from RattleLanguage.Syntax use IntTy, Repr
-from RattleLanguage.Target use max_align, x86_64
+from RattleLanguage.Target use max_align
 from RattleLanguage.Value use width
+from RattleTarget.Target use the_target
 from native.Bool use all_below, eqb, leb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, not, true, ◌&&◌
@@ -32,7 +34,7 @@ pub record Suits (repr : Repr) (variants : List (List Extent)) : Type 0 where
   pub chosen_tag :
       repr.tag ≡ none
       → 1 < length (present (cases_from repr 0 variants))
-      → HasDistinctTags (cases_from repr 0 variants) (tag_size x86_64 (cases_from repr 0 variants))
+      → HasDistinctTags (cases_from repr 0 variants) (tag_size the_target (cases_from repr 0 variants))
 
 -- ---- A `repr` that suits every instance
 
@@ -54,7 +56,7 @@ mod _ (repr : Repr) where
       leb widest_tag 8
       && fits_in widest_tag repr.discriminants
       && ltb 0 repr.align
-      && eqb (max_align x86_64 % repr.align) 0
+      && eqb (max_align the_target % repr.align) 0
 
   abbrev pub is_valid_repr : (field_counts : List ℕ) → Bool
   is_valid_repr field_counts =

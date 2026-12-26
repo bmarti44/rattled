@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- A program that only calls and returns is safe, and doesn't run forever.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
@@ -14,7 +16,6 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use Function, stack_overflow, u8, user_abort
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value
 from RattleLinux.SystemCalls use linux_calls
 from RattleMachine.Fairness use IsFair, MayHang, Run, in_calls, is_runnable, mover
@@ -27,6 +28,7 @@ from RattleMachine.World use World
 from RattleMachineTests.Run use ScriptCaller, at_root, callers_of, thread_of
 from RattleMachineTests.Script use Script, no_scripts, op_script, ret_script, scripted_enter
 from RattleMirOptimizer.Proofs.Programs.Theorem use from_now_on, source_of
+from RattleTarget.Target use the_target
 from RattleTrees.Node use fault, op, ret
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use pure, root
@@ -44,7 +46,7 @@ abbrev pub usual_limits : CompilationConfig
 usual_limits = record { max_type_depth = 128 }
 
 abbrev pub on_linux : List (ℕ × Function) → Program
-on_linux functions = link x86_64 usual_limits linux_calls [ crate_of functions ]
+on_linux functions = link the_target usual_limits linux_calls [ crate_of functions ]
 
 abbrev pub untouched : World
 untouched = record { memory = []; history = empty_history; sleepers = []; trace = [] }

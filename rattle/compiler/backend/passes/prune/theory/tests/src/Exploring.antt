@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A program of one thread is safe if every path through its script ends well.
 
@@ -13,7 +14,6 @@ from RattleGuarantees.Guarantee use main_call
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use u8
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value
 from RattleMachine.History use empty_history
 from RattleMachine.Machine use
@@ -29,6 +29,7 @@ from RattleMemory.Result use Result, done, impossible, undefined
 from RattleMemory.ThreadLocals use cleanup
 from RattlePruningTests.Accepted use no_code
 from RattlePruningTests.Programs use linked, usual
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Choice, choose, fault, op, ret
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use pure, root
@@ -55,7 +56,7 @@ then_weaken impossible _ _ = tt
 -- A record, so that comparing two of these doesn't run the request.
 pub record AfterRequest (request : Request) (choice : RequestChoice request) (world : World)
     (P : RequestAnswer request × World → Type 0) : Type 0 where
-  pub holds : Then (perform x86_64 0 request choice world) P
+  pub holds : Then (perform the_target 0 request choice world) P
 
 abbrev pub Exits : Value → World → Type 0
 Exits value world =
@@ -82,7 +83,7 @@ mod _ (code : CrateCode) where
       EndsWell n (at_node (root (next tt)) callers) world
   EndsWell (suc n) (at_node (op (inl (on_world request)) next) callers) world =
       (choice : RequestChoice request)
-      → Then (perform x86_64 0 request choice world) λ (after : RequestAnswer request × World).
+      → Then (perform the_target 0 request choice world) λ (after : RequestAnswer request × World).
         (after.1.sleepers ≡ []) × EndsWell n (at_node (root (next after.0)) callers) after.1
   EndsWell _ _ _ = ⊥
 
@@ -100,7 +101,7 @@ mod _ (code : CrateCode) where
       Explored n (next tt) callers world
   Explored (suc n) (op_script (inl (on_world request)) next) callers world =
       (choice : RequestChoice request)
-      → Then (perform x86_64 0 request choice world) λ (after : RequestAnswer request × World).
+      → Then (perform the_target 0 request choice world) λ (after : RequestAnswer request × World).
         (after.1.sleepers ≡ []) × Explored n (next after.0) callers after.1
   Explored _ _ _ _ = ⊥
 
@@ -118,7 +119,7 @@ mod _ (code : CrateCode) where
   more_steps (suc n) (op_script (inl (reserve _)) next) callers world it =
       more_steps n (next tt) callers world it
   more_steps (suc n) (op_script (inl (on_world request)) next) callers world it = λ choice.
-      then_weaken (perform x86_64 0 request choice world)
+      then_weaken (perform the_target 0 request choice world)
         (λ after p. (p.0, more_steps n (next after.0) callers after.1 p.1)) (it choice)
   more_steps _ _ _ _ never = absurd never
 
@@ -177,7 +178,7 @@ mod _ (code : CrateCode) where
   one_next _ (ret_script _) [] _ it = it
   one_next _ (choose_script _ _) _ _ it = λ choice. (it choice).holds
   one_next _ (op_script (inl (on_world request)) _) _ world it = λ choice.
-      then_weaken (perform x86_64 0 request choice world) (λ _ p. (p.0, p.1.holds))
+      then_weaken (perform the_target 0 request choice world) (λ _ p. (p.0, p.1.holds))
         (it choice).holds
   one_next _ _ _ _ never = absurd never
 
@@ -207,7 +208,7 @@ mod _ (code : CrateCode) where
   by_script (suc n) (op_script (inl (on_world request)) next) callers world it =
       at_root (λ t. EndsWell (suc n) t world) _ _
         λ choice.
-          then_weaken (perform x86_64 0 request choice world)
+          then_weaken (perform the_target 0 request choice world)
             (λ after p. (p.0, by_script n (next after.0) callers after.1 p.1)) (it choice)
   by_script _ _ _ _ never = absurd never
 
@@ -284,7 +285,7 @@ mod _ (code : CrateCode) where
   at_first _ impossible state never _ = absurd (none-ne-some state never)
 
   pub safe_by_exploring : (steps : ℕ)
-      → ((placement : Placement x86_64)
+      → ((placement : Placement the_target)
           → Then (initial_memory (linked code) placement) (ExploredFrom steps))
       → IsSafe (usual code)
   safe_by_exploring steps explored _ _ (a, starts, taken) =

@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a thread keeps what the call allows as its answer.
+-- Changed by the Rattled project: the target has its own file; a process may start another.
 
 -- The invariant between a process and MIR's machine.
 
@@ -20,13 +20,13 @@ from RattleIntegers.Integer use pos, ℤ
 from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use i64
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value, fits
 use RattleMachine.History
 from RattleMachine.Machine use running
 from RattleMachine.Thread use Caller, Computation, Thread, at_node
 from RattleMachine.World use World
 from RattleMemory.Memory use ThreadId, access
+from RattleTarget.Target use the_target
 from RattleThreads.Buffers use
     Buffered, IsPlain, Log, Replays, lets_read, lets_write, patched, replayed
 from RattleThreads.Build use Build, Region, setting_of, slot_at, source_in
@@ -73,7 +73,7 @@ pub record Premises (processor : Processor) : Type 1 where
   pub protocol : Protocol build
   pub Shared : Whole processor → Type 0
   pub laws : SharingLaws build Shared
-  pub is_x86 : build.source.program.declarations.target ≡ x86_64
+  pub is_x86 : build.source.program.declarations.target ≡ the_target
   pub same_calls :
       (name : String) → build.host.system_calls name ≡ build.source.program.system_calls name
   pub ignores_refusals : (name : String) (row : SystemCall) (trace : List Event) (it : Exchange)

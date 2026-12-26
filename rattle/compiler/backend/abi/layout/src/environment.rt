@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 ghost { from Rattle.layout.specs.Errors use Gives };
 ghost { from Rattle.layout.specs.Handles use Agrees, Meaning, value_of };
@@ -8,10 +9,10 @@ ghost { from Rattle.layout.specs.Internal.Ranges use Knows, KnowsAll };
 ghost { from Rattle.layout.types use concrete-Node as Node };
 ghost { from Rattle.mir.specs.Meaning use ty_of };
 ghost { from RattleLanguage.Options use all as list_all };
-ghost { from RattleLanguage.Target use x86_64 };
 ghost { use RattleLanguage.Types };
 ghost { from RattleLanguage.Types use concrete_type, lookup };
 ghost { from RattleLemmas.Results use IfOk, is_ok };
+ghost { from RattleTarget.Target use the_target };
 
 use crate::concrete::Concrete;
 use crate::error::Error;
@@ -59,7 +60,7 @@ impl Environment {
         ensures agrees {
             (m : Meaning) (environment : Types.Environment)
             → Agrees m self.now environment
-            → Gives result (value_of m) (concrete_type x86_64 environment (ty_of ty))
+            → Gives result (value_of m) (concrete_type the_target environment (ty_of ty))
         }
         ensures known { (nodes : List Node) → KnowsAll nodes self.now → IfOk result (Knows nodes) }
     {

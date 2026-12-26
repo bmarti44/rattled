@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A shared generic function, with its wrapper, meets `IsLowered`.
 
@@ -58,12 +59,13 @@ from RattleLanguage.Options use bind, is_some, only_if
 from RattleLanguage.Proofs.Options use bind_found, only_if_found
 from RattleLanguage.Syntax use
     IntTy, Ty, copy, generic, local_types, return, size_of, skip, type_overflow, u64, usize, ◌⨾◌
-from RattleLanguage.Target use unsigned_word, x86_64
+from RattleLanguage.Target use unsigned_word
 from RattleLanguage.Types use Environment, instantiate, lookup, scalar
 from RattleLanguage.Value use fits, int
 from RattleLemmas.Memory use allowed, can_read
 from RattleMachine.Thread use Computation, Thread, at_node
 from RattleTables.Table use function_item
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Node, fault, ret
 from RattleTrees.Proofs.Tree use fault-bind, pure-bind, root-node
 from RattleTrees.Tree use node, pure, ◌>>=◌
@@ -74,7 +76,7 @@ from std.Logic use inl
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
-mod _ (context : Context) (is_x86 : context.declarations.target ≡ x86_64) (size : ℕ)
+mod _ (context : Context) (is_x86 : context.declarations.target ≡ the_target) (size : ℕ)
     (is_small : size < 2 ^ 63) where
   is_typed : has_type context (size_value size) usize ≡ true
   is_typed =

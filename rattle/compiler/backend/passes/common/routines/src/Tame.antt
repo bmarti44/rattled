@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- An `asm fn`'s tree is a script's.
 
@@ -14,7 +15,6 @@ from RattleLanguage.Floats use float_size, forget_nan
 from RattleLanguage.MemoryOp use load
 from RattleLanguage.Options use all, bind, only_if, pair_up
 from RattleLanguage.Syntax use Ty, stack_overflow, u64
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use
     Byte, Pointer, Provenance, Value, byte, from_bits, int, no_provenance, ptr, to_bits, to_block,
@@ -29,6 +29,7 @@ from RattleRoutines.Tree use
     result_bits, result_in, slice, tree_of, word_count, writing
 from RattleRoutines.Verified use trees_of
 from RattleTameRoutines.Loops use looping, runs_loop
+from RattleTarget.Target use the_target
 from RattleTrees.Node use choose, fault, op, ω
 from RattleTrees.Tree use node
 from native.Bool use all_below, eqb, leb
@@ -107,9 +108,9 @@ IsPlain none = Unit
 plain_number : (size bits : ℕ) (value : ℕ → Value)
     → ((n : ℕ) → is_plain (value n) ≡ true)
     → IsPlain
-        (bind (read_number x86_64.endianness size (digits bits no_provenance)) λ n. some (value n))
+        (bind (read_number the_target.endianness size (digits bits no_provenance)) λ n. some (value n))
 plain_number size bits value each =
-    elim (read_number x86_64.endianness size (digits bits no_provenance))
+    elim (read_number the_target.endianness size (digits bits no_provenance))
       as (λ found. IsPlain (bind found λ n. some (value n))) [ some n ↦ each n | none ↦ tt ]
 
 plain_if : (holds : Bool) (it : Option Value) → IsPlain it → IsPlain (cond holds it none)

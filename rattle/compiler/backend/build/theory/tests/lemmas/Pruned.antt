@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- One program meets every premise but the backend's.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
@@ -18,7 +20,7 @@ from RattleLanguage.Options use all, bind, is_some, only_if
 from RattleLanguage.Proofs.Options use bind_found
 from RattleLanguage.Syntax use
     Function, FunctionRef, Generics, Impl, Static, Term, Ty, TypeDefinition, impl_term, named_term
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Types use instantiate
 from RattleLanguage.Value use Callee, to_function
 from RattleMirOptimizer.Inlined use plain_callee
@@ -28,6 +30,7 @@ from RattlePruningTests.Accepted use keeps_reached
 from RattlePruningTests.Programs use kept, usual, whole
 from RattlePruningTests.Safety use whole_is_safe
 from RattleTables.Table use IsIn, Item, function_item, impl_item, type_item
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Choice
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, false, true, ◌&&◌
@@ -44,7 +47,7 @@ in_all _ [] _ _ never = absurd never
 in_all test (first ∷ _) _ holds (inl same) = ap test same ∙ grind_qf only holds
 in_all test (_ ∷ rest) a holds (inr later) = in_all test rest a (grind_qf only holds) later
 
-fits : (callee : Callee) (choice : Choice (nonzero_addresses x86_64))
+fits : (callee : Callee) (choice : Choice (nonzero_addresses the_target))
     → has_type
         (context_in (program_of usual_limits [ whole ]) [])
         (pointer_to (λ origin. to_function origin callee) choice.0)

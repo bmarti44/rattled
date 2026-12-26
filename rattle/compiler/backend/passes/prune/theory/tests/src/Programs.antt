@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- A program that reaches functions in every way, and what passes make of it.
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌
@@ -9,11 +11,11 @@ use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use
     Body, Function, FunctionRef, Impl, Rvalue, Statement, Static, Term, ThreadLocal, Ty,
     TypeDefinition, default_repr, u8, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use scalar
 from RattleLinux.SystemCalls use linux_calls
 from RattleMirOptimizerTests.Returning use some_config, usual_limits
 from RattlePruning.Pruned use starting_at
+from RattleTarget.Target use the_target
 from native.Bool use eqb
 from std.Bool use false
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -22,7 +24,7 @@ abbrev pub byte_type : Ty
 byte_type = Ty.int u8
 
 abbrev pub linked : CrateCode → Program
-linked code = link x86_64 usual_limits linux_calls [ code ]
+linked code = link the_target usual_limits linux_calls [ code ]
 
 abbrev pub usual : CrateCode → Source
 usual code = starting_at some_config (linked code) 0 (scalar byte_type)

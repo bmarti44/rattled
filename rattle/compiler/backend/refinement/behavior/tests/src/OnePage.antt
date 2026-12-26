@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- A program that maps one page, and aborts if that is refused. A greedy one first tries for more than
 -- Linux can give, and is content if it gets that.
 
@@ -19,7 +21,7 @@ from RattleLanguage.Bytes use end_of, range
 from RattleLanguage.MemoryOp use map_pages
 from RattleLanguage.Options use all, is_some
 from RattleLanguage.Syntax use AbortKind, heap_overflow, stack_overflow, user_abort
-from RattleLanguage.Target use address_space, x86_64
+from RattleLanguage.Target use address_space
 from RattleLanguage.Value use Pointer, Value, byte, no_provenance
 from RattleMachine.Fairness use Run, access_count, missed_writes, mover
 from RattleMachine.History use Message
@@ -32,6 +34,7 @@ from RattleMachine.Thread use
 from RattleMachine.World use World, perform
 from RattleMemory.Memory use Memory, is_clear_of, new_block, pages
 from RattleMemory.Result use Result, done, impossible, undefined
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Node, fault, op, ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use node, pure, root
@@ -82,7 +85,7 @@ has_mapped undefined = false
 always_maps : (is_greedy : Bool) (address : ℕ) (memory : Memory) (events : List Event)
     → is_tidy memory ≡ true
     → has_mapped (
-        perform x86_64 0
+        perform the_target 0
           (plain (map_pages (size_for is_greedy)))
           (some address)
           (world_in memory events))
@@ -94,7 +97,7 @@ always_maps is_greedy address memory _ tidy =
       ∙ ap (λ it. it && true) tidy in
     by_cases (ltb 0 address && eqb (address % 4096) 0)
       (λ aligned.
-        by_cases (ltb (end_of addresses) (address_space x86_64))
+        by_cases (ltb (end_of addresses) (address_space the_target))
           (λ fits.
             by_cases (all (is_clear_of addresses) memory) (λ clear. rw (aligned, fits, clear) still)
               λ taken. rw (aligned, fits, taken))
@@ -197,7 +200,7 @@ mod _ (platform : (name : String) → Option SystemCall) (is_greedy : Bool) wher
   abbrev pub one_page : Program
   one_page = record {
     declarations = record {
-      target = x86_64;
+      target = the_target;
       limits = record { max_type_depth = 128 };
       types = λ _. none;
       impls = λ _. none;
@@ -253,7 +256,7 @@ mod _ (platform : (name : String) → Option SystemCall) (is_greedy is_launched 
       after_answer : (greedy : Bool) (choice : Option ℕ) (memory : Memory) (events : List Event)
           → is_tidy memory ≡ true
           → AfterAsking greedy (
-              perform x86_64 0
+              perform the_target 0
                 (plain (map_pages (size_for greedy)))
                 choice
                 (world_in memory events))
@@ -324,7 +327,7 @@ mod _ (platform : (name : String) → Option SystemCall) (is_greedy is_launched 
         (_, (greedy, same_size, same_next, same_callers, (memory, events, tidy, same_world)), few) =
       let holds =
         subst (AfterAsking asked greedy)
-          ((λ i. perform x86_64 0 (plain (map_pages (same_size i))) choice (same_world i)) ∙ went)
+          ((λ i. perform the_target 0 (plain (map_pages (same_size i))) choice (same_world i)) ∙ went)
           (after_answer asked few greedy choice memory events tidy) in
       let same : (at_node (root (next_for greedy answer)) [ pure ], size_for greedy)
           ≡ (at_node (root (next answer)) callers, size) =
@@ -334,7 +337,7 @@ mod _ (platform : (name : String) → Option SystemCall) (is_greedy is_launched 
   after_own_step asked _ _ (violates (plain (map_pages _)) _ _ choice went)
         (_, (greedy, same_size, _, _, (memory, events, tidy, same_world)), few) =
       subst (AfterAsking asked greedy)
-        ((λ i. perform x86_64 0 (plain (map_pages (same_size i))) choice (same_world i)) ∙ went)
+        ((λ i. perform the_target 0 (plain (map_pages (same_size i))) choice (same_world i)) ∙ went)
         (after_answer asked few greedy choice memory events tidy)
   after_own_step _ _ world (exhausts thread may) holds =
       inl (needs_only_stack thread world _ holds.1 may)

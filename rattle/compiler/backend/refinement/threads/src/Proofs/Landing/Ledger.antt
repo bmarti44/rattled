@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Memory with the store buffers taken out of sight.
 
@@ -7,13 +8,13 @@ from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌
 from RattleDenotation.Operations use Request, RequestAnswer
 from RattleFunction.Processor use Encoding
 from RattleLanguage.Bytes use Bytes, Range, in_range, range
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use BlockId, Byte, Pointer
 from RattleMachine.Fairness use passed_over
 from RattleMachine.History use Access, History, Location, Message
 from RattleMachine.World use RequestChoice, World, perform
 from RattleMemory.Memory use ThreadId, block_id
 from RattleMemory.Result use done
+from RattleTarget.Target use the_target
 from RattleThreads.Buffers use Buffered
 from RattleThreads.Proofs.Foresight use Tags
 from RattleThreads.Proofs.Forward use IsRecent
@@ -105,7 +106,7 @@ MeansAt ledger part bytes actual =
 abbrev pub CanPerform :
     Tags → ThreadId → World → (request : Request) → RequestAnswer request → World → Type 0
 CanPerform tags id world request answer after =
-    (choice : RequestChoice request) × (perform x86_64 id request choice world
+    (choice : RequestChoice request) × (perform the_target id request choice world
       ≡ done (answer, after))
     × ((i : ℕ) (write : Message)
         → get_elem? (passed_over world request choice) i ≡ some write

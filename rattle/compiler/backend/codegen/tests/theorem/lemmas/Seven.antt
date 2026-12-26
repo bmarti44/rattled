@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- A program that returns 7. It is verified.
 
 from Prim.Native.Nat use suc, zero, ℕ
@@ -12,7 +14,6 @@ from RattleGuarantees.Verified use IsVerified, with_statics
 from RattleIntegers.Integer use pos
 from RattleLanguage.Syntax use
     AbortKind, Function, constant, int, return, skip, stack_overflow, u8, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value
 from RattleLinux.SystemCalls use linux_calls
 from RattleLinuxInputs.Inputs use input_statics, linux_loader
@@ -24,6 +25,7 @@ from RattleMachine.World use World
 from RattleMachineTests.Build use fn, over, usual_limits
 from RattleMachineTests.Run use ScriptCaller, at_root, thread_of
 from RattleMachineTests.Script use Script, no_scripts, op_script, ret_script, scripted_enter
+from RattleTarget.Target use the_target
 from RattleTrees.Node use op, ret
 from RattleTrees.Tree use pure, root
 from std.Bool use false, false≢true
@@ -42,7 +44,7 @@ abbrev pub crates : List CrateCode
 crates = crates_with main
 
 abbrev pub program : Program
-program = link x86_64 usual_limits linux_calls crates
+program = link the_target usual_limits linux_calls crates
 
 abbrev pub claim : Claim {0, 0}
 claim = record {
@@ -191,7 +193,7 @@ headers = record {
   imported = [];
 }
 
-pub is_verified : IsVerified x86_64 usual_limits linux_calls linux_loader crates 0 λ _. claim
+pub is_verified : IsVerified the_target usual_limits linux_calls linux_loader crates 0 λ _. claim
 is_verified = record {
   typed = record { each = next_crate _ headers refl no_crates; agree = refl };
   loads = (apart, [], refl);

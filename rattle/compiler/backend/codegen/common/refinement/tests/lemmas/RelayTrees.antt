@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What `relay`'s tree comes to, one operation at a time.
 
@@ -19,10 +20,11 @@ from RattleLanguage.MemoryOp use load
 from RattleLanguage.Options use bind, only_if
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use Body, FunctionId, Ty, acquire_release, u64, ◌⨾◌
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Types use Declarations, scalar
 from RattleLanguage.Value use Pointer, Value, bool, from_bits, int, ptr
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use the_target
 from RattleTrees.Node use fault, op, ◌⊕◌
 from RattleTrees.Proofs.Tree use
     again, bind_assoc, fault-bind, iterate_unfold, node-bind, pure-bind, step-bind, trigger-bind
@@ -140,7 +142,7 @@ mod _ (declarations : Declarations) (other : FunctionId) where
   is_word : (n : ℕ) → n < 2 ^ 64 → has_type context (word n) (Mir.int u64) ≡ true
   is_word _ fits = grind_qf only fits
 
-  mod _ (is_x86 : declarations.target ≡ x86_64) (locals : Locals) (pointer : Pointer)
+  mod _ (is_x86 : declarations.target ≡ the_target) (locals : Locals) (pointer : Pointer)
       (has_pointer : locals 0 ≡ some (ptr pointer)) where
     is_atomic :
         evaluate context locals

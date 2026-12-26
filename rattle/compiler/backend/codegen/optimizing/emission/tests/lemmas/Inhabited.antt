@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The refusals speak of something.
 
@@ -18,7 +19,7 @@ from Rattle.wide_run.specs.Run use Fun
 from Rattle.x86_processor.specs.Instruction use is_kernel_entry
 from RattleDenotation.Program use Program, no_foreign_code
 from RattleLanguage.Bytes use in_range
-from RattleLanguage.Target use x86_64
+from RattleTarget.Target use the_target
 from std.List use []
 from std.Option use none
 from std.Path use ap, refl, ◌∙◌
@@ -26,7 +27,7 @@ from std.Path use ap, refl, ◌∙◌
 abbrev empty_program : Program
 empty_program = record {
   declarations = record {
-    target = x86_64;
+    target = the_target;
     limits = record { max_type_depth = 128 };
     types = λ _. none;
     impls = λ _. none;

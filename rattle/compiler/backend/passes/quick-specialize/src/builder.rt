@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 //! Writes a function's instructions, and simplifies each as it comes.
 
@@ -21,10 +22,10 @@ ghost { from Rattle.specializer.specs.Internal.Terms.Table use HasNoCallee, IsTa
 ghost { from Rattle.specializer.types use code-Op as Kind };
 ghost { from Rattle.specializer_rules.specs.Building use can_be_read };
 ghost { from Rattle.specializer_rules.specs.Moves use Assigned, Computed, Gets, Sets };
-ghost { from RattleLanguage.Target use x86_64 };
 ghost { from RattleLanguage.Types use Declarations };
 ghost { from RattleLemmas.Options use MatchOption };
 ghost { from RattleTables.Table use IsIn };
+ghost { from RattleTarget.Target use the_target };
 ghost { from native.List use get_elem? as slice_get };
 
 use crate::code::{
@@ -90,7 +91,7 @@ impl<'a> Builder<'a> {
     pub fn new(limits: CompilationConfig) -> Self
         ensures table {
             (declarations : Declarations)
-            → declarations.target ≡ x86_64
+            → declarations.target ≡ the_target
             → declarations.limits ≡ limits
             → IsTable declarations result.terms
         }

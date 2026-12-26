@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Code within a statement that may call, said of the builder alone.
 
@@ -32,8 +33,8 @@ from RattleDenotation.Context use Context
 from RattleDenotation.Denotation use run_rvalue
 from RattleDenotation.Intrinsics use intrinsic_action
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value
+from RattleTarget.Target use the_target
 from std.Bool use false, true
 from std.List use List, [], map, ◌∷◌
 from std.Path use ◌≡◌
@@ -105,7 +106,7 @@ pub record DividesByCall (old new : Builder) (f : Float) (left right result : Wo
 
 abbrev pub IsLaidOutBy : Layouts → Context → Type 0
 IsLaidOutBy layouts context =
-    (context.declarations.target ≡ x86_64)
+    (context.declarations.target ≡ the_target)
     × AreSound (answers_of layouts) context.declarations context.environment
         (StandsFor layouts context.declarations)
 

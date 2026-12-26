@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Propagating in functions that have vectors and constants of witnesses.
 
@@ -9,12 +10,12 @@ from RattleLanguage.Syntax use
     Body, Function, Local, Operand, Ty, TypeDefinition, add, assign, binary, bool, constant, copy,
     default_repr, each_lane, from_table, int, operand, raw_pointer, read_constant, return, simd,
     skip, u32, vector, wrapping, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleMirOptimizer.Operands use in_binary, in_operand, in_read_constant, in_table, in_vector
 from RattleMirOptimizer.Propagate use
     Assigned, Fact, Facts, IsPropagation, Knows, Yields, by_fact, by_itself, equals, ignores,
     in_turn, of_assign, of_definition, of_return, stays, yields_equal
 from RattleMirOptimizer.Vectors use same_each_lane
+from RattleTarget.Target use the_target
 from native.List use get_elem?
 from std.Bool use false, true
 from std.List use List, [], ◌∷◌
@@ -33,7 +34,7 @@ wrapper = record {
 abbrev context : Context
 context = record {
   declarations = record {
-    target = x86_64;
+    target = the_target;
     limits = record { max_type_depth = 128 };
     types = λ _. some wrapper;
     impls = λ _. none;

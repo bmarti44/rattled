@@ -24,8 +24,8 @@ from RattleLanguage.Options use is_some
 from RattleLanguage.Proofs.Layout use both_true
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use FunctionId, Ty
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value
+from RattleTarget.Target use the_target
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
@@ -93,7 +93,7 @@ mod _ {linked : Linked} (this : Activation linked) where
   same_passing (_ ∷ _) [] are_typed _ _ = absurd (cc only are_typed)
   same_passing (value ∷ values) (ty ∷ types) are_typed shapes reprs =
       let (is_typed, others) =
-        both_true x86_64 (has_type (the_context this) value ty)
+        both_true the_target (has_type (the_context this) value ty)
           (have_types (the_context this) values types) are_typed in
       ap
         (λ (first : Passing).

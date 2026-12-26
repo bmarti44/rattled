@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- MIR's bytes as the low bytes of a word, for the types that atomics work on.
 
@@ -29,10 +30,11 @@ from RattleLanguage.Layout.Scalars use bool_layout, int_layout, pointer_layout
 from RattleLanguage.Options use bind, is_some, only_if
 from RattleLanguage.Proofs.Options use bind_found, only_if_found
 from RattleLanguage.Syntax use IntTy, Ty, non_null, raw_pointer, u8
-from RattleLanguage.Target use Target, little_endian, x86_64
+from RattleLanguage.Target use Target, little_endian
 from RattleLanguage.Types use Concrete, Declarations, scalar
 from RattleLanguage.Value use Byte, Provenance, Value, bool, byte, int, no_provenance, ptr, uninit
 from RattleMemory.Memory use Memory
+from RattleTarget.Target use the_target
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use [], ◌∷◌
@@ -156,7 +158,7 @@ mod _ {linked : Linked} (this : Activation linked) where
       subst⁻¹ (λ target. is_some ((pointer_layout target lowest).encode 0 lowest_pointer) ≡ true)
         this.host.is_linked.is_for_x86
         ((elim lowest
-            as (λ n. n ≤ 1 → is_some ((pointer_layout x86_64 n).encode 0 lowest_pointer) ≡ true) [
+            as (λ n. n ≤ 1 → is_some ((pointer_layout the_target n).encode 0 lowest_pointer) ≡ true) [
               | zero ↦ λ _. refl
               | suc zero ↦ λ _. refl
               | suc (suc _) ↦ λ too_large. absurd (omega only too_large)

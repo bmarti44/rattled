@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The template that `specialize` copies, at its arguments.
 
@@ -41,7 +42,6 @@ from Rattle.specializer_rules.specs.Writable use CanWrite
 from RattleLanguage.Layout use layout_of
 from RattleLanguage.Options use is_some, traverse, ◌>>=◌
 from RattleLanguage.Proofs.Options use bind_found
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, array_of, as_const, concrete_type, simd_of
 from RattleLanguage.Value use Callee
 from RattleLemmas.Options use IfSome, MatchOption
@@ -54,6 +54,7 @@ from RattleSpecializer.Code use Reading, by_itself, reached, slice
 from RattleSpecializer.Proofs.Spans use of_slice
 from RattleSpecializer.Specialized use AreInstances, IsVersion
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.Bool use eqb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use false, false≢true, true, ◌&&◌
@@ -83,7 +84,7 @@ builds_a_type : (head : Head) (kind : Kind) (values : List Concrete) (it : Meant
     → IsTypeIn it
 builds_a_type head Kind.Scalar _ _ _ p =
     let (own, made, is) =
-      bind_found (get_elem? Meaning.scalars head.payload >>= concrete_type x86_64 [])
+      bind_found (get_elem? Meaning.scalars head.payload >>= concrete_type the_target [])
         (λ x. some (of_value x)) p in
     let (_, form, _) = scalar_form head.payload own (rw made refl) in
     (own, sym (same_some is), rw form refl)

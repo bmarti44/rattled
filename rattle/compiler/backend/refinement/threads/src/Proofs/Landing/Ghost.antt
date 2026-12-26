@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The whole invariant: the scene that the real buffers and MIR's history make is coherent.
 
@@ -10,12 +11,13 @@ from RattleFunction.Processor use Setting, atomic
 from RattleLanguage.Bytes use Bytes, range
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use Ordering
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Value use BlockId, Pointer, Provenance, byte, uninit
 from RattleMachine.History use Access, Location, Message, View, conflict
 from RattleMachine.World use World, atomic_answer, perform, written
 from RattleMemory.Memory use ThreadId, store_bytes
 from RattleMemory.Result use done
+from RattleTarget.Target use the_target
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, Holds, Permits, after_action, patched, seen_by, written_by
 from RattleThreads.Machine use word_at
@@ -125,7 +127,7 @@ mod _ (real : Buffered) (tags : Tags) (ledger : Ledger) (id : ThreadId) (world :
   MatchesAtomic setting order o size is_locked current =
       let part = range pointer.address size in
       (old : Bytes) × ((i : ℕ) → size ≤ i → old i ≡ uninit)
-      × ((age : ℕ) × (after : World) × (perform x86_64 id (atomic order o pointer size) age world
+      × ((age : ℕ) × (after : World) × (perform the_target id (atomic order o pointer size) age world
             ≡ done (atomic_answer o old, after)))
       × let wrote = written little_endian o size old in
         let new = atomic_at (location_at block part) (is_some wrote) in

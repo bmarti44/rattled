@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A thread that has returned frees its thread locals.
 
@@ -14,13 +15,13 @@ from RattleFunction.Processor use Processor
 from RattleInstances.Machine use cleans_up, schedules
 from RattleLanguage.MemoryOp use free_thread_local
 from RattleLanguage.Options use bind
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use BlockId, Pointer, Value
 from RattleMachine.Thread use Thread, at_node
 from RattleMachine.World use World, perform_plain
 from RattleMemory.Memory use ThreadId
 from RattleMemory.Result use done
 from RattleMemory.ThreadLocals use cleanup
+from RattleTarget.Target use the_target
 from RattleThreads.Buffers use assigned
 from RattleThreads.Build use source_in
 from RattleThreads.Proofs.Foresight use Tags
@@ -133,7 +134,7 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) (tags
 
     has_freed : {world : World} (later : World) (pointer : Pointer) (size : ℕ)
         → HasCleaned world (freeing pointer size)
-        → perform_plain x86_64 id (free_thread_local pointer size) tt world ≡ done (tt, later)
+        → perform_plain the_target id (free_thread_local pointer size) tt world ≡ done (tt, later)
         → HasCleaned later (resumed (pure value) [])
     has_freed {world} later pointer size it went =
         let before = record ghost {
