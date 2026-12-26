@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: IsKept and IsCodeIn have a file of their own.
 
 -- A handle's code means something, so what holds of each meaning holds.
 
+use Rattle.flat.specs.CodeIn
 from Rattle.flat.specs.Internal.Code.Handle use Handle, IsKept
-use Rattle.flat.specs.Ready
 from Rattle.flat.specs.Ready use IsReadIn
 from Rattle.flat_ir.specs.Program use Program
 from Rattle.specializer.specs.Handles use SameCode, specializer_in
@@ -29,9 +30,9 @@ before_showing old new Holds ((_, code, _), parts) holds =
 pub kept_since : (old shown : Handle) {new : Handle}
     → SameCode old shown × (shown.session.old.parts ≡ old.session.old.parts)
     → IsKept shown new
-    → Ready.IsKept (specializer_in old) (specializer_in new)
+    → CodeIn.IsKept (specializer_in old) (specializer_in new)
 kept_since old shown {new} same kept =
-    before_showing old shown (λ s _. Ready.IsKept s (specializer_in new)) same
+    before_showing old shown (λ s _. CodeIn.IsKept s (specializer_in new)) same
       (record { each = kept.each })
 
 pub of_own_program :
