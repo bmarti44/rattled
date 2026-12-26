@@ -197,6 +197,9 @@ impl<'a> Scope<'a> {
                 _ if !is_all && is_on_parameter(named.own_table(), bound) => {}
                 Outlives::Type(declared, shorter) => {
                     let ty = self.copy_type(types, &at, named.own_table(), declared);
+                    if types.is_too_large(ty, self.items().limits()) {
+                        return;
+                    }
                     self.assume_outliving(types, ty, at.instance_of(types, shorter));
                 }
                 Outlives::Lifetime { longer, shorter } => {

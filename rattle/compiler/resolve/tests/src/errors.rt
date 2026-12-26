@@ -244,6 +244,32 @@ fn supertraits_that_double() {
     assert_refused(&text, Error::Reached(Limit::ImpliedBounds));
 }
 
+/// Each type passes a bound on to the one before it, or to itself with its parameters in another order.
+#[test]
+fn bounds_that_types_pass_on() {
+    let mut chain = String::from("trait It { type I; }");
+    for index in 0..150u32 {
+        let next = index.saturating_add(1);
+        chain.push_str(&format!(" struct S{index}<'a, A: It>(S{next}<'a, A>);"));
+    }
+    chain.push_str(" struct S150<'a, A: It>(&'a A::I);");
+    assert_accepted(&chain);
+
+    let rotated = "trait It { type I; }
+        struct S<'a, A: It, B: It, C: It, D: It>(&'a A::I, *const S<'a, B, C, D, A>);";
+    assert_accepted(rotated);
+
+    let endless = "trait Next { type I; type To: Next; }
+        struct S<'a, A: Next>(&'a A::I, *const S<'a, A::To>);";
+    assert_refused(endless, Error::Reached(Limit::ImpliedBounds));
+    let growing = "trait Next { type I; type To<X>: Next; }
+        struct S<'a, A: Next>(&'a A::I, *const S<'a, A::To<(A, A)>>);";
+    assert_refused(growing, Error::Reached(Limit::SearchDepth));
+    let same = "trait It { type I; } impl<A: It, B: It> It for (A, B) { type I = (A::I, B::I); }
+        struct S<'a, A: It>(&'a A::I, *const S<'a, (A, A)>);";
+    assert_accepted(same);
+}
+
 #[test]
 fn types_that_double() {
     let (large, small) = (nested("D", 40), nested("D", 8));

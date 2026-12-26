@@ -37,7 +37,8 @@ impl<'s> Resolver<'s> {
     }
 
     /// Gives these the bounds that the types in their headers need. A type may pass one on to the next, so this
-    /// goes on until nothing changes.
+    /// goes on until nothing changes. It may also pass more to itself each time, as an `S<'a, A, B>` with an
+    /// `S<'a, B, A>` in it does.
     fn add_needed_bounds(&mut self, entries: &[&Declared<'s>])
         requires located { IsLocated self.old }
         requires defined { HaveItems self.old.definitions.items entries.now }
@@ -45,7 +46,9 @@ impl<'s> Resolver<'s> {
         ensures { Advances self.old self.new }
     {
         let mut edited = Vec::new();
-        for round in 0..entries.len().saturating_add(1) {
+        let most = self.definitions.items().limits().max_implied_bounds;
+        let last = entries.len().saturating_add(most);
+        for round in 0..last.saturating_add(1) {
             let before = edited.len();
             for &entry in entries {
                 if self.errors.is_empty() {
@@ -55,7 +58,7 @@ impl<'s> Resolver<'s> {
             if edited.len() == before {
                 return;
             }
-            if round == entries.len() {
+            if round == last {
                 self.report_at(None, Error::Reached(Limit::ImpliedBounds));
             }
         }
