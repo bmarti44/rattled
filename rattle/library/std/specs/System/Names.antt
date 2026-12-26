@@ -2,5 +2,36 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The signatures of Linux's calls that std's contracts and proofs name. Another system has a file of its own here.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
 pub from RattleLinuxSignatures.Signatures use
     close, fstat, has_flag, may_open, named, openat, renameat2 as renames, start_of
+from std.List use List, [], ◌∷◌
+
+-- ---- Calls that the shared proofs name
+
+abbrev pub status_call : String
+status_call = "newfstatat"
+
+abbrev pub read_at_call : String
+read_at_call = "pread64"
+
+abbrev pub write_at_call : String
+write_at_call = "pwrite64"
+
+abbrev pub rename_call : String
+rename_call = "renameat2"
+
+-- Its numbers after the two directories.
+abbrev pub rename_numbers : List ℕ
+rename_numbers = [ 0 ]
+
+abbrev pub sync_call : String
+sync_call = "fsync"
+
+abbrev pub sync_data_call : String
+sync_data_call = "fdatasync"
+
+-- The numbers of both after the descriptor.
+abbrev pub sync_numbers : List ℕ
+sync_numbers = []

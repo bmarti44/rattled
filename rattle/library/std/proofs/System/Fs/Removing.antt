@@ -93,7 +93,7 @@ abbrev on_a_path : Signature.CallSignature
 on_a_path = Signatures.named "unlinkat"
 
 abbrev passed : Pointer → (path : List ℕ) (number : ℕ) → List Signature.Argument
-passed p path number = [ with_u32 0xffffff9c, sending_string p (length path), with_u32 number ]
+passed p path number = [ with_u32 Signatures.AT_FDCWD, sending_string p (length path), with_u32 number ]
 
 its_answer :
     (call : Exchange) (answer : ℤ) → Signature.IsAnswer on_a_path call answer → IsAnswer answer
