@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a pushed type keeps the bounds of a table.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Table {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -19,6 +20,7 @@ from Rattle.types.specs.Lemmas.Closure.Closed use
     AddsHead-push, All-from_below, AreBelow-from_all, Knows-empty, KnowsHead-node_at, knows_entry
 from Rattle.types.specs.Lemmas.Nodes use
     ChildrenComeFirst-take, IsValid-pushed, children_are_below, node_is, nodes-pushed, test_is_exact
+from Rattle.types.specs.Lemmas.Naming use nodes_stay, traits_in_table
 from Rattle.types.specs.Lemmas.Slots use slots_needed-empty, slots_needed-push, slots_needed-take
 from RattleLemmas.Lists use slice
 from RattleLemmas.Proofs.Quantifiers use All-take
@@ -414,3 +416,12 @@ table-impl-Table-truncate-returns-clause-slots known =
 
 pub table-is_valid-returns : goal.table-is_valid-returns-goal
 table-is_valid-returns known = grind common_steps
+
+pub table-impl-Table-push_with_levels-returns-clause-traits :
+    goal.table-impl-Table-push_with_levels-returns-clause-traits-goal
+table-impl-Table-push_with_levels-returns-clause-traits known =
+    let old = known.args.self.old in
+    let stays =
+      nodes_stay old known.args.self.new _ (grind usual)
+        (omega (length-map old.entries (node_of old.children old.lifetimes))) in
+    traits_in_table old known.args.self.new (grind usual) stays

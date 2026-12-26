@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Needed {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.resolve.contracts {𝓁} use scope-Scope-invariant-as-written as IsScope
+from Rattle.resolve.crate.given {𝓁} use
+    scope-generics-needed-impl-Scope-a-assume_needs-given,
+    scope-generics-needed-impl-Scope-a-assume_outliving-given,
+    scope-generics-needed-impl-Scope-a-has_outlives-given,
+    scope-generics-needed-needing-given,
+    scope-generics-needed-impl-Scope-a-assume_all_needs-given
+from Rattle.resolve.specs.Scopes use Declares, IsOver, items_of
+from Rattle.resolve.specs.Terms use HasFirsts
+from Rattle.types.specs.Ranges use HasAll
+
+abbrev pub scope-generics-needed-impl-Scope-a-assume_needs :
+    scope-generics-needed-impl-Scope-a-assume_needs-given {0}
+scope-generics-needed-impl-Scope-a-assume_needs = record {
+  loop-bound = λ now.
+      loops.Counted now.bound-iterator-initial now.bound-iterator λ bound-index.
+        Declares now.self-initial.old now.self.old now.types-initial.old now.types.old
+        × IsScope now.self.old
+        × HasAll now.types.old.table now.at.terms;
+}
+
+abbrev pub scope-generics-needed-impl-Scope-a-assume_outliving :
+    scope-generics-needed-impl-Scope-a-assume_outliving-given {0}
+scope-generics-needed-impl-Scope-a-assume_outliving = record {
+  loop-walk = λ now.
+      IsOver (items_of now.self-initial.old) now.self.old now.types.now
+      × IsScope now.self.old
+      × HasAll now.types.now.table now.walk;
+  loop-longer = λ now.
+      loops.Counted now.longer-iterator-initial now.longer-iterator λ longer-index.
+        IsOver (items_of now.self-initial.old) now.self.old now.types.now × IsScope now.self.old;
+}
+
+abbrev pub scope-generics-needed-impl-Scope-a-has_outlives :
+    scope-generics-needed-impl-Scope-a-has_outlives-given {0}
+scope-generics-needed-impl-Scope-a-has_outlives = record {
+  loop-known = λ now.
+      loops.Counted now.known-iterator-initial now.known-iterator λ known-index.
+        Unit;
+}
+
+abbrev pub scope-generics-needed-needing :
+    scope-generics-needed-needing-given {0}
+scope-generics-needed-needing = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. HasFirsts now.item.now.table now.walk;
+  loop-walk = λ now. HasFirsts now.item.now.table now.walk × HasFirsts now.item.now.table now.found;
+}
+
+abbrev pub scope-generics-needed-impl-Scope-a-assume_all_needs :
+    scope-generics-needed-impl-Scope-a-assume_all_needs-given {0}
+scope-generics-needed-impl-Scope-a-assume_all_needs = record {
+  loop-ty = λ now.
+      Declares now.self-initial.old now.self.old now.types-initial.old now.types.old
+      × IsScope now.self.old
+      × HasAll now.types.old.table now.own.now.terms
+      × HasFirsts now.from.now.table now.ty-iterator;
+}

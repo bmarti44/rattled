@@ -50,6 +50,7 @@ It is strict about these:
 - A trait's method that is `async` or returns `impl Trait` is refused if a parameter's type has a nested borrow of a type parameter or `Self`, as `Option<&K>` does, or implies a bound between two lifetimes of a struct. Name the lifetimes, and write `where K: 'a` or `where 'b: 'a`.
 - A function's `where for<'a> T::Item<'a>: Bound` brings none either, and a lifetime bound that names what a `for<..>` binds, as in `for<'a> T::Item<'a>: 'a`, is asked and assumed only at `'static`. State each at the function's own lifetime.
 - A function pointer or a `dyn Fn` can't assume a generic associated type's `where` clauses for a lifetime that it binds.
+- A function whose signature names a type with a bound such as `(T, u8): 'static` or `I::Item: 'static` has that bound too, and each use shows it. So it can't become a `for<'a> fn(..)` whose `'a` the bound is about. Rust allows that, and asks where the pointer is called. A pointer at one lifetime is fine.
 - A lifetime that a `for<..>` binds can't move under another binder, as it would in `for<'a> fn(T::Of<&'a u8>)` with `type Of<X> = fn(X)`.
 
 And it is lenient about these:
@@ -57,9 +58,8 @@ And it is lenient about these:
 - Nothing unwinds, so no value is dropped on the way out of a call.
 - Types in unreachable code aren't checked, though an impl for such a type is still asked for all that its header needs, nor are the bounds of a function that is named but never called or coerced.
 - In `<T as Trait>::name`, the lifetimes that `T` and `Trait` write are inferred afresh, as are those in the types of `value.method::<..>()`, and a method's own in a call through a `dyn`. A constant that is a number isn't checked at all.
-- A type infers a bound such as `'a: 'static` or `T: 'static` if a field has a reference that needs it, or a type whose own bound asks that of a lifetime or a type parameter, at any depth. So it does with the other bounds on lifetimes. Rust wants the bound written.
-- It infers none from the impl that a field's `<X as Trait<'a>>::Name` comes from, from a generic associated type's `where`, from its own `where Kept<&'a u8>: Bound`, or from a field whose own bound is on an associated type, as in `where I::Item: 'static`. Rust refuses each such type without the bound. Unsafe code, such as an `unsafe impl` for the type, mustn't rely on it, so write the bound on the type (FE118).
-- A type's own bound on an associated type, as in `struct Items<I: Iterator>(..) where I::Item: 'static`, isn't asked for where a function only takes or returns the type, or by a function without a receiver in an inherent impl. Rust asks for it there. Until that is mended, unsafe code mustn't rely on it: write the bound on the function too (FE119).
+- A type infers a bound such as `'a: 'static` or `T: 'static` if a field has a reference that needs it, or a type whose own bound asks that, at any depth. So it does with the other bounds on lifetimes. Rust wants the bound written.
+- It infers none from the impl that a field's `<X as Trait<'a>>::Name` comes from, from a generic associated type's `where`, or from its own `where Kept<&'a u8>: Bound`. Rust refuses each such type without the bound. Unsafe code, such as an `unsafe impl` for the type, mustn't rely on it, so write the bound on the type (FE118).
 - A signature may name a generic associated type without its `where` clause, which each call then has to show.
 - An impl may give `type A = Kept<T>` with no `T: 'static`, which each use of the impl then has to show.
 - `for<'a> T::Item<'a>: Bound` doesn't force `T: 'static`, since it ranges only over the lifetimes that `Item` allows.

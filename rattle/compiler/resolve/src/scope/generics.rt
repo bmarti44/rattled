@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it has the module for what a header's types need.
 
 //! Declaring an item's generic parameters and its bounds.
 
@@ -8,6 +9,7 @@ mod defaults;
 pub(crate) mod export;
 pub(crate) mod from_trait;
 pub(crate) mod inherited;
+pub(crate) mod needed;
 
 ghost { from Rattle.resolve.specs.Scopes use Declares, IsReady, Stays };
 ghost { from Rattle.resolve.specs.Terms use HasSubject, HasSubjects };
