@@ -68,7 +68,8 @@ class Pretended:
         results = dict.fromkeys(targets, PASSED)
         proved = "pack (1),pack (2),read-twice,prove,recheck,draft,try (ubuntu-24.04)"
         self.artifacts, self.runs, self.jobs, self.logs = {}, {}, {}, {}
-        self.add(COMPILED, "compiler", "first,build")
+        self.add(COMPILED, "compiler", "build")
+        self.jobs[COMPILED][0]["steps"] = [{"name": ready.SOURCE, "conclusion": "success"}]
         self.logs[COMPILED] += f"The compiler for commit {COMMIT}, with inputs 12, has"
         gate = [{"name": "Get the commit", "conclusion": "success"}, {"name": ready.GATE, "conclusion": "success"}]
         parts = {f"part-{part}": {f"results-{part}-of-2.json": results} for part in (1, 2)}
@@ -261,7 +262,13 @@ class Ready(unittest.TestCase):
             ("empty results of the crates", empty(TESTS, "arm64", "results-1-of-1.json"), {}, {3}, "an empty result in `arm64`"),
             ("an empty night", empty_night, {}, {7}, "116 of 120 machines compared anything"),
             ("another compiler", lambda it: it.logs.update({SPEED: f"{'b' * 64}  build/rattle"}), {}, {0}, "another compiler"),
-            ("not from source", lambda it: it.jobs[COMPILED].pop(0), {}, {4}, "didn't start from source"),
+            (
+                "not from source",
+                lambda it: it.jobs[COMPILED][0]["steps"][0].update(conclusion="skipped"),
+                {},
+                {4},
+                "didn't start from source",
+            ),
             ("built another", lambda it: it.logs.update({COMPILED: f"{COMPILER}  build/rattle"}), {}, {4}, "built another commit"),
             ("no draft job", not_drafted, {}, {4}, "The job `draft`"),
             ("another file", lambda it: it.releases[0]["assets"][0].update(digest="sha256:3"), {}, {4, 6}, "aren't those of"),
@@ -444,9 +451,10 @@ case "$3" in {refused}) echo "refused $3"; exit 1 ;; READY.md|evidence.tar.gz) b
         self.assertIn("tests.yml: not given, and it says `cancelled`", text)
         self.assertNotIn("[51]", text)
 
-    def test_the_step_with_antts_own_tests_has_its_name(self):
-        text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        self.assertEqual(text.count(f"      - name: {ready.GATE}\n"), 1)
+    def test_the_steps_that_it_looks_for_have_their_names(self):
+        for file, name in (("tests.yml", ready.GATE), ("compiler.yml", ready.SOURCE)):
+            text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
+            self.assertEqual(text.count(f"      - name: {name}\n"), 1)
 
     def test_the_conditions_are_those_of_the_roadmap(self):
         part = (ROOT / "ROADMAP.md").read_text(encoding="utf-8").partition("## What 1.0 means\n")[2].partition("\n## ")[0]

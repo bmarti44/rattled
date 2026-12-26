@@ -43,6 +43,7 @@ REPOSITORY = "bmarti44/rattled"
 NIGHTS = 30
 KEPT = (".json", ".md", "SHA256SUMS")  # of an artifact. The rest is large, and nothing here reads it.
 GATE = "Run this part of AnTT's own gate"  # the step of tests.yml, which it skips if nothing there differs from main's
+SOURCE = "Build it from source"  # the step of compiler.yml, which it skips if it starts from an earlier compiler
 OWN_FILES = {"READY.md", "evidence.tar.gz"}  # what ready.yml adds to a draft
 # What nothing here can compute yet. Whoever closes one of these puts a computation in its place.
 LATER = {
@@ -117,6 +118,7 @@ class Run:
         jobs = github.all(f"actions/runs/{number}/jobs", "jobs")
         self.jobs = {job["name"]: job["conclusion"] for job in jobs}
         self.gate = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == GATE]
+        self.source = [step["conclusion"] for job in jobs for step in job.get("steps", ()) if step["name"] == SOURCE]
         # A run that was started again can have two artifacts of one name.
         listed = github.all(f"actions/runs/{number}/artifacts", "artifacts")
         self.artifacts = {it["name"]: it for it in sorted(listed, key=lambda it: it["created_at"])}
@@ -318,7 +320,7 @@ class Report:
     def row_4(self, row):
         source = self.run(row, "compiler.yml")
         if source:
-            row.needs(source.jobs.get("first") == "success", f"{source.name} didn't start from source")
+            row.needs(source.source == ["success"], f"{source.name} didn't start from source")
             row.needs(source.built == {self.commit}, f"{source.name} built another commit")
             if row.needs(self.compiler, f"{source.name} doesn't say which compiler it built"):
                 row.facts.append(f"built from source, the compiler has SHA-256 `{next(iter(self.compiler))}`")

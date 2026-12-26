@@ -47,4 +47,4 @@ Rattle is a Rust-like language whose contracts and proofs are written in AnTT, a
 
 ## The compiler
 
-It runs only on x86-64 Linux for now. Building it [from source](rattle/README.md#building-from-source) takes about two and a half hours, so check for `rattle/build/rattle` first. The workflow [Compiler](.github/workflows/compiler.yml) builds it on GitHub and publishes it in the prerelease `toolchain`.
+It runs only on x86-64 Linux for now. Building it [from source](rattle/README.md#building-from-source) takes two to three hours, so check for `rattle/build/rattle` first. The workflow [Compiler](.github/workflows/compiler.yml) builds it on GitHub and publishes it in the prerelease `toolchain`.
