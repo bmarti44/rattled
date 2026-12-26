@@ -62,3 +62,12 @@ fn generic<T: 'static>(_: T) { named::<(Of<T>, Twice<T>, Lent<T>)>() }
 fn shown_by_its_caller<T>(_: Twice<T>) { needs::<T>() }
 fn passes(x: &'static u8) { takes(None, x); gives(x); One::make(x); <Two<'static> as Takes<&u8>>::take(x) }
 fn shows(it: Twice<u8>) { shown_by_its_caller(it) }
+
+// A field's type may ask it of more than a parameter.
+
+trait Has { type Item; }
+impl<A> Has for (A,) { type Item = A; }
+struct Kept<M: Has>(Option<M::Item>) where M::Item: 'static;
+struct Wraps<M: Has>(Kept<M>);
+fn bad_wraps<'a>(_: &'a u8) { named::<Wraps<(&'a u8,)>>() }
+fn wraps() { named::<Wraps<(&'static u8,)>>() }
