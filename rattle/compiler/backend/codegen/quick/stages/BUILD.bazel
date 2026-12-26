@@ -1,7 +1,8 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: what every target shares comes from the crate `linked`.
+# Changed by the Rattled project: what every target shares comes from the crate `linked`, and only x86-64 has `x64_linking`.
 
+load("//bazel:instead.bzl", "on_x86")
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
@@ -17,7 +18,6 @@ rattle_library(
         "//compiler/backend/codegen/baseline/refinement:x64_refinement",
         "//compiler/backend/codegen/baseline:x64_backend",
         "//compiler/backend/codegen/common/interface:o3_interface",
-        "//compiler/backend/codegen/common/linking:x64_linking",
         "//compiler/backend/codegen/common/refinement:o3_refinement",
         "//compiler/backend/codegen/optimizing/run:wide_run",
         "//compiler/backend/codegen/quick/ir:flat_ir",
@@ -25,7 +25,9 @@ rattle_library(
         "//compiler/backend/x86/assembler",
         "//compiler/mir",
         "//library/std",
-    ],
+    ] + on_x86([
+        "//compiler/backend/codegen/common/linking:x64_linking",
+    ]),
 )
 
 theorem_test(

@@ -1,0 +1,101 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it declines every function, so it needs no tables.
+
+//! In place of the optimizing generator, which has no code for ARM64 yet. The baseline generator compiles
+//! what this declines.
+
+#![targets("x86_64-linux")]
+#![total(derives)]
+#![never_panics]
+
+ghost { from Rattle.o3_graph.specs.Halves use MayLower };
+ghost { from Rattle.o3_interface.specs.Compiled use IsCompiled };
+ghost { from RattleLemmas.Results use IfOk };
+
+use base::ItemId;
+use fallback::{Cause, Loss};
+use layout::Layouts;
+use mir::Function;
+use profile::Profile;
+use std::marker::Model;
+use std::sync::Arc;
+use x64_backend::{Compiled, Signatures};
+
+/// It holds the profile that the passes over MIR follow.
+#[derive(Drop)]
+pub struct Worker {
+    profile: Arc<Profile>,
+}
+
+impl Model for Worker {
+    ghost Value = { Unit {0} };
+
+    ghost Worker = {
+        λ profile. tt
+    };
+}
+
+#[derive(Clone, Copy)]
+pub struct Declined;
+
+impl Worker {
+    pub fn follow(&mut self, profile: Arc<Profile>) {
+        self.profile = profile;
+    }
+
+    /// What the first of them follows.
+    pub fn profile_of(workers: &[Worker]) -> Arc<Profile> {
+        match workers.first() {
+            Some(worker) => Arc::clone(&worker.profile),
+            None => Arc::new(Profile::none()),
+        }
+    }
+
+    pub fn several(wanted: usize) -> Vec<Worker> {
+        let mut workers = Vec::new();
+        while workers.len() < wanted {
+            workers.push(Worker {
+                profile: Arc::new(Profile::none()),
+            });
+        }
+        workers
+    }
+
+    pub fn compile<'a, level l>(
+        &mut self,
+        id: ItemId,
+        function: &'a Function<'a>,
+        layouts: &'a Layouts<'a>,
+        signatures: &'a Signatures<'a>,
+    ) -> Result<Compiled, Declined>
+    where
+        l >= 1,
+        logic l
+        ensures has_shapes { IfOk result λ _. MayLower function.now layouts.now }
+        ensures has_bytes { IfOk result λ it. 0 < length it.code.bytes }
+        ensures is_compiled {
+            IfOk result λ it. IsCompiled id function.now layouts.now signatures.now it.code it.slots
+        }
+    {
+        Err(Declined)
+    }
+
+    /// Why `compile` has just declined a function.
+    pub fn cause_of(&self, _declined: Declined) -> Cause {
+        Cause {
+            pass: "the optimizing generator",
+            reason: "it has no code for ARM64 yet",
+        }
+    }
+
+    /// It compiles nothing, so no function keeps values in its frame.
+    pub fn spilled(&self) -> u32 {
+        0
+    }
+
+    /// Nor does one lose anything in a pass.
+    pub fn unsimplified(&self) -> Option<(Loss, Cause)> {
+        None
+    }
+}

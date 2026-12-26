@@ -1,0 +1,106 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it declines every function, so it needs none of the steps.
+
+//! In place of the quick generator, which has no code for ARM64 yet. The baseline generator compiles
+//! what this declines.
+
+#![targets("x86_64-linux")]
+#![total(derives)]
+#![never_panics]
+
+ghost { from Rattle.flat.specs.CodeIn use IsCodeIn, IsKept };
+ghost { from Rattle.o3_graph.specs.Halves use MayLower };
+ghost { from Rattle.o3_interface.specs.Compiled use IsCompiled };
+ghost { from Rattle.specializer.specs.Handles use SameCode, specializer_in };
+ghost { from RattleLemmas.Options use IfSome };
+
+use base::ItemId;
+use fallback::Cause;
+use layout::Layouts;
+use mir::Function;
+use object::Code;
+use x64_backend::{Compiled, Signatures};
+
+#[derive(Drop)]
+pub struct Backend;
+
+impl Backend {
+    pub fn new() -> Backend {
+        Backend
+    }
+
+    /// `None` leaves the function to the one-pass backend.
+    pub fn compile<level l>(
+        &mut self,
+        id: ItemId,
+        function: &Function<'_>,
+        layouts: &Layouts<'_>,
+        signatures: &Signatures<'_>,
+    ) -> Option<Compiled>
+    where
+        l >= 1,
+        logic l
+        ensures has_shapes { IfSome result λ _. MayLower function.now layouts.now }
+        ensures has_bytes { IfSome result λ it. 0 < length it.code.bytes }
+        ensures is_compiled {
+            IfSome result
+              λ it. IsCompiled id function.now layouts.now signatures.now it.code it.slots
+        }
+    {
+        None
+    }
+
+    /// The same. This one has no use for a table.
+    pub fn compile_expecting<level l>(
+        &mut self,
+        id: ItemId,
+        function: &Function<'_>,
+        layouts: &Layouts<'_>,
+        signatures: &Signatures<'_>,
+        table: bool,
+    ) -> Option<Compiled>
+    where
+        l >= 1,
+        logic l
+        ensures has_shapes { IfSome result λ _. MayLower function.now layouts.now }
+        ensures has_bytes { IfSome result λ it. 0 < length it.code.bytes }
+        ensures is_compiled {
+            IfSome result
+              λ it. IsCompiled id function.now layouts.now signatures.now it.code it.slots
+        }
+    {
+        None
+    }
+
+    /// Why `compile` has just declined a function.
+    pub fn cause(&self) -> Cause {
+        Cause {
+            pass: "the flat backend",
+            reason: "it has no code for ARM64 yet",
+        }
+    }
+
+    /// The same for a function that needs no tables.
+    pub fn compile_code<level l>(
+        &mut self,
+        written: &mut specializer::Written<'_, '_>,
+    ) -> Option<Code>
+    where
+        l >= 1,
+        logic l
+        ensures same { SameCode written.old written.new }
+        ensures keeps { IsKept (specializer_in written.old) (specializer_in written.new) }
+        ensures is_compiled {
+            IfSome result λ it.
+              IsCodeIn (specializer_in written.old) (specializer_in written.new) written.old.code it
+        }
+    {
+        None
+    }
+
+    /// Whether `compile_code` has just declined code because it needs a table.
+    pub fn needs_table(&self) -> bool {
+        false
+    }
+}
