@@ -10,6 +10,7 @@ limits constants src/lib.rt
 link folder compiler/backend/link
 link types src/section.rt Section|Site
 link types src/elf/format.rt Segment
+link constants src/code.rt
 link constants src/elf/format.rt
 link constants src/elf.rt
 link constants src/elf/sections.rt
