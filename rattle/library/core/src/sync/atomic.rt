@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too, and the older names of new atomics.
 
 mod plain;
 mod updates;
@@ -9,6 +9,11 @@ pub use plain::{
     Atomic, AtomicBool, AtomicI8, AtomicI16, AtomicI32, AtomicI64, AtomicIsize, AtomicPtr, AtomicU8, AtomicU16,
     AtomicU32, AtomicU64, AtomicUsize,
 };
+
+/// Rust's older names for a new one.
+pub const ATOMIC_BOOL_INIT: AtomicBool = AtomicBool::new(false);
+pub const ATOMIC_ISIZE_INIT: AtomicIsize = AtomicIsize::new(0);
+pub const ATOMIC_USIZE_INIT: AtomicUsize = AtomicUsize::new(0);
 
 /// Every read acquires and every write releases, so only `SeqCst` differs from the rest.
 ///

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a mutex with a level has a guard of its own.
+// Changed by the Rattled project: a mutex with a level has a guard of its own, and `ONCE_INIT`.
 
 //! Sharing between threads.
 
@@ -26,7 +26,7 @@ pub(crate) use arc::{ArcInner, with_one_owner};
 pub use keyed_mutex::KeyedMutex;
 pub use lazy_lock::LazyLock;
 pub use mutex::{Condvar, Leveled, LeveledGuard, Listener, Mutex, MutexGuard, MutexGuardDyn, RefMutex, Unleveled};
-pub use once::Once;
+pub use once::{ONCE_INIT, Once};
 pub use once_lock::OnceLock;
 pub use rw_lock::{
     RefRwLock, RwLock, RwLockReadGuard, RwLockReadGuardDyn, RwLockWriteGuard, RwLockWriteGuardDyn, TryLockError,

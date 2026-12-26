@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `Builder` can be shown.
 
 //! Threads as the dialect has them. They have names, and no levels or contracts.
 //!
@@ -92,7 +93,7 @@ impl<T> Debug for JoinHandle<T> {
 // ---- Options
 
 /// If Linux refuses the thread, the closure is dropped and the result is `Err`.
-#[derive(Drop)]
+#[derive(Debug, Drop)]
 pub struct Builder {
     name: Option<String>,
     stack_size: usize,
