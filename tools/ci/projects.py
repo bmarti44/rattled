@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
 NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
 ENDED = ("EXIT CODE 1", "EXIT CODE 3")  # Bazel's, if a build or a test failed. With any other it broke off, or was stopped.
-MINUTES = 60  # for one project with one compiler
+MINUTES = 90  # for one project with one compiler
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
 WANTED = "let all = //... in tests($all) + (kind(' rule$', $all) except attr(tags, '\\bmanual\\b', $all))"
@@ -54,10 +54,16 @@ def build(folder, checkout, work, name):
         if not hoped:
             return {"bazelisk query": {"status": "NO TARGETS"}}
         names.write_text("\n".join(hoped), encoding="utf-8")
-        events.write_text("", encoding="utf-8")
         verb = "test" if "PASSED" in hoped.values() else "build"
         options = [f"--target_pattern_file={names}", f"--build_event_json_file={events}", f"--disk_cache={work / 'cache'}"]
-        ended = bazel(folder, log, rattle, MINUTES, verb, *options, stdout=log).returncode
+        before = time.monotonic()
+        # Which proofs are killed for lack of memory is chance. So what is left then builds again, one step at a time.
+        for alone in [], ["--jobs=1"]:
+            events.write_text("", encoding="utf-8")
+            left = MINUTES - int((time.monotonic() - before) / 60)
+            ended = bazel(folder, log, rattle, max(left, 1), verb, *options, *alone, stdout=log).returncode
+            if "failed: (Killed)" not in Path(log.name).read_text(encoding="utf-8", errors="replace"):
+                break
     found = results(events, hoped, ended)
     subprocess.run(["bazelisk", "clean", "--expunge"], cwd=folder, capture_output=True)
     return found
