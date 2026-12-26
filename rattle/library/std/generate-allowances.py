@@ -61,6 +61,22 @@ OWN = {
     "process::starting::search": ["fstatat", "start_process"],
 }
 
+# Functions that only macOS has. `named_calls` finds the others of `os::macos::named`.
+MORE = {
+    "fs::file::listing::impl-File::call_listing": ["getattrlistbulk"],
+    "os::macos::named::close_both_on_exec": NEW_DESCRIPTOR,
+    "os::macos::named::close_on_exec": ["fcntl_setfd"],
+    "os::macos::named::is_regular": ["fstat"],
+    "os::macos::named::outcome": ["getsockopt_error", "poll"],
+}
+
+
+def named_calls():
+    """What each function of `os::macos::named` may call that has the name of one of Linux's calls."""
+    text = (RATTLE / "targets/os/macos/std/src/os/macos/named.rt").read_text()
+    names = re.findall(r"^pub\(crate\) fn (\w+)", text, re.MULTILINE)
+    return {f"os::macos::named::{name}": INSTEAD.get(name, [name]) for name in names}
+
 
 def main():
     [system] = sys.argv[1:]
@@ -68,20 +84,26 @@ def main():
     shapes = (RATTLE / "logic/macos/signatures/src/Shapes.antt").read_text()
     known = set(re.findall(r'^\s*\(?"(\w+)"', shapes, re.MULTILINE)) | {"start_process"}
 
+    def line(path, calls):
+        assert known.issuperset(calls), (path, set(calls) - known)
+        listed = ", ".join(f'"{call}"' for call in sorted(calls))
+        return f'  ("{path}", calls_named [ {listed} ]),\n'
+
     def entry(found):
         path, names = found[1], re.findall(r'"(\w+)"', found[2])
         calls = OWN.get(path) or {call for name in names for call in INSTEAD.get(name, [name])}
         if path in OWN and not OWN[path]:
             return ""
-        assert known.issuperset(calls), (path, set(calls) - known)
-        listed = ", ".join(f'"{call}"' for call in sorted(calls))
-        return f'  ("{path}", calls_named [ {listed} ]),\n'
+        return line(path, calls)
 
     text = (STD / "specs/Allows.antt").read_text()
     entries = text.count("calls_named [")
     text, count = re.subn(r'  \("([^"]+)", calls_named \[([^\]]*)\]\),\n', entry, text)
     assert count == entries
     text = re.sub(r'  \("os::linux::.*\n', "", text)
+    more = '  ("os::macos::named", no_more),\n'
+    more += "".join(line(*it) for it in sorted((named_calls() | MORE).items()))
+    text = text.replace("allowances = [\n", "allowances = [\n" + more, 1)
     text = text.replace(
         "\n\n",
         "\n-- `library/std/generate-allowances.py macos` wrote this file from `library/std/specs/Allows.antt`.\n\n",

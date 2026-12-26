@@ -1,0 +1,48 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// From roscopeco/rattle at 3730cd798, with our changes.
+// Changed by the Rattled project: this is `library/std/src/fs/file/listing.rt` for macOS.
+
+//! How a file that is a directory gets its next entries. `call_listing` is proved by hand. The answer is macOS's: how
+//! many entries there are, and not how many bytes.
+
+use crate::fs::File;
+use crate::intrinsics;
+use crate::intrinsics::calls::LISTING;
+
+impl File {
+    #[partial]
+    pub(super) fn call_read_entries(&mut self, buffer: &mut [u8], size: u32) -> isize
+        requires allowed {
+            specs.fs.MayDo File-ghosts.allows self.old.session (specs.control.IsListing self.old.descriptor size)
+        }
+        requires not_empty { 0 < size }
+        requires is_size { length buffer.old ≡ size }
+        ensures {
+            specs.control.Did self.old self.new (specs.control.IsListing self.old.descriptor size)
+              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
+        }
+        panics_only_if { ⊥ }
+    {
+        self.call_listing(&LISTING, buffer, size as usize)
+    }
+
+    #[partial]
+    fn call_listing(&mut self, attributes: &[u8], buffer: &mut [u8], size: usize) -> isize
+        requires allowed {
+            specs.fs.MayDo File-ghosts.allows self.old.session (specs.control.IsListing self.old.descriptor size)
+        }
+        requires listing { attributes.now ≡ specs.system.listed_attributes }
+        requires not_empty { 0 < size }
+        requires is_size { length buffer.old ≡ size }
+        ensures {
+            specs.control.Did self.old self.new (specs.control.IsListing self.old.descriptor size)
+              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
+        }
+        panics_only_if { ⊥ }
+    {
+        let asked = attributes.as_ptr();
+        let start = buffer.as_mut_ptr();
+        unsafe { intrinsics::getattrlistbulk(self.descriptor, asked, start, size, 0) }
+    }
+}
