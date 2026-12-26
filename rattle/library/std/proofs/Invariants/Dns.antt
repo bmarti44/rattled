@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the records are gone through more than once.
 
 -- The loops that read a name server's answer.
 from RattleGenerated.Prelude use ThisTarget
@@ -16,7 +17,11 @@ net-dns-message-repeats_question = record {
 }
 
 abbrev pub net-dns-message-addresses : asked_for.net-dns-message-addresses-given
-net-dns-message-addresses = record { loop-left = λ _. Unit {0}; loop-left-measure = λ now. now.left }
+net-dns-message-addresses = record {
+  passes = λ _. Unit {0};
+  loop-left = λ _. Unit {0};
+  loop-left-measure = λ now. now.left;
+}
 
 abbrev pub net-dns-message-after_name : asked_for.net-dns-message-after_name-given
 net-dns-message-after_name = record {
