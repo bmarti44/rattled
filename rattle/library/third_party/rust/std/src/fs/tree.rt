@@ -1,6 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: a path that is passed by value lives until the function returns,
-// as in Rust; it names the system by `os::system`.
+// as in Rust; it takes the system's calls and numbers from `os::system`.
 
 //! Making and removing directories.
 
@@ -17,10 +17,10 @@ use crate::os::system;
 use crate::path::RefPath;
 use crate::vec::Vec;
 
-const O_NOFOLLOW: u32 = 0o400000;
+const O_NOFOLLOW: u32 = system::numbers::O_NOFOLLOW;
 
 const NOT_A_DIRECTORY: i32 = 20;
-const IS_A_LINK: i32 = 40;
+const IS_A_LINK: i32 = system::numbers::ELOOP;
 
 #[partial]
 #[never_panics]

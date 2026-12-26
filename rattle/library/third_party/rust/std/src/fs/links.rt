@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: a path that is passed by value lives until the function returns,
-// as in Rust; it names the system by `os::system`.
+// as in Rust; it takes the system's calls and numbers from `os::system`.
 
 //! Hard and symbolic links.
 
@@ -25,8 +25,8 @@ use crate::path::{PathBuf, RefPath};
 use crate::vec::Vec;
 
 /// Linux's own limit for one path.
-const MAX_LINKS: u32 = 40;
-const TOO_MANY_LINKS: i32 = 40;
+const MAX_LINKS: u32 = system::numbers::MAXSYMLINKS;
+const TOO_MANY_LINKS: i32 = system::numbers::ELOOP;
 
 #[partial]
 #[never_panics]

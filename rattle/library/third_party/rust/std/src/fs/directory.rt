@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns,
+// as in Rust; it takes Linux's numbers from `os::linux`.
 
 //! Listing a directory. No contract describes these calls, so a program with a claim uses `Logged::read_entries`.
 
@@ -19,7 +20,7 @@ use crate::vec::Vec;
 use crate::sync::Arc;
 use crate::{intrinsics, mem};
 
-pub(super) const O_DIRECTORY: u32 = 0o200000;
+pub(super) const O_DIRECTORY: u32 = linux::numbers::O_DIRECTORY;
 
 const BUFFER_BYTES: u32 = 4096;
 

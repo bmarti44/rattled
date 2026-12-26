@@ -6,9 +6,11 @@
 //
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: Rust's non-exhaustive types are so here too.
+// Changed by the Rattled project: Rust's non-exhaustive types are so here too; it takes the
+// system's numbers from `os::system`.
 
 use crate::fmt::{self, Debug, Display, Formatter};
+use crate::os::system::numbers;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
@@ -104,7 +106,7 @@ impl Display for ErrorKind {
     }
 }
 
-/// The kind of the error that Linux gives this number.
+/// The kind of the error that the system gives this number. Those with a plain number have it on every system.
 pub(super) fn kind_of(code: i32) -> ErrorKind
     ensures { specs.errors.IsKindOf (specs.io.error_number (Some code)) result }
 {
@@ -113,7 +115,7 @@ pub(super) fn kind_of(code: i32) -> ErrorKind
         2 => ErrorKind::NotFound,
         4 => ErrorKind::Interrupted,
         7 => ErrorKind::ArgumentListTooLong,
-        11 => ErrorKind::WouldBlock,
+        numbers::EAGAIN => ErrorKind::WouldBlock,
         12 => ErrorKind::OutOfMemory,
         13 => ErrorKind::PermissionDenied,
         16 => ErrorKind::ResourceBusy,
@@ -129,23 +131,23 @@ pub(super) fn kind_of(code: i32) -> ErrorKind
         30 => ErrorKind::ReadOnlyFilesystem,
         31 => ErrorKind::TooManyLinks,
         32 => ErrorKind::BrokenPipe,
-        35 => ErrorKind::Deadlock,
-        36 => ErrorKind::InvalidFilename,
-        38 => ErrorKind::Unsupported,
-        39 => ErrorKind::DirectoryNotEmpty,
-        95 => ErrorKind::Unsupported,
-        98 => ErrorKind::AddrInUse,
-        99 => ErrorKind::AddrNotAvailable,
-        100 => ErrorKind::NetworkDown,
-        101 => ErrorKind::NetworkUnreachable,
-        103 => ErrorKind::ConnectionAborted,
-        104 => ErrorKind::ConnectionReset,
-        107 => ErrorKind::NotConnected,
-        110 => ErrorKind::TimedOut,
-        111 => ErrorKind::ConnectionRefused,
-        113 => ErrorKind::HostUnreachable,
-        116 => ErrorKind::StaleNetworkFileHandle,
-        122 => ErrorKind::QuotaExceeded,
+        numbers::EDEADLK => ErrorKind::Deadlock,
+        numbers::ENAMETOOLONG => ErrorKind::InvalidFilename,
+        numbers::ENOSYS => ErrorKind::Unsupported,
+        numbers::ENOTEMPTY => ErrorKind::DirectoryNotEmpty,
+        numbers::EOPNOTSUPP => ErrorKind::Unsupported,
+        numbers::EADDRINUSE => ErrorKind::AddrInUse,
+        numbers::EADDRNOTAVAIL => ErrorKind::AddrNotAvailable,
+        numbers::ENETDOWN => ErrorKind::NetworkDown,
+        numbers::ENETUNREACH => ErrorKind::NetworkUnreachable,
+        numbers::ECONNABORTED => ErrorKind::ConnectionAborted,
+        numbers::ECONNRESET => ErrorKind::ConnectionReset,
+        numbers::ENOTCONN => ErrorKind::NotConnected,
+        numbers::ETIMEDOUT => ErrorKind::TimedOut,
+        numbers::ECONNREFUSED => ErrorKind::ConnectionRefused,
+        numbers::EHOSTUNREACH => ErrorKind::HostUnreachable,
+        numbers::ESTALE => ErrorKind::StaleNetworkFileHandle,
+        numbers::EDQUOT => ErrorKind::QuotaExceeded,
         _ => ErrorKind::Uncategorized,
     }
 }

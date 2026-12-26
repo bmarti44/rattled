@@ -1,14 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns,
+// as in Rust; it takes the system's numbers from `os::system`.
 
 use crate::fs::file::AT_FDCWD;
 use crate::fs::path::{Terminated, done};
 use crate::fs::{AsPath, File};
 use crate::intrinsics;
 use crate::io;
+use crate::os::system::numbers;
 
-pub(super) const AT_REMOVEDIR: u32 = 0x200;
+pub(super) const AT_REMOVEDIR: u32 = numbers::AT_REMOVEDIR;
 
 #[partial]
 #[unconfined]

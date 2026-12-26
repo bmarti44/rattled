@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program that goes wrong hears why, and `try_monotonic` says
-// what it reads; it names the system by `os::system`.
+// what it reads; it takes the system's calls and numbers from `os::system`.
 
 //! Linux's clocks, and its forms of a time.
 
@@ -12,7 +12,7 @@ use crate::os::fd::checked;
 use crate::os::system;
 
 const CLOCK_REALTIME: u32 = 0;
-const CLOCK_MONOTONIC: u32 = 1;
+const CLOCK_MONOTONIC: u32 = system::numbers::CLOCK_MONOTONIC;
 
 const SIGN_BIT: u64 = 0x8000_0000_0000_0000;
 
