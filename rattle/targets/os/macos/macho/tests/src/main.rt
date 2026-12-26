@@ -1,0 +1,36 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Writes one program for macOS: OUTPUT CODE ENTRY CONSTANTS ROOM ZEROS NAME LIBRARY FUNCTION..
+//!
+//! CODE is a file. The numbers are where the code starts, from the image's start, how many bytes the constants have, how
+//! many they take in memory, and how many the variables take. The first variable is 41, and the others are zero. LIBRARY
+//! is the path of another library than macOS's own, which the last function is from, or `-`.
+
+#![dialect(Rust)]
+
+use arm64_macho::{Image, Segment};
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    assert!(words.len() > 8, "there have to be eight words and a function");
+    let number = |at: usize| words[at].parse::<u64>().unwrap();
+
+    let code = std::fs::read(words[1].as_str()).unwrap();
+    let first = 41u64.to_le_bytes();
+    let constants = vec![7u8; number(3) as usize];
+    let functions: Vec<&str> = words[8..].iter().map(|it| it.as_str()).collect();
+    let library = if words[7].as_str() == "-" { None } else { Some(words[7].as_str()) };
+    let own = if library.is_none() { functions.len() } else { functions.len() - 1 };
+    let image = Image {
+        constants: Segment { bytes: &constants, size: number(4) },
+        code: Segment { bytes: &code, size: code.len() as u64 },
+        variables: Segment { bytes: &first, size: number(5) },
+        entry: number(2),
+        imports: &functions[..own],
+        library,
+        foreign: &functions[own..],
+        name: words[6].as_str(),
+    };
+    std::fs::write(words[0].as_str(), &arm64_macho::write(&image).unwrap()).unwrap();
+}
