@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- Parsing integers in any radix.
 from RattleGenerated.Prelude use ThisTarget
@@ -10,11 +11,10 @@ use Rattle.core.crate.needs {𝓁} as needs
 from Rattle.core.crate.proofs.Values.Radix.Lemmas use
     and_then, at_end, at_least, at_no_digit, halves, one_more, parses_decimal_integer,
     parses_decimal_natural, passes_64
-from Rattle.core.crate.proofs.Values.Text.Str {𝓁} use drop_at
 from Rattle.core.specs.Text.Char use digit_value
 from Rattle.core.specs.Numbers.Decimal use minus
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
 from Rattle.core.specs.Numbers.Digits use leading_value
 from Rattle.core.specs.Numbers.Radix use
     AreDigits, EndAlike, IsNumeral, IsSigned, ReadsAs, value_after
@@ -38,7 +38,7 @@ after_minus : (radix : ℕ) (text : List ℕ) (n : ℕ)
     → get_elem? text 0 ≡ some minus
     → ¬ (ReadsAs radix text n) × (IsSigned radix minus text n ↔ IsNumeral radix (drop 1 text) n)
 after_minus _ text _ small e =
-    let is = drop_at text 0 minus e in
+    let is = drop_next text 0 e in
     (λ reads. grind only (small, is, reads), (λ signed. grind only (is, signed),
       λ numeral. (drop 1 text, is, numeral)))
 
@@ -145,7 +145,7 @@ mod _ (radix value index : ℕ) (digits : List ℕ) where
       → EndAlike radix value (drop index digits) 0 digits
       → ¬ (AreDigits radix digits) × (leading_value radix 0 digits ≡ value)
   stuck byte is no_digit alike =
-      at_no_digit radix value byte _ digits no_digit (rw (drop_at digits index byte is) at alike)
+      at_no_digit radix value byte _ digits no_digit (rw (drop_next digits index is) at alike)
 
 -- A digit more, on the way from `first` with `text` left.
 stepped : (radix value index byte digit first : ℕ) (digits text : List ℕ)
@@ -157,7 +157,7 @@ stepped : (radix value index byte digit first : ℕ) (digits text : List ℕ)
 stepped radix value index byte _ first digits text is same small alike =
     rw same (
       and_then radix _ value first _ (byte ∷ drop (index + 1) digits) text
-        (one_more radix value byte _ (omega only (same, small))) (rw (drop_at digits index byte is) at alike))
+        (one_more radix value byte _ (omega only (same, small))) (rw (drop_next digits index is) at alike))
 
 pub str-parse-radix-parse_digits-returns-then-digit-radix-clause-parses :
     needs.str-parse-radix-parse_digits-returns-then-digit-radix-clause-parses-goal
@@ -284,7 +284,7 @@ pub str-parse-radix-wide-impl-Run-at-returns-clause-empty :
 str-parse-radix-wide-impl-Run-at-returns-clause-empty it =
     λ same. elim it.after-loop-index.branch [
       | inl way ↦
-          let is = rw same at (drop_at it.args.digits.now _ _ way.element-digits.is) in
+          let is = rw same at (drop_next it.args.digits.now _ way.element-digits.is) in
           let no_digit : it.args.radix ≤ digit_value way.element-digits.value =
             omega only (way.digit_value-digit.ensures.value, way.if-digit-radix.is) in
           (λ are. grind only (is, no_digit, are), λ n. grind only (is, no_digit))
