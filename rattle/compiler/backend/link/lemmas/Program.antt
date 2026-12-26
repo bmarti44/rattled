@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the program is in memory whichever system loaded it.
 
 -- The linker's steps add up to its spec.
 
@@ -8,7 +9,7 @@ from Rattle.base.specs.Text use Bytes
 from Rattle.limits.specs.TheConstants use MAX_NAME_BYTES, MAX_OFFSET
 from Rattle.link.specs.Internal.Bytes use HasAt
 from Rattle.link.specs.Internal.Contents use IsContentsOf
-from Rattle.link.specs.Internal.Elf use CanWrite, MapsBody, body_of, padded
+from Rattle.link.specs.Internal.Elf use CanWrite, MapsImage, body_of, padded
 from Rattle.link.specs.Internal.Layout use IsLayoutOf, address_in, find
 from Rattle.link.specs.Internal.References use HasReferences, IsKnownBy
 from Rattle.link.specs.Internal.Sections use
@@ -29,7 +30,8 @@ from Rattle.link.specs.Lemmas.Sections use
 from Rattle.link.specs.Link use
     CanLink, Defines, MayUse, all_relocations, declared_symbols, definitions_of, is_cache, is_code,
     is_from_runtime, locals_footprint, name_size, slot_size
-from Rattle.link.specs.Memory use HasProgram, bytes_at, initial_bytes
+from Rattle.link.specs.Loading use Rights
+from Rattle.link.specs.Memory use HasImage, bytes_at, initial_bytes
 from Rattle.link.specs.Placement use AreTogether, IsInRange
 from Rattle.link.specs.Types.Layout use Layout
 from Rattle.link.types use
@@ -44,7 +46,6 @@ from Rattle.object.types use
 from RattleLemmas.Lists use get_or_zero, sum_by
 from RattleLemmas.Options use IsSome
 from RattleLemmas.Quantifiers use All, Contains
-from X86User.Linux.Execve.Loaded use ProcessImage
 from native.Bool use eqb
 from native.List use get_or, get_or-eq_default, length, length-append, length-replicate, replicate
 from std.Bool use Bool, cond, false, true
@@ -256,16 +257,15 @@ mod _ {layout : Layout} {pointers rodata text variables : Bytes} (objects : List
             (item_is_in_section is_layout k d inside));
   }
 
-  pub has_program : {process : ProcessImage}
+  pub has_image : {has : ℕ → Rights → Bytes → Type 0} {starts_at : ℕ → Type 0}
       → (has_near (all_relocations (definitions_of objects)) ≡ true
           → padded_total layout.sizes ≤ MAX_OFFSET)
-      → MapsBody layout.sizes
+      → MapsImage has starts_at layout.sizes
           (address_in layout (Runtime Start))
           (body_of layout.sizes pointers rodata text variables)
-          process
-      → HasProgram objects process
+      → HasImage has starts_at objects
   unfolding address_in
-  has_program reaches maps = record {
+  has_image reaches maps = record {
     base = maps.base;
     offset = address_in layout;
     has_bounds = record {
