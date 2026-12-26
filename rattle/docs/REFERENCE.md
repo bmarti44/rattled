@@ -133,7 +133,7 @@ Such a program, in either dialect, also checks its machine as it starts:
 - **The processor,** and that the system has enabled it. Without AVX2, or another part of x86-64-v3 that the compiler uses, the program ends with one line on standard error and status 127, as glibc's loader does if it can't start a program.
 - **Descriptors 0, 1 and 2.** If one is closed, it opens `/dev/null` there, as Rust does, so that no file of the program's takes that number. If it can't, it ends in the same way. This takes the system calls `fcntl` and `open`. If a filter makes `fcntl` fail, a closed descriptor stays closed, and nothing says so.
 
-[A library](../compiler/backend/abi/ffi/README.md#a-library) checks only the processor, and then ends its host. A proved program checks neither, not even with a conditional verdict: [its theorem assumes both](THREAT_MODEL.md#the-machine).
+[A library](../compiler/backend/abi/ffi/README.md#a-library) checks only the processor, and then ends its host. A proved program checks neither: [its theorem assumes both](THREAT_MODEL.md#the-machine). Nor does one with a conditional verdict, whose theorem is only about its MIR.
 
 Nothing checks a contract while the program runs. So between crates, what only a proof can show needs `unsafe`, and you vouch for it as in Rust:
 
@@ -532,9 +532,9 @@ A destructor is `fn drop(&mut self) { .. }`. Only the compiler calls it, and it 
 
 Nothing unwinds, no destructor runs, and the process dies by `SIGILL`. Most panics print a message to standard error first. What it says depends on the crate that panics:
 
-- **In a program without proofs,** each of your crates [that has checks](#a-program-without-proofs) says where it panics, as in `panicked at src/main.rt:12:9:`. On the next line comes the reason. `panic!`, `assert!` and their like print their message as it stands in the source, with its holes: `no room for {count}`. Without one, they print `explicit panic` or `assertion failed`.
-- **In [an unconfined crate](#contracts),** proved or not, they fill the holes, and `expect` and `unwrap` show the value of an `Err`. The place is there too. `#[unconfined]` on `main` doesn't make a crate one.
-- **In any other crate,** they print nothing, and other panics print their reason without a place.
+- **In [an unconfined crate](#contracts),** proved or not, it says where, as in `panicked at src/main.rt:12:9:`, and the reason comes on the next line. `panic!`, `assert!` and their like print their message with its holes filled, and `expect` and `unwrap` show the value of an `Err`. `#[unconfined]` on `main` doesn't make a crate one.
+- **In any other crate [that has checks](#a-program-without-proofs),** as all of yours do in a program without proofs that isn't `unchecked`, it says where too. But `panic!`, `assert!` and their like print their message as it stands in the source: `no room for {count}`. Without one, they print `explicit panic` or `assertion failed`.
+- **In the rest,** they print nothing, and other panics print their reason without a place.
 
 In every crate, a panic inside the standard library has a place only if the library passes on its caller's, as `unwrap`, `expect` and indexes of slices do. The message about a range doesn't say its bounds. More would change the library's code, which proved programs contain too.
 

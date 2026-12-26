@@ -400,7 +400,7 @@ Of the 100 most downloaded libraries, 21 compile so, if those of 2015 and 2018 a
 | 46 | [A type of its own with no size](#what-has-no-size); `str`, `[T]` or a `dyn` as a trait's or a type's argument; an impl of a library's trait for one of them | A type that holds a reference or a `Box`, and an impl for that |
 | 31 | [A constant that depends on a generic parameter](#limits) | A function |
 | 29 | [A method that needs a proof](#what-still-needs-a-proof), such as an iterator's own `count` or `nth` | Leave it out. An `unsafe impl` works here if you can answer for it, but Rust itself refuses it |
-| 29 | [A raw pointer to a `[T]`](#limits), a `str` or a `dyn` | A pointer to the first element, and a length |
+| 29 | [A raw pointer to a `[T]`](#limits), a `str` or a `dyn` | For a `[T]` or a `str`, a pointer to the first element, and a length |
 | 25 | [An override of a `final` method](#limits), such as `fold` or `clone_from` | Leave it out |
 | 18 | [Procedural macros and build scripts](../../docs/REFERENCE.md#what-is-missing) | What they write, as a file |
 | 16 | [`union`](#limits) | |
