@@ -65,7 +65,7 @@ impl File {
         let len = path.len();
         let start = path.as_ptr();
         let buffer = status.as_mut_ptr();
-        unsafe { intrinsics::newfstatat(AT_FDCWD, start, buffer, 0, len) }
+        unsafe { intrinsics::fstatat(AT_FDCWD, start, buffer, 0, len) }
     }
 }
 

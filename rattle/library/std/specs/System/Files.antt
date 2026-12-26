@@ -11,7 +11,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ
 from Prim.Native.String use String
-from Rattle.std.specs.System.Chosen use AT_FDCWD
+from Rattle.std.specs.System.Chosen use AT_FDCWD, by_descriptor_calls, by_path_calls, no_file_calls
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Known use MayBe, Session
 from RattleDescriptions.Io.Sessions use Log, OfLastStep, Preserves, history, is_start, then_call
@@ -44,11 +44,10 @@ is_among call = any λ (name : String). is_named name call.request.name
 abbrev pub naming : Exchange → Naming
 naming call =
     cond
-      (is_among call [ "read", "write", "close", "fstat", "fsync", "fdatasync", "ftruncate", "lseek",
-        "pread64", "pwrite64", "getdents64" ])
+      (is_among call by_descriptor_calls)
       by_descriptor
-      (cond (is_among call [ "renameat2", "unlinkat", "newfstatat", "mkdirat" ]) by_path (
-        cond (is_among call [ "clock_gettime", "clock_getres", "nanosleep", "clock_nanosleep", "getrandom" ])
+      (cond (is_among call by_path_calls) by_path (
+        cond (is_among call no_file_calls)
           no_file unlisted))
 
 -- The first of these is the descriptor.
