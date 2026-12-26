@@ -325,13 +325,15 @@ def main(compiler, folder, part, *targets):
 
     every = rules(f'kind("_test rule$", set({" ".join(targets)}))')
     tests = {name: test for name, test in every.items() if programs_of(test) is not None}
-    others = Counter(test["kind"] for name, test in every.items() if name not in tests)
+    others = {name: test["kind"] for name, test in every.items() if name not in tests}
     programs = rules(f"set({' '.join({label for test in tests.values() for label in programs_of(test)})})")
     chosen, refused = choose(tests, programs)
     print(f"{len(every)} tests, of which {len(tests)} run programs, and {len(chosen)} of those are compiled here")
     count(refused)
     left_out = {name: why for name, why in refused.items() if why != TWIN}
-    print("not looked at:", ", ".join(f"{number} {kind}" for kind, number in others.most_common()))
+    print("not looked at:", ", ".join(f"{number} {kind}" for kind, number in Counter(others.values()).most_common()))
+    # Without the tag `runs_program`, one of the shell's may still run a program, so these have their names here.
+    print("of the shell's:", ", ".join(sorted(name for name, kind in others.items() if kind == "sh_test")))
 
     number, parts = map(int, part.split("/"))
     names = sorted(chosen)
