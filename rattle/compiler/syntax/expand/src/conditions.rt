@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a build says whether a crate's code has checks, and proofs.
+// Changed by the Rattled project: a build says whether a crate's code has checks, and proofs, and
+// `gen` is a name before the edition of 2024.
 
 //! The conditions of `cfg`. The target fixes all but `test`, `debug_assertions` and the features.
 
@@ -73,6 +74,11 @@ impl Configuration {
 
     /// Whether some temporaries are dropped later.
     pub fn has_late_temporaries(&self) -> bool {
+        self.edition < 2024
+    }
+
+    /// Whether `gen` is a name in its `.rs` files, as it is before the edition of 2024.
+    pub fn has_gen_as_name(&self) -> bool {
         self.edition < 2024
     }
 
