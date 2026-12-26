@@ -6,7 +6,7 @@
 use crate::io::Result;
 use crate::io::reading::ended_early;
 use crate::os::fd::checked;
-use crate::os::linux;
+use crate::os::system;
 
 /// Fills the buffer with bytes from Linux's `getrandom`, or gives an error. It makes no other system call, and may wait
 /// until the machine has gathered enough randomness after its start.
@@ -41,5 +41,5 @@ fn draw(buffer: &mut [u8]) -> Result<usize>
     always io { specs.io.Own (specs.random.Asks (length buffer.old) io.old) io.log }
     ensures io { specs.random.Draws io.old buffer.old buffer.new result io.new }
 {
-    checked(linux::getrandom(buffer, 0))
+    checked(system::getrandom(buffer, 0))
 }

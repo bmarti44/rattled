@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program that goes wrong hears why.
+// Changed by the Rattled project: a program that goes wrong hears why; it names the system by
+// `os::system`.
 
 use core::time::Duration;
 use crate::io;
 use crate::os::fd::checked;
-use crate::os::linux;
+use crate::os::system;
 use crate::time::encoded;
 
 const INTERRUPTED: isize = -4;
@@ -27,7 +28,7 @@ pub fn try_sleep(duration: Duration) -> io::Result<()> {
     let mut left = encoded(duration.as_secs(), duration.subsec_nanos());
     loop {
         let asked = left;
-        let answer = linux::nanosleep(Some(&asked), Some(&mut left));
+        let answer = system::nanosleep(Some(&asked), Some(&mut left));
         if answer != INTERRUPTED {
             checked(answer)?;
             return Ok(());

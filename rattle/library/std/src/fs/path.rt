@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
-// and the contracts say more of a string that isn't refused, and of one that is.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns,
+// as in Rust, and the contracts say more of a string that isn't refused, and of one that is; it
+// names the system by `os::system`.
 
 use crate::fs::AsPath;
 use crate::io::{self, Errno, Error, message};
@@ -70,18 +71,18 @@ impl Terminated {
         self.string.as_slice()
     }
 
-    /// The same, for `os::linux`.
+    /// The same, for `os::system`.
     pub(super) fn string_for_linux(&self) -> &[u8]
         requires { specs.fs.IsString self.now.string }
-        ensures { specs.linux.is_string result.now ≡ true }
+        ensures { specs.system.is_string result.now ≡ true }
     {
         self.string.as_slice()
     }
 
-    /// The string, for `os::linux`, unless it was refused.
+    /// The string, for `os::system`, unless it was refused.
     pub(super) fn accepted(self) -> io::Result<Vec<u8>>
         requires { specs.fs.IsString self.string }
-        ensures { (bytes : List ℕ) → result ≡ Ok bytes → specs.linux.is_string bytes ≡ true }
+        ensures { (bytes : List ℕ) → result ≡ Ok bytes → specs.system.is_string bytes ≡ true }
         ensures if_accepted {
             elim result [ Ok bytes ↦ (self.refusal ≡ None) × (bytes ≡ self.string) | Err _ ↦ ¬ (self.refusal ≡ None) ]
         }
@@ -122,7 +123,7 @@ impl Terminated {
 /// The two specs define a string differently.
 fn for_linux(string: Vec<u8>) -> Vec<u8>
     requires { specs.fs.IsString string }
-    ensures { (specs.linux.is_string result ≡ true) × (result ≡ string) }
+    ensures { (specs.system.is_string result ≡ true) × (result ≡ string) }
 {
     string
 }

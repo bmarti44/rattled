@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `try_now` says what it reads.
+// Changed by the Rattled project: `try_now` says what it reads; it names the system by
+// `os::system`.
 
 use core::ops::{Add, AddAssign, Sub, SubAssign};
 use core::time::Duration;
@@ -17,7 +18,7 @@ impl Instant {
     #[partial]
     #[unconfined]
     pub fn now() -> Instant
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock true) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock true) io.old) io.log }
         ensures io { specs.time.Reads true io.old io.new λ now. specs.time.instant result ≡ now }
     {
         Instant(Reading::now(true))
@@ -28,7 +29,7 @@ impl Instant {
     #[never_panics]
     #[unconfined]
     pub fn try_now() -> io::Result<Instant>
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock true) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock true) io.old) io.log }
         ensures io { specs.time.Asks true io.old io.new λ now. specs.time.at_if_ok specs.time.instant result ≡ now }
     {
         Ok(Instant(Reading::try_monotonic()?))
@@ -37,7 +38,7 @@ impl Instant {
     #[partial]
     #[unconfined]
     pub fn elapsed(&self) -> Duration
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock true) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock true) io.old) io.log }
         ensures io {
             specs.time.Reads true io.old io.new λ now. specs.duration.nanos result ≡ now - specs.time.instant self.now
         }

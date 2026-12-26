@@ -1,11 +1,12 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a program that goes wrong hears why.
+// Changed by the Rattled project: a program that goes wrong hears why; it names the system by
+// `os::system`.
 
 use core::mem::ManuallyDrop;
 use crate::fmt::{self, Debug, Formatter};
 use crate::io::{self, Error};
 use crate::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, RawFd};
-use crate::os::linux;
+use crate::os::system;
 
 const F_DUPFD_CLOEXEC: u32 = 1030;
 
@@ -37,7 +38,7 @@ impl OwnedFd {
     #[never_panics]
     #[unconfined]
     pub(super) fn copy_of(descriptor: u32) -> io::Result<OwnedFd> {
-        OwnedFd::from_answer(linux::fcntl_dupfd_cloexec(descriptor, F_DUPFD_CLOEXEC, FIRST_COPY))
+        OwnedFd::from_answer(system::fcntl_dupfd_cloexec(descriptor, F_DUPFD_CLOEXEC, FIRST_COPY))
     }
 
     #[partial]
@@ -53,7 +54,7 @@ impl Drop for OwnedFd {
     #[never_panics]
     #[unconfined]
     fn drop(&mut self) {
-        unsafe { linux::close(self.descriptor) };
+        unsafe { system::close(self.descriptor) };
     }
 }
 

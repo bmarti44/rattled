@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the system from `System.Chosen`.
 
 -- A clock's reading as the nanoseconds since the earliest one, which is 2 ^ 63 seconds before its zero.
 from Prim.Native.Nat use min, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
@@ -7,8 +8,8 @@ from Rattle.core.specs.Numbers.Bits use of_little_endian
 from Rattle.core.specs.Numbers.Int use signed
 from Rattle.core.specs.Numbers.Int.Duration use nanos
 from Rattle.core.types use time-Duration as Duration
+from Rattle.std.specs.System.Chosen use Appends
 from Rattle.std.specs.System.Fs.Control use clock
-from Rattle.std.specs.System.Linux use Appends
 from Rattle.std.types use
     time-clock-Reading as Reading, time-instant-Instant as Instant,
     time-system-SystemTime as SystemTime, time-system-SystemTimeError as SystemTimeError

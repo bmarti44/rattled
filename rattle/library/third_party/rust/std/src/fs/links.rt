@@ -6,7 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns,
+// as in Rust; it names the system by `os::system`.
 
 //! Hard and symbolic links.
 
@@ -19,7 +20,7 @@ use crate::fs::{AsPath, Metadata, metadata};
 use crate::ffi::{OsString, RefOsStr};
 use crate::io::{self, Error, ErrorKind};
 use crate::os::fd::checked;
-use crate::os::linux;
+use crate::os::system;
 use crate::path::{PathBuf, RefPath};
 use crate::vec::Vec;
 
@@ -32,7 +33,7 @@ const TOO_MANY_LINKS: i32 = 40;
 #[unconfined]
 pub fn hard_link<P: AsPath + Drop, Q: AsPath + Drop>(original: P, link: Q) -> io::Result<()> {
     let (original, link) = (to_string(&original), to_string(&link));
-    to_unit(linux::linkat(AT_FDCWD, original?.as_slice(), AT_FDCWD, link?.as_slice(), 0))
+    to_unit(system::linkat(AT_FDCWD, original?.as_slice(), AT_FDCWD, link?.as_slice(), 0))
 }
 
 #[partial]
@@ -40,7 +41,7 @@ pub fn hard_link<P: AsPath + Drop, Q: AsPath + Drop>(original: P, link: Q) -> io
 #[unconfined]
 pub fn symlink<P: AsPath + Drop, Q: AsPath + Drop>(original: P, link: Q) -> io::Result<()> {
     let (original, link) = (to_string(&original), to_string(&link));
-    to_unit(linux::symlink(original?.as_slice(), link?.as_slice()))
+    to_unit(system::symlink(original?.as_slice(), link?.as_slice()))
 }
 
 #[partial]
@@ -48,14 +49,14 @@ pub fn symlink<P: AsPath + Drop, Q: AsPath + Drop>(original: P, link: Q) -> io::
 #[unconfined]
 pub fn read_link<P: AsPath + Drop>(path: P) -> io::Result<PathBuf> {
     let (path, mut usual) = (to_string(&path)?, [0; USUAL_PATH_BYTES as usize]);
-    let count = checked(linux::readlink(path.as_slice(), &mut usual, USUAL_PATH_BYTES))?;
+    let count = checked(system::readlink(path.as_slice(), &mut usual, USUAL_PATH_BYTES))?;
     if count < usual.len() {
         return Ok(PathBuf::from(RefOsStr::from_bytes(usual.split_at(count).0)));
     }
 
     // Linux cuts a target that doesn't fit.
     let mut longest = [0; PATH_BYTES as usize];
-    let count = checked(linux::readlink(path.as_slice(), &mut longest, PATH_BYTES))?;
+    let count = checked(system::readlink(path.as_slice(), &mut longest, PATH_BYTES))?;
     Ok(PathBuf::from(RefOsStr::from_bytes(start_of(&longest, count))))
 }
 
@@ -69,7 +70,7 @@ pub fn symlink_metadata<P: AsPath + Drop>(path: P) -> io::Result<Metadata> {
         return extended::described(answer);
     }
     let mut status = [0; STATUS_BYTES];
-    to_unit(linux::lstat(path.as_slice(), &mut status))?;
+    to_unit(system::lstat(path.as_slice(), &mut status))?;
     Ok(Metadata::of(&status))
 }
 

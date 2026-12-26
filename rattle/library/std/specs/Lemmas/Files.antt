@@ -1,15 +1,16 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the system from `System.Chosen`.
 
 -- Files keep the rules of sessions.
 mod Files {𝓁} where
 from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.std.specs.System.Chosen use Appends, IsCall
 from Rattle.std.specs.System.Files use
     AreFiles, WithFiles, MayMake, Stage, is_standard, misused, next_stage, over, stage_from,
     stage_in, standard
 from Rattle.std.specs.System.Fs.Clauses use IsWrite
 from Rattle.std.specs.System.Io use Writes
-from Rattle.std.specs.System.Linux use Appends, IsCall
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Known use HasMade, MayBe, Session
 from RattleDescriptions.Io.Sessions use

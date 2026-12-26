@@ -1,16 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
-// and `to_string` and `read_from` say what they give, and which calls they make.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns,
+// as in Rust, and `to_string` and `read_from` say what they give, and which calls they make; it
+// names the system by `os::system`.
 
-//! What the functions that call `os::linux` share.
+//! What the functions that call `os::system` share.
 
 use crate::fs::path::Terminated;
 use crate::fs::status::STATUS_BYTES;
 use crate::fs::{AsPath, Metadata};
 use crate::io::{self, Error, ErrorKind, SeekFrom};
 use crate::os::fd::checked;
-use crate::os::linux;
+use crate::os::system;
 use crate::vec::Vec;
 
 /// The longest path that Linux takes or gives, with its zero.
@@ -22,7 +23,7 @@ pub(super) const USUAL_PATH_BYTES: u32 = 256;
 /// The path as Linux takes it. As in Rust, whoever got the path by value keeps it until it returns, since its drop
 /// may remove the file.
 pub(super) fn to_string<P: AsPath>(path: &P) -> io::Result<Vec<u8>>
-    ensures { (bytes : List ℕ) → result ≡ Ok bytes → specs.linux.is_string bytes ≡ true }
+    ensures { (bytes : List ℕ) → result ≡ Ok bytes → specs.system.is_string bytes ≡ true }
     ensures if_accepted {
         elim result [ Ok bytes ↦ bytes ≡ P-AsPath.text path.now ++ [ 0 ] | Err _ ↦ ¬ (specs.fs.IsPath (P-AsPath.text path.now)) ]
     }
@@ -64,7 +65,7 @@ pub(super) fn read_from(file: u32, position: u64, bytes: &mut Vec<u8>) -> io::Re
     ensures io { specs.whole_files.ReadsSized file io.old bytes.old bytes.new result io.new }
 {
     let mut status = [0; STATUS_BYTES];
-    if linux::fstat(file, &mut status) == 0 {
+    if system::fstat(file, &mut status) == 0 {
         let left = Metadata::of(&status).len().saturating_sub(position);
         let Ok(left) = usize::try_from(left) else { return Err(Error::from(ErrorKind::OutOfMemory)) };
         if bytes.try_reserve(left).is_err() {

@@ -1,14 +1,15 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the system from `System.Chosen`.
 
 -- Messages on a socket, as they appear among a program's system calls.
 
 from Prim.Native.Nat use zero, ℕ, ◌≤◌
 from Prim.Native.String use String
+from Rattle.std.specs.System.Chosen use named
 from Rattle.std.specs.System.Io use Scatters, count_of, joined
 from RattleDenotation.Platform use Exchange
 from RattleGenerated.Prelude use Err, Ok, Result
-from RattleLinuxSignatures.Signatures use named
 from RattleSpecs.SystemCalls use takes_header
 from native.Bool use eqb
 from native.List use drop, get_or, length, take
