@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what the clock that shouldn't go back gives, if Linux may refuse.
+-- Changed by the Rattled project: what the clock that shouldn't go back gives, if Linux may refuse, and no clock's
+-- number is named.
 
 -- What reading a clock gives.
 from Rattle.std.specs.System.Chosen use Appends, Gave, IsCall
@@ -93,10 +94,10 @@ pub time-clock-impl-Reading-try_realtime-io-returns-in_err-checked :
 time-clock-impl-Reading-try_realtime-io-returns-in_err-checked it =
     let (made, gave) = it.clock_gettime.ensures.io in
     let whole = it.ranges-returned-bytes.bytes-length in
-    let checked = it.checked.ensures.value (is_an_answer 0 made.call made.is_call gave whole) in
+    let checked = it.checked.ensures.value (is_an_answer _ made.call made.is_call gave whole) in
     record {
       plain = tt;
-      io = (made, if_error 0 made.call made.is_call gave whole _ (sym it.in_err-checked.is ∙ checked));
+      io = (made, if_error _ made.call made.is_call gave whole _ (sym it.in_err-checked.is ∙ checked));
     }
 
 pub time-clock-impl-Reading-try_realtime-io-returns :
@@ -104,12 +105,12 @@ pub time-clock-impl-Reading-try_realtime-io-returns :
 time-clock-impl-Reading-try_realtime-io-returns it =
     let (made, gave) = it.clock_gettime.ensures.io in
     let whole = it.ranges-returned-bytes.bytes-length in
-    let checked = it.checked.ensures.value (is_an_answer 0 made.call made.is_call gave whole) in
+    let checked = it.checked.ensures.value (is_an_answer _ made.call made.is_call gave whole) in
     record {
       plain = tt;
       io = (made,
           ap (λ own. Ok (place own)) it.decode.ensures.value
-          ∙ if_ok 0 made.call made.is_call gave whole _ (sym it.in_ok-checked.is ∙ checked));
+          ∙ if_ok _ made.call made.is_call gave whole _ (sym it.in_ok-checked.is ∙ checked));
     }
 
 pub time-clock-impl-Reading-try_monotonic-io-returns-in_err-checked :
@@ -117,10 +118,10 @@ pub time-clock-impl-Reading-try_monotonic-io-returns-in_err-checked :
 time-clock-impl-Reading-try_monotonic-io-returns-in_err-checked it =
     let (made, gave) = it.clock_gettime.ensures.io in
     let whole = it.ranges-returned-bytes.bytes-length in
-    let checked = it.checked.ensures.value (is_an_answer 1 made.call made.is_call gave whole) in
+    let checked = it.checked.ensures.value (is_an_answer _ made.call made.is_call gave whole) in
     record {
       plain = tt;
-      io = (made, if_error 1 made.call made.is_call gave whole _ (sym it.in_err-checked.is ∙ checked));
+      io = (made, if_error _ made.call made.is_call gave whole _ (sym it.in_err-checked.is ∙ checked));
     }
 
 pub time-clock-impl-Reading-try_monotonic-io-returns :
@@ -128,12 +129,12 @@ pub time-clock-impl-Reading-try_monotonic-io-returns :
 time-clock-impl-Reading-try_monotonic-io-returns it =
     let (made, gave) = it.clock_gettime.ensures.io in
     let whole = it.ranges-returned-bytes.bytes-length in
-    let checked = it.checked.ensures.value (is_an_answer 1 made.call made.is_call gave whole) in
+    let checked = it.checked.ensures.value (is_an_answer _ made.call made.is_call gave whole) in
     record {
       plain = tt;
       io = (made,
           ap (λ own. Ok (place own)) it.decode.ensures.value
-          ∙ if_ok 1 made.call made.is_call gave whole _ (sym it.in_ok-checked.is ∙ checked));
+          ∙ if_ok _ made.call made.is_call gave whole _ (sym it.in_ok-checked.is ∙ checked));
     }
 
 pub time-instant-impl-Instant-try_now-io-returns-in_err-try_monotonic :
