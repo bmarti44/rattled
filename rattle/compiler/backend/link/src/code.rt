@@ -10,6 +10,10 @@ use object::{Code, Contents, Symbol};
 /// The processor's number in an ELF file.
 pub const MACHINE: u16 = 62;
 
+/// What the compiler says about an item that is too far from what it refers to.
+pub const TOO_FAR: &str =
+    "has too much code for a program of 2 GiB or more, so split it up; if it is small, its object is damaged";
+
 /// Whether instructions that start at the item's address can fill it. Those of x86-64 have any length.
 #[inline]
 pub fn has_whole_words(_symbol: Symbol, _contents: &Contents) -> bool

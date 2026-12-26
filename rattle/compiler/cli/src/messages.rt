@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: messages for a crate that lacks the checks of the others, and for our checks of foreign code.
+// Changed by the Rattled project: messages for a crate that lacks the checks of the others, and for our checks of foreign code. What is too far depends on the processor.
 
 //! The wording of errors.
 
@@ -115,10 +115,7 @@ pub fn link_error(error: &link::Error, main: &str) -> String {
             "the names of the program's items have to take fewer than {} bytes",
             limits::MAX_NAME_BYTES
         ),
-        Error::TooFar(name) => format!(
-            "`{}` has too much code for a program of 2 GiB or more, so split it up; if it is small, its object is damaged",
-            name.as_str()
-        ),
+        Error::TooFar(name) => format!("`{}` {}", name.as_str(), link::TOO_FAR),
     }
 }
 
