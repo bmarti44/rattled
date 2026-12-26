@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what needs one step for each instruction asks for that.
 
 -- A program that has tables is an executable of its MIR. `Core` has the theorem for any backend.
 
@@ -94,11 +95,11 @@ mod _ {source : Behavior.Source} {host : Processor.Host} {mapped : Mapped} {ids 
           (linking_at mapped compiled.linkings space (compiled.growth space is_space)).executable
           (linked_of mapped) tables.view ids;
     can_start =
-        λ space is_space region follows has_code abi _ can Then is_loaded stack is_own at is_ours _
-            _ code s on_stack holds rest.
+        λ space is_space region follows takes_one_step has_code abi _ can Then is_loaded stack is_own at
+            is_ours _ _ code s on_stack holds rest.
           let linking =
             linking_at mapped compiled.linkings space (compiled.growth space is_space) in
-          starts_items follows linking
+          starts_items follows takes_one_step linking
             (setting_of (build_for source host mapped space linking) region) has_code
             (compiled.has_table_runtime space is_space region follows has_code) abi can Then
             is_loaded stack is_own at is_ours ids code (compiled.can_start space is_space)

@@ -1,13 +1,15 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a plain load or store no longer makes an atomic access.
+-- Changed by the Rattled project: a plain load or store no longer makes an atomic access; an
+-- instruction may take a processor several steps.
 
 -- x86-64 does what `Machine.antt` says.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Is, Placement
 from Rattle.assembler.specs.Encoding use number, xmm_number
-from Rattle.assembler.specs.Follows use Allows, Follows, HasCode, Shows, Suits
+from Rattle.assembler.specs.Follows use
+    Allows, Follows, HasCode, HasImage, Shows, Suits, arrives, settles
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, Flags, MayGive, access_of, destination, execute
 from Rattle.assembler.types use
@@ -16,7 +18,7 @@ from Rattle.assembler.types use
     instruction-Instruction as Instruction, instruction-LockedOp as LockedOp,
     instruction-Register as Register
 from Rattle.assembler_theory.specs.Chip use bare, with_bytes
-pub from Rattle.assembler_theory.specs.Chip use x86_chip
+pub from Rattle.assembler_theory.specs.Chip use TakesOneStep, x86_chip
 from Rattle.assembler_theory.specs.Lemmas.Conditions use Agrees, agrees_unknown
 from Rattle.assembler_theory.specs.Lemmas.Encodes use number-lt, xmm_number-lt
 from Rattle.assembler_theory.specs.Lemmas.Executes use Gives, IsSound, Permits, gives, seen
@@ -313,11 +315,46 @@ mod _ (host : Host) where
             })
             (record { words = are_words registers; bytes = are_bytes; flags = agrees }))
 
+  pub x86_takes_one_step : HasExtensions host → TakesOneStep (x86_chip host)
+  x86_takes_one_step extended = runs extended
+
+  image_has_bytes : (image : Image) (bytes : ℕ → ℕ)
+      → ((address : ℕ) → bytes address < 256)
+      → HasImage image bytes
+      → (address n : ℕ) → image.bytes address ≡ some n
+      → n < 256
+  image_has_bytes _ _ are_bytes has_image address n found =
+      subst (λ it. it < 256) (has_image address n found) (are_bytes address)
+
   pub x86_follows : HasExtensions host → Follows (x86_chip host)
   x86_follows extended = record {
     are_words = are_words;
     are_halves = λ _ _. omega;
     has_unknown_flags =
         λ registers. (known registers.flags, Known-known registers.flags, agrees_unknown);
-    executes = runs extended;
+    executes = λ image at readable writable i from to registers s has_code code shows are_bytes
+        has_image _ can allows.
+        let (may_run, steps) =
+          x86_takes_one_step extended image at (plain readable writable) i from to registers s
+            has_code code shows are_bytes (image_has_bytes image s.bytes are_bytes has_image) can
+            allows tt in
+        (may_run, λ after step. arrives (steps after step));
+    executes_atomic = λ image at access i from to registers s has_code code shows is_suited.
+        settles λ bytes are_bytes has_image can allows.
+          let found : Core = record s { bytes = bytes } in
+          let shows_found : Shows (x86_chip host) registers from found = record {
+            is_at = shows.is_at;
+            register = shows.register;
+            xmm = shows.xmm;
+            wide = shows.wide;
+            flags = shows.flags;
+          } in
+          let (may_run, steps) =
+            x86_takes_one_step extended image at (atomic access) i from to registers found has_code
+              code shows_found are_bytes (image_has_bytes image bytes are_bytes has_image) can
+              allows is_suited in
+          (may_run,
+            λ after step.
+              let (result, may_give, now_shows, same_bytes) = steps after step in
+              (result, may_give, same_bytes, settles now_shows));
   }

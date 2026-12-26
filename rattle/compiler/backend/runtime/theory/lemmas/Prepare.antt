@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what needs one step for each instruction asks for that.
 
 -- The process claims its stack and fills in its pointers, and is then ready for MIR to begin.
 
@@ -12,6 +13,7 @@ from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.assembler.specs.Loaded use HasText, IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use Core, load
 from Rattle.assembler.types use R14, R15, Rax, Rbx, Rsp
+from Rattle.assembler_theory.specs.Chip use TakesOneStep
 from Rattle.object.types use
     symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Inputs use bounds_symbol
@@ -113,6 +115,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
   -- What the start code needs of the executable as Linux loaded it.
   pub record CanStart (registers : chip.Registers) : Type 0 where
     pub follows : Follows chip
+    pub takes_one_step : TakesOneStep chip
     pub is_linux : IsLinux chip abi host.kernel host.image
     pub has_code : HasCode host.image linked
     pub has_bytes : (address n : ℕ) → host.image.bytes address ≡ some n → n < 256
@@ -208,7 +211,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
             → At chip (Safe given) end last)
         → At chip (Safe given) pc s
     runs_safely {readable} {writable} given may_read may_write =
-        before_run can.follows host.image can.has_bytes readable writable
+        before_run can.takes_one_step host.image can.has_bytes readable writable
           (lets_read (rights_with host given)) (lets_write (rights_with host given))
           (λ address wanted. rw (may_read address wanted))
           (λ address wanted. rw (may_write address wanted)) (Safe given)

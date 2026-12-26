@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
+-- Changed by the Rattled project: atomic loads and release stores have instructions of their own;
+-- what needs one step for each instruction asks for that.
 
 -- The instructions on slots and spare regions, as the theorem about threads asks for them.
 
@@ -133,7 +134,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         omega only (it.is_at, built.has_slots.0) in
       let allowed = may_lock index below s registers has_image.0 found small in
       let (may_run, steps) =
-        built.follows.executes build.host.image it.at (atomic (updates (slot_at build index)))
+        built.takes_one_step build.host.image it.at (atomic (updates (slot_at build index)))
           (Locked Swap Bits64 it.place it.register) pc it.next registers now it.has_code it.is
           (shows_with now shows (refl, refl, refl, refl))
           (seen_bytes index below s registers has_image.0 found small) built.has_bytes tt
@@ -171,7 +172,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       let value = slot_value build index found in
       let finds = finds_value index below s registers has_image.0 found small in
       let (may_run, steps) =
-        built.follows.executes build.host.image it.at (atomic (updates (slot_at build index)))
+        built.takes_one_step build.host.image it.at (atomic (updates (slot_at build index)))
           (Locked CompareSwap Bits64 it.place it.register) pc it.next registers now it.has_code
           it.is (shows_with now shows (refl, refl, refl, refl))
           (seen_bytes index below s registers has_image.0 found small) built.has_bytes tt
@@ -203,7 +204,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       let rights = plain (λ address. is_some (image.bytes address)) λ _. false in
       let (distance, is, target) = it.code in
       let runs = λ (bytes : ℕ → ℕ) (are_bytes : AreBytes bytes).
-        built.follows.executes image it.at rights (Relative (JumpIf Equal) distance) pc it.to
+        built.takes_one_step image it.at rights (Relative (JumpIf Equal) distance) pc it.to
           registers (record s { bytes = bytes }) it.has_code is
           (shows_with (record s { bytes = bytes }) shows (refl, refl, refl, refl)) are_bytes
           built.has_bytes (rw target (label_is_low it.at it.label), rw it.is_taken) tt tt in
@@ -246,7 +247,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     clears zero _ _ pc s done = afterwards pc s done
     clears (suc count) from fits _ _ runs = gets built _ runs λ pc s it registers shows has_image.
         let (may_run, steps) =
-          built.follows.executes build.host.image it.at (atomic (writes (range from 8)))
+          built.takes_one_step build.host.image it.at (atomic (writes (range from 8)))
             (StoreRelease Bits64 it.place it.register) pc it.next registers s it.has_code it.is
             shows has_image.0 built.has_bytes (rw it.is_at fits.0)
             (rw it.is_at (refl, fits.0, omega only fits.1)) tt in

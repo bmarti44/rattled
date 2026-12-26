@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what needs one step for each instruction asks for that.
 
 -- A jump to the callee does what `aborting` does.
 
@@ -9,6 +10,7 @@ from Rattle.assembler.specs.Encoding use encode, head, opcode_bytes, relative_op
 from Rattle.assembler.specs.Follows use Shows as ShowsCore
 from Rattle.assembler.specs.Lemmas.Running use symbol_is_low
 from Rattle.assembler.specs.Loaded use IsLoaded, Linked, displace
+from Rattle.assembler_theory.specs.Chip use TakesOneStep
 from Rattle.o3_interface.specs.Boundary use IsAtEntry
 from Rattle.o3_interface.specs.Emitted use Emitted, Performs, arrives
 from Rattle.o3_interface.specs.Frame use
@@ -61,7 +63,8 @@ jumps_directly linked entry target loaded (has_text, is_small) =
     (gap, (first_instruction linked entry (Relative Jump gap) [] omega has_text).0,
       ap (λ it. displace it gap) next ∙ lands_at linked _ _ is_small (omega only loaded.is_inside))
 
-mod _ (own : Scene) (callee : Symbol) (parameters : List Place) (end : ℕ) where
+mod _ (own : Scene) (takes_one_step : TakesOneStep own.host.chip) (callee : Symbol)
+    (parameters : List Place) (end : ℕ) where
   abbrev scene : Scene
   scene = record own { names = names_calling callee parameters; area = 0 }
 
@@ -88,7 +91,7 @@ mod _ (own : Scene) (callee : Symbol) (parameters : List Place) (end : ℕ) wher
                 (aborting.act 0 (memory_of (space frame) held bytes)))
           same_cpu
           (λ same readable writable _ _.
-            (run_jump_out scene readable writable _ jumps (symbol_is_low own.linked _) λ _ _.
+            (run_jump_out scene takes_one_step readable writable _ jumps (symbol_is_low own.linked _) λ _ _.
                 record {
                   reaches = λ registers shows.
                       let rsp = ap (λ (it : Register → ℕ). it Rsp) shows.register in

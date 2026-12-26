@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what needs one step for each instruction asks for that.
 
 -- The body of `measure` meets `IsEmitted`, so the wrapper and the body together are right.
 
@@ -9,6 +10,7 @@ from Rattle.assembler.specs.Encoding use
     based, encode, head, indirect, memory, opcode_bytes, rex_prefix
 from Rattle.assembler.specs.Follows use Shows as ShowsCore
 from Rattle.assembler.specs.Machine use Core, effective, execute, load
+from Rattle.assembler_theory.specs.Chip use TakesOneStep
 from Rattle.mir.specs.Items use function_of
 from Rattle.o3_interface.specs.Boundary use AtReturn, IsAtEntry
 from Rattle.o3_interface.specs.Compiled use
@@ -20,7 +22,7 @@ from Rattle.o3_interface.specs.Held use Held, IsMonotone, memory_of, rank
 from Rattle.o3_refinement.specs.Lemmas.Theorem use halves_are_right
 from Rattle.o3_refinement_tests.specs.Lemmas.Generic use measure_is_lowered
 from Rattle.o3_refinement_tests.specs.Lemmas.Running use
-    cpu_with, first_instruction, may_read_return, placed, run, shows_itself
+    cpu_with, first_instruction, may_read_return, one_step_on, placed, run, shows_itself
 from Rattle.o3_refinement_tests.specs.Lemmas.Words use all_allowed, allowed_at, load_le-load
 from Rattle.o3_refinement_tests.specs.Lemmas.Written.Listing use joins
 from Rattle.o3_refinement_tests.specs.Lemmas.WrongHalves use refines_itself
@@ -58,7 +60,7 @@ loaded m address _ is =
     by_test (allowed can_read (perm_of m) 8 address) (λ may. (may, cc only (rw may at is)))
       λ may_not. absurd (cc only (rw may_not at is))
 
-mod _ (own : Scene) (last end : ℕ) where
+mod _ (own : Scene) (takes_one_step : TakesOneStep own.host.chip) (last end : ℕ) where
   abbrev scene : Scene
   scene = record own { names = names; area = 0 }
 
@@ -107,7 +109,7 @@ mod _ (own : Scene) (last end : ℕ) where
                 let is_low = mapped from (grind_qf only (can from omega omega)) in
                 let address : effective (below Rdi 8) (core scene start) ≡ from =
                   omega only (rdi, is_low) in
-                (run scene readable writable Goal (Mov Rax (Mem (below Rdi 8))) loads
+                (run scene takes_one_step readable writable Goal (Mov Rax (Mem (below Rdi 8))) loads
                     (λ _. (tt,
                       record {
                         each = λ it high low.
@@ -130,7 +132,7 @@ mod _ (own : Scene) (last end : ℕ) where
           let Goal = λ (_ : ℕ). AtReturn frame [ word ] bytes in
           subst⁻¹ (λ it. Runs scene readable writable Goal 0 (cpu_with scene cpu.registers it))
             has_bytes
-            ((run scene readable writable Goal {s = after} Ret returns
+            ((run scene takes_one_step readable writable Goal {s = after} Ret returns
                 (λ sane. (entry.is_called.can_return,
                   may_read_return frame readable writable _ entry refl grants sane.0))
                 λ _ _. record {
@@ -182,7 +184,7 @@ measure_is_emitted floats linked x86 entry is_loaded start =
       first_instruction linked entry (Mov Rax (Mem (below Rdi 8))) [ 0xc3 ] grind_qf
         is_loaded.has_text in
     (_,
-      is_emitted (scene_of (host_of x86) names floats entry 0 measuring) _ _ loads
+      is_emitted (scene_of (host_of x86) names floats entry 0 measuring) (one_step_on x86) _ _ loads
         (first_instruction linked _ Ret [] tt rest).0 start)
 
 is_monotone : IsMonotone measuring

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what needs one step for each instruction asks for that.
 
 -- A run on the small machine, as the requests that the theorem about threads asks for.
 
@@ -93,7 +94,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         let Ends = λ (last : Cpu chip.Registers).
           ((address : ℕ) → scratch address ≡ false → last.bytes address ≡ s.bytes address)
           × Done last in
-        before_run built.follows image built.has_bytes readable scratch may_read may_write
+        before_run built.takes_one_step image built.has_bytes readable scratch may_read may_write
           (λ address wanted.
             reads_less address (grind_qf only (is_readable address wanted, writes_less address)))
           writes_less (RunsTo build (plain may_read may_write) Ends)
@@ -181,7 +182,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       let core =
         λ (bytes : ℕ → ℕ). core_of chip (record { registers = registers; bytes = bytes }) in
       let runs = λ (bytes : ℕ → ℕ) (are_bytes : AreBytes bytes).
-        built.follows.executes image at rights (Mov r (Imm n)) from to registers (core bytes)
+        built.takes_one_step image at rights (Mov r (Imm n)) from to registers (core bytes)
           has_code is
           (record {
             is_at = is_at;

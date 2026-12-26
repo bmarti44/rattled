@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what needs one step for each instruction asks for that.
 
 -- No byte of the examples' code begins an instruction that is atomic on the cache or the stack.
 
@@ -15,7 +16,7 @@ from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip
 from Rattle.o3_interface.specs.Compiled use host_of
 from Rattle.o3_refinement_tests.specs.Effects use clobbering_code, only_returns
 from Rattle.o3_refinement_tests.specs.Lemmas.Aborting use jumping_code
-from Rattle.o3_refinement_tests.specs.Lemmas.Running use placed
+from Rattle.o3_refinement_tests.specs.Lemmas.Running use one_step_on, placed
 from Rattle.o3_refinement_tests.specs.Subtract use aborting_code, code, spinning_code, swapped_code
 from Rattle.o3_refinement_tests.specs.Witness use HasNoAtomics, Moment
 from Rattle.o3_witness.specs.Lemmas.Atomic use
@@ -165,7 +166,7 @@ mod _ {program : Program} {id : FunctionId} {loaded : Code}
       let returns_to : load 8 rsp other.bytes ≡ 0 =
         load_cong 8 rsp rsp (λ _. 0) other.bytes (λ i inside. grind_qf only inside) ∙ no_word rsp in
       let (may_run, _) =
-        it.x86.follows.executes it.x86.setting.image (placed it.linked) (plain readable λ _. false)
+        one_step_on it.x86 it.x86.setting.image (placed it.linked) (plain readable λ _. false)
           Ret pc _ now.cpu.registers (core_of chip other) it.x86.is_linked.has_code is_there
           (record {
             is_at = refl;

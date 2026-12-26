@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an instruction may take a processor several steps.
 
 -- The tree's machine and the processor run side by side, from the first instruction to the return.
 
@@ -7,8 +8,9 @@ from Prim use cc, grind_qf, omega, rw
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 use Rattle.assembler.specs.Encoding
-from Rattle.assembler.specs.Follows use AllPass, Chip, Follows, Shows, core_of
-from Rattle.assembler.specs.Lemmas.Running use after_a_step, after_an_instruction
+from Rattle.assembler.specs.Follows use
+    AllPass, Chip, Follows, HasExecuted, HasImage, ReadsImage, Runs, core_of
+from Rattle.assembler.specs.Lemmas.Running use after_a_step, after_an_instruction, run_on
 from Rattle.assembler.specs.Loaded use Linked
 use Rattle.assembler.specs.Machine
 from Rattle.assembler.specs.Machine use Core
@@ -184,19 +186,21 @@ in_areas entry address keep (in_memory it ∷ rest) words floats passed found =
 runs_ret : (chip : Chip) (image : Image) (readable writable : ℕ → Bool) (cpu : Cpu chip.Registers)
     → Follows chip
     → HasReturn image (chip.program_counter cpu.registers)
-    → AreBytes image
+    → HasImage image cpu.bytes
+    → ReadsImage image (plain readable writable)
     → ((address : ℕ) → cpu.bytes address < 256)
     → let rsp = chip.register cpu.registers Rsp in
       Machine.load 8 rsp cpu.bytes < 2 ^ 47
       → AllPass readable (range rsp 8)
-      → Leads chip image readable writable cpu
-          (λ real.
-            Shows chip real
-              (Machine.load 8 rsp cpu.bytes)
-              (Machine.set_register Rsp (rsp + 8) (core_of chip cpu)))
-          cpu.bytes
+      → let pc = chip.program_counter cpu.registers in
+        chip.MayRun image (plain readable writable) cpu
+        × ((after : Cpu chip.Registers)
+            → chip.Step image (plain readable writable) cpu after
+            → Runs chip image (plain readable writable)
+                (HasExecuted chip Ret (pc + 1) (core_of chip cpu)) after)
 unfolding Encoding.encode Encoding.head Encoding.rex_prefix Encoding.opcode_bytes
-runs_ret chip image readable writable cpu follows has_ret are_bytes has_bytes can_return reads =
+runs_ret chip image readable writable cpu follows has_ret has_image may_read has_bytes can_return
+      reads =
     let pc = chip.program_counter cpu.registers in
     let at : Placement = record {
       image = record {
@@ -211,9 +215,7 @@ runs_ret chip image readable writable cpu follows has_ret are_bytes has_bytes ca
       offset = λ _. 0;
       has_label = λ _. omega only;
     } in
-    let (may_run, goes) =
-      follows.executes image at (plain readable writable) Ret pc (pc + 1) cpu.registers
-        (core_of chip cpu)
+    follows.executes image at readable writable Ret pc (pc + 1) cpu.registers (core_of chip cpu)
         (λ address n found.
           let it = when_some (eqb address pc) (some 0xc3) found in
           let is_pc : pc ≡ address = grind_qf only it.0 in
@@ -237,8 +239,7 @@ runs_ret chip image readable writable cpu follows has_ret are_bytes has_bytes ca
           wide = refl;
           flags = follows.has_unknown_flags _;
         })
-        has_bytes are_bytes can_return reads tt in
-    (may_run, λ after went. let it = goes after went in (it.2, it.3))
+        has_bytes has_image may_read can_return reads
 
 abbrev pub direct_site : FunctionId → List Value → Concrete → List Caller → CallSite
 direct_site id arguments result callers = record {
@@ -538,7 +539,8 @@ mod _ {linked : Linked} {host : Host linked} (this : Called host) (code : List I
                   let leads =
                     runs_ret host.chip host.setting.image (may_read w)
                       (is_writable host.setting memory touched) cpu host.follows
-                      (obeys.returns rest s cpu.registers are_bytes before) are_bytes
+                      (obeys.returns rest s cpu.registers are_bytes before)
+                      well_formed.has_image (λ address n found. grind_qf only found)
                       well_formed.has_bytes
                       (subst⁻¹ (λ a. a < 2 ^ 47) is_back this.is_entry.is_call.passes.can_return)
                       (record {
@@ -552,9 +554,11 @@ mod _ {linked : Linked} {host : Host linked} (this : Called host) (code : List I
                                 (is_within host.setting.stack rsp (omega only (has_room this)))));
                       }) in
                   record {
-                    reaches = λ steps instructions _. by_instruction leads.0 λ after went.
+                    reaches = λ steps instructions _. by_instruction leads.0 λ next went.
+                      run_on {runner = runner_of host} w steps next (suc instructions)
+                        (leads.1 next went) λ after count executed.
                         let registers = after.registers in
-                        let (shows, has_bytes) = leads.1 after went in
+                        let (_, _, shows, has_bytes) = executed in
                         let last =
                           core_of host.chip (record { registers = registers; bytes = cpu.bytes }) in
                         let now =
@@ -562,7 +566,7 @@ mod _ {linked : Linked} {host : Host linked} (this : Called host) (code : List I
                         arrives (
                           subst⁻¹
                             (λ bytes.
-                              goal.Holds (state_of w registers bytes steps (suc instructions)))
+                              goal.Holds (state_of w registers bytes steps count))
                             has_bytes
                             (inl (record {
                               result = value;
