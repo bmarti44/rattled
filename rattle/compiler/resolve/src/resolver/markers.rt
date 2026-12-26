@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: types and impls get the bounds that the types in their headers need.
 
 //! A type's `Send`, `Sync` and `Unpin` follow from its fields, but a field's type may need one.
 //!
@@ -11,7 +12,10 @@ ghost { from Rattle.types.specs.Closure.Closed use HasTraits };
 
 use super::{Resolver, copies_of, of_kind};
 use crate::collect::{Declared, Kind};
+use crate::scope::generics::needed::with_needed_bounds;
 use crate::{Diagnostic, Error};
+use base::ItemId;
+use limits::Limit;
 use pool::Pool;
 use types::{Item, ItemKind, Items};
 
@@ -26,6 +30,49 @@ impl<'s> Resolver<'s> {
         self.definitions.set_assumes_markers(true);
         if self.define_types(pool, &types, &impls) && self.errors.is_empty() {
             self.define_types_again(pool, &types, &impls);
+        }
+        self.add_needed_bounds(&types);
+        self.add_needed_bounds(&impls);
+    }
+
+    /// Gives these the bounds that the types in their headers need. A type may pass one on to the next, so this
+    /// goes on until nothing changes.
+    fn add_needed_bounds(&mut self, entries: &[&Declared<'s>])
+        requires located { IsLocated self.old }
+        requires traits { HasTraits self.old.definitions.items }
+        ensures { Advances self.old self.new }
+    {
+        let mut edited = Vec::new();
+        for _ in 0..=entries.len() {
+            let before = edited.len();
+            for &entry in entries {
+                if self.errors.is_empty() {
+                    self.add_needed_to(entry, &mut edited);
+                }
+            }
+            if edited.len() == before {
+                return;
+            }
+        }
+        self.report_at(None, Error::Reached(Limit::ImpliedBounds));
+    }
+
+    fn add_needed_to(&mut self, entry: &Declared<'s>, edited: &mut Vec<ItemId>)
+        requires located { IsLocated self.old }
+        requires traits { HasTraits self.old.definitions.items }
+        ensures { Advances self.old self.new }
+    {
+        let id = entry.path.id();
+        let Some(item) = self.definitions.items().find(id) else {
+            return;
+        };
+        match with_needed_bounds(&self.definitions, item, edited) {
+            Ok(Some(item)) => {
+                self.definitions.put(item);
+                edited.push(id);
+            }
+            Ok(None) => {}
+            Err(error) => self.report(entry.file, Err((entry.item.span(), error))),
         }
     }
 
