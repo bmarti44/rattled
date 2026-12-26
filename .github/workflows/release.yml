@@ -215,6 +215,15 @@ jobs:
         with:
           subject-path: release/*
 
+      - name: Verify each file as its users do
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in release/*; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
+              --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done
+
       - name: Leave a draft
         env:
           GH_TOKEN: ${{ github.token }}
