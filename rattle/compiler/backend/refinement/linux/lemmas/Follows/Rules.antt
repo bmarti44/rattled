@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread may start a process that is left to the world.
 
 -- Rules for `Wp` that every system call uses.
 
@@ -411,6 +412,8 @@ mod _ {setup : Setup} (slot : ℕ) where
         let each = h.1 now sees in
         (each.0, λ over. let r = each.1 over in (r.0, r.1, f _ _ r.2),
           λ found after a b. let r = each.2 found after a b in (r.0, r.1, f _ _ r.2)))
+  asks_weaken _ (KernelReq.fork _) _ _ f h = (h.0,
+      λ now sees. let r = h.1 now sees in (r.0, r.1, r.2, (r.3.0, r.3.1, f _ _ r.3.2)))
   asks_weaken _ _ _ _ _ h = h
 
   pub folds_weaken :

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it says that no signal is due.
 
 -- The vDSO's clock asks the world as the system call does. Nothing cuts it short, so a thread that
 -- gets its answer can return even while the process is ending.
@@ -290,7 +291,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (cloc
             (during setup (asker pins) (holding []) calm false known)
       unfolding marshaled
       asks =
-          is_answered_or_killed marshaled false
+          is_answered_or_killed marshaled calm false
             (λ before answer _ holds is_silent.
               stores_all_then setup (asker pins) args answer _ calm false before _ (inr refl)
                 is_silent are_inside

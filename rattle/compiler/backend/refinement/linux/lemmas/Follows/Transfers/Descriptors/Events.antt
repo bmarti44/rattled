@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a finished copy for a child may stay in the kernel's table.
 
 -- A request or a reply keeps the kernel's table of descriptors in balance with the trace.
 
@@ -17,8 +18,9 @@ from Rattle.linux.specs.Lemmas.Follows.Table use
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Moments use AreAtWork, Partway, closes_once
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Picking use can_pick, only_closers
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Reuses use
-    has_none_left, others_are_left, others_in, own_closes
-from Rattle.linux.specs.Lemmas.Follows.Transfers.Slots use has_no_marks
+    had_none, has_none_left, others_are_left, others_in, own_closes
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Slots use
+    finishes, has_no_marks, jobs_left, marks_left
 from Rattle.linux.specs.Lemmas.Follows.Waiters use is_waiting
 from Rattle.linux.specs.Observe use waits_after
 from RattleDenotation.Platform use Event, Exchange, SystemRequest, replied, requested
@@ -26,6 +28,7 @@ from RattleIntegers.Integer use negsuc
 from RattleLinuxDescriptors.Proofs.Steps use times_in
 from RattleLinuxDescriptors.Table use Descriptors, IsRunFrom
 from X86.Proofs.Basics use by_cases
+from X86User.Linux.Descriptors use FdTable-finish
 from X86User.Linux.State use FdTable, FdWork
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, false≢true, true
@@ -85,7 +88,7 @@ never_picked : (slot number : ℕ) (table : FdTable)
 never_picked slot number table backed is_idle =
     only_closers number (closers_of number table) slot
       (own_closes slot number (jobs_in table.calls) ∙ ap (weigh (is_closing number)) is_idle)
-      table.reused 0 (backed number)
+      table.reused 0 (backed.0 number)
 
 not_queued : (slot number : ℕ) (table : FdTable)
     → work_of slot table ≡ []
@@ -111,7 +114,7 @@ may_stop trace asked table backed works =
       closes_once (is_waiting slot trace) (asked slot) slot n (jobs_in table.calls) (works slot) in
     let picked = λ (n : ℕ).
       can_pick n (closers_of n table) (λ slot. grind_qf only (once slot n)) table.reused 0
-        (λ _. false) (none_taken (closers_of n table)) (backed n) in
+        (λ _. false) (none_taken (closers_of n table)) (backed.0 n) in
     record {
       call = call;
       is_asked = λ _ _. refl;
@@ -125,6 +128,45 @@ may_stop trace asked table backed works =
         unless_marked = λ _ _ _. omega;
         goes = goes_no_further;
       };
+    }
+
+-- A slot that waits for nothing may leave the table.
+pub leaves_table :
+    {inherited : Descriptors} {held : Option FdTable × Option ℕ} {trace : List Event}
+    {duties : Duties} (it : Balances inherited held trace duties) (slot : ℕ)
+    → is_waiting slot trace ≡ false
+    → Balances inherited (some (FdTable-finish slot it.table), none) trace duties
+unfolding FdTable-finish
+leaves_table {trace} {duties} it slot is_idle =
+    let new = FdTable-finish slot it.table in
+    let none_own = when_idle it slot is_idle in
+    let jobs : jobs_in new.calls ≡ jobs_in it.table.calls =
+      jobs_left slot it.table it.table refl
+      ∙ sym (had_none slot (jobs_in it.table.calls) none_own) in
+    record {
+      table = new;
+      has_table = refl;
+      asked = it.asked;
+      is_backed =
+          finishes slot it.table it.is_backed
+            λ number. ap (weigh (is_closing number)) none_own;
+      at_work = λ thread.
+          subst (λ all. IsAtWork (is_waiting thread trace) (it.asked thread) (own_in thread all))
+            (sym jobs) (it.at_work thread);
+      does_duty = λ thread.
+          subst
+            (λ all.
+              Describes (duties thread) (is_waiting thread trace) (it.asked thread)
+                (own_in thread all))
+            (sym jobs) (it.does_duty thread);
+      explains = λ rest follows. it.explains rest (record {
+          call = follows.call;
+          is_asked = follows.is_asked;
+          continues =
+              continues_anyway follows.continues (λ _ is. is) (λ _ _. omega)
+                (λ thread n depth. marks_left thread n depth _ it.table.calls) λ _ _ _. refl;
+        });
+      is_run = it.is_run;
     }
 
 moves_over : (trace : List Event) (event : Event) (rest : List Event)

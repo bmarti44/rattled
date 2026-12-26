@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a finished copy for a child may stay in the kernel's table.
 
 -- Each of the kernel's changes to its table of descriptors keeps it in balance with the trace.
 
@@ -7,8 +8,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌
 from Rattle.linux.specs.Lemmas.Atomic.Continues use Continues, continues_anyway
 from Rattle.linux.specs.Lemmas.Atomic.Due use closes, closes_one, fills, removes, steps_of
 from Rattle.linux.specs.Lemmas.Follows.Table use
-    Agrees, Balances, Duties, Duty, IsBalanced, IsOwn, assign_duty, clear, doing, is_closing,
-    is_replacing, jobs_in, live_in, marks_in, own_in, weigh, work_of
+    Agrees, Balances, Duties, Duty, IsBalanced, IsOwn, MayBegin, assign_duty, clear, doing,
+    is_closing, is_copying, is_replacing, jobs_in, live_in, marks_in, own_in, weigh, work_of
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Ask use with_reply
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Descriptors.Events use
     Begins, Ends, Takes, after_replying, after_requesting
@@ -17,8 +18,8 @@ from Rattle.linux.specs.Lemmas.Follows.Transfers.Moments use
     before_replacing, owing_the_same
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Reuses use had_none
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Slots use
-    after_giving, begins, closes_it, finishes, gives_all, has_a_call, has_no_call, jobs_if_closed,
-    jobs_if_replaced, jobs_left, starts_it, still_backed, when_forgotten
+    after_giving, begins, closes_it, finishes, gives_all, has_no_call, jobs_if_closed,
+    jobs_if_replaced, jobs_left, own_call, starts_it, still_backed, when_forgotten
 from Rattle.linux.specs.Lemmas.Follows.Waiters use is_waiting
 from Rattle.linux.specs.Observe use numbers
 from RattleDenotation.Platform use Event, Exchange, SystemRequest, replied, requested
@@ -42,15 +43,16 @@ from X86.Std.BitVec use toNat_lt
 use X86.Std.List
 use X86.Std.Option
 from X86User.Linux.Descriptors use
-    FdTable-begin, FdTable-call, FdTable-close, FdTable-finish, FdTable-forget, FdTable-giveAll,
-    FdTable-note, FdTable-noteUnseen, FdTable-replace, State-refuses, fdsIn, fdsInControl, giveFds,
-    isRefusal, onFds, orRefusal, tryOnFds
+    FdTable-begin, FdTable-call, FdTable-close, FdTable-copy, FdTable-finish, FdTable-forget,
+    FdTable-giveAll, FdTable-note, FdTable-noteUnseen, FdTable-replace, State-refuses, fdsIn,
+    fdsInControl, giveFds, isRefusal, onFds, orRefusal, tryOnFds
 from X86User.Linux.External.Marshal use
     Marshalled, OutBuffer, OutBuffer-fits, argNat, receivedFds, wellFormedReply, writtenFor
 from X86User.Linux.External.Signature use FdUse
 from X86User.Linux.Interface use SyscallReply
 from X86User.Linux.Monad use isErrno, u64At
-from X86User.Linux.State use FdInfo, FdTable, FdWork, NewFds, ProcessState, State, eqFdState
+from X86User.Linux.State use
+    FdCall, FdInfo, FdTable, FdWork, NewFds, ProcessState, State, eqFdState
 from X86User.Machine.Interface use U64
 from X86User.Machine.KernelOps use admitIf
 from native.Bool use eqb
@@ -356,18 +358,20 @@ mod _ (slot : ℕ) where
     }
 
     pub begins_work : (work : FdWork) (holds : ℕ)
+        → MayBegin work holds
         → Agrees asked work
         → Begins slot [ work ] asked old (FdTable-begin slot work holds old)
-    begins_work work holds agrees is_idle backed =
+    begins_work work holds may agrees is_idle backed =
         let new = FdTable-begin slot work holds old in
-        let (jobs, marks) = begins slot work holds old in
+        let (jobs, marks, _) = begins slot work holds old in
         let is_own : slot == slot ≡ true = grind_qf only tt in
         record {
           others = λ other differ.
-              let apart : slot == other ≡ false = grind_qf only differ in rw jobs (rw apart);
-          own = rw jobs (rw is_own (ap (work ∷◌) is_idle));
+              let apart : slot == other ≡ false = grind_qf only differ in
+              rw jobs (rw may.is_new (rw apart));
+          own = rw jobs (rw may.is_new (rw is_own (ap (work ∷◌) is_idle)));
           at_work = (refl, refl, agrees);
-          is_backed = starts_it slot old backed work holds;
+          is_backed = starts_it slot old backed work holds may.holds_nothing;
           undoes = λ callers owed rest later.
               let it : Continues callers (live_in old) (marks_in new.calls) old.reused owed rest =
                 unfold FdTable-begin in later in
@@ -425,12 +429,12 @@ mod _ (slot : ℕ) where
         → Ends slot [ work ] call old new
     ends_giving work lowest shown new never each same does backed =
         let own = λ (number : ℕ). times_in number (given call) in
-        (after_giving slot lowest shown old new same,
+        (after_giving slot lowest shown old new backed same,
           gives_all slot lowest shown old new backed (never_closes work old old never does refl)
             same,
           takes_given new own (λ _. refl)
             λ callers rest waits _ works.
-              before_giving callers slot rest waits lowest shown old new own each works same)
+              before_giving callers slot rest waits lowest shown old new own each works backed same)
 
     pub ends_forgetting : (work : FdWork)
         → ((number : ℕ) → is_closing number work ≡ false)
@@ -441,7 +445,9 @@ mod _ (slot : ℕ) where
         let gains = when_forgotten old in
         let jobs = gains.alike.same_jobs in
         (jobs_left slot old new jobs,
-          finishes slot new (still_backed slot old backed new jobs gains.same_reuses)
+          finishes slot new
+            (still_backed slot old backed new jobs gains.same_reuses
+              (gains.alike.still_rested backed.1))
             (never_closes work old new is_other does jobs),
           takes_given (FdTable-finish slot new) (λ _. 0) (λ number. omega only (never number))
             λ callers rest _ _ _ it.
@@ -457,15 +463,16 @@ mod _ (slot : ℕ) where
             (FdTable-finish slot (FdTable-replace slot own old))
     ends_replacing own may gives does backed =
         let new = FdTable-replace slot own old in
-        let (jobs, reuses) = jobs_if_replaced slot old own in
+        let (jobs, reuses, rests) = jobs_if_replaced slot old own in
         let does_remove : removes call.request own ≡ true = unfold removes in may in
         (jobs_left slot old new jobs,
-          finishes slot new (still_backed slot old backed new jobs reuses)
+          finishes slot new (still_backed slot old backed new jobs reuses (rests backed.1))
             (never_closes (FdWork.replaces own) old new (λ _. refl) does jobs),
           takes_given (FdTable-finish slot new) (λ number. bit (eqb own number))
             (λ number. omega only (ap (times_in number) gives))
             λ callers rest waits same works it.
               before_replacing callers slot rest waits old works own (rw (← same) does_remove) does
+                backed.1
                 (before_finishing callers slot rest new it))
 
     pub ends_closing : (own count : ℕ) (done : Bool)
@@ -493,15 +500,47 @@ mod _ (slot : ℕ) where
               before_closing_unseen callers slot rest waits old own (rw (← same) does)))
           λ it found. rw found λ has_work backed.
             let new = FdTable-close slot own count done old it in
-            let is_own : work_of slot old ≡ [ FdWork.closes own count ] = elim has_work [
-              | inl is_idle ↦ absurd (has_a_call slot old it found is_idle)
-              | inr same ↦ same
-            ] in
             (jobs_left slot old new (jobs_if_closed slot old own count done it),
-              closes_it slot old backed own count done it is_own,
+              closes_it slot old backed own count done it has_work,
               takes_one new λ callers rest waits same works.
                 before_closing callers slot rest waits old works own count done it is_one
-                  (rw (← same) does) is_own backed)
+                  (rw (← same) does) has_work backed)
+
+mod _ (slot : ℕ) (call : Exchange) (old : FdTable) where
+  -- The copy is done, and its entry stays until the child has started.
+  pub ends_copying : (it : FdCall)
+      → FdTable-call slot old ≡ some it
+      → ((number : ℕ) → times_in number (given call) ≤ times_in number [])
+      → Ends slot [ FdWork.copies ] call old (FdTable-copy slot old it)
+  unfolding FdTable-copy
+  ends_copying it found never does backed =
+      let middle = FdTable-finish slot old in
+      let copied = FdWork.copied it.seen in
+      let (jobs, marks, _) = begins slot copied it.holds middle in
+      let (_, which, rests) = own_call slot old found in
+      let is_ours : is_copying it.work ≡ true = elim which [
+        | inl is_done ↦ grind_qf only is_done
+        | inr (_, _, works) ↦ elim does [
+          | inl is_idle ↦ let wrong = sym is_idle ∙ works in absurd (cc only wrong)
+          | inr same ↦
+              ap (λ own. is_copying (get_or own 0 FdWork.returns)) (sym works ∙ same)
+        ]
+      ] in
+      let holds_none = (rests backed.1 is_ours).0 in
+      let still = finishes slot old backed
+        (never_closes slot FdWork.copies old old (λ _. refl) does refl) in
+      (jobs ∙ jobs_left slot old old refl,
+        starts_it slot middle still copied it.holds (λ _. holds_none),
+        takes_given slot call old (FdTable-copy slot old it) (λ _. 0)
+          (λ number. omega only (never number))
+          λ callers rest _ _ _ later.
+            before_finishing callers slot rest old (
+              let it : Continues callers (live_in middle)
+                  (marks_in (FdTable-begin slot copied it.holds middle).calls)
+                  middle.reused _ rest =
+                unfold FdTable-begin in later in
+              continues_anyway it (λ _ is. is) (λ _ _. omega)
+                (λ thread n depth is. marks thread n depth ∙ is) λ _ _ _. refl))
 
 only_files : (table : FdTable) (shown : NewFds)
     → let noted = List.foldr FdTable-note table shown in

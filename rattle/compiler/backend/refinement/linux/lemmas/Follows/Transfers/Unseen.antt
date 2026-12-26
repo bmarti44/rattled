@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the end of a child may signal the first thread, and a thread may
--- wait for a child.
+-- start a process or wait for one.
 
 -- Changes to the kernel's state that no scene depends on.
 
@@ -58,6 +58,7 @@ like old new = record old {
   wokenFor = new.wokenFor;
   readings = new.readings;
   family = new.family;
+  openFiles = new.openFiles;
 }
 
 abbrev pub task_like : (old new : KernelTask) → KernelTask

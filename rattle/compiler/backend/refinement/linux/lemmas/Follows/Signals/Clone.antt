@@ -9,11 +9,9 @@ from Rattle.linux.specs.Lemmas.Follows.Calls use HasResult, Provides, entering
 from Rattle.linux.specs.Lemmas.Follows.Follows use Becomes, Stay, Wp
 from Rattle.linux.specs.Lemmas.Follows.Group use
     Feels, Mood, calm, dying, hurried, is_quiet, spawning
-from Rattle.linux.specs.Lemmas.Follows.Mapping.Steps use
-    changes_space, handed_over, no_change, same_pages, same_tasks, wp_allocate
-from Rattle.linux.specs.Lemmas.Follows.Mapping.Updates use not_lifted
+from Rattle.linux.specs.Lemmas.Follows.Mapping.Steps use wp_refusal
 from Rattle.linux.specs.Lemmas.Follows.Rules use
-    accounts_allocation, accounts_event, all_snoc, as_last_step, assigned_own, logs, own_moves,
+    accounts_event, all_snoc, as_last_step, assigned_own, logs, own_moves,
     own_task, trace_snoc, unchanged, wp_attempt, wp_await, wp_bind, wp_demand, wp_fail, wp_fail_if,
     wp_get_modify, wp_pure, wp_request, wp_same, wp_weaken, wp_when, ◌◁◌
 from Rattle.linux.specs.Lemmas.Follows.Scene use
@@ -23,11 +21,12 @@ from Rattle.linux.specs.Lemmas.Follows.Signals.Quiet use
     if_signaled, quiet_may_spawn, quiet_unpicked, wp_fail_interrupted, wp_may_be_interrupted
 from Rattle.linux.specs.Lemmas.Follows.Signals.Return use ordinary_after, other_register
 from Rattle.linux.specs.Lemmas.Follows.Signals.Spawn use adds_if_alive, small_result, spawns_thread
+from Rattle.linux.specs.Lemmas.Follows.Signals.Starts use failure_result, wp_may_start
 from Rattle.linux.specs.Lemmas.Follows.Signals.Steps use from_mood, sees_as
 from Rattle.linux.specs.Lemmas.Follows.Table use same_table
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Words use truncated
 from Rattle.linux.specs.Lemmas.Services use Forks, register, services, thread_flags
-from Rattle.linux.specs.Observe use LinuxEvent, is_ordinary
+from Rattle.linux.specs.Observe use LinuxEvent, is_ordinary, is_plain_allocation
 from Rattle.x86_processor.specs.Instruction use Registers, registers_of
 from Rattle.x86_processor.specs.Lemmas.User.Thread use IsContext
 from RattleBehavior.Behavior use Status
@@ -67,9 +66,7 @@ from X86User.Linux.Fork use
     spawnThread
 from X86User.Linux.Interface use
     ExitStatus, ExitStatus-nextProgram, KernelChoice, KernelChoice-allows, Notice, Request
-from X86User.Linux.Mm.Allocator use
-    AllocRequest-removed, AllocResult, allocateAt, failRefused, mayStart
-from X86User.Linux.Mm.PageRange use nowhere
+from X86User.Linux.Mm.Allocator use mayStart
 from X86User.Linux.Monad use
     M, anyBits, drain, fail, failAny, negErrno, notify, onFail, orFail, syscallArgs
 from X86User.Linux.Return use clobberOnReturn
@@ -82,7 +79,7 @@ use X86User.Machine.Interface
 from X86User.Machine.Interface use OrError, U64
 from X86User.Machine.KernelOps use admitIf, get
 from X86User.Machine.KernelProg use KernelReq, ◌>>◌
-from X86User.Proofs.Basics use by_eq, mem_of_contains, mem_range'
+from X86User.Proofs.Basics use by_eq
 from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
 from native.Bool use eqb, ltb
 from std.Bool use Bool, false, false≢true, not, true, true≢false, ◌&&◌
@@ -91,31 +88,9 @@ from std.Logic use inl, inr, ◌≢◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-failure_result :
-    (code : ℕ) → 0 < code → code < 4096 → from_bits i64 (toNat (negErrno code)) ≡ negsuc (code - 1)
-failure_result code positive small =
-    let word : toNat (negErrno code) ≡ 2 ^ 64 - code = unfold negErrno all in omega in
-    let signed : (n : ℕ) → n ≡ 2 ^ 64 - code → from_bits i64 n ≡ negsuc (code - 1) =
-      λ _ same. grind_qf only (same, positive, small) in
-    signed _ word
-
 low_byte : (word : U64) → toNat word % 256 ≡ toNat (Bits.slice word 0 8)
 unfolding all
 low_byte _ = omega
-
-refusal_code : (found : Option ℕ)
-    → let code = Option.getD (Option.filter (List.contains (List.range' 1 511)) found) EAGAIN in
-      0 < code × code < 4096
-refusal_code none = (omega, omega)
-refusal_code (some code) =
-    let cases : (listed : Bool)
-        → (listed ≡ true → 0 < code × code < 4096)
-        → let it = Option.getD (Option.filter (λ (_ : ℕ). listed) (some code)) EAGAIN in
-          0 < it × it < 4096 =
-      elim [ true ↦ λ h. h refl | false ↦ λ _. (omega, omega) ] in
-    cases (List.contains (List.range' 1 511) code) λ listed.
-      let bounds = mem_range' 1 511 (mem_of_contains (List.range' 1 511) code listed) in
-      (omega bounds, omega bounds)
 
 abbrev child_of : UserRegs → (stack : U64) → UserRegs
 child_of context stack = record context {
@@ -181,6 +156,11 @@ flag_facts :
 unfolding x86_user-specs-Proofs-Unfold-all
 flag_facts = (refl, refl, refl, refl, refl, refl, refl)
 
+is_plain : (args : List U64) (found : Option PageRange)
+    → is_plain_allocation (AllocRequest.thread (cause_of args) (thread_flags # 64), found) ≡ true
+unfolding BitVec.toNat BitVec.ofNat
+is_plain _ _ = refl
+
 mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
   abbrev cloning : Mood → (drained : Bool) → Phase → Stay setup
   cloning mood drained phase =
@@ -200,37 +180,6 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
   has_result hurried _ _ _ _ _ = (refl, inl refl)
   has_result _ _ _ _ never _ = absurd (false≢true never)
 
-  notes_request : (stay : Stay setup) {now : Scene setup}
-      → Sees slot stay.local now
-      → (args : List U64) (found : Option PageRange)
-      → Becomes slot stay now
-          (record now.kernel {
-            mm =
-                handed_over
-                  (AllocRequest.thread (cause_of args) (thread_flags # 64))
-                  (λ _ it. it)
-                  now.kernel.mm found;
-          })
-          now.events stay.local
-  unfolding BitVec.toNat BitVec.ofNat AllocRequest-removed
-  notes_request stay {now} sees args =
-      let wanted = AllocRequest.thread (cause_of args) (thread_flags # 64) in
-      let noted = λ (found : Option PageRange) (seam : ℕ).
-        changes_space stay sees
-          (record now.kernel.mm {
-            stack.seam = seam;
-            allocHistory = (wanted, found) ∷ now.kernel.allocHistory;
-          })
-          (no_change now) stay.local.task stay.local.reserved stays (same_tasks stay sees)
-          sees.knows.task (refl, refl, refl) (λ _ _ _ found. inl found) (λ _ _ it. it) refl
-          (same_pages stay sees refl λ _. refl) sees.knows.reserved
-          (accounts_allocation sees.scene.ledger _ (wanted, found) refl refl
-            (omega, omega, omega, omega, omega)) in
-      elim [
-        | none ↦ noted none _
-        | some part ↦ rw (not_lifted wanted now.kernel.mm refl) (noted (some part) _)
-      ]
-
   mod _ (mood : Mood) (quiet : is_quiet mood ≡ true) where
     abbrev Refuses : (Fails : ℕ → Stay setup → Type 0) → Type 0
     Refuses Fails =
@@ -239,7 +188,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
         → code < 4096
         → Fails code (cloning mood drained entered)
 
-    wp_may_start :
+    may_start :
         {Returns : Unit {0} → Stay setup → Type 0} {Fails : ℕ → Stay setup → Type 0}
         (args : List U64)
         → Refuses Fails
@@ -247,21 +196,12 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
         → Wp slot Returns Fails
             (mayStart (allocator_of setup) (cause_of args) (thread_flags # 64))
             (cloning mood false entered)
-    unfolding mayStart allocateAt failRefused
-    wp_may_start {Returns} {Fails} args refuses h =
+    may_start {Fails} args refuses =
         let stay = cloning mood false entered in
-        wp_bind _ _ (
-          wp_weaken {Fails = Fails} {Returns = λ _ last. stay ≡ last}
-            (wp_allocate nowhere none (λ _. AllocRequest.thread (cause_of args) (thread_flags # 64))
-              (λ _ it. it) (λ _. tt)
-              λ _ sees _. (stay.local, notes_request stay sees args _, refl))
-            (elim [
-              | AllocResult.granted _ _ ↦ λ _ same. wp_pure (subst (Returns tt) same h)
-              | AllocResult.refused _ code ↦ λ _ same. wp_fail _ (
-                  subst (Fails _) same
-                    (refuses false _ (refusal_code code).0 (refusal_code code).1))
-            ])
-            λ _ _ it. it)
+        let request = AllocRequest.thread (cause_of args) (thread_flags # 64) in
+        wp_may_start (cause_of args) (thread_flags # 64) (is_plain args) (λ _ last. stay ≡ last)
+          (λ mm code. wp_refusal mm request code tt refl)
+          λ code _ low high same. subst (Fails code) same (refuses false code low high)
 
     wp_thread_number :
         {Returns : U64 → Stay setup → Type 0} {Fails : ℕ → Stay setup → Type 0} (is_due : Bool)
@@ -489,7 +429,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
         wp_bind _ _ (
           wp_attempt _ (
             wp_bind _ _ (
-              wp_may_start mood quiet args (refuses mood quiet) (
+              may_start mood quiet args (refuses mood quiet) (
                 wp_weaken
                   (wp_clone context is_context {Fails = Fails} a b c d refuses gives_up positive)
                   (λ _ _ it. wp_pure it) λ _ _ it. it))))

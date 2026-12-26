@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the end of a child may signal the first thread.
+-- Changed by the Rattled project: the end of a child may signal the first thread, and a call may
+-- ask for a process while a signal is due.
 
 -- What a thread with no signal finds in the kernel.
 --
@@ -423,6 +424,30 @@ mod _ {setup : Setup} {slot : ℕ} (stay : Stay setup) {now : Scene setup}
               picked = none;
             }))
           (sym same) (feels_as sees.knows dying same))
+
+  pub exposes_hurried :
+      stay.local.mood ≡ hurried
+      → Becomes slot stay now (expose slot now.kernel) now.events stay.local
+  unfolding expose Feels
+  exposes_hurried same =
+      let f : KernelTask → KernelTask = λ it. record it { exposed = true } in
+      let h = feels_as sees.knows hurried same in
+      elim (List.length now.kernel.tasks == 1)
+        as (λ b.
+          Becomes slot stay now (if b then now.kernel else updateTask slot f now.kernel) now.events
+            stay.local) [
+              | true ↦ unchanged sees
+              | false ↦
+                  updates_entry slot f (λ _. (refl, refl, λ it. it, refl)) stay sees
+                    (same_masks_hold slot f sees.scene.group λ _ _. refl) (λ _ _ it. it)
+                    (subst
+                      (λ mood.
+                        Feels now.world slot mood
+                          (record now.kernel.current { tasks = updated slot f now.kernel.tasks }))
+                      (sym same) (f h.0,
+                        updated_own slot f (λ _. refl) now.kernel.tasks ∙ ap (Option.map f) h.1,
+                        h.2, h.3, h.4))
+            ]
 
   pub exposes :
       stay.local.mood ≡ calm → Becomes slot stay now (expose slot now.kernel) now.events stay.local
