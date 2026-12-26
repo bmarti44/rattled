@@ -19,13 +19,14 @@ import tests
 EVERY = 120  # seconds between two questions
 PATIENCE = 35  # questions in a row that it may leave without an answer
 
-NAMED = 12  # failures that a verdict names, so that it stays on one screen with the log below them
+NAMED = 8  # failures that a verdict names, so that it has 40 lines at most with the log below them
 
 
-def verdict(passed, whole, found, about, log):
+def verdict(passed, whole, found, about, log, jobs=""):
     """What to say of a run: how many targets passed, which failed, and the most useful log.
 
-    `passed` is GitHub's word on the run, `whole` says whether every part has results, and `log` gets GitHub's log.
+    `passed` is GitHub's word on the run, `whole` says whether every part has results, `log` gets GitHub's log, and `jobs`
+    names those that failed, since not all of them test Bazel's targets.
     """
     # What didn't build comes first, since tests fail because of it, and what only has no result last.
     failed = [name for name in found if not tests.is_good(found[name])]
@@ -39,6 +40,8 @@ def verdict(passed, whole, found, about, log):
     lines += [f"  {found[name]['status']}: {name}" for name in failed[:NAMED]]
     if failed[NAMED:]:
         lines.append(f"  AND {len(failed[NAMED:])} MORE: the run's page names them, below each part")
+    if jobs:
+        lines.append(f"  JOBS: {jobs}")
     shown = next((name for name in failed if found[name].get("log")), "")
     return lines + ([f"== {shown}", *found[shown]["log"][:25]] if shown else first_error(log()))
 
@@ -103,6 +106,14 @@ def started(workflow, *fields):
     return passed, number, url, f"at {commit[:9]}, in {(time.monotonic() - began) / 60:.0f} minutes"
 
 
+def failed_jobs(number):
+    """The jobs of a run that didn't pass, each with GitHub's word on it, as `antt (2) failure, test (3) cancelled`."""
+    bad = '.jobs[] | select(.conclusion | IN("success", "skipped") | not) | "\\(.name) \\(.conclusion)"'
+    return (
+        tried("gh", "run", "view", number, "--json", "jobs", "--jq", f'[{bad}] | join(", ")').strip() or "GitHub doesn't say which"
+    )
+
+
 def failure(number):
     """GitHub's own log of the steps that failed. Of a machine that was lost it has none, only a note on its page."""
     return tried("gh", "run", "view", number, "--log-failed") or tried("gh", "run", "view", number)
@@ -139,7 +150,8 @@ def test(*words):
         else:  # it may have no results
             tried(*download)
         found, whole = tests.gathered(folder)
-    lines = verdict(passed, whole, found, about, lambda: failure(number))
+    jobs = "" if passed else failed_jobs(number)
+    lines = verdict(passed, whole, found, about, lambda: failure(number), jobs)
     print("\n".join(lines) + f"\n  Again: {' '.join(['./dev test', *words])}\n  All of it: {url}")
     return not lines[0].startswith("PASS")
 

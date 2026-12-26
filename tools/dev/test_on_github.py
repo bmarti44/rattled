@@ -173,7 +173,7 @@ class OnGithub(unittest.TestCase):
         found = self.found(summary("//a:19_test", "FAILED"), ended=3, **dict.fromkeys(names, "PASSED"))
         lines = self.shown(found).splitlines()
         self.assertEqual(lines[1:3], ["  EXIT CODE 3: bazelisk test", "  FAILED: //a:19_test"])
-        self.assertEqual((len(lines[1:13]), lines[13]), (12, "  AND 11 MORE: the run's page names them, below each part"))
+        self.assertEqual(lines[9], "  AND 15 MORE: the run's page names them, below each part")
 
     def test_bazel_that_fails_though_all_pass(self):
         found = self.found(summary("//a:x_test"), summary("//a:y_test"), ended=1)
@@ -196,6 +196,24 @@ class OnGithub(unittest.TestCase):
         self.assertIn("- FAILED: `//a:y_test`", upstream.report(found))
         lines = "FAIL 2 targets: 1 PASSED, 1 FAILED, at abc\n  FAILED: //a:y_test\n== //a:y_test\nline 60\n"
         self.assertIn(lines, self.shown(found))
+
+    def test_a_job_that_fails_beside_a_target(self):
+        names = [f"//a:{number:02}_test" for number in range(20)]
+        found = {name: {"status": "FAILED", "log": ["a line"] * 60} for name in names}
+        for answer, said in (
+            ("test (1) failure, antt (2) cancelled\n", "test (1) failure, antt (2) cancelled"),
+            ("", "GitHub doesn't say which"),
+        ):
+            with (
+                mock.patch.object(on_github, "started", return_value=(False, "7", "https://a.run", "at abc")),
+                mock.patch.object(on_github, "tried", return_value=answer),
+                mock.patch.object(upstream, "gathered", return_value=(found, True)),
+                mock.patch("builtins.print") as printed,
+            ):
+                self.assertTrue(on_github.test())
+            lines = printed.call_args.args[0].splitlines()
+            self.assertEqual(lines[10], f"  JOBS: {said}")
+            self.assertEqual(len(["Running: https://a.run", *lines]), 40)
 
     def test_one_that_was_not_built(self):
         broken = {"id": {"actionCompleted": {"label": "//a:y"}}, "action": {"exitCode": 1, "stderr": {"uri": self.log.as_uri()}}}
