@@ -209,7 +209,18 @@ def quiet(tree):
     ]
 
 
-RULES = [python, shell, rust, workflows, root, links, problems, notices, owner, short, private, quiet]
+def generated(tree):
+    """What macOS's std has of Linux's lists is up to date. This runs our own script, which only reads the tree.
+
+    A branch that changes the script is judged by it only once it is merged.
+    """
+    script = "rattle/library/std/generate-allowances.py"
+    command = [sys.executable, "-B", pinned.ROOT / script, "macos", "--check", tree.root / "rattle"]
+    same = script in tree.files and tree.read(script) == (pinned.ROOT / script).read_text(encoding="utf-8")
+    return tree.run(command) if same else []
+
+
+RULES = [python, shell, rust, workflows, root, links, problems, notices, owner, short, private, quiet, generated]
 
 
 # ---- The tests

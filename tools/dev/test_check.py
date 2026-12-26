@@ -203,6 +203,14 @@ class PlantedFaults(unittest.TestCase):
             self.commit(f"From {page}")
             self.assertTrue(self.check().startswith(says), page)
 
+    def test_a_list_that_macos_has_too(self):
+        for name in ["specs/Allows.antt", "proofs/Invariants.antt"]:
+            git(self.copy, "reset", "--hard", self.start)
+            self.append(f"rattle/library/std/{name}", "-- x\n")
+            self.assertEqual(self.check(), "FAIL generated", name)
+        self.append("rattle/library/std/generate-allowances.py", "# x\n")
+        self.assertRegex(self.check(), "^PASS")
+
     def test_unformatted_rust(self):
         self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn  spaces() {}\n")
         self.assertEqual(self.check(), "FAIL rust")

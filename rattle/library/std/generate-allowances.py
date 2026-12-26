@@ -2,7 +2,9 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""generate-allowances.py macos: writes two files of targets/os/macos/std from those of the same name here.
+"""generate-allowances.py macos [--check RATTLE]: writes two files of targets/os/macos/std from those of the same name here.
+
+With `--check` it writes nothing, and names those of that folder `rattle` that it would write differently.
 
 `specs/Allows.antt`: a function of `std` may make on macOS what stands for the calls that it may make on Linux.
 `proofs/Invariants.antt`: the list of invariants, without those of a loop that only Linux's part has.
@@ -12,8 +14,10 @@ import pathlib
 import re
 import sys
 
-STD = pathlib.Path(__file__).resolve().parent
-RATTLE = STD.parent.parent
+assert sys.argv[1] == "macos" and sys.argv[2:3] in ([], ["--check"])
+CHECKS = len(sys.argv) > 2
+RATTLE = pathlib.Path(sys.argv[3]) if CHECKS else pathlib.Path(__file__).resolve().parents[2]
+STD = RATTLE / "library/std"
 
 NEW_DESCRIPTOR = ["close", "fcntl_setfd"]
 
@@ -77,8 +81,13 @@ LOOPS_OF_LINUX = ["fs-directory-first_entry"]
 
 
 def write(path, text):
+    """Gives what is wrong, if it only checks."""
     said = f"-- `library/std/generate-allowances.py macos` wrote this file from `library/std/{path}`."
-    (RATTLE / "targets/os/macos/std" / path).write_text(text.replace("\n\n", f"\n{said}\n\n", 1))
+    file, text = RATTLE / "targets/os/macos/std" / path, text.replace("\n\n", f"\n{said}\n\n", 1)
+    if not CHECKS:
+        file.write_text(text)
+    elif file.read_text() != text:
+        return f"{file.relative_to(RATTLE.parent)}: run rattle/library/std/generate-allowances.py macos, which writes it"
 
 
 def named_calls():
@@ -89,8 +98,6 @@ def named_calls():
 
 
 def main():
-    [system] = sys.argv[1:]
-    assert system == "macos"
     shapes = (RATTLE / "logic/macos/signatures/src/Shapes.antt").read_text()
     known = set(re.findall(r'^\s*\(?"(\w+)"', shapes, re.MULTILINE)) | {"start_process"}
 
@@ -115,13 +122,14 @@ def main():
     more = '  ("os::macos::named", no_more),\n'
     more += "".join(line(*it) for it in sorted((named_calls() | MORE).items()))
     text = text.replace("allowances = [\n", "allowances = [\n" + more, 1)
-    write("specs/Allows.antt", text)
+    wrong = [write("specs/Allows.antt", text)]
 
     text = (STD / "proofs/Invariants.antt").read_text()
     for name in LOOPS_OF_LINUX:
         assert text.count(f" {name},") == 1, name
         text = text.replace(f" {name},", "")
-    write("proofs/Invariants.antt", text)
+    wrong.append(write("proofs/Invariants.antt", text))
+    return "\n".join(filter(None, wrong)) or None
 
 
-main()
+sys.exit(main())
