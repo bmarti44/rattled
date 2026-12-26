@@ -62,4 +62,4 @@ sum=$(sha256sum "$out/$name.tar.zst" | cut -d ' ' -f 1)
 sed "s/^version=.*/version=$version sum=$sum/" "$tools/install.sh" > "$out/install.sh"
 grep -qx "version=$version sum=$sum" "$out/install.sh"
 chmod +x "$out/install.sh"
-(cd "$out" && sha256sum ./* | tee SHA256SUMS && ls -l)
+(cd "$out" && sums=$(sha256sum ./*) && echo "$sums" | tee SHA256SUMS && ls -l)

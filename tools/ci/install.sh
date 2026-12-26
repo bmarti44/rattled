@@ -63,7 +63,7 @@ install_it() {
   work=$(mktemp -d -p "$1" .new.XXXXXX)
   trap 'rm -rf "$work"' EXIT
 
-  echo "Downloading $name (about 300 MB, and 3 GB once it is unpacked)"
+  echo "Downloading $name (about 350 MB, and 3 GB once it is unpacked)"
   curl -fL --progress-bar -o "$work/packed" \
     "${RATTLED_URL:-https://github.com/bmarti44/rattled/releases/download/v$version}/$name.tar.zst"
   echo "$sum  $work/packed" | sha256sum --check --quiet || stop "the download isn't the file that was released"
