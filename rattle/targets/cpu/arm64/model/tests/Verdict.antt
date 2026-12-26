@@ -1,0 +1,162 @@
+-- By the Rattled project, after the comparison in roscopeco's port to ARM64.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Whether the model of A64 ends where a processor did. `compare.py` writes a theorem about each case that it ran.
+
+from Arm64.Decode use
+    Instr, casal, decode, decode_more, ldaddal, ldr, ldur_q, richer, str, stur_q, swpal
+from Arm64.Execute use
+    Access, Machine, access_of, execute, is_predictable, reads, updates, writes
+from Arm64.Richer use
+    Place, after_moving, ahead, before_moving, decode_richer, indexed, load_acquire, logical_constant, moves,
+    moves_vector, repeated, store_release
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb, leb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+
+-- ## The state before
+
+-- Around the instruction stand 512 words, `BRK`s that count from 0. It is the one in the middle.
+abbrev code_word : (slot word : ℕ) → ℕ
+code_word slot word = cond (eqb slot 256) word (0xD4200000 + 32 * slot)
+
+abbrev memory : (pc place word : ℕ) → ℕ → ℕ
+memory pc place word a =
+    cond (leb place a && ltb a (place + 256)) (((a - place) * 37 + 11) % 256)
+      (code_word ((a - (pc - 1024)) / 4) word / 256 ^ ((a - (pc - 1024)) % 4) % 256)
+
+abbrev bit : (n i : ℕ) → Bool
+bit n i = eqb (n / 2 ^ i % 2) 1
+
+abbrev machine : (word pc place nzcv sp : ℕ) (xs vs : List ℕ) → Machine
+machine word pc place nzcv sp xs vs = record {
+  registers = record {
+    x = λ i. get_or xs i 0;
+    sp = sp;
+    pc = pc;
+    n = bit nzcv 3;
+    z = bit nzcv 2;
+    c = bit nzcv 1;
+    v = bit nzcv 0;
+    q = λ i. get_or vs i 0;
+  };
+  bytes = memory pc place word;
+}
+
+-- ## What an access may do
+
+abbrev is_within : (start size address count : ℕ) → Bool
+is_within start size address count = leb start address && leb (address + count) (start + size)
+
+-- Whether the access stays in the memory that the test knows: the data, and to read it, the code too.
+abbrev is_known : (pc place : ℕ) → Option Access → Bool
+is_known pc place none = true
+is_known pc place (some (reads a count)) =
+    is_within place 256 a count || is_within (pc - 1024) 2048 a count
+is_known pc place (some (writes a count)) = is_within place 256 a count
+is_known pc place (some (updates a count)) = is_within place 256 a count
+
+-- What a program has to keep to so that its accesses don't trap, as the chip of the proofs asks for it: an ordered or
+-- atomic access is at a multiple of its size, and SP, if it is the base, at one of 16.
+abbrev base_in : Place → ℕ
+base_in (ahead n _) = n
+base_in (before_moving n _) = n
+base_in (after_moving n _) = n
+base_in (indexed n _ _) = n
+
+abbrev is_divided : Option Access → Bool
+is_divided none = true
+is_divided (some (reads a count)) = eqb (a % count) 0
+is_divided (some (writes a count)) = eqb (a % count) 0
+is_divided (some (updates a count)) = eqb (a % count) 0
+
+abbrev stack : (n : ℕ) → Registers → Bool
+stack n s = not (eqb n 31) || eqb (s.sp % 16) 0
+
+abbrev is_aligned : Instr → Registers → Bool
+is_aligned (ldr _ _ _ n _) s = stack n s
+is_aligned (str _ _ _ n _) s = stack n s
+is_aligned (ldur_q _ n _) s = stack n s
+is_aligned (stur_q _ n _) s = stack n s
+is_aligned (richer (moves _ _ place _)) s = stack (base_in place) s
+is_aligned (richer (moves_vector _ _ place _)) s = stack (base_in place) s
+is_aligned (swpal size own t n) s = stack n s && is_divided (access_of (swpal size own t n) s)
+is_aligned (ldaddal size own t n) s = stack n s && is_divided (access_of (ldaddal size own t n) s)
+is_aligned (casal size own t n) s = stack n s && is_divided (access_of (casal size own t n) s)
+is_aligned (richer (load_acquire log t n)) s =
+    stack n s && is_divided (access_of (richer (load_acquire log t n)) s)
+is_aligned (richer (store_release log t n)) s =
+    stack n s && is_divided (access_of (richer (store_release log t n)) s)
+is_aligned _ _ = true
+
+-- ## The comparison
+
+abbrev flag : Bool → ℕ
+flag b = cond b 1 0
+
+abbrev same : List ℕ → List ℕ → Bool
+same [] [] = true
+same (a ∷ more) (b ∷ others) = eqb a b && same more others
+same _ _ = false
+
+abbrev count_from : (n : ℕ) → List ℕ → List ℕ
+count_from n [] = []
+count_from n (_ ∷ rest) = n ∷ count_from (n + 1) rest
+
+-- A digit for each part of the state that differs: 1 the program counter, 10 the flags, 100 SP, 1000 a register, 10000 a
+-- vector register, 100000 a byte of the data, 1000000 a byte elsewhere.
+abbrev differences :
+    (last : Machine) (place next flags sp : ℕ) (xs vs bytes : List ℕ) (strayed : Bool) → ℕ
+differences last place next flags sp xs vs bytes strayed =
+    let r = last.registers in
+    cond (eqb r.pc next) 0 1
+    + cond (eqb (flag r.n * 8 + flag r.z * 4 + flag r.c * 2 + flag r.v) flags) 0 10
+    + cond (eqb r.sp sp) 0 100
+    + cond (same (map r.x (count_from 0 xs)) xs) 0 1000
+    + cond (same (map r.q (count_from 0 vs)) vs) 0 10000
+    + cond (same (map (λ i. last.bytes (place + i)) (count_from 0 bytes)) bytes) 0 100000
+    + cond strayed 1000000 0
+
+-- How the processor left the instruction.
+pub data Outcome : Type 0 where
+  ran : Outcome  -- The next `BRK` stopped it.
+  refused : Outcome  -- `SIGILL`
+  trapped : Outcome  -- `SIGBUS` or `SIGSEGV`
+
+-- 0 if the model agrees, else `differences`, or 2 if it doesn't read the word, 3 if it says that Arm leaves the result
+-- open, 4 if the processor refuses the word, 5 if an access that is aligned traps, 6 if it is outside of what the test
+-- knows. Only a word that was changed at random may do that (`is_changed`), and then there is nothing to compare.
+unfoldable pub verdict :
+    (is_changed : Bool) → Outcome → (word pc place nzcv sp : ℕ) (xs vs : List ℕ)
+      → (next flags last_sp : ℕ) (last_xs last_vs bytes : List ℕ) (strayed : Bool) → ℕ
+verdict is_changed outcome word pc place nzcv sp xs vs next flags last_sp last_xs last_vs bytes strayed =
+    let before = machine word pc place nzcv sp xs vs in
+    elim (decode word) [
+      | none ↦ 2
+      | some i ↦
+        let last = execute i before in
+        let compared = differences last place next flags last_sp last_xs last_vs bytes strayed in
+        cond (not (is_predictable i)) 3 (
+          elim outcome [
+            | refused ↦ 4
+            | ran ↦ cond (is_known pc place (access_of i before.registers)) compared (cond is_changed 0 6)
+            | trapped ↦ elim (access_of i before.registers) [
+              -- It went on at an address that has no code.
+              | none ↦ cond (leb (2 ^ 47) last.registers.pc) (cond is_changed 0 6) compared
+              | some it ↦ cond (is_known pc place (some it))
+                (cond (is_aligned i before.registers) 5 0)
+                (cond is_changed 0 6)
+            ]
+          ])
+    ]
+
+-- A bit for each word, with the first lowest: whether the model reads it and says what it does.
+unfoldable pub words_read : List ℕ → ℕ
+unfolding decode decode_more decode_richer logical_constant repeated
+words_read [] = 0
+words_read (word ∷ rest) =
+    (elim (decode word) [ none ↦ 0 | some i ↦ flag (is_predictable i) ]) + 2 * words_read rest
