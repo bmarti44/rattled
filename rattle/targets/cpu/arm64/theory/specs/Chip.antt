@@ -48,7 +48,8 @@ wanted (some (updates address size)) = some (Processor.updates (range address si
 -- ## What makes an access trap
 
 -- Plain accesses take any address. The others need one that their size divides: Armv8.4 lets more through, and this
--- doesn't. An instruction that is missing here is held to more, not to less.
+-- doesn't. An instruction that is missing here is held to more, not to less. `is_aligned` in
+-- `../model/tests/Verdict.antt` says the same for the comparison with real processors, so change both together.
 abbrev pub takes_any_address : Instr → Bool
 takes_any_address (ldr _ _ _ _ _) = true
 takes_any_address (str _ _ _ _ _) = true
