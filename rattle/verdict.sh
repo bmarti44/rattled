@@ -246,7 +246,11 @@ if [[ $main == *'; may_panic = "std.Bool.false"'* ]]; then
 else
   promised+=${io:+$io but what a panic prints} open+=", a panic"
 fi
-if [[ $main == *'; total = "std.Option.some"'* ]]; then promised+=", an end"; else open+=", a run without an end"; fi
+if [[ $main == *'; total = "std.Option.some"'* ]]; then
+  promised+=", an end if each thread gets its turns, every write is eventually seen and the calls do what its contract assumes"
+else
+  open+=", a run without an end"
+fi
 
 # All that the command claims is here.
 hash_of() { sha256sum "$1" | cut -d' ' -f1; }
