@@ -233,7 +233,8 @@ rows = [
   sets "setsockopt_ipv6_add_membership" 41 12 20,
   sets "setsockopt_ipv6_drop_membership" 41 13 20,
   -- The system
-  is "getentropy" Result.zero [ gives 1, long ] (Test.at_most 1 256),
+  -- It fills all that it was asked for. A row can say that of a fixed size, so this is the most that it gives.
+  is "getentropy" Result.zero [ gives_struct 256, long ] (Test.has_command 0 [ 256 ]),
   is "clock_gettime" Result.zero [ int, gives_struct 16 ] (Test.at_most 0 16),
   -- It gives the time that was left only if a signal ended it.
   is "nanosleep" Result.zero [ takes_struct 16, gives_part 16 ] (Test.at_least 0 1),
