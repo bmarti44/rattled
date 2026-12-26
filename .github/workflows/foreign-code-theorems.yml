@@ -1,0 +1,34 @@
+name: Theorems of foreign code
+on:
+  push:
+    branches: ["arm64-foreign-code-theorems"]
+permissions:
+  contents: read
+concurrency:
+  group: foreign-code-theorems
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  CRATES: //compiler/backend/runtime:runtime_test //compiler/backend/abi/ffi/adapters:adapters_test //compiler/backend/abi/ffi/hosted:hosted_test //compiler/backend/codegen:codegen_test
+jobs:
+  theorems:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-linux, options: "--define=target=aarch64-linux", more: "" }
+          - { target: x86_64-linux, options: "", more: "//compiler/backend/abi/ffi/... //compiler/backend/runtime/... //compiler/cli:cli_test //tests/ffi/arguments/... //tests/ffi/callbacks/... //tests/ffi/called/... //tests/ffi/chosen_reserve/... //tests/ffi/closed_peer/... //tests/ffi/early/... //tests/ffi/endless/... //tests/ffi/environment/... //tests/ffi/exit/... //tests/ffi/forged/... //tests/ffi/images/... //tests/ffi/invalid_values/... //tests/ffi/late_return/... //tests/ffi/leap/... //tests/ffi/libc/... //tests/ffi/library/... //tests/ffi/main_ends/... //tests/ffi/moved_strings/... //tests/ffi/overflow/... //tests/ffi/probes/... //tests/ffi/reserve/... //tests/ffi/rust/... //tests/ffi/signals/... //tests/ffi/signatures/... //tests/ffi/taken_names/... //tests/ffi/threads/... //tests/ffi/transparent/... //tests/ffi/two_words/... //tests/ffi/values/... //tests/ffi/verdict/... //tests/ffi/wide_results/... //tests/starting/... //tests/running_out/... //tests/errors:foreign/aligned_test //tests/errors:foreign/aligned_fields_test" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/measure.py get-compiler tools/ci/get-compiler .
+      - run: tools/ci/measure.py theorems tools/ci/tests.py 1 1 ${{ matrix.options }} $CRATES ${{ matrix.more }}
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "results-${{ matrix.target }}", path: "*.json" }
