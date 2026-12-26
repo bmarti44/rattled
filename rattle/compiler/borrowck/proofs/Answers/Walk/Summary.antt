@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the goals of `has_deep_bounds`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Summary {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -33,9 +34,34 @@ walk-summary-bounds_name_a_lifetime-loop-parameter-preserved known =
       rw known.in-Some.is at known.next.ensures.value.lower in
     loops.counted_step parameter-loop parameter-steps grind_qf
 
+pub walk-summary-has_deep_bounds-matches!head_at-in-Type-requires :
+    goal.walk-summary-has_deep_bounds-matches!head_at-in-Type-requires-goal
+walk-summary-has_deep_bounds-matches!head_at-in-Type-requires known =
+    let bound-same : known.into_iter.result ≡ known.outlives.result.now = grind_qf in
+    let bound-loop = known.loop-bound.invariant in
+    let bound-steps : known.loop-bound.bound-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let bound-item = loops.counted_item bound-loop bound-same bound-steps known.in-Some.field-0.now in
+    grind usual
+
+pub walk-summary-has_deep_bounds-loop-bound-preserved :
+    goal.walk-summary-has_deep_bounds-loop-bound-preserved-goal
+walk-summary-has_deep_bounds-loop-bound-preserved known =
+    let bound-loop = known.loop-bound.invariant in
+    let bound-steps : known.loop-bound.bound-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step bound-loop bound-steps grind_qf
+
 pub walk-summary-header_may_ask-loop-parts-preserved :
     goal.walk-summary-header_may_ask-loop-parts-preserved-goal
 walk-summary-header_may_ask-loop-parts-preserved known = grind (usual, common_steps)
+
+pub walk-summary-impl-Summary-compute-has_deep_bounds-requires :
+    goal.walk-summary-impl-Summary-compute-has_deep_bounds-requires-goal
+walk-summary-impl-Summary-compute-has_deep_bounds-requires known =
+    search (rules, types_of)
 
 pub walk-summary-impl-Summary-compute-header_may_ask-requires :
     goal.walk-summary-impl-Summary-compute-header_may_ask-requires-goal

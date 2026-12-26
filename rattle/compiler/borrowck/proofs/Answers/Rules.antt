@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the goal of asking which bounds a type has.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Rules {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -15,6 +16,7 @@ from Rattle.borrowck.specs.Lemmas.Waiting use
     HasValueOf, IsOnPath, Misses, at_push, still_has_values, still_on_path
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from Rattle.known.specs.Lemmas.Items use types_of
 from Rattle.known.specs.Lemmas.Typed use dyn_has_bounds, found_is_item, has_a_result, has_its_type
 from Rattle.known.specs.Scopes use reach, seen
 from Rattle.walk.specs.Lemmas.Walks use at_next
@@ -302,6 +304,11 @@ rules-require_declared_bounds-loop-path-preserved-2 known =
             let said = at_push (HasValueOf table new) known.push-in-Some.ensures.value whole rest in
               grind usual),
           refl))
+
+pub rules-require_outer_bounds-has_deep_bounds-requires :
+    goal.rules-require_outer_bounds-has_deep_bounds-requires-goal
+rules-require_outer_bounds-has_deep_bounds-requires known =
+    types_of _ _ known.named.ensures.found.1
 
 pub rules-signature_of-item-requires : goal.rules-signature_of-item-requires-goal
 rules-signature_of-item-requires known =

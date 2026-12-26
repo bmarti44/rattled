@@ -142,7 +142,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// A bound that names a lifetime of a `for<..>` around the type is no one's to show, as in Rust.
     fn assume_type(&mut self, types: &mut Inference, named: &Item, whole: Ty)
         requires ready { IsReady self.old types.old }
         requires has { Has types.old.table whole }
@@ -150,15 +149,31 @@ impl<'a> Scope<'a> {
     {
         let (at, table) = (Arguments::of(types, whole), named.own_table());
         for &outlives in named.generics().outlives() {
-            if let Outlives::Type(declared, shorter) = outlives
-                && !matches!(table.head_at(declared), Head::Parameter(_))
-            {
-                let ty = self.copy_type(types, &at, table, declared);
-                let bound = Outlives::Type(ty, at.instance_of(types, shorter));
-                if !is_under_binder(types, bound) && !self.outlives.contains(&bound) {
-                    self.cover(types);
-                    self.outlives.push(bound);
-                }
+            self.assume_beyond_parameter(types, &at, table, outlives);
+        }
+    }
+
+    /// A bound that names a lifetime of a `for<..>` around the type is no one's to show, as in Rust.
+    fn assume_beyond_parameter(
+        &mut self,
+        types: &mut Inference,
+        at: &Arguments,
+        from: &Table,
+        outlives: Outlives,
+    )
+        requires ready { IsReady self.old types.old }
+        requires at { HasAll types.old.table at.now.terms }
+        requires declared { HasAny from.now (outliving outlives) }
+        ensures keeps { Declares self.old self.new types.old types.new }
+    {
+        if let Outlives::Type(declared, shorter) = outlives
+            && !matches!(from.head_at(declared), Head::Parameter(_))
+        {
+            let ty = self.copy_type(types, at, from, declared);
+            let bound = Outlives::Type(ty, at.instance_of(types, shorter));
+            if !is_under_binder(types, bound) && !self.outlives.contains(&bound) {
+                self.cover(types);
+                self.outlives.push(bound);
             }
         }
     }
