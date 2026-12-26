@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a comment says when a wait misses its notices.
 
 use core::marker::Unconditional;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -10,7 +11,8 @@ use super::{LockResult, MutexGuard};
 
 #[derive(Default, Drop)]
 pub struct Condvar {
-    /// How many notices there have been, wrapping around. A waiter reads this before it unlocks, so it misses none.
+    /// How many notices there have been, wrapping around. A waiter reads this before it unlocks, so it misses
+    /// none, unless exactly 2³² come before it sleeps.
     notices: AtomicU32,
 
     /// A wait doesn't say what ended it, so this tells a waiter whose time is up whether it was notified. The low
