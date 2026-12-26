@@ -1,0 +1,19 @@
+error: the system's C library declares this function with `...`, so `variadic` has to say how many parameters come before that, as its header does
+ --> variadic_library.rt:9:8
+  |
+9 |     fn printf(format: *const c_char, number: c_int) -> c_int;
+  |        ^^^^^^
+
+error: the system's C library declares this function with `...`, so `variadic` has to say how many parameters come before that, as its header does
+  --> variadic_library.rt:12:8
+   |
+12 |     fn open_in(folder: c_int, path: *const c_char, flags: c_int, mode: c_int) -> c_int;
+   |        ^^^^^^^
+
+error: the system's C library declares this function with `...`, so `variadic` has to say how many parameters come before that, as its header does
+  --> variadic_library.rt:14:8
+   |
+14 |     fn snprintf(to: &mut [u8], format: *const c_char, number: c_int) -> c_int;
+   |        ^^^^^^^^
+
+found 3 errors

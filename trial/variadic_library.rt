@@ -1,0 +1,27 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// macOS has what stands for `...` elsewhere, so a declaration of libSystem's functions has to say it.
+
+use std::ffi::{c_char, c_int};
+
+unsafe extern "C" {
+    fn printf(format: *const c_char, number: c_int) -> c_int;
+    #[link_name = "openat"]
+    #[variadic(2)]
+    fn open_in(folder: c_int, path: *const c_char, flags: c_int, mode: c_int) -> c_int;
+    #[variadic(3)]
+    fn snprintf(to: &mut [u8], format: *const c_char, number: c_int) -> c_int;
+
+    #[link_name = "open$NOCANCEL"]
+    #[variadic(2)]
+    fn open(path: *const c_char, flags: c_int, mode: c_int) -> c_int;
+    #[link_name = "snprintf"]
+    #[variadic(2)]
+    fn format(to: &mut [u8], format: *const c_char, number: c_int) -> c_int;
+    #[variadic(1)]
+    fn mine(number: c_int);
+    fn close(file: c_int) -> c_int;
+}
+
+fn main() {}

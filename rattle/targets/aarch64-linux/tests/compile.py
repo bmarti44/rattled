@@ -184,11 +184,22 @@ def write(path, text):
     (RATTLE / path).write_text(text, encoding="utf-8")
 
 
+def lay_out(roots, every):
+    """Copies the sources of the crates that have other files for ARM64. Bazel makes a folder of links for each."""
+    labels = [name for name, it in every.items() if it["kind"] == "_laid_out" and file_of(name) + "/lib.rt" in roots]
+    if labels:
+        subprocess.run(["bazelisk", "build", "--noshow_progress", TARGET, *labels], cwd=RATTLE, check=True)
+    for folder in map(file_of, labels):
+        for built in (BUILT, LISTED):
+            shutil.copytree(RATTLE / "bazel-bin" / folder, RATTLE / built / folder)
+
+
 def plan(chosen, programs, every):
     """For each test its script, its files, and the jobs of others. The jobs by the path that each writes, and what a
     job needs beyond what its words name. `every` has the rules of the programs and of all below them."""
     jobs = {}
     scripts = {}
+    roots = set()
     kinds = 'mnemonic("^(RattleInterface|RattleObject|RattleShims|RattleTestList|FileWrite)$", deps(set({})))'
     for written, action in actions(kinds.format(" ".join(chosen))).items():
         words = action.get("arguments", [])[1:]
@@ -196,11 +207,14 @@ def plan(chosen, programs, every):
         if kind == "FileWrite":
             scripts[below_bin(written)] = action.get("fileContents", "")
             continue
+        roots.update(below_bin(word) for word in words if word.startswith("bazel-out/") and word.endswith("/lib.rt"))
         output = below_bin(after(words, "--output")[0])  # Bazel lists it by each file that it writes
         if kind in ("RattleInterface", "RattleShims") or (kind == "RattleObject" and "--baseline" in words):
             jobs[BUILT + output] = moved(words, BUILT)
         if kind in ("RattleInterface", "RattleTestList"):
             jobs[LISTED + output] = moved(words, LISTED)
+
+    lay_out(roots, every)
 
     def object_of(interface):
         stem = interface.removesuffix(".rti")

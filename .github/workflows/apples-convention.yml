@@ -1,0 +1,134 @@
+name: Apple's convention
+on:
+  push:
+    branches: ["foreign-for-macos-apple"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: apples-convention
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  TESTS: rattle/targets/aarch64-linux/tests
+jobs:
+  clang:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: macos-15, seeds: "101 110" }
+          - { system: macos-26, seeds: "111 120" }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Have Apple's clang write C's side
+        run: |
+          clang --version
+          mkdir -p "$RUNNER_TEMP/c" signed; c=$RUNNER_TEMP/c
+          for seed in $(seq ${{ matrix.seeds }}); do
+            it=signed/signatures_$seed; mkdir $it
+            python3 rattle/tests/ffi/signatures/generate.py $seed 150 $it macos
+            python3 trial/elf.py c $it/signatures.c $c/it.c
+            clang -target arm64-apple-macos15 -O1 -w -fno-stack-protector -mllvm -aarch64-neon-syntax=generic -S $c/it.c -o $c/it.s
+            python3 trial/elf.py elf $c/it.s $it
+            sed "s/name = \"signatures/name = \"signatures_$seed/; s/\":signatures_c\"/\":signatures_${seed}_c\"/" rattle/tests/ffi/signatures/BUILD.bazel > $it/BUILD.bazel
+          done
+          ls signed/*
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "signed-${{ matrix.system }}", path: signed }
+
+  compiler:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [macos, linux, unnamed, structs, wide]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: trial/variant.sh ${{ matrix.variant }}
+      - run: tools/ci/get-compiler .
+      - run: |
+          cd rattle
+          target=//targets/aarch64-linux/tests:compiler
+          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
+          cp -L bazel-bin/targets/aarch64-linux/tests/compiler ../compiler-for-arm64
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "compiler-${{ matrix.variant }}", path: compiler-for-arm64 }
+
+  compile:
+    needs: [clang, compiler]
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [macos, linux, unnamed, structs, wide]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/get-compiler .
+      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "compiler-${{ matrix.variant }}" }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "signed-*", path: rattle/tests/ffi, merge-multiple: true }
+      - run: |
+          chmod +x compiler-for-arm64
+          "$TESTS"/compile.py compiler-for-arm64 programs 1/1 $(cd rattle/tests/ffi; for it in signatures_*; do echo //tests/ffi/$it/...; done)
+      - if: ${{ !cancelled() }}
+        run: head -c 60000 programs/errors.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "programs-${{ matrix.variant }}", path: programs }
+
+  run:
+    needs: compile
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [macos, linux, unnamed, structs, wide]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "programs-${{ matrix.variant }}", path: programs }
+      - run: sudo sysctl kernel.core_pattern=core
+      - run: |
+          "$TESTS"/run.py once programs | tee log
+      - name: See that the mistakes fail
+        if: ${{ !cancelled() && matrix.variant != 'macos' }}
+        run: grep -c "C got something else\|panicked\|assertion" log
+
+  theorems:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: trial/variant.sh macos
+      - run: |
+          cp rattle/targets/aarch64-macos/foreign/src/libraries.rt rattle/compiler/backend/abi/ffi/foreign/src/libraries.rt
+          cp trial/variadic_library.* rattle/tests/errors/foreign/
+      - run: tools/ci/get-compiler .
+      - run: |
+          tools/ci/tests.py 1 1 --define=target=aarch64-linux \
+            //compiler/backend/abi/ffi/adapters:adapters_test //compiler/backend/abi/ffi/foreign:foreign_test
+      - if: ${{ !cancelled() }}
+        run: |
+          tools/ci/tests.py 1 1 //tests/errors:foreign/variadic_library_test //tests/errors:foreign/variadic_types_test \
+            //targets/aarch64-macos/... //tests/ffi/values/...
