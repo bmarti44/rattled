@@ -46,15 +46,26 @@ class Scripts(unittest.TestCase):
 
     def test_which_differences_of_other_projects_are_expected(self):
         good, bad = {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "NO RESULT"}}
+        may_differ = {"differs": "our rule", "lost": ["//a:b"]}
+        not_there = {projects.NOT_THERE: {"status": "NOT BUILT"}}
         for listed, upstream, ours, expected in [
             ({}, good, good, True),
             ({}, good, bad, False),
             ({}, bad, good, False),
             ({}, bad, bad, False),
             ({}, good, {}, False),
-            ({"differs": "our rule", "lost": 1}, good, bad, True),
-            ({"differs": "our rule", "lost": 0}, good, bad, False),
-            ({"differs": "our rule", "lost": 1}, good, good, False),
+            ({"differs": "our rule", "lost": ["//a:b"]}, good, bad, True),
+            ({"differs": "our rule", "lost": ["//a:c"]}, good, bad, False),
+            ({"differs": "our rule", "lost": ["//a:b"]}, good, good, False),
+            ({"differs": "our rule", "lost": ["//a:b"]}, not_there, good, False),
+            ({"differs": "our rule", "lost": ["//a:b"]}, good, not_there, False),
+            (may_differ, {"bazelisk query": {"status": "NO TARGETS"}}, good, False),
+            (may_differ, {}, good, False),
+            (may_differ, bad, good, False),
+            (may_differ, good, {**bad, "//a:c": {"status": "NO RESULT"}}, False),
+            (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 124"}}, bad, False),
+            (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 137"}}, bad, False),
+            (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 1"}}, bad, True),
             ({"skipped": "too large"}, {}, {}, True),
         ]:
             project = {"repository": "x/y", **listed}

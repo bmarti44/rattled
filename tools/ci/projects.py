@@ -8,12 +8,13 @@
 
 UPSTREAM and OURS are checkouts with their compiler in rattle/build/rattle. Each project is at the commit in the list,
 and only Rattle itself is replaced. In the list, "skipped" says why a project isn't built, and "differs" why it may differ.
-Beside that, "lost" is how many targets only upstream's compiler gets right, and more of them are a fault.
+Beside that, "lost" names the targets that only upstream's compiler gets right, and another one is a fault.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
-they are no evidence against somebody who wants to deceive. A new fault that loses no further target stays hidden behind a
-"differs". And "same" only means that both compilers get the same targets right, so some may fail with both.
+they are no evidence against somebody who wants to deceive. A new fault stays hidden behind a "differs" if it only hits
+targets that are lost already. And "same" only means that both compilers get the same targets right, so some may fail
+with both.
 """
 
 import json
@@ -29,6 +30,8 @@ from tests import is_good, results
 
 HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
+NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
+STOPPED = ("EXIT CODE 124", "EXIT CODE 137")  # what `timeout` gives, the second if Bazel had to be killed
 MINUTES = 60  # for one project with one compiler
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
@@ -96,7 +99,7 @@ def build_group(group, groups, work, upstream, ours):
                 folder = work / "project" / project.get("folder", ".")
                 result[side] = build(folder, checkout, work, f"{number}-{side}")
             except (OSError, subprocess.SubprocessError) as error:
-                result[side] = {"the project": {"status": f"NOT BUILT: {error} {getattr(error, 'stderr', '')}"}}
+                result[side] = {NOT_THERE: {"status": f"NOT BUILT: {error} {getattr(error, 'stderr', '')}"}}
             # What the project added would fill the disk.
             for file in set(files(work / "cache")) - library:
                 file.unlink()
@@ -135,18 +138,17 @@ def compare(folder):
         old, new = (found.get(name, {}).get(side, {}) for side in SIDES)
         good = [{label for label in side if label.startswith("//") and is_good(side[label])} for side in (old, new)]
         only = sorted(good[0] ^ good[1])
-        kind = "differs" if only else "same" if good[0] else "upstream can't"
-        if not (old and new):
+        kind = "upstream can't" if not good[0] else "differs" if only else "same"
+        targets = [{label for label in side if label.startswith("//")} for side in (old, new)]
+        stopped = any(result["status"] in STOPPED for side in (old, new) for result in side.values())
+        if NOT_THERE in {*old, *new} or targets[0] != targets[1] or not targets[0] or stopped:
             kind, only, good = "not finished", [], [set(), set()]
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
         kinds[kind] += [f"    only {SIDES[label in good[1]]}: {label}" for label in only[:10]]
-        lost = len(good[0] - good[1])
-        expected = kind in ("same", "differs") and bool(only) == ("differs" in project) and lost <= project.get("lost", 0)
-        if not expected:
-            wrong.append(
-                f"{name}: {kind}, {lost} lost"
-                + (f', though the list says {project["lost"]}, "{project["differs"]}"' if "differs" in project else "")
-            )
+        lost = sorted(good[0] - good[1] - {*project.get("lost", [])})
+        if kind not in ("same", "differs") or bool(only) != ("differs" in project) or lost:
+            wrong.append(f"{name}: {kind}" + (f', though the list says "{project["differs"]}"' if "differs" in project else ""))
+            wrong += [f"    lost, and not in the list: {label}" for label in lost]
         ours.update(errors(new) - errors(old))
     kinds["errors that only our compiler gives, with the number of projects"] = [
         f"{number} {error}" for error, number in ours.most_common()
