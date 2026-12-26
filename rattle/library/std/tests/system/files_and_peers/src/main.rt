@@ -1,0 +1,72 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What Linux does by itself and `std` has to make up for on macOS: how a file is copied, and what a socket does when
+//! its peer is gone or its listener doesn't wait.
+
+#![dialect(Rust)]
+
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::{Duration, Instant};
+
+fn main() -> std::io::Result<()> {
+    let scratch = std::env::args().nth(1).expect("it gets a scratch folder");
+    // A socket's path has to be short.
+    std::env::set_current_dir(&scratch)?;
+    copies()?;
+    writes_after_the_peer_is_gone()?;
+    waits_though_its_listener_does_not()
+}
+
+fn copies() -> std::io::Result<()> {
+    let (from, to) = ("from", "to");
+    // More than one call of `copy_file_range` may take, and no whole number of pages.
+    let long: Vec<u8> = (0..3_000_001u32).map(|it| (it * 7 % 251) as u8).collect();
+    for size in [0, 1, 4097, long.len()] {
+        fs::write(from, &long[..size])?;
+        // What is there is longer or shorter, and is replaced whole.
+        fs::write(to, &long[..5000])?;
+        let count = fs::copy(from, to)?;
+        println!("copied {count}, the same: {}", fs::read(to)?.as_slice() == &long[..size]);
+    }
+    println!("to no regular file: {}", fs::copy(from, "/dev/null")?);
+    println!("from no regular file: {:?}", fs::copy("/dev/null", to).map_err(|it| it.kind()));
+    println!("from no file: {:?}", fs::copy("none", to).map_err(|it| it.kind()));
+    println!("the target is as it was: {}", fs::read(to)?.as_slice() == long.as_slice());
+    Ok(())
+}
+
+/// A program that no signal ends sees the error.
+fn writes_after_the_peer_is_gone() -> std::io::Result<()> {
+    let (mut stays, goes) = UnixStream::pair()?;
+    stays.write_all(b"never read")?;
+    drop(goes);
+    for _ in 0..2 {
+        println!("written to no one: {:?}", stays.write(b"more").map_err(|it| it.kind()));
+    }
+    let parts = [std::io::IoSlice::new(b"a"), std::io::IoSlice::new(b"b")];
+    println!("in parts: {:?}", stays.write_vectored(&parts).map_err(|it| it.kind()));
+    Ok(())
+}
+
+fn waits_though_its_listener_does_not() -> std::io::Result<()> {
+    let listener = UnixListener::bind("socket")?;
+    listener.set_nonblocking(true)?;
+    println!("no one yet: {:?}", listener.accept().map(|_| ()).map_err(|it| it.kind()));
+    let mut client = UnixStream::connect("socket")?;
+    let (mut accepted, _) = listener.accept()?;
+
+    accepted.set_read_timeout(Some(Duration::from_millis(50)))?;
+    let start = Instant::now();
+    let kind = accepted.read(&mut [0; 8]).map_err(|it| it.kind());
+    let has_waited = start.elapsed() >= Duration::from_millis(40);
+    println!("nothing to read: {}, waited: {has_waited}", kind == Err(ErrorKind::WouldBlock));
+
+    client.write_all(b"hello")?;
+    let mut buffer = [0; 5];
+    accepted.read_exact(&mut buffer)?;
+    println!("{}", String::from_utf8_lossy(&buffer));
+    Ok(())
+}
