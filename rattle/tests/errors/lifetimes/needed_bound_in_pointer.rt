@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A function's signature may name a type that needs a bound, and then each use shows it. A pointer for every
+// lifetime has no one to show it, so such a function becomes a pointer only at given lifetimes. Rust takes
+// both, and asks where the first is called.
+
+struct Lasts<T>(Option<(T, u8)>) where (T, u8): 'static;
+
+fn takes<'a>(_: Option<Lasts<&'a u8>>, _: &'a u8) {}
+
+fn for_every() { let _: for<'a> fn(Option<Lasts<&'a u8>>, &'a u8) = takes; }
+fn for_one() { let _: fn(Option<Lasts<&'static u8>>, &'static u8) = takes; }

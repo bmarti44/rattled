@@ -100,4 +100,10 @@ error: a lifetime may not live long enough
 56 | fn bad_where<'a>(x: &'a u8) { <u8 as Takes<&'a u8>>::take(x) }
    |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 17 errors
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:72:31
+   |
+72 | fn bad_wraps<'a>(_: &'a u8) { named::<Wraps<'a>>() }
+   |                               ^^^^^^^^^^^^^^^^^^^^
+
+found 18 errors

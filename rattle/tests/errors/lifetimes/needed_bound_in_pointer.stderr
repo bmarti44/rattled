@@ -1,0 +1,7 @@
+error: this has to work for every lifetime, and doesn't
+  --> needed_bound_in_pointer.rt:14:69
+   |
+14 | fn for_every() { let _: for<'a> fn(Option<Lasts<&'a u8>>, &'a u8) = takes; }
+   |                                                                     ^^^^^
+
+found 1 error
