@@ -5,10 +5,11 @@
     tests.py rest FOLDER                             runs the tests that all these parts left, for lack of AVX-512
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
-those marked `manual`, which `//...` skips. It also finds all else that upstream's two commands for
-tests build, since only a build checks the proofs of some crates. What has no result, such as a test
-whose program didn't build, has failed. Options are for Bazel: --norun_validations leaves out the proofs
-that no proved program or library rests on, such as those of a program's own tests.
+those marked `manual`, which `//...` skips. Only OTHER_TARGETS are left out if no target is named, since
+they need an option. It also finds all else that upstream's two commands for tests build, since only a
+build checks the proofs of some crates. What has no result, such as a test whose program didn't build,
+has failed. Options are for Bazel: --norun_validations leaves out the proofs that no proved program or
+library rests on, such as those of a program's own tests.
 """
 
 import json
@@ -30,6 +31,8 @@ LONG = ("//tests/programs:variants_test", "//tests/verdict:command_test", "//tes
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
+# These crates hold only in a compiler for ARM64. The job `arm64` of tests.yml proves them, in each run of all tests.
+OTHER_TARGETS = "//targets/cpu/arm64/..."
 
 
 def query(expression, *options):
@@ -44,7 +47,8 @@ def all_targets(targets):
     skipped = f"attr(tags, '\\bmanual\\b', $wanted) + kind('^(filegroup|alias) ', $wanted) except {named}"
     chosen = f"tests($wanted) + (kind(' rule$', $wanted) except ({skipped}) except kind('^test_suite ', $wanted))"
     # It would be too long for a command with a list of hundreds of targets in each place.
-    chosen = f"let wanted = set({' '.join(targets or ['//...'])}) in {chosen}"
+    wanted = f"set({' '.join(targets)})" if targets else f"(//... except {OTHER_TARGETS})"
+    chosen = f"let wanted = {wanted} in {chosen}"
     if not targets:
         chosen += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else
     rules = [json.loads(line)["rule"] for line in query(chosen, "--output=streamed_jsonproto")]
