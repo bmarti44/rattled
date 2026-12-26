@@ -34,7 +34,7 @@ from RattleMachine.World use
 from RattleMemory.Memory use Memory, MemoryChoice, ThreadId, new_block, pages, pointer_into
 from RattleMemory.Result use done, impossible, undefined
 from RattleMemory.ThreadLocals use cleanup
-from RattleTarget.Target use the_target
+from RattleTarget.Target use page_size, the_target
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, IsWithin, Patch, Permits, Store, after_action, assigned, lets_read,
     lets_write, moved_memory, no_patch, patched, seen_by, written_by
@@ -95,7 +95,7 @@ pub record HoldsMapping {processor : Processor} (own : Local processor) (block :
       get_elem? own.memory block
       ≡ some (record (new_block pages part contents) { exposed = is_exposed })
   pub is_low : 0 < part.start × part.start < 2 ^ 63
-  pub is_aligned : part.start % 4096 ≡ 0
+  pub is_aligned : part.start % page_size ≡ 0
   pub has_written : (address : ℕ)
       → in_range part address ≡ true
       → any
@@ -180,7 +180,7 @@ mod _ {processor : Processor} (build : Build processor) where
 
   abbrev pub AreFreePages : Whole processor → Range → Type 0
   AreFreePages whole part =
-      (part.start % 4096 ≡ 0)
+      (part.start % page_size ≡ 0)
       × 4096 ≤ part.start
       × end_of (whole_pages part) + 4096 ≤ 2 ^ 47
       × ((address : ℕ)
@@ -559,7 +559,7 @@ mod _ {processor : Processor} (build : Build processor) (Shared : Whole processo
               (range start size)
     pub unmaps_pages : (pointer : Pointer) (size : ℕ)
         → IsDefined build whole id (plain (unmap_pages pointer size))
-        → pointer.address % 4096 ≡ 0
+        → pointer.address % page_size ≡ 0
     pub on_unmap : (pointer : Pointer) (size : ℕ)
         → IsDefined build whole id (plain (unmap_pages pointer size))
         → ((address : ℕ)

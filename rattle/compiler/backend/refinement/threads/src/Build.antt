@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- A program, and how it was linked.
 
@@ -9,6 +10,7 @@ from RattleFunction.Processor use Processor, Setting
 use RattleInstances.Behavior as Declared
 from RattleInstances.Declaring use declaring
 from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleTarget.Target use page_size
 from RattleThreads.Machine use Host, long_at
 from std.Bool use Bool, ◌||◌
 from std.Logic use ◌⊎◌
@@ -80,11 +82,11 @@ mod _ {processor : Processor} (build : Build processor) where
   }
 
   abbrev pub IsRegionSize : ℕ → Type 0
-  IsRegionSize size = (size % 4096 ≡ 0) × build.least_region_size ≤ size
+  IsRegionSize size = (size % page_size ≡ 0) × build.least_region_size ≤ size
 
   abbrev pub ArePages : Range → Type 0
   ArePages pages =
-      (pages.start % 4096 ≡ 0)
+      (pages.start % page_size ≡ 0)
       × 4096 ≤ pages.start
       × end_of pages + 4096 ≤ 2 ^ 47
       × IsRegionSize pages.size
@@ -96,12 +98,12 @@ mod _ {processor : Processor} (build : Build processor) where
     pub has_stack : 4096 ≤ region.stack.start × end_of region.stack + 4096 < 2 ^ 47
     pub has_room : build.least_region_size ≤ region.stack.size + build.locals_size
     pub has_locals :
-        (region.locals % 4096 ≡ 0)
+        (region.locals % page_size ≡ 0)
         × 4096 ≤ region.locals
         × end_of (locals_in region) + 4096 ≤ 2 ^ 47
     pub has_first_local :
         (region.first_local % build.locals_align ≡ 0)
         × region.locals ≤ region.first_local
-        × region.first_local + 4096 ≤ region.locals + build.locals_align
+        × region.first_local + page_size ≤ region.locals + build.locals_align
     pub are_apart :
         (end_of region.stack ≤ region.locals) ⊎ (end_of (locals_in region) ≤ region.stack.start)

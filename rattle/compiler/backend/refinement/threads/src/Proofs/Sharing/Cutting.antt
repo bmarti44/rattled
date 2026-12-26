@@ -12,7 +12,7 @@ from RattleLanguage.Options use any
 from RattleLanguage.Value use BlockId, Pointer
 from RattleMemory.Memory use Memory, block_id, pages, perform_memory
 from RattleMemory.Result use done, impossible
-from RattleTarget.Target use the_target
+from RattleTarget.Target use page_size, the_target
 from RattleThreads.Proofs.Sharing.Blocks use Replaces, block_at, block_cases, set_replaces
 from native.Bool use ltb
 from native.List use set
@@ -29,9 +29,9 @@ pub record Cutting (memory : Memory) (pointer : Pointer) (size : ℕ) (after : M
   pub is_mapping : (block_at memory block).kind ≡ pages
   pub is_within : is_inside (range pointer.address size) (block_at memory block).addresses ≡ true
   pub is_whole : any (overlap (range pointer.address size)) (block_at memory block).holes ≡ false
-  pub is_aligned : pointer.address % 4096 ≡ 0
+  pub is_aligned : pointer.address % page_size ≡ 0
   pub ends_a_page :
-      (size % 4096 ≡ 0) ⊎ (pointer.address + size ≡ end_of (block_at memory block).addresses)
+      (size % page_size ≡ 0) ⊎ (pointer.address + size ≡ end_of (block_at memory block).addresses)
   pub replaces :
       let old = block_at memory block in
       Replaces memory block
@@ -64,8 +64,8 @@ mod _ (memory : Memory) (pointer : Pointer) (size : ℕ) where
                 × (it.kind ≡ pages)
                 × (is_inside hole it.addresses ≡ true)
                 × (any (overlap hole) it.holes ≡ false)
-                × (pointer.address % 4096 ≡ 0)
-                × ((size % 4096 ≡ 0) ⊎ (pointer.address + size ≡ end_of it.addresses))
+                × (pointer.address % page_size ≡ 0)
+                × ((size % page_size ≡ 0) ⊎ (pointer.address + size ≡ end_of it.addresses))
                 × (set memory named.0 cut ≡ after) =
               grind_qf only (went, named.1, found) in
             record {

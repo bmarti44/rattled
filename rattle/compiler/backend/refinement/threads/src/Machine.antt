@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- A process of many threads over store buffers. It sits between MIR's machine and the model of x86
 -- and Linux, and knows nothing of MIR or of the calling convention.
@@ -16,6 +17,7 @@ from RattleLanguage.Options use any, is_some
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use fits
 from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use page_size
 from RattleThreads.Buffers use
     Action, Buffered, CanAct, Holds, IsPlain, IsWithin, Log, Patch, Permits, Replays, Store,
     after_action, assigned, lets_read, lets_write, moved_memory, no_patch, patched, replayed,
@@ -148,7 +150,8 @@ mod _ {processor : Processor} (host : Host processor) where
   -- Its lowest page is the one above the probe.
   abbrev pub stack_above : (probe : ℕ) → Range
   stack_above probe =
-      let start = (probe / 4096 + 1) * 4096 in range start (end_of host.stack_room - start)
+      let start = (probe / page_size + 1) * page_size in
+      range start (end_of host.stack_room - start)
 
   -- The instruction could be running alone, with these rights, from these bytes.
   pub record MayBeAlone (stable : ℕ → Bool) (start : processor.Registers) (log : Log)
@@ -231,7 +234,7 @@ mod _ {processor : Processor} (host : Host processor) where
               entered working
               (record now { ledger = charged now.ledger (maps size) })
       grants_pages : {size : ℕ} (start : ℕ)
-          → start % 4096 ≡ 0
+          → start % page_size ≡ 0
           → 4096 ≤ start
           → end_of (whole_pages (range start size)) + 4096 ≤ 2 ^ 47
           → ((address : ℕ)
@@ -268,7 +271,7 @@ mod _ {processor : Processor} (host : Host processor) where
               (answered result)
               (record now { ledger = charged now.ledger (unmaps part) })
       moves_pages : {part : Range} {size : ℕ} (start : ℕ)
-          → start % 4096 ≡ 0
+          → start % page_size ≡ 0
           → 4096 ≤ start
           → end_of (whole_pages (range start size)) + 4096 ≤ 2 ^ 47
           → ((address : ℕ)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- What the theorem says of a process: each of its states is sound, and MIR allows each fair run.
 
@@ -12,6 +13,7 @@ from RattleInstances.Fairness use Run
 from RattleLanguage.Bytes use Range, end_of, in_range, is_inside, range
 from RattleLanguage.Options use any, is_some
 from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use page_size
 from RattleThreads.Buffers use
     Buffered, CanAct, Holds, Log, Patch, Store, lets_read, lets_write, locks, replayed, seen_by
 from RattleThreads.Kernel use
@@ -131,7 +133,7 @@ mod _ {processor : Processor} (host : Host processor) where
         → now.mapped address && not (in_range now.main_stack address) ≡ true
     -- With five levels of paging, Linux could otherwise grow it in place past 2^47.
     pub stays_low :
-        (part.start + size + 8192 ≤ 2 ^ 47)
+        (part.start + size + (page_size + 4096) ≤ 2 ^ 47)
         ⊎ ((above : ℕ) × end_of (whole_pages part) ≤ above
             × (host.is_loaded above || now.mapped above ≡ true))
 

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- What the linker and its start code have to ensure of memory.
 
@@ -11,6 +12,7 @@ from RattleLanguage.Options use any, is_some
 from RattleLanguage.Syntax use StaticId
 from RattleLanguage.Value use BlockId
 from RattleMemory.Memory use Block, Memory, holds_static
+from RattleTarget.Target use page_size
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use Build, IsRegion, Region, in_region, in_slots, locals_in, setting_of
 from native.Bool use eqb
@@ -28,12 +30,12 @@ mod _ {processor : Processor} (build : Build processor) where
   pub record IsLaidOut : Type 0 where
     pub has_locals :
         0 < build.locals_size
-        × (build.locals_size % 4096 ≡ 0)
+        × (build.locals_size % page_size ≡ 0)
         × build.locals_size ≤ build.least_region_size
-    pub has_align : 0 < build.locals_align × (build.locals_align % 4096 ≡ 0)
+    pub has_align : 0 < build.locals_align × (build.locals_align % page_size ≡ 0)
     pub locals_fit : (item : StaticId) (size align offset : ℕ)
         → build.host.image.thread_local_offset item size align ≡ some offset
-        → build.locals_align - 4096 + end_of (local_place offset size) ≤ build.locals_size
+        → build.locals_align - page_size + end_of (local_place offset size) ≤ build.locals_size
           × ((local_place offset size).start % align ≡ 0)
           × (build.locals_align % align ≡ 0)
     pub locals_are_apart :

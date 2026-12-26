@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- What code can ask of the kernel.
 
@@ -11,6 +12,7 @@ from RattleFunction.Processor use Processor
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use all, any
+from RattleTarget.Target use page_size
 from native.Bool use leb, ltb
 from native.List use drop, get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
@@ -147,4 +149,4 @@ fits_buffers (part ∷ parts) (first ∷ rest) =
 
 -- The range, up to the end of its last page.
 abbrev pub whole_pages : Range → Range
-whole_pages part = range part.start ((part.size + 4095) / 4096 * 4096)
+whole_pages part = range part.start ((part.size + (page_size - 1)) / page_size * page_size)

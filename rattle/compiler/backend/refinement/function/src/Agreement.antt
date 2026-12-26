@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- Changed by the Rattled project: the lowest address isn't tied to the target's page size.
 
 -- How MIR's memory relates to the processor's. A block has the same address in both.
 
@@ -11,7 +11,6 @@ from RattleLanguage.Options use any, bind, is_some, only_if
 from RattleLanguage.Syntax use StaticId
 from RattleLanguage.Value use BlockId, Provenance, byte, no_provenance, to_block, uninit
 from RattleMemory.Memory use Block, Memory, has_address, holds_static, is_stack
-from RattleTarget.Target use the_target
 from native.Bool use ltb
 from native.List use get_elem?
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -92,10 +91,11 @@ mod _ (setting : Setting) where
   pub record IsWellFormed (memory : Memory) (bytes : ℕ → ℕ) : Type 0 where
     pub has_bytes : (address : ℕ) → bytes address < 256
     pub has_image : (address n : ℕ) → setting.image.bytes address ≡ some n → bytes address ≡ n
+    -- 4096 is the lowest address and the margin at the top, not the page size.
     pub is_mapped : (address : ℕ)
         → any (has_byte address) memory || in_range setting.stack address || is_outside_mir address
           ≡ true
-        → the_target.page_size ≤ address × address + the_target.page_size < 2 ^ 47
+        → 4096 ≤ address × address + 4096 < 2 ^ 47
     pub image_is_apart : (address : ℕ)
         → is_outside_mir address ≡ true
         → in_range setting.stack address

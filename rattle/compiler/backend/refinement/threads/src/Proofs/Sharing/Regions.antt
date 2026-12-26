@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- Pages change hands, while MIR's memory stays as it is.
 
@@ -12,6 +13,7 @@ from RattleLanguage.Options use any, is_some
 from RattleLanguage.Value use BlockId
 from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, has_address, pages, stack, static, thread_local
+from RattleTarget.Target use page_size
 from RattleThreads.Buffers use Store
 from RattleThreads.Build use ArePages, Build, Region, in_region, setting_of
 from RattleThreads.Kernel use whole_pages
@@ -44,7 +46,7 @@ HasLeft area block =
     (address neighbor : ℕ)
     → (has_address block address ≡ true)
       ⊎ ((is_empty_mapping block ≡ true) × (block.addresses.start ≡ address))
-    → neighbor / 4096 ≡ address / 4096
+    → neighbor / page_size ≡ address / page_size
     → ¬ (area neighbor ≡ true)
 
 mod _ {processor : Processor} (build : Build processor) where
@@ -464,7 +466,7 @@ mod _ {processor : Processor} (build : Build processor) where
 
   abbrev pub AreFree : (mapped : ℕ → Bool) → Range → Type 0
   AreFree mapped part =
-      (part.start % 4096 ≡ 0)
+      (part.start % page_size ≡ 0)
       × 4096 ≤ part.start
       × end_of (whole_pages part) + 4096 ≤ 2 ^ 47
       × ((address : ℕ)

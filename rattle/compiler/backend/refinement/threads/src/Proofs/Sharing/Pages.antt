@@ -4,7 +4,7 @@
 
 -- Mapping and unmapping pages, for MIR or for a thread yet to start.
 
-from Prim.Native.Nat use max, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleDenotation.Operations use plain
 from RattleFunction.Agreement use Encodes, has_byte, is_real
 from RattleFunction.Processor use Processor
@@ -21,7 +21,7 @@ from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, allocate, block_id, deallocate, has_address, is_clear_of,
     is_stack, is_thread_local, new_block, pages, perform_memory, pointer_into, stack
 from RattleMemory.Result use Result, assume, done, impossible, ◌>>=◌
-from RattleTarget.Target use the_target
+from RattleTarget.Target use page_size, the_target
 from RattleThreads.Buffers use Buffered, Store, assigned
 from RattleThreads.Build use ArePages, Build, Region, pages_under, setting_of
 from RattleThreads.Kernel use whole_pages
@@ -77,15 +77,16 @@ all_from_each test (first ∷ rest) each =
     ap₂ ◌&&◌ (each 0 first refl) (all_from_each test rest λ index. each (suc index))
 
 stays_on_page : (start size address neighbor : ℕ)
-    → start % 4096 ≡ 0
-    → neighbor / 4096 ≡ address / 4096
+    → start % page_size ≡ 0
+    → neighbor / page_size ≡ address / page_size
     → in_range (whole_pages (range start size)) address ≡ true
     → in_range (whole_pages (range start size)) neighbor ≡ true
 stays_on_page start size address neighbor aligned same_page inside =
-    let bounds : start ≤ address × address < start + (size + 4095) / 4096 * 4096 =
+    let bounds : start ≤ address
+        × address < start + (size + (page_size - 1)) / page_size * page_size =
       grind_qf only inside in
     let low : start ≤ neighbor = omega (aligned, same_page, bounds.0) in
-    let high : neighbor < start + (size + 4095) / 4096 * 4096 =
+    let high : neighbor < start + (size + (page_size - 1)) / page_size * page_size =
       omega (aligned, same_page, bounds.1) in
     grind_qf only (low, high)
 
@@ -247,7 +248,8 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
 
     fits_user_space : start + size + 4096 ≤ 2 ^ 47
     fits_user_space =
-        let enough : size ≤ (max 1 size + 4095) / 4096 * 4096 = omega in omega (free.2, enough)
+        let enough : size ≤ (max 1 size + (page_size - 1)) / page_size * page_size = omega in
+        omega (free.2, enough)
 
     in_mapping : (address : ℕ)
         → in_range (range start size) address ≡ true
@@ -257,7 +259,7 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
 
     on_mapped_page : (address neighbor : ℕ)
         → in_range (range start size) address ≡ true
-        → neighbor / 4096 ≡ address / 4096
+        → neighbor / page_size ≡ address / page_size
         → in_range (whole_pages (range start (max 1 size))) neighbor ≡ true
     on_mapped_page address neighbor inside same_page =
         stays_on_page start (max 1 size) address neighbor free.0 same_page
@@ -278,7 +280,7 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
         ap
           (λ (result : Result (Pointer × Memory)).
             ◌>>=◌ {B = Option Pointer × Memory} result λ it. done (some it.0, it.1))
-          (allocate_succeeds build g away.core new_pages 4096 (omega free.1) free.0
+          (allocate_succeeds build g away.core new_pages page_size (omega free.1) free.0
             (omega fits_user_space) pages_are_clear)
 
     pub pages_are_real : is_real new_pages ≡ true
@@ -418,9 +420,9 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
         → in_range (whole_pages hole) address ≡ true
         → g.chart.owner address ≡ pages_of cutting.block
     hole_is_owned address inside =
-        let first = address / 4096 * 4096 in
+        let first = address / page_size * page_size in
         let bounds : pointer.address ≤ address
-            × address < pointer.address + (size + 4095) / 4096 * 4096 =
+            × address < pointer.address + (size + (page_size - 1)) / page_size * page_size =
           grind_qf only inside in
         let low : pointer.address ≤ first = omega (cutting.is_aligned, bounds.0) in
         let high : first < pointer.address + size = omega (cutting.is_aligned, bounds.1) in
@@ -434,7 +436,7 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
         grind_qf only (is_zero, inside)
     cut_has_left address neighbor (inl has) same_page inside =
         let bounds : pointer.address ≤ address
-            × address < pointer.address + (size + 4095) / 4096 * 4096 =
+            × address < pointer.address + (size + (page_size - 1)) / page_size * page_size =
           grind_qf only (
             stays_on_page pointer.address size neighbor address cutting.is_aligned (sym same_page)
               inside) in
@@ -711,7 +713,7 @@ mod _ {processor : Processor} (build : Build processor) (whole : Whole processor
 
     pub unmaps_pages : (pointer : Pointer) (size : ℕ)
         → IsDefined build whole id (plain (unmap_pages pointer size))
-        → pointer.address % 4096 ≡ 0
+        → pointer.address % page_size ≡ 0
     unmaps_pages pointer size defined = (unmapping pointer size defined).1.is_aligned
 
     pub on_unmap : (pointer : Pointer) (size : ℕ)

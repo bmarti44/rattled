@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- Where MIR's blocks and the threads' regions lie in the address space.
 
@@ -15,6 +16,7 @@ from RattleLanguage.Value use BlockId
 from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, has_address, holds_static, is_pages, is_stack, pages, stack,
     static, thread_local
+from RattleTarget.Target use page_size
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegion, Region, aligned_up, in_region, in_slots, locals_in, pages_under,
@@ -62,15 +64,16 @@ pub in_whole_pages : (part : Range) (address : ℕ)
     → in_range part address ≡ true
     → in_range (whole_pages part) address ≡ true
 in_whole_pages part _ inside =
-    let enough : part.size ≤ (part.size + 4095) / 4096 * 4096 = omega in
+    let enough : part.size ≤ (part.size + (page_size - 1)) / page_size * page_size = omega in
     grind_qf only (inside, enough)
 
 pub in_whole_region : (region : Range) (address : ℕ)
-    → region.size % 4096 ≡ 0
+    → region.size % page_size ≡ 0
     → in_range (whole_pages region) address ≡ true
     → in_range region address ≡ true
 in_whole_region region address is_whole inside =
-    let same : (region.size + 4095) / 4096 * 4096 ≡ region.size = omega is_whole in
+    let same : (region.size + (page_size - 1)) / page_size * page_size ≡ region.size =
+      omega is_whole in
     (λ i. in_range (range region.start (sym same i)) address) ∙ inside
 
 stacks_meet : (one other : Range) (address : ℕ)
@@ -82,16 +85,17 @@ stacks_meet : (one other : Range) (address : ℕ)
 stacks_meet _ _ _ low also_low in_one in_other = grind_qf only (low, also_low, in_one, in_other)
 
 is_aligned_up : (address align : ℕ)
-    → address % 4096 ≡ 0
-    → 0 < align × (align % 4096 ≡ 0)
+    → address % page_size ≡ 0
+    → 0 < align × (align % page_size ≡ 0)
     → let it = aligned_up address align in
-      (it % align ≡ 0) × address ≤ it × it + 4096 ≤ address + align
+      (it % align ≡ 0) × address ≤ it × it + page_size ≤ address + align
 unfolding aligned_up
 is_aligned_up address align on_page (positive, is_pages) =
     let last = address + (align - 1) in
     let whole : last - last % align ≡ align * (last / align) =
       omega only (div-add-mod last align) in
-    let in_page = mod-mod_of_dvd 4096 {b = align} last (dvd_of_mod-eq-zero 4096 is_pages) in
+    let in_page =
+      mod-mod_of_dvd page_size {b = align} last (dvd_of_mod-eq-zero page_size is_pages) in
     (ap (λ n. n % align) whole ∙ mul-mod_right align (last / align),
       omega only (mod-lt last positive), omega only (on_page, positive, is_pages, in_page))
 
@@ -124,7 +128,7 @@ mod _ {processor : Processor} (build : Build processor) where
       (address neighbor : ℕ)
       → in_range addresses address ≡ true
       → in_holes holes address ≡ false
-      → neighbor / 4096 ≡ address / 4096
+      → neighbor / page_size ≡ address / page_size
       → chart.owner neighbor ≡ pages_of id
   LiesAs chart _ addresses _ _ stack =
       (thread : ThreadId) × (region : Region) × (chart.regions thread ≡ some region)
@@ -139,7 +143,7 @@ mod _ {processor : Processor} (build : Build processor) where
   KeepsPage chart id block =
       (neighbor : ℕ)
       → is_empty_mapping block ≡ true
-      → neighbor / 4096 ≡ block.addresses.start / 4096
+      → neighbor / page_size ≡ block.addresses.start / page_size
       → chart.owner neighbor ≡ pages_of id
 
   -- What holds of a block even after it is freed.
@@ -157,7 +161,8 @@ mod _ {processor : Processor} (build : Build processor) where
   IsRegionOf id region =
       IsRegion build region
       × (¬ (id ≡ 0)
-          → (region.locals ≡ end_of region.stack) × ((pages_under build region).size % 4096 ≡ 0))
+          → (region.locals ≡ end_of region.stack)
+            × ((pages_under build region).size % page_size ≡ 0))
 
   pub pages_hold_region : (part : Range)
       → IsLaidOut build

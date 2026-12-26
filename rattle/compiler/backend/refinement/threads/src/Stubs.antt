@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine knows which answers its call allows.
+-- Changed by the Rattled project: a routine knows which answers its call allows; a page is as large
+-- as the target's.
 
 -- What the linker's own code owes. It has a stub for each routine, and for a thread's start and end.
 --
@@ -29,6 +30,7 @@ from RattleLanguage.Syntax use i64, u8
 from RattleLanguage.Value use
     BlockId, Pointer, Provenance, Value, bool, fits, int, no_provenance, ptr, uninit, unit
 from RattleMemory.Memory use Memory, ThreadId, pointer_into
+from RattleTarget.Target use page_size
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegion, IsSlotValue, Region, kept_at, pages_under, region_in, setting_of,
@@ -336,7 +338,7 @@ mod _ {processor : Processor} (build : Build processor) (region : Region) (known
   AdvisesOnPages size cpu =
       ((error : ℕ) → OnResult build scratch_of (negsuc error) (MakesRoom (ptr null)) cpu)
       × ((address : ℕ) (block : BlockId)
-          → address % 4096 ≡ 0
+          → address % page_size ≡ 0
           → 4096 ≤ address
           → address < 2 ^ 47
           → OnResult build scratch_of (pos address)
@@ -369,14 +371,15 @@ mod _ {processor : Processor} (build : Build processor) (region : Region) (known
   abbrev pub DoesUnmap : Pointer → (size : ℕ) → Type 0
   DoesUnmap _ zero = JustReturns unit
   DoesUnmap pointer size =
-      pointer.address % 4096 ≡ 0 → DiscardsAndUnmaps (range pointer.address size)
+      pointer.address % page_size ≡ 0 → DiscardsAndUnmaps (range pointer.address size)
 
   -- It asks Linux only to grow pages, and only where they can't grow past 2^47.
   abbrev pub DoesRemap : Pointer → (size new_size : ℕ) → Type 0
   DoesRemap pointer size new_size =
       JustReturns (ptr null)
       ⊎ ((0 < size × size ≤ new_size)
-          × ((pointer.address + new_size + 8192 ≤ 2 ^ 47) ⊎ (pointer.address < end_of region.stack))
+          × ((pointer.address + new_size + (page_size + 4096) ≤ 2 ^ 47)
+              ⊎ (pointer.address < end_of region.stack))
           × Requests build scratch_of (remaps (range pointer.address size) new_size)
               (ReturnsPages (ReturnsValue (ptr null))) start)
 

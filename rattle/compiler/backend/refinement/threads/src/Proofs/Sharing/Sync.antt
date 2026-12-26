@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- Synchronizing: a thread lets go of what it has touched, and later takes a new picture.
 
@@ -13,6 +14,7 @@ from RattleLanguage.Options use any
 from RattleLanguage.Value use BlockId, Byte, Provenance, uninit
 from RattleMachine.History use Access
 from RattleMemory.Memory use Block, Memory, ThreadId, holds_static, new_block, pages
+from RattleTarget.Target use page_size
 from RattleThreads.Buffers use assigned
 from RattleThreads.Build use Build, Region, setting_of
 from RattleThreads.Proofs.Landing.Laws use lands_reshaped
@@ -472,7 +474,7 @@ mod _ {processor : Processor} (build : Build processor) where
     pub contents : ℕ → Byte
     pub is_new : block_at g.memory block ≡ new_block pages part contents
     pub is_low : 0 < part.start × part.start < 2 ^ 63
-    pub is_aligned : part.start % 4096 ≡ 0
+    pub is_aligned : part.start % page_size ≡ 0
     pub holds : g.held id ≡ [ whole_write block part ]
 
   mod _ {g : Global processor} {locals : ThreadId → Option (Local processor)} {id : ThreadId}

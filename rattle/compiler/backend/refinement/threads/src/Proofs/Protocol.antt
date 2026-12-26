@@ -36,7 +36,7 @@ from RattleMachine.Thread use Caller, Computation, Thread, at_node, new_thread
 from RattleMachine.World use World, plain_access, start_call
 from RattleMemory.Memory use Memory, MemoryChoice, ThreadId, load_bytes, pointer_into
 from RattleMemory.Result use done, impossible
-from RattleTarget.Target use the_target
+from RattleTarget.Target use page_size, the_target
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegionSize, IsSlotValue, Region, kept_at, locals_in, pages_under, region_in,
@@ -243,7 +243,7 @@ mod _ {processor : Processor} (build : Build processor) (id : ThreadId) (region 
       (new_spare : Spare) (next : Option Pointer → Computation) → List Caller → Type 0
   GetsPages new_spare next callers =
       (start : ℕ) (block : BlockId)
-      → start % 4096 ≡ 0
+      → start % page_size ≡ 0
       → 4096 ≤ start
       → start < 2 ^ 47
       → Continues build id region sequel spare now (pos start) new_spare λ memory thread.
@@ -321,7 +321,8 @@ mod _ {processor : Processor} (build : Build processor) (id : ThreadId) (region 
         → InSync processor (setting_of build region) now
         → spare ≡ no_spare
         → 0 < size × size ≤ new_size
-        → (pointer.address + new_size + 8192 ≤ 2 ^ 47) ⊎ (pointer.address < end_of region.stack)
+        → (pointer.address + new_size + (page_size + 4096) ≤ 2 ^ 47)
+          ⊎ (pointer.address < end_of region.stack)
         → ((error : ℕ) → GoesOnAs (negsuc error) spare (next none) callers)
         → GetsPages spare next callers
         → Serves (remaps (range pointer.address size) new_size)
@@ -551,7 +552,7 @@ mod _ {processor : Processor} (build : Build processor) (id : ThreadId) (region 
         (pointer : Pointer) (size : ℕ) (next : Unit {0} → Computation) (callers : List Caller)
         → now.thread ≡ at_builtin (on_memory (unmap_pages pointer size)) next callers
         → InSync processor (setting_of build region) now
-        → ¬ (pointer.address % 4096 ≡ 0)
+        → ¬ (pointer.address % page_size ≡ 0)
         → MirMove
     misaccesses : (access : Access)
         → IsAtomic (setting_of build region) now.memory now.thread access
