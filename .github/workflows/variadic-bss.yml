@@ -1,0 +1,35 @@
+name: What grew
+on:
+  push:
+    branches: ["foreign-for-macos-bss"]
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{tree: base, commit: 162baf470}, {tree: head, commit: 5088735ed}]
+    name: ${{ matrix.tree }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 32
+      - run: |
+          git worktree add ../tree ${{ matrix.commit }}
+          cd ../tree && tools/ci/get-compiler .
+      - run: |
+          cd ../tree/rattle
+          for it in //tests/running_out:nested.o3 //tests/running_out:large_frame.o3 //tests/running_out:pointed.o3; do
+            bazelisk build --noshow_progress --norun_validations $it > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }
+            file=bazel-bin/${it#//}; file=${file/://}
+            echo "PROGRAM $it $(sha256sum < $file)"
+            readelf -SW $file | sed 's/^/SECTION /'
+            nm -n $file | sed 's/^/SYMBOL /'
+          done
