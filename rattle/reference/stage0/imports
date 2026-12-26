@@ -1,3 +1,4 @@
+-- Changed by the Rattled project: a crate's items and its indexes are modules of their own.
 use Rattle.body.specs.Types
 from Rattle.limits.specs.TheConstants use DEFAULT_MACRO_DEPTH, DEFAULT_SEARCH_DEPTH, DEFAULT_TYPE_DEPTH
 use Rattle.syntax.specs.Ast as A
@@ -13,6 +14,6 @@ from RattleReference.Tries use branch, empty
 use RattleReference.Types as T
 from RattleStage0 use finish_crate, import_crate
 from RattleStage0 use
-    Named, Parsed, Part, Translated, batch_ends, built_in_traits, definers, files_of, items_of,
-    joined, main_id, name_crate, parse_pieces, paths_of, program_of, read_part, then_named,
-    translate_batch
+    Delayed, Named, Own, Parsed, Part, Translated, batch_ends, built_in_traits, definers, files_of,
+    items_of, joined, main_id, name_crate, parse_pieces, paths_of, program_of, read_part,
+    then_named, translate_batch
