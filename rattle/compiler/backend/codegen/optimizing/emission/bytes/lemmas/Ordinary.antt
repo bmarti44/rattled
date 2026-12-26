@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `IsVersion3` is in `Host`.
 
 -- An instruction of x86-64-v3 is one that the processor's rule covers.
 
-from Rattle.o3_interface.specs.Compiled use IsVersion3
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.parts.specs.Lemmas.Valid use valid
 from Rattle.parts.specs.Spells use Encodable
 from Rattle.parts.specs.Table use Fit

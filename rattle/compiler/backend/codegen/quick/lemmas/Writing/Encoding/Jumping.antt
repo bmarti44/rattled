@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `IsVersion3` is in `Host`.
 
 -- A jump of the size that it was given gets to its label.
 
@@ -12,7 +13,7 @@ from Rattle.flat_emission.specs.Lemmas.Encoding.Reaching use
     Has, Names, goes_near, goes_short, is_local, near_form, short_form
 from Rattle.flat_machine.specs.Internal.Selected use condition_of
 from Rattle.flat_machine.specs.Lines use Line, RunsOrIsEmpty, branch, entry as entry_line, jump
-from Rattle.o3_interface.specs.Compiled use IsVersion3
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.object.specs.Code use distance
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.parts.specs.Lemmas.Bytes use little-length

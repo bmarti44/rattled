@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `IsVersion3` is in `Host`.
 
 -- With nothing paged out, each request of an instruction that may run has an answer.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.o3_interface.specs.Compiled use IsVersion3
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.o3_witness.specs.Witness use IsLive
 from Rattle.x86_processor.specs.Instruction use
     Attempt, GetsTo, Host, IsAllowed, IsOrdinary, IsSafe, MayRun, Progress, Registers, Translates,

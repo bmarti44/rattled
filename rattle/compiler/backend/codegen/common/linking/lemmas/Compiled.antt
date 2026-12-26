@@ -12,7 +12,7 @@ from Rattle.linked.specs.Fills use HoldsFills, holes_of
 from Rattle.linked.specs.Foreign use HoldsForeign
 from Rattle.linked.specs.Objects use Choices, FitsBackend, HoldsCode, system_call_id
 from Rattle.linked.specs.Statics use HoldsStatics
-from Rattle.o3_interface.specs.Compiled use IsVersion3
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.object.types use symbol-Symbol as Symbols
 from Rattle.runtime_theory.specs.Lemmas.Memory.Items use Mapped, address_of, items, linked_of
 from Rattle.runtime_theory.specs.Lemmas.Memory.Space use IsSpace

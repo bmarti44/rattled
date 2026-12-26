@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `IsVersion3` is in `Host`.
 
 -- Where a jump is left out, the run is already where it would lead.
 
@@ -21,7 +22,7 @@ from Rattle.flat_emission.specs.Lemmas.Encoding.Reaching use Has
 from Rattle.flat_machine.specs.Internal.Selected use condition_of
 from Rattle.flat_machine.specs.Lines use
     Line, LineBehaves, RunsOrIsEmpty, branch, effect, entry as entry_line, jump
-from Rattle.o3_interface.specs.Compiled use IsVersion3
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.x64.specs.Flags use Flags, holds
 from Rattle.x64.specs.State use Core

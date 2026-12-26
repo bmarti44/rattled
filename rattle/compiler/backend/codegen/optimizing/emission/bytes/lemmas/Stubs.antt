@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `IsVersion3` is in `Host`.
 
 -- What the processor does at a stub, and on the way through one.
 
@@ -15,7 +16,7 @@ from Rattle.o3_bytes.specs.Behaves use
     Comes, From, IsShown, branching, calling, goes_on, has_come, jumping, under
 from Rattle.o3_bytes.specs.Lemmas.Ordinary use can_run, is_ordinary
 from Rattle.o3_bytes.specs.Lemmas.Single use runs_plainly
-from Rattle.o3_interface.specs.Compiled use IsVersion3
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.object.specs.Code use field_value, little_endian
 from Rattle.object.specs.Lemmas.Relocate use field_value-lt
 from Rattle.object.specs.Stubs use far_load, rotation, suits_stub, way_back
