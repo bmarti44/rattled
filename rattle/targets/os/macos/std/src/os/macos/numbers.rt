@@ -1,0 +1,149 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! macOS's numbers that another system has other ones for. `specs/System/OwnNumbers.antt` has those that a
+//! contract names.
+
+pub(crate) const AT_FDCWD: u32 = 0xffff_fffe;
+pub(crate) const AT_REMOVEDIR: u32 = 0x80;
+
+pub(crate) const O_CREAT: u32 = 0x200;
+pub(crate) const O_EXCL: u32 = 0x800;
+pub(crate) const O_NOCTTY: u32 = 0x2_0000;
+pub(crate) const O_TRUNC: u32 = 0x400;
+pub(crate) const O_APPEND: u32 = 0x8;
+pub(crate) const O_DIRECTORY: u32 = 0x10_0000;
+pub(crate) const O_NOFOLLOW: u32 = 0x100;
+pub(crate) const O_CLOEXEC: u32 = 0x100_0000;
+
+/// Whether an open can't have these flags. The table of macOS's functions names those that it can.
+macro_rules! refuses_flags {
+    ($flags:expr) => {
+        $flags & !0x0152_0f8f != 0
+    };
+}
+
+/// Whether an open with these flags takes a mode, as one that creates does. It asks `fs::options`' own `has_flag`.
+macro_rules! takes_mode {
+    ($creates:expr, $flags:expr) => {
+        $creates || has_flag($flags, numbers::O_CREAT)
+    };
+}
+
+pub(crate) use refuses_flags;
+pub(crate) use takes_mode;
+
+pub(crate) const F_DUPFD_CLOEXEC: u32 = 67;
+
+/// The longest path that macOS takes or gives, with its zero.
+pub(crate) const PATH_MAX: u32 = 1024;
+/// The links that macOS follows for one path.
+pub(crate) const MAXSYMLINKS: u32 = 32;
+
+/// The size of what `ioctl_tiocgeta` writes.
+pub(crate) const TERMIOS_BYTES: usize = 72;
+pub(crate) const TCGETS: u32 = 0x4048_7413;
+pub(crate) const FIONBIO: u32 = 0x8004_667e;
+
+/// `CLOCK_UPTIME_RAW`, which stands still while the computer sleeps, as Linux's does.
+pub(crate) const CLOCK_MONOTONIC: u32 = 8;
+
+// ---- Errors
+
+pub(crate) const EAGAIN: i32 = 35;
+pub(crate) const EDEADLK: i32 = 11;
+pub(crate) const ENAMETOOLONG: i32 = 63;
+pub(crate) const ENOSYS: i32 = 78;
+pub(crate) const ENOTEMPTY: i32 = 66;
+pub(crate) const ELOOP: i32 = 62;
+pub(crate) const EOVERFLOW: i32 = 84;
+pub(crate) const EOPNOTSUPP: i32 = 102;
+pub(crate) const EAFNOSUPPORT: i32 = 47;
+pub(crate) const EADDRINUSE: i32 = 48;
+pub(crate) const EADDRNOTAVAIL: i32 = 49;
+pub(crate) const ENETDOWN: i32 = 50;
+pub(crate) const ENETUNREACH: i32 = 51;
+pub(crate) const ECONNABORTED: i32 = 53;
+pub(crate) const ECONNRESET: i32 = 54;
+pub(crate) const EISCONN: i32 = 56;
+pub(crate) const ENOTCONN: i32 = 57;
+pub(crate) const ETIMEDOUT: i32 = 60;
+pub(crate) const ECONNREFUSED: i32 = 61;
+pub(crate) const EHOSTUNREACH: i32 = 65;
+pub(crate) const EINPROGRESS: i32 = 36;
+pub(crate) const ESTALE: i32 = 70;
+pub(crate) const EDQUOT: i32 = 69;
+
+// ---- Sockets
+
+pub(crate) const AF_INET6: u8 = 30;
+pub(crate) const MSG_NOSIGNAL: u32 = 0x8_0000;
+/// The room for a path in `sockaddr_un`, with its zero.
+pub(crate) const SUN_PATH_BYTES: usize = 104;
+
+pub(crate) const SOL_SOCKET: u32 = 65535;
+pub(crate) const SO_REUSEADDR: u32 = 4;
+pub(crate) const SO_ERROR: u32 = 4103;
+pub(crate) const SO_BROADCAST: u32 = 32;
+pub(crate) const SO_RCVTIMEO: u32 = 4102;
+pub(crate) const SO_SNDTIMEO: u32 = 4101;
+
+pub(crate) const IP_TTL: u32 = 4;
+pub(crate) const IP_MULTICAST_TTL: u32 = 10;
+pub(crate) const IP_MULTICAST_LOOP: u32 = 11;
+pub(crate) const IP_ADD_MEMBERSHIP: u32 = 12;
+pub(crate) const IP_DROP_MEMBERSHIP: u32 = 13;
+
+pub(crate) const IPV6_MULTICAST_LOOP: u32 = 11;
+pub(crate) const IPV6_ADD_MEMBERSHIP: u32 = 12;
+pub(crate) const IPV6_DROP_MEMBERSHIP: u32 = 13;
+
+// ---- For `env::consts`
+
+pub(crate) const OS: &str = "macos";
+pub(crate) const DLL_EXTENSION: &str = "dylib";
+pub(crate) const DLL_SUFFIX: &str = ".dylib";
+
+// ---- Signals
+
+/// The name of a signal, with a space before it, or nothing for a number that has none.
+macro_rules! signal_names {
+    ($signal:expr) => {
+        match $signal {
+            1 => " (SIGHUP)",
+            2 => " (SIGINT)",
+            3 => " (SIGQUIT)",
+            4 => " (SIGILL)",
+            5 => " (SIGTRAP)",
+            6 => " (SIGABRT)",
+            7 => " (SIGEMT)",
+            8 => " (SIGFPE)",
+            9 => " (SIGKILL)",
+            10 => " (SIGBUS)",
+            11 => " (SIGSEGV)",
+            12 => " (SIGSYS)",
+            13 => " (SIGPIPE)",
+            14 => " (SIGALRM)",
+            15 => " (SIGTERM)",
+            16 => " (SIGURG)",
+            17 => " (SIGSTOP)",
+            18 => " (SIGTSTP)",
+            19 => " (SIGCONT)",
+            20 => " (SIGCHLD)",
+            21 => " (SIGTTIN)",
+            22 => " (SIGTTOU)",
+            23 => " (SIGIO)",
+            24 => " (SIGXCPU)",
+            25 => " (SIGXFSZ)",
+            26 => " (SIGVTALRM)",
+            27 => " (SIGPROF)",
+            28 => " (SIGWINCH)",
+            29 => " (SIGINFO)",
+            30 => " (SIGUSR1)",
+            31 => " (SIGUSR2)",
+            _ => "",
+        }
+    };
+}
+
+pub(crate) use signal_names;
