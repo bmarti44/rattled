@@ -6,6 +6,7 @@
 #
 #   Stage 0 is antt, which Cargo builds.
 #   Stage 1 is a slow compiler with no prover, which antt builds with the reference and a proved backend.
+#   It then compiles itself once, since that takes less time than it saves in stage 2.
 #   Stage 2 is the whole compiler, which stage 1 builds.
 #   Stage 3 is a dev build of the same, which stage 2 builds. It is fast enough to run O3.
 #   Stage 4 is the same at O3, which stage 3 builds. A checked-in profile guides it; nothing is measured.
@@ -14,7 +15,7 @@
 # Given a compiler, as in `./bootstrap.sh build/rattle`, it has that build stage 1, which is much faster.
 # That compiler is then trusted, and no stage has a theorem.
 # Changed by the Rattled project: a wrong argument is refused before the old build is removed,
-# build/rattle stays until the new one is complete, and antt may take huge pages.
+# build/rattle stays until the new one is complete, antt may take huge pages, and stage 1 compiles itself.
 
 set -euo pipefail
 
@@ -45,12 +46,13 @@ generate_sources
 bootstrap/mounts/generate.sh
 
 echo "Stage 1"
-if [ "$given" ]; then
-  compile "$given" build/stage1 compiler/cli/bootstrap
-  link "$given" build/stage1 bootstrap
-else
-  compile_with_antt build/stage1/bootstrap
+if [ ! "$given" ]; then
+  given=build/stage1/by-antt
+  compile_with_antt $given
+  sha256sum $given
 fi
+compile "$given" build/stage1 compiler/cli/bootstrap
+link "$given" build/stage1 bootstrap
 
 echo "Stage 2"
 compile_with_prover build/stage1/bootstrap build/stage2

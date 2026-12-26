@@ -17,7 +17,7 @@ The Rattle compiler is written in Rattle, so something else has to compile it fi
 | 4 | Stage 3 | An O3 build |
 | 5 | Stage 4 | Another O3 build, which must match stage 4 byte for byte |
 
-For stage 1, AnTT runs a small Rattle compiler that is itself written in AnTT. [The reference front end](../reference/README.md) lowers source to MIR, and a simple backend in `backend/` turns that MIR into an executable. This backend is verified against [the same theorem](../compiler/backend/refinement/README.md) as the main compiler, and AnTT checks its proof directly. That theorem assumes that the reference's MIR never faults, which we don't prove.
+For stage 1, AnTT runs a small Rattle compiler that is itself written in AnTT. [The reference front end](../reference/README.md) lowers source to MIR, and a simple backend in `backend/` turns that MIR into an executable. This backend is verified against [the same theorem](../compiler/backend/refinement/README.md) as the main compiler, and AnTT checks its proof directly. That theorem assumes that the reference's MIR never faults, which we don't prove. The compiler that comes out then compiles itself once, which makes stage 2 faster, and no theorem covers the result of that.
 
 ## Huge pages
 
