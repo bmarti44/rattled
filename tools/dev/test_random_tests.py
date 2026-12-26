@@ -471,6 +471,30 @@ class Explaining(unittest.TestCase):
         call = "let mut x = (1..=3u8).filter(|v| key(182, v) > 0);\nx.ne([1].into_iter());"
         self.assertEqual(random_tests.explain(call, "call 182 1\n" + result, "call 182 1\ncall 182 2\n" + result), "")
 
+    def test_a_closure_that_logs_a_number_as_it_compares(self):
+        result = "false: bool\ntrue: bool\n5\n0 live\n"
+        rust = "new 3#3\n7\nnew 3#4\ndrop #4\ndrop #3\n" + result
+        ours = rust.replace("new 3#4\n", "new 3#4\n373\neq #3 #4\n")
+        source = "let mut x = [loud(3)].into_iter().map(|v| note(373, v)); x.ne(vec![note(7, loud(3))].into_iter()); say(5);"
+        self.only_explains(
+            "RT7",
+            source,
+            ours,
+            rust,
+            ours.replace("7\n", "7\n7\n", 1),  # a second time
+            ours.replace("7\nnew 3#4\n", "new 3#4\n7\n"),  # too late
+            ours.replace("new 3#4\n", "new 3#4\n7\n"),
+            ours.replace("live", "live\n373"),  # after the comparison
+            ours.replace("5\n", "6\n"),
+            ours.replace("5\n", ""),
+            ours.replace("drop #4\n", ""),
+        )
+        self.assertEqual(random_tests.explain(source, rust, ours), "")
+        self.assertEqual(random_tests.explain(source.replace("x.ne(", "x.lt("), ours, rust), "")
+        # Rust asked for elements too.
+        asked = rust.replace("new 3#4\n", "new 3#4\neq #4 #3\n")
+        self.assertEqual(random_tests.explain(source, ours, asked), "")
+
     def test_a_character_that_only_rust_looks_at(self):
         source = "drain(x.split_inclusive(|c:char|seen(c)<'a').rev());"
         from_both_ends = "{ let mut p = x.split_inclusive(|c:char|seen(c)<'a'); show(&(p.next(), p.next_back())); }"

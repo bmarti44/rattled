@@ -72,14 +72,15 @@ def drop_of(clone):
 def without_comparing(ours, rust):
     """Leaves out what an iterator's `eq` or `ne` does before it knows the result, if Rust asked for no elements there.
 
-    That is each `eq` and each call of a closure, and each clone, or new value that Rust hasn't, with its drop. The other
-    drops may come in another order.
+    That is each `eq`, each call of a closure and what `note` logs there, and each clone, or new value that Rust hasn't,
+    with its drop. The other drops may come in another order. A number that Rust logs too stays, and what is before it.
     """
     others = re.findall("^new .*", rust, re.MULTILINE)
-    before = r"^(?:(?:clone|eq|drop|call|new) .*\n)+(?=false: bool\n(?:true|false): bool\n)"
+    numbers = "|".join(re.findall(r"^\d+$", rust, re.MULTILINE))
+    before = rf"^(?:(?:clone|eq|drop|call|new) .*\n|(?!(?:{numbers})\n)\d+\n)+(?=false: bool\n(?:true|false): bool\n)"
 
     def rest(events):
-        lines = [line for line in events[0].splitlines() if not line.startswith(("eq ", "call "))]
+        lines = [line for line in events[0].splitlines() if not line.startswith(("eq ", "call ")) and not line.isdigit()]
         for made in [line for line in lines if not line.startswith("drop ") and line not in others]:
             drop = drop_of(made) or re.sub("^new .*#", "drop #", made)
             if drop in lines:
