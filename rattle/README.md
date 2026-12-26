@@ -57,7 +57,7 @@ The first build checks the logic and standard library, which takes about 5 minut
 
 ## Building without proofs
 
-`rattle build --unproved` skips all proofs, which is the fastest way to iterate. By default it adds [runtime checks](docs/REFERENCE.md#a-program-without-proofs). Even then [safe code can still corrupt memory](docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
+`rattle build --unproved` skips all proofs, which is the fastest way to iterate. By default it adds [runtime checks](docs/REFERENCE.md#a-program-without-proofs). Even then [a bug in the front end](docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) can let safe code corrupt memory.
 
 ```sh
 bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std}

@@ -156,7 +156,7 @@ A crate's proofs change none of this, since they are about callers that keep its
 
 `unchecked = True` in the program's rule, or `--unchecked` by hand, leaves out these four checks, and the need for `unsafe` where only a proof can show something. Then even safe code can corrupt memory. The Rust dialect keeps its own checks. A program is either checked or not, so by hand each of its crates needs that option.
 
-Nothing proves that these checks are enough. [Some safe code can still corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
+Nothing proves that these checks are enough. [A bug in the front end](THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) can still let safe code corrupt memory.
 
 ## Starting with no proofs
 
@@ -550,7 +550,7 @@ A build picks how deeply types may nest, with `--//bazel:max_type_depth` (`--max
 
 Such a call aborts as it begins, even if only a branch that doesn't run has a variable of that type. So may a method behind a `dyn`. A type that is only named, or is behind a pointer, needs no layout. A proved program aborts too, since its theorem allows that, and says nothing. To find the call:
 
-- Build without proofs. As it dies, the program says which of these it was, though not where.
+- Build without proofs. As it dies, the program says that it was one of these or a full table space, though not which, nor where.
 - Build at O3. A note names the function if the optimizer tried to make a copy for that type.
 - Run `rattle interpret`. It says `aborted: TypeOverflow` and then names the function. It doesn't see arguments that only nest too deeply behind pointers, or a full table space.
 
@@ -627,6 +627,7 @@ The lints are `unsafe_code` and `unproved_code`. `#![forbid(unsafe_code)]` and `
 - A written `PartialEq` or `Ord` states its function in `specs/Impls.antt`, and proves its laws in `proofs/Impls.antt`.
 - `unsafe` marks where the borrow checker isn't enough and safety is shown in the logic, as in a `Drop` impl with `#[may_dangle]`.
 - A type may have several impls of a trait that [takes names](../tests/programs/orders/README.md#declaring), and they differ only in what their methods do. So `unsafe` code without a proof may count on a type's constants and associated types, but not on the answer of a safe trait's method. An `unsafe impl` with a bound of such a trait promises what it says for each of that trait's impls.
+- A trait has to show what its own bounds promise of another type: a lifetime, a marker, an `unsafe` trait, a trait without members, or one whose impls owe a proof. So if `Shares` has `type T: Sync`, `trait A { type M: Shares<T = Cell<u8>>; }` is refused.
 - `unsafe` code can rely on a bound of an `unsafe trait`, but not on a safe trait's, not even a sealed one's: an impl may meet that one by way of itself, so that nothing ever showed it. An impl is refused where the compiler finds that what an `unsafe trait` promises, or a trait with a ghost member that has no default, rests on itself, except for `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash`. `Send` and `Sync` may, as in Rust, so `unsafe` code can't count on such a bound, not even to show what another `unsafe trait` promises.
 - A function assumes that the borrows in each of its type arguments last through the call. One that marks a type parameter `#[may_dangle]`, or whose impl does, doesn't assume it of that one. So it can pass that type only for parameters that are marked too. It can't call a function pointer or a `dyn` that mentions that type. It may call the methods of a bound that mentions it, except in a `drop`, which may only drop it. A destructor's callers may still have to keep `T` alive if a bound with an associated type names it, as `V: Visit<Item = T>` does.
 - A type holds the impl of each of its bounds that has an associated type, and two routes to one impl can make two types. So `struct Map<R: Region>(R::Place)` may not pass through a `dyn Survey<R>`, a trait whose bounds name each other, or a second subtrait of `Region`. In the first two, nor may an associated type itself. Make each associated type a parameter, as in `struct Map<Place>(Place)` and `trait Survey<R: Region<Place = Place>, Place>`.
@@ -657,7 +658,7 @@ The lints are `unsafe_code` and `unproved_code`. `#![forbid(unsafe_code)]` and `
 - [An `asm fn`](../logic/assembly/README.md) has machine code that is proved to meet its contract.
 - Two bounds can't name each other's associated types. Name one of those types by a new type parameter, as in `A: Pair<X = B::Y, Y = T>, B: Pair<X = T>`.
 - An iterator can override only `size_hint`, `nth`, `nth_back`, `count` and `last`.
-- Inference asks for an annotation when a bound and an impl could each decide a type, except in `value.method()` and `T::function`. No impl decides what a `&_` or a `Box<_>` points to, since that could be a slice or a `dyn`.
+- Inference asks for an annotation when a bound and an impl could each decide a type, except in `value.method()`, `T::function` or a call such as `or(value, 1)` under a bound that names a type parameter. No impl decides what a `&_` or a `Box<_>` points to, since that could be a slice or a `dyn`.
 - [The borrow checker](../compiler/borrowck/README.md) follows a loan path by path, so returning a borrow in one branch doesn't block the others.
 
 The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/README.md) describe the libraries.
