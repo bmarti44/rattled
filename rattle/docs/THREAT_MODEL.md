@@ -30,6 +30,8 @@ Assume a modelled x86-64-v3 processor, any extra features required by the verdic
 
 A program can start another process. A verdict covers that it asked for one, and the answer that it got. The process begins as a copy, with the same memory and open files. We prove nothing of what it does, which program it runs, or whether it gets to run one, and assume that it doesn't harm this one.
 
+For ARM64 each function's machine code is proved, but nothing is proved of the finished file, of how it is loaded or of how it starts: tests on real machines check that. So [`verdict.sh`](../verdict.sh) gives no verdict there.
+
 ## With foreign code
 
 Imported contracts are assumptions. A false one can void even memory safety. The verdict covers [MIR alone](THREAT_MODEL_DETAILS.md#with-foreign-code). The hosted executable, foreign code and second link remain trusted. `rattle_join` gives no verdict.
