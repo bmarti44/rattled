@@ -1,17 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: part of the crate `linked`, which came out of `x64_linking`.
 
 -- What `compile_static` ensures gives `HoldsStatic`, once an object defines it.
 
 from Rattle.layout.specs.Internal.Functions use StandsFor, answers_of
 from Rattle.layout.specs.Layouts use IsFor
 from Rattle.layout.specs.Types.Layouts use Layouts
+from Rattle.linked.specs.Objects use Defines
+from Rattle.linked.specs.Statics use HoldsStatic, IsTyped
 from Rattle.object.specs.Object use Definition
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.x64_backend.specs.Statics use OnlyAsks, Slots, static_needs
-from Rattle.x64_linking.specs.Objects use Defines
-from Rattle.x64_linking.specs.Statics use HoldsStatic, IsTyped
 from Rattle.x64_refinement.specs.Internal.Layouts use shapes_of
 from Rattle.x64_refinement.specs.Internal.StaticDefinitions use IsStatic
 from Rattle.x64_refinement.specs.Internal.Statics use CompiledStatic, holder_for, nothing_written

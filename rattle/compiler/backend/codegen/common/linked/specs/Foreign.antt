@@ -1,16 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: part of the crate `linked`, which came out of `x64_linking`.
 
 -- Functions that have code and no MIR. They have no thunk, so they are only called directly.
 
 from Prim.Native.String use String
 from Rattle.assembler.specs.Loaded use IsLoaded, Linked
 from Rattle.assembler.specs.Running use the_processor
+from Rattle.linked.specs.Objects use DefinesCode
 from Rattle.o3_interface.specs.Compiled use X86, host_of
 from Rattle.object.specs.Code use Code
 from Rattle.object.specs.Object use Definition
 from Rattle.object.types use symbol-Symbol as Symbols
-from Rattle.x64_linking.specs.Objects use DefinesCode
 from Rattle.x64_refinement.specs.Host use runner_of
 from RattleDenotation.Program use no_foreign_code
 from RattleFunction.Function use ImplementsOwn

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- The definitions of a function that was compiled without being packed.
 
@@ -8,6 +9,7 @@ from Rattle.codegen.specs.Internal.Definitions use HasLabel, HasPointee, thunk_i
 from Rattle.codegen.specs.Internal.Reprs use CoversSignature
 from Rattle.layout.specs.Layouts use IsFor
 from Rattle.layout.specs.Types.Layouts use Layouts
+from Rattle.linked.specs.Objects use Defines
 from Rattle.mir.specs.Items use generics_of
 from Rattle.mir.specs.Meaning use ty_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Written-Function
@@ -19,7 +21,6 @@ from Rattle.recipes.specs.Slots use IsFresh
 from Rattle.recipes.specs.Types.Slots use Slots
 from Rattle.x64_backend.specs.Compiled use HaveShapes
 from Rattle.x64_backend.specs.Thunks use IsThunk
-from Rattle.x64_linking.specs.Objects use Defines
 from Rattle.x64_refinement.specs.Internal.Layouts use shapes_of
 from RattleLanguage.Types use Declarations
 from std.Bool use Bool, false, true

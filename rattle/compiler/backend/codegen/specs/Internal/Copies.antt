@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- An executable whose descriptors may lead to copies of generic functions.
 
@@ -20,6 +21,7 @@ from Rattle.codegen.specs.Program use code_of, program_of
 from Rattle.codegen.specs.Types.CompareSides use Sides
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.link.specs.Loading use file_of
+from Rattle.linked.specs.Objects use AreAdjacent
 use Rattle.linux.specs.Internal.Executable as Backend
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Items use function_of
@@ -35,7 +37,6 @@ pub from Rattle.object.specs.Symbol use startup_id
 from Rattle.object.types use symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.recipes.specs.Recipes use IsCopyRecipe
 from Rattle.recipes.types use data-Reference as Reference, writer-Written as Written
-from Rattle.x64_linking.specs.Objects use AreAdjacent
 from Rattle.x64_refinement.specs.Internal.Startup use StartupCode
 from RattleBehavior.Budget use RuntimeConfig
 from RattleDenotation.Program use Program, no_foreign_code
