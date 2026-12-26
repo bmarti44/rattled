@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a program that libc starts asks libc where its stack ends.
 
 //! Claiming the stack that Linux made, as far down as `RLIMIT_STACK` and the machine's memory allow.
 //!
@@ -15,9 +16,10 @@ use crate::{at, pages, thread};
 use assembler::AluOp::{Add, Cmp, Sub};
 use assembler::Instruction::{Alu, Cmov, Lea, Load, Mov, MovAbs, ShiftImm};
 use assembler::Register::{R8, R9, R10, R12, R13, R14, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp};
-use assembler::RelativeOp::{Jump, JumpIf};
+use assembler::RelativeOp::{Call, Jump, JumpIf};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Assembler, Condition, Label, ShiftOp, Width};
+use object::{Symbol, foreign_id};
 
 /// The most room that Linux is sure to leave, about 21 TiB: a sixth of the address space, less
 /// the guard gap, the stack's two random shifts and the heap's.
@@ -38,6 +40,11 @@ const EINVAL: i32 = 22;
 
 /// At least what lies between the program's path and the top of the stack. The proofs count it loosely.
 const BYTES_ABOVE_PATH: i32 = 9216;
+
+/// libc's function that finds what Linux told the program, and its key for the address of the program's path.
+pub const GETAUXVAL: &str = "getauxval";
+
+const AT_EXECFN: i32 = 31;
 
 /// Puts in `rbp` an address at or above the top of the stack. `rbx` has the first stack pointer,
 /// where Linux put the number of arguments, their addresses and those of the environment variables.
@@ -65,6 +72,26 @@ pub fn find_top(asm: &mut Assembler)
     skip_string(asm);
     asm.emit(Mov(R8, Reg(Rsi)));
 
+    skip_string(asm);
+    asm.emit(Alu(Add, Rsi, Imm(BYTES_ABOVE_PATH)));
+    pages::round_down_to_pages(asm);
+    asm.emit(Mov(Rbp, Reg(Rsi)));
+}
+
+/// The same for a program that libc starts. C may have changed both lists by then, but libc still knows where
+/// Linux put the path. `rsp` is a multiple of 16, and this keeps only the registers that a C function does.
+///
+/// `rbp` may be below the top if libc doesn't know, or if its loader was started as a program, since it then
+/// names the first argument. Linux may refuse the first size that [`claim_stack`] tries in that case, which
+/// leaves a smaller stack.
+pub fn ask_for_top(asm: &mut Assembler)
+    ensures { SettlesWithin asm.old asm.new 1024 }
+{
+    asm.emit(Mov(Rdi, Imm(AT_EXECFN)));
+    asm.refer(Call, Symbol::Function(foreign_id(GETAUXVAL)));
+    asm.emit(Mov(Rsi, Reg(Rax)));
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.emit(Cmov(Condition::Equal, Rsi, Rsp));
     skip_string(asm);
     asm.emit(Alu(Add, Rsi, Imm(BYTES_ABOVE_PATH)));
     pages::round_down_to_pages(asm);
