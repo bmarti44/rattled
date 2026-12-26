@@ -27,8 +27,22 @@ four: [10.0.0.1]
 four: []
 alias: [10.0.0.1]
 alias: [fd00::1]
+late: [10.0.0.1]
+late: [fd00::1]
+split: [10.0.0.1, 10.0.0.2]
+split: [fd00::1, fd00::2]
+chain: [10.0.0.1]
+chain: [fd00::1]
+sixteen: [10.0.0.1]
+sixteen: [fd00::1]
+unfinished: []
+unfinished: []
 mixed: [10.0.0.2]
 mixed: [101:101:101:101:101:101:101:101]
+seventeen: failed
+seventeen: failed
+circle: failed
+circle: failed
 long: truncated
 long: truncated
 forged: ignored
