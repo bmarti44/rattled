@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `is_declaration` has another name.
+// Changed by the Rattled project: `is_declaration` has another name, and the name of the target's record is in a file of its own.
 
 //! Contracts and goals take the target as an instance. What is checked for just the build's target gives that one.
 
 ghost { from Rattle.antt.specs.Term use term_of };
 ghost { from Rattle.prover.specs.Verdict use for_the_build };
+
+mod record;
 
 use crate::contracts::owed::names_a_declaration;
 use crate::headers::crate_attribute;
@@ -13,6 +15,7 @@ use crate::{Crate, Error};
 use antt::{Location, Module, Signature, SubtermsMut, Term};
 use base::{ItemPath, Name};
 use quote::cite;
+pub use record::build_target;
 use std::collections::BTreeSet;
 use std::mem::replace;
 
@@ -34,8 +37,7 @@ pub fn for_the_build<level l>(term: Term) -> Term
     logic l
     ensures { term_of result ≡ (for_the_build {l}) (term_of term) }
 {
-    let target = cite("RattleLanguage", "Target", "x86_64");
-    let instance = cite("RattleGlue", "Linking", "targeting").apply(target);
+    let instance = cite("RattleGlue", "Linking", "targeting").apply(build_target());
     Term::LetInstance(Box::new(instance), Box::new(term))
 }
 

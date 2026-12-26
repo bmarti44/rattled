@@ -1,0 +1,17 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The target as a theorem about a program names it. Another target has its own file instead of this one.
+
+ghost { from Rattle.antt.specs.Term use term_of };
+ghost { from Rattle.prover.specs.BuildTarget use build_target };
+
+use antt::Term;
+use quote::cite;
+
+#[never_panics]
+pub fn build_target() -> Term
+    ensures { term_of result ≡ build_target }
+{
+    cite("RattleLanguage", "Target", "x86_64")
+}

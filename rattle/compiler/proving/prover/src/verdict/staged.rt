@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the name of the target's record is in a file of its own.
 
 //! The proof of a program's theorem.
 //!
@@ -15,6 +16,7 @@ use crate::instances::Added;
 use crate::layers::Place;
 use crate::link::items::pick_name;
 use crate::link::routines::STAND_INS;
+use crate::target::build_target;
 use antt::{Fields, Location, Module, Term};
 use base::ItemPath;
 use goals::{Library, instances, linking};
@@ -154,7 +156,7 @@ fn loads(crates: &[Place<'_>], host: &Host) -> Term {
     apply_all(
         cite("RattleSwapping", "Linking", "without_stand_ins"),
         vec![
-            target(),
+            build_target(),
             limits,
             calls(),
             loader,
@@ -178,14 +180,9 @@ fn linked_code(host: &Host) -> Term {
         "typed_crates"
     };
     staged("Headers", "code_in")
-        .apply(target())
+        .apply(build_target())
         .apply(quote_limits(host.limits))
         .apply(own(crates))
-}
-
-#[never_panics]
-pub fn target() -> Term {
-    cite("RattleLanguage", "Target", "x86_64")
 }
 
 #[never_panics]
@@ -224,7 +221,7 @@ fn on_linux(definition: Term, host: &Host) -> Term {
 #[never_panics]
 fn of_typed_crates(name: &str, limits: CompilationConfig) -> Term {
     staged("Headers", name)
-        .apply(target())
+        .apply(build_target())
         .apply(quote_limits(limits))
         .apply(own("typed_crates"))
 }
@@ -282,7 +279,7 @@ fn define_typed_crates(
         all.push(krate.cite(Library::Typing, "typed"));
     }
     let ty = staged("Headers", "TypedCrate")
-        .apply(target())
+        .apply(build_target())
         .apply(quote_limits(limits));
     program.define(name, list_type(ty), list(all), None);
 }

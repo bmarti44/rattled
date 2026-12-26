@@ -18,7 +18,7 @@ use crate::link::routines::{STAND_INS, stand_in_theorem};
 use crate::link::slices::{add_slices, cut_to_slices};
 use crate::link::{code_module, code_of};
 use crate::select::find_missing;
-use crate::target::{all_for_the_build, for_the_build};
+use crate::target::{all_for_the_build, build_target, for_the_build};
 use crate::theorem::foreign::foreign_library;
 use crate::{Error, Prover, Theorem};
 use antt::{Fields, Module, Project, StoredInterface, Term};
@@ -391,7 +391,7 @@ fn statement(code: Term, main_crate: &str, limits: CompilationConfig) -> Term {
     let contracts = statements::Library::Contracts.path(main_crate);
     let is_verified = verified("IsVerifiedBeside")
         .apply(Term::Innermost(1))
-        .apply(staged::target())
+        .apply(build_target())
         .apply(staged::quote_limits(limits))
         .apply(cite("RattleLinux", "SystemCalls", "linux_calls"))
         .apply(cite("RattleLinuxInputs", "Inputs", "linux_loader"))

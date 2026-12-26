@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the name of the target's record is in a file of its own.
 
 -- What antt accepted before there is a `Verdict`.
 
@@ -11,6 +12,7 @@ from Rattle.base.specs.Item use Path, item_id
 from Rattle.base.specs.Text use Text
 from Rattle.codegen.specs.Crate use Crate
 from Rattle.core.specs.Text.Utf8 use encode_all
+from Rattle.prover.specs.BuildTarget use build_target
 from Rattle.prover.specs.Code {𝓁} use Quotes
 from Rattle.quote.specs.Basic use item, quote_bool, quote_list, record_of
 from RattleGenerated.Prelude use ⊤
@@ -29,8 +31,7 @@ quote_limits it = record_of [ ("max_type_depth", number it.max_type_depth) ]
 
 -- Contracts and routines take the target as an instance.
 abbrev pub for_the_build : Term → Term
-for_the_build =
-    let_instance (item "RattleGlue" "Linking" "targeting" · item "RattleLanguage" "Target" "x86_64")
+for_the_build = let_instance (item "RattleGlue" "Linking" "targeting" · build_target)
 
 -- For a program with so many `asm fn`s.
 abbrev pub claim_of : (routines : ℕ) → Term
@@ -42,7 +43,7 @@ abbrev pub statement_of :
     (routines : ℕ) → CompilationConfig → (code : Term) (main_crate : Text) → Term
 statement_of routines limits code main_crate =
     claim_of routines
-    · item "RattleLanguage" "Target" "x86_64"
+    · build_target
     · quote_limits limits
     · item "RattleLinux" "SystemCalls" "linux_calls"
     · item "RattleLinuxInputs" "Inputs" "linux_loader"

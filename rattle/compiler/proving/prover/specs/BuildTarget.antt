@@ -1,0 +1,10 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The target as a theorem about a program names it. Another target has its own file instead of this one.
+
+from Rattle.antt.specs.Term use Term
+from Rattle.quote.specs.Basic use item
+
+abbrev pub build_target : Term
+build_target = item "RattleLanguage" "Target" "x86_64"
