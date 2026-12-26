@@ -1,0 +1,20 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it also says that no name of the table is missing.
+
+-- What crates assume of each call, by `RattleMacosSignatures`, is what `Proofs` proves of macOS's table.
+
+from Prim.Native.String use String
+from RattleMacosHost.Proofs use all_names, derived
+from RattleMacosSignatures.Shapes use Test
+from RattleMacosSignatures.Signatures use all_shapes, named
+from RattleSpecs.SystemCalls use CallSignature
+from std.List use map
+from std.Path use refl, ◌≡◌
+
+pub every_signature :
+    map (λ (it : String × (Test → CallSignature)). (it.0, named it.0)) all_shapes
+    ≡ derived all_names
+every_signature = refl
+
+pub every_name : map (λ (it : String × CallSignature). it.0) (derived all_names) ≡ all_names
+every_name = refl

@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: one more call has a test of what it sends, and one starts a
--- process.
+-- Changed by the Rattled project: one more call has a test of what it sends, one starts a process,
+-- and macOS's host uses two more of the lemmas.
 
 -- Linux has what crates ask of a host.
 
@@ -335,7 +335,7 @@ has_no_answers : {entries : List ℕ} → AreUnanswered entries → are_unanswer
 has_no_answers no_entries = refl
 has_no_answers (next_entry rest) = has_no_answers rest
 
-are_paths : (parameters : List Parameter) (i : ℕ) (sent : List (List ℕ))
+pub are_paths : (parameters : List Parameter) (i : ℕ) (sent : List (List ℕ))
     → HasForms parameters sent
     → has_forms (params_of i parameters) sent ≡ true
 are_paths [] _ _ _ = refl
@@ -496,7 +496,7 @@ abbrev starting : Start → SystemCall → SystemCall
 starting none call = call
 starting (some test) call = record call { accepts = λ sent. test sent && call.accepts sent }
 
-by_parameters :
+pub by_parameters :
     {table : String → Option SystemCall} {name : String} (test : Test) (kind : Result)
     (parameters : List Parameter) (accepts : List (List ℕ) → Bool)
     → AreWide parameters
