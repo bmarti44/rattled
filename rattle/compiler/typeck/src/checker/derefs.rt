@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says whether a type leads to text or a slice.
 
 //! Dereferencing a place over and over.
 
@@ -101,6 +102,30 @@ impl Checker<'_> {
             from = next;
         }
         false
+    }
+
+    /// Whether this type is a slice or text, or dereferences to one in some steps.
+    pub(super) fn leads_to_contents(&mut self, mut from: Ty) -> bool
+        requires { HasTy self.old.cx from }
+        ensures { Grows self.old.cx self.new.cx }
+    {
+        let mut derefs = Derefs::new();
+        loop {
+            let is_wide = matches!(
+                self.lang_of(from),
+                Some(LangItem::RefSlice | LangItem::MutSlice | LangItem::RefStr)
+            );
+            if is_wide || self.has_contents(from) {
+                return true;
+            }
+            let Some(next) = self.possible_target(from) else {
+                return false;
+            };
+            if self.count_deref(&mut derefs, from, next).is_err() {
+                return false;
+            }
+            from = next;
+        }
     }
 
     /// The type that `autoderef` may give.

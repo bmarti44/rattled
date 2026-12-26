@@ -255,7 +255,6 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **A function pointer or a `dyn Fn` at fewer lifetimes than it binds,** as an `fn(&u8)` taken for an `fn(&'static u8)`. A function's name or a closure coerces to either.
 - **A `fn()` pointer as an `unsafe fn()`.** A function's name or a closure can be one.
 - **Text or a slice for a closure's parameter that has no written type,** if the closure passes it as a `&P` with `P: ?Sized`, or has it on the right of a comparison with another type, as in `name == word` for a `String`, a `Cow` or a `PathBuf`, or for a `&str` against a `String`. Write `|word: &str|`.
-- **Branches that give a `&&str` or a `&mut String` and then text,** or a `&mut Vec` and then a slice. Write the result's type.
 - **Branches that give a `&dyn` and then its supertrait's,** unless that type is expected of them.
 - **A closure's `as_ref()` or `borrow()` whose type is decided only after the closure,** as in `let bytes: &[u8] = run(|| text.as_ref())`. So is a `?` in such a closure that returns a `Poll`. Write the closure's result.
 - **`Sized` under another name,** as after `use std::marker::Sized as Fixed`.

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: more of the checker asks how a type lends;
-// the way out that decides the type of a form is moved.
+// the way out that decides the type of a form is moved; and any reference that leads to text or a slice lends it.
 
 //! The one type of a form that has several ways out.
 
@@ -177,17 +177,19 @@ impl<'src> Checker<'src> {
         self.cx.head(self.cx.ty(value)) == Head::Never
     }
 
-    /// Whether it is a `&` to what may dereference to the target of `value`.
-    fn may_lend(&self, ty: Ty, value: Expr) -> bool
-        requires { HasTy self.now.cx ty × HasExpr self.now.cx value }
+    /// Whether it is a reference to what may dereference to the target of `value`.
+    fn may_lend(&mut self, ty: Ty, value: Expr) -> bool
+        requires { HasTy self.old.cx ty × HasExpr self.old.cx value }
+        ensures { Grows self.old.cx self.new.cx }
     {
-        let Some((Access::Shared, owner)) = self.cx.as_reference(ty) else {
+        let Some((access, owner)) = self.cx.as_reference(ty) else {
             return false;
         };
-        if self.is_wide(value) {
-            return self.cx.head(owner) == Head::Array || self.has_contents(owner);
+        if access != Access::Pinned && self.is_wide(value) {
+            return self.cx.head(owner) == Head::Array || self.leads_to_contents(owner);
         }
-        matches!(self.cx.head(self.cx.ty(value)), Head::Named(_))
+        access == Access::Shared
+            && matches!(self.cx.head(self.cx.ty(value)), Head::Named(_))
             && self.cx.unknown_kind(owner).is_none()
             && self.candidate(LangItem::DerefUnsized, owner).is_some()
     }

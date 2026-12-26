@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loop that looks for text or a slice.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Derefs {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -22,6 +23,15 @@ abbrev pub checker-derefs-impl-Checker-has_new_child :
 checker-derefs-impl-Checker-has_new_child = record {
   loop-child =
       λ now. loops.Counted now.child-iterator-initial now.child-iterator λ child-index. Unit;
+}
+
+abbrev pub checker-derefs-impl-Checker-leads_to_contents :
+    goal.checker-derefs-impl-Checker-leads_to_contents-given {0}
+checker-derefs-impl-Checker-leads_to_contents = record {
+  loop-is_wide = λ now.
+      Grows now.self-initial.old.cx now.self.old.cx
+      × HasTy now.self.old.cx now.from
+      × HasAnyTy now.self.old.cx now.derefs.mark;
 }
 
 abbrev pub checker-derefs-impl-Checker-is_child :

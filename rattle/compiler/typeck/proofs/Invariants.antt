@@ -2,8 +2,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it lists the invariants for what only a proof can show; closures
 -- in constants, casts to a pointer with `_`, `?Sized` parameters that are passed on, and borrowed
--- constants that raw pointers are made from, and an impl with a name is used only where the name is
--- written.
+-- constants that raw pointers are made from, an impl with a name is used only where the name is
+-- written, and a search for text or a slice behind a type.
 
 mod invariants {𝓁} where
 pub mod Tree
@@ -109,7 +109,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Control.Question {𝓁} use
     checker-control-question-impl-Checker-first_open_part
 pub from Rattle.typeck.crate.invariants.Checker.Derefs {𝓁} use
     checker-derefs-impl-Checker-derefs_to, checker-derefs-impl-Checker-has_new_child,
-    checker-derefs-impl-Checker-is_child
+    checker-derefs-impl-Checker-is_child, checker-derefs-impl-Checker-leads_to_contents
 pub from Rattle.typeck.crate.invariants.Checker.Destructuring {𝓁} use
     checker-destructuring-impl-Checker-src-destructure,
     checker-destructuring-impl-Checker-src-named_targets,

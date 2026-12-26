@@ -1,0 +1,23 @@
+counted
+boxed
+deref
+label
+short
+["counted", "a"] ["short", "b"]
+deep
+name
+[9, 2] [3, 4, 5]
+[1, 2]
+[[1, 2], [5, 6]]
+true plain
+else
+else
+else
+else
+["counted", "a"] ["short", "b"]
+last
+else
+[1, 2] [3, 9, 5]
+[3]
+[[1, 2], [5, 6]]
+true counted
