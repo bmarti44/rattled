@@ -78,6 +78,21 @@ class Scripts(unittest.TestCase):
                     self.assertIs(projects.compare(folder), expected, (listed, upstream, ours))
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
+    def test_a_killed_proof_has_a_second_build(self):
+        for said, codes in [("failed: (Killed)", [1, 3]), ("failed: (Killed)", [124, 124]), ("failed: (Exit 1)", [1])]:
+            ended = [mock.Mock(stdout="x_test rule //a:b\n"), *(mock.Mock(returncode=code) for code in codes)]
+
+            def bazel(folder, log, *words, said=said, ended=ended, **options):
+                print(said, file=log, flush=True)
+                return ended.pop(0)
+
+            with tempfile.TemporaryDirectory() as work, mock.patch.object(projects.subprocess, "run"):
+                Path(work, "results").mkdir()
+                with mock.patch.object(projects, "bazel", side_effect=bazel) as called:
+                    found = projects.build(work, Path(work), Path(work), "x")
+            self.assertEqual((ended, found["bazelisk test"]["status"]), ([], f"EXIT CODE {codes[-1]}"))
+            self.assertEqual("--jobs=1" in called.call_args.args, len(codes) == 2)
+
     def test_the_largest_process(self):
         with tempfile.TemporaryDirectory() as proc:
             for number, (kept, swapped, words) in enumerate([(2, 0, "a"), (1, 4, "rattle\0build\0"), (3, 1, "b")], 1):
