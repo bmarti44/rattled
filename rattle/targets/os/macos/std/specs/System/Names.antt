@@ -2,5 +2,36 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The signatures of macOS's calls that std's contracts and proofs name.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
 pub from RattleMacosSignatures.Signatures use
     close, fstat, has_flag, may_open, named, openat, renameat as renames, start_of
+from std.List use List, [], ◌∷◌
+
+-- ---- Calls that the shared proofs name
+
+abbrev pub status_call : String
+status_call = "fstatat"
+
+abbrev pub read_at_call : String
+read_at_call = "pread"
+
+abbrev pub write_at_call : String
+write_at_call = "pwrite"
+
+abbrev pub rename_call : String
+rename_call = "renameat"
+
+-- Its numbers after the two directories.
+abbrev pub rename_numbers : List ℕ
+rename_numbers = []
+
+abbrev pub sync_call : String
+sync_call = "fcntl_fullfsync"
+
+abbrev pub sync_data_call : String
+sync_data_call = "fcntl_fullfsync"
+
+-- The numbers of both after the descriptor.
+abbrev pub sync_numbers : List ℕ
+sync_numbers = [ 51 ]
