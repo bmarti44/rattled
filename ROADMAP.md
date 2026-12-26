@@ -165,6 +165,8 @@ This comes before ARM64 Linux because the port that Phase 6 brings in is further
 
 Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 Linux file, Linux's system calls on ARM64, and the step from single functions to a whole process (`rattle/compiler/backend/runtime/theory`, where five modules still assume x86).
 
+The proofs also ask that every address is below 2^47, as on x86-64 Linux and macOS. ARM64 Linux usually has addresses up to 2^48, and puts a program's code and stack near the top. So until this bound is the target's own, no theorem covers an ordinary process there.
+
 **Exit test:** as in Phase 7, on ARM64 Linux.
 
 ### Phase 9: Threads proved on ARM64. Release 0.6
