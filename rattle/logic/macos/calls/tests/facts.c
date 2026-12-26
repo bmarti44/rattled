@@ -199,6 +199,27 @@ static void sockets(void) {
     signal(SIGPIPE, SIG_DFL);
 }
 
+// `named::copy_file_range` answers where the source stands afterwards. Apple's manual doesn't say where that is.
+static void copy_whole(off_t size, off_t hole, const char *what) {
+    static unsigned char data[1 << 20], copy[1 << 20];
+    int from = open("whole-from", O_RDWR | O_CREAT | O_TRUNC, 0600), to = open("whole-to", O_RDWR | O_CREAT | O_TRUNC, 0600);
+    for (size_t i = 0; i < sizeof data; i++) data[i] = i * 2654435761u >> 24;
+    // Data, then the hole, and data up to the end
+    for (off_t at = 0; at < size; at += sizeof data) {
+        size_t rest = size - at < (off_t)sizeof data ? size - at : sizeof data;
+        if (at == 0 || at > hole) check(pwrite(from, data, rest, at) == (ssize_t)rest, "a file to copy");
+    }
+    struct stat status_of;
+    check(fsync(from) == 0 && fstat(from, &status_of) == 0 && (status_of.st_blocks * 512 < size) == (hole > 0), "a hole");
+    check(lseek(from, 0, SEEK_CUR) == 0 && fcopyfile(from, to, 0, COPYFILE_DATA) == 0, what);
+    check(lseek(from, 0, SEEK_CUR) == size && lseek(to, 0, SEEK_CUR) == size && lseek(to, 0, SEEK_END) == size, what);
+    for (off_t at = 0; at < size; at += sizeof data) {
+        ssize_t count = pread(from, data, sizeof data, at);
+        check(count > 0 && pread(to, copy, sizeof copy, at) == count && !memcmp(data, copy, count), what);
+    }
+    close(from), close(to), unlink("whole-from"), unlink("whole-to");
+}
+
 int main(void) {
     struct timespec soon = {0, 1000000}, late = {5, 0};
     pthread_t self = pthread_self(), other;
@@ -227,6 +248,8 @@ int main(void) {
     check(fcntl(from, F_GETPATH, 0) == -1 && errno == EFAULT, "F_GETPATH refuses a null pointer");
     check(fcopyfile(from, to, 0, COPYFILE_DATA) == 0 && fstat(to, &status_of) == 0 && status_of.st_size == 0,
         "a second fcopyfile, at the end, empties the target");
+    copy_whole(5000000, 0, "fcopyfile leaves both files at the end of 5 MB");
+    copy_whole(40000000, 38000000, "fcopyfile leaves both files at the end of 40 MB with a hole");
     sockets();
 
     int one, two;

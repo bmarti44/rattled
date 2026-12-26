@@ -62,7 +62,8 @@ pub(crate) fn fdatasync(file: u32) -> isize {
 /// Copies one regular file to another, whole and in one call. It refuses any other pair with `EINVAL`, as Linux does.
 ///
 /// `fcopyfile` cuts the target to what it copied, so a second call would leave nothing. After the first one this says
-/// that there is no more. If macOS can't copy, both files are at their start again.
+/// that there is no more. The count is where the source then stands: it moves both files to their ends, which Apple's
+/// manual doesn't promise, but `logic/macos/calls/tests/facts.c` tries. If macOS can't copy, both are at their start again.
 #[partial]
 #[never_panics]
 #[unconfined]
