@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an item takes no `Drop` of its own that a trait's bound already gives.
 
 //! The bounds that a module's settings let it leave unwritten.
 
@@ -474,7 +475,8 @@ impl Scope<'_> {
         self.assume_drop_under(types, ty, 0);
     }
 
-    /// A type that is bounded by `Copy` or `Drop` needs no second witness.
+    /// A type that is bounded by `Copy` or `Drop` needs no second witness, nor does an associated type whose
+    /// trait bounds it. Where that type is made of the item's own, a second one would need itself.
     fn assume_drop_under(&mut self, types: &mut Inference, ty: Ty, binds: u32)
         requires ready { IsReady self.old types.old }
         requires has { Has types.old.table ty }
@@ -495,7 +497,12 @@ impl Scope<'_> {
         }
 
         let bound = TraitBound::for_all(self.items(), types, trait_id, binds, ty);
-        self.assume(types, bound);
+        let is_given = self.open_trait.is_none()
+            && matches!(types.head(ty), Head::Part(_))
+            && self.find_fact(types, bound).is_ok();
+        if !is_given {
+            self.assume(types, bound);
+        }
     }
 }
 
