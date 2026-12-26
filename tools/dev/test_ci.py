@@ -74,8 +74,9 @@ class Scripts(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
                 Path(folder, "projects.json").write_text(json.dumps([project]))
                 Path(folder, "0.json").write_text(json.dumps({**project, "upstream": upstream, "ours": ours}))
-                with contextlib.redirect_stdout(io.StringIO()):
+                with contextlib.redirect_stdout(io.StringIO()) as said:
                     self.assertIs(projects.compare(folder), expected, (listed, upstream, ours))
+                self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
     def test_the_largest_process(self):
         with tempfile.TemporaryDirectory() as proc:

@@ -63,9 +63,9 @@ def build(folder, checkout, work, name):
     return found
 
 
-def listed():
+def listed(skipped=False):
     projects = json.loads((HERE / "projects.json").read_text(encoding="utf-8"))
-    return [project for project in projects if "skipped" not in project]
+    return [project for project in projects if ("skipped" in project) == skipped]
 
 
 def fetch(project, folder):
@@ -153,6 +153,7 @@ def compare(folder):
     kinds["errors that only our compiler gives, with the number of projects"] = [
         f"{number} {error}" for error, number in ours.most_common()
     ]
+    kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
     for kind, lines in kinds.items():
         print(sum(not line.startswith(" ") for line in lines), kind)
