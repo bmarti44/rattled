@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target's page may be larger than 4096 bytes.
 
 -- The procedures that give a link a block.
 
@@ -123,7 +124,7 @@ mod _ (caller : Caller) (own : ℕ → ℕ) where
 
   is_counter : IsCacheWord caller executable.cache.start
   is_counter =
-      let large : 4096 ≤ executable.cache.size = linked.cache_fits.1 in
+      let large : 4096 ≤ executable.cache.size = omega only linked.cache_fits.1 in
       (inr (omega, omega), linked.cache_fits.0)
 
   counter_is : (tables : Tables)

@@ -2,6 +2,7 @@
 
 -- A program that maps one page, and aborts if that is refused. A greedy one first tries for more than
 -- Linux can give, and is content if it gets that.
+-- The numbers are for pages of 4 KiB.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String

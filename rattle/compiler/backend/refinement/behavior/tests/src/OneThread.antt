@@ -230,6 +230,7 @@ none_too_old : (writes : List Message) → all (λ (write : Message). leb 0 writ
 none_too_old [] = refl
 none_too_old (_ ∷ rest) = grind_qf only (none_too_old rest)
 
+-- The numbers are for pages of 4 KiB.
 a_larger_map_is_no_excuse : ¬ (Allows (thread_source 4096) never_hangs λ _. refused_a_large_map)
 a_larger_map_is_no_excuse allowed = ∥∥₁_elim allowed ⊥_prop λ why.
     let holds =
