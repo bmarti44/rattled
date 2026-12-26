@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what a name is that isn't a value.
 
 //! Paths in the body of `f`.
 
 use crate::fixture::{app, core, id, resolve_source};
 use expecting::ExpectInItems;
-use resolve::{BodyScope, Error, Source, Value};
+use resolve::{BodyScope, Error, NoValue, Source, Value};
 use syntax::{ExprKind, ItemKind};
 use types::proved::Inference;
 
@@ -165,15 +166,15 @@ fn assert_value(text: &str, expected: Result<&str, Error>) {
 fn constructors() {
     assert_value("Alias::B::<u8>", Err(Error::WrongArguments));
     assert_value("E::<u8>::A::<u8>", Err(Error::WrongArguments));
-    assert_value("Unit", Err(Error::ExpectedValue));
+    assert_value("Unit", Err(Error::ExpectedValue(NoValue::Type)));
     assert_value("E::B", Ok("variant 1"));
     assert_value("E::A::<u8>", Ok("variant 0"));
     assert_value("Alias::B", Ok("variant 1"));
-    assert_value("S", Err(Error::ExpectedValue));
+    assert_value("S", Err(Error::ExpectedValue(NoValue::Struct)));
     assert_value("S {}", Ok("variant 0"));
     assert_value("f {}", Ok("variant 0"));
     assert_value("f", Ok("app::f"));
-    assert_value("E", Err(Error::ExpectedValue));
+    assert_value("E", Err(Error::ExpectedValue(NoValue::Enum)));
 }
 
 #[test]

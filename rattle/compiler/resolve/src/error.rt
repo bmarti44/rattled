@@ -4,7 +4,7 @@
 // definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies,
 // and an impl with a name is used only where the name is written, and errors for what it refuses,
 // and an error for an import of a macro that is defined after it, and errors for a crate that says another
-// name or type than the build.
+// name or type than the build, and what a name is that isn't a value.
 
 //! Errors in names and headers.
 
@@ -39,7 +39,7 @@ pub enum Error {
     ExpectedModule,
     ExpectedType,
     ExpectedTrait,
-    ExpectedValue,
+    ExpectedValue(NoValue),
     BuiltInStruct,
     ExpectedNumber,
     ExpectedThreadLocal,
@@ -210,6 +210,23 @@ pub enum ForeignError {
     CharCannotCross,
 }
 
+/// What a path names in place of a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoValue {
+    Module,
+    Struct,
+    /// One with a field that is private there.
+    PrivateStruct,
+    Enum,
+    /// One with named fields.
+    Variant,
+    Trait,
+    Impl,
+    Type,
+    /// A type such as `u8`, which may also stand before braces.
+    NotStruct,
+}
+
 /// In an impl's header or name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImplError {
@@ -295,7 +312,7 @@ impl Error {
             Error::ExpectedModule => "expected a module or an enum",
             Error::ExpectedType => "expected a type",
             Error::ExpectedTrait => "expected a trait",
-            Error::ExpectedValue => "expected a value",
+            Error::ExpectedValue(found) => return format!("this is {}", found.text()),
             Error::BuiltInStruct =>
                 "this type is built in, so it has no constructor or pattern: use its functions",
             Error::AmbiguousUse =>
@@ -485,11 +502,30 @@ impl Error {
             Error::AmbiguousName => format!("`{name}` could mean more than one thing"),
             Error::DuplicateName => format!("the name `{name}` is already taken"),
             Error::Private => format!("`{name}` is private"),
+            Error::ExpectedValue(found) => format!("`{name}` is {}", found.text()),
             Error::PrivateInInterface =>
                 format!("`{name}` is less visible than the item that shows it"),
             Error::Macro(expansion::Error::UnknownMacro) =>
                 format!("no macro named `{name}` is in scope"),
             _ => self.message(),
+        }
+    }
+}
+
+impl NoValue {
+    fn text(self) -> &'static str {
+        match self {
+            NoValue::Module => "a module, not a value",
+            NoValue::Struct =>
+                "a struct, not a value; write its fields in braces, or to make one, call a function such as `default()` if it has that",
+            NoValue::PrivateStruct =>
+                "a struct with a field that is private here; to make one, call a function such as `default()` if it has that",
+            NoValue::Enum => "an enum, not a value; write one of its variants",
+            NoValue::Variant => "a variant with named fields, not a value; write those in braces",
+            NoValue::Trait => "a trait, not a value",
+            NoValue::Impl => "the name of an impl, not a value",
+            NoValue::Type => "a type, not a value",
+            NoValue::NotStruct => "a type but no struct, so it is no value and can't have braces",
         }
     }
 }

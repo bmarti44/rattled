@@ -79,6 +79,8 @@ allowances = [
   ("error::ImplError::impl-PartialEq::eq", no_more),
   ("error::LevelError::impl-Clone::clone", no_more),
   ("error::LevelError::impl-PartialEq::eq", no_more),
+  ("error::NoValue::impl-Clone::clone", no_more),
+  ("error::NoValue::impl-PartialEq::eq", no_more),
   ("headers::families::Declaration::impl-Clone::clone", no_more),
   ("headers::intrinsic::Is::impl-Clone::clone", no_more),
   ("headers::intrinsic::Is::impl-PartialEq::eq", no_more),

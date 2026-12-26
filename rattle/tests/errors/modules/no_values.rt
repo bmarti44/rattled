@@ -1,0 +1,48 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// An error says what a name is that stands where a value belongs, and how to get one of a struct.
+
+use std::collections::HashMap;
+use std::hash::FoldState;
+
+mod inner {
+    pub struct Point { pub x: u8 }
+    pub struct Open(pub u8);
+    #[derive(Drop)]
+    pub struct Hidden(u8);
+    pub enum Shape { Dot, Line { length: u8 } }
+    pub trait Draw {}
+}
+
+use inner::Shape::Line;
+use inner::{Draw, Hidden, Open, Point, Shape};
+
+type Also = Point;
+type Byte = u8;
+
+fn library() -> HashMap<u8, u8, FoldState> {
+    HashMap::with_hasher(FoldState)
+}
+
+fn names() {
+    let a = Point;
+    let b = Shape;
+    let c = Line;
+    let d = Draw;
+    let e = Also;
+    let f = inner;
+    let g = inner::Point;
+    let h = Hidden(1);
+    let i = Byte {};
+}
+
+fn read(hidden: Hidden) {
+    let Hidden(x) = hidden;
+}
+
+fn values() -> (HashMap<u8, u8, FoldState>, Point, Shape, Also) {
+    let map = HashMap::with_hasher(FoldState::default());
+    let Open(x) = Open(1);
+    (map, Point { x }, Line { length: 2 }, Also { x: 3 })
+}

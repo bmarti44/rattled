@@ -594,7 +594,9 @@ impl<'a> BodyScope<'a> {
         {
             match self.named_by_associated_type(types, path) {
                 // It is a type, though no struct.
-                Err((span, Error::ExpectedValue)) => value = Err((span, Error::ExpectedValue)),
+                Err((span, Error::ExpectedValue(found))) => {
+                    value = Err((span, Error::ExpectedValue(found)))
+                }
                 Ok(named) => value = Ok(named),
                 Err(_) => {}
             }

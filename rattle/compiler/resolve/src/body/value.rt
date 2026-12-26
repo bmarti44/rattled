@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `<&str>::name` is told from `str::name`, and
-// `Self::Output { .. }` names a struct.
+// Changed by the Rattled project: `<&str>::name` is told from `str::name`, `Self::Output { .. }` names a
+// struct, and what a name is that isn't a value.
 
 //! What a path in an expression or a pattern names.
 
@@ -17,7 +17,7 @@ ghost { from RattleLemmas.Results use IfOk };
 
 use super::{BodyScope, Value};
 use crate::Error;
-use crate::error::{Outcome, at};
+use crate::error::{NoValue, Outcome, at};
 use crate::names::{Namespace, Target};
 use crate::resolver::Shape;
 use crate::scope::{
@@ -28,7 +28,7 @@ use crate::terms::{Arguments, trait_arguments};
 use base::{ItemId, SmallVec};
 use syntax::{Path, Segment, SegmentArguments, Type};
 use types::proved::Inference;
-use types::{Goal, Head, Item, ItemKind, LangItem, Lifetime, Parameter, Ty, UnknownKind};
+use types::{Definition, Goal, Head, Item, ItemKind, LangItem, Lifetime, Parameter, Ty, UnknownKind};
 
 impl<'a> BodyScope<'a> {
     pub(super) fn value(
@@ -116,8 +116,8 @@ impl<'a> BodyScope<'a> {
         };
 
         let is_unknown = error == Error::UnknownName;
-        if is_unknown && self.scope.walk(path, end, Namespace::Types).is_ok() {
-            return Err((path.span(), Error::ExpectedValue));
+        if is_unknown && let Ok((target, _)) = self.scope.walk(path, end, Namespace::Types) {
+            return Err((path.span(), Error::ExpectedValue(self.no_value(target))));
         }
 
         // A module may have a primitive type's name, and hides only the members that it has.
@@ -141,6 +141,33 @@ impl<'a> BodyScope<'a> {
         }
         // It may start with a primitive type.
         self.member_of_type(types, goals, path)
+    }
+
+    fn no_value(&self, found: Target) -> NoValue {
+        let id = match found {
+            Target::Module(_) => return NoValue::Module,
+            Target::Variant(..) => return NoValue::Variant,
+            Target::Item(id) => id,
+        };
+        let Some(item) = self.items().find(id) else {
+            return NoValue::Type;
+        };
+        match item.kind() {
+            ItemKind::Type(it) if it.is_enum() => NoValue::Enum,
+            ItemKind::Type(it) if self.has_private_field(it) => NoValue::PrivateStruct,
+            ItemKind::Type(_) => NoValue::Struct,
+            ItemKind::Trait(_) => NoValue::Trait,
+            ItemKind::Impl(_) => NoValue::Impl,
+            _ => NoValue::Type,
+        }
+    }
+
+    /// Whether this struct has a field that is private here.
+    fn has_private_field(&self, definition: &Definition) -> bool {
+        let Some(only) = definition.variants().first() else {
+            return false;
+        };
+        only.has_hidden_fields() || only.fields().iter().any(|it| !self.can_see(it.visibility()))
     }
 
     fn member_of_type(
@@ -333,7 +360,7 @@ impl<'a> BodyScope<'a> {
         ensures has { IfOk result (IsValue self.old.items types.new.table) }
     {
         if matches!(target, Target::Module(_)) {
-            return Err((path.span(), Error::ExpectedValue));
+            return Err((path.span(), Error::ExpectedValue(NoValue::Module)));
         }
 
         let item = at(path.span(), self.scope.item(target.id()))?;
@@ -362,7 +389,7 @@ impl<'a> BodyScope<'a> {
             }
             (_, ItemKind::Trait(_) | ItemKind::Impl(_), 0) => Err((
                 path.span(),
-                Error::ExpectedValue,
+                Error::ExpectedValue(self.no_value(target)),
             )),
             (_, _, 0) => self.instance(types, item, SmallVec::new(), segment),
 
@@ -481,7 +508,8 @@ impl<'a> BodyScope<'a> {
             Head::Named(id) if !self.items().known_definition(id).is_enum() => Ok(
                 Value::Constructor(ty, 0),
             ),
-            _ => Err(Error::ExpectedValue),
+            Head::Named(_) => Err(Error::ExpectedValue(NoValue::Enum)),
+            _ => Err(Error::ExpectedValue(NoValue::NotStruct)),
         }
     }
 

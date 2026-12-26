@@ -1,10 +1,10 @@
-error: expected a value
+error: this is an enum, not a value; write one of its variants
   --> literal_of_output.rs:18:9
    |
 18 |         Self::Output {}
    |         ^^^^^^^^^^^^
 
-error: expected a value
+error: this is a type but no struct, so it is no value and can't have braces
   --> literal_of_output.rs:26:9
    |
 26 |         Self::Output { value: 1 }
