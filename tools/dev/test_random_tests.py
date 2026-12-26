@@ -248,7 +248,9 @@ class Judging(unittest.TestCase):
             compared, wrong, others = self.judge(interpreter=(ending, "1\n0 live\n"))
             self.assertEqual((compared, wrong), (["dev", "O3", "unchecked", "Rust"], []))
             self.assertEqual(others, [f"interpreter: {ending}"])
-            self.assertEqual(self.judge(unoptimized=(ending, ""))[0], [])
+            compared, wrong, others = self.judge(unoptimized=(ending, ""))
+            self.assertEqual((compared, wrong), ([], ["unoptimized"]))
+            self.assertEqual(others, [f"{way}: unoptimized {ending}" for way in WAYS])
 
     def test_a_program_that_only_ends_without_optimization(self):
         for ending in ("ran out of time", "ran out of stack"):

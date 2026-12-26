@@ -491,7 +491,9 @@ def judge(results, topic=""):
     compared, wrong, others = [], [], []
     for way in [way for way in WAYS if way in results]:
         stopped = [ending for ending, _ in (first, results[way]) if not ending.startswith(FINISHED)]
-        if stopped:
+        if not first[0].startswith(FINISHED):
+            others.append(f"{way}: unoptimized {first[0]}")
+        elif stopped:
             others.append(f"{way}: {stopped[0]}")
         elif way == "unchecked" and first[0] == "panicked":
             others.append("unchecked: a check may have stopped the others")
@@ -507,6 +509,9 @@ def judge(results, topic=""):
         checked = first[0] if way == "unchecked" else ""
         if way in BUILDS and stopped and first[0].startswith(FINISHED) and checked != "panicked":
             wrong.append(way)
+    # So is code that only optimization lets end. With nothing to compare it with, a wrong output of the others would go unseen.
+    if not first[0].startswith(FINISHED) and any(results[way][0].startswith(FINISHED) for way in ("dev", "O3") if way in results):
+        wrong.insert(0, "unoptimized")
     if topic == "faults":
         unclear = [way for way, (ending, _) in results.items() if way != "Rust" and not ending.startswith(CLEAR)]
         wrong += [way for way in unclear if way not in wrong]
