@@ -140,6 +140,15 @@ int main(void) {
     int from = open("facts-from", O_RDWR | O_CREAT | O_TRUNC, 0600), to = open("facts-to", O_RDWR | O_CREAT | O_TRUNC, 0600);
     check(write(from, "0123456789", 10) == 10 && write(to, "ab", 2) == 2 && lseek(from, 4, SEEK_SET) == 4, "files");
     check(fcopyfile(from, to, 0, COPYFILE_DATA) == 0, "fcopyfile copies data");
+    struct timespec times[2] = {{5, 0}, {6, 0}};
+    struct stat status_of;
+    check(futimens(to, times) == 0, "futimens");
+    times[0].tv_nsec = UTIME_OMIT, times[1].tv_sec = 7;
+    check(futimens(to, times) == 0 && fstat(to, &status_of) == 0 && status_of.st_atimespec.tv_sec == 5
+        && status_of.st_mtimespec.tv_sec == 7, "futimens leaves a time as it is");
+    times[0].tv_nsec = (unsigned)UTIME_OMIT;
+    check(futimens(to, times) == 0 && fstat(to, &status_of) == 0 && status_of.st_atimespec.tv_sec != 5,
+        "futimens takes the low 32 bits of UTIME_OMIT for a time");
     clear(), check(pread(to, room, 99, 0) == 6 && !memcmp(room, "ab4567", 6), "fcopyfile starts at both positions, and cuts the target");
     clear(), check(fcntl(from, F_GETPATH, room) == 0 && written() == (int)strlen((char *)room) + 1, "F_GETPATH writes the path and its zero");
     check(fcntl(from, F_GETPATH, 0) == -1 && errno == EFAULT, "F_GETPATH refuses a null pointer");

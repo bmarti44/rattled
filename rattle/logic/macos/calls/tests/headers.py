@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it reads what AnTT printed, checks `waitpid` and `kill`, and is laid out as our scripts are.
-"""headers.py ROWS: compares each row of macOS's calls with Apple's headers for arm64. It needs a Mac with Apple's tools.
+"""headers.py ROWS [STD]: compares each row of macOS's calls with Apple's headers for arm64. It needs a Mac with Apple's tools.
 
 ROWS is what `antt nf --whole src/Calls.antt every_row` prints. Clang then has to agree on every function's arguments:
 how many there are, which are 32 bits wide, which are pointers and whether they are const, the size of each struct, and
 how many come before `...`. It also has to agree on each command's number. This shows nothing about what a function does:
 `facts.c` tries some of that.
+
+STD is `targets/os/macos/std`. Clang then also has to agree on each number that a constant in those files has.
 """
 
 import re
@@ -48,9 +50,25 @@ OPTIONS = {
 }
 VALUES = {"timeo": "struct timeval", "ipv6_\\w+_membership": "struct ipv6_mreq", "ip_\\w+_membership": "struct ip_mreq"}
 
+# What C calls the constants of std that have a name of their own.
+OWN_NAMES = {
+    "CLOCK_MONOTONIC": "CLOCK_UPTIME_RAW",
+    "CREATING": "O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY | O_CLOEXEC",
+    "IPV6_ADD_MEMBERSHIP": "IPV6_JOIN_GROUP",
+    "IPV6_DROP_MEMBERSHIP": "IPV6_LEAVE_GROUP",
+    "OPENING": "O_NOCTTY | O_CLOEXEC",
+    "SUN_PATH_BYTES": "sizeof(sockaddr_un::sun_path)",
+    "TCGETS": "TIOCGETA",
+    "TERMIOS_BYTES": "sizeof(struct termios)",
+}
+TYPES = {"u8": "unsigned char", "i32": "int", "i64": "long", "usize": "unsigned long"}
+# A field of 64 bits holds these, so their low 32 bits aren't enough.
+WIDE = {"UTIME_OMIT"}
+
 SOURCE = r"""
 #include <copyfile.h>
 #include <cstddef>
+#include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
 #include <netinet/in.h>
@@ -66,6 +84,7 @@ SOURCE = r"""
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -171,11 +190,30 @@ def checks_of(row):
     return name, [f'static_assert({holds}, "{name}: {what}");' for holds, what in found]
 
 
-def main(file):
+def checks_of_std(folder):
+    """What Clang has to agree on in std's files for macOS. A constant that C doesn't know is an error too."""
+    found = []
+    for file in sorted(it for it in Path(folder).rglob("*") if it.suffix in (".rt", ".antt")):
+        text, where = file.read_text(encoding="utf-8"), file.relative_to(folder)
+        numbers = re.findall(r"\bconst ([A-Z]\w*): (\w+) = (-?\d\w*);", text)
+        numbers += [(name, "u32", value) for name, value in re.findall(r"^([A-Z][A-Z\d_]+) = (\d\w*)$", text, re.MULTILINE)]
+        for name, width, value in numbers:
+            it = TYPES.get(width, "unsigned")
+            holds = f"({it})({OWN_NAMES.get(name, name)}) == ({it}){value.replace('_', '')}"
+            found.append((holds if name not in WIDE or width == "i64" else "false", f"{where}: {name}"))
+        found += [(f"{name} == {value}", f"{where}: {name}") for value, name in re.findall(r'(\d+) => " \((SIG\w+)\)"', text)]
+    return [f'static_assert({holds}, "{what}");' for holds, what in found]
+
+
+def main(file, *std):
     rows = re.split(r"record \{\s*name\s*=\s*", " ".join(Path(file).read_text(encoding="utf-8").split()))[1:]
     if len(rows) < 80:
         raise SystemExit(f"read only {len(rows)} rows")
     checks = [check for row in rows for check in checks_of(row)[1]]
+    of_std = [check for folder in std for check in checks_of_std(folder)]
+    if std and len(of_std) < 80:
+        raise SystemExit(f"read only {len(of_std)} of std's constants")
+    checks += of_std
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder) / "check.cc"
         source.write_text(SOURCE + "\n".join(checks) + "\n", encoding="utf-8")
@@ -187,4 +225,4 @@ def main(file):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 else __doc__)
+    sys.exit(main(*sys.argv[1:]) if len(sys.argv) in (2, 3) else __doc__)
