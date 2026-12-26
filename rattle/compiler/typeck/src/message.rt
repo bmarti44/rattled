@@ -188,6 +188,8 @@ impl Error {
             ),
             Error::RestsOnContract =>
                 "nothing checks what this body's contract asks for, so no `unsafe` block in it may rest on that. Do this by a call that checks, or in an `unsafe fn`".to_string(),
+            Error::VariadicPointer =>
+                "a `variadic` function can only be called by its name, since a call of a pointer doesn't know which arguments stand for C's `...`".to_string(),
             Error::ForeignThreadLocal =>
                 "another crate's thread local can be named only in `uses`".to_string(),
             Error::NoStage => "the argument of `stage` has to be `&raw const NAME`".to_string(),

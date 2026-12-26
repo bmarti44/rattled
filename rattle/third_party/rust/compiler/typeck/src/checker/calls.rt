@@ -1,6 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: a call says whether it needs `unsafe`, and whether its callee has bounds. An
-// expected type tells a callee's parameters what it does in Rust.
+// expected type tells a callee's parameters what it does in Rust. A `variadic` function has no pointer.
 
 //! Paths and calls.
 
@@ -239,6 +239,9 @@ impl<'src> Checker<'src> {
         let types = self.add_instance(function, arguments);
         let pointer = self.cx.add(ExprKind::Function(id, types), ty, span);
         self.cx.set_written_instance(pointer, written);
+        if signature.variadic().is_some() {
+            return self.reject(span, Error::VariadicPointer);
+        }
         if signature.is_extern_c() {
             return self.extern_pointer(span, pointer);
         }

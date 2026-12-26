@@ -149,6 +149,7 @@ struct S16 {
 unsafe extern "C" {
     safe fn c0(a0: S0, a1: f32, a2: S1, a3: i8, a4: f32, a5: S2) -> S2;
     safe fn call0(callee: extern "C" fn(S0, f32, S1, i8, f32, S2) -> S2);
+    #[variadic(1)]
     safe fn c1(a0: i32);
     safe fn call1(callee: extern "C" fn(i32));
     safe fn c2(a0: i128, a1: f64, a2: S1, a3: i64, a4: f64, a5: i64, a6: S2, a7: u8, a8: S1, a9: u8, a10: i64, a11: u8);

@@ -1,0 +1,85 @@
+error: `variadic` says how many parameters come before C's `...`, and there aren't so many here
+  --> variadic_types.rt:17:7
+   |
+17 |     #[variadic(3)]
+   |       ^^^^^^^^
+
+error: `variadic` says how many parameters come before C's `...`, and there aren't so many here
+  --> variadic_types.rt:19:7
+   |
+19 |     #[variadic(4294967296)]
+   |       ^^^^^^^^
+
+error: this attribute has the wrong form
+  --> variadic_types.rt:21:7
+   |
+21 |     #[variadic]
+   |       ^^^^^^^^
+
+error: this attribute has the wrong form
+  --> variadic_types.rt:23:7
+   |
+23 |     #[variadic = 1]
+   |       ^^^^^^^^
+
+error: this attribute has the wrong form
+  --> variadic_types.rt:25:7
+   |
+25 |     #[variadic(1, 2)]
+   |       ^^^^^^^^
+
+error: this attribute has the wrong form
+  --> variadic_types.rt:27:7
+   |
+27 |     #[variadic(-1)]
+   |       ^^^^^^^^
+
+error: C reads a `double` where a `float` stands for its `...`, so this has to be an `f64`
+  --> variadic_types.rt:31:35
+   |
+31 |     fn float(format: &u8, number: f32);
+   |                                   ^^^
+
+error: C reads an `int` where a smaller number or a `bool` stands for its `...`, so this has to be a `c_int`
+  --> variadic_types.rt:33:35
+   |
+33 |     fn boolean(format: &u8, flag: bool);
+   |                                   ^^^^
+
+error: C reads an `int` where a smaller number or a `bool` stands for its `...`, so this has to be a `c_int`
+  --> variadic_types.rt:35:21
+   |
+35 |     fn byte(number: u8);
+   |                     ^^
+
+error: C reads an `int` where a smaller number or a `bool` stands for its `...`, so this has to be a `c_int`
+  --> variadic_types.rt:37:60
+   |
+37 |     fn short(format: &u8, length: i16, first: i32, second: i16);
+   |                                                            ^^^
+
+error: what stands for C's `...` can be a whole number of 32 or 64 bits, an `f64`, a pointer, a reference or a slice
+  --> variadic_types.rt:39:34
+   |
+39 |     fn wide(format: &u8, number: i128);
+   |                                  ^^^^
+
+error: what stands for C's `...` can be a whole number of 32 or 64 bits, an `f64`, a pointer, a reference or a slice
+  --> variadic_types.rt:41:32
+   |
+41 |     fn pair(format: &u8, pair: Pair);
+   |                                ^^^^
+
+error: what stands for C's `...` can be a whole number of 32 or 64 bits, an `f64`, a pointer, a reference or a slice
+  --> variadic_types.rt:43:34
+   |
+43 |     fn color(format: &u8, color: Color);
+   |                                  ^^^^^
+
+error: foreign code can't take or return a `char`; use a `u32` here, and `char::from_u32`
+  --> variadic_types.rt:45:42
+   |
+45 |     fn character(format: &u8, character: char);
+   |                                          ^^^^
+
+found 14 errors

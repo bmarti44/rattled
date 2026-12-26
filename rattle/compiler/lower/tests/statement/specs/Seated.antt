@@ -109,6 +109,7 @@ steer_item =
         is_asm = false;
         is_cold = false;
         needs_proof = false;
+        variadic = None;
       }))
 
 -- `fn waits(self) -> [Self; LATER]`, a method of `Source` whose length isn't computed.

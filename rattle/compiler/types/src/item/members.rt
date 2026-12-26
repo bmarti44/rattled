@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a function can need a proof of its callers, and a trait of its impls.
+// Changed by the Rattled project: a function can need a proof of its callers or be variadic, and a trait can need one
+// of its impls.
 
 //! The methods of traits, impls and signatures.
 
@@ -300,6 +301,7 @@ impl Signature {
             is_asm: false,
             is_cold: false,
             needs_proof: false,
+            variadic: None,
         }
     }
 
@@ -436,6 +438,18 @@ impl Signature {
         ensures { result.ty ≡ self.ty }
     {
         self.needs_proof = needs_proof;
+        self
+    }
+
+    /// How many parameters come before C's `...`, if it is marked as variadic. The others stand for `...`.
+    pub fn variadic(&self) -> Option<u32> {
+        self.variadic
+    }
+
+    pub fn with_variadic(mut self, variadic: Option<u32>) -> Self
+        ensures { result.ty ≡ self.ty }
+    {
+        self.variadic = variadic;
         self
     }
 }

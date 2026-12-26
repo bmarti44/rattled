@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it notes which contracts ask for a proof, and refuses a `char` in a foreign signature.
+// Changed by the Rattled project: it notes which contracts ask for a proof, and refuses a `char` in a
+// foreign signature, and what C reads as another type for its `...`.
 
 //! Functions and methods.
 
@@ -32,6 +33,7 @@ use crate::steps::derive::unwritten_impl;
 use crate::terms::{Arguments, TraitBound, add_item, add_items, function_type, intern, trait_of};
 use crate::{Definitions, Error, Feature, ForeignError, asks_for_proof};
 use base::{ItemId, Name, Span, checked};
+use foreign::Read;
 use parameter::{check_last_parameter, location_parameter, parameter};
 use syntax::Function;
 use types::proved::Inference;
@@ -181,6 +183,10 @@ fn function_item<'a>(
     )
     .with_const(entry.item.is_const())
     .with_cold(attributes::is_cold(entry.item.attributes()))
+    .with_variadic(attributes::variadic(
+        entry.item.attributes(),
+        written.parameters().len(),
+    )?)
     .with_needed_proof(asks_for_proof(
         written.clauses(),
         Some(written.parameters()),
@@ -240,10 +246,12 @@ fn check_foreign(items: &Items, item: &Item, written: Function<'_>) -> Outcome<(
         Err(foreign::Refusal::Generic) => Err((span, Error::Foreign(ForeignError::GenericImport))),
         Err(refusal) => Err((
             refused_type(written, refusal).unwrap_or(span),
-            Error::Foreign(if foreign::is_char(item, refusal) {
-                ForeignError::CharCannotCross
-            } else {
-                ForeignError::CannotCross
+            Error::Foreign(match refusal {
+                foreign::Refusal::Variadic(_, Read::Double) => ForeignError::VariadicFloat,
+                foreign::Refusal::Variadic(_, Read::Int) => ForeignError::VariadicSmall,
+                foreign::Refusal::Variadic(_, Read::Nothing) => ForeignError::VariadicOther,
+                _ if foreign::is_char(item, refusal) => ForeignError::CharCannotCross,
+                _ => ForeignError::CannotCross,
             }),
         )),
     }
@@ -493,7 +501,8 @@ pub(super) fn called_type<'a>(
 
 fn refused_type(written: Function<'_>, refusal: foreign::Refusal) -> Option<Span> {
     match refusal {
-        foreign::Refusal::Parameter(index) if index < written.parameters().len() => match written
+        foreign::Refusal::Parameter(index) | foreign::Refusal::Variadic(index, _)
+            if index < written.parameters().len() => match written
             .parameters()
             .element(index)
         {

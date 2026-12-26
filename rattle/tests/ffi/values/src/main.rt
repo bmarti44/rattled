@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the crate says that nothing proves it.
+// Changed by the Rattled project: the crate says that nothing proves it, and `snprintf` is marked as variadic.
 
 //! Values that C passes otherwise than we do, and calls through C's pointers.
 
@@ -45,6 +45,7 @@ unsafe extern "C" {
     safe fn find(is_there: bool) -> Option<Combine>;
 
     #[link_name = "snprintf"]
+    #[variadic(2)]
     fn format_float(to: &mut [u8], format: *const c_char, value: f64) -> c_int;
 }
 

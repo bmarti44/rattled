@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// A call of a pointer doesn't know which arguments stand for C's `...`, so a variadic function has none.
+
+unsafe extern "C" {
+    #[variadic(1)]
+    safe fn print(format: &u8, number: i32) -> i32;
+    safe fn plain(number: i32) -> i32;
+}
+
+fn as_pointer() -> extern "C" fn(&u8, i32) -> i32 {
+    print
+}
+
+fn takes(_: extern "C" fn(&u8, i32) -> i32) {}
+
+fn main() {
+    let _ = plain;
+    print(&0, plain(1));
+    let _ = print;
+    takes(print);
+}

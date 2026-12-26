@@ -145,6 +145,8 @@ pub enum Error {
     RestsOnContract,
     ThreadLocalInConstant,
     ForeignThreadLocal,
+    /// Only a call by its name passes C's `...` as every target wants it.
+    VariadicPointer,
     NoStage,
     OffsetBehindPointer,
     ExplicitDrop,

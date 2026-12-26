@@ -1,0 +1,27 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// Only a function of an `extern "C"` block can be variadic, and it says so once.
+
+unsafe extern "C" {
+    #[variadic(1)]
+    #[variadic(1)]
+    fn twice(format: &u8, number: i32) -> i32;
+}
+
+#[rust_path = "a"]
+extern "Rust" {
+    #[variadic(1)]
+    fn from_rust(number: i32);
+}
+
+#[variadic(1)]
+extern "C" fn callback(_: i32) {}
+
+#[variadic(1)]
+fn plain(_: i32) {}
+
+#[variadic(1)]
+struct Number(i32);
+
+fn main() {}

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: raw strings in attributes, which are malformed, and the lints
-// `unsafe_code` and `unproved_code`, and the index of each path, and a crate's name and type.
+// `unsafe_code` and `unproved_code`, and the index of each path, and a crate's name and type, and `variadic`.
 
 //! Reading attributes. Each `cfg`, and those with no meaning, were erased by `expansion`.
 
@@ -38,7 +38,8 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
         | "rust_name"
         | "rust_path"
         | "system_call"
-        | "unsafe" => Ok(()),
+        | "unsafe"
+        | "variadic" => Ok(()),
         "uses" if !attribute.arguments().is_empty() => Ok(()),
         // `collect::lints` reads these.
         _ if is_level(attribute) => Ok(()),
@@ -188,7 +189,7 @@ pub(crate) fn check_on_item(attribute: Attribute<'_>, kind: Kind, derives: bool)
         "must_use" => matches!(kind, Kind::Function | Kind::Type | Kind::Trait),
         "default_in_dyn" => kind == Kind::Trait,
         "derived" | "long_tuples" => return check_mark(attribute, kind == Kind::Impl),
-        "default" | "link_name" | "rust_name" | "rust_path" => false,
+        "default" | "link_name" | "rust_name" | "rust_path" | "variadic" => false,
         "track_caller" => return check_mark(attribute, kind == Kind::Function),
         "never_panics" | "partial" | "total" | "unconfined" => {
             return check_mark(attribute, kind == Kind::Function || derives);
@@ -476,6 +477,25 @@ pub(crate) fn inline(attributes: Attributes<'_>) -> Outcome<Inline> {
         }
     }
     Err((attribute.name().span(), Error::MalformedAttribute))
+}
+
+/// How many of a C function's parameters come before its `...`, as `#[variadic(1)]` says.
+pub(crate) fn variadic(attributes: Attributes<'_>, parameters: usize) -> Outcome<Option<u32>> {
+    let Some(attribute) = find_only(attributes, "variadic")? else {
+        return Ok(None);
+    };
+    let (span, arguments) = (attribute.name().span(), attribute.arguments());
+    if attribute.value().is_none()
+        && arguments.len() == 1
+        && let ExprKind::Literal(token) = arguments.element(0).kind()
+        && let Ok(Literal::Integer { value, suffix: "" }) = token.value()
+    {
+        return match u32::try_from(value) {
+            Ok(named) if named as usize <= parameters => Ok(Some(named)),
+            _ => Err((span, Error::Foreign(ForeignError::TooManyNamed))),
+        };
+    }
+    Err((span, Error::MalformedAttribute))
 }
 
 pub(crate) fn is_cold(attributes: Attributes<'_>) -> bool {

@@ -209,6 +209,7 @@ first_item implementation =
         is_asm = false;
         is_cold = false;
         needs_proof = false;
+        variadic = None;
       }))
 
 abbrev boxed_byte : Table

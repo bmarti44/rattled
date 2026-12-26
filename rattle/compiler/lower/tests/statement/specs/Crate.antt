@@ -118,6 +118,7 @@ function owner its implementation = ItemKind.Function (record {
   is_asm = false;
   is_cold = false;
   needs_proof = false;
+  variadic = None;
 })
 
 abbrev pub drop_item : Header

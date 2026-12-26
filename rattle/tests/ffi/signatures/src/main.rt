@@ -314,6 +314,7 @@ unsafe extern "C" {
     safe fn call40(callee: extern "C" fn(i32, f64, i128, i128, f64, i64, S10, S10, f64, S9, f64, f64, S10, S10, f64) -> S13);
     safe fn c41(a0: i64, a1: S13, a2: S12, a3: i128, a4: S10, a5: u8, a6: i128, a7: u8, a8: i64) -> f32;
     safe fn call41(callee: extern "C" fn(i64, S13, S12, i128, S10, u8, i128, u8, i64) -> f32);
+    #[variadic(1)]
     safe fn c42(a0: i32) -> S5;
     safe fn call42(callee: extern "C" fn(i32) -> S5);
     safe fn c43(a0: S11, a1: S14, a2: f64);

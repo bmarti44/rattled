@@ -1,14 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a `char` can't cross.
+// Changed by the Rattled project: a `char` can't cross, and a function can be variadic.
 
 //! What a C function can take and return.
 
-use crate::Refusal;
+use crate::{Read, Refusal};
 use base::ItemId;
 use limits::Limit;
 use std::collections::HashSet;
-use types::{Access, Definition, Head, Item, ItemKind, Items, LangItem, Scalar, Ty};
+use types::{
+    Access, Definition, FloatTy, Head, IntTy, Item, ItemKind, Items, LangItem, Scalar, Ty,
+};
 
 /// A type in an item's table.
 #[derive(Clone, Copy)]
@@ -39,13 +41,24 @@ enum Form<'a> {
     Other,
 }
 
-/// This reads no fields, since they are resolved after signatures.
-pub(crate) fn check(items: &Items, item: &Item, function: Ty) -> Result<(), Refusal> {
+/// This reads no fields, since they are resolved after signatures. A `variadic` function names so many
+/// parameters, and the others stand for C's `...`.
+pub(crate) fn check(
+    items: &Items,
+    item: &Item,
+    function: Ty,
+    variadic: Option<u32>,
+) -> Result<(), Refusal> {
     let parts = Type::new(item, function).children();
     for index in 1..parts.len() {
-        let parameter = Type::new(item, parts[index]);
+        let (parameter, position) = (Type::new(item, parts[index]), index.saturating_sub(1));
         if !can_cross(items, parameter) && !matches!(parameter.form(items), Form::Slice) {
-            return Err(Refusal::Parameter(index.saturating_sub(1)));
+            return Err(Refusal::Parameter(position));
+        }
+        if matches!(variadic, Some(named) if named as usize <= position)
+            && let Some(read) = read_instead(items, parameter)
+        {
+            return Err(Refusal::Variadic(position, read));
         }
     }
 
@@ -54,6 +67,20 @@ pub(crate) fn check(items: &Items, item: &Item, function: Ty) -> Result<(), Refu
         Head::Scalar(Scalar::Unit) | Head::Never => Ok(()),
         _ if can_cross(items, returned) => Ok(()),
         _ => Err(Refusal::Result),
+    }
+}
+
+/// What C reads for its `...` in place of such a value, if not the value itself.
+fn read_instead<'a>(items: &'a Items, value: Type<'a>) -> Option<Read> {
+    match value.head() {
+        Head::Scalar(Scalar::Float(it) | Scalar::MaybeNan(it)) if it == FloatTy::Binary32 =>
+            Some(Read::Double),
+        Head::Scalar(Scalar::Bool) => Some(Read::Int),
+        Head::Scalar(Scalar::Int(IntTy::U8 | IntTy::U16 | IntTy::I8 | IntTy::I16)) =>
+            Some(Read::Int),
+        Head::Scalar(Scalar::Int(IntTy::U128 | IntTy::I128)) => Some(Read::Nothing),
+        _ if matches!(value.form(items), Form::Fixed(..)) => Some(Read::Nothing),
+        _ => None,
     }
 }
 
