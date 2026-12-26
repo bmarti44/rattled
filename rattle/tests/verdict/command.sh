@@ -57,6 +57,9 @@ git config --unset core.autocrlf
 other=$PWD/build/verdicts/$package/classical.verdict
 refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDICT > '$other/classical.verdict.statement'"
 
+# An ELF file names its processor at byte 18, and ARM64 is 183.
+refused "it isn't for x86-64" "" "printf '\\267\\0' | dd conv=notrunc bs=1 seek=18 of=classical"
+
 unaccepted="the kernels don't accept"
 refused "$unaccepted" "no definition \`Rattle-classical-crate-code.own\` is installed" 'rm -r classical.theorem.cache/*'
 refused "a folder that the proof rests on can't be read" "digits.theorem.cache" 'rm -r ../digits/digits.theorem.cache'
