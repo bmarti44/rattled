@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file, and a silent panic borrows what
-// its message names, and isn't silent in a crate with checks.
+// Changed by the Rattled project: `gen` and `r#gen` name one argument, and a silent panic borrows
+// what its message names, and isn't silent in a crate with checks.
 
 //! `format_args!`. For `"a{}b{y:>4?}", x` it writes:
 //!
@@ -131,7 +131,7 @@ impl Given {
             && tokens.is(first, TokenKind::Identifier)
             && tokens.is(first + 1, TokenKind::Eq);
         let (name, first) = if is_named {
-            (tokens.spelling(first), tokens.at(first + 2))
+            (syntax::name_of(tokens.spelling(first)), tokens.at(first + 2))
         } else {
             ("", value.first)
         };

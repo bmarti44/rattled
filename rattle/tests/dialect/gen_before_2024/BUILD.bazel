@@ -1,0 +1,10 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "gen_before_2024",
+    crate_edition = "2021",
+    deps = ["//library/std"],
+)

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file.
+// Changed by the Rattled project: `gen` is a name only before the edition of 2024.
 
 //! Tokens.
 
@@ -137,6 +137,11 @@ impl TokenKind {
             self,
             TokenKind::Ensures | TokenKind::Ghost | TokenKind::Requires
         )
+    }
+
+    /// Whether it can be a name in a `.rs` file. There `gen` is one before the edition of 2024.
+    pub fn may_be_name_in_rs(self, spelling: &str) -> bool {
+        self.is_contract_word() || (self == TokenKind::Reserved && spelling == "gen")
     }
 
     pub(crate) fn opens(self) -> bool

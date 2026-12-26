@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a crate's code can check while it runs what a proof would show, a
-// build says whether the crate has proofs, and a `--` that only looks like the start of a comment is refused.
+// build says whether the crate has proofs, and a `--` that only looks like the start of a comment is refused,
+// and `gen` is a name before the edition of 2024.
 
 //! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.rs` or `a/b/mod.rs`, beside the root,
 //! unless a `#[path]` says otherwise.
@@ -179,7 +180,9 @@ impl Contents {
 
     fn parse_code(source: SourceFile, extension: Extension, configuration: &Configuration) -> Self {
         let tokens = match extension {
-            Extension::Rs => expansion::rs_tokens(source.as_str()),
+            Extension::Rs => {
+                expansion::rs_tokens(source.as_str(), configuration.has_gen_as_name())
+            }
             Extension::Rt => None,
         };
         let input = match &tokens {
@@ -204,7 +207,7 @@ impl Contents {
                     .ok()
                     .map(Arc::new);
             }
-            rs_files::parse(text)
+            rs_files::parse(text, configuration.has_gen_as_name())
         } else {
             syntax::parse_source(text)
         };

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file.
+// Changed by the Rattled project: `gen` is a name only before the edition of 2024.
 
 //! Tables of numbers in a `.rs` file. Erasing reads few of their rows, which changes no result.
 
@@ -16,7 +16,7 @@ fn erase(text: &str) -> Result<String, Vec<(Span, Error)>> {
         configuration: &configuration,
         allows_any: true,
     };
-    let erased = match &rs_tokens(text) {
+    let erased = match &rs_tokens(text, configuration.has_gen_as_name()) {
         Some(tokens) => erase_in_file(conditions, tokens.input())?,
         None => erase_in_file(conditions, Input::source(text))?,
     };

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file.
+// Changed by the Rattled project: `gen` is a name only before the edition of 2024.
 
 //! Finding the attributes in a text, apart from those in a macro's rules or arguments.
 
@@ -144,7 +144,7 @@ impl Flat {
 
             // Only a `.rs` file is read as tokens.
             end = start.saturating_add(len);
-            let kind = if kind.is_contract_word() {
+            let kind = if kind.may_be_name_in_rs(text.get(start..end).unwrap_or("")) {
                 TokenKind::Identifier
             } else {
                 kind

@@ -69,7 +69,7 @@ pub use view::types::{
     Access, Bound, GenericArgument, Path, Qualifier, Segment, SegmentArguments, Type, TypeKind,
 };
 pub use view::walk::Walk;
-pub use view::{Body, File, HasRole, Ident, List, ParsedFile, Term, View};
+pub use view::{Body, File, HasRole, Ident, List, ParsedFile, Term, View, name_of};
 
 /// The comment that the expansion leaves of an `#[allow(unreachable_patterns)]`, which nobody would write.
 /// It is as long as the lint's name, so that what follows keeps its place.
