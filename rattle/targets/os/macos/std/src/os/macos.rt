@@ -1538,21 +1538,20 @@ pub fn setsockopt_ipv6_drop_membership(number_1: u32, number_2: u32, number_3: u
 
 #[partial]
 #[unconfined]
-pub fn getentropy(buffer_1: Option<&mut [u8]>, number_2: usize) -> isize
-    requires buffer_1_not_empty { elim buffer_1 [ Some _ ↦ 0 < number_2 | None ↦ number_2 ≡ 0 ] }
-    requires buffer_1 { elim buffer_1 [ Some it ↦ length it.old ≡ number_2 | None ↦ ⊤ ] }
-    requires may_pass { specs.system.may_pass "getentropy" [ specs.system.flag buffer_1, number_2 ] ≡ true }
-    ensures { specs.system.Made (specs.system.request "getentropy" [ specs.system.flag buffer_1, number_2 ] []) (specs.system.if_any buffer_1 (λ it. (it.old, it.new))) result }
+pub fn getentropy(buffer_1: &mut [u8], number_2: usize) -> isize
+    requires buffer_1 { length buffer_1.old ≡ 256 }
+    requires may_pass { specs.system.may_pass "getentropy" [ number_2 ] ≡ true }
+    ensures { specs.system.Made (specs.system.request "getentropy" [ number_2 ] []) [ (buffer_1.old, buffer_1.new) ] result }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _. call_named "getentropy") this-clauses run }
 
-    always io { specs.io.Own (specs.system.Appends (specs.system.request "getentropy" [ specs.system.flag buffer_1, number_2 ] []) io.old) io.log }
+    always io { specs.io.Own (specs.system.Appends (specs.system.request "getentropy" [ number_2 ] []) io.old) io.log }
     ensures io {
-        (it : specs.system.Appends (specs.system.request "getentropy" [ specs.system.flag buffer_1, number_2 ] []) io.old io.new)
-        × specs.system.Gave it.call (specs.system.if_any buffer_1 (λ lent. (lent.old, lent.new))) result
+        (it : specs.system.Appends (specs.system.request "getentropy" [ number_2 ] []) io.old io.new)
+        × specs.system.Gave it.call [ (buffer_1.old, buffer_1.new) ] result
     }
 {
-    let buffer_1_start = match buffer_1 { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
+    let buffer_1_start = buffer_1.as_mut_ptr();
     unsafe { raw::getentropy(buffer_1_start, number_2) }
 }
 

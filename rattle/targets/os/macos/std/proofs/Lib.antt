@@ -113,7 +113,8 @@ pub from Rattle.std.crate.proofs.System.Fs.Directories {𝓁} use fs-directory-c
 pub from Rattle.std.crate.proofs.System.Fs.Adopting {𝓁} use fs-file-calls-impl-File-adopt-by_hand
 pub from Rattle.std.crate.proofs.System.Fs.Opening {𝓁} use
     fs-file-calls-open_with-by_hand, fs-file-calls-open_with-io-by_hand
-pub from Rattle.std.crate.proofs.System.Fs.Listing {𝓁} use fs-file-listing-impl-File-call_listing-by_hand
+pub from Rattle.std.crate.proofs.System.Fs.Listing {𝓁} use
+    fs-file-listing-impl-File-call_listing-by_hand
 pub from Rattle.std.crate.proofs.System.Fs.OtherCalls {𝓁} use
     fs-file-other_calls-impl-File-call_data_sync-by_hand,
     fs-file-other_calls-impl-File-call_read_at-by_hand,
@@ -133,8 +134,7 @@ pub from Rattle.std.crate.proofs.System.Time {𝓁} use
     time-system-impl-SystemTime-try_elapsed-io-returns-in_err-try_realtime
 pub from Rattle.std.crate.proofs.System.Path.Components {𝓁} use
     path-impl-RefPath-a-2-strip_prefix, path-split_at_first
-pub from Rattle.std.crate.proofs.System.Fs.Paths {𝓁} use
-    fs-file-open-io-by_hand
+pub from Rattle.std.crate.proofs.System.Fs.Paths {𝓁} use fs-file-open-io-by_hand
 pub from Rattle.std.crate.proofs.System.Fs.Access {𝓁} use
     fs-file-access-AnyAccess-threads-by_hand, fs-file-access-impl-AnyAccess-into_file-by_hand,
     fs-file-access-impl-AnyAccess-new-by_hand, fs-file-access-impl-Drop-for-AnyAccess-drop-by_hand

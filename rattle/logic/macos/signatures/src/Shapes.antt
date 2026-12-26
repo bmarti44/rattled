@@ -235,7 +235,7 @@ shapes = [
       λ test.
         returns_number [ takes_u32, takes_u32, takes_u32, sends_items (fixed_size 20), takes_u32 ]
           test (some 1)),
-  ("getentropy", λ test. returns_number [ fills_items (next_usize 1) false ] test (some 1)),
+  ("getentropy", λ test. returns_number [ fills_struct 256, takes_usize ] test (some 1)),
   ("clock_gettime", λ test. returns_number [ takes_u32, fills_struct 16 ] test (some 1)),
   ("nanosleep",
       λ test.
