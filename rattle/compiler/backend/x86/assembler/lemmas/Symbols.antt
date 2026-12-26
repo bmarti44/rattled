@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it says how long a jump is.
 
 -- Relocated instructions reach their symbols.
 
@@ -107,6 +108,9 @@ mod _ where
   pub jump_is : (n : ℕ)
       → (0xE9 ∷ little_endian 4 n ≡ encode (Relative Jump n)) × (length (relative_opcode Jump) ≡ 1)
   jump_is _ = (refl, refl)
+
+  pub jump_length : (n : ℕ) → length (encode (Relative Jump n)) ≡ 5
+  jump_length _ = refl
 
   becomes_jump : (r : Register) (gap : ℕ)
       → overwrite 1 gap (overwrite 0 0xE9 (relative (LoadAddress r) 0))
