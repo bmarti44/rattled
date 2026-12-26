@@ -1,6 +1,6 @@
 # Bootstrapping
 
-<!-- Changed by the Rattled project: how to build in a container. -->
+<!-- Changed by the Rattled project: how to build in a container, and huge pages. -->
 
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
 
@@ -18,6 +18,14 @@ The Rattle compiler is written in Rattle, so something else has to compile it fi
 | 5 | Stage 4 | Another O3 build, which must match stage 4 byte for byte |
 
 For stage 1, AnTT runs a small Rattle compiler that is itself written in AnTT. [The reference front end](../reference/README.md) lowers source to MIR, and a simple backend in `backend/` turns that MIR into an executable. This backend is verified against [the same theorem](../compiler/backend/refinement/README.md) as the main compiler, and AnTT checks its proof directly. That theorem assumes that the reference's MIR never faults, which we don't prove.
+
+## Huge pages
+
+Stage 1 takes about an eighth less time where Linux gives every program huge pages. Many systems, such as Ubuntu, give them only to a program that asks, and AnTT doesn't. To change that until the next start:
+
+```sh
+echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+```
 
 ## In a container
 
