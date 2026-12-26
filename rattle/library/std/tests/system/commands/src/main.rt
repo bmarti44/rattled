@@ -1,0 +1,154 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starts other programs, and looks at what each was given and how it ended.
+
+use std::io::{self, Write};
+use std::os::linux;
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Command, Output, Stdio};
+
+#[unconfined]
+fn main() {
+    // What this program inherits itself isn't its children's.
+    let _ = linux::close_range_cloexec(3, u32::MAX, 4);
+    let arguments: Vec<_> = std::env::args().collect();
+    let [program, scratch, ..] = arguments.as_slice() else {
+        println!("it needs a scratch folder");
+        return;
+    };
+    let path = format!("{scratch}/refuses:/bin");
+    if arguments.len() > 2 {
+        with_sigchld_ignored(&path);
+        return;
+    }
+    what_it_was_given();
+    where_it_is_looked_for();
+    how_it_ended();
+    which_streams();
+    what_is_refused();
+
+    // A folder can't be run, so the first folder of this `PATH` gives EACCES.
+    let made = std::fs::create_dir_all(format!("{scratch}/refuses/echo"));
+    println!("made: {:?}", made.is_ok());
+    show("refused, then found", Command::new("echo").arg("found").env("PATH", &path).output());
+    // A shell's `trap '' CHLD` doesn't reach the program that it starts.
+    let mut again = Command::new("/usr/bin/env");
+    show("SIGCHLD ignored", again.arg("--ignore-signal=CHLD").arg(program).arg(scratch).arg("ignored").output());
+}
+
+/// Linux then forgets each child as it ends, so nothing can tell how. But a start that failed still says why, and the
+/// search goes on.
+#[unconfined]
+fn with_sigchld_ignored(path: &str) {
+    // Many, since such a child is seldom gone before the first look at it.
+    let missing = (0..10_000).filter(|_| errno(Command::new("/no/such/program").spawn()) == Some(2)).count();
+    println!("missing: {missing}");
+    println!("runs: {:?}", errno(Command::new("/bin/echo").arg("it runs").status()));
+    println!("refused, then found: {:?}", errno(Command::new("echo").arg("found").env("PATH", path).status()));
+}
+
+fn errno<T: Drop>(answer: io::Result<T>) -> Option<i32> {
+    answer.err().and_then(|it| it.raw_os_error())
+}
+
+#[unconfined]
+fn show(what: &str, answer: io::Result<Output>) {
+    match answer {
+        Ok(it) => println!(
+            "{what}: {}, {:?}, {:?}",
+            it.status,
+            String::from_utf8_lossy(&it.stdout),
+            String::from_utf8_lossy(&it.stderr),
+        ),
+        Err(error) => println!("{what}: {:?}", error.raw_os_error()),
+    }
+}
+
+fn shell(script: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(script);
+    command
+}
+
+/// Strings in each place of the block: program, arguments, environment and folder.
+#[unconfined]
+fn what_it_was_given() {
+    let mut all = shell("echo \"$0,$1,$2,$3\"; echo \"$ONE,$TWO\"; pwd; echo \"$GONE\" >&2");
+    all.args(["", "b c", "a longer argument than all others"]).arg("last");
+    all.env("ONE", "1").env("TWO", "").env("GONE", "still here").env("ONE", "one").env_remove("GONE");
+    all.current_dir("/usr");
+    show("all", all.output());
+
+    show("nothing", Command::new("/bin/echo").output());
+    show("only its environment", Command::new("/usr/bin/env").env_clear().env("A", "1").env("B", "=2").output());
+    show("no environment", Command::new("/usr/bin/env").env_clear().output());
+    // A second start has to give the same.
+    show("again", all.output());
+}
+
+#[unconfined]
+fn where_it_is_looked_for() {
+    show("PATH set", Command::new("echo").arg("found").env("PATH", "/no/such/folder:/etc/passwd:/bin").output());
+    show("PATH set to none that has it", Command::new("echo").env("PATH", "/no/such/folder").output());
+    show("cleared", Command::new("echo").arg("found").env_clear().output());
+    show("PATH removed", Command::new("echo").arg("found").env_remove("PATH").output());
+    // Both mean the child's folder.
+    show("a relative PATH", Command::new("echo").arg("found").env("PATH", "bin").current_dir("/usr").output());
+    show("a relative program", Command::new("bin/echo").arg("found").current_dir("/usr").output());
+    // `/etc` has a folder of this name, which can't be run. The error stays, though the child finds nothing after it.
+    show("denied", Command::new("default").env("PATH", "/etc:no-such-folder").output());
+    show("missing", Command::new("/no/such/program").output());
+    show("an empty name", Command::new("").output());
+    show("a missing folder", Command::new("echo").current_dir("/no/such/folder").output());
+}
+
+#[unconfined]
+fn how_it_ended() {
+    let status = shell("exit 7").status();
+    println!("{:?} {:?}", status.as_ref().ok().map(|it| it.code()), status.as_ref().ok().map(|it| it.success()));
+    println!("{:?}", shell("kill -TERM $$").status().ok().map(|it| (it.code(), it.signal(), it.core_dumped())));
+
+    let Ok(mut child) = Command::new("/bin/sleep").arg("60").spawn() else {
+        println!("sleep didn't start");
+        return;
+    };
+    println!("runs: {:?}", child.try_wait().ok());
+    println!("killed: {:?}", child.kill().ok());
+    println!("ended: {:?}", child.wait().ok());
+    // The child is gone, so these touch no other process.
+    println!("again: {:?} {:?} {:?}", child.kill().ok(), child.try_wait().ok(), child.wait().ok());
+}
+
+#[unconfined]
+fn which_streams() {
+    let mut cat = Command::new("/bin/cat");
+    cat.stdin(Stdio::piped()).stdout(Stdio::piped());
+    match cat.spawn() {
+        Ok(mut child) => {
+            if let Some(mut input) = child.stdin.take() {
+                println!("written: {:?}", input.write_all(b"through a pipe").ok());
+            }
+            show("cat", child.wait_with_output());
+        }
+        Err(error) => println!("cat: {:?}", error.raw_os_error()),
+    }
+
+    // More than a pipe holds, to both at once.
+    let both = shell("head -c 300000 /dev/zero; head -c 200000 /dev/zero >&2; head -c 5 /dev/zero").output();
+    println!("both: {:?}", both.ok().map(|it| (it.stdout.len(), it.stderr.len())));
+    show("null", shell("cat; echo lost").stdout(Stdio::null()).output());
+
+    // It has its three streams, and `ls` opens the folder. Nothing of the parent's is open in it.
+    show("descriptors", Command::new("/bin/ls").arg("/proc/self/fd").output());
+}
+
+#[unconfined]
+fn what_is_refused() {
+    show("a zero in the program", Command::new("tr\0ue").output());
+    show("a zero in an argument", Command::new("true").args(["a", "b\0"]).output());
+    show("a zero in a name", Command::new("true").env("A\0", "x").output());
+    show("a zero in a value", Command::new("true").env("A", "x\0").output());
+    show("a zero in the folder", Command::new("true").current_dir("/tmp\0").output());
+    show("a zero that was replaced", Command::new("true").env("A", "x\0").env("A", "y").output());
+}

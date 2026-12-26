@@ -1,0 +1,14 @@
+ended well: 1000
+missing: 100
+no descriptor is left: true
+zombies: Some("0\n")
+beside threads: 200
+threads: 8
+closed 0: Some(Some(0))
+closed 1: Some(Some(0))
+closed 2: Some(Some(0))
+closed 3: Some(Some(0))
+closed 4: Some(Some(0))
+closed 5: Some(Some(0))
+closed 6: Some(Some(0))
+closed 7: Some(Some(0))
