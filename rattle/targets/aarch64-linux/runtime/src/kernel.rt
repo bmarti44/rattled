@@ -1,0 +1,500 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How ARM64 Linux answers a program's calls, how it starts a program, and what else of the runtime's
+//! code is this target's.
+//!
+//! **A program names the calls of x86-64 Linux, and its contracts speak of those.** This file says how
+//! ARM64's kernel gives each one, whose numbers, flags and structures partly differ. The theorem doesn't
+//! cover that yet. Tests on a real machine check it.
+//!
+//! A call is in a list here only if its arguments, flags, structures and answer were compared in the
+//! sources of Linux 6.18. The compiler refuses a program that names another.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends };
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { use Rattle.runtime.specs.Kernel as spec };
+
+use crate::linux::{
+    SYS_CHDIR, SYS_CLOCK_GETTIME, SYS_CLONE, SYS_DUP3, SYS_EXECVE, SYS_EXIT, SYS_EXIT_GROUP,
+    SYS_FCNTL, SYS_FORK, SYS_FUTEX, SYS_GETRLIMIT, SYS_MADVISE, SYS_MMAP, SYS_MREMAP, SYS_MUNMAP,
+    SYS_OPEN, SYS_PWRITEV2, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SCHED_YIELD, SYS_SYSINFO,
+    SYS_WRITE,
+};
+use crate::report;
+use assembler::Assembler;
+use object::Code;
+
+/// Calls that only have another number. Both processors take the kernel's generic headers for their
+/// constants and structures: `arch/{arm64,x86}/include/uapi/asm` has none of its own for these, but for a
+/// `signal.h` each, which agree in all that `rt_sigprocmask_block` uses.
+const SAME: &[(&str, u16)] = &[
+    ("read", 63),
+    ("write", 64),
+    ("close", 57),
+    ("lseek", 62),
+    ("readv", 65),
+    ("writev", 66),
+    ("preadv", 69),
+    ("pwritev", 70),
+    ("preadv2", 286),
+    ("pwritev2", 287),
+    ("pread64", 67),
+    ("pwrite64", 68),
+    ("copy_file_range", 285),
+    ("statx", 291),
+    ("getcwd", 17),
+    ("getdents64", 61),
+    ("mkdirat", 34),
+    ("unlinkat", 35),
+    ("linkat", 37),
+    ("renameat2", 276),
+    ("ftruncate", 46),
+    ("fchmod", 52),
+    ("fchown", 55),
+    ("utimensat", 88),
+    ("fsync", 82),
+    ("fdatasync", 83),
+    ("chdir", 49),
+    ("flock", 32),
+    ("getxattrat", 464),
+    ("setxattrat", 463),
+    ("fcntl_dupfd_cloexec", 25),
+    ("ioctl_tcgets", 29),
+    ("ioctl_fionbio", 29),
+    ("ioctl_tiocoutq", 29),
+    ("rt_sigprocmask_block", 135),
+    ("signalfd4", 74),
+    ("socket", 198),
+    ("socketpair", 199),
+    ("bind", 200),
+    ("listen", 201),
+    ("connect", 203),
+    ("accept", 202),
+    ("accept4", 242),
+    ("accept4_no_address", 242),
+    ("getsockname", 204),
+    ("getpeername", 205),
+    ("sendto", 206),
+    ("recvfrom", 207),
+    ("recvfrom_no_address", 207),
+    ("recvmsg", 212),
+    ("sendmsg", 211),
+    ("shutdown", 210),
+    ("setsockopt_reuseaddr", 208),
+    ("setsockopt_broadcast", 208),
+    ("setsockopt_keepalive", 208),
+    ("setsockopt_rcvtimeo", 208),
+    ("setsockopt_sndtimeo", 208),
+    ("setsockopt_nodelay", 208),
+    ("setsockopt_sndbuf", 208),
+    ("setsockopt_rcvbuf", 208),
+    ("setsockopt_reuseport", 208),
+    ("setsockopt_keepidle", 208),
+    ("setsockopt_keepintvl", 208),
+    ("setsockopt_keepcnt", 208),
+    ("setsockopt_quickack", 208),
+    ("setsockopt_user_timeout", 208),
+    ("setsockopt_rto_max_ms", 208),
+    ("setsockopt_rto_min_us", 208),
+    ("setsockopt_ip_ttl", 208),
+    ("setsockopt_ip_multicast_ttl", 208),
+    ("setsockopt_ip_multicast_loop", 208),
+    ("setsockopt_ip_add_membership", 208),
+    ("setsockopt_ip_drop_membership", 208),
+    ("setsockopt_ipv6_unicast_hops", 208),
+    ("setsockopt_ipv6_multicast_hops", 208),
+    ("setsockopt_ipv6_multicast_loop", 208),
+    ("setsockopt_ipv6_add_membership", 208),
+    ("setsockopt_ipv6_drop_membership", 208),
+    ("setsockopt_ipv6_v6only", 208),
+    ("setsockopt_linger", 208),
+    ("getsockopt_reuseaddr", 209),
+    ("getsockopt_type", 209),
+    ("getsockopt_error", 209),
+    ("getsockopt_broadcast", 209),
+    ("getsockopt_keepalive", 209),
+    ("getsockopt_peercred", 209),
+    ("getsockopt_rcvtimeo", 209),
+    ("getsockopt_sndtimeo", 209),
+    ("getsockopt_nodelay", 209),
+    ("getsockopt_sndbuf", 209),
+    ("getsockopt_rcvbuf", 209),
+    ("getsockopt_linger", 209),
+    ("getsockopt_reuseport", 209),
+    ("getsockopt_keepidle", 209),
+    ("getsockopt_keepintvl", 209),
+    ("getsockopt_keepcnt", 209),
+    ("getsockopt_tcp_info", 209),
+    ("getsockopt_quickack", 209),
+    ("getsockopt_user_timeout", 209),
+    ("getsockopt_rto_max_ms", 209),
+    ("getsockopt_rto_min_us", 209),
+    ("getsockopt_ip_ttl", 209),
+    ("getsockopt_ip_multicast_ttl", 209),
+    ("getsockopt_ip_multicast_loop", 209),
+    ("getsockopt_ipv6_unicast_hops", 209),
+    ("getsockopt_ipv6_multicast_hops", 209),
+    ("getsockopt_ipv6_multicast_loop", 209),
+    ("getsockopt_ipv6_v6only", 209),
+    ("getrandom", 278),
+    ("clock_gettime", 113),
+    ("nanosleep", 101),
+    ("clock_nanosleep", 115),
+    ("getuid", 174),
+    ("getpid", 172),
+    ("gettid", 178),
+    ("prctl_get_name", 167),
+    ("prctl_set_name", 167),
+    ("sched_getattr", 275),
+    ("sched_getaffinity", 123),
+    ("exit_group", 94),
+    ("waitid", 95),
+    ("pidfd_open", 434),
+    ("pidfd_send_signal_kill", 424),
+];
+
+// ARM64's own numbers, for calls that need more than that.
+const UNLINKAT: u16 = 35;
+
+const SYMLINKAT: u16 = 36;
+
+const MKDIRAT: u16 = 34;
+
+const DUP3: u16 = 24;
+
+const FCHMODAT: u16 = 53;
+
+const FCHOWNAT: u16 = 54;
+
+const OPENAT: u16 = 56;
+
+const PIPE2: u16 = 59;
+
+const PPOLL: u16 = 73;
+
+const READLINKAT: u16 = 78;
+
+const NEWFSTATAT: u16 = 79;
+
+const FSTAT: u16 = 80;
+
+/// Also how a thread starts. What a thread does with atomics is ordered here (`LDAR`, `STLR`, and updates that acquire
+/// and release), and that is enough for a program without data races. x86-64 also keeps each thread's plain loads
+/// and stores in order, which this target doesn't, so no theorem covers a whole program with threads yet.
+const CLONE: u16 = 220;
+
+// The small machine's registers are X0 to X15, in the order of x86-64's numbers: `rax`, `rcx`, `rdx`, `rbx`, `rsp`,
+// `rbp`, `rsi`, `rdi`, `r8` to `r15`. No other code uses X19 to X27, and Linux keeps them.
+
+/// `rdx`, `rbx`, `rsp`, `rbp` and `r8`, which a call keeps, and which Linux wants for arguments:
+/// `mov x19, x2`, `mov x20, x3`, `mov x21, x4`, `mov x22, x5`, `mov x23, x8`.
+const SAVE: &[u32] = &[0xAA02_03F3, 0xAA03_03F4, 0xAA04_03F5, 0xAA05_03F6, 0xAA08_03F7];
+
+/// The other way: `mov x2, x19`, `mov x3, x20`, `mov x4, x21`, `mov x5, x22`, `mov x8, x23`.
+const RESTORE: &[u32] = &[0xAA13_03E2, 0xAA14_03E3, 0xAA15_03E4, 0xAA16_03E5, 0xAA17_03E8];
+
+/// `movz x8, #0`, which takes the number in its bits from the fifth on.
+const NUMBER: u32 = 0xD280_0008;
+
+/// `svc #0`
+const CALL_LINUX: u32 = 0xD400_0001;
+
+/// `brk #0`, for a call of the runtime's own that has no answer here. There is none.
+const STOP: u32 = 0xD420_0000;
+
+/// Each argument in the register where Linux takes it:
+/// `mov x0, x7`, `mov x1, x6`, `mov x3, x10`, `mov x4, x8`, `mov x5, x9`.
+const IN_ORDER: &[u32] = &[0xAA07_03E0, 0xAA06_03E1, 0xAA0A_03E3, 0xAA08_03E4, 0xAA09_03E5];
+
+/// A path and up to two more, after `AT_FDCWD`:
+/// `mov x0, #-100`, `mov x1, x7`, `mov x3, x2`, `mov x2, x6`.
+const FROM_HERE: &[u32] = &[0x9280_0C60, 0xAA07_03E1, 0xAA02_03E3, 0xAA06_03E2];
+
+/// `mov x2, #0`, for `dup3`'s flags.
+const NO_FLAGS: u32 = 0xD280_0002;
+
+/// `dup2(old, new)` is `dup3(old, new, 0)`, but for two equal descriptors, where `dup3` gives EINVAL. With no
+/// flags it gives that for nothing else. `dup2` then gives the descriptor if it is open and EBADF otherwise,
+/// and so does `fcntl(old, F_GETFD)` with what follows it. Linux keeps X7.
+const SAME_DESCRIPTOR: &[u32] = &[
+    0x9100_5810, // add x16, x0, #22
+    0xB500_00F0, // cbnz x16, the end
+    0xAA07_03E0, // mov x0, x7
+    0xD280_0021, // mov x1, #1                  F_GETFD
+    0xD280_0328, // mov x8, #25                 fcntl
+    CALL_LINUX,
+    0xB7F8_0040, // tbnz x0, #63, the end
+    0x2A07_03E0, // mov w0, w7
+];
+
+/// `mov x4, #0`, for `fchownat`'s flags.
+const FOLLOW: u32 = 0xD280_0004;
+
+/// `mov x4, #0x100`, which is `AT_SYMLINK_NOFOLLOW`.
+const DONT_FOLLOW: u32 = 0xD280_2004;
+
+/// `rmdir(path)` as `unlinkat(AT_FDCWD, path, AT_REMOVEDIR)`:
+/// `mov x0, #-100`, `mov x1, x7`, `mov x2, #0x200`.
+const REMOVE_DIRECTORY: &[u32] = &[0x9280_0C60, 0xAA07_03E1, 0xD280_4002];
+
+/// `symlink(target, path)` as `symlinkat(target, AT_FDCWD, path)`:
+/// `mov x0, x7`, `mov x1, #-100`, `mov x2, x6`.
+const LINK_FROM_HERE: &[u32] = &[0xAA07_03E0, 0x9280_0C61, 0xAA06_03E2];
+
+/// `lstat(path, status)` as `newfstatat(AT_FDCWD, path, status, AT_SYMLINK_NOFOLLOW)`, whose third
+/// argument is kept: `mov x24, x6`, `mov x0, #-100`, `mov x1, x7`, `mov x2, x6`, `mov x3, #0x100`.
+const STATUS_FROM_HERE: &[u32] =
+    &[0xAA06_03F8, 0x9280_0C60, 0xAA07_03E1, 0xAA06_03E2, 0xD280_2003];
+
+/// `mov x24, x6`, for `fstat`'s second argument.
+const KEEP_SECOND: u32 = 0xAA06_03F8;
+
+/// `mov x24, x2`, for `newfstatat`'s third argument.
+const KEEP_THIRD: u32 = 0xAA02_03F8;
+
+/// A file's flags in X2. x86-64 has `O_DIRECT` and `O_LARGEFILE` in bits 14 and 15, and `O_DIRECTORY`
+/// and `O_NOFOLLOW` in bits 16 and 17. For ARM64 the two pairs change places. All others are the same.
+/// `ubfx x16, x2, #14, #2`, `ubfx x17, x2, #16, #2`, `bfi x2, x17, #14, #2`, `bfi x2, x16, #16, #2`.
+const FLAGS_IN_THIRD: &[u32] = &[0xD34E_3C50, 0xD350_4451, 0xB372_0622, 0xB370_0602];
+
+/// The same in X1.
+const FLAGS_IN_SECOND: &[u32] = &[0xD34E_3C30, 0xD350_4431, 0xB372_0621, 0xB370_0601];
+
+/// Makes x86-64's `struct stat`, of 144 bytes, from ARM64's, of 128. Both begin with `st_dev` and
+/// `st_ino`, and agree from `st_size` on, but for the width of `st_blksize`. After an error, nothing is
+/// touched. X24 has the address.
+const STATUS: &[u32] = &[
+    0xB500_0160, // cbnz x0, the end
+    0x2942_4710, // ldp w16, w17, [x24, #16]    st_mode, st_nlink
+    0x2943_6B19, // ldp w25, w26, [x24, #24]    st_uid, st_gid
+    0xF940_131B, // ldr x27, [x24, #32]         st_rdev
+    0xF900_0B11, // str x17, [x24, #16]         st_nlink
+    0x2903_6710, // stp w16, w25, [x24, #24]    st_mode, st_uid
+    0x2904_7F1A, // stp w26, wzr, [x24, #32]    st_gid
+    0xF900_171B, // str x27, [x24, #40]         st_rdev
+    0xB980_3B10, // ldrsw x16, [x24, #56]       st_blksize
+    0xF900_1F10, // str x16, [x24, #56]
+    0xA908_7F1F, // stp xzr, xzr, [x24, #128]   the last two words, which are always 0
+];
+
+/// `poll(files, count, milliseconds)` as `ppoll` with no signal mask. A negative time is none, which is
+/// a null pointer. Otherwise the time lies in the 16 bytes below the stack pointer, which are this
+/// routine's: `ppoll` writes back what is left.
+const TIMEOUT: &[u32] = &[
+    0xAA07_03E0, // mov x0, x7
+    0xAA06_03E1, // mov x1, x6
+    0x9340_7C50, // sxtw x16, w2
+    0xD280_0002, // mov x2, #0
+    0xB7F8_0130, // tbnz x16, #63, the last one
+    0xD280_7D11, // mov x17, #1000
+    0x9AD1_0A18, // udiv x24, x16, x17
+    0x9B11_C319, // msub x25, x24, x17, x16
+    0x5288_4811, // mov w17, #0x4240
+    0x72A0_01F1, // movk w17, #0xf, lsl #16     1_000_000
+    0x9B11_7F39, // mul x25, x25, x17
+    0xD100_4082, // sub x2, x4, #16
+    0xA900_6458, // stp x24, x25, [x2]
+    0xD280_0003, // mov x3, #0
+];
+
+/// `fork()` as `clone(SIGCHLD, 0, 0, 0, 0)`, which shares nothing. With no stack given, the child keeps its
+/// parent's: `mov x0, #17`, and then `mov x1, #0` to `mov x4, #0`.
+const COPY_PROCESS: &[u32] =
+    &[0xD280_0220, 0xD280_0001, 0xD280_0002, 0xD280_0003, 0xD280_0004];
+
+/// No program may have foreign code yet, whose calling convention is another here.
+pub const HAS_FOREIGN_CODE: bool = false;
+
+/// Whether the processor may have x86-64's AVX-512.
+pub const HAS_AVX512: bool = false;
+
+/// How Linux gives a call: its number, what puts the arguments in place, and what changes the answer.
+#[derive(Drop)]
+struct Answer {
+    number: u16,
+    before: Vec<u32>,
+    after: &'static [u32],
+}
+
+/// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
+/// `rax`, and overwrites `rcx` and `r11`.
+pub fn call(asm: &mut Assembler, number: u16)
+    ensures appends { Appends asm.old asm.new (spec.Calls number) }
+    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+{
+    match own_call(number) {
+        Some(answer) => asm.append(&code_for(answer)),
+        None => asm.append(&code(&[STOP])),
+    }
+}
+
+/// The same for a call of the logic's table. A name there says more than a number: which command of
+/// `fcntl`, say.
+pub fn call_by_name(asm: &mut Assembler, name: &str, _number: u16)
+    ensures appends { Appends asm.old asm.new (spec.Calls _number) }
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
+{
+    match named_call(name) {
+        Some(answer) => asm.append(&code_for(answer)),
+        None => asm.append(&refusal(name)),
+    }
+}
+
+/// The routine of a call that has no answer here. Linux never sees it, since x86-64's number is another
+/// call's on ARM64. The compiler refuses most programs that make one, but a development build that is
+/// linked again keeps code that nothing reaches.
+fn refusal(name: &str) -> Code
+    ensures { length result.bytes ≤ 512 * SIZE_FACTOR }
+{
+    let mut line = b"Rattled can't make this system call on ARM64 yet: ".to_vec();
+    line.extend_from_slice(name.as_bytes());
+    line.push(b'\n');
+    line.truncate(128);
+
+    let mut asm = Assembler::new();
+    report::say(&mut asm, &line, &breakpoint());
+    asm.finish_short()
+}
+
+/// Whether a program may make this call of the table. `report` and `start_process` aren't in it. Their
+/// routines are the runtime's, so `own_call` has what they need.
+pub fn has_call(name: &str) -> bool {
+    named_call(name).is_some()
+}
+
+/// The runtime's own calls. A thread shares so much with its parent that `clone` looks at neither of
+/// its last two arguments, which change places on ARM64.
+fn own_call(number: u16) -> Option<Answer> {
+    let own = match number {
+        SYS_OPEN => return Some(from_here(OPENAT, FLAGS_IN_THIRD)),
+        SYS_FORK => return Some(answer(CLONE, COPY_PROCESS, &[], &[])),
+        SYS_WRITE => 64,
+        SYS_MMAP => 222,
+        SYS_MUNMAP => 215,
+        SYS_RT_SIGACTION => 134,
+        SYS_RT_SIGPROCMASK => 135,
+        SYS_SCHED_YIELD => 124,
+        SYS_MREMAP => 216,
+        SYS_MADVISE => 233,
+        SYS_CLONE => CLONE,
+        SYS_CHDIR => 49,
+        SYS_DUP3 => DUP3,
+        SYS_EXECVE => 221,
+        SYS_EXIT => 93,
+        SYS_FCNTL => 25,
+        SYS_GETRLIMIT => 163,
+        SYS_SYSINFO => 179,
+        SYS_FUTEX => 98,
+        SYS_CLOCK_GETTIME => 113,
+        SYS_EXIT_GROUP => 94,
+        SYS_PWRITEV2 => 287,
+        _ => return None,
+    };
+    Some(answer(own, IN_ORDER, &[], &[]))
+}
+
+fn named_call(name: &str) -> Option<Answer> {
+    for call in SAME {
+        if call.0 == name {
+            return Some(answer(call.1, IN_ORDER, &[], &[]));
+        }
+    }
+    match name {
+        "dup2" => Some(answer(DUP3, IN_ORDER, &[NO_FLAGS], SAME_DESCRIPTOR)),
+        "open" => Some(from_here(OPENAT, FLAGS_IN_THIRD)),
+        "openat" => Some(answer(OPENAT, IN_ORDER, FLAGS_IN_THIRD, &[])),
+        "pipe2" => Some(answer(PIPE2, IN_ORDER, FLAGS_IN_SECOND, &[])),
+        "fstat" => Some(answer(FSTAT, IN_ORDER, &[KEEP_SECOND], STATUS)),
+        "newfstatat" => Some(answer(NEWFSTATAT, IN_ORDER, &[KEEP_THIRD], STATUS)),
+        "lstat" => Some(answer(NEWFSTATAT, STATUS_FROM_HERE, &[], STATUS)),
+        "readlink" => Some(from_here(READLINKAT, &[])),
+        "mkdir" => Some(from_here(MKDIRAT, &[])),
+        "chmod" => Some(from_here(FCHMODAT, &[])),
+        "chown" => Some(from_here(FCHOWNAT, &[FOLLOW])),
+        "lchown" => Some(from_here(FCHOWNAT, &[DONT_FOLLOW])),
+        "rmdir" => Some(answer(UNLINKAT, REMOVE_DIRECTORY, &[], &[])),
+        "symlink" => Some(answer(SYMLINKAT, LINK_FROM_HERE, &[], &[])),
+        "poll" => Some(answer(PPOLL, TIMEOUT, &[], &[])),
+        _ => None,
+    }
+}
+
+fn from_here(number: u16, more: &[u32]) -> Answer {
+    answer(number, FROM_HERE, more, &[])
+}
+
+fn answer(number: u16, first: &[u32], more: &[u32], after: &'static [u32]) -> Answer {
+    let mut before = first.to_vec();
+    before.extend_from_slice(more);
+    Answer {
+        number,
+        before,
+        after,
+    }
+}
+
+/// At most 31 words. All answers above are shorter.
+fn code_for(answer: Answer) -> Code
+    ensures { length result.bytes ≤ 124 }
+{
+    let mut words = SAVE.to_vec();
+    words.extend_from_slice(answer.before.as_slice());
+    words.push(NUMBER | (answer.number as u32) << 5);
+    words.push(CALL_LINUX);
+    words.extend_from_slice(answer.after);
+    words.extend_from_slice(RESTORE);
+    if words.len() > 31 {
+        return code(&[STOP]);
+    }
+    code(words.as_slice())
+}
+
+fn code(words: &[u32]) -> Code
+    ensures { length result.bytes ≡ 4 * length words.now }
+{
+    let mut bytes = Vec::with_capacity(words.len());
+    for word in words {
+        push_word(&mut bytes, *word);
+    }
+    Code::new(bytes, Vec::new())
+}
+
+fn push_word(bytes: &mut Vec<u8>, word: u32)
+    ensures { length bytes.new ≡ length bytes.old + 4 }
+{
+    bytes.extend_from_slice(&word.to_le_bytes());
+}
+
+/// The process's first instructions. They put the stack pointer that Linux gave in `rbx` and `rsp`,
+/// which are registers like others here: `mov x3, sp`, `mov x4, sp`. ARM64's own never moves again.
+pub fn keep_first_stack(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.KeepsFirstStack }
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
+{
+    asm.append(&code(&[0x9100_03E3, 0x9100_03E4]));
+}
+
+/// `brk` kills the process with SIGTRAP, so an overflow can't be mistaken for a panic. A word that is no
+/// instruction follows it, in case a debugger goes on.
+pub fn breakpoint() -> Code
+    ensures { result ≡ spec.breakpoint }
+{
+    Code::new(vec![0x00, 0x00, 0x20, 0xd4, 0, 0, 0, 0], Vec::new())
+}
+
+/// A line to print, which lies among the code. Zeros fill its last word, since what follows may be an
+/// instruction.
+pub fn text(line: &[u8]) -> Code
+    ensures { length result.bytes ≤ length line.now + 3 }
+{
+    let mut bytes = line.to_vec();
+    match line.len() % 4 {
+        1 => bytes.extend_from_slice(&[0, 0, 0]),
+        2 => bytes.extend_from_slice(&[0, 0]),
+        3 => bytes.push(0),
+        _ => {}
+    }
+    Code::new(bytes, Vec::new())
+}
