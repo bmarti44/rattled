@@ -242,6 +242,7 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **`ref all` on a `str` place.** Text has no pattern that takes its parts.
 - **A guard that lends a `ref mut` variable itself,** as `b.as_ref()` does, if that is a slice, a `rest @ ..` or a `&pin mut`, if its pattern binds more of the same array or slice, or if the guard's `let` keeps the borrow for the arm. In a slice or before an `@`, it compiles but may get no proof. `(*b).as_ref()` avoids both.
 - **A trait's method of `str` or `[T]` as a function pointer,** such as `str::eq`. A closure avoids it.
+- **The name of a method of `str`, `[T]`, `Path`, `OsStr` or `CStr` as a `dyn` that takes any lifetime,** as in `let f: Box<dyn Fn(&str) -> &str> = Box::new(str::trim)`. Write `Box::new(|x| str::trim(x))`. For an `F: Fn(&str) -> &str`, or as a `fn(&str) -> &str`, the name works.
 - **An associated type that holds its own impl,** as `type Receipt = Holds<Self>` does in an impl of `A`, or `trait A: B<Receipt = Holds<Self>>`, if `Holds` is bounded by `A`.
 - **An associated type that names one of its own impl at other arguments,** as `type A = <S<(X, X)> as T>::B` does in `impl<X> T for S<X>`, or two impls whose types name each other's.
 - **A bound that takes a default such as `O = <Self as A>::T`,** as `X: M` does under `trait M<O = <Self as A>::T>: A`. Write `X: A + M`.

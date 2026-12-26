@@ -1,0 +1,37 @@
+error: this has to work for every lifetime, and doesn't
+  --> named_methods.rs:18:40
+   |
+18 |     let _: Box<dyn Fn(&str) -> &str> = Box::new(str::trim);
+   |                                        ^^^^^^^^^^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> named_methods.rs:19:37
+   |
+19 |     let _: &dyn Fn(&str) -> usize = &str::len;
+   |                                     ^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> named_methods.rs:23:48
+   |
+23 |     let _: Box<dyn Fn(&[u8]) -> Option<&u8>> = Box::new(<[u8]>::first);
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> named_methods.rs:24:37
+   |
+24 |     let _: Box<dyn Fn(&mut [u8])> = Box::new(<[u8]>::sort);
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> named_methods.rs:28:41
+   |
+28 |     let _: Box<dyn Fn(&Path) -> bool> = Box::new(Path::is_absolute);
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this has to work for every lifetime, and doesn't
+  --> named_methods.rs:32:54
+   |
+32 |     let _: Box<dyn for<'r> Fn(Lent<'r>) -> &'r u8> = Box::new(Lent::get);
+   |                                                      ^^^^^^^^^^^^^^^^^^^
+
+found 6 errors
