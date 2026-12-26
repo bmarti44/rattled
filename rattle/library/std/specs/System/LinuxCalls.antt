@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
-from Rattle.std.specs.System.Linux use request
+from Rattle.std.specs.System.Calls use request
 from Rattle.std.specs.System.LinuxNumbers use AT_FDCWD
 from RattleDenotation.Platform use SystemRequest
 from native.List use length

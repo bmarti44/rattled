@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- The proofs of `fs/file/other_calls.rt`.
+from Rattle.std.specs.System.Chosen use IsCall, named, request
 from RattleGenerated.Prelude use ThisTarget
 mod OtherCalls {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌
@@ -33,7 +35,6 @@ use Rattle.std.crate.src
 from Rattle.std.specs.System.Files use open_as
 from Rattle.std.specs.System.Fs.Owning use
     descriptor_in, file_definition, history_in, id_in, origin_in
-from Rattle.std.specs.System.Linux use IsCall, request
 use Rattle.std.types {𝓁} as types
 from RattleAssertions.Assertion {𝓁} use Resources
 from RattleAssertions.Shares use whole
@@ -44,7 +45,6 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Syntax use u32, u8
 from RattleLanguage.Types use to_args
 from RattleLanguage.Value use int, ptr
-from RattleLinuxSignatures.Signatures use named
 from RattleOwnership.Model use left_of
 from RattleOwnership.Name {𝓁} use concrete_of
 from RattleOwnership.Proofs.Lifetime use ⊑_static
