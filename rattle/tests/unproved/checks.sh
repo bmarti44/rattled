@@ -44,6 +44,8 @@ for level in --baseline --threads=1; do
     ends $ill 'low::narrow(256)' "${options[@]}"
     ends $ill 'low::whole(0.5)' "${options[@]}"
 done
+# Where nothing checks it, x86-64's division stops the program, and ARM64's gives 0.
+[[ $(uname -m) != aarch64 ]] || fpe=0
 ends $fpe 'low::divide(1, 0)' --baseline --unchecked
 
 # Each `@` is where the panic of its function points. It isn't in the file that is compiled.
