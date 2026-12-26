@@ -15,13 +15,15 @@ end both without optimization and in one other way.
 
 Rust doesn't get a case that says ONLY_RATTLE. A case of the topic "faults" goes wrong on purpose, and may only return,
 panic with a message, or say that it ran out of memory if it asks for more than there can be. So any other ending is a
-finding, even if all ways agree on it.
+finding, even if all ways agree on it. A night counts the cases that a check stopped, by the kind of fault that the reason
+on standard error names, and each kind has to have happened. Only those count that Rust stopped too.
 
 Where Rust disagrees, KNOWN may explain it by rows of docs/known-problems.csv that are open or a limit. All else is
 new, and fails.
 """
 
 import csv
+import functools
 import json
 import os
 import re
@@ -172,6 +174,18 @@ COMPILING = 120  # seconds for one step of a compiler
 RUNNING = 10  # seconds for one run
 NIGHT = 300_000  # comparisons that a night has to finish. The first ones finished 390,000 to 720,000.
 
+STOPPED = "stopped as in Rust: "  # before the reason of each case of "faults" that a check stopped
+STOPPED_ALONE = "stopped without Rust's word: "
+# The kinds of faults, each with what tells its reasons from the library's others, and how many cases a night needs.
+# Four machines gave 1145, 1220 and 848 in 75 minutes. Of the last, 363 were an `unwrap`. A night of 90 minutes has about
+# 436 of those, which alone is too few.
+KINDS = {
+    "a bad index or range": (r"\bindex\b|\brange (end|out|start)|mid > len|char boundary", 600),
+    "a result that doesn't fit": (r"^(?!.*zero).*(overflow|with loss)", 600),
+    "a broken requirement of the library": ("", 500),
+}
+OTHER = "another reason"  # a text of the program itself, or one that `library_reasons` misses
+
 
 class Stuck(Exception):
     """A compiler crashed, ran out of time, or refused a program without blaming a line of it. Has that and a report."""
@@ -186,6 +200,7 @@ class Program:
     def __init__(self, seed, topic, crates, only_rattle=frozenset()):
         self.seed, self.topic, self.crates, self.only_rattle = seed, topic, crates, only_rattle
         self.refusals = Counter()
+        self.said = {}  # by each case, on standard error without optimization
         # Then Rattle only gets what Rust takes. The other order costs less, and finds what Rattle shouldn't take.
         self.rust_first = seed % 4 == 0 and topic != PLAIN and not only_rattle and TWIN not in self.source()
 
@@ -422,13 +437,13 @@ def furnish(folder):
 
 
 def execute(command, cwd):
-    """How a program ended, what it printed, and whether it said anything about its end."""
+    """How a program ended, what it printed, and what it said about its end."""
     limited = ["prlimit", "--nofile=32", *command]  # the topic `files` counts on this limit
     try:
         done = subprocess.run(limited, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=RUNNING)
     except subprocess.TimeoutExpired:
-        return "ran out of time", "", False
-    output, status, message = done.stdout.decode(errors="replace"), done.returncode, bool(done.stderr)
+        return "ran out of time", "", ""
+    output, status, message = done.stdout.decode(errors="replace"), done.returncode, done.stderr.decode(errors="replace")
     # Rattle's programs die of SIGTRAP if they run out of stack or memory, or if generic code's types or tables are too
     # large, and of SIGILL if they panic. Rust's die of SIGABRT either way.
     ran_out = {-5: (b"ran out of stack", b"its tables are full"), -6: (b"has overflowed its stack",)}
@@ -447,7 +462,10 @@ def run_case(compilers, program, case, folder):
         with tempfile.TemporaryDirectory(dir=folder) as cwd:
             if program.topic == "files":
                 furnish(Path(cwd))
-            results[way] = execute([folder / ("app" if way == "Rust" else way), str(case)], cwd)[:2]
+            ending, output, message = execute([folder / ("app" if way == "Rust" else way), str(case)], cwd)
+            results[way] = ending, output
+            if way == "unoptimized":
+                program.said[case] = message
 
     (folder / "main.rt").write_text(program.main(case), encoding="utf-8")
     if report := step(compilers.one_crate("mir", "app", crates(program.topic)["app"], "main.rtm", source="main.rt"), folder):
@@ -492,6 +510,28 @@ def judge(results, topic=""):
         unclear = [way for way, (ending, _) in results.items() if way != "Rust" and not ending.startswith(CLEAR)]
         wrong += [way for way in unclear if way not in wrong]
     return compared, wrong, others
+
+
+@functools.cache
+def library_reasons():
+    """Each text that the library panics with, or its start if a number or a value follows. The longest come first."""
+    calls = re.compile(r'\b(?:abort|abort_bounds|expect|failed)\(\s*"([^"]+)"|"(attempt to [^"]+)"')
+    texts = [file.read_text(encoding="utf-8") for file in (ROOT / "rattle/library").glob("**/src/**/*.rt")]
+    found = [call for text in texts for call in calls.findall(re.sub(r"^\s*//.*", "", text, flags=re.MULTILINE))]
+    return sorted({text or operator for text, operator in found}, key=lambda reason: (-len(reason), reason))
+
+
+def reason_of(message):
+    """Why a program panicked: the library's text, or else the first line without its numbers."""
+    said = re.search(r"^panicked(?: at .*:\n|: )(.*)", message, re.MULTILINE)
+    reason = said[1] if said else message.partition("\n")[0]
+    return next((text for text in library_reasons() if reason.startswith(text)), re.sub(r"\d+", "_", reason))
+
+
+def kind_of(reason):
+    if reason not in library_reasons():
+        return OTHER
+    return next(kind for kind, (pattern, _) in KINDS.items() if re.search(pattern, reason))
 
 
 def explain(source, first, second):
@@ -563,6 +603,9 @@ def test(compilers, program):
         others.update(reasons)
         if wrong:
             findings.append(keep(program, f"{' and '.join(wrong)} disagreed", case, texts))
+        elif program.topic == "faults" and results["unoptimized"][0] == "panicked":
+            as_in_rust = "Rust" in results and results["Rust"][0] == "panicked"
+            others[(STOPPED if as_in_rust else STOPPED_ALONE) + reason_of(program.said[case])] += 1
     return compared, others, findings
 
 
@@ -588,6 +631,26 @@ def night(tools, first, minutes):
     Path("random/result.json").write_text(json.dumps(found), encoding="utf-8")
 
 
+def print_faults(others):
+    """Prints how many cases of "faults" a check stopped, by kind and reason. Gives the kinds that a night has too few of."""
+    few = []
+    for stopped in (STOPPED, STOPPED_ALONE):
+        print(f"Cases of faults that a check {stopped.removesuffix(': ')}:")
+        kinds = {kind: Counter() for kind in [*KINDS, OTHER]}
+        for reason, count in others.items():
+            if reason.startswith(stopped):
+                said = reason.removeprefix(stopped)
+                kinds[kind_of(said)][said] += count
+        for kind, reasons in kinds.items():
+            total, least = sum(reasons.values()), KINDS[kind][1] if stopped == STOPPED and kind in KINDS else 0
+            need = f", and a night needs {least:,}" if total < least else ""
+            print(f"- {total:,} for {kind}{need}: " + ", ".join(f"{said} {count}" for said, count in reasons.most_common()))
+            if need:
+                few.append(f"faults: {total:,} cases showed {kind}{need}")
+        print()
+    return few
+
+
 def add_up(machines, folder):
     """Prints what these machines compared and found. Gives whether anything is wrong."""
     # One artifact alone gets no folder of its own.
@@ -602,15 +665,18 @@ def add_up(machines, folder):
     print("| Compared with no optimization | " + " | ".join(WAYS) + " |\n|" + "---|" * (len(WAYS) + 1))
     for topic, ways in [*compared.items(), ("**All**", sum(compared.values(), Counter()))]:
         print(f"| {topic} | " + " | ".join(str(ways[way]) for way in WAYS) + " |")
-    reasons = [f"{reason} {count}" for reason, count in others.most_common() if not reason.startswith(REFUSED)]
+    told_below = (REFUSED, STOPPED, STOPPED_ALONE)
+    reasons = [f"{reason} {count}" for reason, count in others.most_common() if not reason.startswith(told_below)]
     print("\nNot compared: " + ", ".join(reasons) + "\n")
+    few_faults = print_faults(others)
 
     useful = sum(any(any(ways.values()) for _, ways, _, _ in result) for result in results)
     wrong = [f"{useful} of {machines} machines compared anything"] if useful != machines else []
     count = sum(sum(ways.values()) for ways in compared.values())
     few = f", and a night needs {NIGHT:,}" if count < NIGHT else ""
-    if few and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
-        wrong.append("too few comparisons")
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        wrong += ["too few comparisons"] if few else []
+        wrong += few_faults
     for topic, counts in compared.items():
         missing = [way for way in ways_to_run(topic) if not counts[way]]
         wrong += [f"{topic}: nothing was compared with {' or '.join(missing)}"] if missing else []
