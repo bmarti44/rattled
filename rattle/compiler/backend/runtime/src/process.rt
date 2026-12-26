@@ -10,6 +10,7 @@
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::at;
@@ -86,7 +87,7 @@ pub fn start() -> Code
 /// Turns this process into the program that the block at `rdi` tells of, or ends it.
 fn run_child(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.BecomesProgram }
-    ensures settles { SettlesWithin asm.old asm.new 2048 }
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
 {
     let failed = asm.new_label();
     let to_failed = failed.label();
@@ -111,7 +112,7 @@ fn run_child(asm: &mut Assembler)
 /// A program inherits which signals are blocked or ignored. Rattle's own `_start` ignores `SIGPIPE`.
 fn reset_signals(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.ResetsSignals }
-    ensures settles { SettlesWithin asm.old asm.new 256 }
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
 {
     asm.emit(Mov(Rdi, Imm(SIG_SETMASK)));
     asm.emit(Lea(Rsi, at(Rbx, ZEROS)));
@@ -126,7 +127,7 @@ fn reset_signals(asm: &mut Assembler)
 fn copy_descriptors(asm: &mut Assembler, to_failed: Label)
     requires { IsMade asm.old to_failed }
     ensures appends { Appends asm.old asm.new (spec.CopiesDescriptors to_failed) }
-    ensures settles { SettlesWithin asm.old asm.new 512 }
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
 {
     let done = asm.new_label();
     let to_done = done.label();
@@ -151,7 +152,7 @@ fn copy_descriptors(asm: &mut Assembler, to_failed: Label)
 fn enter_folder(asm: &mut Assembler, to_failed: Label)
     requires { IsMade asm.old to_failed }
     ensures appends { Appends asm.old asm.new (spec.EntersFolder to_failed) }
-    ensures settles { SettlesWithin asm.old asm.new 256 }
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
 {
     let done = asm.new_label();
     let to_done = done.label();
@@ -167,7 +168,7 @@ fn enter_folder(asm: &mut Assembler, to_failed: Label)
 /// Sends the answer that is in `rax` and the step that is in `r14`, and ends the process.
 fn report_error(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.ReportsError }
-    ensures settles { SettlesWithin asm.old asm.new 256 }
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
 {
     asm.emit(Store(Width::Bits32, at(Rsp, -8), Rax));
     asm.emit(Store(Width::Bits32, at(Rsp, -4), R14));
@@ -183,7 +184,7 @@ fn report_error(asm: &mut Assembler)
 /// Loads a word of the block, which is at `rbx`.
 fn load(asm: &mut Assembler, register: Register, offset: i32)
     ensures appends { Appends asm.old asm.new (spec.LoadsWord register offset) }
-    ensures settles { SettlesWithin asm.old asm.new 16 }
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
 {
     asm.emit(Mov(register, Mem(at(Rbx, offset))));
 }
