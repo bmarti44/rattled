@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The goals of `fs::read` and `fs::write`, whose calls are all their own.
+from RattleGenerated.Prelude use ThisTarget
+mod Whole {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.crate.proofs.System.Io.ToEnd {𝓁} use as_answer, same_answer
+from Rattle.std.specs.System.Io use Exchange, decode
+from Rattle.std.specs.System.Io.Streams use Answer
+from Rattle.std.specs.System.Linux use Appends, Gave, request
+from Rattle.std.specs.System.Signals use Answers
+from Rattle.std.specs.System.WholeFiles use
+    ReadsSized, all_or_error, has_closed, is_using, not_a_path, not_opened, opened
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use ℤ
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+opens : {path string : List ℕ} {flags mode : ℕ} {before after : List Exchange} {answer : ℤ}
+    {decoded : Result ℕ io-Errno} {result : Answer ℕ}
+    → string ≡ path ++ [ 0 ]
+    → (it : Appends (request "openat" [ 0xffffff9c, flags, mode ] [ string ]) before after) × Gave it.call [] answer
+    → decoded ≡ decode Ok (λ error. Err (record { field-0 = error })) answer
+    → result ≡ as_answer decoded
+    → Answers (request "openat" [ 0xffffff9c, flags, mode ] [ path ++ [ 0 ] ]) before after result
+opens {flags = flags} {mode} {before} {after} {result = result} is_path (it, gave) is_decoded is =
+    subst (λ string. Answers (request "openat" [ 0xffffff9c, flags, mode ] [ string ]) before after result) is_path
+      (it, is ∙ ap as_answer is_decoded ∙ same_answer _ ∙ ap (decode Ok Err) gave.0)
+
+pub fs-read-io-returns-in_err-path : needs.fs-read-io-returns-in_err-path-goal
+fs-read-io-returns-in_err-path _ known = record {
+  plain = tt;
+  io = not_a_path _ (rw known.in_err-path.is at known.to_string-path.ensures.if_accepted) refl refl;
+}
+
+pub fs-read-io-returns-in_err-described : needs.fs-read-io-returns-in_err-described-goal
+fs-read-io-returns-in_err-described _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    record {
+      plain = tt;
+      io = not_opened _
+          (opens is_path known.openat.ensures.io known.decode.ensures.value
+            (sym known.in_err-described.is ∙ known.described.ensures.value)) refl;
+    }
+
+pub fs-read-io-read_from-answer-always : needs.fs-read-io-read_from-answer-always-goal
+fs-read-io-read_from-answer-always _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    let opening = opens is_path known.openat.ensures.io known.decode.ensures.value
+      (ap Ok known.file.is ∙ sym known.in_ok-described.is ∙ known.described.ensures.value) in
+    own_steps λ _ it. is_using _ _ opening it
+
+pub fs-read-io-close-always : needs.fs-read-io-close-always-goal
+fs-read-io-close-always _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    let opening = opens is_path known.openat.ensures.io known.decode.ensures.value
+      (ap Ok known.file.is ∙ sym known.in_ok-described.is ∙ known.described.ensures.value) in
+    let reads = rw known.new-bytes.ensures.value at known.read_from-answer.ensures.io in
+    own_steps λ _ it. has_closed _ _ _ _ opening (_, _, reads, refl) it
+
+pub fs-read-io-returns : needs.fs-read-io-returns-goal
+fs-read-io-returns _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    let opening = opens is_path known.openat.ensures.io known.decode.ensures.value
+      (ap Ok known.file.is ∙ sym known.in_ok-described.is ∙ known.described.ensures.value) in
+    let reads = rw known.new-bytes.ensures.value at known.read_from-answer.ensures.io in
+    let bytes = known.borrow-read_from.new in
+    let is : known.match-answer.value ≡ all_or_error bytes known.read_from-answer.result = elim known.match-answer.branch [
+      | inl way ↦ way.value-is ∙ ap (all_or_error bytes) (sym way.in-Ok.is)
+      | inr way ↦ way.value-is ∙ ap (all_or_error bytes) (sym way.in-Err.is)
+    ] in
+    record { plain = tt; io = opened _ _ _ opening (_, _, reads, is) known.close.ensures.io.0 }
+
+pub fs-write-io-returns-in_err-path : needs.fs-write-io-returns-in_err-path-goal
+fs-write-io-returns-in_err-path _ known = record {
+  plain = tt;
+  io = (_, known.as_bytes-bytes.ensures.value,
+      not_a_path _ (rw known.in_err-path.is at known.to_string-path.ensures.if_accepted) refl refl);
+}
+
+pub fs-write-io-returns-in_err-described : needs.fs-write-io-returns-in_err-described-goal
+fs-write-io-returns-in_err-described _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    record {
+      plain = tt;
+      io = (_, known.as_bytes-bytes.ensures.value, not_opened _
+          (opens is_path known.openat.ensures.io known.decode.ensures.value
+            (sym known.in_err-described.is ∙ known.described.ensures.value)) refl);
+    }
+
+pub fs-write-io-write_all-answer-always : needs.fs-write-io-write_all-answer-always-goal
+fs-write-io-write_all-answer-always _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    let opening = opens is_path known.openat.ensures.io known.decode.ensures.value
+      (ap Ok known.file.is ∙ sym known.in_ok-described.is ∙ known.described.ensures.value) in
+    own_steps λ _ it. (_, known.as_bytes-bytes.ensures.value, is_using _ _ opening it)
+
+pub fs-write-io-close-always : needs.fs-write-io-close-always-goal
+fs-write-io-close-always _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    let opening = opens is_path known.openat.ensures.io known.decode.ensures.value
+      (ap Ok known.file.is ∙ sym known.in_ok-described.is ∙ known.described.ensures.value) in
+    own_steps λ _ it. (_, known.as_bytes-bytes.ensures.value,
+        has_closed _ _ _ _ opening known.write_all-answer.ensures.io it)
+
+pub fs-write-io-returns : needs.fs-write-io-returns-goal
+fs-write-io-returns _ known =
+    let is_path =
+      known.as_slice.ensures.value ∙ (rw known.in_ok-path.is at known.to_string-path.ensures.if_accepted) in
+    let opening = opens is_path known.openat.ensures.io known.decode.ensures.value
+      (ap Ok known.file.is ∙ sym known.in_ok-described.is ∙ known.described.ensures.value) in
+    record {
+      plain = tt;
+      io = (_, known.as_bytes-bytes.ensures.value,
+          opened _ _ _ opening known.write_all-answer.ensures.io known.close.ensures.io.0);
+    }

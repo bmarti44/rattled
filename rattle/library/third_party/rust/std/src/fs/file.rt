@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
+// and `fs::write` uses `CREATING` too.
 
 //! Each file owns its part of the program's log of system calls, so threads use theirs independently.
 //!
@@ -38,7 +39,7 @@ pub(super) const O_TRUNC: u32 = 0o1000;
 pub(super) const READING: u32 = 0x8_0100;
 
 /// That, and `O_WRONLY | O_CREAT | O_TRUNC`.
-const CREATING: u32 = 0x8_0341;
+pub(super) const CREATING: u32 = 0x8_0341;
 
 /// An open file, which closes when it is dropped. Under a claim, a contract sees every call on it.
 pub struct File {

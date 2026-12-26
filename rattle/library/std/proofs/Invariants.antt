@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the module `read` is `reading`, and there are `Digits` and joined slices of `Cow`s.
+-- Changed by the Rattled project: the module `read` is `reading`, there are `Digits` and joined slices of `Cow`s,
+-- and `fs::read` and `fs::write` have no `File`.
 
 -- What std's goals are stated with, besides its contracts.
 mod invariants {𝓁} where
@@ -90,7 +91,7 @@ pub from Rattle.std.crate.invariants.Fmt {𝓁} use
 pub from Rattle.std.crate.invariants.Fs {𝓁} use
     fs-directory-first_entry, fs-directory-impl-ReadDir-next_entry, fs-directory-read_dir,
     fs-metadata-metadata, fs-remove-remove_file, fs-path-impl-Terminated-of, fs-control-copy,
-    fs-read, fs-rename-rename, fs-write
+    fs-rename-rename
 pub from Rattle.std.crate.invariants.Sets {𝓁} use
     collections-set_operations-impl-Iterator-for-Selected-a-K-S-next,
     collections-set_operations-impl-Iterator-for-Selected-a-K-S-next-loop-kept-bound,

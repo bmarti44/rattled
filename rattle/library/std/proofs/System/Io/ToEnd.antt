@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `Exact` uses its lemmas too, and one is in `Lemmas/Io` now.
+-- Changed by the Rattled project: `Exact` and `Fs/Whole` use its lemmas too, one is in `Lemmas/Io` now, and
+-- `read_from` says which calls it makes.
 
 -- Reading a descriptor to its end.
 from RattleGenerated.Prelude use ThisTarget
@@ -13,6 +14,7 @@ from Rattle.std.specs.System.Descriptors use AppendsRead, ReadsFrom, ReadsRest
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of, decode, described
 from Rattle.std.specs.System.Io.Streams use
     Answer, AppendsRest, GoesOn, IsFailure, Received, Tries, count_in, no_step, one_more
+from Rattle.std.specs.System.WholeFiles use is_reading
 from Rattle.std.types use io-Errno
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ
@@ -164,3 +166,20 @@ fs-system-read_from-returns-else-try_from it = unchanged it.end-bytes it.from.en
 pub fs-system-read_from-returns-then-is_err : needs.fs-system-read_from-returns-then-is_err-goal
 fs-system-read_from-returns-then-is_err it =
     unchanged (it.end-bytes ∙ it.try_reserve.ensures.keeps) it.from-then-is_err.ensures.value
+
+pub fs-system-read_from-io-returns-else-try_from : needs.fs-system-read_from-io-returns-else-try_from-goal
+fs-system-read_from-io-returns-else-try_from it = record {
+  plain = unchanged it.end-bytes it.from.ensures.value;
+  io = (_, it.fstat.ensures.io.0, inr (ap Err it.from.ensures.value, it.end-bytes, refl));
+}
+
+pub fs-system-read_from-io-returns-then-is_err : needs.fs-system-read_from-io-returns-then-is_err-goal
+fs-system-read_from-io-returns-then-is_err it =
+    let same = it.end-bytes ∙ it.try_reserve.ensures.keeps in
+    record {
+      plain = unchanged same it.from-then-is_err.ensures.value;
+      io = (_, it.fstat.ensures.io.0, inr (ap Err it.from-then-is_err.ensures.value, same, refl));
+    }
+
+pub fs-system-read_from-io-read_to_end-always : needs.fs-system-read_from-io-read_to_end-always-goal
+fs-system-read_from-io-read_to_end-always it = own_steps λ _ now. is_reading _ it.fstat.ensures.io.0 now

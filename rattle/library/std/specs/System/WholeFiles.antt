@@ -1,0 +1,135 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `fs::read`, `fs::read_to_string` and `fs::write` add to a program's own calls. Each opens one path, uses only
+-- the descriptor that it was given, and closes it.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.std.specs.System.Descriptors use IsReading as IsReadingOn, ReadsRest
+from Rattle.std.specs.System.Fs.Clauses use IsPath
+from Rattle.std.specs.System.Fs.Control use Options, flags, no_options
+from Rattle.std.specs.System.Io use Exchange, GivesUp, WritesOn
+from Rattle.std.specs.System.Io.Streams use Answer, Reading
+from Rattle.std.specs.System.Linux use Appends, request
+from Rattle.std.specs.System.Signals use Answers, closing
+from RattleDenotation.Platform use SystemRequest
+from RattleGenerated.Prelude use Err, Ok, Result
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- How each opens its path. `0xffffff9c` is the working directory, for a path that starts from there.
+
+abbrev pub to_read : Options
+to_read = record no_options { read = true }
+
+-- It creates the file, or empties the one that is there.
+abbrev pub to_write : Options
+to_write = record no_options { write = true; create = true; truncate = true }
+
+abbrev pub opening_to_read : (path : List ℕ) → SystemRequest
+opening_to_read path = request "openat" [ 0xffffff9c, flags to_read, 0 ] [ path ++ [ 0 ] ]
+
+-- A new file has the mode `0o666`, less what the umask takes away.
+abbrev pub opening_to_write : (path : List ℕ) → SystemRequest
+opening_to_write path =
+    request "openat" [ 0xffffff9c, flags to_write, to_write.mode ] [ path ++ [ 0 ] ]
+
+-- ---- One path from its `openat` to its `close`
+
+abbrev pub Using : Type 0 → Type 1
+Using A = (file : ℕ) (before : List Exchange) → Result A ℕ → (after : List Exchange) → Type 0
+
+mod _ {A : Type 0} (path : List ℕ) (opening : SystemRequest) (Uses : Using A) (before : List Exchange) where
+  pub data Visits (result : Result A ℕ) (after : List Exchange) : Type 0 where
+    -- It has a zero byte or is too long, so there was no call. Which error it is, this leaves open.
+    not_a_path : (error : ℕ)
+        → ¬ (IsPath path) → result ≡ Err error → after ≡ before
+        → Visits result after
+    not_opened : (error : ℕ)
+        → Answers opening before after (Err error) → result ≡ Err error
+        → Visits result after
+    -- That the file was closed doesn't say that this succeeded.
+    opened : (file : ℕ) (first last : List Exchange)
+        → Answers opening before first (Ok file)
+        → Uses file first result last
+        → Appends (closing file) last after
+        → Visits result after
+
+  -- After each call, so also if the program is killed.
+  pub data IsVisiting (IsUsing : (file : ℕ) (before now : List Exchange) → Type 0)
+      (now : List Exchange) : Type 0 where
+    has_opened : Appends opening before now → IsVisiting IsUsing now
+    is_using : (file : ℕ) (first : List Exchange)
+        → Answers opening before first (Ok file)
+        → IsUsing file first now
+        → IsVisiting IsUsing now
+    has_closed : (file : ℕ) (first last : List Exchange) (result : Result A ℕ)
+        → Answers opening before first (Ok file)
+        → Uses file first result last
+        → Appends (closing file) last now
+        → IsVisiting IsUsing now
+
+-- ---- Reading
+
+abbrev pub asking_size : (file : ℕ) → SystemRequest
+asking_size file = request "fstat" [ file ] []
+
+-- It asks for the size, to have the room, and reads until Linux says that nothing is left. If there is no such room,
+-- it reads nothing, and the error is 0, which no call gives.
+abbrev pub ReadsSized : (file : ℕ) → Reading (List Exchange) ℕ
+ReadsSized file before old new result after =
+    (asked : List Exchange) × Appends (asking_size file) before asked
+    × (ReadsRest file asked old new result after
+      ⊎ ((result ≡ Err 0) × (new ≡ old) × (after ≡ asked)))
+
+pub data IsReadingSized (file : ℕ) (before now : List Exchange) : Type 0 where
+  has_asked : Appends (asking_size file) before now → IsReadingSized file before now
+  is_reading : (asked : List Exchange)
+      → Appends (asking_size file) before asked
+      → IsReadingOn file asked now
+      → IsReadingSized file before now
+
+-- An error loses the bytes.
+abbrev pub all_or_error : (bytes : List ℕ) → Answer ℕ → Answer (List ℕ)
+all_or_error bytes (Ok _) = Ok bytes
+all_or_error _ (Err error) = Err error
+
+abbrev pub ReadsAll : Using (List ℕ)
+ReadsAll file before result after =
+    (bytes : List ℕ) × (answer : Answer ℕ) × ReadsSized file before [] bytes answer after
+    × (result ≡ all_or_error bytes answer)
+
+abbrev pub Reads : (path : List ℕ) (before : List Exchange) → Answer (List ℕ) → (after : List Exchange) → Type 0
+Reads path = Visits path (opening_to_read path) ReadsAll
+
+abbrev pub IsReading : (path : List ℕ) (before now : List Exchange) → Type 0
+IsReading path before = IsVisiting path (opening_to_read path) ReadsAll before IsReadingSized
+
+-- The error is 0 if the bytes aren't text.
+abbrev pub IsTextOf : Answer (List ℕ) → Answer (List ℕ) → Type 0
+IsTextOf (Ok bytes) result = (IsUtf8 bytes × (result ≡ Ok bytes)) ⊎ (¬ (IsUtf8 bytes) × (result ≡ Err 0))
+IsTextOf (Err error) result = result ≡ Err error
+
+abbrev pub ReadsText : (path : List ℕ) (before : List Exchange) → Answer (List ℕ) → (after : List Exchange) → Type 0
+ReadsText path before result after =
+    (answer : Answer (List ℕ)) × Reads path before answer after × IsTextOf answer result
+
+-- ---- Writing
+
+-- An error says that only a first part was written.
+abbrev pub WritesAll : (bytes : List ℕ) → Using (Unit {0})
+WritesAll bytes file before result after = elim result [
+  | Ok _ ↦ WritesOn file bytes before after []
+  | Err error ↦ GivesUp file bytes before after error
+]
+
+abbrev pub Writes : (path bytes : List ℕ) (before : List Exchange) → Answer (Unit {0}) → (after : List Exchange) → Type 0
+Writes path bytes = Visits path (opening_to_write path) (WritesAll bytes)
+
+abbrev pub IsWriting : (path bytes : List ℕ) (before now : List Exchange) → Type 0
+IsWriting path bytes before =
+    IsVisiting path (opening_to_write path) (WritesAll bytes) before
+      λ file first now. (left : List ℕ) × WritesOn file bytes first now left

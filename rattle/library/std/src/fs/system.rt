@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
+// and `to_string` and `read_from` say what they give, and which calls they make.
 
 //! What the functions that call `os::linux` share.
 
@@ -22,6 +23,9 @@ pub(super) const USUAL_PATH_BYTES: u32 = 256;
 /// may remove the file.
 pub(super) fn to_string<P: AsPath>(path: &P) -> io::Result<Vec<u8>>
     ensures { (bytes : List ℕ) → result ≡ Ok bytes → specs.linux.is_string bytes ≡ true }
+    ensures if_accepted {
+        elim result [ Ok bytes ↦ bytes ≡ P-AsPath.text path.now ++ [ 0 ] | Err _ ↦ ¬ (specs.fs.IsPath (P-AsPath.text path.now)) ]
+    }
 {
     Terminated::of(path.as_ref().bytes()).accepted()
 }
@@ -55,6 +59,9 @@ pub(super) fn read_rest(file: u32, bytes: &mut Vec<u8>) -> io::Result<usize>
 #[unconfined]
 pub(super) fn read_from(file: u32, position: u64, bytes: &mut Vec<u8>) -> io::Result<usize>
     ensures { specs.streams.AppendsRest tt bytes.old bytes.new result tt }
+
+    always io { specs.io.Own (specs.whole_files.IsReadingSized file io.old) io.log }
+    ensures io { specs.whole_files.ReadsSized file io.old bytes.old bytes.new result io.new }
 {
     let mut status = [0; STATUS_BYTES];
     if linux::fstat(file, &mut status) == 0 {

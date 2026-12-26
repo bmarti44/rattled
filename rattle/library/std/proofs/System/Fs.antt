@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Whole` is new.
 
 -- `fs/` and `io/session.rt`
 
@@ -23,3 +24,4 @@ pub mod Describing
 pub mod Answers
 pub mod Streams
 pub mod Directories
+pub mod Whole

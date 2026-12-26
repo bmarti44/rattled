@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `prefixes`, `kept_paths` and `kept_file_paths`.
+# Changed by the Rattled project: `prefixes`, `kept_paths`, `kept_file_paths` and `whole_files`.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -167,5 +167,14 @@ program_test(
     name = "prefixes",
     srcs = ["prefixes.rs"],
     root = "prefixes.rs",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "whole_files",
+    srcs = ["whole_files.rt"],
+    interpret = False,
+    output = "whole_files.stdout",
+    root = "whole_files.rt",
     deps = ["//library/std"],
 )

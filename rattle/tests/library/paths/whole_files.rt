@@ -1,0 +1,50 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// `fs::read`, `read_to_string` and `write` where the size that Linux gives is wrong, and where they fail.
+
+use std::fs::{self, AsBytes};
+use std::io::{self, ErrorKind};
+
+/// A program's own type can be a file's contents, with no proof.
+struct Page {
+    text: String,
+}
+
+impl AsBytes for Page {
+    fn as_bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+}
+
+fn show<T>(answer: io::Result<T>) {
+    match answer {
+        Ok(_) => println!("done"),
+        Err(error) => println!("{:?} {:?} {}", error.kind(), error.raw_os_error(), error),
+    }
+}
+
+fn main() -> io::Result<()> {
+    std::env::set_current_dir(std::env::args().nth(1).unwrap())?;
+
+    // It says that it is empty, and isn't.
+    println!("{} {}", fs::metadata("/proc/self/maps")?.len(), fs::read("/proc/self/maps")?.len() > 100);
+    println!("{}", fs::read_to_string("/proc/self/status")?.starts_with("Name:"));
+
+    fs::write("page", Page { text: "a longer text".to_string() })?;
+    fs::write("page", Page { text: "short".to_string() })?;
+    println!("{}", fs::read_to_string("page")?);
+    fs::write("page", [0xff, 0xfe])?;
+    show(fs::read_to_string("page"));
+
+    let long = "d/".repeat(2048);
+    for path in ["a\0b", "missing/page", long.as_str(), "", "."] {
+        show(fs::read(path));
+        show(fs::read_to_string(path));
+        show(fs::write(path, "text"));
+    }
+    println!("{}", fs::read("a").err().map(|error| error.kind()) == Some(ErrorKind::NotFound));
+    Ok(())
+}

@@ -175,6 +175,7 @@ pub from Rattle.std.crate.proofs.Collections.Deque.Facts {𝓁} use
 pub from Rattle.std.crate.proofs.Text.Facts {𝓁} use string-String-facts-by_hand
 pub from Rattle.std.crate.proofs.System.Fs.Strings {𝓁} use
     fs-path-impl-Terminated-of-loop-rest-preserved,
+    fs-path-impl-Terminated-of-returns-clause-if_accepted,
     fs-path-impl-Terminated-of-returns-clause-if_valid,
     fs-path-impl-Terminated-of-returns-then-rest-eq0-clause-if_valid
 pub from Rattle.std.crate.proofs.System.Fs.Transfers {𝓁} use

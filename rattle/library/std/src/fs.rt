@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
+// and `read`, `read_to_string` and `write` say which calls they make.
 
 //! Files and directories.
 //!
@@ -29,7 +30,10 @@ mod times;
 pub(crate) mod tree;
 pub(crate) mod working;
 
-use crate::io::{self, Error, Write, message};
+use crate::fs::file::{AT_FDCWD, CREATING, READING};
+use crate::fs::system::{read_from, to_string};
+use crate::io::{self, Error, message};
+use crate::os::linux;
 use crate::string::String;
 use crate::vec::Vec;
 pub use arguments::{AsBytes, AsPath};
@@ -46,30 +50,64 @@ pub use status::Metadata;
 pub use times::FileTimes;
 pub use tree::{DirBuilder, create_dir, create_dir_all, remove_dir, remove_dir_all};
 
+// The next three make their calls themselves, and not through a `File`. So a program that claims what its own calls did
+// can use them, and a claim on files can't.
+
+/// All of a file.
 #[partial]
 #[never_panics]
 #[unconfined]
-pub fn read<P: AsPath + Drop>(path: P) -> io::Result<Vec<u8>> {
-    let file = OpenOptions::new().read(true).open(path.as_ref())?;
+pub fn read<P: AsPath + Drop>(path: P) -> io::Result<Vec<u8>>
+    always io { specs.io.Own (specs.whole_files.IsReading (P-AsPath.text path) io.old) io.log }
+    ensures io { specs.whole_files.Reads (P-AsPath.text path) io.old result io.new }
+{
+    let path = to_string(&path)?;
+    let file = io::described(io::decode(linux::openat(AT_FDCWD, path.as_slice(), READING, 0)))? as u32;
     let mut bytes = Vec::new();
-    system::read_from(file.descriptor(), 0, &mut bytes)?;
-    Ok(bytes)
+    let answer = read_from(file, 0, &mut bytes);
+    unsafe { linux::close(file) };
+    match answer {
+        Ok(_) => Ok(bytes),
+        Err(error) => Err(error),
+    }
 }
 
+/// The same, if it is text.
 #[partial]
 #[never_panics]
 #[unconfined]
-pub fn read_to_string<P: AsPath + Drop>(path: P) -> io::Result<String> {
+pub fn read_to_string<P: AsPath + Drop>(path: P) -> io::Result<String>
+    always io { specs.io.Own (specs.whole_files.IsReading (P-AsPath.text path) io.old) io.log }
+    ensures io { specs.whole_files.ReadsText (P-AsPath.text path) io.old result io.new }
+{
     match String::from_utf8(read(path)?) {
         Ok(text) => Ok(text),
         Err(_) => Err(Error::with_message(message!(InvalidData, "stream did not contain valid UTF-8"))),
     }
 }
 
+/// Creates the file or empties it, and writes these bytes. After an error it may hold a first part of them.
 #[partial]
 #[never_panics]
 #[unconfined]
-pub fn write<P: AsPath + Drop, C: AsBytes + Drop>(path: P, contents: C) -> io::Result<()> {
-    let (path, bytes) = (path.as_ref(), contents.as_bytes());
-    OpenOptions::new().write(true).create(true).truncate(true).open(path)?.write_all(bytes)
+pub fn write<P: AsPath + Drop, C: AsBytes + Drop>(path: P, contents: C) -> io::Result<()>
+    always io {
+        specs.io.Own
+          (λ calls.
+            (bytes : List ℕ) × C-AsBytes.as_bytes_gives contents bytes
+            × specs.whole_files.IsWriting (P-AsPath.text path) bytes io.old calls)
+          io.log
+    }
+    ensures io {
+        (bytes : List ℕ) × C-AsBytes.as_bytes_gives contents bytes
+        × specs.whole_files.Writes (P-AsPath.text path) bytes io.old result io.new
+    }
+{
+    let path = to_string(&path);
+    let bytes = contents.as_bytes();
+    let path = path?;
+    let file = io::described(io::decode(linux::openat(AT_FDCWD, path.as_slice(), CREATING, 0o666)))? as u32;
+    let answer = io::write_all(file, bytes);
+    unsafe { linux::close(file) };
+    answer
 }

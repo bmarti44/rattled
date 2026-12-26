@@ -1,0 +1,20 @@
+0 true
+true
+short
+InvalidData None stream did not contain valid UTF-8
+InvalidInput None file name contained an unexpected NUL byte
+InvalidInput None file name contained an unexpected NUL byte
+InvalidInput None file name contained an unexpected NUL byte
+NotFound Some(2) No such file or directory (os error 2)
+NotFound Some(2) No such file or directory (os error 2)
+NotFound Some(2) No such file or directory (os error 2)
+InvalidFilename Some(36) File name too long (os error 36)
+InvalidFilename Some(36) File name too long (os error 36)
+InvalidFilename Some(36) File name too long (os error 36)
+NotFound Some(2) No such file or directory (os error 2)
+NotFound Some(2) No such file or directory (os error 2)
+NotFound Some(2) No such file or directory (os error 2)
+IsADirectory Some(21) Is a directory (os error 21)
+IsADirectory Some(21) Is a directory (os error 21)
+IsADirectory Some(21) Is a directory (os error 21)
+true

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a string that isn't refused has the path's bytes.
 
 -- The goals of `fs::path` that its tactic leaves.
 from RattleGenerated.Prelude use ThisTarget
@@ -69,14 +70,25 @@ fs-path-impl-Terminated-of-loop-rest-preserved known =
         ∙ all_of_both (ltb 0) known.loop-rest.string [ byte ]
         ∙ λ i. known.loop-rest.invariant.1 i && (not_zero i && true))
 
+has_all : {text result : List ℕ} (string rest : List ℕ)
+    → string ++ rest ≡ text
+    → length rest ≡ 0
+    → result ≡ string ++ [ 0 ]
+    → text ++ [ 0 ] ≡ result
+has_all string rest is none ends =
+    ap (λ text. text ++ [ 0 ]) (sym is ∙ sym (nothing_more string rest none)) ∙ sym ends
+
 pub fs-path-impl-Terminated-of-returns-clause-if_valid :
     needs.fs-path-impl-Terminated-of-returns-clause-if_valid-goal
 fs-path-impl-Terminated-of-returns-clause-if_valid known _ =
-    let is_all : known.loop-rest.string ≡ known.args.text.now =
-      nothing_more known.loop-rest.string known.loop-rest.rest.now
-        (omega only (known.len.ensures.value, known.loop-rest-test.is))
-      ∙ known.loop-rest.invariant.0 in
-    (refl, ap (λ text. text ++ [ 0 ]) (sym is_all) ∙ sym known.push-2.ensures.value)
+    (refl, has_all known.loop-rest.string known.loop-rest.rest.now known.loop-rest.invariant.0
+        (omega only (known.len.ensures.value, known.loop-rest-test.is)) known.push-2.ensures.value)
+
+pub fs-path-impl-Terminated-of-returns-clause-if_accepted :
+    needs.fs-path-impl-Terminated-of-returns-clause-if_accepted-goal
+fs-path-impl-Terminated-of-returns-clause-if_accepted known _ =
+    has_all known.loop-rest.string known.loop-rest.rest.now known.loop-rest.invariant.0
+      (omega only (known.len.ensures.value, known.loop-rest-test.is)) known.push-2.ensures.value
 
 with_zero : (text : List ℕ)
     → all (ltb 0) text ≡ true
