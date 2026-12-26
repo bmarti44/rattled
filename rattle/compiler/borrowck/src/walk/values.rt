@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it passes on that all bounds of a written type count.
 
 //! The walk's statements that compute, store or drop a value.
 
