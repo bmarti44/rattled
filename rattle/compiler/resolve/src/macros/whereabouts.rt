@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` in `module_path!`.
+// Changed by the Rattled project: `include_bytes!`, and `gen` in `module_path!`.
 
-//! What `line!`, `column!`, `file!`, `module_path!` and `include_str!` need to know.
+//! What `line!`, `column!`, `file!`, `module_path!`, `include_str!` and `include_bytes!` need to know.
 
 use super::{Expansion, Found};
 use crate::Definitions;
@@ -15,8 +15,8 @@ use std::collections::{HashMap, HashSet};
 #[derive(Drop, PartialEq)]
 pub struct Surroundings {
     pub path: String,
-    /// Each one's path as it is written, and its text.
-    pub included: Vec<(String, String)>,
+    /// Each one's path as it is written, and what it holds.
+    pub included: Vec<(String, Vec<u8>)>,
     /// Where they were read from.
     pub included_paths: Vec<String>,
 }
@@ -136,7 +136,7 @@ impl Definitions {
 pub struct Whereabouts<'a> {
     /// These three are of the source that has the item, or led to it.
     path: &'a str,
-    included: &'a [(String, String)],
+    included: &'a [(String, Vec<u8>)],
     breaks: &'a Breaks,
     /// The expansion that has the item, if any, and then each that led to that.
     expansions: Vec<&'a Expansion>,
@@ -186,7 +186,14 @@ impl<'a> Whereabouts<'a> {
         match question {
             Question::Line(call) => Ok(self.line_and_column(*call).0.to_string()),
             Question::Column(call) => Ok(self.line_and_column(*call).1.to_string()),
-            Question::Text(path) => self.text(path.as_str()).ok_or(Error::NotIncluded),
+            Question::Text(path) => self
+                .contents(path.as_str())
+                .and_then(|it| String::from_utf8(it.to_vec()).ok())
+                .ok_or(Error::NotIncluded),
+            Question::Bytes(path) => self
+                .contents(path.as_str())
+                .and_then(|it| String::from_utf8(it.escape_ascii().collect()).ok())
+                .ok_or(Error::NotIncluded),
             _ => Ok(String::from(self.path)),
         }
     }
@@ -200,10 +207,10 @@ impl<'a> Whereabouts<'a> {
         self.breaks.line_and_column(span.start() as usize)
     }
 
-    fn text(&self, path: &str) -> Option<String> {
-        for (written, text) in self.included {
+    fn contents(&self, path: &str) -> Option<&'a [u8]> {
+        for (written, contents) in self.included {
             if written.as_str() == path {
-                return Some(text.clone());
+                return Some(contents.as_slice());
             }
         }
         None
