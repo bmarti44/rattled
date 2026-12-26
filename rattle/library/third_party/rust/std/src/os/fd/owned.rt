@@ -1,6 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: a program that goes wrong hears why.
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it takes the system's calls and numbers from `os::system`.
 
 use core::mem::ManuallyDrop;
 use crate::fmt::{self, Debug, Formatter};
@@ -8,7 +8,7 @@ use crate::io::{self, Error};
 use crate::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, RawFd};
 use crate::os::system;
 
-const F_DUPFD_CLOEXEC: u32 = 1030;
+const F_DUPFD_CLOEXEC: u32 = system::numbers::F_DUPFD_CLOEXEC;
 
 /// A copy doesn't take the place of a standard stream that is closed.
 const FIRST_COPY: u32 = 3;

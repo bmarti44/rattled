@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the system from `System.Chosen`.
 
 -- An open file is a session: its `openat`, the calls on the descriptor that it gave, and its `close`.
 --
@@ -10,6 +11,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ
 from Prim.Native.String use String
+from Rattle.std.specs.System.Chosen use AT_FDCWD
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Known use MayBe, Session
 from RattleDescriptions.Io.Sessions use Log, OfLastStep, Preserves, history, is_start, then_call
@@ -83,7 +85,7 @@ as_a_stream _ _ = misused
 abbrev pub are_here : (arguments : List ℕ) → Bool
 are_here [] = true
 are_here [ _ ] = true
-are_here (directory ∷ next ∷ rest) = eqb directory 0xffffff9c && are_here (next ∷ rest)
+are_here (directory ∷ next ∷ rest) = eqb directory AT_FDCWD && are_here (next ∷ rest)
 
 abbrev pub without_opening : Naming → (is_start : Bool) (arguments : List ℕ) → Stage
 without_opening by_path _ arguments = cond (are_here arguments) over misused

@@ -1,7 +1,7 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
 // and `fs::write` uses `CREATING` too.
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it takes the system's calls and numbers from `os::system`.
 
 //! Each file owns its part of the program's log of system calls, so threads use theirs independently.
 //!
@@ -29,18 +29,18 @@ use crate::os::system;
 use crate::string::String;
 use crate::vec::Vec;
 
-pub(super) const AT_FDCWD: u32 = 0xffff_ff9c;
+pub(super) const AT_FDCWD: u32 = system::numbers::AT_FDCWD;
 
 pub(super) const O_WRONLY: u32 = 0o1;
 pub(super) const O_RDWR: u32 = 0o2;
-pub(super) const O_CREAT: u32 = 0o100;
-pub(super) const O_TRUNC: u32 = 0o1000;
+pub(super) const O_CREAT: u32 = system::numbers::O_CREAT;
+pub(super) const O_TRUNC: u32 = system::numbers::O_TRUNC;
 
 /// `O_RDONLY | O_NOCTTY | O_CLOEXEC`
-pub(super) const READING: u32 = 0x8_0100;
+pub(super) const READING: u32 = system::numbers::O_CLOEXEC + system::numbers::O_NOCTTY;
 
 /// That, and `O_WRONLY | O_CREAT | O_TRUNC`.
-pub(super) const CREATING: u32 = 0x8_0341;
+pub(super) const CREATING: u32 = READING + O_WRONLY + O_CREAT + O_TRUNC;
 
 /// An open file, which closes when it is dropped. Under a claim, a contract sees every call on it.
 pub struct File {

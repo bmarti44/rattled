@@ -38,6 +38,7 @@
 
 pub mod fs;
 pub mod net;
+pub(crate) mod numbers;
 
 /// Only unconfined code can call this.
 #[partial]

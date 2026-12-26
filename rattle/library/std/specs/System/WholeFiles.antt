@@ -6,7 +6,7 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Text.Utf8 use IsUtf8
-from Rattle.std.specs.System.Chosen use Appends, request
+from Rattle.std.specs.System.Chosen use AT_FDCWD, Appends, request
 from Rattle.std.specs.System.Descriptors use IsReading as IsReadingOn, ReadsRest
 from Rattle.std.specs.System.Fs.Clauses use IsPath
 from Rattle.std.specs.System.Fs.Control use Options, flags, no_options
@@ -20,7 +20,7 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
--- ---- How each opens its path. `0xffffff9c` is the working directory, for a path that starts from there.
+-- ---- How each opens its path. `AT_FDCWD` is the working directory, for a path that starts from there.
 
 abbrev pub to_read : Options
 to_read = record no_options { read = true }
@@ -30,12 +30,12 @@ abbrev pub to_write : Options
 to_write = record no_options { write = true; create = true; truncate = true }
 
 abbrev pub opening_to_read : (path : List ℕ) → SystemRequest
-opening_to_read path = request "openat" [ 0xffffff9c, flags to_read, 0 ] [ path ++ [ 0 ] ]
+opening_to_read path = request "openat" [ AT_FDCWD, flags to_read, 0 ] [ path ++ [ 0 ] ]
 
 -- A new file has the mode `0o666`, less what the umask takes away.
 abbrev pub opening_to_write : (path : List ℕ) → SystemRequest
 opening_to_write path =
-    request "openat" [ 0xffffff9c, flags to_write, to_write.mode ] [ path ++ [ 0 ] ]
+    request "openat" [ AT_FDCWD, flags to_write, to_write.mode ] [ path ++ [ 0 ] ]
 
 -- ---- One path from its `openat` to its `close`
 

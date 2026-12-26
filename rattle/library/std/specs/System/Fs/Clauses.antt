@@ -5,6 +5,7 @@
 -- What the clauses of `File`, `StdinSession` and `StdoutSession` say.
 
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from Rattle.std.specs.System.Chosen use AT_FDCWD, CREATING, OPENING, PATH_MAX
 pub from Rattle.std.specs.System.Chosen use may_open
 from Rattle.std.specs.System.Files use AreFiles, Kept, WithFiles, open_as, over, stage_in
 from Rattle.std.specs.System.Io use StartsWith, bytes_read, count_of, decode
@@ -32,22 +33,22 @@ pub record OpenFile : Type 0 where
   pub descriptor : ℕ
   pub session : Session
 
--- Linux takes a path with no zero byte, up to a limit.
+-- The system takes a path with no zero byte, up to a limit.
 abbrev pub IsPath : (text : List ℕ) → Type 0
-IsPath text = (all (ltb 0) text ≡ true) × length text < 4096
+IsPath text = (all (ltb 0) text ≡ true) × length text < PATH_MAX
 
 -- ---- The calls
 
 abbrev pub IsOpenWith : (flags mode : ℕ) (path : List ℕ) → Exchange → Type 0
 IsOpenWith flags mode path call =
-    record { name = "openat"; arguments = [ 0xffffff9c, flags, mode ]; sent = [ path ] }
+    record { name = "openat"; arguments = [ AT_FDCWD, flags, mode ]; sent = [ path ] }
     ≡ call.request
 
 abbrev pub IsOpen : (path : List ℕ) → Exchange → Type 0
-IsOpen = IsOpenWith 0x80100 0
+IsOpen = IsOpenWith OPENING 0
 
 abbrev pub IsCreate : (path : List ℕ) → Exchange → Type 0
-IsCreate = IsOpenWith 0x80341 0x1b6
+IsCreate = IsOpenWith CREATING 0x1b6
 
 pub record IsRead (descriptor size : ℕ) (call : Exchange) : Type 0 where
   pub request : record { name = "read"; arguments = [ descriptor, size ]; sent = [] } ≡ call.request

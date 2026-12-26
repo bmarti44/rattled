@@ -1,18 +1,19 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it takes the system's calls and numbers from `os::system`.
 
 //! A file's other system calls, which are proved by hand. Each returns Linux's answer.
 
 use crate::fs::File;
 use crate::intrinsics;
 use crate::io::{self, Errno};
+use crate::os::system::numbers;
 
 pub(super) const SEEK_SET: u32 = 0;
 pub(super) const SEEK_CUR: u32 = 1;
 pub(super) const SEEK_END: u32 = 2;
 
-const EOVERFLOW: u16 = 75;
+const EOVERFLOW: u16 = numbers::EOVERFLOW as u16;
 
 impl File {
     #[partial]
