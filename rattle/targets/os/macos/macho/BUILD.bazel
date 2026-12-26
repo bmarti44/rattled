@@ -1,0 +1,25 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it depends only on what the crate uses.
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+# Writes the Mach-O file of an executable for arm64 macOS.
+rattle_library(
+    name = "arm64_macho",
+    proves_on_build = False,
+    logic = "//compiler:front_logic",
+    threads = 8,
+    deps = [
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//library/std",
+    ],
+)
+
+theorem_test(
+    name = "arm64_macho_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":arm64_macho",
+)
