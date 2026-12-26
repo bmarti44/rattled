@@ -79,7 +79,8 @@ def rust(tree):
     """AnTT's sources that rustfmt would write differently. It says so in seconds, and a crate's tests can take an hour."""
     files = [tree.root / file for file in tree.changed if re.fullmatch(r"antt/(crates|kernels|tools)/.*\.rs", file)]
     files = [file for file in files if file.is_file() and not file.is_symlink()]
-    return tree.run(["rustfmt", "--check", *files], "antt") if files else []
+    # Rustup would let the tree's own antt/rust-toolchain.toml say which program that is, but for a version after a `+`.
+    return tree.run(["rustfmt", f"+{pinned.rust()}", "--check", *files], "antt") if files else []
 
 
 def workflows(tree):

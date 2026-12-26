@@ -199,6 +199,18 @@ class PlantedFaults(unittest.TestCase):
         self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn  spaces() {}\n")
         self.assertEqual(self.check(), "FAIL rust")
 
+    def test_a_formatter_that_the_tree_brings_along(self):
+        ran = Path(self.scratch.name) / "ran"
+        (self.copy / "antt/mine/bin").mkdir(parents=True)
+        (self.copy / "antt/mine/lib").mkdir()
+        for name in ("rustc", "rustfmt"):
+            (self.copy / "antt/mine/bin" / name).write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+            (self.copy / "antt/mine/bin" / name).chmod(0o755)
+        (self.copy / "antt/rust-toolchain.toml").write_text(f'[toolchain]\npath = "{self.copy.resolve()}/antt/mine"\n')
+        self.append("antt/crates/antt-bytes/src/lib.rs", "fn  spaces() {}\n")
+        self.assertIn("rust", self.check())
+        self.assertFalse(ran.exists())
+
     def test_broken_crate(self):
         self.append("antt/crates/antt-bytes/src/lib.rs", "// Changed by the Rattled project.\nfn unused() {}\n")
         self.assertEqual(self.check(crates=True), "FAIL crates")

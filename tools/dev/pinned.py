@@ -6,6 +6,7 @@ They go to a cache folder of the user's own, so nothing else on the machine chan
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -86,6 +87,11 @@ def missing():
 
 def cargo():
     return FOLDER / "cargo/bin/cargo"
+
+
+def rust():
+    """The version of Rust that this checkout names."""
+    return re.search('^channel = "(.+)"$', (ROOT / "antt/rust-toolchain.toml").read_text(encoding="utf-8"), re.MULTILINE)[1]
 
 
 def environment():
