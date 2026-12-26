@@ -69,6 +69,7 @@ logic(
         "//logic/triples": "RattleTriples",
         "//logic/ownership": "RattleOwnership",
         "//logic/specs": "RattleSpecs",
+        "//logic/macos/calls": "RattleMacos",
         "//logic/linux/signatures": "RattleLinuxSignatures",
         "//logic/descriptions": "RattleDescriptions",
         "//logic/generated": "RattleGenerated",

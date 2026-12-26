@@ -1,15 +1,15 @@
 {
   "name": "RattleLinuxSignatures",
   "mounts": {
-    "RattleGuarantees": "../../guarantees",
+    "RattleCallTable": "../../linux/table",
+    "RattleDenotation": "../../semantics/denotation",
+    "RattleIntegers": "../../semantics/integers",
     "RattleLanguage": "../../semantics/language",
+    "RattleLinux": "../../linux/calls",
+    "RattleMacos": "../../macos/calls",
     "RattleSpecs": "../../specs",
     "native": "../../../antt/lib/native",
     "std": "../../../antt/lib"
   },
-  "native-extensions": [
-    "nat",
-    "char",
-    "string"
-  ]
+  "native-extensions": ["nat", "char", "string"]
 }
