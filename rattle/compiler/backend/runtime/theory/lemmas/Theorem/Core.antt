@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: no import has the name of the library `X86`.
+-- Changed by the Rattled project: no import has the name of the library `X86`, and a routine
+-- starts a process.
 
 -- A linked program starts as the theorem about executables needs.
 
@@ -254,6 +255,8 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
                 rw (compiled.names_calls row.name) (provides (has_calls.0 row member has));
             exit_group = λ has. rw (compiled.names_calls "exit_group") (provides (has_calls.1 has));
             report = λ has. rw (compiled.names_calls "report") (provides (it.report has));
+            process = λ has.
+                rw (compiled.names_calls "start_process") (provides (it.process has));
           };
           has_enough = runtime.has_enough mapped.instances mapped.launch size;
           has_descriptors = λ region known bytes origin callee updates holds has_image is_public.

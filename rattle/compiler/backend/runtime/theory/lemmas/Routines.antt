@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine may use what its call allows as an answer.
+-- Changed by the Rattled project: a routine may use what its call allows as an answer, and one
+-- starts a process.
 
 -- Each routine does what its MIR operation needs.
 
@@ -16,7 +17,7 @@ from Rattle.assembler.types use R8, R9, Rax, Rcx, Rdi, Rdx, Rsi, Rsp
 from Rattle.linux.specs.Lemmas.Listed use find_indirect
 from Rattle.linux.specs.Lemmas.Operands use
     IsListed, counts_in, find_transfer, for_rows, is_a_row, is_indirect, is_the_exit, is_the_report,
-    itself, service_for, which_row
+    is_the_start, itself, service_for, which_row
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime_theory.specs.Built use IsBuilt
 from Rattle.runtime_theory.specs.Lemmas.Asking use asks, asks_reading, gets, on_result
@@ -24,6 +25,7 @@ from Rattle.runtime_theory.specs.Lemmas.Bridge use At, shows_itself
 from Rattle.runtime_theory.specs.Lemmas.Messages use
     at_back, header_is_shared, in_front, indirect_is_named, never_exits, own_list_is_shared,
     uses_list
+from Rattle.runtime_theory.specs.Lemmas.Process use does_start
 from Rattle.runtime_theory.specs.Lemmas.Report use does_report
 from Rattle.runtime_theory.specs.Lemmas.Requests use HasFrame, Returning
 from Rattle.runtime_theory.specs.Lemmas.Routines.Regions use does_map, does_spawn
@@ -524,6 +526,11 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       does_report built region known start values operands held (refl, refl)
         (holds_operands "report" operands values (same_six operands values passes) called) has
         called.0 (has_whole_frame "report" values called) (gives_word "report" values)
+  does_call operands values is_the_start (has, _) passes called =
+      does_start built region known start values operands held (refl, refl)
+        (holds_operands "start_process" operands values (same_six operands values passes) called)
+        has called.0 (has_whole_frame "start_process" values called)
+        (gives_word "start_process" values)
   does_call operands values is_the_exit (has, _) passes called = (λ _ never. cc only never,
       λ _ _ _. (λ _ never. cc only never,
         λ _ footprint _ found.

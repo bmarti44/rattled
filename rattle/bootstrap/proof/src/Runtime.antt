@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine starts a process.
 
 -- The backend's runtime is the one that the compiler's theorem asks for, and it can be linked.
 
 pub mod Drafts
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.String use String
 from Rattle.base.specs.Item use item_id
 from Rattle.link.specs.Link use IsPlaceable
 from Rattle.object.specs.Code use AreInside
@@ -18,7 +20,7 @@ from Rattle.object.types use
     symbol-Symbol as Symbol
 from Rattle.runtime.specs.Inputs use bounds_symbol
 from Rattle.runtime.specs.Object use
-    CountsReserve, HasIfWanted, HasReport, IsRoutineOf, IsRuntimeWith, routine_for
+    CountsReserve, HasIfWanted, HasNamed, IsRoutineOf, IsRuntimeWith, routine_for
 from RattleBehavior.Budget use RuntimeConfig
 from RattleLanguage.Options use all
 from RattleLanguage.Proofs.Options use bind_found, only_if_found
@@ -26,9 +28,10 @@ from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil, Any-cons, Any-head, 
 from RattleLemmas.Quantifiers use All, AllPairs, Any
 from RattleLemmas.Text use codes
 from RattleLinux.SystemCalls use Entry, allowed
+from RattleListing.Listing use Fragment
 from RattleMini.Runtime use
-    Listed, are_distinct, assemble_all, calls_among, defines, is_known, is_linkable, is_own,
-    listings, reserve, runtime_definitions, table_space, with_fixed, with_report
+    Listed, are_distinct, assemble_all, calls_among, defines, if_wanted, is_known, is_linkable,
+    is_own, listings, reserve, runtime_definitions, table_space, with_fixed
 from RattleMini.Runtime.Drafts use assembled
 from RattleMiniProof.Runtime.Drafts use assembled_meets, meaning
 from native.Bool use eqb
@@ -91,12 +94,12 @@ mod _ (wanted : ℕ → Bool) (whole : List Definition) where
           All-cons (λ other. HasIfWanted wanted whole (routine_for other)) it rest
             (λ never. absurd (cc only (never, is_unwanted))) (later (rw is_unwanted at provided))
 
-  has_report : (test : Bool) (rest : Listed)
-      → wanted (item_id [ codes "report" ]) ≡ test
-      → AreProvided whole (with_report wanted test rest)
-      → HasReport wanted whole × AreProvided whole rest
-  has_report true _ _ provided = (λ _. provided.0, provided.1)
-  has_report false _ is_unwanted provided =
+  has_named : (name : String) (code : Fragment) (test : Bool) (rest : Listed)
+      → wanted (item_id [ codes name ]) ≡ test
+      → AreProvided whole (if_wanted wanted name code test rest)
+      → HasNamed name (meaning code) wanted whole × AreProvided whole rest
+  has_named _ _ true _ _ provided = (λ _. provided.0, provided.1)
+  has_named _ _ false _ is_unwanted provided =
       (λ never. absurd (cc only (never, is_unwanted)), provided)
 
 Any-before : (P : Definition → Type 0) (xs ys : List Definition) → Any P xs → Any P (xs ++ ys)
@@ -140,7 +143,8 @@ is_runtime wanted main defaults definitions found counts more imports =
       provides whole (listings wanted main defaults.stack_size) routines has_routines
         λ P it. fixed P (past_fixed routines P it) in
     let (start, (panic, (map, (unmap, (remap, (spawn, (wait, (wake, rest)))))))) = provided in
-    let (report, calls) = has_report wanted whole _ (calls_among wanted allowed) refl rest in
+    let (report, others) = has_named wanted whole "report" _ _ _ refl rest in
+    let (process, calls) = has_named wanted whole "start_process" _ _ _ refl others in
     (record {
       tables = table_space;
       has_page = omega;
@@ -179,6 +183,7 @@ is_runtime wanted main defaults definitions found counts more imports =
             };
           });
       report = report;
+      process = process;
       calls = has_calls wanted whole allowed calls;
       settings = fixed _ (0, _, omega, refl, (refl, refl));
       input_bounds = fixed _ (1, _, omega, refl, (refl, refl));

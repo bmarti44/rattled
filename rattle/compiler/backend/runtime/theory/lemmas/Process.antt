@@ -1,0 +1,157 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The routine that starts a process asks for a `fork`, and gives its answer back. That is never 0,
+-- so the branch to the child's code isn't taken, and nothing is shown of that code.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Follows use Chip, core_of
+from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core, set_register
+from Rattle.assembler.types use Rax, Rdi, Rsi
+from Rattle.linux.specs.Lemmas.Services use process_start
+from Rattle.runtime.specs.Routines use LeavesChild, StartProcessCode
+from Rattle.runtime_theory.specs.Built use IsBuilt
+from Rattle.runtime_theory.specs.Lemmas.Asking use asks, on_result
+from Rattle.runtime_theory.specs.Lemmas.Bridge use At, shows_itself
+from Rattle.runtime_theory.specs.Lemmas.Requests use
+    Goal, HasFrame, IsBack, IsRequest, Returning, in_frame, requests_with, resume, returns,
+    same_word, task_of
+from Rattle.runtime_theory.specs.Lemmas.Runs use Performs, Site, falls_through, labeled, plainly
+from Rattle.runtime_theory.specs.Lemmas.SystemCalls use AreHeld
+from Rattle.runtime_theory.specs.Lemmas.Threads use site_of
+from Rattle.runtime_theory.specs.Linux use to_start_process
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
+from RattleDenotation.Platform use Footprint
+from RattleFunction.Operations use IsShared
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Syntax use i64, u64
+from RattleLanguage.Value use Value, fits, from_bits, int, ptr
+from RattleLinux.SystemCalls use start_process
+from RattleLinux.Translation use no_load
+from RattleMemory.Memory use Memory
+from RattleThreads.Build use Build, Region
+from RattleThreads.Kernel use Transfer
+from RattleThreads.Stubs use
+    AllShared, DoesCall, Knowledge, MayAnswer, ReturnsValue, scratch_of, transfer_of, with_built
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev start_words : Core → List ℕ
+start_words start = [ 57, start.register Rdi, start.register Rsi ]
+
+abbrev start_of : Core → Transfer
+start_of start = process_start (start.register Rdi) (start.register Rsi)
+
+-- ## The code
+
+mod _ (site : Site) {scratch : ℕ → Bool} {start : Core} (frame : HasFrame scratch start) where
+  abbrev AfterStart : (result : ℕ) → Goal
+  AfterStart result pc s =
+      ¬ (result ≡ 0) → Returning site.image scratch start (λ it. it ≡ result) pc s
+
+  runs_start :
+      Performs
+        (task_of site scratch (IsRequest site.image scratch (start_words start) AfterStart))
+        StartProcessCode start
+  runs_start = labeled λ child.
+      requests_with refl λ result other _ same _ _ code is_parent.
+        let answers : Performs
+            (task_of site scratch (IsBack start λ it. it ≡ result))
+            (LeavesChild child)
+            (resume result other (set_register Rax 57 start)) =
+          plainly (
+            falls_through refl (grind_qf only is_parent) (
+              returns frame
+                (refl, refl, same_word start.bytes other.bytes same (in_frame frame _ omega))
+                refl)) in
+        answers.from code
+
+never_zero : (result : ℤ) → MayAnswer start_process result → ¬ (result ≡ pos 0)
+never_zero _ (_, _, _, same, allowed) is_zero = false≢true (rw (same ∙ is_zero) at allowed)
+
+-- ## What Linux finds
+
+mod _ (start : Core) (memory : Memory) (word : ℕ → ℕ)
+    (are_passed : (word 0 ≡ start.register Rdi) × (word 1 ≡ start.register Rsi)) where
+  abbrev FindsStart : List Value → Footprint → Type 0
+  FindsStart operands it =
+      AllShared memory it.sent
+      × AllShared memory it.filled
+      × (some (start_of start)
+        ≡ some
+          (with_built [] (start_process.header operands, no_load) (transfer_of "start_process" it)))
+
+  start_is_named : (operands : List Value)
+      → AreHeld operands memory word
+      → IsShared memory (start_process.header operands).start
+        × ((header list : Bytes) (footprint : Footprint)
+            → start_process.footprint header list operands ≡ some footprint
+            → FindsStart operands footprint)
+  start_is_named [ ptr block, int u64 (pos size) ] holds =
+      let (is_block, is_shared) = holds 0 (ptr block) omega refl in
+      let is_size = holds 1 (int u64 (pos size)) omega refl in
+      (is_shared,
+        λ _ _ footprint found.
+          let (has_bytes, same) = only_if_found (ltb 0 size) _ found in
+          let is_full : eqb size 0 ≡ false = grind_qf only has_bytes in
+          subst (FindsStart [ ptr block, int u64 (pos size) ]) same
+            (λ _ _ never. cc only never, λ _ _ never. cc only never,
+              rw (sym are_passed.0 ∙ is_block, sym are_passed.1 ∙ is_size, is_full) refl))
+  start_is_named _ _ =
+      (λ _ never. cc only never, λ _ _ footprint never. absurd (none-ne-some footprint never))
+
+-- ## The routine
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (built : IsBuilt chip interface linked build) (region : Region) (known : Knowledge build)
+    (start : Cpu chip.Registers) (values : List Value) where
+  pub does_start : (operands : List Value) (held : ℕ → ℕ)
+      → let routine = Routine.system_call "start_process" in
+        let first = core_of chip start in
+        let scratch = scratch_of build region known routine values start in
+        (held 0 ≡ first.register Rdi) × (held 1 ≡ first.register Rsi)
+        → AreHeld operands known.memory held
+        → built.routines.has_call "start_process" ≡ true
+        → build.host.image.entry routine ≡ some (chip.program_counter start.registers)
+        → HasFrame scratch first
+        → ((result : ℤ) (word pc : ℕ) (s : Core)
+            → fits i64 result ≡ true
+            → word < 2 ^ 64
+            → from_bits i64 word ≡ result
+            → Returning build.host.image scratch first (λ it. it ≡ word) pc s
+            → At chip (ReturnsValue build region known routine values start (int i64 result)) pc s)
+        → DoesCall build region known routine values start "start_process" operands start_process
+  does_start operands held are_passed holds has is_at frame gives =
+      let first = core_of chip start in
+      let code = built.routines.process has in
+      let is_there =
+        some-injective _ _ (sym (built.entry (Routine.system_call "start_process") refl) ∙ is_at) in
+      let runs =
+        rw is_there at (
+          (runs_start (site_of build.host.image built.has_code code) frame).from code.meets) in
+      let (is_shared, finds) = start_is_named first known.memory held are_passed operands holds in
+      (is_shared,
+        λ header _ _. (λ _ never. cc only never,
+          λ listed footprint _ found.
+            let (sent, filled, has_transfer) = finds header listed footprint found in
+            inr (refl, sent, filled, none, λ _ never. cc only never, [], λ _. 0,
+              λ _ never. absurd (cc only never), λ _. some (start_of first),
+              λ _ _ _ _ _. has_transfer,
+              asks built _ runs to_start_process
+                (λ _ waiting. (λ _ never. cc only never, tt,
+                  λ result may.
+                    on_result built result _ waiting λ word pc s is_small is_result next.
+                      gives result word pc s may.0 is_small is_result
+                        (next λ is_zero.
+                          never_zero result may (sym is_result ∙ ap (from_bits i64) is_zero))))
+                start.registers (shows_itself built.follows start))))

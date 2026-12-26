@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine starts a process.
 
 -- The pieces are a file that Linux loads as the runtime's theorem needs.
 
@@ -335,6 +336,7 @@ still_runtime small large within (it, has_ids, has_holes) =
       wake = moved _ it.wake;
       action = moved _ it.action;
       report = λ is_wanted. moved _ (it.report is_wanted);
+      process = λ is_wanted. moved _ (it.process is_wanted);
       calls = λ k d inside is_wanted. moved _ (it.calls k d inside is_wanted);
       settings = moved _ it.settings;
       input_bounds = moved _ it.input_bounds;

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the overflow routine is an argument.
+-- Changed by the Rattled project: the overflow routine is an argument, and a routine starts a
+-- process.
 
 from RattleGenerated.Prelude use ThisTarget
 mod WithStart {𝓁 ≥ 1} ⦃this_target : ThisTarget⦄ where
@@ -11,7 +12,8 @@ from Rattle.object.specs.Object use Definition
 use Rattle.runtime.crate.needs {𝓁} as goal
 from Rattle.runtime.specs.Lemmas.Lists use any_back, any_front
 from Rattle.runtime.specs.Object use
-    HasAllowedCalls, IsCall, IsReport, breakpoint, ignore_action, routine_for, wanted_by
+    HasAllowedCalls, IsCall, IsNamed, breakpoint, ignore_action, routine_for, wanted_by
+from Rattle.runtime.specs.Routines use ReportCode, StartProcessCode
 from RattleLemmas.Proofs.Rules use elements
 from RattleLinux.Proofs use call_table
 from RattleLinux.SystemCalls use allowed
@@ -43,8 +45,13 @@ pub with_start-returns : goal.with_start-returns-goal
 with_start-returns known = λ _ meets is_breakpoint counts.
     let first = known.vec!from_array-definitions.ensures.value 1 in
     let report = known.report_if_wanted.result in
-    rw (known.new.ensures.value, known.append-2.ensures.elements, known.append.ensures.elements,
-        known.vec!from_array-definitions.ensures.value)
+    let process = known.process_if_wanted.result in
+    let calls = known.system_calls.result in
+    let before = (first ++ report) ++ process in
+    let IsReport = IsNamed "report" ReportCode in
+    let IsProcess = IsNamed "start_process" StartProcessCode in
+    rw (known.new.ensures.value, known.append-3.ensures.elements, known.append-2.ensures.elements,
+        known.append.ensures.elements, known.vec!from_array-definitions.ensures.value)
       (record {
         tables = known.args.tables;
         has_page = known.requires.1;
@@ -72,11 +79,16 @@ with_start-returns known = λ _ meets is_breakpoint counts.
         remap = (9, known.vec!routine-10.result, omega, refl,
             known.vec!routine-10.ensures.value _ known.vec!remap.ensures.value);
         report = λ is_wanted.
-            any_front IsReport (first ++ report) known.system_calls.result
-              (any_back IsReport first report (known.report_if_wanted.ensures.value is_wanted));
+            any_front IsReport before calls (
+              any_front IsReport (first ++ report) process
+                (any_back IsReport first report (known.report_if_wanted.ensures.value is_wanted)));
+        process = λ is_wanted.
+            any_front IsProcess before calls
+              (any_back IsProcess (first ++ report) process
+                (known.process_if_wanted.ensures.value is_wanted));
         calls =
-            after_others (wanted_by known.args.calls.now) (first ++ report)
-              known.system_calls.result known.system_calls.ensures.value;
+            after_others (wanted_by known.args.calls.now) before calls
+              known.system_calls.ensures.value;
         settings = (10, known.vec!settings.result, omega, refl, known.vec!settings.ensures.value);
         input_bounds = (11, known.vec!bounds.result, omega, refl, known.vec!bounds.ensures.value);
         reserve_fits = known.requires.0;

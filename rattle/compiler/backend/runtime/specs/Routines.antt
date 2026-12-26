@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine starts a process.
 
 -- The code of each routine. `theory/` shows that it does what the compiler's theorem needs.
 --
@@ -12,7 +13,7 @@ from Rattle.assembler.types use
     Above, Add, Alu, Below, BelowOrEqual, Bits32, Bits64, Bits8, Call, CallIndirect, Cmov, Cmp,
     CompareSwap, Div, Equal, Imm, Jump, JumpIf, Lea, Less, LoadAddress, Locked, Mem, Mov, MovAbs,
     NotEqual, R10, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Ret, Rsi, Rsp,
-    ShiftImm, Shl, Shr, Store, Sub, Swap, Syscall, ZeroExtend, instruction-Address as Address,
+    ShiftImm, Shl, Shr, Store, Sub, Swap, Syscall, Ud2, ZeroExtend, instruction-Address as Address,
     instruction-Register as Register
 from Rattle.object.types use
     FirstLocal, IgnoreAction, LocalsAlign, LocalsEnd, LocalsStart, PointersEnd, PointersStart,
@@ -179,6 +180,23 @@ ReportCode =
     ▹ Is (Mov R9 (Imm (pos 0)))
     ▹ Calls 328
     ▹ Is Ret
+
+-- ## Processes
+
+-- The theorem says nothing of what the child does.
+abbrev pub ChildCode : Fragment
+ChildCode = Is Ud2
+
+abbrev pub LeavesChild : Label → Fragment
+LeavesChild child =
+    Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) child
+    ▹ Is Ret
+    ▹ Binds child
+    ▹ ChildCode
+
+abbrev pub StartProcessCode : Fragment
+StartProcessCode = WithLabel λ child. Calls 57 ▹ LeavesChild child
 
 -- ## Threads
 

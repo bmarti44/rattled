@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine starts a process.
 
 -- The routines that start a program and call Linux. They are the compiler's own.
 
 pub mod Drafts
 from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String
 from Rattle.assembler.specs.Instructions use Ud2
 from Rattle.base.specs.Item use item_id
 from Rattle.link.specs.Link use suits
@@ -26,7 +28,8 @@ from RattleLinux.SystemCalls use Entry, allowed
 from RattleListing.Launch use StartCode
 from RattleListing.Listing use Fragment, Is
 from RattleListing.Routines use
-    FillsTables, MapCode, RemapCode, ReportCode, SpawnCode, UnmapCode, WaitCode, WakeCode
+    FillsTables, MapCode, RemapCode, ReportCode, SpawnCode, StartProcessCode, UnmapCode, WaitCode,
+    WakeCode
 from RattleListing.Vdso use CallCode
 from RattleMini.Runtime.Drafts use assembled
 from native.Bool use eqb, ltb
@@ -67,9 +70,12 @@ mod _ (wanted : ℕ → Bool) where
     | false ↦ calls_among rest
   ]
 
-  abbrev pub with_report : (is_wanted : Bool) → Listed → Listed
-  with_report true rest = (call_named (codes "report"), ReportCode) ∷ rest
-  with_report false rest = rest
+  abbrev pub if_wanted : String → Fragment → (is_wanted : Bool) → Listed → Listed
+  if_wanted name code true rest = (call_named (codes name), code) ∷ rest
+  if_wanted _ _ false rest = rest
+
+  abbrev pub with_named : String → Fragment → Listed → Listed
+  with_named name code = if_wanted name code (wanted (item_id [ codes name ]))
 
   abbrev pub listings : (main : Symbol) (stack_size : ℕ) → Listed
   listings main stack_size =
@@ -83,7 +89,8 @@ mod _ (wanted : ℕ → Bool) where
       ∷ (Spawn, SpawnCode (pos reserve))
       ∷ (Wait, WaitCode)
       ∷ (Wake, WakeCode)
-      ∷ with_report (wanted (item_id [ codes "report" ])) (calls_among allowed)
+      ∷ with_named "report" ReportCode
+          (with_named "start_process" StartProcessCode (calls_among allowed))
 
 abbrev pub with_fixed : List Definition → List Definition
 with_fixed routines =

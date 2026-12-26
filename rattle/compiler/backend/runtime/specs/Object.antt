@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine starts a process.
 
 -- What the runtime's object defines.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
 from Rattle.assembler.specs.Assembler use Contains, Fragment, Is, Meets
 from Rattle.assembler.types use Ud2
 from Rattle.base.specs.Item use item_id
@@ -17,7 +19,8 @@ from Rattle.object.types use
 from Rattle.runtime.specs.Inputs use IsInputBounds
 from Rattle.runtime.specs.Launch use StartCode
 from Rattle.runtime.specs.Routines use
-    FillsTables, Hole, MapCode, RemapCode, ReportCode, SpawnCode, UnmapCode, WaitCode, WakeCode
+    FillsTables, Hole, MapCode, RemapCode, ReportCode, SpawnCode, StartProcessCode, UnmapCode,
+    WaitCode, WakeCode
 from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime.types use wanted-Calls as Calls
 from RattleBehavior.Budget use RuntimeConfig
@@ -71,11 +74,19 @@ abbrev pub HasAllowedCalls : (wanted : ℕ → Bool) → List Definition → Typ
 HasAllowedCalls wanted definitions =
     All (λ it. HasIfWanted wanted definitions (routine_for it)) allowed
 
-abbrev pub IsReport : Definition → Type 0
-IsReport = IsRoutineOf (call_named (codes "report")) ReportCode
+-- The calls that have a routine of their own.
+abbrev pub IsNamed : String → Fragment → Definition → Type 0
+IsNamed name = IsRoutineOf (call_named (codes name))
+
+abbrev pub HasNamed : String → Fragment → (wanted : ℕ → Bool) → List Definition → Type 0
+HasNamed name code wanted definitions =
+    wanted (item_id [ codes name ]) ≡ true → Any (IsNamed name code) definitions
 
 abbrev pub HasReport : (wanted : ℕ → Bool) → List Definition → Type 0
-HasReport wanted definitions = wanted (item_id [ codes "report" ]) ≡ true → Any IsReport definitions
+HasReport = HasNamed "report" ReportCode
+
+abbrev pub HasProcess : (wanted : ℕ → Bool) → List Definition → Type 0
+HasProcess = HasNamed "start_process" StartProcessCode
 
 -- A `struct sigaction` whose handler is `SIG_IGN`. It lies among the code, which never changes.
 abbrev pub ignore_action : Code
@@ -115,6 +126,7 @@ pub record IsRuntime (wanted : ℕ → Bool) (main : Symbol) (defaults : Runtime
   pub wake : Provides object Wake WakeCode
   pub action : Provides object IgnoreAction (Contains ignore_action)
   pub report : HasReport wanted object.definitions
+  pub process : HasProcess wanted object.definitions
   pub calls : HasAllowedCalls wanted object.definitions
   pub settings : Any (IsSettings tables) object.definitions
   pub input_bounds : Any IsInputBounds object.definitions
