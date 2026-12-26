@@ -25,7 +25,7 @@ const IN_SOURCE: &str =
 const IN_A_FILE: &str =
     "this needs the target, so start the file with these lines, keeping its own levels. NAME is the last name of its module, such as `specs` for specs/Lib.antt or `invariants` for proofs/Invariants.antt:\n    from RattleGenerated.Prelude use ThisTarget\n    mod NAME ⦃this_target : ThisTarget⦄ where";
 
-/// Whatever a crate lists, it is only for targets with 64 bits, since no other has a name.
+/// Whatever a crate lists, it is only for targets with 64 bits, since no other has a name, and the link checks that.
 #[never_panics]
 pub fn are_listed(source: &Crate<'_>) -> bool {
     matches!(source.file(0), Some(root) if crate_attribute(root.parsed().file(), "targets").is_some())

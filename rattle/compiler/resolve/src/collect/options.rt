@@ -315,7 +315,7 @@ fn crate_is_total(root: &File<'_>) -> bool {
 }
 
 /// Whether the crate works on every target with 64 bits, and not only on this compiler's. A crate that doesn't say has
-/// goals for each width, so only its dependencies can tie it to a target.
+/// goals for each width, so this looks only at its dependencies. It doesn't look for an `asm fn`.
 fn is_for_64_bits(root: &File<'_>, dependencies: &[Interface]) -> Outcome<bool> {
     let can_be = dependencies.iter().all(|it| it.is_for_64_bits());
     let Some(attribute) = only_attribute(root, "targets")? else {

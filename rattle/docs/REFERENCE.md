@@ -56,7 +56,7 @@ Such a library can't share a name with one that our logic uses, which [`bazel/BU
 
 When a build requests a crate's theorem it checks the crate afresh after an edit. While you work on a large one, `bazel run //PACKAGE:NAME.dev` rechecks only what changed. It gives no verdict. Add `-- --only PREFIX` to check just some functions, or `-- --only PREFIX --explain` to [see what their clauses mean](THREAT_MODEL_DETAILS.md#checking-what-a-contract-says), and run `NAME.tests.dev` for its tests.
 
-A crate's root may say on which targets it works. `#![targets("64-bit")]` is for every target whose `usize` has 64 bits, and each of its dependencies has to be for all of those too. Its goals are proved for the target of the compiler that builds it. `#![targets("x86_64-linux")]` is for that target only: a compiler for another one refuses the crate. Without such a line a crate works wherever its dependencies do, but its goals have to hold for a 32-bit `usize` too.
+A crate's root may say on which targets it works. `#![targets("64-bit")]` is for every target whose `usize` has 64 bits, and each of its dependencies has to be for all of those too. Its goals are proved for every target with 64 bits, but the MIR that they are about is the one for the compiler's own target. `#![targets("x86_64-linux")]` is for that target only: a compiler for another one refuses the crate. Without such a line a crate works wherever its dependencies do, but its goals have to hold for a 32-bit `usize` too.
 
 A constant or a static that calls the library, such as `AtomicUsize::new(0)` or `size_of`, needs `const_eval = True` in its crate's rule. So does a `thread_local!`.
 
