@@ -5,10 +5,12 @@
 # is what Cargo links into it. The same inputs give the same compiler, byte for byte, so one serves every such commit.
 # It reads only git's objects, so uncommitted changes don't count, and neither do the user's settings of git. It leaves
 # out what the bootstrap doesn't read. Some of AnTT's own sources name files in its tests folders, so those count, and
-# so does what a link leads to, wherever that is.
+# so does what a link leads to, wherever that is. The get-compiler beside this script counts too, or a change to how it
+# builds would be tested with a compiler that it didn't build.
 
 set -euo pipefail
 
+recipe=$(dirname "$(realpath "$0")")/get-compiler
 cd "$(git rev-parse --show-toplevel)"
 paths=(.cargo antt x86-model rattle)
 left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/(.*/)?tests/|.*\.md$'
@@ -20,4 +22,5 @@ files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" | grep -vE 
 {
   echo "$files"
   sed -n $'s/^120000 [^\t]*\t/HEAD:/p' <<< "$files" | git cat-file --batch-check --follow-symlinks
+  git hash-object --no-filters "$recipe"
 } | git hash-object --stdin | cut -c 1-16

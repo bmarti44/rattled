@@ -106,6 +106,19 @@ esac
                 hashes.add(subprocess.run(command, cwd=folder, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 2)
 
+    def test_another_recipe_makes_another_compiler(self):
+        hashes = set()
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("compiler-inputs", "get-compiler"):
+                shutil.copy(CI / name, folder)
+            for text in ("", "\nprintf x >> build/rattle\n"):
+                with open(Path(folder, "get-compiler"), "a", encoding="utf-8") as recipe:
+                    recipe.write(text)
+                for words in ([], ["image"]):
+                    command = [Path(folder, "compiler-inputs"), *words]
+                    hashes.add(subprocess.run(command, cwd=CI, check=True, capture_output=True).stdout)
+        self.assertEqual(len(hashes), 4)
+
     def test_no_crate_reads_what_the_image_leaves_out(self):
         left_out = re.compile("".join(re.findall(r"left_out\+?='(.*)'", (CI / "compiler-inputs").read_text())))
         crates = ["antt", "rattle/compiler/antt-facade", "rattle/bootstrap/image"]

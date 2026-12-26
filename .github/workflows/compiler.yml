@@ -24,7 +24,8 @@ on:
         default: ""
   push: # with the last compiler, so that there is always one for the newest sources
     branches: [main]
-    paths: ["antt/**", "x86-model/**", "rattle/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/tests/**", "!**.md"]
+    paths: ["antt/**", "x86-model/**", "rattle/**", "!rattle/docs/**", "!rattle/examples/**", "!rattle/tests/**", "!**.md",
+      tools/ci/compiler-inputs, tools/ci/get-compiler]
   schedule:
     - cron: "23 9 1 * *" # each month from source, so that the compiler doesn't only descend from earlier ones
 
