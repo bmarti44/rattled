@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# In place of the quick generator, which has no code for ARM64 yet: a backend that declines every function.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/codegen/quick:flat",
+    only = ["specs/CodeIn.antt"],
+)

@@ -13,6 +13,8 @@ def _path(file):
 
 def _laid_out_impl(ctx):
     chosen = {_path(file): file for file in ctx.files.shared if _path(file).startswith(tuple(ctx.attr.folders))}
+    if ctx.attr.is_other:
+        chosen = {path: file for path, file in chosen.items() if path in ctx.attr.only}
     for path in ctx.attr.without:
         if path.startswith(tuple(ctx.attr.folders)) and not chosen.pop(path, None):
             fail("%s leaves out %s, which the crate doesn't have" % (ctx.label, path))
@@ -31,6 +33,8 @@ _laid_out = rule(
     implementation = _laid_out_impl,
     attrs = {
         "folders": attr.string_list(mandatory = True),
+        "is_other": attr.bool(),
+        "only": attr.string_list(),
         "own": attr.label_list(allow_files = True),
         "shared": attr.label(allow_files = True, mandatory = True),
         "without": attr.string_list(),
@@ -42,18 +46,21 @@ def _root_impl(ctx):
 
 _root = rule(implementation = _root_impl, attrs = {"srcs": attr.label()})
 
-def files_instead(crate, without = []):
+def files_instead(crate, without = [], only = None):
     """This package's files, and beside them those of the crate at other paths.
 
     Args:
       crate: the label of the crate.
       without: the paths in the crate's folder that this processor has no use for.
+      only: the only paths there that it does have a use for, if it does the whole crate in another way.
     """
     label = native.package_relative_label(crate)
     for name, folders in {"proofs": ["proofs/"], "specs": ["specs/", "lemmas/"], "src": ["src/"]}.items():
         _laid_out(
             name = name,
             folders = folders,
+            is_other = only != None,
+            only = only or [],
             own = native.glob([folder + "**" for folder in folders], allow_empty = True),
             shared = label.same_package_label(label.name + "_files"),
             visibility = ["//visibility:public"],
