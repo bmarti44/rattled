@@ -1,24 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and how C passes
+// a value is in `convention.rt`.
 
-//! Classifies a type, as the System V ABI for x86-64 does.
+//! What the two calling conventions ask about a type.
 
+use crate::convention::{Classes, MAX_CLASSIFIED};
 use layout::{Concrete, Layout, Shape, Types, View};
 use mir::{Declaration, Ty};
 
-/// The most bytes of an argument that either convention passes in registers, and of a result that C
-/// returns there.
+/// The most bytes of an argument that Rattle's convention passes in registers.
 pub const MAX_IN_REGISTERS: u64 = 16;
-
-/// What eight bytes of a value hold.
-#[derive(Clone, Copy)]
-pub enum Class {
-    Padding,
-    /// Only floats.
-    Float,
-    Integer,
-}
 
 /// All that the two conventions ask about a type.
 #[derive(Clone, Copy)]
@@ -26,8 +18,8 @@ pub struct Value {
     pub(crate) ty: Concrete,
     pub(crate) size: u64,
     pub(crate) align: u64,
-    /// They mean nothing for a value that is too large for registers.
-    pub(crate) classes: (Class, Class),
+    /// They mean nothing for a value of more than `MAX_CLASSIFIED` bytes.
+    pub(crate) classes: Classes,
     /// It is a float itself, and not a struct of one.
     pub(crate) is_float: bool,
     pub(crate) is_signed: bool,
@@ -38,11 +30,13 @@ pub struct Value {
 
 impl Value {
     pub fn word() -> Value {
+        let mut classes = Classes::new();
+        classes.mark(0, 8, false);
         Value {
             ty: Concrete::scalar(Ty::RawPointer),
             size: 8,
             align: 8,
-            classes: (Class::Integer, Class::Padding),
+            classes,
             is_float: false,
             is_signed: false,
             is_bool: false,
@@ -57,7 +51,7 @@ impl Value {
             ty,
             size: layout.size(),
             align: layout.align(),
-            classes: (Class::Padding, Class::Padding),
+            classes: Classes::new(),
             is_float: is_float(view),
             is_signed: is_signed(types, view),
             is_bool: matches!(view, View::Scalar(Ty::Bool)),
@@ -66,7 +60,7 @@ impl Value {
         if value.align > 16 {
             return None;
         }
-        if !value.is_large() {
+        if value.size <= MAX_CLASSIFIED {
             value.classify(types, ty)?;
         }
         Some(value)
@@ -88,35 +82,20 @@ impl Value {
             seen.push((offset, ty));
 
             match types.try_view(ty)? {
-                view if is_float(view) => self.mark(offset, size, Class::Float),
-                View::Scalar(_) => self.mark(offset, size, Class::Integer),
+                view if is_float(view) => self.classes.mark(offset, size, true),
+                View::Scalar(_) => self.classes.mark(offset, size, false),
                 View::MaybeUninit(inner) => pending.push((offset, inner)),
                 View::Array(..) | View::Instance(_) => {
                     let shape = types.try_shape(ty)?;
                     let tag = shape.tag();
-                    self.mark(
-                        offset.checked_add(tag.offset())?,
-                        tag.size(),
-                        Class::Integer,
-                    );
+                    self.classes
+                        .mark(offset.checked_add(tag.offset())?, tag.size(), false);
                     add_fields(shape, offset, &mut pending)?;
                 }
                 _ => return None,
             }
         }
         Some(())
-    }
-
-    fn mark(&mut self, offset: u64, size: u64, class: Class) {
-        if size == 0 {
-            return;
-        }
-        if offset < 8 {
-            self.classes.0 = merge(self.classes.0, class);
-        }
-        if offset.saturating_add(size) > 8 {
-            self.classes.1 = merge(self.classes.1, class);
-        }
     }
 }
 
@@ -126,13 +105,6 @@ fn layout_of(types: &mut Types<'_>, ty: Concrete) -> Option<Layout> {
         return None;
     }
     types.layout(ty).ok()
-}
-
-fn merge(old: Class, new: Class) -> Class {
-    match old {
-        Class::Integer => old,
-        Class::Padding | Class::Float => new,
-    }
 }
 
 fn add_fields(shape: &Shape, start: u64, out: &mut Vec<(u64, Concrete)>) -> Option<()> {
