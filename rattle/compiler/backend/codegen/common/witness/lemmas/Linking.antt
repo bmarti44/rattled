@@ -11,7 +11,8 @@ from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌
 from Rattle.assembler.specs.Follows use Follows
 from Rattle.assembler.specs.Loaded use HasText, IsLoaded
 from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip, x86_follows
-from Rattle.o3_interface.specs.Compiled use IsVersion3, TargetHost
+from Rattle.o3_interface.specs.Compiled use TargetHost
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.o3_witness.specs.Lemmas.Linking.Layout use
     address_of, cache_address, cache_bytes, constants_fit, has_code, has_constants, has_no_stubs,
     has_return, has_routine, has_trap, linked, nothing_follows, settings_are_there, settings_hold,

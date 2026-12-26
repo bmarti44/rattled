@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `IsVersion3` is in `Host`.
 
 -- A line that names a symbol reaches it directly, or by a stub.
 
@@ -14,7 +15,7 @@ from Rattle.flat_machine.specs.Lines use
 from Rattle.o3_bytes.specs.Behaves use From
 from Rattle.o3_bytes.specs.Lemmas.Stubs use
     branches_by_stub, calls_by_stub, jumps_by_stub, loads_by_stub
-from Rattle.o3_interface.specs.Compiled use IsVersion3
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.object.specs.Code use distance, fill, is_near, little_endian, overwrite, width
 from Rattle.object.specs.Stubs use jump_end
 from Rattle.object.types use relocation-Field as Field, symbol-Symbol as Symbol

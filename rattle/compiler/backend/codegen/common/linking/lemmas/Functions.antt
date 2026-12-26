@@ -13,7 +13,8 @@ from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip
 from Rattle.linked.specs.Foreign use HoldsForeign
 from Rattle.linked.specs.Lemmas.Optimized.Ways use direct_code_implements
 from Rattle.linked.specs.Objects use Choices, FitsBackend, HoldsCode, HoldsFunction
-from Rattle.o3_interface.specs.Compiled use IsVersion3, TargetHost
+from Rattle.o3_interface.specs.Compiled use TargetHost
+from Rattle.o3_interface.specs.Host use IsVersion3
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime_theory.specs.Built use HasDescriptors
 from Rattle.runtime_theory.specs.Lemmas.Memory.File use image_has_code
