@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
--- The proofs of `fs/file/other_calls.rt`, but for `call_read_entries`.
+-- The proofs of `fs/file/other_calls.rt`.
 from Rattle.std.specs.System.Chosen use
     IsCall, named, read_at_call, request, sync_call, sync_data_call, sync_numbers, write_at_call
 from RattleGenerated.Prelude use ThisTarget

@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: this was in `OtherCalls.antt`.
 
--- The proof of `call_read_entries` in `fs/file/other_calls.rt`. Each system asks for a directory's entries in its own way.
+-- The proof of `fs/file/listing.rt`. Each system asks for a directory's entries in its own way.
 from Rattle.std.specs.System.Chosen use IsCall, named, request
 from RattleGenerated.Prelude use ThisTarget
 mod Listing {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -74,9 +74,9 @@ from std.Option use none
 from std.Path use refl, ◌≡◌
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  pub fs-file-other_calls-impl-File-call_read_entries-by_hand : goals.fs-file-other_calls-impl-File-call_read_entries
-  fs-file-other_calls-impl-File-call_read_entries-by_hand G B x uses _ _ =
-      let used = goals.fs-file-other_calls-impl-File-call_read_entries-uses in
+  pub fs-file-listing-impl-File-call_read_entries-by_hand : goals.fs-file-listing-impl-File-call_read_entries
+  fs-file-listing-impl-File-call_read_entries-by_hand G B x uses _ _ =
+      let used = goals.fs-file-listing-impl-File-call_read_entries-uses in
       let K = known_by G B.callees used uses in
       let has = use_among G B.callees used uses in
       let fact = fact_among G B.callees used uses in
@@ -87,8 +87,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       let File = types.fs-file-File-name x.File-ghosts in
       let file_type : OwnsAs File (file_definition (concrete_of File) ghost) =
         as_file (has contracts.fs-file-File-ownership refl) in
-      implementing_listed src.fs-file-other_calls-impl-File-call_read_entries []
-        private.fs-file-other_calls-impl-File-call_read_entries-contract none B x K refl refl
+      implementing_listed src.fs-file-listing-impl-File-call_read_entries []
+        private.fs-file-listing-impl-File-call_read_entries-contract none B x K refl refl
         λ permitted (a, _) whole_token t lasts suits. do
           let instance calm = entered B t suits
           let τ = halved whole_token
