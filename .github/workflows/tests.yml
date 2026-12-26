@@ -1,13 +1,14 @@
 # Runs upstream's Bazel tests with the commit's own compiler, and builds all else that `bazel test`
 # would, since that checks proofs too: everything on 21 machines, or the named targets on one. It
 # records a result for each. All use one build of the compiler. With everything, the build of the
-# processor's model, the check of the reference and the reference's tests run too, and AnTT's own gate
-# if the commit's AnTT isn't main's. The last job passes if all of that has, and runs the tests that a
-# part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that job if a change touches
-# one of upstream's folders, or what this runs through.
+# processor's model, the check of the reference and the reference's tests run too, the proofs of ARM64's
+# crates, and AnTT's own gate if the commit's AnTT isn't main's. The last job passes if all of that has,
+# and runs the tests that a part had no AVX-512 for. ./dev test starts it, and ./dev merge asks for that
+# job if a change touches one of upstream's folders, or what this runs through.
 #
-# With `machine`, the same runs side by side on one large machine of our own, which has a runner with
-# that label for each of the nine jobs. tools/ci/own-machine sets it up, anew for each run.
+# With `machine`, the same runs side by side on one large machine of our own, but for ARM64's proofs. It
+# has a runner with that label for each of the other nine jobs. tools/ci/own-machine sets it up, anew for
+# each run.
 
 name: Tests
 
@@ -219,10 +220,52 @@ jobs:
           JOBS: ${{ inputs.machine && 16 || 4 }}
         run: tools/ci/measure.py reference-tests rattle/reference/tests/run.sh
 
+  # Builds the small compiler for ARM64, and proves what holds only there and the shared crates that rest on its files.
+  arm64:
+    if: ${{ !inputs.targets }}
+    needs: compiler
+    runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
+    timeout-minutes: 350
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 32
+
+      - name: Get its compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compiler.outputs.name }}
+          path: rattle/build
+
+      - name: Build the small compiler for it
+        working-directory: rattle
+        run: |
+          chmod +x build/rattle # an artifact doesn't keep that
+          target=//targets/aarch64-linux/tests:compiler
+          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
+
+      - name: Prove
+        run: |
+          targets=(//targets/cpu/arm64/... //targets/aarch64-linux:proofs)
+          tools/ci/measure.py arm64 tools/ci/tests.py 1 1 --define=target=aarch64-linux "${targets[@]}"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: arm64 # not a part, since some of its targets are also in one
+          path: |
+            results-*.json
+            arm64.json
+            profile-*.gz
+
   all-tests:
     name: all tests
     if: ${{ !inputs.targets }}
-    needs: [compiler, test, antt, model] # and it is skipped if one of them fails
+    needs: [compiler, test, antt, model, arm64] # and it is skipped if one of them fails
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
