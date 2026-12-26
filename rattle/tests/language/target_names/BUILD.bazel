@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# Each target has its own expected output.
+program_test(
+    name = "target_names",
+    output = "x86_64-linux.txt",
+    deps = ["//library/std"],
+)

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it finds unsafe code, and an error for Rattle's own syntax in a
-// fragment, and `include_bytes!`.
+// fragment, and `include_bytes!`. What `cfg` answers about the target is a file of its own.
 
 //! Expands `macro_rules!` and `cfg`. This crate is proved safe. It has no spec but
 //! `SavedToken`'s format, and is tested on programs.
@@ -38,6 +38,7 @@ mod rs_text;
 mod rules;
 mod saved;
 mod splice;
+mod target;
 mod token;
 mod trace;
 mod transcribe;
