@@ -9,8 +9,8 @@
     },
     "measured": {
       "since": null,
-      "failed": 16,
-      "tried": 78,
+      "failed": 54,
+      "tried": 227,
       "status": "solved"
     }
   },
@@ -27,7 +27,7 @@
     "measured": {
       "since": "2026-12-23T00:07:26-05:00",
       "failed": 0,
-      "tried": 77,
+      "tried": 205,
       "status": "solved"
     }
   },
@@ -41,8 +41,8 @@
     },
     "measured": {
       "since": null,
-      "failed": 20,
-      "tried": 58,
+      "failed": 114,
+      "tried": 220,
       "status": "solved"
     }
   },
@@ -56,8 +56,8 @@
     },
     "measured": {
       "since": null,
-      "failed": 15,
-      "tried": 55,
+      "failed": 57,
+      "tried": 193,
       "status": "solved"
     }
   },
@@ -72,10 +72,10 @@
     "since": "2026-12-23T12:15:00-05:00",
     "test": "tools/dev/test_learn.py",
     "measured": {
-      "since": "2026-12-23T11:00:00-05:00",
-      "failed": 0,
-      "tried": 2,
-      "status": "measuring"
+      "since": "2026-12-23T12:15:00-05:00",
+      "failed": 96,
+      "tried": 254,
+      "status": "back"
     }
   },
   {
@@ -90,9 +90,9 @@
     "test": "tools/dev/test_on_github.py",
     "measured": {
       "since": "2026-12-23T01:52:12-05:00",
-      "failed": 0,
-      "tried": 22,
-      "status": "solved"
+      "failed": 12,
+      "tried": 147,
+      "status": "back"
     }
   },
   {
@@ -107,9 +107,9 @@
     "test": "tools/dev/test_on_github.py",
     "measured": {
       "since": "2026-12-23T11:00:00-05:00",
-      "failed": 0,
-      "tried": 2,
-      "status": "measuring"
+      "failed": 1,
+      "tried": 102,
+      "status": "back"
     }
   }
 ]
