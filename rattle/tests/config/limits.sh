@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it says that `core` has a proof.
+# Changed by the Rattled project: it says that `core` has a proof, and that ARM64 declines at O3
+# and gets no verdict.
 
 # Builds and proves programs in each way, at type depths below and above the default. It runs the
 # executables only if its last argument is `run`.
@@ -80,12 +81,17 @@ for depth in 12 160; do
   step $depth build dev.exe --unproved app=app.rt
   cp bodies built.rtb
   step $depth build o3.exe --unproved -O3 --whole-program app=built.rti 2> notes
-  if grep -E 'declined|failed a check' notes; then exit 1; fi
+  # ARM64 has no optimizing generator yet, so it declines every function.
+  if grep 'failed a check' notes || { [ "$(uname -m)" != aarch64 ] && grep declined notes; }; then exit 1; fi
 
   step $depth contracts contracts "${logic[@]}" app.rt
   step $depth theorem theorem "${logic[@]}" --contracts contracts app.rt
   step $depth typing typing "${logic[@]}" theorem
-  step $depth verdict proved-baseline.exe "${logic[@]}" --baseline typing
+  step $depth verdict proved-baseline.exe "${logic[@]}" --baseline typing 2> notes || { cat notes; exit 1; }
+  # No theorem covers a program for ARM64, and the step has to say so there.
+  said=$(grep -c 'this is no verdict' notes || true)
+  if [ "$(uname -m)" = aarch64 ]; then due=1; else due=0; fi
+  [ $said = $due ] || { echo "$said notes instead of $due say that this is no verdict"; exit 1; }
   step $depth verdict proved-dev.exe "${logic[@]}" --no-fallback --bodies bodies typing
   step $depth verdict proved-o3.exe "${logic[@]}" -O3 --whole-program --bodies bodies typing
 
