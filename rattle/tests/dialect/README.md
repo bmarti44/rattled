@@ -374,6 +374,40 @@ It also accepts these:
 - **A generic associated type at an argument that borrows,** in a signature, where only a trait such as `Any` asks that it be `'static`.
 - **A `dyn` of a trait that binds a supertrait's type, in a bound on that trait's own parameter or associated type,** as in `trait C<P>: A where P: W<Box<dyn C<u8, X = u8>>>`.
 
+## Rust libraries
+
+A Rust library is a `rattle_library` with `proved = False` and its `crate_edition` and `crate_features`. If it has unsafe code, its root needs `#![allow(unproved_code)]`. Bazel's `http_archive` can add that line to an archive of crates.io's:
+
+```
+patch_cmds = ["sed -i '1i #![allow(unproved_code)]' src/lib.rs"],
+```
+
+Of the 100 most downloaded libraries, 21 compile so, if those of 2015 and 2018 are built as 2021. 8 of these are only for Windows. This is what stops the others. Each number says for how many of them it is in the way, in their own code or in a library that they need. Most meet several.
+
+| Of the 100 | What stops them | In its place |
+|---|---|---|
+| 46 | [A type of its own with no size](#what-has-no-size); `str`, `[T]` or a `dyn` as a trait's or a type's argument; an impl of a library's trait for one of them | A type that holds a reference or a `Box`, and an impl for that |
+| 31 | [A constant that depends on a generic parameter](#limits) | A function |
+| 29 | [A method that needs a proof](#what-still-needs-a-proof), such as an iterator's own `count` or `nth` | Leave it out, or make the impl `unsafe` if you can answer for it |
+| 29 | [A raw pointer to a `[T]`](#limits), a `str` or a `dyn` | A pointer to the first element, and a length |
+| 25 | [An override of a `final` method](#limits), such as `fold` or `clone_from` | Leave it out |
+| 18 | [Procedural macros and build scripts](../../docs/REFERENCE.md#what-is-missing) | What they write, as a file |
+| 16 | [`union`](#limits) | |
+| 16 | [`core::arch`, `asm!`](../../docs/REFERENCE.md#what-is-missing) and `#[target_feature]` | The library's own code for other processors, if it has some |
+| 14 | [`TypeId` and `type_name` of a type parameter](#limits) | A bound `T: Any` |
+| 12 | An impl for any `Pin<P>`, since `Pin` of a pointer that isn't known is no type here, and [`get_unchecked_mut` or `map_unchecked`](#limits) of one | One impl for `Pin<&mut T>` and one for `Pin<Box<T>>`, and a field marked `pin` |
+| 12 | [A cast of a function to a number or a pointer](#limits) | `ptr::fn_addr_eq`, to compare two |
+| 10 | [`repr(packed)`](../../docs/REFERENCE.md#what-is-missing) | An array of bytes |
+| 9 | [A static](../../docs/REFERENCE.md#what-is-missing) or a function with a `...` in an `extern` block | |
+| 8 | A bound on a generic associated type, such as `Trait<Of<u8> = X>`, or one for each lifetime | |
+| 5 | [A `Drop` bound](#limits) | Leave it out |
+| 5 | [`static mut`](../../docs/REFERENCE.md#what-is-missing) | An atomic or a lock |
+| 4 | A constant parameter of an `i128`, a `u128` or an enum | One of up to 64 bits |
+| 3 | [`std::process::Command`](../../docs/REFERENCE.md#what-is-missing) | |
+| 3 | `include!` | A module with a `#[path = ".."]` |
+| 2 | [`read_volatile` and `write_volatile`](../../docs/REFERENCE.md#what-is-missing) | |
+| 1 | [An own `impl AsRef<Path>`](#limits) | A method that returns the path |
+
 ## The tests
 
 These are a few of the folders here.

@@ -48,7 +48,7 @@ A new problem gets a row before anyone works on it.
 | Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L1`, `L2`, `L6`, `V18` | 5 |
 | It is hard to debug | No line numbers or backtraces, and a proved program prints nothing when its stack overflows | `D9`, `R6`, `R7`, `R13` | 5 |
 | Slow spots | For example, overflow checks can make a loop [11 times slower](https://github.com/anthropics/rattle/issues/128) | `P2`–`P5`, `R10`, `I128` | 5 |
-| It is hard to use other people's code | No package manager, and only 11 of the [100 most downloaded Rust libraries](https://github.com/Se9uencer/does-it-work-on-rattle) work | `M8`, `M9`, `L27` | 4, 5 |
+| It is hard to use other people's code | No package manager, and only 21 of the 100 most downloaded Rust libraries [compile](../rattle/tests/dialect/README.md#rust-libraries) | `M8`, `M9`, `L27`, `L30` | 4, 5 |
 | It is hard to learn | Contracts and proofs use a second language, AnTT | `M13`, `D16` | 3, 4 |
 
 These limits stay. A verdict names those that change what it promises, such as foreign code or a full stack, and points to [the threat model](../rattle/docs/THREAT_MODEL.md) for the rest:
