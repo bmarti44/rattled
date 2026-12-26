@@ -31,7 +31,7 @@ from tests import is_good, results
 HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
 NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
-STOPPED = ("EXIT CODE 124", "EXIT CODE 137")  # what `timeout` gives, the second if Bazel had to be killed
+ENDED = ("EXIT CODE 1", "EXIT CODE 3")  # Bazel's, if a build or a test failed. With any other it broke off, or was stopped.
 MINUTES = 60  # for one project with one compiler
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
@@ -140,8 +140,8 @@ def compare(folder):
         only = sorted(good[0] ^ good[1])
         kind = "upstream can't" if not good[0] else "differs" if only else "same"
         targets = [{label for label in side if label.startswith("//")} for side in (old, new)]
-        stopped = any(result["status"] in STOPPED for side in (old, new) for result in side.values())
-        if NOT_THERE in {*old, *new} or targets[0] != targets[1] or not targets[0] or stopped:
+        codes = {side["bazelisk test"]["status"] for side in (old, new) if "bazelisk test" in side}
+        if NOT_THERE in {*old, *new} or targets[0] != targets[1] or not targets[0] or codes - {*ENDED}:
             kind, only, good = "not finished", [], [set(), set()]
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
         kinds[kind] += [f"    only {SIDES[label in good[1]]}: {label}" for label in only[:10]]
