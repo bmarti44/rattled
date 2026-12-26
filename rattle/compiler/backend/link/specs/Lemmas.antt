@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: Code is new.
 
 pub mod Stubs
 pub mod Loadable
 pub mod Addresses
 pub mod Alignment
 pub mod Bytes
+pub mod Code
 pub mod Contents
 pub mod Layout
 pub mod Lists

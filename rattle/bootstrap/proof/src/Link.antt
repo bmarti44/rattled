@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine starts a process.
+-- Changed by the Rattled project: a routine starts a process; an item's condition has a third part.
 
 -- The pieces are a file that Linux loads as the runtime's theorem needs.
 
@@ -163,7 +163,7 @@ mod _ (hints : Hints) (runtime : Unit {0} → List Definition)
                 λ k d inside.
                   grind_qf only
                     ((targets (made at).contents laid.is_fine.has_its_targets).1 k d inside)),
-              (laid.is_fine.is_aligned.0, laid.is_fine.is_aligned.1));
+              (laid.is_fine.is_aligned.0, laid.is_fine.is_aligned.1), refl);
           fits = omega only (footprints, it.is_small);
           can_align = λ k d inside. omega only (
               every (λ own. align_of own.contents ≤ 4096) (λ _ laid. laid.is_fine.is_aligned.2) k d

@@ -1,0 +1,18 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the linker has to know about x86-64's code. Another processor has a file of its own.
+
+from Rattle.object.specs.Code use Code
+from Rattle.object.specs.Stubs use with_stubs
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use symbol-Symbol as Symbol
+from std.Bool use Bool, true
+
+-- Its instructions have any length, and start anywhere.
+abbrev pub has_whole_words : Symbol → Contents → Bool
+has_whole_words _ _ = true
+
+-- Code whose distances don't fit into 32 bits.
+abbrev pub far_code : Code → Code
+far_code = with_stubs

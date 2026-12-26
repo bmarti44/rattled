@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine starts a process.
+-- Changed by the Rattled project: a routine starts a process; an item's condition has a third part.
 
 -- The backend's runtime is the one that the compiler's theorem asks for, and it can be linked.
 
@@ -260,7 +260,7 @@ linkable main definitions it passes =
     record {
       is_own = own (symbol_of it) (grind_qf only passes);
       is_placeable = ((grind_qf only passes, λ _ _ never. absurd (omega only (never, no_pointers))),
-          grind_qf only passes);
+          grind_qf only passes, refl);
       has_no_pointers = is_empty _ no_pointers;
       has_bytes = grind_qf only passes;
       has_no_name = grind_qf only passes;

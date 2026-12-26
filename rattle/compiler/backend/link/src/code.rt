@@ -1,0 +1,24 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the linker has to know about x86-64's code. Another processor has a file of its own.
+
+ghost { from Rattle.link.specs.Code use far_code, has_whole_words };
+
+use object::{Code, Contents, Symbol};
+
+/// Whether instructions that start at the item's address can fill it. Those of x86-64 have any length.
+#[inline]
+pub fn has_whole_words(_symbol: Symbol, _contents: &Contents) -> bool
+    ensures { result ≡ has_whole_words _symbol _contents.now }
+{
+    true
+}
+
+/// The code for an executable that is too large for 32-bit distances.
+#[inline]
+pub fn far_code(code: &Code) -> Code
+    ensures { result ≡ far_code code.now }
+{
+    code.with_stubs()
+}

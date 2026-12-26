@@ -1,0 +1,24 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the linker's proofs need of `far_code`. Another processor has a file of its own.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.link.specs.Code use far_code, has_whole_words
+from Rattle.object.specs.Code use Code, has_near
+from Rattle.object.specs.Lemmas.Stubs use needs_no_stubs, only_grows
+from Rattle.object.types use contents-Contents as Contents-variants, symbol-Symbol as Symbol
+from native.List use length
+from std.Bool use false, true
+from std.Path use refl, ◌≡◌
+
+pub stays_near : (code : Code) → has_near code.relocations ≡ false → far_code code ≡ code
+stays_near = needs_no_stubs
+
+pub takes_more_room : (code : Code) → length code.bytes ≤ length (far_code code).bytes
+takes_more_room = only_grows
+
+pub was_whole : (symbol : Symbol) (code : Code)
+    → has_whole_words symbol (Contents-variants.Code (far_code code)) ≡ true
+    → has_whole_words symbol (Contents-variants.Code code) ≡ true
+was_whole _ _ _ = refl
