@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "program_test")
+program_test(name = "one_crate", srcs = ["one_crate.rs"], root = "one_crate.rs", crate_edition = "2024", proved = False, const_eval = True, optimize_too = True, status = 0, output = "expected.txt", deps = ["//library/std"])

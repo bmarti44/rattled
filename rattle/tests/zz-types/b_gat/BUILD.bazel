@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(name = "l_gat", srcs = ["l_gat.rs"], root = "l_gat.rs", crate_edition = "2024", proved = False, const_eval = True, deps = ["//library/std"])
+
+rattle_library(name = "b_gat", srcs = ["b_gat.rs"], root = "b_gat.rs", crate_edition = "2024", proved = False, const_eval = True, deps = ["//library/std", ":l_gat"])

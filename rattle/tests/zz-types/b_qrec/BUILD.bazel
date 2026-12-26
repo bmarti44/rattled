@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(name = "l_qrec", srcs = ["l_qrec.rs"], root = "l_qrec.rs", crate_edition = "2024", proved = False, const_eval = True, deps = ["//library/std"])
+
+rattle_library(name = "b_qrec", srcs = ["b_qrec.rs"], root = "b_qrec.rs", crate_edition = "2024", proved = False, const_eval = True, deps = ["//library/std", ":l_qrec"])
