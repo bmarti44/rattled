@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The name of the target's processor, which `cfg(target_arch = ..)` takes too. Only an `.rs` file could ask that.
+//! Another processor has its own file instead of this one.
+
+pub(super) const ARCH: &str = "x86_64";
