@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the least and greatest numbers have contracts.
 
 //! Callers that rely on each contract of an unsigned integer's arithmetic.
 
@@ -172,11 +173,23 @@ fn total(a: usize, b: usize) -> Option<usize>
     a.checked_add(b)
 }
 
+fn spans(x: u8) -> u8
+    ensures { result ≡ 255 }
+{
+    x.max(u8::max_value()) - u8::min_value()
+}
+
+fn most() -> usize
+    ensures { result ≡ 2 ^ usize_bits - 1 }
+{
+    usize::max_value()
+}
+
 fn main() -> u8
     ensures { result ≡ 0 }
 {
     let large = 0x1_0000;
-    let _values = (root(17), logarithm(9), capacity(9), is_aligned(8), total(1, 2));
+    let _values = (root(17), logarithm(9), capacity(9), is_aligned(8), total(1, 2), spans(1), most());
     let first = carries(9) && has_no_logarithm(3) && mixes(3) && shifts(5) && divides_more(4);
     let second = wraps(5) && checks(2) == 14 && refuses(large) && saturates(large) && tells(7) && divides(13);
     if first && second { 0 } else { 1 }
