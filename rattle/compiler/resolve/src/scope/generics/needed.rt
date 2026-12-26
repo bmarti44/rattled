@@ -8,12 +8,11 @@
 //! on to its functions and constants. For a parameter, `inferred::outlives` does this, but not inside a function
 //! pointer or a `dyn`.
 
-ghost { from Rattle.resolve.specs.Presence use Replaces };
 ghost { from Rattle.types.specs.Closure.Closed use HasItsTraits, HasTraits };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Results use IfOk };
 
-use crate::inferred::stands_alone;
+use crate::scope::bound::sharing::are_identical;
 use crate::scope::{Scope, identity};
 use crate::terms::{Arguments, names_outer_binder, trait_of};
 use crate::{Definitions, Error};
@@ -22,8 +21,8 @@ use types::proved::Inference;
 use types::{Head, Item, ItemKind, Items, Lifetime, Outlives, Table, Ty};
 use walk::Preorder;
 
-/// The item with these bounds too, or `None` if it has them. Of the types in `again`, it takes all bounds, since
-/// `inferred::outlives` didn't see them.
+/// The item with these bounds too, or `None` if it has them. Of the types in `again` it takes all bounds, since
+/// `inferred::outlives` saw them without the latest.
 pub(crate) fn with_needed_bounds(
     definitions: &Definitions,
     item: &Item,
@@ -32,25 +31,23 @@ pub(crate) fn with_needed_bounds(
     requires { HasTraits definitions.now.items × HasItsTraits definitions.now.items item.now }
     ensures { IfOk result (λ it. IfSome it (HasItsTraits definitions.now.items)) }
 {
-    let table = item.own_table();
-    let roots = roots_of(definitions.items(), item);
-    if !may_need(definitions.items(), table, &roots, again) {
+    let needing = needing(definitions.items(), item, again);
+    if needing.is_empty() {
         return Ok(None);
     }
 
     let (mut types, mut scope) = (Inference::new(), Scope::new(definitions, item.id()));
     scope.adopt(&mut types, item);
-    let known = scope.outlives.len();
-    let generics = item.generics();
+    let (known, generics) = (scope.outlives.len(), item.generics());
     let own = identity(
         &mut types,
         generics.lifetimes().len(),
         generics.levels().len(),
         generics.parameters().len(),
     );
-    for root in roots {
-        let whole = own.apply(&mut types, table, root);
-        scope.assume_needs(&mut types, whole, again);
+    for (ty, is_all) in needing {
+        let whole = own.apply(&mut types, item.own_table(), ty);
+        scope.assume_needs(&mut types, whole, is_all);
     }
 
     if types.take_flaw() {
@@ -63,30 +60,43 @@ pub(crate) fn with_needed_bounds(
     Ok(Some(item.with_more_outlives(&types, &scope.outlives[known..])))
 }
 
-/// The types of its header. A trait's method and its impls assume only what the trait writes.
-fn roots_of(items: &Items, item: &Item) -> Vec<Ty> {
-    let table = item.own_table();
+/// The types in its header that need more, each with whether all of its bounds count. Most items have none.
+fn needing(items: &Items, item: &Item, again: &[ItemId]) -> Vec<(Ty, bool)> {
+    let (table, mut found, mut walk) = (item.own_table(), Vec::new(), Preorder::empty());
     match item.kind() {
-        ItemKind::Function(it) if stands_alone(items, it.owner()) => {
-            table.children_at(it.ty()).to_vec()
-        }
+        ItemKind::Function(it) => walk.enter_with(table.children_at(it.ty()), false),
         ItemKind::Impl(it) => match it.implements() {
-            None => vec![it.self_ty()],
-            Some(bound) if has_members(items, table.head_at(bound)) => vec![bound],
-            Some(_) => Vec::new(),
+            None => walk.enter_with(&[it.self_ty()], false),
+            Some(bound) if has_members(items, table.head_at(bound)) => {
+                walk.enter_with(&[bound], false);
+            }
+            Some(_) => {}
         },
         ItemKind::Type(_) => {
-            let mut all = Vec::new();
             for index in 0..table.len() {
-                let ty = Ty::from_index(index);
-                if matches!(table.head_at(ty), Head::Named(_)) {
-                    all.push(ty);
-                }
+                walk.push((Ty::from_index(index), false));
             }
-            all
         }
-        _ => Vec::new(),
+        _ => {}
     }
+
+    while let Some((ty, is_all)) = walk.next() {
+        let (head, parts) = (table.head_at(ty), table.children_at(ty));
+        if let Head::Named(id) = head
+            && let Some(named) = items.find(id)
+        {
+            let (is_all, from) = (is_all || again.contains(&id), named.own_table());
+            let bounds = named.generics().outlives();
+            if bounds.iter().any(|it| is_all || !is_on_parameter(from, *it)) {
+                found.push((ty, is_all));
+            }
+        }
+        if !is_witness(head) && !matches!(item.kind(), ItemKind::Type(_)) {
+            let is_opaque = matches!(head, Head::Function { .. } | Head::Dyn);
+            walk.enter_with(parts, is_all || is_opaque);
+        }
+    }
+    found
 }
 
 /// Nothing in an impl of a marker relies on a bound.
@@ -95,39 +105,11 @@ fn has_members(items: &Items, bound: Head) -> bool {
     matches!(item.map(|it| it.kind()), Some(ItemKind::Trait(it)) if !it.is_marker())
 }
 
-/// Most items name no type with such a bound.
-fn may_need(items: &Items, table: &Table, roots: &[Ty], again: &[ItemId]) -> bool {
-    let mut walk = Preorder::empty();
-    walk.enter_with(roots, false);
-    while let Some((ty, is_all)) = walk.next() {
-        let head = table.head_at(ty);
-        if let Head::Named(id) = head
-            && let Some(named) = items.find(id)
-        {
-            let from = named.own_table();
-            for &bound in named.generics().outlives() {
-                if is_all || again.contains(&id) || !is_on_parameter(from, bound) {
-                    return true;
-                }
-            }
-        }
-        if !is_witness(head) {
-            walk.enter_with(table.children_at(ty), is_all || is_opaque(head));
-        }
-    }
-    false
-}
-
 fn is_on_parameter(table: &Table, bound: Outlives) -> bool {
     match bound {
         Outlives::Type(ty, _) => matches!(table.head_at(ty), Head::Parameter(_)),
         Outlives::Lifetime { .. } => true,
     }
-}
-
-/// `inferred::outlives` doesn't look into these.
-fn is_opaque(head: Head) -> bool {
-    matches!(head, Head::Function { .. } | Head::Dyn)
 }
 
 fn is_witness(head: Head) -> bool {
@@ -138,74 +120,66 @@ fn is_witness(head: Head) -> bool {
 }
 
 impl<'a> Scope<'a> {
-    fn assume_needs(&mut self, types: &mut Inference, whole: Ty, again: &[ItemId]) {
-        let mut walk = Preorder::new((whole, false));
-        while let Some((ty, is_all)) = walk.next() {
-            let head = types.head(ty);
-            if let Head::Named(id) = head
-                && let Some(named) = self.items().find(id)
-            {
-                self.assume_needs_of(types, named, ty, is_all || again.contains(&id));
-            }
-            if !is_witness(head) {
-                walk.enter_with(types.children(ty), is_all || is_opaque(head));
-            }
-        }
-    }
-
-    fn assume_needs_of(&mut self, types: &mut Inference, named: &Item, whole: Ty, is_all: bool) {
+    fn assume_needs(&mut self, types: &mut Inference, whole: Ty, is_all: bool) {
+        let Head::Named(id) = types.head(whole) else {
+            return;
+        };
+        let Some(named) = self.items().find(id) else {
+            return;
+        };
         let (at, from) = (Arguments::of(types, whole), named.own_table());
         for &bound in named.generics().outlives() {
-            if !is_all && is_on_parameter(from, bound) {
-                continue;
-            }
             match bound {
+                _ if !is_all && is_on_parameter(from, bound) => {}
                 Outlives::Type(declared, shorter) => {
                     let ty = self.copy_type(types, &at, from, declared);
                     self.assume_outliving(types, ty, at.instance_of(types, shorter));
                 }
-                Outlives::Lifetime { longer, shorter } => self.assume_longer(
-                    at.instance_of(types, longer),
-                    at.instance_of(types, shorter),
-                ),
+                Outlives::Lifetime { longer, shorter } => {
+                    let longer = at.instance_of(types, longer);
+                    let shorter = at.instance_of(types, shorter);
+                    self.assume_new(types, Outlives::Lifetime { longer, shorter });
+                }
+            }
+        }
+    }
+
+    fn assume_outliving(&mut self, types: &mut Inference, ty: Ty, shorter: Lifetime) {
+        let mut walk = Preorder::new(ty);
+        while let Some(part) = walk.next() {
+            match types.head(part) {
+                Head::Parameter(_) | Head::Part(_) | Head::Apply(_) => {
+                    self.assume_new(types, Outlives::Type(part, shorter));
+                }
+                Head::Named(id) if self.items().is_returned(id) => {}
+                head if is_witness(head) => {}
+                _ => {
+                    for &longer in types.lifetimes(part) {
+                        self.assume_new(types, Outlives::Lifetime { longer, shorter });
+                    }
+                    walk.enter(types.children(part));
+                }
             }
         }
     }
 
     /// A bound that names a lifetime of a `for<..>` around the type is no one's to show, as in Rust.
-    fn assume_outliving(&mut self, types: &mut Inference, ty: Ty, shorter: Lifetime) {
-        if !matches!(shorter, Lifetime::Declared(_) | Lifetime::Static) {
-            return;
-        }
-        let mut walk = Preorder::new(ty);
-        while let Some(part) = walk.next() {
-            let head = types.head(part);
-            if matches!(head, Head::Parameter(_) | Head::Part(_) | Head::Apply(_)) {
-                let bound = Outlives::Type(part, shorter);
-                if !names_outer_binder(types, part) && !self.outlives.contains(&bound) {
-                    self.cover(types);
-                    self.outlives.push(bound);
-                }
-                continue;
+    fn assume_new(&mut self, types: &Inference, bound: Outlives) {
+        let is_ours = |it| matches!(it, Lifetime::Declared(_) | Lifetime::Static);
+        let can_show = match bound {
+            Outlives::Type(ty, shorter) => is_ours(shorter) && !names_outer_binder(types, ty),
+            Outlives::Lifetime { longer, shorter } => {
+                is_ours(shorter) && matches!(longer, Lifetime::Declared(_)) && longer != shorter
             }
-            if is_witness(head) || matches!(head, Head::Named(id) if self.items().is_returned(id)) {
-                continue;
+        };
+        let is_known = self.outlives.iter().any(|it| match (*it, bound) {
+            (Outlives::Type(a, of_a), Outlives::Type(b, of_b)) => {
+                of_a == of_b && are_identical(types, &[a], &[b])
             }
-            for &longer in types.lifetimes(part) {
-                self.assume_longer(longer, shorter);
-            }
-            walk.enter(types.children(part));
-        }
-    }
-
-    fn assume_longer(&mut self, longer: Lifetime, shorter: Lifetime) {
-        let bound = Outlives::Lifetime { longer, shorter };
-        if matches!(
-            (longer, shorter),
-            (Lifetime::Declared(_), Lifetime::Declared(_) | Lifetime::Static)
-        ) && longer != shorter
-            && !self.outlives.contains(&bound)
-        {
+            (it, bound) => it == bound,
+        });
+        if can_show && !is_known {
+            self.cover(types);
             self.outlives.push(bound);
         }
     }

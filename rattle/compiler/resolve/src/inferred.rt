@@ -1,6 +1,5 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: others ask too which functions stand alone.
 
 //! What follows from a type's fields: variance, outlives bounds, what a drop uses, what its bytes
 //! hold, and marker traits.
@@ -41,7 +40,7 @@ pub(crate) use default_only::{any_lacks_default_only, spread_default_only};
 pub(crate) use facts::{Condition, Facts, Need, Rule};
 pub(crate) use known::{Known, subject_of};
 pub(crate) use marker::{Withheld, on_parameters};
-pub(crate) use outlives::{stands_alone, with_implied_lifetimes};
+pub(crate) use outlives::with_implied_lifetimes;
 pub(crate) use rounds::infer;
 pub(crate) use size::find_endless;
 use std::collections::HashSet;

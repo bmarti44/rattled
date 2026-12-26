@@ -261,7 +261,7 @@ fn implied_by(
     }
 }
 
-pub(crate) fn stands_alone(items: &Items, owner: Owner) -> bool {
+fn stands_alone(items: &Items, owner: Owner) -> bool {
     match owner {
         Owner::Module => true,
         Owner::Impl(id) => {
