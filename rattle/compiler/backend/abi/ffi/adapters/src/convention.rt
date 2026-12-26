@@ -64,9 +64,11 @@ fn merge(old: Class, new: Class) -> Class {
     }
 }
 
-/// Takes C's place for the address of a large result, which comes before the arguments.
-pub fn place_large_result(slots: &mut Slots) {
+/// Takes C's places for a large result, whose address comes before the arguments. A target where C may
+/// return one in registers gives its place in the block.
+pub fn place_large_result(slots: &mut Slots, _value: Value) -> Option<u64> {
     slots.next_word();
+    None
 }
 
 /// Takes C's places for an argument's first and second word. If the first is on the stack, all of the

@@ -15,9 +15,6 @@ use assembler::Register::{Rax, Rbx, Rsp};
 use assembler::Source::{Imm, Reg};
 use object::Code;
 
-/// Whether a program may have foreign code.
-pub const HAS_FOREIGN_CODE: bool = true;
-
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = true;
 

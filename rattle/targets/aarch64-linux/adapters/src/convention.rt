@@ -1,0 +1,172 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where C has each value on ARM64 Linux, as Arm's
+//! [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst#parameter-passing-rules)
+//! says. The names of its rules are beside the code. An adapter has all of it in a block, whose format is
+//! in the runtime's `border.rt`.
+//!
+//! | Value | C |
+//! | --- | --- |
+//! | A float, or a struct of up to four equal ones and nothing else | A float register for each, or else all on the stack |
+//! | Up to 16 bytes | The next one or two of X0 to X7, or else all on the stack |
+//! | More | The address of a copy, in the next word |
+//! | A result | Where a first argument would be, or in memory at the address in X8 |
+//!
+//! Once a value finds too few registers of its kind, no later one gets any of that kind. A variadic
+//! function gets its arguments in the same places. No padding is said to be zero, nor what is above a
+//! narrow number.
+//!
+//! The rules ask for a value's *natural alignment*, which leaves out a struct's own `align`. That is the
+//! `align` of a [`Value`] only because no struct with an `align` crosses: the crate `foreign` refuses it.
+//!
+//! Apple's systems have the same rules but for
+//! [these](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms):
+//! a number on the stack takes only its own size there, and not 8 bytes; a value that is aligned to 16
+//! bytes may start in any X register, and not only in an even one; the caller extends an argument of less
+//! than 32 bits, which an adapter does anyway; a variadic function finds all that its `...` stands for on
+//! the stack, each in 8-byte slots; and X18 belongs to the system. Nothing here does the first, the second
+//! or the fourth. For an `align(16)` of the struct itself, Apple's clang aligns integers on the stack, and
+//! Linux's doesn't.
+
+use crate::classes::Value;
+use crate::plan::{Slot, Slots, aligned};
+use runtime::border::{self, FLOATS};
+
+/// Only a struct of up to four `f64` may go in float registers, so no larger value needs its classes.
+pub const MAX_CLASSIFIED: u64 = 32;
+
+/// Where C has the address for a large result.
+pub const RESULT_ADDRESS: Slot = Slot::Stack(border::RESULT_ADDRESS);
+
+/// C has eight registers of each kind for arguments.
+const REGISTERS: u64 = 8;
+
+const MAX_FLOATS: u64 = 4;
+
+/// What a value consists of.
+#[derive(Clone, Copy)]
+pub struct Classes {
+    /// How many floats it has, and the size of each, if they are equal.
+    count: u64,
+    width: u64,
+    has_others: bool,
+}
+
+impl Classes {
+    pub fn new() -> Classes {
+        Classes {
+            count: 0,
+            width: 0,
+            has_others: false,
+        }
+    }
+
+    /// The value has a number at these bytes.
+    pub fn mark(&mut self, _offset: u64, size: u64, is_float: bool) {
+        if size == 0 {
+            return;
+        }
+        if !is_float || (self.width != 0 && self.width != size) {
+            self.has_others = true;
+        }
+        self.width = size;
+        self.count = self.count.saturating_add(1);
+    }
+}
+
+/// How many float registers a value wants. That is none if it has padding.
+fn floats_of(value: Value) -> Option<u64> {
+    let Classes {
+        count,
+        width,
+        has_others,
+    } = value.classes;
+    let is_whole = count.saturating_mul(width) == value.size;
+    if value.size > MAX_CLASSIFIED || has_others || count == 0 || count > MAX_FLOATS || !is_whole {
+        return None;
+    }
+    Some(count)
+}
+
+/// Takes C's places for a large result. Its address goes in X8, which no argument uses. Returns where the
+/// block has the result itself, if that comes in registers.
+pub fn place_large_result(_slots: &mut Slots, value: Value) -> Option<u64> {
+    if floats_of(value).is_some() {
+        Some(FLOATS)
+    } else {
+        None
+    }
+}
+
+/// Takes C's places for an argument's first and second word. All of the value follows the first. A result
+/// goes where a first argument would.
+pub fn place(slots: &mut Slots, value: Value) -> (Option<Slot>, Option<Slot>) {
+    if let Some(count) = floats_of(value) {
+        return place_floats(slots, value, count);
+    }
+    if value.is_large() {
+        // B.4: C gets the address of a copy.
+        let copy = slots.copies;
+        slots.copies = copy.saturating_add(aligned(value.size));
+        let address = place_words(slots, 8, 8);
+        return (Some(Slot::Behind(address, copy)), None);
+    }
+    words_at(place_words(slots, value.size, value.align), value.size)
+}
+
+fn place_floats(slots: &mut Slots, value: Value, count: u64) -> (Option<Slot>, Option<Slot>) {
+    let first = slots.floats as u64;
+    if first.saturating_add(count) > REGISTERS {
+        // C.3 to C.6
+        slots.floats = REGISTERS as u8;
+        return words_at(next_stack(slots, value.size, value.align), value.size);
+    }
+
+    // C.1 and C.2
+    slots.floats = slots.floats.saturating_add(count as u8);
+    let start = FLOATS.saturating_add(first.saturating_mul(8));
+    if count > 1 && value.classes.width == 4 {
+        let (_, second) = words_at(start, value.size);
+        return (Some(Slot::Singles(start, count)), second);
+    }
+    words_at(start, value.size)
+}
+
+/// Where the block has a value of up to 16 bytes that isn't all floats.
+fn place_words(slots: &mut Slots, size: u64, align: u64) -> u64 {
+    let mut first = slots.words as u64;
+    if align == 16 {
+        // C.10
+        first = first.saturating_add(first % 2);
+    }
+    let end = first.saturating_add(if size > 8 { 2 } else { 1 });
+    if end > REGISTERS {
+        // C.13
+        slots.words = REGISTERS as u8;
+        return next_stack(slots, size, align);
+    }
+
+    // C.9, C.11 and C.12
+    slots.words = end as u8;
+    first.saturating_mul(8)
+}
+
+/// C.14 to C.17
+fn next_stack(slots: &mut Slots, size: u64, align: u64) -> u64 {
+    if align == 16 {
+        slots.stack = aligned(slots.stack);
+    }
+    let start = slots.stack;
+    slots.stack = start.saturating_add(size.saturating_add(7) & !7);
+    start
+}
+
+fn words_at(start: u64, size: u64) -> (Option<Slot>, Option<Slot>) {
+    let second = if size > 8 {
+        Some(Slot::Stack(start.saturating_add(8)))
+    } else {
+        None
+    };
+    (Some(Slot::Stack(start)), second)
+}
