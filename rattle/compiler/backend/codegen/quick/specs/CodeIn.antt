@@ -1,0 +1,41 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: these definitions are apart from those in Ready.antt.
+
+-- What `compile_code` ensures of a specializer and of the code.
+
+from Rattle.flat_stages.specs.Stages use IsCodeFor
+use Rattle.object.specs.Code as Object
+from Rattle.specializer.specs.Internal.Ready use IsReady
+from Rattle.specializer.specs.Internal.View use
+    Keeps, OwesCalls, OwesNoOther, code_of, reading_of, store_of
+from Rattle.specializer.specs.Types.Specializer use Specializer
+from Rattle.specializer.types use code-Code as Code
+from RattleDenotation.Program use Program
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Types use Declarations
+from RattleSpecializer.Meaning use IsCodeOf
+
+pub record IsKept (old new : Specializer) : Type 1 where
+  pub each : (program : Program)
+      → IsReady old program
+      → IsReady new program × Keeps old new × OwesNoOther old new
+
+mod _ (old new : Specializer) (code : Code) where
+  abbrev pub ForEachMeaning : (Holds : Declarations → Function → Type 1) → Type 1
+  ForEachMeaning Holds =
+      (program : Program) (f : Function)
+      → IsReady old program
+      → IsCodeOf (store_of old) (reading_of old) (code_of code) program.declarations f
+      → Holds program.declarations f
+
+  abbrev pub OwesEachCall : Type 1
+  OwesEachCall =
+      (program : Program) (f : Function)
+      → IsReady old program
+      → IsCodeOf (store_of old) (reading_of old) (code_of code) program.declarations f
+      → OwesCalls new (code_of code)
+
+  pub record IsCodeIn (bytes : Object.Code) : Type 1 where
+    pub owes_calls : OwesEachCall
+    pub is_right : ForEachMeaning λ declarations f. IsCodeFor declarations f bytes

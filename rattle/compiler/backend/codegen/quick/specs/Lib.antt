@@ -1,8 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: IsKept and IsCodeIn have a file of their own.
 
 pub mod Adding
 pub mod Placed
+pub mod CodeIn
 pub mod Ready
 pub mod Swept
 pub mod View

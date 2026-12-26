@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: IsKept and IsCodeIn have a file of their own.
 
 -- Code that is right for the specializer after a first try is right for the one before it.
 
-from Rattle.flat.specs.Ready use IsCodeIn, IsKept
+from Rattle.flat.specs.CodeIn use IsCodeIn, IsKept
 use Rattle.object.specs.Code as Object
 from Rattle.specializer.specs.Internal.Ready use IsReady
 from Rattle.specializer.specs.Internal.View use code_of, reading_of, store_of

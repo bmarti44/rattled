@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: IsKept and IsCodeIn have a file of their own.
 
 -- What a code becomes, packed or compiled directly.
 
@@ -8,7 +9,7 @@ from Rattle.codegen.specs.Closed use arms_names, body_names, statement_names
 from Rattle.codegen.specs.Internal.Scopes use
     arms_mentions, mentions_in, name_mentions, statement_mentions
 from Rattle.codegen.specs.Lemmas.Lists use in_either, same_number
-from Rattle.flat.specs.Ready use IsCodeIn, IsKept
+from Rattle.flat.specs.CodeIn use IsCodeIn, IsKept
 from Rattle.flat.specs.Types.Backend use Backend
 from Rattle.mir.specs.Items use function_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Written-Function
