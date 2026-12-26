@@ -1,0 +1,8 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The first program for ARM64.
+
+fn main() {
+    println!("Hello from Rattled");
+}

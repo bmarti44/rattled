@@ -1,0 +1,12 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "far_calls",
+    interpret = False,
+    proved = False,
+    status = 42,
+    deps = ["//library/std"],
+)
