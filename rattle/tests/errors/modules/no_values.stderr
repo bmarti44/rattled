@@ -1,4 +1,4 @@
-error: `FoldState` is a struct with a field that is private here; to make one, call a function such as `default()` if it has that
+error: `FoldState` is a struct with a field that is private here
   --> no_values.rt:25:26
    |
 25 |     HashMap::with_hasher(FoldState)
@@ -46,7 +46,7 @@ error: this is a struct, not a value; write its fields in braces, or to make one
 35 |     let g = inner::Point;
    |             ^^^^^^^^^^^^
 
-error: `Hidden` is a struct with a field that is private here; to make one, call a function such as `default()` if it has that
+error: `Hidden` is a struct with a field that is private here
   --> no_values.rt:36:13
    |
 36 |     let h = Hidden(1);
@@ -58,7 +58,7 @@ error: `Byte` is a type but no struct, so it is no value and can't have braces
 37 |     let i = Byte {};
    |             ^^^^
 
-error: `Hidden` is a struct with a field that is private here; to make one, call a function such as `default()` if it has that
+error: `Hidden` is a struct with a field that is private here
   --> no_values.rt:41:9
    |
 41 |     let Hidden(x) = hidden;
