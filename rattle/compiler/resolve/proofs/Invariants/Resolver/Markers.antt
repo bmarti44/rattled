@@ -1,11 +1,25 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `add_needed_bounds` is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Markers {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops
-from Rattle.resolve.crate.given {𝓁} use resolver-markers-unsettled-given
+from Rattle.resolve.crate.given {𝓁} use
+    resolver-markers-impl-Resolver-s-add_needed_bounds-given, resolver-markers-unsettled-given
+from Rattle.resolve.specs.Presence use Advances
+
+abbrev pub resolver-markers-impl-Resolver-s-add_needed_bounds :
+    resolver-markers-impl-Resolver-s-add_needed_bounds-given {0}
+resolver-markers-impl-Resolver-s-add_needed_bounds = record {
+  loop-round = λ now.
+      loops.Ranged now.round-initial (λ at. now.round-initial ≤ now.round-end → at ≤ now.round-end)
+        now.round λ round-at. Advances now.self-initial.old now.self.old;
+  loop-entry = λ now.
+      loops.Counted now.entry-iterator-initial now.entry-iterator λ entry-index.
+        Advances now.self-initial.old now.self.old;
+}
 
 abbrev pub resolver-markers-unsettled : resolver-markers-unsettled-given {0}
 resolver-markers-unsettled = record {

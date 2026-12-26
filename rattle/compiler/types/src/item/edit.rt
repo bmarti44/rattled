@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an item can take bounds on types that its table lacks.
 
 //! Changes that keep an item's types. Each leaves an item of another kind as it is.
 
@@ -10,7 +11,9 @@ ghost {
   from Rattle.types.specs.Internal.Stored use read_named, renamed, widened, with_one_more, with_path
 };
 ghost { from Rattle.types.specs.Closure.Mentions use sort_of };
-ghost { from Rattle.types.specs.Table use Has };
+ghost { from Rattle.types.specs.Closure.Mentions use outliving };
+ghost { from Rattle.types.specs.Table use Has, HasAny };
+ghost { from RattleLemmas.Quantifiers use All };
 ghost { from RattleLemmas.Tests use IsTrue };
 
 use super::Header;
@@ -87,6 +90,27 @@ impl Item {
     {
         let mut draft = self.draft();
         draft.push_witness(bound);
+        draft.finish()
+    }
+
+    /// A copy that also has those of these bounds that come after the first `known`. Their types are from
+    /// another table.
+    pub fn with_more_outlives(
+        &self,
+        from: &crate::inference::Inference,
+        all: &[Outlives],
+        known: usize,
+    ) -> Item
+        requires { All (λ it. HasAny from.now.table (outliving it)) all.now }
+        ensures same {
+            (result.path.id ≡ self.now.path.id) × (sort_of result.kind ≡ sort_of self.now.kind)
+        }
+        ensures traits { (items : _) → HasItsTraits items self.now → HasItsTraits items result }
+    {
+        let mut draft = self.draft();
+        for index in known..all.len() {
+            draft.add_outlives(from, all[index]);
+        }
         draft.finish()
     }
 
@@ -202,6 +226,36 @@ impl Draft {
         ensures { IsVersion self.old.header self.new.header }
     {
         self.header.generics.outlives = crate::List::from_vec(outlives);
+    }
+
+    fn add_outlives(&mut self, from: &crate::inference::Inference, bound: Outlives)
+        requires { HasAny from.now.table (outliving bound) }
+        ensures same {
+            (self.new.header.path ≡ self.old.header.path)
+            × (self.new.header.kind ≡ self.old.header.kind)
+        }
+        ensures traits {
+            (items : _)
+            → HasItsTraits items self.old.header
+            → HasItsTraits items self.new.header
+        }
+    {
+        let bound = match bound {
+            Outlives::Type(ty, shorter) => {
+                let copy = match from.head(ty) {
+                    // Its entry is the first that names it, as in what a signature writes.
+                    crate::Head::Parameter(index)
+                        if self.header.table.has(crate::Ty::from_index(index)) =>
+                    {
+                        crate::Ty::from_index(index)
+                    }
+                    _ => from.copy_into(&mut self.header.table, ty),
+                };
+                Outlives::Type(copy, shorter)
+            }
+            other => other,
+        };
+        self.header.generics.outlives.push(bound);
     }
 
     pub fn set_members(&mut self, members: Vec<ItemId>)

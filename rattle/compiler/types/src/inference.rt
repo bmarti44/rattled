@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a copied type leaves the bounds that a table has.
 
 //! The types of one body, while some are still unknown.
 //!
@@ -17,7 +18,7 @@ mod tuples;
 pub mod unknowns;
 
 ghost { from Rattle.types.specs.Arity use Cover, NoneLacksChildren, least_made };
-ghost { from Rattle.types.specs.Closure.Closed use HasGenerics, Knows };
+ghost { from Rattle.types.specs.Closure.Closed use HasGenerics, KeepsTraits, Knows };
 ghost {
   from Rattle.types.specs.Known use
     AddsFrom, AddsHead, AddsNode, AddsNothing, AreEnough, Keeps, Mentions, MentionsWith, WhereKnown
@@ -635,6 +636,7 @@ impl Inference {
         requires { Has self.now.table ty }
         ensures known { AddsFrom table.old table.new self.now.table }
         ensures has { Has table.new result }
+        ensures traits { KeepsTraits table.old table.new }
     {
         let (mut walk, mut copies) = (Postorder::new(ty), Copies::new());
         loop {

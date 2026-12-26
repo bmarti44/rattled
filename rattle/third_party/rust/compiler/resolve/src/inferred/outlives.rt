@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a type infers the `'static` bounds of its fields.
+// Changed by the Rattled project: a type infers the `'static` bounds of its fields, and a function has the
+// bounds on more than a parameter that its signature needs.
 
 ghost {
   from Rattle.resolve.specs.Arities use
@@ -7,7 +8,7 @@ ghost {
 };
 ghost { from Rattle.resolve.specs.Rounds use IsOf };
 ghost { from Rattle.resolve.specs.Terms use HasData, HaveTheirTraits };
-ghost { from Rattle.types.specs.Closure.Closed use HasItsTraits };
+ghost { from Rattle.types.specs.Closure.Closed use HasItsTraits, HasTraits };
 ghost { from Rattle.types.specs.Fits use HasOutlives, IsVersion };
 ghost { from Rattle.types.specs.Checks.Kinds use lifetime_count };
 ghost { from Rattle.types.specs.Closure.Mentions use outliving };
@@ -21,6 +22,7 @@ ghost { from RattleLemmas.Tests use IsTrue };
 
 use super::arity::{bounds_in, check_arities, data_item, open, parameters_of};
 use crate::inferred::Known;
+use crate::scope::generics::needed::with_needed_bounds;
 use crate::terms::add_item;
 use crate::{Definitions, Error};
 use base::ItemId;
@@ -39,6 +41,7 @@ pub(crate) fn with_implied_lifetimes(
     requires {
         HasItsTraits definitions.now.items function
         × HaveTheirTraits definitions.now.items unwritten
+        × HasTraits definitions.now.items
     }
     ensures {
         IfOk result (λ it.
@@ -49,6 +52,7 @@ pub(crate) fn with_implied_lifetimes(
     let mut inherited = only_implied_by_impl(definitions, &function)?;
     add_static_parameters(definitions.items(), &function, &mut inherited);
     let (own, others) = with_signatures(definitions, function, unwritten)?;
+    let own = with_needed_bounds(definitions, &own, &[])?.unwrap_or(own);
     if inherited.is_empty() {
         return Ok((own, others));
     }
