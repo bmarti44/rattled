@@ -26,6 +26,9 @@ REPOSITORY = "bmarti44/rattled"
 # Upstream's folders, some of whose tests read documentation too, and what all tests run through. Nothing in them goes
 # in without all tests.
 TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/tests.yml")
+# What a commit has to pass are jobs of these runs, which take the workflow's file from that commit. A check's name shows
+# nothing, since any job that may write checks can give any commit one of any name.
+OURS = ((".github/workflows/check.yml", "push"), (".github/workflows/tests.yml", "workflow_dispatch"))
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
 # processors mean, how the compiler is built, how it asks for proofs and runs tests, and what agents are told to do.
 JUDGES = re.compile(
@@ -42,9 +45,16 @@ def run(*command):
     return done.stdout
 
 
-def pages(path):
+def pages(path, only=""):
     """GitHub's whole answer, which it gives in pages of at most 100 things."""
-    return json.loads(run("gh", "api", "--paginate", "--slurp", f"{path}?per_page=100"))
+    return json.loads(run("gh", "api", "--paginate", "--slurp", f"{path}?per_page=100{only}"))
+
+
+def passed(commit):
+    """The names of the jobs that a commit has passed in our own workflows."""
+    runs = [one for page in pages(f"repos/{REPOSITORY}/actions/runs", f"&head_sha={commit}") for one in page["workflow_runs"]]
+    ours = [f"repos/{REPOSITORY}/actions/runs/{one['id']}/jobs" for one in runs if (one["path"], one["event"]) in OURS]
+    return {job["name"] for jobs in ours for page in pages(jobs) for job in page["jobs"] if job["conclusion"] == "success"}
 
 
 def content(commit, file):
@@ -64,8 +74,9 @@ def cited(commit):
     return {re.split("[.-]", path)[-1] for path in done.stdout.split()}
 
 
-def refusals(contains_main, files, taken_back, comments, checks):
-    """Why the commit can't go in, if anything. `checks` has the name and GitHub's conclusion of each check."""
+def refusals(contains_main, files, taken_back, comments, jobs, checks):
+    """Why the commit can't go in, if anything. `jobs` has the names of those of ours that it has passed, and `checks` the name
+    and GitHub's conclusion of each check."""
     said = dict(re.findall(r"^(Intent|Judge): (.*)$", "\n".join(comments), re.MULTILINE))
     if not contains_main:
         yield "it doesn't contain the newest main. Rebase it"
@@ -77,9 +88,9 @@ def refusals(contains_main, files, taken_back, comments, checks):
         yield from (f"  {each}" for each in judges[:20])
         if judges[20:]:
             yield f"  and {len(judges) - 20} more"
-    if ("check", "success") not in checks:
+    if "check" not in jobs:
         yield "it hasn't passed GitHub's check, which begins when you push the branch"
-    if any(file.startswith(TESTED) for file in files) and ("all tests", "success") not in checks:
+    if any(file.startswith(TESTED) for file in files) and "all tests" not in jobs:
         yield "it hasn't passed all tests on GitHub. Run ./dev test"
     # A job is skipped if it has nothing to do for a change, or if one failed that it needs.
     yield from (f"on GitHub, {name} says {how or 'nothing yet'}" for name, how in checks if how not in ("success", "skipped"))
@@ -112,7 +123,7 @@ def judge(commit, change):
     comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
     checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
-    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, checks))
+    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), checks))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
     return not found and check.main(root=change, tests=False, since=main) == 0

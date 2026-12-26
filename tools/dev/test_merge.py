@@ -22,7 +22,8 @@ PASSED = [("check", "success"), ("all tests", "success")]
 
 
 def refused(contains_main=True, files=("docs/x.md",), taken_back=(), comments=(INTENT,), checks=PASSED):
-    return " ".join(refusals(contains_main, files, taken_back, comments, checks))
+    jobs = {name for name, how in checks if how == "success"}
+    return " ".join(refusals(contains_main, files, taken_back, comments, jobs, checks))
 
 
 class Refusals(unittest.TestCase):
@@ -154,11 +155,14 @@ class MovingMain(unittest.TestCase):
             self.assertEqual(merge.main("work"), 0)
         self.assertEqual(self.branches(), {"main": self.second})
 
-    def judge(self, commit, checks=PASSED, comments=(INTENT,)):
+    def judge(self, commit, checks=PASSED, comments=(INTENT,), run_of=merge.OURS):
         """What it asks a person for, and what it compares with when it checks the rules. Each answer has its own page."""
         run, said = merge.run, io.StringIO()
         github = {"comments": [[{"author_association": "OWNER", "body": body}] for body in comments]}
-        github["check-runs"] = [{"check_runs": [{"name": name, "conclusion": how}]} for name, how in checks]
+        jobs = [{"name": name, "conclusion": how} for name, how in checks]
+        github["check-runs"] = [{"check_runs": [job]} for job in jobs]
+        github["runs"] = [{"workflow_runs": [{"id": 7, "path": path, "event": event}]} for path, event in run_of]
+        github["jobs"] = [{"jobs": [job]} for job in jobs]
 
         def without_github(*command):
             return run(*command) if command[0] == "git" else json.dumps(github[command[-1].split("/")[-1].split("?")[0]])
@@ -199,6 +203,12 @@ class MovingMain(unittest.TestCase):
             tip = self.commit("another")
         self.git("reset", "--quiet", "--hard", main)
         self.assertEqual(self.judge(tip)[0].count("the contract of f in a.rt"), 1)
+
+    def test_only_our_own_jobs_say_that_it_passed(self):
+        (check, push), (tests, _) = merge.OURS
+        self.assertEqual(self.judge(self.third)[0], "")
+        for run_of in ((".github/workflows/other.yml", push),), ((check, "pull_request"), (tests, "pull_request")), ():
+            self.assertIn("GitHub's check", self.judge(self.third, run_of=run_of)[0])
 
     def test_a_reader_follows_links(self):
         (self.clone / "file").write_text("text\nof it")
