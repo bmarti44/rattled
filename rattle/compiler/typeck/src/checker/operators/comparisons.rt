@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl with a name is used only where the name is written.
+// Changed by the Rattled project: an impl with a name is used only where the name is written, and an operand is told
+// its type only where Rust does so.
 
 //! `==`, `<` and the like, which are built in on scalars and call a trait on any other type.
 //!
@@ -58,10 +59,7 @@ impl<'src> Checker<'src> {
         ensures { Continues self.old.cx self.new.cx result }
     {
         let left = self.compared(first);
-        let expected = match self.sole_comparand(left.expr) {
-            None if !matches!(op, BinaryOp::Eq | BinaryOp::Ne) => self.sole_ordered(left),
-            found => found,
-        };
+        let expected = self.told_to_right(op, left);
         match self.leaf(right, expected) {
             Some(value) => done(self.compare_after_right(span, op, left, Operand::sized(value))),
             None => self.maybe_unsized(
@@ -165,6 +163,9 @@ impl<'src> Checker<'src> {
         }
 
         let operands = self.at_one_type(op, first.expr, left, right);
+        if self.may_be_guessed(op, first.expr, operands.1) {
+            return self.reject(self.cx.span(right), Error::AnnotationNeeded);
+        }
         self.expect(
             self.cx.span(operands.1),
             self.cx.ty(operands.1),
@@ -209,6 +210,23 @@ impl<'src> Checker<'src> {
                 requires { HasTy self.now.cx part }
             { matches!(self.cx.head(part), Head::Named(_)) && self.has_own_mixed_impl(part) },
         )
+    }
+
+    /// Whether the sides are about to get one type, and in Rust an open part of one could end up as another type that
+    /// the other side also equals. Lists have their own rule, so that is only so in a `Cow`, the library's one enum
+    /// that equals several types.
+    fn may_be_guessed(&mut self, op: BinaryOp, left: Expr, right: Expr) -> bool
+        requires { HasExpr self.old.cx left × HasExpr self.old.cx right }
+        ensures { Grows self.old.cx self.new.cx }
+    {
+        let (first, second) = (self.cx.ty(left), self.cx.ty(right));
+        self.cx.settings().loose_comparisons
+            && matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+            && (self.cx.has_unknown(first) || self.cx.has_unknown(second))
+            && !self.may_be_anything(second)
+            && (self.holds_own_mixed_impl(first) || self.holds_own_mixed_impl(second))
+            && matches!(self.cx.head(first), Head::Named(id) if self.cx.definition(id).1.is_enum())
+            && self.sole_comparand(left).is_none()
     }
 
     /// For one of the library's collections and a list.
@@ -490,13 +508,35 @@ impl<'src> Checker<'src> {
         if has_other_forms { None } else { Some(ty) }
     }
 
-    /// The same for a scalar's order, whatever it may equal. Nothing is coerced to a scalar.
+    /// What is expected of the right operand. In Rust, the only impl for the left one's type says so, if it has just
+    /// one. Apart from that, no side tells the other its type, unless both are scalars.
+    fn told_to_right(&mut self, op: BinaryOp, left: Operand) -> Option<Ty>
+        requires { HasOperand self.old.cx left }
+        ensures { Grows self.old.cx self.new.cx × HasAnyTy self.new.cx result }
+    {
+        let ty = self.cx.ty(left.expr);
+        if self.is_unclear_pointer(self.innermost_pointee(ty)) {
+            return None;
+        }
+        match self.sole_comparand(left.expr) {
+            None if self.has_sole_impls(ty) => Some(ty),
+            None if !matches!(op, BinaryOp::Eq | BinaryOp::Ne) => self.sole_ordered(left),
+            found => found,
+        }
+    }
+
+    /// The same for an order, whatever the type may equal. A reference has one if what it points to does.
     fn sole_ordered(&mut self, operand: Operand) -> Option<Ty>
         requires { HasOperand self.old.cx operand }
         ensures { Grows self.old.cx self.new.cx × HasAnyTy self.new.cx result }
     {
         let ty = self.cx.ty(operand.expr);
-        let has_other_forms = !self.is_scalar(ty) || self.may_have_mixed_order(ty);
+        let target = self.innermost_pointee(ty);
+        let has_forms = !self.cx.settings().loose_comparisons
+            || operand.is_unsized
+            || self.may_be_anything(target)
+            || self.is_like_path(target) && !self.has_sole_impls(target);
+        let has_other_forms = !self.is_scalar(ty) && has_forms || self.may_have_mixed_order(ty);
         if has_other_forms { None } else { Some(ty) }
     }
 
@@ -630,6 +670,20 @@ impl<'src> Checker<'src> {
         self.is_library_type(ty)
             && self.candidate(LangItem::DerefUnsized, ty).is_some()
             && self.dyn_argument(ty).is_none()
+    }
+
+    /// Whether it is an `Arc<str>`, a `Box<Path>` or the like. In Rust, the library compares those only with their own
+    /// type, whatever they point to.
+    fn has_sole_impls(&self, ty: Ty) -> bool
+        requires { HasTy self.now.cx ty }
+    {
+        let scope = self.cx.scope();
+        matches!(self.cx.head(ty), Head::Named(id) if scope.origin_of(id) != id
+            && !scope.is_reference_form(id)
+            && !self.cx.definition(id).1.is_enum())
+            && self.cx.settings().loose_comparisons
+            && !self.may_guess_comparand()
+            && !self.has_own_mixed_impl(ty)
     }
 
     pub(crate) fn is_library_type(&self, ty: Ty) -> bool

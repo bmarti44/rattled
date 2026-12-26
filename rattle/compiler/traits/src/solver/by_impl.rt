@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a comparison can ask whether the program compares a pointer's forms with other types.
 
 //! Finding a witness among a trait's default impls.
 
@@ -146,6 +147,21 @@ impl<'a> Solver<'a> {
 
             let matched = &mut SmallVec::new();
             if match_header(inference, item.table(), header, self_ty, None, matched).0 != Fit::No {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether an impl outside the library may compare a type with this head with another type.
+    pub fn has_own_mixed_head(&self, trait_id: ItemId, head: Head) -> bool {
+        let for_head = self.impls.for_head(trait_id, head);
+        for &id in for_head.iter().chain(self.impls.blanket(trait_id)) {
+            let Some((item, header)) = candidate(self.items, id, trait_id) else {
+                continue;
+            };
+            let sides = item.table().children_at(header);
+            if sides.get(0) != sides.get(1) && !self.is_in_library(id) {
                 return true;
             }
         }

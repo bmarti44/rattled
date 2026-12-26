@@ -1,18 +1,20 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: every comparison waits whose sides could still get two types.
 
-//! A list, text or a path can equal several types. So `x == "a"` gives `x` a type only if nothing else
-//! in the body does.
+//! In Rust, a comparison tells an operand's type only by an impl. So `x == "a"` gives `x` a type only if nothing
+//! else in the body does.
 
-ghost { from Rattle.typeck.specs.Ids use Builds, Grows, HasExpr, HasOperand };
+ghost { from Rattle.typeck.specs.Ids use Builds, Grows, HasExpr, HasOperand, HasTy };
 
 use crate::checker::Checker;
 use crate::checker::slices::Operand;
-use crate::{BinaryOp, Expr, ExprKind};
-use base::Span;
+use crate::{BinaryOp, Error, Expr, ExprKind};
+use base::{ItemId, Span};
+use types::{Head, LangItem, Ty, UnknownKind};
 
 impl Checker<'_> {
-    /// It waits only if the right operand's type is known, so that nothing else has to wait for it.
+    /// It waits if a type that isn't known yet could end up as another one than the other side's.
     #[inline]
     pub(super) fn comparison_has_to_wait(
         &mut self,
@@ -23,22 +25,116 @@ impl Checker<'_> {
         requires { HasOperand self.old.cx left × HasOperand self.old.cx right }
         ensures { Grows self.old.cx self.new.cx }
     {
+        let (first, second) = (self.cx.ty(left.expr), self.cx.ty(right.expr));
         if !self.cx.settings().loose_comparisons
-            || !matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+            || left.is_unsized
             || right.is_unsized
-            || !self.is_open_target(self.cx.ty(left.expr))
+            || !self.has_open_part(first) && !self.has_open_part(second)
         {
             return false;
         }
 
         self.solve();
-        if !self.is_open_target(self.cx.ty(left.expr))
-            || self.cx.has_unknown(self.cx.ty(right.expr))
+        if self.is_scalar(first)
+            || self.is_scalar(second)
+            || self.told_to_right(op, left).is_some()
+            || self.is_told_by_right(first, second)
         {
             return false;
         }
-        let compared = self.less_reference(right.expr);
-        self.is_sequence(compared) || self.is_like_path(self.cx.ty(compared))
+        self.has_open_part(first)
+            || self.may_be_anything(second)
+            || self.has_open_part(second) && self.may_hold_two_types(first)
+    }
+
+    /// Whether the right type is known, and all that isn't of the left one is an `Arc<_>` or the like, as in
+    /// `Arc::from(path) == shared`. In Rust, the only impl says then that both are the same. If the program compares
+    /// such a pointer with another type, as a `Box<str>` with a `Box<L>`, it waits.
+    fn is_told_by_right(&self, left: Ty, right: Ty) -> bool
+        requires { HasTy self.now.cx left × HasTy self.now.cx right }
+    {
+        !self.may_guess_comparand()
+            && !self.cx.has_unknown(right)
+            && !self.cx.any_part(
+                &[left],
+                |part: Ty|
+                    requires { HasTy self.now.cx part }
+                {
+                    self.cx.unknown_kind(part) == Some(UnknownKind::Any)
+                        && !self.is_open_pointer(part)
+                },
+            )
+    }
+
+    /// Whether it is the `Self` of an `Arc::from(..)` that doesn't say yet if it is an `Arc<T>` or an `Arc<Path>`, and
+    /// only the library compares those.
+    fn is_open_pointer(&self, ty: Ty) -> bool
+        requires { HasTy self.now.cx ty }
+    {
+        let mut index = 0;
+        while let Some(&(_, self_ty, plain)) = self.cx.open_paths().get(index) {
+            if self.cx.head(self_ty) == self.cx.head(ty) {
+                return matches!(self.cx.head(plain), Head::Named(id) if !self.cx.definition(id).1.is_enum()
+                    && !self.has_own_impl_for_form(id));
+            }
+            index += 1;
+        }
+        false
+    }
+
+    /// Whether the program compares some form of this pointer, such as `Box<str>`, with another type.
+    fn has_own_impl_for_form(&self, origin: ItemId) -> bool {
+        let Some(trait_id) = self.cx.lang(LangItem::LoosePartialEq) else {
+            return false;
+        };
+        if self.cx.has_own_mixed_head(trait_id, Head::Named(origin)) {
+            return true;
+        }
+        for &form in self.cx.scope().forms_of(origin).as_slice() {
+            if self.cx.has_own_mixed_head(trait_id, Head::Named(form)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether it is such a pointer, as from `Box::default()`, and nothing has said yet which form it is.
+    pub(super) fn is_unclear_pointer(&self, ty: Ty) -> bool
+        requires { HasTy self.now.cx ty }
+    {
+        matches!(self.cx.head(ty), Head::Named(id) if self.holds_unknown(ty)
+            && !self.cx.definition(id).1.is_enum()
+            && !self.cx.scope().forms_of(id).is_empty()
+            && self.has_own_impl_for_form(id))
+    }
+
+    fn has_open_part(&self, ty: Ty) -> bool
+        requires { HasTy self.now.cx ty }
+    {
+        self.cx.any_part(
+            &[ty],
+            |part: Ty|
+                requires { HasTy self.now.cx part }
+            { self.cx.unknown_kind(part) == Some(UnknownKind::Any) },
+        )
+    }
+
+    /// Whether a part of the type, as a list's elements, may equal a part of another type.
+    fn may_hold_two_types(&self, ty: Ty) -> bool
+        requires { HasTy self.now.cx ty }
+    {
+        let Some(trait_id) = self.cx.lang(LangItem::LoosePartialEq) else {
+            return false;
+        };
+        self.cx.any_part(
+            self.cx.children(ty),
+            |part: Ty|
+                requires { HasTy self.now.cx part }
+            {
+                matches!(self.cx.head(part), Head::Reference(_))
+                    || self.cx.has_mixed_impl(trait_id, part, true)
+            },
+        )
     }
 
     /// Gives a node that holds the comparison's place.
@@ -74,8 +170,22 @@ impl Checker<'_> {
         let ExprKind::Binary(op, left, right) = self.cx.kind(node) else {
             return;
         };
-        let span = self.cx.span(node);
+        let (span, found) = (self.cx.span(node), self.cx.ty(right));
+        let is_unclear = self.cx.any_part(
+            &[self.cx.ty(left)],
+            |part: Ty|
+                requires { HasTy self.now.cx part }
+            { self.is_unclear_pointer(part) },
+        );
+        let expected = self.told_to_right(op, Operand::sized(left));
+        // In Rust, the right operand was told its type where it was made, and may have been coerced there.
+        let is_late = matches!(expected, Some(ty) if !self.cx.may_unify(ty, found))
+            && !self.may_be_anything(found);
         let answer = self.compare_now(span, op, Operand::sized(left), Operand::sized(right));
+        if (is_late || is_unclear) && !self.cx.has_reported() {
+            let operand = if is_unclear { left } else { right };
+            self.report(self.cx.span(operand), Error::AnnotationNeeded);
+        }
         self.cx.set_kind(node, ExprKind::Value(answer));
         self.solve();
     }

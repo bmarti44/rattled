@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `innermost_pointee` is for operators too.
 
 //! The error for a method that wasn't found.
 
@@ -45,7 +46,7 @@ impl<'src> Checker<'src> {
         }
     }
 
-    fn innermost_pointee(&self, ty: Ty) -> Ty
+    pub(in crate::checker) fn innermost_pointee(&self, ty: Ty) -> Ty
         requires { HasTy self.now.cx ty }
         ensures { HasTy self.now.cx result }
     {

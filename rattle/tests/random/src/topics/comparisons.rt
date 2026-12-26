@@ -1,14 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: derives in several attributes.
+// Changed by the Rattled project: derives in several attributes, and operands that a `Deref` coercion may reach.
 
 //! Comparisons of text and of lists, across their forms, and derived ones.
 
 pub const RULES: &str = "
 part:
-    pub fn equal<X: PartialEq>(x: &X, y: &X) -> bool { x == y } $nothing*0 pub fn lists<X: PartialOrd + Clone>(x: X, y: X) { $generic*3 } $nothing*0 $odd $nothing*0 $derives pub struct Both(pub Odd);
+    pub fn equal<X: PartialEq>(x: &X, y: &X) -> bool { x == y } $nothing*0 pub fn lists<X: PartialOrd + Clone>(x: X, y: X) { $generic*3 } $nothing*0 $odd $nothing*0 $derives pub struct Both(pub Odd); $nothing*0 $near
 odd:
     #[derive(Copy, PartialEq, Eq)] pub struct Odd(pub u8); impl Clone for Odd { fn clone(&self) -> Odd { say($N); *self } } impl PartialOrd for Odd { fn partial_cmp(&self, _: &Odd) -> Option<std::cmp::Ordering> { say($N); None } } impl Ord for Odd { fn cmp(&self, _: &Odd) -> std::cmp::Ordering { say($N); std::cmp::Ordering::Equal } }
+near:
+    pub struct Near(pub [u8; 4]); impl std::ops::Deref for Near { type Target = u8; fn deref(&self) -> &u8 { say($N); &self.0[0] } } pub fn near<X>(x: &X) -> &X { show(&std::mem::size_of::<X>()); x }
 derives:
     #[derive(PartialOrd, Clone, PartialEq, Eq, Ord, Copy)]
     #[derive(Clone, PartialEq, Eq, PartialOrd)]
@@ -29,8 +31,17 @@ statement: $compared $compared $compared lists($element,$element);
     { let mut z = $open; show(&(z $relation $operand)); z = $side; show(&z); }
     { let z = $open; show(&($operand $relation z)); show(&z); }
     { let z = Both(Odd(1)); show(&z.partial_cmp(&z)); show(&(z.clone().0).0); }
+    show(&($hinted));
+    { let f = |x, y| x $relation y; show(&f($number, $number)); }
 compared:
     show(&($operand $relation $operand));
+hinted:
+    &1u8 $order near(&Near([1; 4]))
+    [&$small] $order [near(&Near([1; 4]))]
+    Some(&$small) $order Some(near(&Near([1; 4])))
+    vec![&$small] $order vec![near(&Near([1; 4]))]
+    near(&Near([1; 4])).0 == [$small; 4]
+order: < <= > >=
 relation: == == == != != < >=
 assertion: assert_eq assert_ne assert_ne
 around: & Some Box::new

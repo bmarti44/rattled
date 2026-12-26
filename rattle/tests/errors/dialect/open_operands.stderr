@@ -1,0 +1,61 @@
+error: this needs a type annotation
+  --> open_operands.rs:38:29
+   |
+38 |     println!("{}", known == open);
+   |                             ^^^^
+
+error: this needs a type annotation
+  --> open_operands.rs:42:30
+   |
+42 |     let is_less = |x, y| x < y;
+   |                              ^
+
+error: `&[&[i32; 1]]` doesn't implement `LoosePartialEq<&[&[i32]]>`, since `&[i32; 1]` doesn't implement `LoosePartialEq<&[i32]>`
+  --> open_operands.rs:49:20
+   |
+49 |     println!("{}", arrays == slices);
+   |                    ^^^^^^^^^^^^^^^^
+
+error: expected `ArcPath`, found `Arc<_>`
+  --> open_operands.rs:55:30
+   |
+55 |     let is_less = |a, b| a < b;
+   |                              ^
+
+error: expected `ArcSlice<u8>`, found `Arc<[u8; 1]>`
+  --> open_operands.rs:61:29
+   |
+61 |     println!("{}", shared < array);
+   |                             ^^^^^
+
+error: expected `&str`, found `&Box<L, Global>`
+   --> open_operands.rs:104:11
+    |
+104 |     takes(&x);
+    |           ^^
+
+error: expected `&str`, found `&Box<L, Global>`
+   --> open_operands.rs:110:11
+    |
+110 |     takes(&x);
+    |           ^^
+
+error: expected `Box<_, _>`, found `BoxStr`
+   --> open_operands.rs:130:38
+    |
+130 |     println!("{}", Box::from("a") == text);
+    |                                      ^^^^
+
+error: `N` doesn't implement `LoosePartialEq<Arc<_>>`
+   --> open_operands.rs:131:20
+    |
+131 |     println!("{}", n == std::sync::Arc::from("a"));
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: expected `Rc<_>`, found `N`
+   --> open_operands.rs:132:46
+    |
+132 |     println!("{}", std::rc::Rc::from("a") == n);
+    |                                              ^
+
+found 10 errors

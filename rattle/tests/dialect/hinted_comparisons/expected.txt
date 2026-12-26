@@ -1,0 +1,50 @@
+reference: deref u8
+two references: deref u8
+array: deref u8
+list: deref u8
+option: deref u8
+tuple: deref u8
+struct: deref u8
+text: 16
+slice: 16
+bytes: 16
+number: deref u8
+equality: deref u8
+equality of options: deref u8
+open number in an array: deref u8
+open number in an option: deref u8
+order of two types: B A<B
+later order: A<B
+later equality: A==B
+later order of values: A<B
+later numbers: u8 u8
+later element: i32
+later element on the left: i32
+later text: 1
+later text on the left: 1
+later array: [u8; 1]
+later number: u8
+list's literal: i32 u8==i32
+array's literal: i32 u8==i32
+option's literal: u8 u8==u8
+number: 7
+path: true true
+shared text: true false
+boxed list: true true
+references: false true
+path on the right: true false
+text on the right: true true
+lists of text: true true
+later pointer: str==L
+later pointer on the left: str==L
+later pointers on the left: str==L
+later pointer to a struct: L==L
+later empty pointer: L==L L<L
+written pointer: true str==L
+numbers: false true false true
+texts: false true false true
+typed paths: false true
+path in a closure: true
+array for a list: true
+methods on paths: 2 Some(1) Some("b")
+methods on texts: 2 Some(1) Some("b")

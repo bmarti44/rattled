@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a body can ask whether an item is of its crate, and whether a
-// trait is below one of the `Fn` traits, and an impl with a name is used only where the name is written.
+// trait is below one of the `Fn` traits, an impl with a name is used only where the name is written, and a comparison
+// can ask whether the program compares a pointer's forms with other types.
 
 //! Questions for the trait solver. Each method is that of `Solver`.
 
@@ -73,6 +74,10 @@ impl Context<'_> {
     {
         self.solver
             .has_mixed_impl(&self.inference, id, ty, counts_library)
+    }
+
+    pub(crate) fn has_own_mixed_head(&self, id: ItemId, head: Head) -> bool {
+        self.solver.has_own_mixed_head(id, head)
     }
 
     pub(crate) fn has_own_unsized_impl(&self, id: ItemId, ty: Ty) -> bool

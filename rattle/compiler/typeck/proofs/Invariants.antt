@@ -188,6 +188,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Operators.Comparisons {𝓁} use
     checker-operators-comparisons-impl-Checker-src-may_have_mixed_order,
     checker-operators-comparisons-impl-Checker-src-without_references
 pub from Rattle.typeck.crate.invariants.Checker.Operators.Comparisons.Late {𝓁} use
+    checker-operators-comparisons-late-impl-Checker-is_open_pointer,
     checker-operators-comparisons-late-impl-Checker-settle_comparisons
 pub from Rattle.typeck.crate.invariants.Checker.Operators.Discriminants {𝓁} use
     checker-operators-discriminants-are_consecutive,
