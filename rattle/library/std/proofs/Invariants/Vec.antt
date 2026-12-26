@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a slice of `Cow`s can be joined.
 
 -- For the code in std that builds vectors and boxes.
 from RattleGenerated.Prelude use ThisTarget
@@ -12,6 +13,7 @@ from Rattle.core.specs.Traits.Calls use Reaches
 use Rattle.std.crate.given {𝓁} as asked_for
 from Rattle.alloc.specs.Lists use concat, joined
 from Rattle.alloc.specs.Vec use All
+from Rattle.std.specs.Borrow use contents
 from native.List use drop, length
 from std.List use List, Permᴰ, ◌++◌
 from std.Logic use Lift
@@ -72,6 +74,23 @@ abbrev pub slice-copies-impl-JoinSlices-S-for-a-T-N-join :
 slice-copies-impl-JoinSlices-S-for-a-T-N-join g = record {
   loop-part = λ now.
       JoinsWith g.T-Clone.is_clone (λ part. part) (g.S-Separator.elements now.separator)
+        now.all now.part-iterator now.args.self.now;
+  loop-part-measure = λ now. length now.part-iterator;
+}
+
+abbrev pub slice-impl-Concat-for-a-CowSlice-b-T-concat :
+    (g : _) → asked_for.slice-impl-Concat-for-a-CowSlice-b-T-concat-given g
+slice-impl-Concat-for-a-CowSlice-b-T-concat g = record {
+  loop-part = λ now.
+      Joins g.T-Clone.is_clone contents now.all now.part-iterator now.args.self.now;
+  loop-part-measure = λ now. length now.part-iterator;
+}
+
+abbrev pub slice-copies-impl-JoinSlices-S-for-a-CowSlice-b-T-join :
+    (g : _) → asked_for.slice-copies-impl-JoinSlices-S-for-a-CowSlice-b-T-join-given g
+slice-copies-impl-JoinSlices-S-for-a-CowSlice-b-T-join g = record {
+  loop-part = λ now.
+      JoinsWith g.T-Clone.is_clone contents (g.S-Separator.elements now.separator)
         now.all now.part-iterator now.args.self.now;
   loop-part-measure = λ now. length now.part-iterator;
 }
