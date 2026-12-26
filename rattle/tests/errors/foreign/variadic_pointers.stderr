@@ -1,0 +1,19 @@
+error: a `variadic` function can only be called by its name, since a call of a pointer doesn't know which arguments stand for C's `...`
+  --> variadic_pointers.rt:13:5
+   |
+13 |     print
+   |     ^^^^^
+
+error: a `variadic` function can only be called by its name, since a call of a pointer doesn't know which arguments stand for C's `...`
+  --> variadic_pointers.rt:21:13
+   |
+21 |     let _ = print;
+   |             ^^^^^
+
+error: a `variadic` function can only be called by its name, since a call of a pointer doesn't know which arguments stand for C's `...`
+  --> variadic_pointers.rt:22:11
+   |
+22 |     takes(print);
+   |           ^^^^^
+
+found 3 errors

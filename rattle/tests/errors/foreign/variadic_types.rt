@@ -1,0 +1,63 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// C widens a `float` and small numbers that stand for its `...`, and the adapters pass no struct there.
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Pair(i32, i32);
+
+#[repr(u32)]
+#[derive(Clone, Copy)]
+enum Color {
+    Red = 1,
+}
+
+unsafe extern "C" {
+    #[variadic(3)]
+    fn too_many(format: &u8, number: i32);
+    #[variadic(4294967296)]
+    fn far_too_many();
+    #[variadic]
+    fn no_number(format: &u8);
+    #[variadic = 1]
+    fn a_value(format: &u8);
+    #[variadic(1, 2)]
+    fn two_numbers(format: &u8, number: i32);
+    #[variadic(-1)]
+    fn less_than_none(format: &u8);
+
+    #[variadic(1)]
+    fn float(format: &u8, number: f32);
+    #[variadic(1)]
+    fn boolean(format: &u8, flag: bool);
+    #[variadic(0)]
+    fn byte(number: u8);
+    #[variadic(2)]
+    fn short(format: &u8, length: i16, first: i32, second: i16);
+    #[variadic(1)]
+    fn wide(format: &u8, number: i128);
+    #[variadic(1)]
+    fn pair(format: &u8, pair: Pair);
+    #[variadic(1)]
+    fn color(format: &u8, color: Color);
+    #[variadic(1)]
+    fn character(format: &u8, character: char);
+
+    #[variadic(4)]
+    fn all_named(float: f32, flag: bool, pair: Pair, wide: u128) -> f32;
+    #[variadic(1)]
+    fn accepted(
+        text: &[u8],
+        numbers: &[i32],
+        pointer: *const u8,
+        reference: Option<&u8>,
+        callee: extern "C" fn(f32) -> bool,
+        signed: i32,
+        unsigned: u64,
+        size: usize,
+        float: f64,
+    ) -> bool;
+}
+
+fn main() {}

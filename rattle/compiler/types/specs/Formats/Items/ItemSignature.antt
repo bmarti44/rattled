@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it says whether a call needs a proof.
+-- Changed by the Rattled project: it says whether a call needs a proof, and what a variadic one names.
 
 from Rattle.encoding.specs.Format use Format, return, ◌>>=◌
 from Rattle.encoding.specs.Formats.Bool use format as format_of_bool
 from Rattle.encoding.specs.Formats.Name use format as format_of_Name
 from Rattle.encoding.specs.Formats.Option use format as format_of_Option
+from Rattle.encoding.specs.Formats.U32 use format as format_of_u32
 from Rattle.types.specs.Formats.Items.ItemSignatureImplementation use
     format as format_of_Implementation
 from Rattle.types.specs.Formats.Items.ItemSignatureInline use format as format_of_Inline
@@ -30,6 +31,7 @@ format = do
   is_asm ← format_of_bool
   is_cold ← format_of_bool
   needs_proof ← format_of_bool
+  variadic ← format_of_Option format_of_u32
   return (record {
     owner = owner;
     receiver = receiver;
@@ -44,4 +46,5 @@ format = do
     is_asm = is_asm;
     is_cold = is_cold;
     needs_proof = needs_proof;
+    variadic = variadic;
   })

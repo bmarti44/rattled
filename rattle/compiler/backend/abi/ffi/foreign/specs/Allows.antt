@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has the methods of `Read`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -11,6 +12,8 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
+  ("Read::impl-Clone::clone", no_more),
+  ("Read::impl-PartialEq::eq", no_more),
   ("Refusal::impl-Clone::clone", no_more),
   ("Refusal::impl-PartialEq::eq", no_more),
   ("c::Form::impl-Clone::clone", no_more),

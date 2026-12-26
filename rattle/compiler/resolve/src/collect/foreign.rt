@@ -1,12 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: raw strings in attributes, a block can allow `unsafe_code`, and one of `"C"` needs no
-// `unsafe` before the edition of 2024.
+// `unsafe` before the edition of 2024, and a function in one can be `variadic`.
 
 //! The items of an `extern` block, which belong to the module around it.
 
 use crate::attributes::{
-    Attributes, check_marks_agree, check_on_item, find, refuse, string, string_text,
+    Attributes, check_marks_agree, check_on_item, find, find_only, refuse, string, string_text,
 };
 use crate::collect::lints::is_level;
 use crate::collect::{Collector, Declared, Kind, bind, visibility};
@@ -168,7 +168,8 @@ impl<'s> Block<'s> {
             ))?),
             _ => return Err((span, Error::Unsupported(Feature::Abi))),
         };
-        check_only(attributes, rust_path.and(Some("rust_path")), Kind::Other)?;
+        let allowed: &[&str] = if rust_path.is_some() { &["rust_path"] } else { &[] };
+        check_only(attributes, allowed, Kind::Other)?;
         Ok(Block {
             rust_path,
             is_linked,
@@ -225,7 +226,7 @@ impl<'s> Block<'s> {
             return Err((name.span(), Error::MisplacedModifier));
         }
         if self.is_linked {
-            check_only(item.attributes(), None, Kind::Type)?;
+            check_only(item.attributes(), &[], Kind::Type)?;
             return Ok(Foreign::LinkedType);
         }
         let parent = self.rust_path.ok_or((name.span(), Error::MisplacedItem))?;
@@ -281,14 +282,14 @@ fn is_generic(function: Function<'_>) -> bool {
     false
 }
 
-/// Allows one attribute of the given name, and on a function the marks that a written one may have.
-fn check_only(attributes: Attributes<'_>, mut allowed: Option<&str>, kind: Kind) -> Outcome<()> {
+/// Allows one attribute of each given name, and on a function the marks that a written one may have.
+fn check_only(attributes: Attributes<'_>, allowed: &[&str], kind: Kind) -> Outcome<()> {
     for index in 0..attributes.len() {
         let attribute = attributes.element(index);
         if attribute.is_inner() {
             return refuse(attribute);
-        } else if allowed == Some(attribute.name().as_str()) {
-            allowed = None;
+        } else if allowed.contains(&attribute.name().as_str()) {
+            find_only(attributes, attribute.name().as_str())?;
         } else if attribute.changes_contracts() || is_level(attribute) {
             check_on_item(attribute, kind, false)?;
         } else {
@@ -300,11 +301,11 @@ fn check_only(attributes: Attributes<'_>, mut allowed: Option<&str>, kind: Kind)
 
 /// Those of a foreign function that has no name to give.
 pub(crate) fn check_marks(attributes: Attributes<'_>) -> Outcome<()> {
-    check_only(attributes, None, Kind::Function)
+    check_only(attributes, &[], Kind::Function)
 }
 
 fn link_name<'s>(attributes: Attributes<'s>, name: Ident<'s>) -> Outcome<Name> {
-    check_only(attributes, Some("link_name"), Kind::Function)?;
+    check_only(attributes, &["link_name", "variadic"], Kind::Function)?;
     let symbol = string(attributes, "link_name")?.unwrap_or(name.bare());
     if !is_identifier(symbol) {
         return Err((name.span(), Error::MalformedAttribute));
@@ -318,7 +319,7 @@ fn path_below<'s>(
     name: Ident<'s>,
     kind: Kind,
 ) -> Outcome<Name> {
-    check_only(attributes, Some("rust_name"), kind)?;
+    check_only(attributes, &["rust_name"], kind)?;
     let below = path_in(attributes, "rust_name")?.unwrap_or(name.as_str());
     Ok(Name::from_string(format!("{parent}::{below}")))
 }

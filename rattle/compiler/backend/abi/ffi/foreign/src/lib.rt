@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a `char` can't cross to or from C.
+// Changed by the Rattled project: a `char` can't cross to or from C, and a function can be variadic.
 
 //! The functions that call foreign code or that it calls: which values can cross, and how each links.
 //!
@@ -36,6 +36,17 @@ pub enum Refusal {
     Parameter(usize),
     Result,
     Generic,
+    /// The parameter stands for C's `...`.
+    Variadic(usize, Read),
+}
+
+/// What C reads from its `...` where a number of another type was passed. C's own callers widen those.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Read {
+    Double,
+    Int,
+    /// It could read this, but the adapters don't pass it.
+    Nothing,
 }
 
 /// Any item but a function at the border passes. It doesn't look inside structs.
@@ -51,8 +62,8 @@ pub fn check(items: &Items, item: &Item) -> Result<(), Refusal> {
             rust::Signature::new(items, item, function.ty())?;
         }
         // It has its caller's generics.
-        Implementation::Pointed => return c::check(items, item, function.ty()),
-        _ if function.is_extern_c() => c::check(items, item, function.ty())?,
+        Implementation::Pointed => return c::check(items, item, function.ty(), None),
+        _ if function.is_extern_c() => c::check(items, item, function.ty(), function.variadic())?,
         _ => return Ok(()),
     }
 
@@ -70,7 +81,7 @@ pub fn is_char(item: &Item, refused: Refusal) -> bool {
     let index = match refused {
         Refusal::Result => 0,
         Refusal::Parameter(index) => index.saturating_add(1),
-        Refusal::Generic => return false,
+        Refusal::Generic | Refusal::Variadic(..) => return false,
     };
     match c::children_of(item, function.ty()).get(index) {
         Some(&ty) => c::head_of(item, ty) == Head::Scalar(Scalar::Char),

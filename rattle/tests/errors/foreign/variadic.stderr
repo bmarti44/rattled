@@ -1,0 +1,31 @@
+error: this attribute is given twice
+ --> variadic.rt:8:7
+  |
+8 |     #[variadic(1)]
+  |       ^^^^^^^^
+
+error: this attribute can't go here
+  --> variadic.rt:14:7
+   |
+14 |     #[variadic(1)]
+   |       ^^^^^^^^
+
+error: this attribute can't go here
+  --> variadic.rt:18:3
+   |
+18 | #[variadic(1)]
+   |   ^^^^^^^^
+
+error: this attribute can't go here
+  --> variadic.rt:21:3
+   |
+21 | #[variadic(1)]
+   |   ^^^^^^^^
+
+error: this attribute can't go here
+  --> variadic.rt:24:3
+   |
+24 | #[variadic(1)]
+   |   ^^^^^^^^
+
+found 5 errors
