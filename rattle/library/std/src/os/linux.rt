@@ -123,7 +123,7 @@ pub fn setxattrat(directory: u32, path: &[u8], options: u32, name: &[u8], value:
 #[system_call = "setxattrat"]
 unsafe fn raw_setxattrat(directory: u32, path: *const u8, options: u32, name: *const u8, header: *const AttributeHeader, header_size: usize, path_size: usize, name_size: usize) -> isize;
 
-// generate-linux.sh wrote the rest of this file.
+// generate-calls.sh wrote the rest of this file.
 
 #[partial]
 #[unconfined]

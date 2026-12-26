@@ -1,21 +1,25 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a clause's variable has a name that nothing else has, and `waitid` is `unsafe`.
+# Changed by the Rattled project: a clause's variable has a name that nothing else has,
+# a call that collects a child is `unsafe`, and it writes macOS's calls too.
 
-# Writes src/os/linux.rt and its proofs from the table of signatures. It needs antt on the PATH.
+# generate-calls.sh linux|macos: writes the system's calls, src/os/linux.rt or src/os/macos.rt, and their proofs, from
+# its table of signatures. macOS's files are in targets/os/macos/std. It needs antt on the PATH, and GNU's tools.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-signatures=$(realpath ../../logic/linux/signatures) project=$(mktemp -d)
+system=$1 System=${1^} own=.
+[ $system = linux ] || own=../../targets/os/$system/std
+signatures=$(realpath "../../logic/$system/signatures") project=$(mktemp -d)
 trap 'rm -r "$project"' EXIT
 mkdir "$project/src"
-sed "s|: \"\.|: \"$signatures/.|; s|RattleLinuxSignatures|Calls|; s|\"mounts\": {|& \"RattleLinuxSignatures\": \"$signatures\",|" \
+sed "s|: \"\.|: \"$signatures/.|; s|Rattle${System}Signatures|Calls|; s|\"mounts\": {|& \"Rattle${System}Signatures\": \"$signatures\",|" \
   "$signatures/antt-project.json" > "$project/antt-project.json"
 cat > "$project/src/Lib.antt" << END
 from Prim.Native.String use String
-from RattleLinuxSignatures.Shapes use Test, shapes
-from RattleLinuxSignatures.Signatures use starts, test_of
+from Rattle${System}Signatures.Shapes use Test, shapes
+from Rattle${System}Signatures.Signatures use starts, test_of
 from RattleSpecs.SystemCalls use CallSignature
 from std.List use List, [], map, ◌∷◌
 abbrev calls : List (String × CallSignature)
@@ -167,7 +171,7 @@ add_size() {
 }
 
 # Only these take an empty slice. Given one, getxattr would answer with a size that it didn't fill.
-if_empty() { case $call in read | write | pread64 | pwrite64 | sendto | recvfrom*) echo empty ;; esac; }
+if_empty() { case $call in read | write | pread | pwrite | pread64 | pwrite64 | sendto | recvfrom*) echo empty ;; esac; }
 
 # add_items ROLE ARGUMENT SIZE BYTES [NULLABLE]: a slice of a fixed size, or of a number of items.
 add_items() {
@@ -219,9 +223,9 @@ add_option() {
   local name=${inputs[slice]%%:*}
   requires=$earlier$(sed -E "s/$name\./it./; s/\{ (.*) \}/{ elim $name [ Some it ↦ \1 | None ↦ ⊤ ] }/
     /_not_empty/ { s/Some it/Some _/; s/⊤/$count ≡ 0/ }" <<< "$requires")
-  numbers[flag]="specs.linux.flag $name"
-  ((sent_before == ${#sent[@]})) || sent[-1]="?specs.linux.if_any $name (λ it. ${sent[-1]//$name/it})?"
-  ((filled_before == ${#buffers[@]})) || buffers[-1]="?specs.linux.if_any $name (λ it. ${buffers[-1]//$name/it})?"
+  numbers[flag]="specs.$system.flag $name"
+  ((sent_before == ${#sent[@]})) || sent[-1]="?specs.$system.if_any $name (λ it. ${sent[-1]//$name/it})?"
+  ((filled_before == ${#buffers[@]})) || buffers[-1]="?specs.$system.if_any $name (λ it. ${buffers[-1]//$name/it})?"
 }
 
 # add_queued ROLE ARGUMENT TYPE..: a queue's message, and then the numbers after it. The first is its text's size.
@@ -237,12 +241,12 @@ add_queued() {
     let ${name}_text = crate::intrinsics::with_addr(${name}_start, crate::intrinsics::addr(${name}_start) + 8);"
 
   if [ $1 = sends ]; then
-    numbers+=(1) models+=(1) shared=(_type _text) sent_as="(specs.linux.as_parts $name.now)"
+    numbers+=(1) models+=(1) shared=(_type _text) sent_as="(specs.$system.as_parts $name.now)"
     reads+="
     cut ← obtain \"$slice\" (cut_shared s$slice n$text_size asked.$name)
     have [ \"$slice\" ] [ \"_type\", \"_text\", \"_\" ] itself"
   else
-    mutable=(_type _text) filled_as="(specs.linux.in_parts $name.old $name.new)" whole=s$slice
+    mutable=(_type _text) filled_as="(specs.$system.in_parts $name.old $name.new)" whole=s$slice
     room=("has_room cut.1.type_length omega" "has_room cut.1.text_length asked.${name}_not_empty")
     reads+="
     update [ \"$slice\", \"alive\" ] [ \"$slice\" ] (cut_mutable τ s$slice n$text_size lasts$slice asked.$name)
@@ -279,7 +283,7 @@ add_parameter() {
     add_sent string && measure sending_string
     last_operands+=("${name}_size: usize") last_passed+=("${name}_size")
     forms+=("(a_string _ asked.$name).0") not_empty+=("(a_string _ asked.$name).1")
-    require $name "specs.linux.is_string $name.now ≡ true"
+    require $name "specs.$system.is_string $name.now ≡ true"
     ;;
   fills_struct) add_items fills "filling_struct START $first" fixed_size $first ;;
   sends_items) add_items sends "sending_items ($first $second) START ITEMS" $first $second nullable ;;
@@ -290,7 +294,7 @@ add_parameter() {
   fills_queued) add_queued fills filling_queued usize usize u32 ;;
   updates_entries)
     add_items updates 'updating_entries START ITEMS' next_u32 8
-    forms+=("asked.${name}_form") && require ${name}_form "specs.linux.AreUnanswered $name.old"
+    forms+=("asked.${name}_form") && require ${name}_form "specs.$system.AreUnanswered $name.old"
     ;;
   updates_size)
     add_items updates "updating_size START $first" fixed_size 4 && unset 'not_empty[-1]'
@@ -302,10 +306,10 @@ add_parameter() {
 
 # ---- The text
 
-unsafety() { case $call in close | close_range | dup2 | dup3 | waitid) printf 'unsafe ' ;; esac; }
+unsafety() { case $call in close | close_range | dup2 | dup3 | waitid | waitpid) printf 'unsafe ' ;; esac; }
 
 # Only Signals::new blocks signals, since it knows that no thread has started.
-if_private() { [ $call != rt_sigprocmask_block ] || printf "$1"; }
+if_private() { [[ $call != *sigprocmask_block ]] || printf "$1"; }
 
 # collect FUNCTION PARAMETER..: calls the function with what the parameters add.
 collect() {
@@ -314,7 +318,7 @@ collect() {
   local requires= body= steps= reads= zeros= mode= lifetimes=0 index=0 parameter sent_as= filled_as= whole=
   for parameter in "${@:2}"; do add_parameter $parameter; done
   if has_start; then
-    require may_start "specs.linux.may_start \"$call\" $(list "${sent[@]}") ≡ true"
+    require may_start "specs.$system.may_start \"$call\" $(list "${sent[@]}") ≡ true"
     arguments=("starting_as (start_of \"$call\")" "${arguments[@]}") forms=(asked.may_start "${forms[@]}")
   fi
   $1
@@ -355,8 +359,8 @@ prove_case() {
   write) limit=as_on ;;
   esac
   if ((${#splits[@]})); then
-    local made="specs.linux.Made $request $changed (result_of answer)"
-    local gave="(it : specs.linux.Appends $request (a.ghost.1).1 (log_after io.0)) × specs.linux.Gave it.call $changed (result_of answer)"
+    local made="specs.$system.Made $request $changed (result_of answer)"
+    local gave="(it : specs.$system.Appends $request (a.ghost.1).1 (log_after io.0)) × specs.$system.Gave it.call $changed (result_of answer)"
     plain="transport⁻¹ $(along π "$made") plain" io="transport⁻¹ $(along π "$gave") io"
     post="plainly_as G _ $filled answer r _ λ π plain. $plain"
     may="may_append_as x.1 (a.ghost.1).1 z.1.0.1 $(along z.0 "$request")"
@@ -365,7 +369,7 @@ prove_case() {
     if [[ $clause = elim* ]]; then
       carried+="
     let asked-$name = transport $(zeros= along z.0 "$clause") asked.$name"
-    elif [[ $clause = *linux.flag* ]]; then
+    elif [[ $clause = *$system.flag* ]]; then
       passes="(transport $(along z.0 "$clause") $passes)"
     fi
   done < <(sed -nE 's/ *requires (\w+) \{ (.*) \}/\1 \2/p' <<< "$clauses")
@@ -409,7 +413,7 @@ prove_cases() {
 
 # prove SUFFIX: the proof of the plain contract, or of the one named io.
 prove() {
-  local suffix=$1 f=os-linux-$call asked=z.1.0 seen='asked_possible _'
+  local suffix=$1 f=os-$system-$call asked=z.1.0 seen='asked_possible _'
   local pre='have [ "pre" ] [ "arguments", "requires" ] itself
     have [] [ "permit" ] itself'
   if [ -n "$1" ]; then
@@ -438,10 +442,10 @@ ${requires:+    let asked = $asked
 }
 
 wrap() {
-  local request="(specs.linux.request \"$call\" $(list "${numbers[@]}") ${sent_as:-$(flattened "${sent[@]}")})"
+  local request="(specs.$system.request \"$call\" $(list "${numbers[@]}") ${sent_as:-$(flattened "${sent[@]}")})"
   local changed=${filled_as:-$(flattened "${buffers[@]}")} passes=refl
   if [ $takes = some ]; then
-    require may_pass "specs.linux.may_pass \"$call\" $(list "${numbers[@]}") ≡ true"
+    require may_pass "specs.$system.may_pass \"$call\" $(list "${numbers[@]}") ≡ true"
     passes=asked.may_pass
   fi
 
@@ -461,14 +465,14 @@ wrap() {
 #[partial]
 #[unconfined]
 pub$(if_private '(crate)') $(unsafety)fn $call($(joined ', ' "${inputs[@]}")) -> isize$requires
-    ensures { specs.linux.Made $request $changed result }
+    ensures { specs.$system.Made $request $changed result }
     panics_only_if { ⊥ }
     spec { λ run. limited_to ($limit) this-clauses run }
 
-    always io { specs.io.Own (specs.linux.$step io.old) io.log }
+    always io { specs.io.Own (specs.$system.$step io.old) io.log }
     ensures io {
-        (it : specs.linux.Appends $request io.old io.new)
-        × specs.linux.Gave it.call ${changed//λ it. (it.old, it.new)/λ lent. (lent.old, lent.new)} result
+        (it : specs.$system.Appends $request io.old io.new)
+        × specs.$system.Gave it.call ${changed//λ it. (it.old, it.new)/λ lent. (lent.old, lent.new)} result
     }
 {$body
     unsafe { raw::$call($(joined ', ' "${passed[@]}" "${last_passed[@]}")) }
@@ -504,23 +508,24 @@ done <<< "$calls"
 
 # replace FILE TEXT: keeps what is above the file's mention of this script.
 replace() {
-  local head=$(sed '/generate-linux.sh wrote/q' "$1")
+  local head=$(sed '/generate-calls.sh wrote/q' "$1")
   printf '%s\n' "$head$2" > "$1"
 }
 
-replace src/os/linux.rt "$wrappers
+replace $own/src/os/$system.rt "$wrappers
 
 mod raw {${declarations#?}
 }${skipped:+
 
 $(fmt -w 110 -p // <<< "// These take a kind of parameter that has no wrapper here: $(joined ', ' "${skipped[@]}").")}"
-replace proofs/System/Linux/Wrappers.antt "
+replace $own/proofs/System/$System/Wrappers.antt "
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where$proofs"
-names=$(grep -oP '^ *pub \K[\w-]+-by_hand' proofs/System/Linux/Wrappers.antt)
-sed -zi "s/\(Linux.Wrappers {𝓁} use\)[^\n]*\(\n [^\n]*\)*/\1 $(joined ', ' $names)/" proofs/Lib.antt
+names=$(grep -oP '^ *pub \K[\w-]+-by_hand' $own/proofs/System/$System/Wrappers.antt)
+sed -zi "s/\($System.Wrappers {𝓁} use\)[^\n]*\(\n [^\n]*\)*/\1 $(joined ', ' $names)/" $own/proofs/Lib.antt
+antt fmt $own/proofs/Lib.antt
+[ $system = linux ] || exit 0
 table=../../tests/programs/linux/unclaimed/proofs/Table.antt
 replace $table "
 is_current : map (λ (it : String × _). it.0) shapes ≡
 $(fmt -w 100 <<< "    $(list $(each '"%s"' $(cut -d ' ' -f 1 <<< "$calls")))")
 is_current = refl"
-antt fmt proofs/Lib.antt
