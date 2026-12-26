@@ -1,0 +1,6 @@
+processor: aarch64 aarch64 aarch64
+x86_64: false, aarch64: true
+system: linux unix
+linux: true, macos: false
+vendor unknown: true, apple: false
+no env: true, no abi: true

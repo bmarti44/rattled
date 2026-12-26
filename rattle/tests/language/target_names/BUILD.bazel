@@ -6,6 +6,9 @@ load("//tests:defs.bzl", "program_test")
 # Each target has its own expected output.
 program_test(
     name = "target_names",
-    output = "x86_64-linux.txt",
+    output = select({
+        "//targets:arm64": "aarch64-linux.txt",
+        "//conditions:default": "x86_64-linux.txt",
+    }),
     deps = ["//library/std"],
 )
