@@ -12,8 +12,8 @@
     "RattleMachine": "../../../../logic/semantics/machine",
     "RattleMacos": "../../../../logic/macos/calls",
     "RattleTarget": "../../../../targets/chosen",
-    "native": "../../../../../antt/lib/native",
-    "std": "../../../../../antt/lib"
+    "native": "../../../../antt/lib/native",
+    "std": "../../../../antt/lib"
   },
   "native-extensions": ["nat", "char", "string"]
 }
