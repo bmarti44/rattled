@@ -197,6 +197,40 @@ class Ending(unittest.TestCase):
             with self.subTest(name), mock.patch("subprocess.run", return_value=ended):
                 self.assertEqual(random_tests.execute(["program"], ".")[0], "ran out of stack")
 
+    def test_what_a_panic_says(self):
+        for said, ending in ((b"panicked: min > max\n", "panicked"), (b"", random_tests.NO_MESSAGE)):
+            with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], -4, b"1\n", said)):
+                self.assertEqual(random_tests.execute(["program"], "."), (ending, "1\n", said.decode()))
+
+
+class Reasons(unittest.TestCase):
+    def test_the_library_has_each_kind(self):
+        index, fit, requirement = random_tests.KINDS
+        for reason, kind in {
+            "index out of bounds: the len is 3 but the index is 4": index,
+            "range out of bounds, or not on a char boundary": index,
+            "`at` split index (is 4) should be <= len (is 3)": index,
+            "attempt to add with overflow": fit,
+            "attempt to cast with loss": fit,
+            "a strict operation overflowed": fit,
+            "attempt to divide by zero, or with overflow": requirement,
+            "called `Result::unwrap()` on an `Err` value: 2": requirement,
+            "the radix is out of range": requirement,
+            "250 is large": random_tests.OTHER,
+            "index of a text that the library lacks": random_tests.OTHER,
+        }.items():
+            for start in ("panicked: ", "panicked at cases.rt:3:14:\n"):
+                with self.subTest(reason, start=start):
+                    self.assertEqual(random_tests.kind_of(random_tests.reason_of(f"{start}{reason}\n")), kind)
+
+    def test_a_reason_is_the_same_for_each_number(self):
+        for text, reason in {
+            "index out of bounds: the len is 3 but the index is 4": "index out of bounds: the len is ",
+            "called `Result::unwrap()` on an `Err` value: 2": "called `Result::unwrap()` on an `Err` value",
+            "250 is large": "_ is large",
+        }.items():
+            self.assertEqual(random_tests.reason_of(f"panicked at cases.rt:3:14:\n{text}\n"), reason)
+
 
 class Judging(unittest.TestCase):
     def judge(self, **changed):
@@ -334,6 +368,33 @@ class Testing(unittest.TestCase):
         with mock.patch.object(random_tests, "run_case", return_value=dict.fromkeys(["unoptimized", *WAYS], ("returned 0", "1\n"))):
             _, others, _ = random_tests.test(mock.Mock(), program)
         self.assertEqual(others[f"{random_tests.REFUSED}Rattle: no"], 2)
+
+    def test_which_cases_a_check_stopped(self):
+        reason = "attempt to add with overflow"
+        everywhere = dict.fromkeys(["unoptimized", *WAYS], ("panicked", "1\n"))
+        returned = ("returned 0", "1\n")
+        for topic, results, counted, found in (
+            ("faults", everywhere, {random_tests.STOPPED + reason: 2}, 0),
+            ("faults", {way: end for way, end in everywhere.items() if way != "Rust"}, {random_tests.STOPPED_ALONE + reason: 2}, 0),
+            ("faults", everywhere | {"Rust": ("ran out of time", "")}, {random_tests.STOPPED_ALONE + reason: 2}, 0),
+            ("faults", everywhere | {"Rust": returned}, {}, 2),
+            ("faults", everywhere | dict.fromkeys(["unoptimized", "dev", "O3", "interpreter"], returned), {}, 2),
+            ("faults", dict.fromkeys(everywhere, returned), {}, 0),
+            ("order", everywhere, {}, 0),
+        ):
+
+            def run_case(_, program, case, folder, results=results):
+                program.said[case] = f"panicked at cases.rt:1:2:\n{reason}\n"
+                return results
+
+            with (
+                self.subTest(topic, results=results),
+                mock.patch.object(random_tests, "run_case", run_case),
+                mock.patch.object(random_tests, "keep"),
+            ):
+                _, others, findings = random_tests.test(mock.Mock(), Program.parse(1, topic, CASES))
+                self.assertEqual({text: count for text, count in others.items() if text.startswith("stopped")}, counted)
+                self.assertEqual(len(findings), found)
 
     def test_a_case_that_rust_fails_on_costs_no_other(self):
         def compiling(cases):
@@ -528,13 +589,21 @@ class Explaining(unittest.TestCase):
             self.assertFalse(random_tests.ran_out_of_memory(huge, texts | {"Rust": text}))
 
 
+REASONS = ["index out of bounds", "attempt to add with overflow", "min > max"]  # one of each kind
+ENOUGH = {random_tests.STOPPED + said: least for said, (_, least) in zip(REASONS, random_tests.KINDS.values())}
+
+
 class Adding(unittest.TestCase):
-    def reasons(self, machines, *findings, without=None, event="workflow_dispatch", count=5):
-        """Why the night fails, if one machine compared everything but this so often, and found these."""
+    def reasons(self, machines, *findings, without=None, event="workflow_dispatch", count=5, stopped=None):
+        """Why the night fails, if one machine compared everything but this so often, and found these.
+
+        A check stopped so many cases for each reason, or else as many as a night needs.
+        """
+        stopped = ENOUGH if stopped is None else stopped
         refusals = {random_tests.REFUSED + reason: n for reason, n in (("Rattle: never", 1), ("Rust: no", 5), ("Rattle: no", 3))}
         done = {topic: [way for way in random_tests.ways_to_run(topic) if (topic, way) != without] for topic in [PLAIN, *TOPICS]}
         found = [[topic, dict.fromkeys(ways, count), {}, []] for topic, ways in done.items()]
-        found.append(["order", {}, {"refused": 2, **refusals}, findings])
+        found.append(["order", {}, {"refused": 2, **refusals, **stopped}, findings])
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as out:
             (Path(folder) / "random-0").mkdir()
             (Path(folder) / "random-0/result.json").write_text(json.dumps(found), encoding="utf-8")
@@ -547,7 +616,7 @@ class Adding(unittest.TestCase):
 
     def test_a_disagreement(self):
         self.assertEqual(self.reasons(1), [])
-        self.assertIn("\nNot compared: refused 2\n", self.said)
+        self.assertIn("\nNot compared: refused 2\n\n", self.said)
         self.assertTrue(self.said.endswith("\n\nErrors that lines went for:\n- 3 Rattle: no\n- 1 Rattle: never\n- 5 Rust: no\n"))
         found = {"seed": 7, "topic": "order", "case": 101, "what": "O3 disagreed", "known": ""}
         self.assertIn("order: O3 disagreed, 2 times. The first is seed 7, case 101", self.reasons(1, found, found | {"seed": 8})[0])
@@ -573,6 +642,27 @@ class Adding(unittest.TestCase):
             ("schedule", enough, [], f"PASS {enough * ways:,} comparisons"),
         ):
             self.assertEqual((self.reasons(1, event=event, count=count), self.verdict), (reasons, verdict))
+
+    def test_a_night_without_a_kind_of_fault(self):
+        for (kind, (_, least)), reason in zip(random_tests.KINDS.items(), ENOUGH):
+            alone = reason.replace(random_tests.STOPPED, random_tests.STOPPED_ALONE)
+            for changed in ({reason: least - 1}, {reason: 0, alone: least}):
+                stopped = ENOUGH | changed
+                self.assertEqual(self.reasons(1, stopped=stopped), [])
+                few = f"- faults: {stopped[reason]:,} cases showed {kind}, and a night needs {least:,}"
+                self.assertIn(few, self.reasons(1, event="schedule", stopped=stopped))
+
+    def test_the_faults_are_shown(self):
+        index, fit, requirement = random_tests.KINDS
+        stopped = {"index out of bounds": 1200, "mid > len": 30, "attempt to add with overflow": 7, "_ is large": 2}
+        self.reasons(1, stopped={random_tests.STOPPED + said: count for said, count in stopped.items()})
+        for line in (
+            f"- 1,230 for {index}: index out of bounds 1200, mid > len 30\n",
+            f"- 7 for {fit}, and a night needs 600: attempt to add with overflow 7\n",
+            f"- 0 for {requirement}, and a night needs 500: \n",
+            f"- 2 for {random_tests.OTHER}: _ is large 2\n",
+        ):
+            self.assertIn(line, self.said)
 
 
 if __name__ == "__main__":
