@@ -91,11 +91,21 @@ if [ "$status $(wc -l < err) $(head -1 err | cut -c 1-12) $(tail -1 err)" != "13
 fi
 
 refuses "there is no file none.rt" rattle-run none.rt
-refuses "is the program's source" rattle-run --output ./hello.rt hello.rt
-refuses "is the program's source or a folder" rattle-run --output programs hello.rt
+# It writes over no source, also one that the program doesn't name.
+echo kept | tee other.rt other.rs other.antt > /dev/null
+cp hello.rt linked.rt
+ln linked.rt same
+for it in ./hello.rt other.rt other.rs other.antt programs; do
+  refuses "$it is a folder or has the name of a source" rattle-run --output "$it" hello.rt
+done
+refuses "same is a folder or has the name of a source" rattle-run --output same linked.rt
 grep -q println hello.rt || failed=1
+[ "$(cat other.*)" = "$(printf 'kept\nkept\nkept')" ] || failed=1
+rattle-run --output -named hello.rt
+runs 0 hello "" ./-named
 refuses "usage: rattle-run" rattle-run
 refuses "usage: rattle-run" rattle-run --output
+refuses "usage: rattle-run" rattle-run --output "" hello.rt
 refuses "usage: rattle-run" rattle-run --other hello.rt
 [ -z "$failed" ]
 echo passed
