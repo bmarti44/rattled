@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it named a pass of the optimizing generator that it never uses.
 
-load("//bazel:rules.bzl", "rattle_binary")
+load("//bazel:rules.bzl", "rattle_binary", "rattle_join")
 load("//compiler/cli:defs.bzl", "all_sources")
 load("//tests:defs.bzl", "verdict_test")
 
@@ -70,4 +70,13 @@ all_sources(
     name = "sources",
     crate = "rattle.crate",
     leaving_out = ["//compiler/cli"],
+)
+
+# Trial only: the whole compiler without a verdict.
+rattle_join(
+    name = "rattle.full",
+    crate = ":rattle.crate",
+    image = ":rattle_image",
+    tags = ["manual"],
+    unchecked = True,
 )
