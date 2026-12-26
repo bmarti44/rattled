@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `TryFrom` for each pair of a plain number, a `char` or a `bool` that has a `From`.
 
 //! Conversions that may fail.
 
@@ -133,7 +134,7 @@ macro_rules! widening {
     )*};
 }
 
-widening!(specs::Numbers::Int::Conversions::unsigned: u8 => u8 u16 u32 u64 u128 usize);
+widening!(specs::Numbers::Int::Conversions::unsigned: u8 => u8 u16 u32 u64 u128 usize char);
 widening!(specs::Numbers::Int::Conversions::unsigned: u16 => u16 u32 u64 u128 usize);
 widening!(specs::Numbers::Int::Conversions::unsigned: u32 => u32 u64 u128);
 widening!(specs::Numbers::Int::Conversions::unsigned: u64 => u64 u128);
@@ -150,7 +151,7 @@ widening!(specs::Numbers::Int::Conversions::signed: i64 => i64 i128);
 widening!(specs::Numbers::Int::Conversions::signed: i128 => i128);
 widening!(specs::Numbers::Int::Conversions::signed: isize => isize);
 
-/// The other pairs of scalars that have a `From`.
+/// The other pairs of a plain number, a `char` or a `bool` that have a `From`.
 macro_rules! by_from {
     ($From:ident => $($To:ident)*) => {$(
         impl TryFrom<$From> for $To {
@@ -164,7 +165,13 @@ macro_rules! by_from {
     )*};
 }
 
-by_from!(bool => bool);
+by_from!(bool => bool u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64);
 by_from!(char => char u32 u64 u128);
+by_from!(u8 => f32 f64);
+by_from!(u16 => f32 f64);
+by_from!(u32 => f64);
+by_from!(i8 => f32 f64);
+by_from!(i16 => f32 f64);
+by_from!(i32 => f64);
 by_from!(f32 => f32 f64);
 by_from!(f64 => f64);

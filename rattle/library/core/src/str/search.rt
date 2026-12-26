@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `trim_matches` asks a function once about each character.
+// Changed by the Rattled project: `trim_matches` asks a function once about each character, and Rust's older
+// names for trimming.
 
 //! Searching and trimming. A search for a text is `two_way`'s, one for a character is `last_byte`'s, and any other
 //! tries each position in turn.
@@ -183,6 +184,36 @@ impl<'a> RefStr<'a> {
         ensures { specs.pattern.StripsAll (P-Pattern.suffix_gives pattern) specs.pattern.drop_last self.now result.now }
     {
         self.without_suffixes(&mut pattern, 0)
+    }
+
+    /// An older name of `trim_start`.
+    #[inline]
+    pub fn trim_left(self) -> &'a str
+        ensures { specs.pattern.TrimsStart specs.char.is_whitespace self.now result.now }
+    {
+        self.trim_start()
+    }
+
+    /// An older name of `trim_end`.
+    #[inline]
+    pub fn trim_right(self) -> &'a str
+        ensures { specs.pattern.TrimsEnd specs.char.is_whitespace self.now result.now }
+    {
+        self.trim_end()
+    }
+
+    /// An older name of `trim_start_matches`.
+    pub fn trim_left_matches<P: Pattern>(self, pattern: P) -> &'a str
+        ensures { specs.pattern.StripsAll (P-Pattern.prefix_gives pattern) drop self.now result.now }
+    {
+        self.trim_start_matches(pattern)
+    }
+
+    /// An older name of `trim_end_matches`.
+    pub fn trim_right_matches<P: Pattern>(self, pattern: P) -> &'a str
+        ensures { specs.pattern.StripsAll (P-Pattern.suffix_gives pattern) specs.pattern.drop_last self.now result.now }
+    {
+        self.trim_end_matches(pattern)
     }
 
     /// The first match that has at least `skipped` bytes before it.
