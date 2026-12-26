@@ -13,6 +13,7 @@ choice(
     values = [
         "x86_64-linux",
         "aarch64-linux",
+        "aarch64-macos",
     ],
 )
 
@@ -28,7 +29,7 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
-# What only the system decides (../bazel/instead.bzl). It has no folder here yet, so nothing can choose it.
+# What only the system decides (../bazel/instead.bzl).
 config_setting(
     name = "macos",
     flag_values = {":target": "aarch64-macos"},
@@ -49,6 +50,7 @@ alias(
     name = "chosen",
     actual = select({
         ":arm64_linux": "//targets/aarch64-linux:target",
+        ":macos": "//targets/aarch64-macos:target",
         ":x86_64_linux": "//targets/x86_64-linux:target",
     }),
     visibility = ["//visibility:public"],
