@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names the system by `os::system`.
 
 //! A file's other system calls, which are proved by hand. Each returns Linux's answer.
 
@@ -21,7 +22,7 @@ impl File {
         }
         ensures {
             specs.control.Did self.old self.new (specs.control.IsSync self.old.descriptor)
-              λ call. specs.linux.Gave call [] result
+              λ call. specs.system.Gave call [] result
         }
         panics_only_if { ⊥ }
     {
@@ -35,7 +36,7 @@ impl File {
         }
         ensures {
             specs.control.Did self.old self.new (specs.control.IsDataSync self.old.descriptor)
-              λ call. specs.linux.Gave call [] result
+              λ call. specs.system.Gave call [] result
         }
         panics_only_if { ⊥ }
     {
@@ -49,7 +50,7 @@ impl File {
         }
         ensures {
             specs.control.Did self.old self.new (specs.control.IsResize self.old.descriptor size)
-              λ call. specs.linux.Gave call [] result
+              λ call. specs.system.Gave call [] result
         }
         panics_only_if { ⊥ }
     {
@@ -63,7 +64,7 @@ impl File {
         }
         ensures {
             specs.control.Did self.old self.new (specs.control.IsSeek self.old.descriptor offset origin)
-              λ call. specs.linux.Gave call [] result
+              λ call. specs.system.Gave call [] result
         }
         panics_only_if { ⊥ }
     {
@@ -78,7 +79,7 @@ impl File {
         }
         ensures {
             specs.control.Did self.old self.new (specs.control.IsReadAt self.old.descriptor (length buffer.old) offset)
-              λ call. specs.linux.Gave call [ (buffer.old, buffer.new) ] result
+              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
         }
         panics_only_if { ⊥ }
     {
@@ -96,7 +97,7 @@ impl File {
         }
         ensures {
             specs.control.Did self.old self.new (specs.control.IsWriteAt self.old.descriptor bytes.now offset)
-              λ call. specs.linux.Gave call [] result
+              λ call. specs.system.Gave call [] result
         }
         panics_only_if { ⊥ }
     {
@@ -115,7 +116,7 @@ impl File {
         requires is_size { length buffer.old ≡ size }
         ensures {
             specs.control.Did self.old self.new (specs.control.IsListing self.old.descriptor size)
-              λ call. specs.linux.Gave call [ (buffer.old, buffer.new) ] result
+              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
         }
         panics_only_if { ⊥ }
     {

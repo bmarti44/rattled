@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: it names the system by `os::system`.
 
 use crate::boxed::Box;
 use crate::fmt::Debug;
@@ -6,7 +7,7 @@ use crate::io::adapters::widen;
 use crate::io::{ErrorKind, Result};
 use crate::object::MutDyn;
 use crate::os::fd::checked;
-use crate::os::linux;
+use crate::os::system;
 
 const SEEK_SET: u32 = 0;
 
@@ -69,7 +70,7 @@ pub(crate) fn seek_descriptor(file: u32, position: SeekFrom) -> Result<u64> {
     let Ok(offset) = isize::try_from(offset) else {
         return Err(ErrorKind::InvalidInput.into())
     };
-    Ok(widen(checked(linux::lseek(file, offset.cast_unsigned(), origin))?))
+    Ok(widen(checked(system::lseek(file, offset.cast_unsigned(), origin))?))
 }
 
 // ---- Pointers

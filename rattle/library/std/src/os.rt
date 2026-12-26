@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `system` is the one that the program runs on.
 
 //! What is particular to an operating system.
 
@@ -7,3 +8,6 @@ pub mod fd;
 pub mod linux;
 pub mod raw;
 pub mod unix;
+
+/// The system that the program runs on. What every system shares calls it by this name.
+pub(crate) use linux as system;

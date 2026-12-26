@@ -4,9 +4,9 @@
 -- Linux's random bytes as a stream, whose state is the program's calls so far.
 
 from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Chosen use Appends, request
 from Rattle.std.specs.System.Io use Exchange, StartsWith, decode
 from Rattle.std.specs.System.Io.Streams use Reading, ReadsExact, Received
-from Rattle.std.specs.System.Linux use Appends, request
 from RattleGenerated.Prelude use Err, Ok
 from native.List use length
 from std.List use List, [], ◌∷◌

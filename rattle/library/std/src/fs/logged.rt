@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names the system by `os::system`.
 
 //! This is its own module so that `use std::fs::*` doesn't make `read` and `write` ambiguous.
 
@@ -138,7 +139,7 @@ pub trait Logged<level l> logic l {
         ensures {
             specs.control.Did (file self.old) (file self.new)
               (specs.control.IsReadAt (file self.old).descriptor (length buffer.old) offset)
-              λ call. specs.linux.AreFilled [ (buffer.old, buffer.new) ] call.received × (result ≡ specs.io.decode Ok Err call.result)
+              λ call. specs.system.AreFilled [ (buffer.old, buffer.new) ] call.received × (result ≡ specs.io.decode Ok Err call.result)
         }
         ensures same_length { length buffer.new ≡ length buffer.old }
         ensures at_most { (count : ℕ) → result ≡ Ok count → count ≤ length buffer.old };
@@ -167,6 +168,6 @@ pub trait Logged<level l> logic l {
         ensures {
             specs.control.Did (file self.old) (file self.new)
               (specs.control.IsListing (file self.old).descriptor (length buffer.old))
-              λ call. specs.linux.AreFilled [ (buffer.old, buffer.new) ] call.received × (result ≡ specs.io.decode Ok Err call.result)
+              λ call. specs.system.AreFilled [ (buffer.old, buffer.new) ] call.received × (result ≡ specs.io.decode Ok Err call.result)
         };
 }

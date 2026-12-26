@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: it can start another program.
+// Changed by the Rattled project: it names the system by `os::system`.
 
 //! How a program ends, and how it starts another.
 
@@ -15,7 +16,7 @@ pub use core::process::abort;
 pub use status::ExitStatus;
 use crate::fmt::{self, Debug, Formatter};
 use crate::io::shared_stream::OUTPUT;
-use crate::os::linux;
+use crate::os::system;
 use core::marker::Model;
 
 /// Empties standard output's buffer, ends every thread at once, and drops nothing.
@@ -26,7 +27,7 @@ pub fn exit(code: i32) -> !
     panics_only_if { ⊥ }
 {
     OUTPUT.stop_buffering();
-    linux::exit_group((code.cast_unsigned() % 256) as u8)
+    system::exit_group((code.cast_unsigned() % 256) as u8)
 }
 
 #[partial]
@@ -34,7 +35,7 @@ pub fn exit(code: i32) -> !
 pub fn id() -> u32
     panics_only_if { ⊥ }
 {
-    (linux::getpid().cast_unsigned() % 0x8000_0000) as u32
+    (system::getpid().cast_unsigned() % 0x8000_0000) as u32
 }
 
 /// The status that a program exits with. A contract sees that number.

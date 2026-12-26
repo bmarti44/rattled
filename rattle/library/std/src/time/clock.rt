@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program that goes wrong hears why, and `try_monotonic` says what it reads.
+// Changed by the Rattled project: it names the system by `os::system`.
 
 //! Linux's clocks, and its forms of a time.
 
@@ -8,7 +9,7 @@ use core::time::Duration;
 use crate::fmt::{self, Formatter};
 use crate::io;
 use crate::os::fd::checked;
-use crate::os::linux;
+use crate::os::system;
 
 const CLOCK_REALTIME: u32 = 0;
 const CLOCK_MONOTONIC: u32 = 1;
@@ -71,14 +72,14 @@ impl Reading {
     #[partial]
     #[unconfined]
     pub(super) fn now(is_monotonic: bool) -> Reading
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock is_monotonic) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock is_monotonic) io.old) io.log }
         ensures io { specs.time.Reads is_monotonic io.old io.new λ now. specs.time.place result ≡ now }
     {
         let mut bytes = [0; 16];
         let answer = if is_monotonic {
-            linux::clock_gettime(CLOCK_MONOTONIC, &mut bytes)
+            system::clock_gettime(CLOCK_MONOTONIC, &mut bytes)
         } else {
-            linux::clock_gettime(CLOCK_REALTIME, &mut bytes)
+            system::clock_gettime(CLOCK_REALTIME, &mut bytes)
         };
         if answer != 0 {
             core::panicking::abort("Linux refused to read the clock");
@@ -90,11 +91,11 @@ impl Reading {
     #[never_panics]
     #[unconfined]
     pub(super) fn try_monotonic() -> io::Result<Reading>
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock true) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock true) io.old) io.log }
         ensures io { specs.time.Asks true io.old io.new λ now. specs.time.at_if_ok specs.time.place result ≡ now }
     {
         let mut bytes = [0; 16];
-        checked(linux::clock_gettime(CLOCK_MONOTONIC, &mut bytes))?;
+        checked(system::clock_gettime(CLOCK_MONOTONIC, &mut bytes))?;
         Ok(Reading::decode(bytes))
     }
 
@@ -102,11 +103,11 @@ impl Reading {
     #[never_panics]
     #[unconfined]
     pub(super) fn try_realtime() -> io::Result<Reading>
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock false) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock false) io.old) io.log }
         ensures io { specs.time.Asks false io.old io.new λ now. specs.time.at_if_ok specs.time.place result ≡ now }
     {
         let mut bytes = [0; 16];
-        checked(linux::clock_gettime(CLOCK_REALTIME, &mut bytes))?;
+        checked(system::clock_gettime(CLOCK_REALTIME, &mut bytes))?;
         Ok(Reading::decode(bytes))
     }
 

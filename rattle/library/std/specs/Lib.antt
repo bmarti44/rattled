@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: what a builder's hashers start from depends on the builder,
 -- `texts` doesn't have the name of the library `text`, `hex`, `whole_files` and `processes`.
+-- Changed by the Rattled project: `system` is the one that the program runs on.
 
 -- What std's contracts say.
 pub mod Allows
@@ -125,6 +126,7 @@ pub from Rattle.std.specs.Lemmas.Shapes use
 pub use Rattle.std.specs.Collections.Linked as linked
 pub use Rattle.std.specs.Collections.Linked.Owning as linked_owning
 pub use Rattle.std.specs.System.Linux as linux
+pub use Rattle.std.specs.System.Chosen as system
 pub from Rattle.std.specs.Owners.Lives use Count, Sharing, of_owners
 pub use Rattle.std.specs.System.Messages as messages
 pub from Rattle.std.specs.Concurrency.Mutex use MayLock, only_allocations

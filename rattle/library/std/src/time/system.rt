@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names the system by `os::system`.
 
 use core::ops::{Add, AddAssign, Sub, SubAssign};
 use core::time::Duration;
@@ -30,7 +31,7 @@ impl SystemTime {
     #[partial]
     #[unconfined]
     pub fn now() -> SystemTime
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock false) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock false) io.old) io.log }
         ensures io { specs.time.Reads false io.old io.new λ now. specs.time.system result ≡ now }
     {
         SystemTime(Reading::now(false))
@@ -39,7 +40,7 @@ impl SystemTime {
     #[partial]
     #[unconfined]
     pub fn elapsed(&self) -> Result<Duration, SystemTimeError>
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock false) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock false) io.old) io.log }
         ensures io {
             specs.time.Reads false io.old io.new λ now. specs.time.IsSince (specs.time.system self.now) now result
         }
@@ -52,7 +53,7 @@ impl SystemTime {
     #[never_panics]
     #[unconfined]
     pub fn try_elapsed(&self) -> io::Result<Duration>
-        always io { specs.io.Own (specs.linux.Appends (specs.control.clock false) io.old) io.log }
+        always io { specs.io.Own (specs.system.Appends (specs.control.clock false) io.old) io.log }
         ensures io { specs.time.Asks false io.old io.new (specs.time.HasPassed (specs.time.system self.now) result) }
     {
         match Reading::try_realtime()?.since(self.0) {
