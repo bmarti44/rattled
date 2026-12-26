@@ -27,7 +27,8 @@ use assembler::Assembler;
 use object::Code;
 
 /// Calls that only have another number. Both processors take the kernel's generic headers for their
-/// constants and structures: `arch/{arm64,x86}/include/uapi/asm` has none of its own for these.
+/// constants and structures: `arch/{arm64,x86}/include/uapi/asm` has none of its own for these, but for a
+/// `signal.h` each, which agree in all that `rt_sigprocmask_block` uses.
 const SAME: &[(&str, u16)] = &[
     ("read", 63),
     ("write", 64),
