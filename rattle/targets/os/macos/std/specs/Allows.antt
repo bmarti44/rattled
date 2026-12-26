@@ -789,7 +789,6 @@ allowances = [
   ("third_party::parker", allocations),
   ("thread::current", allocations),
   ("thread::panicking", allocations),
-  ("thread::parallelism", allocations),
   ("thread::parallelism::available_parallelism", calls_named [ "sysconf" ]),
   ("thread::sleeping", calls_named [ "nanosleep" ]),
   ("thread::yield_now", allocations),

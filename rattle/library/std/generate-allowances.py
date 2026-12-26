@@ -100,7 +100,8 @@ def main():
     entries = text.count("calls_named [")
     text, count = re.subn(r'  \("([^"]+)", calls_named \[([^\]]*)\]\),\n', entry, text)
     assert count == entries
-    text = re.sub(r'  \("os::linux::.*\n', "", text)
+    # macOS's `thread::parallelism` has only the function with a line of its own.
+    text = re.sub(r'  \("(?:os::linux::|thread::parallelism").*\n', "", text)
     more = '  ("os::macos::named", no_more),\n'
     more += "".join(line(*it) for it in sorted((named_calls() | MORE).items()))
     text = text.replace("allowances = [\n", "allowances = [\n" + more, 1)
