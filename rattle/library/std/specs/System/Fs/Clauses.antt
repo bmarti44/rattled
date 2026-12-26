@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the system from `System.Chosen`.
 
 -- What the clauses of `File`, `StdinSession` and `StdoutSession` say.
 
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+pub from Rattle.std.specs.System.Chosen use may_open
 from Rattle.std.specs.System.Files use AreFiles, Kept, WithFiles, open_as, over, stage_in
 from Rattle.std.specs.System.Io use StartsWith, bytes_read, count_of, decode
 from Rattle.std.specs.System.Io.Streams use Reading, Writing
@@ -15,7 +17,6 @@ from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_ca
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Options use all
-pub from RattleLinuxSignatures.Signatures use may_open
 from RattleOwnership.Model use nil, number
 pub from RattleOwnership.Model use Model
 pub from RattleSpecs.SystemCalls use IsString

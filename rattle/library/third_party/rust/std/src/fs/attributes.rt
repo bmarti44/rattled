@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: it names the system by `os::system`.
 
 //! A file's kind and its permissions, which are both in its mode.
 
@@ -8,7 +9,7 @@ use crate::fs::AsPath;
 use crate::fs::status::{DIRECTORY, REGULAR};
 use crate::fs::system::{to_string, to_unit};
 use crate::io;
-use crate::os::linux;
+use crate::os::system;
 
 const FIFO: u32 = 1;
 const CHARACTER_DEVICE: u32 = 2;
@@ -116,5 +117,5 @@ impl PermissionsExt for Permissions {
 #[unconfined]
 pub fn set_permissions<P: AsPath + Drop>(path: P, permissions: Permissions) -> io::Result<()> {
     let path = to_string(&path)?;
-    to_unit(linux::chmod(path.as_slice(), permissions.mode))
+    to_unit(system::chmod(path.as_slice(), permissions.mode))
 }

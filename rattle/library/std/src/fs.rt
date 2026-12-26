@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
 // and `read`, `read_to_string` and `write` say which calls they make.
+// Changed by the Rattled project: it names the system by `os::system`.
 
 //! Files and directories.
 //!
@@ -33,7 +34,7 @@ pub(crate) mod working;
 use crate::fs::file::{AT_FDCWD, CREATING, READING};
 use crate::fs::system::{read_from, to_string};
 use crate::io::{self, Error, message};
-use crate::os::linux;
+use crate::os;
 use crate::string::String;
 use crate::vec::Vec;
 pub use arguments::{AsBytes, AsPath};
@@ -62,10 +63,10 @@ pub fn read<P: AsPath + Drop>(path: P) -> io::Result<Vec<u8>>
     ensures io { specs.whole_files.Reads (P-AsPath.text path) io.old result io.new }
 {
     let path = to_string(&path)?;
-    let file = io::described(io::decode(linux::openat(AT_FDCWD, path.as_slice(), READING, 0)))? as u32;
+    let file = io::described(io::decode(os::system::openat(AT_FDCWD, path.as_slice(), READING, 0)))? as u32;
     let mut bytes = Vec::new();
     let answer = read_from(file, 0, &mut bytes);
-    unsafe { linux::close(file) };
+    unsafe { os::system::close(file) };
     match answer {
         Ok(_) => Ok(bytes),
         Err(error) => Err(error),
@@ -106,8 +107,8 @@ pub fn write<P: AsPath + Drop, C: AsBytes + Drop>(path: P, contents: C) -> io::R
     let path = to_string(&path);
     let bytes = contents.as_bytes();
     let path = path?;
-    let file = io::described(io::decode(linux::openat(AT_FDCWD, path.as_slice(), CREATING, 0o666)))? as u32;
+    let file = io::described(io::decode(os::system::openat(AT_FDCWD, path.as_slice(), CREATING, 0o666)))? as u32;
     let answer = io::write_all(file, bytes);
-    unsafe { linux::close(file) };
+    unsafe { os::system::close(file) };
     answer
 }

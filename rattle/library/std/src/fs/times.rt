@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names the system by `os::system`.
 
 //! Setting when a file was last read and written.
 
@@ -8,7 +9,7 @@ use crate::fs::File;
 use crate::fs::extended::AT_EMPTY_PATH;
 use crate::fs::system::to_unit;
 use crate::io;
-use crate::os::linux;
+use crate::os::system;
 use crate::time::SystemTime;
 
 /// In place of the nanoseconds, this leaves a time as it is.
@@ -62,7 +63,7 @@ impl File {
         let (accessed, modified) = whole.split_at_mut(16);
         accessed.copy_from_slice(&encode(times.accessed));
         modified.copy_from_slice(&encode(times.modified));
-        to_unit(linux::utimensat(self.descriptor(), &[0], Some(&bytes), AT_EMPTY_PATH))
+        to_unit(system::utimensat(self.descriptor(), &[0], Some(&bytes), AT_EMPTY_PATH))
     }
 
     #[partial]
