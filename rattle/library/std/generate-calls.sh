@@ -9,8 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-system=$1 System=${1^} own=.
-[ $system = linux ] || own=../../targets/os/$system/std
+system=$1 System=${1^} own=. specs=linux
+[ $system = linux ] || own=../../targets/os/$system/std specs=system
 signatures=$(realpath "../../logic/$system/signatures") project=$(mktemp -d)
 trap 'rm -r "$project"' EXIT
 mkdir "$project/src"
@@ -223,9 +223,9 @@ add_option() {
   local name=${inputs[slice]%%:*}
   requires=$earlier$(sed -E "s/$name\./it./; s/\{ (.*) \}/{ elim $name [ Some it ↦ \1 | None ↦ ⊤ ] }/
     /_not_empty/ { s/Some it/Some _/; s/⊤/$count ≡ 0/ }" <<< "$requires")
-  numbers[flag]="specs.$system.flag $name"
-  ((sent_before == ${#sent[@]})) || sent[-1]="?specs.$system.if_any $name (λ it. ${sent[-1]//$name/it})?"
-  ((filled_before == ${#buffers[@]})) || buffers[-1]="?specs.$system.if_any $name (λ it. ${buffers[-1]//$name/it})?"
+  numbers[flag]="specs.$specs.flag $name"
+  ((sent_before == ${#sent[@]})) || sent[-1]="?specs.$specs.if_any $name (λ it. ${sent[-1]//$name/it})?"
+  ((filled_before == ${#buffers[@]})) || buffers[-1]="?specs.$specs.if_any $name (λ it. ${buffers[-1]//$name/it})?"
 }
 
 # add_queued ROLE ARGUMENT TYPE..: a queue's message, and then the numbers after it. The first is its text's size.
@@ -241,12 +241,12 @@ add_queued() {
     let ${name}_text = crate::intrinsics::with_addr(${name}_start, crate::intrinsics::addr(${name}_start) + 8);"
 
   if [ $1 = sends ]; then
-    numbers+=(1) models+=(1) shared=(_type _text) sent_as="(specs.$system.as_parts $name.now)"
+    numbers+=(1) models+=(1) shared=(_type _text) sent_as="(specs.$specs.as_parts $name.now)"
     reads+="
     cut ← obtain \"$slice\" (cut_shared s$slice n$text_size asked.$name)
     have [ \"$slice\" ] [ \"_type\", \"_text\", \"_\" ] itself"
   else
-    mutable=(_type _text) filled_as="(specs.$system.in_parts $name.old $name.new)" whole=s$slice
+    mutable=(_type _text) filled_as="(specs.$specs.in_parts $name.old $name.new)" whole=s$slice
     room=("has_room cut.1.type_length omega" "has_room cut.1.text_length asked.${name}_not_empty")
     reads+="
     update [ \"$slice\", \"alive\" ] [ \"$slice\" ] (cut_mutable τ s$slice n$text_size lasts$slice asked.$name)
@@ -283,7 +283,7 @@ add_parameter() {
     add_sent string && measure sending_string
     last_operands+=("${name}_size: usize") last_passed+=("${name}_size")
     forms+=("(a_string _ asked.$name).0") not_empty+=("(a_string _ asked.$name).1")
-    require $name "specs.$system.is_string $name.now ≡ true"
+    require $name "specs.$specs.is_string $name.now ≡ true"
     ;;
   fills_struct) add_items fills "filling_struct START $first" fixed_size $first ;;
   sends_items) add_items sends "sending_items ($first $second) START ITEMS" $first $second nullable ;;
@@ -294,7 +294,7 @@ add_parameter() {
   fills_queued) add_queued fills filling_queued usize usize u32 ;;
   updates_entries)
     add_items updates 'updating_entries START ITEMS' next_u32 8
-    forms+=("asked.${name}_form") && require ${name}_form "specs.$system.AreUnanswered $name.old"
+    forms+=("asked.${name}_form") && require ${name}_form "specs.$specs.AreUnanswered $name.old"
     ;;
   updates_size)
     add_items updates "updating_size START $first" fixed_size 4 && unset 'not_empty[-1]'
@@ -318,7 +318,7 @@ collect() {
   local requires= body= steps= reads= zeros= mode= lifetimes=0 index=0 parameter sent_as= filled_as= whole=
   for parameter in "${@:2}"; do add_parameter $parameter; done
   if has_start; then
-    require may_start "specs.$system.may_start \"$call\" $(list "${sent[@]}") ≡ true"
+    require may_start "specs.$specs.may_start \"$call\" $(list "${sent[@]}") ≡ true"
     arguments=("starting_as (start_of \"$call\")" "${arguments[@]}") forms=(asked.may_start "${forms[@]}")
   fi
   $1
@@ -359,8 +359,8 @@ prove_case() {
   write) limit=as_on ;;
   esac
   if ((${#splits[@]})); then
-    local made="specs.$system.Made $request $changed (result_of answer)"
-    local gave="(it : specs.$system.Appends $request (a.ghost.1).1 (log_after io.0)) × specs.$system.Gave it.call $changed (result_of answer)"
+    local made="specs.$specs.Made $request $changed (result_of answer)"
+    local gave="(it : specs.$specs.Appends $request (a.ghost.1).1 (log_after io.0)) × specs.$specs.Gave it.call $changed (result_of answer)"
     plain="transport⁻¹ $(along π "$made") plain" io="transport⁻¹ $(along π "$gave") io"
     post="plainly_as G _ $filled answer r _ λ π plain. $plain"
     may="may_append_as x.1 (a.ghost.1).1 z.1.0.1 $(along z.0 "$request")"
@@ -369,7 +369,7 @@ prove_case() {
     if [[ $clause = elim* ]]; then
       carried+="
     let asked-$name = transport $(zeros= along z.0 "$clause") asked.$name"
-    elif [[ $clause = *$system.flag* ]]; then
+    elif [[ $clause = *$specs.flag* ]]; then
       passes="(transport $(along z.0 "$clause") $passes)"
     fi
   done < <(sed -nE 's/ *requires (\w+) \{ (.*) \}/\1 \2/p' <<< "$clauses")
@@ -442,10 +442,10 @@ ${requires:+    let asked = $asked
 }
 
 wrap() {
-  local request="(specs.$system.request \"$call\" $(list "${numbers[@]}") ${sent_as:-$(flattened "${sent[@]}")})"
+  local request="(specs.$specs.request \"$call\" $(list "${numbers[@]}") ${sent_as:-$(flattened "${sent[@]}")})"
   local changed=${filled_as:-$(flattened "${buffers[@]}")} passes=refl
   if [ $takes = some ]; then
-    require may_pass "specs.$system.may_pass \"$call\" $(list "${numbers[@]}") ≡ true"
+    require may_pass "specs.$specs.may_pass \"$call\" $(list "${numbers[@]}") ≡ true"
     passes=asked.may_pass
   fi
 
@@ -465,14 +465,14 @@ wrap() {
 #[partial]
 #[unconfined]
 pub$(if_private '(crate)') $(unsafety)fn $call($(joined ', ' "${inputs[@]}")) -> isize$requires
-    ensures { specs.$system.Made $request $changed result }
+    ensures { specs.$specs.Made $request $changed result }
     panics_only_if { ⊥ }
     spec { λ run. limited_to ($limit) this-clauses run }
 
-    always io { specs.io.Own (specs.$system.$step io.old) io.log }
+    always io { specs.io.Own (specs.$specs.$step io.old) io.log }
     ensures io {
-        (it : specs.$system.Appends $request io.old io.new)
-        × specs.$system.Gave it.call ${changed//λ it. (it.old, it.new)/λ lent. (lent.old, lent.new)} result
+        (it : specs.$specs.Appends $request io.old io.new)
+        × specs.$specs.Gave it.call ${changed//λ it. (it.old, it.new)/λ lent. (lent.old, lent.new)} result
     }
 {$body
     unsafe { raw::$call($(joined ', ' "${passed[@]}" "${last_passed[@]}")) }

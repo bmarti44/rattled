@@ -32,7 +32,7 @@ pub fn fill_random(buffer: &mut [u8]) -> Result<()>
 /// The most that `getentropy` gives at once.
 const MOST: usize = 256;
 
-/// It fills as much of the buffer as one call can.
+/// It asks for as much as one call can give, and fills as much of the buffer as it can with that.
 #[partial]
 #[never_panics]
 #[unconfined]
@@ -43,8 +43,9 @@ fn draw(buffer: &mut [u8]) -> Result<usize>
     always io { specs.io.Own (specs.random.Asks (length buffer.old) io.old) io.log }
     ensures io { specs.random.Draws io.old buffer.old buffer.new result io.new }
 {
+    let mut given = [0; MOST];
+    checked(system::getentropy(&mut given, MOST))?;
     let size = buffer.len().min(MOST);
-    let part = buffer.split_at_mut(size).0;
-    checked(system::getentropy(Some(part), size))?;
+    buffer.split_at_mut(size).0.copy_from_slice(given.split_at(size).0);
     Ok(size)
 }
