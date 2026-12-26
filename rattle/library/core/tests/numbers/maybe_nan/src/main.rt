@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a caller of `to_degrees`.
 
 //! Generic code takes a `MaybeNan`, and its casts have no precondition.
 
@@ -17,6 +18,12 @@ fn share(part: u64, whole: u64) -> MaybeNan<f64>
 {
     let (part, whole): (MaybeNan<f64>, MaybeNan<f64>) = (part.cast(), whole.cast());
     part.div(whole)
+}
+
+fn in_degrees(angle: f64) -> f64
+    ensures { specs.canonicalize result ≡ specs.degrees angle }
+{
+    angle.to_degrees()
 }
 
 fn operators_hold(nan: MaybeNan<f64>) -> bool {
@@ -63,7 +70,7 @@ fn casts_hold(nan: MaybeNan<f64>) -> bool {
 
 fn main() -> u8 {
     let nan = share(0, 0);
-    if operators_hold(nan) & comparisons_hold(nan) & casts_hold(nan) {
+    if operators_hold(nan) & comparisons_hold(nan) & casts_hold(nan) & (in_degrees(2.0) == 114.59155902616465) {
         0
     } else {
         1

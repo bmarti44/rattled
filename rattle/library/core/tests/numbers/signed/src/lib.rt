@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the least and greatest numbers have contracts.
 
 //! Each function needs a clause of the signed arithmetic.
 
@@ -197,4 +198,10 @@ pub fn a_word_divides_by_three(x: isize) -> isize
     ensures { pos 0 ≤ℤ result }
 {
     x.rem_euclid(3)
+}
+
+pub fn least_and_greatest() -> (i32, i32)
+    ensures { result ≡ (pos 0 -ℤ pos 2147483648, pos 2147483647) }
+{
+    (i32::min_value(), i32::max_value())
 }
