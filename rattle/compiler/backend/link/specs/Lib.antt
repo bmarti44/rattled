@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: Code is new.
 
 -- `link` adds what `Stubs` says. Then it succeeds exactly when `Link` says, and the file loads as
 -- `Memory` says.
@@ -10,6 +11,7 @@
 --
 -- Nothing here covers a file that a `Relinker` has patched, so no build with a verdict uses one.
 
+pub mod Code
 pub mod Stubs
 pub mod Link
 pub mod Memory

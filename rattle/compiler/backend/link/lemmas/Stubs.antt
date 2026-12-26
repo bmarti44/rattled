@@ -1,19 +1,20 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what depends on the processor is in `Code.antt`.
 
 -- Stubs only add room.
 
 from Prim.Native.Nat use ◌<◌, ◌≤◌
 from Rattle.limits.specs.TheConstants use MAX_OFFSET
+from Rattle.link.specs.Code use far_code
+from Rattle.link.specs.Lemmas.Code use stays_near, takes_more_room, was_whole
 from Rattle.link.specs.Link use
     CanLayOut, IsPlaceable, all_relocations, definitions_of, footprint, image_size, suits
 from Rattle.link.specs.Stubs use as_linked, stubbed, stubbed_contents, stubbed_object
 from Rattle.object.specs.Code use Code, has_near
 from Rattle.object.specs.Contents use align_of, relocations_of
 from Rattle.object.specs.Lemmas.Relocate use has_near-append
-from Rattle.object.specs.Lemmas.Stubs use needs_no_stubs, only_grows
 from Rattle.object.specs.Object use Definition, Object, symbol_of
-from Rattle.object.specs.Stubs use with_stubs
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use
     Runtime, Start, contents-Contents as Contents-variants, symbol-Symbol as Symbol
@@ -64,7 +65,7 @@ stubbed_batches (first ∷ rest) =
     ap (map stubbed first ++◌) (stubbed_batches rest) ∙ sym (map-append stubbed first _)
 
 stays : (it : Contents) → has_near (relocations_of it) ≡ false → stubbed_contents it ≡ it
-stays (Contents-variants.Code code) far = ap Contents-variants.Code (needs_no_stubs code far)
+stays (Contents-variants.Code code) far = ap Contents-variants.Code (stays_near code far)
 stays _ _ = refl
 
 pub stay : (definitions : List Definition)
@@ -84,8 +85,8 @@ suits_any_code _ _ _ = refl
 
 was_placeable : (it : Definition) → IsPlaceable (stubbed it) → IsPlaceable it
 was_placeable record { contents = Contents-variants.Code code; declaration = own } can =
-    ((rw (suits_any_code own.symbol code (with_stubs code)) can.0.0, λ _ _ never. absurd omega),
-      can.1)
+    ((rw (suits_any_code own.symbol code (far_code code)) can.0.0, λ _ _ never. absurd omega),
+      can.1, was_whole own.symbol code can.2)
 was_placeable _ can = can
 
 keeps_align : (it : Contents) → align_of (stubbed_contents it) ≡ align_of it
@@ -93,7 +94,7 @@ keeps_align (Contents-variants.Code _) = refl
 keeps_align _ = refl
 
 takes_more : (it : Contents) → footprint it ≤ footprint (stubbed_contents it)
-takes_more (Contents-variants.Code code) = omega only (only_grows code)
+takes_more (Contents-variants.Code code) = omega only (takes_more_room code)
 takes_more _ = omega only
 
 take_more : (definitions : List Definition)

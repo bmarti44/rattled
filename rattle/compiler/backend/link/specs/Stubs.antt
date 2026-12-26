@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the processor says what stubs are.
 
 -- In an executable that is too large for 32-bit distances, code gets stubs.
 
 from Rattle.limits.specs.TheConstants use MAX_OFFSET
+from Rattle.link.specs.Code use far_code
 from Rattle.link.specs.Link use image_size
 from Rattle.object.specs.Object use Definition, Object
-from Rattle.object.specs.Stubs use with_stubs
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use Code
 from native.Bool use leb
@@ -14,7 +15,7 @@ from std.Bool use cond
 from std.List use List, map
 
 abbrev pub stubbed_contents : Contents → Contents
-stubbed_contents (Code code) = Code (with_stubs code)
+stubbed_contents (Code code) = Code (far_code code)
 stubbed_contents contents = contents
 
 abbrev pub stubbed : Definition → Definition

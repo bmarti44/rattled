@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: code for a large executable comes from `code.rt`.
 
 //! Adds stubs to the code of a large executable.
 
 ghost { from Rattle.link.specs.Stubs use stubbed, stubbed_object };
 ghost { from std.List use map };
 
-use crate::reach;
+use crate::{code, reach};
 use object::{Batch, Contents, Definition, Object};
 use pool::Pool;
 
@@ -54,7 +55,7 @@ fn in_definition(definition: &Definition) -> Definition
     ensures { result ≡ stubbed definition.now }
 {
     let contents = match definition.contents() {
-        Contents::Code(code) => Contents::Code(code.with_stubs()),
+        Contents::Code(it) => Contents::Code(code::far_code(it)),
         other => other.clone(),
     };
     Definition::new(definition.declaration().clone(), contents)

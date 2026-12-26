@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the processor may ask code to fill whole words.
 
 -- When objects link.
 
@@ -7,6 +8,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌
 from Rattle.base.specs.Item use input_bounds_id, input_bytes_id, input_pointers_id
 from Rattle.base.specs.Text use Bytes
 from Rattle.limits.specs.TheConstants use MAX_IMAGE_BYTES, MAX_NAME_BYTES, MAX_OFFSET
+from Rattle.link.specs.Code use has_whole_words
 from Rattle.object.specs.Code use has_near
 from Rattle.object.specs.Contents use align_of, pointers_of, relocations_of, size_of
 from Rattle.object.specs.Object use Declaration, Definition, Object, symbol_of
@@ -94,7 +96,10 @@ abbrev pub IsAlignment : ℕ → Type 0
 IsAlignment align = (0 < align) × (2 ^ 63 % align ≡ 0)
 
 abbrev pub IsPlaceable : Definition → Type 0
-IsPlaceable it = IsWellFormed it × IsAlignment (align_of it.contents)
+IsPlaceable it =
+    IsWellFormed it
+    × IsAlignment (align_of it.contents)
+    × IsTrue (has_whole_words (symbol_of it) it.contents)
 
 pub record CanLayOut (definitions : List Definition) : Type 0 where
   -- Nothing is defined twice, and no two items have the same hash.

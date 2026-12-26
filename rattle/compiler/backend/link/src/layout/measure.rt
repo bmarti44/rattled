@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: code has to fill whole words, where the processor asks for it.
 
 //! Gives each item its slot, and each section its size.
 
@@ -12,7 +13,7 @@ ghost { from RattleLemmas.Results use IsOk, OnErr, OnOk };
 ghost { from RattleLemmas.Tests use IsTrue };
 
 use crate::section::{Section, Sizes};
-use crate::{Error, contents};
+use crate::{Error, code, contents};
 use base::ItemId;
 use object::{Contents, Definition, Object, Runtime, Symbol};
 
@@ -129,6 +130,8 @@ fn check_placeable(definition: &Definition) -> Result<(), Error>
         Err(Error::Malformed(name.clone()))
     } else if align == 0 || (1 << 63) % align != 0 {
         Err(Error::BadAlignment(name.clone()))
+    } else if !code::has_whole_words(definition.symbol(), definition.contents()) {
+        Err(Error::Malformed(name.clone()))
     } else {
         Ok(())
     }

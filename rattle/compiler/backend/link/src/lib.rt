@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `code` is new.
 
 //! The linker. It joins objects into a static, position-independent ELF executable.
 //!
@@ -20,6 +21,7 @@ ghost { from Rattle.link.specs.Stubs use as_linked };
 ghost { from RattleLemmas.Results use IfOk, IsOk };
 
 mod align;
+mod code;
 mod contents;
 mod elf;
 mod layout;
