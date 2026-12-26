@@ -370,7 +370,7 @@ fn is_from_user(items: &Items, item: &Item, mut term: Ty) -> bool {
 
 /// An impl, or a built-in rule, and its arguments. `None` stands for a type, and for whatever is taken from a
 /// parameter of the first impl, since nothing says yet what that gets.
-#[derive(Drop, PartialEq, Eq)]
+#[derive(Drop)]
 struct Shown {
     by: Head,
     arguments: Vec<Option<usize>>,
@@ -408,6 +408,10 @@ struct Walk<'a> {
     with_inner: bool,
     /// All that has been met.
     shown: Vec<Shown>,
+    /// The place of each, by its head and the number of its list of arguments.
+    places: HashMap<(Head, usize), usize>,
+    /// The number of a list that isn't empty, by that of the list without the last argument, and by that argument.
+    lists: HashMap<(usize, Option<usize>), usize>,
     /// The places of what each of those holds: its arguments, and what its impl stores.
     held: Vec<Vec<usize>>,
     /// The places of the terms that are done, each with its owner and the place around it.
@@ -420,6 +424,8 @@ impl<'a> Walk<'a> {
             items,
             with_inner,
             shown: Vec::new(),
+            places: HashMap::new(),
+            lists: HashMap::new(),
             held: Vec::new(),
             done: HashMap::new(),
         }
@@ -582,19 +588,27 @@ impl<'a> Walk<'a> {
 
     /// It is `None` once there are too many.
     fn place_of(&mut self, by: Head, arguments: Vec<Option<usize>>) -> Option<usize> {
-        let (it, count) = (Shown { by, arguments }, self.shown.len());
-        for place in 0..count {
-            if let Some(known) = self.shown.get(place)
-                && *known == it
-            {
-                return Some(place);
-            }
+        let mut list = 0usize;
+        for &it in &arguments {
+            let next = self.lists.len().saturating_add(1);
+            list = match self.lists.get(&(list, it)) {
+                Some(&known) => known,
+                None => {
+                    self.lists.insert((list, it), next);
+                    next
+                }
+            };
         }
+        if let Some(&place) = self.places.get(&(by, list)) {
+            return Some(place);
+        }
+        let count = self.shown.len();
         if count >= MAX_SHOWN {
             return None;
         }
-        self.held.push(it.arguments.iter().filter_map(|it| *it).collect());
-        self.shown.push(it);
+        self.held.push(arguments.iter().filter_map(|it| *it).collect());
+        self.shown.push(Shown { by, arguments });
+        self.places.insert((by, list), count);
         Some(count)
     }
 

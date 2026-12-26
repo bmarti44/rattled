@@ -68,4 +68,4 @@ abbrev pub check-circular-impl-Walk-a-find : goal.check-circular-impl-Walk-a-fin
 check-circular-impl-Walk-a-find = record { loop-_step = λ now. Unit }
 
 abbrev pub check-circular-impl-Walk-a-place_of : goal.check-circular-impl-Walk-a-place_of-given {0}
-check-circular-impl-Walk-a-place_of = record { loop-place = λ now. Unit }
+check-circular-impl-Walk-a-place_of = record { loop-it = λ now. Unit }
