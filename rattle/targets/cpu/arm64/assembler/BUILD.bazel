@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The assembler's files that differ for ARM64: each instruction of its small machine becomes a few words of A64.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/x86/assembler",
+    without = ["lemmas/Stubs.antt"],
+)
