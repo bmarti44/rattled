@@ -66,6 +66,8 @@ class Scripts(unittest.TestCase):
             (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 124"}}, bad, False),
             (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 137"}}, bad, False),
             (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 1"}}, bad, True),
+            (may_differ, good, {**bad, "bazelisk test": {"status": "EXIT CODE 3"}}, True),
+            (may_differ, good, {**bad, "bazelisk test": {"status": "EXIT CODE 36"}}, False),
             ({"skipped": "too large"}, {}, {}, True),
         ]:
             project = {"repository": "x/y", **listed}
