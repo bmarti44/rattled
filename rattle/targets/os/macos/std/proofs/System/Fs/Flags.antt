@@ -1,0 +1,86 @@
+-- By the Rattled project: this is `library/std/proofs/System/Fs/Flags.antt` for macOS.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `fs/options.rt` passes to an open.
+from Rattle.std.specs.System.Chosen use has_flag, may_add, may_open, needs_mode
+from RattleGenerated.Prelude use ThisTarget
+mod Flags {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.std.crate.needs {𝓁} as needs
+from native.Bits use bit_and-bit_or_distrib_right, test_bit, test_bit-bit_or
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Logic use ⊎_elim
+from std.Path use ap₂, refl, subst, ◌∙◌, ◌≡◌
+
+either : (a b k : ℕ) → has_flag (bit_or a b) (2 ^ k) ≡ (has_flag a (2 ^ k) || has_flag b (2 ^ k))
+unfolding test_bit
+either = test_bit-bit_or
+
+-- What no open may have.
+abbrev refused : ℕ
+refused = 0xffff_ffff - bit_and 0x0152_0f8f 0xffff_ffff
+
+abbrev chosen : (others : ℕ) (create : Bool) → ℕ
+chosen others create = 0x102_0000 + cond create 0x200 0 + others
+
+-- ---- Each of the choices that `OpenOptions` adds, by computing it
+
+abbrev are_choices : ℕ → Bool
+are_choices others = ltb (others % 1024) 16 && ltb (others % 8) 3
+
+abbrev suits : ℕ → Bool
+suits others = not (are_choices others)
+  || (eqb (bit_and (chosen others true) refused) 0 && eqb (bit_and (chosen others false) refused) 0
+    && has_flag (chosen others true) 0x2_0000 && has_flag (chosen others false) 0x2_0000
+    && has_flag (chosen others true) 0x200 && not (has_flag (chosen others false) 0x200))
+
+abbrev all_below : ℕ → Bool
+all_below zero = true
+all_below (suc n) = suits n && all_below n
+
+each_below : (n others : ℕ) → all_below n ≡ true → others < n → suits others ≡ true
+each_below zero _ _ within = absurd omega
+each_below (suc n) others all within =
+    let parts : (suits n ≡ true) × (all_below n ≡ true) = grind_qf only all in
+    ⊎_elim (λ (less : others < n). each_below n others parts.1 less)
+      (λ (at : n ≤ others). let is : n ≡ others = omega in subst (λ x. suits x ≡ true) is parts.0)
+      (omega only)
+
+facts : (others : ℕ) (create : Bool)
+    → others < 4096 × others % 1024 < 16 × others % 8 < 3
+    → (bit_and (chosen others create) refused ≡ 0)
+      × (has_flag (chosen others create) 0x2_0000 ≡ true)
+      × (has_flag (chosen others create) 0x200 ≡ create)
+facts others create (small, middle, low) =
+    let tested = each_below 4096 others refl small in
+    let is_choice : are_choices others ≡ true = grind_qf only (middle, low) in
+    elim create as
+      (λ create. (bit_and (chosen others create) refused ≡ 0)
+        × (has_flag (chosen others create) 0x2_0000 ≡ true)
+        × (has_flag (chosen others create) 0x200 ≡ create)) [
+      | true ↦ grind_qf only (tested, is_choice)
+      | false ↦ grind_qf only (tested, is_choice)
+    ]
+
+allowed : (custom others mode : ℕ) (create : Bool) (flags passed : ℕ)
+    → others < 4096 × others % 1024 < 16 × others % 8 < 3
+    → may_add custom ≡ true
+    → flags ≡ bit_or custom (chosen others create)
+    → passed ≡ cond (create || needs_mode custom) mode 0
+    → may_open flags passed ≡ true
+allowed custom others _ create _ _ small may is_flags is_mode =
+    let (is_clear, is_quiet, creates) = facts others create small in
+    let clear : bit_and (bit_or custom (chosen others create)) refused ≡ 0 =
+      bit_and-bit_or_distrib_right custom (chosen others create) refused
+      ∙ ap₂ bit_or ((eqb-eq-true_iff _ _).0 may) is_clear in
+    let only : eqb (bit_and (bit_or custom (chosen others create)) refused) 0 ≡ true =
+      (eqb-eq-true_iff _ _).1 clear in
+    let nine = either custom (chosen others create) 9 in
+    let seventeen = either custom (chosen others create) 17 in
+    rw (is_flags, is_mode, only, nine, seventeen, is_quiet, creates) grind
+
+pub fs-options-flags_and_mode-returns-clause-may_open : needs.fs-options-flags_and_mode-returns-clause-may_open-goal
+fs-options-flags_and_mode-returns-clause-may_open it =
+    allowed it.args.custom it.args.others it.args.mode it.args.create (bit_or it.args.custom it.chosen.result)
+      it.if-needs_mode.value it.requires.others it.requires.custom grind grind

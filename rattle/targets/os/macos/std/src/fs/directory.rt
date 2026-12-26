@@ -15,12 +15,13 @@ use crate::fs::{AsPath, FileType, Metadata};
 use crate::io::{self, Errno, Error, message};
 use crate::os::fd::checked;
 use crate::os::macos;
-use crate::os::macos::numbers::O_DIRECTORY;
 use crate::path::{PathBuf, RefPath};
 use crate::vec::Vec;
 use crate::sync::Arc;
 use crate::{intrinsics, mem};
 use crate::intrinsics::calls::LISTING;
+
+pub(super) const O_DIRECTORY: u32 = macos::numbers::O_DIRECTORY;
 
 const BUFFER_BYTES: usize = 4096;
 
