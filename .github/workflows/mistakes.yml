@@ -1,0 +1,71 @@
+name: Planted mistakes
+on:
+  push:
+    branches: ["arm64-foreign-code-mistakes"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: foreign-code-mistakes
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  TESTS: rattle/targets/aarch64-linux/tests
+jobs:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        mistake: [none, c1-four-floats, c3-floats-go-on, c10-no-even-register, c13-words-go-on, c14-no-stack-alignment, result-address, callee-saved, stack-pointer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/measure.py get-compiler tools/ci/get-compiler .
+      - run: python3 -I plant.py "$MISTAKE" . && git diff
+        env: { MISTAKE: "${{ matrix.mistake }}" }
+      - name: Build the compiler for ARM64
+        run: |
+          cd rattle
+          target=//targets/aarch64-linux/tests:compiler
+          ../tools/ci/measure.py compiler \
+            bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
+          cp -L bazel-bin/targets/aarch64-linux/tests/compiler ../compiler-for-arm64
+      - name: Get C and Rust for ARM64, and write more signatures
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu
+          rustup toolchain install nightly-2026-08-15 --profile minimal --target aarch64-unknown-linux-gnu
+          rustup default nightly-2026-08-15
+          cd rattle/tests/ffi
+          for seed in $(seq 2 21); do
+            mkdir signatures_$seed
+            sed "s/name = \"signatures/name = \"signatures_$seed/; s/\":signatures_c\"/\":signatures_${seed}_c\"/" signatures/BUILD.bazel > signatures_$seed/BUILD.bazel
+            python3 signatures/generate.py $seed 150 signatures_$seed
+          done
+      - run: tools/ci/measure.py programs "$TESTS"/compile.py compiler-for-arm64 programs 1/1 //tests/ffi/...
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "programs-${{ matrix.mistake }}", path: programs }
+
+  run:
+    needs: compile
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mistake: [none, c1-four-floats, c3-floats-go-on, c10-no-even-register, c13-words-go-on, c14-no-stack-alignment, result-address, callee-saved, stack-pointer]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "programs-${{ matrix.mistake }}", path: programs }
+      - run: sudo apt-get update -q && sudo apt-get install --yes --no-install-recommends strace
+      - run: tools/ci/measure.py run "$TESTS"/run.py once programs
+      - if: ${{ !cancelled() }}
+        run: tools/ci/measure.py run "$TESTS"/run.py threaded programs 3
