@@ -1,0 +1,201 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may start a process, and one call has a test of what it sends.
+
+-- What each function of macOS's table is to a crate that calls it: its signature, with a proof that the table has the
+-- call as the signature says. Linux's `RattleLinuxHost.Proofs` does the same for its table, and its lemmas do the work.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from RattleCallTable.Linux.External.Signature use Result
+from RattleDenotation.Platform use SystemCall
+from RattleLanguage.Options use bind
+from RattleLanguage.Target use is_report, x86_64
+from RattleLinux.Translation use call_with, has_forms, is_unbounded, limit_of
+from RattleLinuxHost.Lists use has_list
+from RattleLinuxHost.Messages use has_header
+from RattleLinuxHost.Parameters use AreWide, params_of, parse
+from RattleLinuxHost.Proofs {0} use are_paths, by_parameters, has_exit, has_row, has_start_process
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use
+    find_row, macos_calls, may_start, meaning, receiving_flags, same_name, sending_flags, test_for
+from RattleSpecs.SystemCalls use
+    CallSignature, HasCallAs, HasForms, Parameter, at_cursor as from_cursor,
+    at_offset as from_offset, returns_count, returns_number, returns_word, sends_bytes, starts_as,
+    starts_process, stops_program, takes_buffers, takes_header
+from native.List use get_or
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Described : (name : String) → Type 0
+Described name =
+    (signature : CallSignature) × HasCallAs (is_report name) x86_64 macos_calls name signature
+
+abbrev pub find_entry : (name : String) → List Row → Option Row
+find_entry _ [] = none
+find_entry name (row ∷ rest) = cond (same_name row.name name) (some row) (find_entry name rest)
+
+pub find_row_is : (name : String) (rows : List Row)
+    → find_row name rows ≡ bind (find_entry name rows) λ row. some (meaning row)
+find_row_is _ [] = refl
+find_row_is name (row ∷ rest) =
+    elim (same_name row.name name)
+      as (λ b.
+        cond b (some (meaning row)) (find_row name rest)
+        ≡ bind (cond b (some row) (find_entry name rest)) λ row. some (meaning row)) [
+          | true ↦ refl
+          | false ↦ find_row_is name rest
+        ]
+
+abbrev pick : {A : Type 0} (b : Bool) → (b ≡ true → A) → (b ≡ false → A) → A
+pick true when_true _ = when_true refl
+pick false _ when_false = when_false refl
+
+abbrev if_bounded : (row : Row) (parameters : List Parameter)
+    → Option (is_unbounded row.result (params_of 0 parameters) ≡ false)
+if_bounded row parameters =
+    elim (is_unbounded row.result (params_of 0 parameters)) as (λ b. Option (b ≡ false)) [
+      | true ↦ none
+      | false ↦ some refl
+    ]
+
+-- A row of the table, and the signature that its kinds give.
+mod _ (name : String) (row : Row) (listed : macos_calls name ≡ some (meaning row)) where
+  abbrev with_parameters : (all : List Parameter)
+      → AreWide all
+      → params_of 0 all ≡ row.kinds
+      → ((sent : List (List ℕ))
+          → HasForms all sent
+          → (has_forms (params_of 0 all) sent && may_start row.name sent) ≡ true)
+      → Described name
+  with_parameters all are_wide same takes =
+      let is_listed =
+        listed
+        ∙ ap {B = Option SystemCall}
+            (λ kinds.
+              let call =
+                call_with (λ arguments. test_for row λ index. get_or arguments index 0) row.result
+                  kinds in
+              some (record call { accepts = λ sent. call.accepts sent && may_start row.name sent }))
+            (sym same) in
+      let has =
+        by_parameters {table = macos_calls} {name = name} (test_for row) row.result all
+          (λ sent. has_forms (params_of 0 all) sent && may_start row.name sent) are_wide takes
+          is_listed in
+      elim (if_bounded row all) as (λ _. Described name) [
+        | some bounded ↦ (returns_number all (test_for row) (limit_of row.result), has.0 bounded)
+        | none ↦ (returns_word all (test_for row), has.1)
+      ]
+
+  abbrev by_row : Option (Described name)
+  by_row = bind (parse 0 row.kinds) λ it. some (
+      pick (same_name row.name "sigprocmask_block")
+        (λ _.
+          with_parameters (starts_as (may_start row.name) ∷ it.0) it.1 it.2
+            λ sent h j. are_paths it.0 0 sent h.1 j && h.0 j)
+        λ is_not.
+          with_parameters it.0 it.1 it.2
+            λ sent h j. are_paths it.0 0 sent h j && asks_nothing is_not sent j)
+    where
+      asks_nothing :
+          same_name row.name "sigprocmask_block" ≡ false
+          → (sent : List (List ℕ)) → may_start row.name sent ≡ true
+      asks_nothing is_not _ = rw is_not refl
+
+abbrev by_entry : (name : String) (found : Option Row)
+    → macos_calls name ≡ bind found (λ row. some (meaning row))
+    → Option (Described name)
+by_entry _ none _ = none
+by_entry name (some row) listed = by_row name row listed
+
+abbrev pub described : (name : String) → Option (Described name)
+described name =
+    pick (same_name name "report")
+      (λ is. some (returns_count [ sends_bytes ],
+        (has_row {table = macos_calls} {name = name} (λ _. true) Result.wide [ sends_bytes ] none tt
+            (rw is refl)).0
+          refl))
+      λ not_report.
+        pick (same_name name "start_process")
+          (λ is. some (starts_process, has_start_process (rw (not_report, is) refl)))
+          λ not_start.
+            pick (same_name name "readv")
+              (λ is. some (takes_buffers true from_cursor,
+                has_list true from_cursor (rw (not_report, not_start, is) refl)))
+              λ not_readv.
+                pick (same_name name "writev")
+                  (λ is. some (takes_buffers false from_cursor,
+                    has_list false from_cursor (rw (not_report, not_start, not_readv, is) refl)))
+                  λ not_writev.
+                    pick (same_name name "preadv")
+                      (λ is. some (takes_buffers true from_offset,
+                        has_list true from_offset
+                          (rw (not_report, not_start, not_readv, not_writev, is) refl)))
+                      λ not_preadv.
+                        pick (same_name name "pwritev")
+                          (λ is. some (takes_buffers false from_offset,
+                            has_list false from_offset (
+                              rw (not_report, not_start, not_readv, not_writev, not_preadv, is)
+                                refl)))
+                          λ not_pwritev.
+                            pick (same_name name "exit")
+                              (λ is. some (stops_program,
+                                has_exit (
+                                  rw (not_report, not_start, not_readv, not_writev, not_preadv,
+                                      not_pwritev, is)
+                                    refl)))
+                              λ not_exit.
+                                pick (same_name name "sendmsg")
+                                  (λ is.
+                                    some (takes_header false λ argument. sending_flags (argument 2),
+                                      has_header false sending_flags (
+                                        rw (not_report, not_start, not_readv, not_writev,
+                                            not_preadv, not_pwritev, not_exit, is)
+                                          refl)))
+                                  λ not_sendmsg.
+                                    pick (same_name name "recvmsg")
+                                      (λ is.
+                                        some
+                                          (takes_header true
+                                              λ argument. receiving_flags (argument 2),
+                                            has_header true receiving_flags (
+                                              rw (not_report, not_start, not_readv, not_writev,
+                                                  not_preadv, not_pwritev, not_exit, not_sendmsg,
+                                                  is)
+                                                refl)))
+                                      λ not_recvmsg. by_entry name (find_entry name rows) (
+                                        (rw (not_report, not_start, not_readv, not_writev,
+                                            not_preadv, not_pwritev, not_exit, not_sendmsg,
+                                            not_recvmsg)
+                                          refl)
+                                        ∙ find_row_is name rows)
+
+-- The functions of macOS's that a program may call.
+abbrev pub names : List String
+names =
+    [ "readv", "writev", "preadv", "pwritev", "exit", "sendmsg", "recvmsg" ]
+    ++ map (λ (row : Row). row.name) rows
+
+-- With the two that the runtime gives.
+abbrev pub all_names : List String
+all_names = names ++ [ "report", "start_process" ]
+
+abbrev pub derived : List String → List (String × CallSignature)
+derived [] = []
+derived (name ∷ rest) = elim (described name) [
+  | some it ↦ (name, it.0) ∷ derived rest
+  | none ↦ derived rest
+]
+
+-- It leaves open what the numbers have to pass, and leaves out a test of what is sent.
+abbrev pub with_test : CallSignature → (may_pass : (argument : ℕ → ℕ) → Bool) → CallSignature
+with_test (returns_number (starts_as _ ∷ rest) _ limit) test = returns_number rest test limit
+with_test (returns_number parameters _ limit) test = returns_number parameters test limit
+with_test (returns_word parameters _) test = returns_word parameters test
+with_test (takes_header fills _) test = takes_header fills test
+with_test other _ = other
+
+-- `generate.sh` prints this for `RattleMacosSignatures.Shapes`.
+abbrev pub derived_shapes : List (String × (((argument : ℕ → ℕ) → Bool) → CallSignature))
+derived_shapes = map (λ (it : String × CallSignature). (it.0, with_test it.1)) (derived names)
