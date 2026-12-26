@@ -1,0 +1,197 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the theorem assumes of a state can be true: the program is in memory, and Linux's inputs lie elsewhere.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_linking.specs.Lemmas.Functions use ServesTables
+from Rattle.arm64_linking.specs.Lemmas.Items use
+    address_of, image_has_bytes, image_is_inside, image_is_not_cache, settings_are_inside,
+    tables_are_not_in_image, tables_at
+from Rattle.arm64_linking.specs.Lemmas.Tables use linking_for, setting_at, symbols_in
+from Rattle.arm64_linking.specs.Mapped use Layout, Mapped
+from Rattle.arm64_linking.specs.Objects use Choices
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.base.specs.Item use input_bytes_id, input_pointers_id
+from Rattle.object.types use symbol-Symbol as Symbols
+from Rattle.x64_refinement.specs.Linking use Growth, abi_of
+use RattleBehavior.Behavior
+from RattleFunction.Agreement use IsWellFormed, block_is, has_byte, is_outside_mir, is_own, is_real
+from RattleFunction.Cache use no_updates
+from RattleFunction.Processor use Processor, Setting, in_cache
+from RattleFunction.Simulation use IsValid, State
+from RattleLanguage.Bytes use Range, end_of, in_range, range
+from RattleLanguage.Options use is_some
+from RattleLanguage.Syntax use StaticId
+from RattleLanguage.Value use BlockId, Byte
+from RattleMemory.Memory use Block, Memory, has_address, holds_static, new_block, static
+from RattleThreads.Build use Region
+from native.Bool use leb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev IsLow : Range → Type 0
+IsLow part = (4096 ≤ part.start) × (end_of part + 4096 ≤ 2 ^ 47)
+
+abbrev AreApart : (a b : Range) → Type 0
+AreApart a b = (end_of a ≤ b.start) ⊎ (end_of b ≤ a.start)
+
+-- The stack and the inputs are apart from each other and from the program.
+pub record HasRoom (at : Layout) (stack strings lists : Range) : Type 0 where
+  pub are_low : IsLow stack × IsLow strings × IsLow lists
+  pub are_apart : AreApart strings lists × AreApart strings stack × AreApart lists stack
+  pub are_outside :
+      ((end_of stack ≤ at.base) ⊎ (at.end ≤ stack.start))
+      × ((end_of strings ≤ at.base) ⊎ (at.end ≤ strings.start))
+      × ((end_of lists ≤ at.base) ⊎ (at.end ≤ lists.start))
+
+pub each_of_two : {A : Type 0} {first second : A} (P : A → Type 0)
+    → P first
+    → P second
+    → (k : ℕ) (it : A) → get_elem? [ first, second ] k ≡ some it → P it
+each_of_two P holds _ zero it found = subst P (some-injective _ it found) holds
+each_of_two P _ holds (suc zero) it found = subst P (some-injective _ it found) holds
+each_of_two _ _ _ (suc (suc _)) it never = absurd (none-ne-some it never)
+
+mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) (growth : Growth)
+    (serves : ServesTables source choices mapped growth) (region : Region)
+    (strings_size lists_size : ℕ) (strings_contents lists_contents : (address : ℕ) → Byte)
+    (others : (address : ℕ) → ℕ) where
+  abbrev setting : Setting
+  setting = setting_at source choices mapped region
+
+  abbrev processor : Processor
+  processor = processor_of arm64_chip (abi_of arm64_chip (linking_for source choices mapped growth))
+
+  abbrev strings : Range
+  strings = range (address_of mapped (Symbols.Static input_bytes_id)) strings_size
+
+  abbrev lists : Range
+  lists = range (address_of mapped (Symbols.Static input_pointers_id)) lists_size
+
+  abbrev input_block : StaticId → Range → (contents : (address : ℕ) → Byte) → Block
+  input_block id addresses contents =
+      record (new_block (static id) addresses contents) { writable = false }
+
+  -- MIR's memory has the two blocks that Linux made.
+  abbrev pub input_memory : Memory
+  input_memory =
+      [ input_block input_bytes_id strings strings_contents,
+        input_block input_pointers_id lists lists_contents ]
+
+  abbrev is_in_program : (address : ℕ) → Bool
+  is_in_program address = leb mapped.layout.base address && ltb address mapped.layout.end
+
+  -- The processor's memory has `others` wherever the program isn't.
+  abbrev pub first_bytes : (address : ℕ) → ℕ
+  first_bytes address =
+      cond (is_in_program address)
+        (cond (in_cache setting.image address) (growth.bytes growth.first address)
+          (mapped.layout.ram address))
+        (others address)
+
+  cache_is_inside : (address : ℕ)
+      → in_cache setting.image address ≡ true
+      → (mapped.layout.base ≤ address) × (address < mapped.layout.end)
+  cache_is_inside _ in_cache =
+      grind_qf only (in_cache, mapped.has_cache, settings_are_inside mapped)
+
+  outside_is_inside : (address : ℕ)
+      → is_outside_mir setting address ≡ true
+      → (mapped.layout.base ≤ address) × (address < mapped.layout.end)
+  outside_is_inside address outside =
+      let cases : (is_some (setting.image.bytes address) ≡ true)
+          ⊎ (in_cache setting.image address ≡ true) =
+        grind_qf only outside in
+      elim cases [
+        | inl found ↦ image_is_inside mapped (symbols_in choices mapped) address found
+        | inr found ↦ cache_is_inside address found
+      ]
+
+  image_is_no_cache : (address : ℕ)
+      → is_some (setting.image.bytes address) ≡ true
+      → in_cache setting.image address ≡ false
+  image_is_no_cache address found =
+      let no_tables : ¬ (in_range (tables_at mapped) address ≡ true) = λ inside.
+        false≢true (
+          sym (ap is_some
+            (tables_are_not_in_image mapped (symbols_in choices mapped) address inside))
+          ∙ found) in
+      grind_qf only
+        (image_is_not_cache mapped (symbols_in choices mapped) address found, no_tables)
+
+  mod _ (room : HasRoom mapped.layout region.stack strings lists)
+      (are_bytes : (address : ℕ) → others address < 256) where
+    which_block : (id : BlockId) (address : ℕ)
+        → block_is (has_byte address) input_memory id ≡ true
+        → ((id ≡ 0) × (in_range strings address ≡ true))
+          ⊎ ((id ≡ 1) × (in_range lists address ≡ true))
+    which_block zero _ is = inl (refl, grind_qf only is)
+    which_block (suc zero) _ is = inr (refl, grind_qf only is)
+    which_block (suc (suc _)) _ never = absurd (false≢true never)
+
+    is_well_formed : IsWellFormed setting input_memory first_bytes
+    is_well_formed = record {
+      has_bytes = λ address.
+          grind_qf only
+            (are_bytes address, mapped.are_bytes address, serves.are_bytes growth.first address);
+      has_image = λ address n found.
+          let is = ap is_some found in
+          grind_qf only
+            (image_has_bytes mapped (symbols_in choices mapped) address n found,
+              image_is_inside mapped (symbols_in choices mapped) address is,
+              image_is_no_cache address is);
+      is_mapped = λ address is_used.
+          let cases : (in_range strings address ≡ true) ⊎ (in_range lists address ≡ true)
+              ⊎ (in_range region.stack address ≡ true)
+              ⊎ (is_outside_mir setting address ≡ true) =
+            grind_qf only is_used in
+          elim cases [
+            | inl inside ↦ grind_qf only (inside, room.are_low)
+            | inr (inl inside) ↦ grind_qf only (inside, room.are_low)
+            | inr (inr (inl inside)) ↦ grind_qf only (inside, room.are_low)
+            | inr (inr (inr outside)) ↦ omega only (outside_is_inside address outside, mapped.is_low)
+          ];
+      image_is_apart = λ address outside.
+          grind_qf only (outside_is_inside address outside, room.are_outside);
+      cache_is_apart = λ address inside.
+          let is_not_image : ¬ (is_some (setting.image.bytes address) ≡ true) = λ found.
+            false≢true (sym (image_is_no_cache address found) ∙ inside) in
+          grind_qf only (cache_is_inside address inside, is_not_image, room.are_outside);
+      has_statics = λ id block item found.
+          let is_at = λ (own : StaticId) (same : own ≡ item).
+            ap (λ it. address_of mapped (Symbols.Static it)) same in
+          each_of_two
+            (λ own.
+              holds_static item own ≡ true
+              → (is_real own ≡ true)
+                × (own.addresses.start ≡ address_of mapped (Symbols.Static item)))
+            (λ is. (grind_qf only room.are_low, is_at input_bytes_id (grind_qf only is)))
+            (λ is. (grind_qf only room.are_low, is_at input_pointers_id (grind_qf only is)))
+            id block found;
+      are_disjoint = λ id other address both.
+          grind_qf only
+            (which_block id address (grind_qf only both),
+              which_block other address (grind_qf only both), room.are_apart);
+      owns_stack = λ id block address found has on_stack.
+          each_of_two (λ own. has_address own address ≡ true → is_own setting own ≡ true)
+            (λ is. absurd (grind_qf only (is, on_stack, room.are_apart, room.are_low)))
+            (λ is. absurd (grind_qf only (is, on_stack, room.are_apart, room.are_low)))
+            id block found has;
+    }
+
+    pub is_valid : (now : State processor)
+        → IsValid processor setting
+            (record now {
+              memory = input_memory;
+              cpu.bytes = first_bytes;
+              tables = growth.first;
+            })
+    is_valid _ =
+        (is_well_formed, no_updates,
+          λ address inside. grind_qf only (inside, cache_is_inside address inside))
