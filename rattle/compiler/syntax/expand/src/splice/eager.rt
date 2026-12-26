@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no raw tab or line break in a `char` or byte, and `concat!` takes
-// `007f32`.
+// `007f32`, and `include_bytes!`.
 
 //! `concat!` and the macros that format need literals, so they expand a call that stands for one.
 
@@ -106,6 +106,8 @@ impl Expander {
         let (answer, mut out) = (scope.answer(&question)?, TokenBuf::new());
         if matches!(&question, Question::Line(_) | Question::Column(_)) {
             push_one(&format!("{answer}u32"), Origin::Source, &mut out)?;
+        } else if matches!(&question, Question::Bytes(_)) {
+            push_one(&format!("b\"{answer}\""), Origin::Mark(0), &mut out)?;
         } else {
             push_string(&answer, &mut out)?;
         }
@@ -214,7 +216,7 @@ impl Joining {
 fn is_question(built_in: &str) -> bool {
     matches!(
         built_in,
-        "column" | "file" | "include_str" | "line" | "module_path"
+        "column" | "file" | "include_bytes" | "include_str" | "line" | "module_path"
     )
 }
 
@@ -228,10 +230,15 @@ fn question_of(built_in: &str, arguments: Input<'_>, cause: Span) -> Result<Ques
         ("file", 0) => Question::File,
         ("line", 0) => Question::Line(cause),
         ("module_path", 0) => Question::Module,
-        ("include_str", 1) => Question::Text(text_of(tokens.spelling(0), false).ok_or(
-            Error::NotIncluded,
-        )?),
-        ("include_str", _) => return Err(Error::NotIncluded),
+        ("include_bytes" | "include_str", 1) => {
+            let path = text_of(tokens.spelling(0), false).ok_or(Error::NotIncluded)?;
+            if built_in == "include_str" {
+                Question::Text(path)
+            } else {
+                Question::Bytes(path)
+            }
+        }
+        ("include_bytes" | "include_str", _) => return Err(Error::NotIncluded),
         _ => return Err(Error::NoRuleMatches),
     })
 }

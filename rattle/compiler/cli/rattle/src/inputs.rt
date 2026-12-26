@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: of a repeated `--env` only the last value counts, and an error
-// says that a proof takes interfaces without checks.
+// says that a proof takes interfaces without checks, and an included file may hold any bytes.
 
 //! What a crate's contracts or theorem were made from, so that a later step can tell when they are out of date.
 //!
@@ -96,8 +96,8 @@ impl Inputs {
         // A file's own condition may have left it out, so each one counts.
         for module in session.modules() {
             self.add_file(module.path(), checksum(module.text_as_read().as_bytes()))?;
-            for (path, text) in module.included_paths().iter().zip(module.included_texts()) {
-                self.add_file(path, checksum(text.as_bytes()))?;
+            for (path, held) in module.included_paths().iter().zip(module.included_contents()) {
+                self.add_file(path, checksum(held))?;
             }
         }
         for it in interfaces {

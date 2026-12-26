@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `include_bytes!`.
 
 //! The files that a source includes. They are read with it, before any macro is expanded.
 
@@ -15,12 +16,14 @@ use syntax::{escapes, token_after};
 pub(super) fn surroundings<F: Files>(files: &F, top: &str, path: &str, text: &str) -> Surroundings {
     let (mut included, mut included_paths, mut rest) = (Vec::new(), Vec::new(), text);
     while let Some((before, after)) = rest.split_once('!') {
-        if before.trim_end().ends_with("include_str")
+        let name = before.trim_end();
+        let is_text = name.ends_with("include_str");
+        if (is_text || name.ends_with("include_bytes"))
             && let Some(written) = literal_argument(after)
             && let Some(full) = within(top, folder_of(path), written.as_str())
-            && let Ok(source) = &read_source(files, full.as_str())
+            && let Some(contents) = contents_of(files, full.as_str(), is_text)
         {
-            included.push((written.clone(), String::from(source.as_str())));
+            included.push((written.clone(), contents));
             included_paths.push(full.clone());
         }
         rest = after;
@@ -29,6 +32,16 @@ pub(super) fn surroundings<F: Files>(files: &F, top: &str, path: &str, text: &st
         path: String::from(path),
         included,
         included_paths,
+    }
+}
+
+/// Any bytes, unless they have to be a text.
+fn contents_of<F: Files>(files: &F, path: &str, is_text: bool) -> Option<Vec<u8>> {
+    if is_text {
+        let source = read_source(files, path).ok()?;
+        Some(source.as_str().as_bytes().to_vec())
+    } else {
+        files.read(path).ok()
     }
 }
 
