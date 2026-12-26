@@ -1,15 +1,17 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: it takes the system's numbers from `os::system`.
 
 use crate::ffi::RefOsStr;
 use crate::fmt::{self, Debug, Formatter};
 use crate::fs::AsPath;
 use crate::io::{self, Error, message};
 use crate::net::socket::{AF_UNIX, RawAddress};
+use crate::os::system::numbers;
 use crate::path::{RefPath, split_at_first};
 use crate::write;
 
 /// This counts the zero at the end.
-const MAX_PATH_BYTES: usize = 108;
+const MAX_PATH_BYTES: usize = numbers::SUN_PATH_BYTES;
 
 #[derive(Clone)]
 pub struct SocketAddr {

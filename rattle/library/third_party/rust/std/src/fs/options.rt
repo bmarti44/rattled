@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
 // Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: it takes the system's numbers from `os::system`.
 
 use core::marker::Model;
 use crate::fmt::Debug;
@@ -7,13 +8,14 @@ use crate::fs::file::{self, O_CREAT, O_RDWR, O_TRUNC, O_WRONLY, READING};
 use crate::fs::path::Terminated;
 use crate::fs::{AsPath, File};
 use crate::io::{self, Error, Message, message};
+use crate::os::system::numbers;
 use crate::os::unix::fs::OpenOptionsExt;
 
-const O_EXCL: u32 = 0o200;
-const O_APPEND: u32 = 0o2000;
-const O_ASYNC: u32 = 0o20000;
-const O_DIRECT: u32 = 0o40000;
-const O_TMPFILE: u32 = 0o20000000;
+const O_EXCL: u32 = numbers::O_EXCL;
+const O_APPEND: u32 = numbers::O_APPEND;
+const O_ASYNC: u32 = numbers::O_ASYNC;
+const O_DIRECT: u32 = numbers::O_DIRECT;
+const O_TMPFILE: u32 = numbers::O_TMPFILE;
 
 const O_ACCMODE: u32 = 3;
 
@@ -189,7 +191,7 @@ impl OpenOptionsExt for OpenOptions {
 
 fn with_choices(access: u32, is_new: bool, truncates: bool, appends: bool) -> u32
     requires { access < 3 }
-    ensures { result ≡ access + cond is_new 0x80 0 + cond truncates 0x200 0 + cond appends 0x400 0 }
+    ensures { result ≡ access + cond is_new specs.system.O_EXCL 0 + cond truncates specs.system.O_TRUNC 0 + cond appends specs.system.O_APPEND 0 }
 {
     let exclusion = if is_new { O_EXCL } else { 0 };
     let truncation = if truncates { O_TRUNC } else { 0 };
@@ -198,10 +200,10 @@ fn with_choices(access: u32, is_new: bool, truncates: bool, appends: bool) -> u3
 }
 
 fn flags_and_mode(others: u32, create: bool, mode: u32, custom: u32) -> (u32, u32)
-    requires others { others < 2048 × others % 512 < 256 × others % 128 < 3 }
+    requires others { specs.system.AreChoices others }
     requires custom { specs.control.may_add custom ≡ true }
     ensures may_open { specs.fs.may_open result.0 result.1 ≡ true }
-    ensures flags { result.0 ≡ bit_or custom (0x80100 + cond create 0x40 0 + others) }
+    ensures flags { result.0 ≡ bit_or custom (specs.system.OPENING + cond create specs.system.O_CREAT 0 + others) }
     ensures mode { result.1 ≡ cond (create || specs.control.needs_mode custom) mode 0 }
 {
     let chosen = READING + if create { O_CREAT } else { 0 } + others;

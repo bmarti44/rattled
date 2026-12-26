@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
 // and the contracts say more of a string that isn't refused, and of one that is.
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it takes the system's calls and numbers from `os::system`.
 
 use crate::fs::AsPath;
 use crate::io::{self, Errno, Error, message};
+use crate::os::system::numbers;
 use crate::vec::Vec;
 
 /// This counts the zero at the end.
-const MAX_BYTES: usize = 4096;
+const MAX_BYTES: usize = numbers::PATH_MAX as usize;
 
-const NAME_TOO_LONG: i32 = 36;
+const NAME_TOO_LONG: i32 = numbers::ENAMETOOLONG;
 
 /// A path as Linux takes it. One that is refused becomes the empty path, which names no file.
 #[derive(Drop)]

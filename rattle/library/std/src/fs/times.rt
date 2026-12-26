@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it takes the system's calls and numbers from `os::system`.
 
 //! Setting when a file was last read and written.
 
@@ -13,7 +13,7 @@ use crate::os::system;
 use crate::time::SystemTime;
 
 /// In place of the nanoseconds, this leaves a time as it is.
-const UTIME_OMIT: u32 = 0x3fff_fffe;
+const UTIME_OMIT: u32 = system::numbers::UTIME_OMIT;
 
 /// A time that isn't set here stays as it is.
 #[derive(Clone, Copy, Default)]

@@ -1,13 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it names the system by `os::system`.
+// Changed by the Rattled project: it takes the system's calls and numbers from `os::system`.
 
 use crate::os::fd::{AsFd, AsRawFd};
 use crate::os::system;
 
-const TCGETS: u32 = 0x5401;
+const TCGETS: u32 = system::numbers::TCGETS;
 
-const SETTINGS_BYTES: usize = 36;
+const SETTINGS_BYTES: usize = system::numbers::TERMIOS_BYTES;
 
 pub trait IsTerminal {
     fn is_terminal(&self) -> bool;

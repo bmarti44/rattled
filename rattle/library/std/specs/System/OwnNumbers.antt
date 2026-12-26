@@ -1,0 +1,59 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The numbers that std's contracts name and that another system has other ones for, as Linux on x86-64 has them.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌
+from RattleLinuxSignatures.Signatures use has_flag
+from std.Bool use Bool, not, ◌&&◌, ◌||◌
+
+-- The working directory, for a path that starts from there.
+abbrev pub AT_FDCWD : ℕ
+AT_FDCWD = 0xffffff9c
+
+abbrev pub AT_REMOVEDIR : ℕ
+AT_REMOVEDIR = 0x200
+
+-- The longest path, with its zero.
+abbrev pub PATH_MAX : ℕ
+PATH_MAX = 4096
+
+abbrev pub CLOCK_MONOTONIC : ℕ
+CLOCK_MONOTONIC = 1
+
+abbrev pub EOVERFLOW : ℕ
+EOVERFLOW = 75
+
+-- ---- How a file is opened
+
+abbrev pub O_CREAT : ℕ
+O_CREAT = 0x40
+
+abbrev pub O_EXCL : ℕ
+O_EXCL = 0x80
+
+abbrev pub O_TRUNC : ℕ
+O_TRUNC = 0x200
+
+abbrev pub O_APPEND : ℕ
+O_APPEND = 0x400
+
+-- `O_NOCTTY` and `O_CLOEXEC`, which every open has.
+abbrev pub OPENING : ℕ
+OPENING = 0x80100
+
+-- `OPENING`, to write, `O_CREAT` and `O_TRUNC`.
+abbrev pub CREATING : ℕ
+CREATING = 0x80341
+
+-- The access, `O_EXCL`, `O_TRUNC` and `O_APPEND`, and no other flag.
+abbrev pub AreChoices : (flags : ℕ) → Type 0
+AreChoices flags = flags < 2048 × flags % 512 < 256 × flags % 128 < 3
+
+-- Neither `O_ASYNC` nor `O_DIRECT`.
+abbrev pub may_add : (custom : ℕ) → Bool
+may_add custom = not (has_flag custom 0x2000) && not (has_flag custom 0x4000)
+
+-- `O_CREAT` or `O_TMPFILE`.
+abbrev pub needs_mode : (custom : ℕ) → Bool
+needs_mode custom = has_flag custom 0x40 || has_flag custom 0x40_0000
