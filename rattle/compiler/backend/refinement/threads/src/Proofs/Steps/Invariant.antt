@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread keeps what the call allows as its answer.
 
 -- The invariant between a process and MIR's machine.
 
@@ -47,7 +48,7 @@ from RattleThreads.Proofs.Steps.Accounts use Balances, Excuses, region_of
 from RattleThreads.Proofs.Steps.Mir use StaysSafe
 from RattleThreads.Proofs.Steps.Owing use Owes
 from RattleThreads.Proofs.Steps.Sleepers use Naps, naps_of, no_naps
-from RattleThreads.Stubs use Loads, transfer_of, with_built
+from RattleThreads.Stubs use Loads, MayAnswer, transfer_of, with_built
 from RattleTrees.Node use ret
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true, ◌||◌
@@ -288,7 +289,7 @@ mod _ {processor : Processor} (given : Premises processor) where
                 ⊎ (is_private (setting_of given.build region) now.memory address ≡ true))
           → ((bytes : ℕ → ℕ) (result : ℤ) (later : State processor)
               → SameBeside lent now.cpu.bytes bytes
-              → fits i64 result ≡ true
+              → MayAnswer row result
               → Synchronizes processor
                   (setting_of given.build region)
                   (record now { thread = resumed (next result) callers; cpu.bytes = bytes })

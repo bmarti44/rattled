@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine may use what its call allows as an answer.
 
 -- The routine for a report builds a list of one buffer on its stack, and passes that to Linux.
 
@@ -272,7 +273,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                       ∙ (waiting.request.after 0 waiting.s omega λ _ _. refl).0 address
                           (list_is_scratch frame address inside),
                     tt,
-                    λ result is_i64.
+                    λ result may.
                       on_result built result _ waiting λ word pc s is_small is_result next.
-                        gives result word pc s is_i64 is_small is_result next.1))
+                        gives result word pc s may.0 is_small is_result next.1))
                 start.registers (shows_itself built.follows start))))
