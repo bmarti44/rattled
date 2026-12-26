@@ -260,7 +260,8 @@ for list in "$made".verdict.{axioms,left_out}; do
 done
 [ ! -f "$made.verdict.axioms" ] ||
   foreign=$(sed -n 's/^axiom \([^ ]*\), of the symbol .*/\1/p' "$made.verdict.axioms" | paste -sd' ')
-of=${foreign:+ of its intermediate code (MIR), if the foreign code does what its contracts say}
+of=", if the machine does what docs/THREAT_MODEL.md assumes"
+[ -z "$foreign" ] || of=" of its intermediate code (MIR), if the foreign code does what its contracts say"
 notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]*)".*|\1|p' "$work/events")
 {
   echo "VERDICT for $target"
@@ -271,14 +272,15 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
     cp "$made" "$work/kept/$name"
     echo "executable: $kept/$name, SHA-256 $(hash_of "$work/kept/$name")"
     echo "promised of each run$of: $promised, and what \`main\`'s contract says"
-    echo "  $kept/$program.verdict.claim has that in full. What it leaves open can happen, such as $open or a full stack."
+    echo "  $kept/$program.verdict.claim is the formal claim, with shared definitions as hashes and without the program's code."
+    echo "  What it leaves open can happen, such as $open or a full stack."
   else
     echo "executable: none, since the proof is of an empty program that links all of the library"
     echo "  Some of its contracts may be false for some callers. Only rely on them from a program with its own verdict."
   fi
   echo "proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
   echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. That it says what the source does is the compiler's word."
-  echo "settings: Linux on x86-64-v3, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
+  echo "settings: Linux on x86-64-v3, no crate's tests, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
   [ -z "$settings" ] || echo "$settings"
   axioms=$({ cat "$listed.names"; [ -z "$foreign" ] || echo "$foreign"; } | paste -sd' ')
   echo "axioms: ${axioms:-none}"

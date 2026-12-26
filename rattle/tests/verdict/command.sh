@@ -91,7 +91,7 @@ gives //examples/exprc/cli "axioms: none"
 gives //tests/programs/assuming "nothing is proved of the executable"
 grep -qF "promised of each run of its intermediate code (MIR), if the foreign code does what its contracts say: no undefined" \
   "$work/output"
-grep -qF ": no undefined behavior, no input or output, no panic, an end if each thread gets its turns, every write is eventually" \
-  "$work/output"
+grep -qF ": no undefined behavior, no input or output, no panic, an end if each thread gets its turns, every write is eventually \
+seen and the calls do what its contract assumes, and what \`main\`'s contract says" "$work/output"
 grep -qF "axioms: numbers::quotient " "$work/output"
 echo "passed"
