@@ -8,6 +8,8 @@ name: ARM64 Linux
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["arm64-linux-trial*"]
 
 permissions:
   contents: read
