@@ -100,10 +100,16 @@ error: a lifetime may not live long enough
 56 | fn bad_where<'a>(x: &'a u8) { <u8 as Takes<&'a u8>>::take(x) }
    |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: a generic type may not live long enough
-  --> fields_need_static.rt:71:1
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:74:31
    |
-71 | struct Wraps<M: Has>(Kept<M>);
-   | ^
+74 | fn bad_wraps<'a>(_: &'a u8) { named::<Wraps<'a>>() }
+   |                               ^^^^^^^^^^^^^^^^^^^^
 
-found 18 errors
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:75:35
+   |
+75 | fn bad_wraps_any<'a>(_: &'a u8) { named::<WrapsAny<(&'a u8,)>>() }
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 19 errors
