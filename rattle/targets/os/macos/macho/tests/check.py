@@ -13,8 +13,16 @@ constants take more pages in memory than in the file, so the entry's place in me
 
 Each has to start, print, change a variable, find its other memory zero, and get an error number from macOS. `codesign`
 has to accept each too, which alone says nothing about whether a file starts.
+
+macOS also has to refuse the first program once something in it is wrong. Where that can be, these files get a new
+signature, so that it isn't the signature that macOS objects to.
+
+GitHub's Macs have System Integrity Protection off, and so they start even a program with a changed byte under the old
+signature. So these runs don't show that a Mac with the protection on starts our programs. For the signature there is only
+`codesign`'s word, which has to refuse that changed byte.
 """
 
+import hashlib
 import struct
 import subprocess
 import sys
@@ -164,17 +172,95 @@ def write(writer, name):
         (folder / left).unlink()
 
 
+def commands(file):
+    """Where each load command is, by its kind, and for a segment by its name."""
+    found, at = {}, 32
+    for _ in range(struct.unpack_from("<I", file, 16)[0]):
+        kind, size = struct.unpack_from("<II", file, at)
+        found[bytes(file[at + 8 : at + 24]).rstrip(b"\0").decode() if kind == 0x19 else kind] = at
+        at += size
+    return found
+
+
+def sign(file):
+    """Puts the hashes of the file's pieces as they are now in its signature."""
+    blob = struct.unpack_from("<I", file, commands(file)[0x1D] + 8)[0]
+    directory = blob + struct.unpack_from(">I", file, blob + 16)[0]
+    hashes, _, _, count, end = struct.unpack_from(">5I", file, directory + 16)
+    piece = 1 << file[directory + 39]
+    for k in range(count):
+        digest = hashlib.sha256(file[k * piece : min((k + 1) * piece, end)]).digest()
+        file[directory + hashes + 32 * k : directory + hashes + 32 * (k + 1)] = digest
+
+
+def replaced(good, old, new):
+    assert good.count(old) == 1 and len(old) == len(new)
+    return bytearray(good.replace(old, new))
+
+
+def broken(good):
+    """What is wrong, the file with it, and whether macOS has to refuse that."""
+    file = replaced(good, b"ok\n", b"Ok\n")
+    sign(file)
+    yield "a changed byte, with a new signature", bytes(file), False
+    file = replaced(good, b"_close\0", b"_clxse\0")
+    sign(file)
+    yield "a function that macOS doesn't have", bytes(file), True
+    code = commands(good)["__RATTLE_TEXT"]
+    for what, place, kind, value in [
+        ("a load command longer than all of them", code + 4, "<I", 1 << 16),
+        ("a segment behind the file's end", code + 40, "<Q", 1 << 30),
+    ]:
+        file = bytearray(good)
+        struct.pack_into(kind, file, place, value)
+        if place != code + 4:  # `sign` can't get past that one
+            sign(file)
+        yield what, bytes(file), True
+
+
+def is_signed(program):
+    return subprocess.run(["codesign", "-v", "--strict", program], capture_output=True).returncode == 0
+
+
+def try_broken(folder):
+    """How many of the changed files macOS doesn't treat as it has to."""
+    good = (folder / "program0").read_bytes()
+    same = bytearray(good)
+    sign(same)
+    assert same == good, "`sign` makes another signature than the crate"
+    program = folder / "unsigned"
+    program.write_bytes(replaced(good, b"ok\n", b"Ok\n"))
+    is_right = not is_signed(program)
+    wrong = int(not is_right)
+    print("ok" if is_right else "FAILED", "codesign refuses a changed byte with the old signature", sep=": ")
+    for i, (what, file, is_refused) in enumerate(broken(good)):
+        program = folder / f"changed{i}"
+        program.write_bytes(file)
+        program.chmod(0o755)
+        try:
+            ran = subprocess.run([program], capture_output=True, timeout=60)
+            ended, said = ran.returncode, ran.stdout
+        except OSError as error:
+            ended, said = str(error), b""
+        # It can't be started, or macOS kills it (SIGKILL), or macOS's loader gives up (SIGABRT).
+        refused = said == b"" and (isinstance(ended, str) or ended in (-9, -6))
+        is_right = refused if is_refused else (ended, said) == (BAD_DESCRIPTOR, b"Ok\n")
+        wrong += not is_right
+        print("ok" if is_right else "FAILED", what, ended, said, sep=": ")
+    return wrong
+
+
 def run(name):
-    wrong = 0
+    wrong = try_broken(Path(name).resolve())
     for i, case in enumerate(CASES):
         program = Path(name).resolve() / f"program{i}"
         program.chmod(0o755)
         ran = subprocess.run([program], capture_output=True, timeout=60)
-        signed = subprocess.run(["codesign", "-v", "--strict", program], capture_output=True, text=True)
-        is_right = (ran.returncode, ran.stdout) == (BAD_DESCRIPTOR, b"ok\n") and signed.returncode == 0
+        signed = is_signed(program)
+        is_right = (ran.returncode, ran.stdout) == (BAD_DESCRIPTOR, b"ok\n") and signed
         wrong += not is_right
-        print("ok" if is_right else f"FAILED: {ran}, codesign: {signed.stderr}", *case[:5], case[6])
-    print(f"{len(CASES)} programs, {wrong} wrong")
+        print("ok" if is_right else f"FAILED: {ran}, signed: {signed}", *case[:5], case[6])
+    print(f"{len(CASES)} programs and the changed ones, {wrong} wrong")
     sys.exit(bool(wrong))
 
 
