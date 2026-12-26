@@ -29,7 +29,8 @@ impl Condvar {
     pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> MutexGuard<'a, T>
         panics_only_if { ⊥ }
     {
-        // A notice that follows the unlock changes the count, so the wait can't miss it.
+        // A notice that follows the unlock changes the count, so the wait can't miss it. Only 2³² of them
+        // leave it as it was.
         let seen = self.notices.load(Ordering::Acquire);
         guard.wait(&self.notices, seen)
     }
@@ -82,7 +83,7 @@ pub struct Listener<'a> {
 }
 
 impl Listener<'_> {
-    /// Sleeps unless there has been a notice since `listen`. It may return sooner.
+    /// Sleeps unless there has been a notice since `listen`. Exactly 2³² count as none. It may return sooner.
     #[partial]
     pub fn wait(self)
         panics_only_if { ⊥ }
