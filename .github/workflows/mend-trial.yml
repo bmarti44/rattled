@@ -1,0 +1,162 @@
+name: Mend trial
+on:
+  push:
+    branches: ["arm64-foreign-code-trial"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mend-trial
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  BASE: 162baf470
+  TESTS: rattle/targets/aarch64-linux/tests
+jobs:
+  compiler:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [mended, broken]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - if: matrix.variant == 'broken'
+        run: git apply -R given.patch && git diff --stat
+      - run: tools/ci/measure.py get-compiler tools/ci/get-compiler .
+      - name: Build the compiler for ARM64
+        if: ${{ !cancelled() }}
+        run: |
+          cd rattle
+          target=//targets/aarch64-linux/tests:compiler
+          ../tools/ci/measure.py compiler \
+            bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
+          cp -L bazel-bin/targets/aarch64-linux/tests/compiler ../compiler-for-arm64
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "compiler-${{ matrix.variant }}", path: compiler-for-arm64 }
+
+  compile:
+    needs: compiler
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [mended, broken]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/measure.py get-compiler tools/ci/get-compiler .
+      - name: Get C and Rust for ARM64, and write more signatures
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu
+          rustup toolchain install nightly-2026-08-15 --profile minimal --target aarch64-unknown-linux-gnu
+          rustup default nightly-2026-08-15
+          cd rattle/tests/ffi
+          for seed in $(seq 2 21); do
+            mkdir signatures_$seed
+            sed "s/name = \"signatures/name = \"signatures_$seed/; s/\":signatures_c\"/\":signatures_${seed}_c\"/" signatures/BUILD.bazel > signatures_$seed/BUILD.bazel
+            python3 signatures/generate.py $seed 150 signatures_$seed
+          done
+          cat signatures_2/BUILD.bazel
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "compiler-${{ matrix.variant }}" }
+      - run: chmod +x compiler-for-arm64
+      - name: Compile the programs
+        env:
+          TARGETS: ${{ matrix.variant == 'broken' && '//tests/ffi/invalid_values/...' || '//tests/ffi/... //tests/starting/... //tests/running_out/...' }}
+        run: |
+          tools/ci/measure.py "compile" "$TESTS"/compile.py compiler-for-arm64 programs 1/1 $TARGETS $(cd rattle/tests/ffi; for it in signatures_*; do echo //tests/ffi/$it/...; done)
+      - if: ${{ !cancelled() }}
+        run: head -c 60000 programs/errors.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "programs-${{ matrix.variant }}", path: programs }
+
+  run:
+    needs: compile
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [mended, broken]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "programs-${{ matrix.variant }}", path: programs }
+      - run: sudo sysctl kernel.core_pattern=core
+      - run: uname -r; getconf PAGESIZE; lscpu
+      - run: sudo apt-get update -q && sudo apt-get install --yes --no-install-recommends strace
+      - run: tools/ci/measure.py run "$TESTS"/run.py once programs
+      - if: ${{ !cancelled() }}
+        run: tools/ci/measure.py run "$TESTS"/run.py threaded programs 200
+
+  bytes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 32
+      - name: Build the compilers
+        run: |
+          git worktree add ../base "$BASE"
+          for it in invalid_values signatures; do
+            rm -r ../base/rattle/tests/ffi/$it; cp -r rattle/tests/ffi/$it ../base/rattle/tests/ffi/$it
+          done
+          for tree in . ../base; do (cd $tree && tools/ci/get-compiler .); done
+          sha256sum rattle/build/rattle ../base/rattle/build/rattle
+      - name: Build the programs with each
+        run: |
+          here=$PWD
+          for tree in base head; do
+            if [ $tree = head ]; then cd "$here/rattle"; else cd "$here/../$tree/rattle"; fi
+            # The linked programs only. Any other file starts with the hash of its compiler's source.
+            echo 'let programs = kind("^_hosted_binary rule$", //tests/...) union attr(proved, 0, kind("^_binary rule$", //tests/...)) in $programs except attr(tags, manual, $programs)' > /tmp/query
+            bazelisk query --noshow_progress --query_file=/tmp/query 2> /dev/null | sort > /tmp/$tree.labels
+            wc -l /tmp/$tree.labels
+            bazelisk build --noshow_progress --norun_validations --keep_going --target_pattern_file=/tmp/$tree.labels > /tmp/$tree.log 2>&1 || { echo "$tree: something failed"; grep -E "^ERROR|^error|not built|FAILED" /tmp/$tree.log | cut -c1-400 | head -30; }
+            while read label; do
+              file=${label#//}; file=bazel-bin/${file/://}
+              if [ -f "$file" ]; then echo "$(sha256sum < "$file" | cut -c1-64) $label"; else echo "missing $label"; fi
+            done < /tmp/$tree.labels > /tmp/$tree.txt
+            echo "$tree: $(grep -vc ^missing /tmp/$tree.txt) programs, $(grep -c ^missing /tmp/$tree.txt) missing"
+          done
+      - name: Compare them
+        run: |
+          status=0
+          for tree in head; do
+            diff /tmp/base.txt /tmp/$tree.txt && echo "SAME base $tree" || status=1
+          done
+          cat /tmp/base.txt
+          exit $status
+
+  theorems:
+    strategy:
+      fail-fast: false
+      matrix:
+        options: ["--define=target=aarch64-linux", "--define=target=x86_64-linux"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/get-compiler .
+      - run: |
+          more="//tests/ffi/invalid_values/... //tests/ffi/signatures/..."
+          [ ${{ matrix.options }} = --define=target=x86_64-linux ] || more=
+          tools/ci/tests.py 1 1 ${{ matrix.options }} //compiler/backend/abi/ffi/adapters:adapters_test $more

@@ -1,0 +1,15 @@
+diff --git a/rattle/compiler/backend/abi/ffi/adapters/src/code.rt b/rattle/compiler/backend/abi/ffi/adapters/src/code.rt
+index 64b31a74b..ba177d06b 100644
+--- a/rattle/compiler/backend/abi/ffi/adapters/src/code.rt
++++ b/rattle/compiler/backend/abi/ffi/adapters/src/code.rt
+@@ -245,6 +245,10 @@ impl<'a> Adapter<'a> {
+     fn given(&mut self, words: (Option<Slot>, Option<Slot>), offset: u64) -> Option<Address> {
+         match words.0 {
+             Some(Slot::Stack(start) | Slot::Singles(start, _)) => {
++                // C may have a slice's address in the block's last register, and its length on the stack.
++                if offset >= 8 && let Some(Slot::Stack(second)) = words.1 {
++                    return Some(self.past(R10, second.checked_add(offset - 8)?, Rcx));
++                }
+                 return Some(self.past(R10, start.checked_add(offset)?, Rcx));
+             }
+             Some(Slot::Behind(..)) => {
