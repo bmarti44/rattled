@@ -1,7 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: functions that read the DNS settings and the numbers of interfaces, lines that name
--- one thing each, with no count, the names of the impls of `io::Write`, and `digits`.
+-- one thing each, with no count, the names of the impls of `io::Write`, `digits`, and
+-- `process`.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 mod Allows {𝓁} where
@@ -660,7 +661,37 @@ allowances = [
   ("path::queries::impl-RefPath::read_link", calls_named [ "readlink" ]),
   ("path::queries::impl-RefPath::symlink_metadata", calls_named [ "lstat", "statx" ]),
   ("path::queries::impl-RefPath::try_exists", calls_named [ "newfstatat", "statx" ]),
+  ("process::block", allocations),
+  ("process::child", allocations),
+  ("process::child::impl-Child::collect", calls_named [ "waitid" ]),
+  ("process::child::impl-Child::kill", calls_named [ "pidfd_send_signal_kill" ]),
+  ("process::child::impl-Child::of", calls_named [ "close", "pidfd_open", "waitid" ]),
+  ("process::child::impl-Child::try_wait", calls_named [ "waitid" ]),
+  ("process::child::impl-Child::wait", calls_named [ "close", "waitid" ]),
+  ("process::child::impl-Child::wait_with_output", calls_named [ "close", "poll", "read", "waitid" ]),
+  ("process::child::impl-Drop-for-Child", calls_named [ "close" ]),
+  ("process::child::read_both", calls_named [ "close", "poll", "read" ]),
+  ("process::child::read_rest", calls_named [ "close", "read" ]),
+  ("process::child::read_some", calls_named [ "read" ]),
+  ("process::child::wait_for_either", calls_named [ "poll" ]),
+  ("process::child::wait_once", calls_named [ "waitid" ]),
+  ("process::command", allocations),
+  ("process::command::impl-Command::output", calls_named [ "close", "fcntl_dupfd_cloexec", "newfstatat", "openat", "pidfd_open", "pipe2", "poll", "read", "start_process", "statx", "waitid" ]),
+  ("process::command::impl-Command::spawn", calls_named [ "close", "fcntl_dupfd_cloexec", "newfstatat", "openat", "pidfd_open", "pipe2", "read", "start_process", "statx", "waitid" ]),
+  ("process::command::impl-Command::status", calls_named [ "close", "fcntl_dupfd_cloexec", "newfstatat", "openat", "pidfd_open", "pipe2", "read", "start_process", "statx", "waitid" ]),
   ("process::impl-ExitCode", no_more),
+  ("process::starting", allocations),
+  ("process::starting::for_reading", calls_named [ "close", "fcntl_dupfd_cloexec", "openat", "pipe2" ]),
+  ("process::starting::for_writing", calls_named [ "close", "fcntl_dupfd_cloexec", "openat", "pipe2" ]),
+  ("process::starting::high_pipe", calls_named [ "close", "fcntl_dupfd_cloexec", "pipe2" ]),
+  ("process::starting::is_missing", calls_named [ "newfstatat", "statx" ]),
+  ("process::starting::open_null", calls_named [ "close", "fcntl_dupfd_cloexec", "openat" ]),
+  ("process::starting::search", calls_named [ "close", "fcntl_dupfd_cloexec", "newfstatat", "openat", "pidfd_open", "pipe2", "read", "start_process", "statx", "waitid" ]),
+  ("process::starting::start", calls_named [ "close", "fcntl_dupfd_cloexec", "newfstatat", "openat", "pidfd_open", "pipe2", "read", "start_process", "statx", "waitid" ]),
+  ("process::starting::start_child", calls_named [ "close", "pidfd_open", "start_process", "waitid" ]),
+  ("process::starting::start_process", calls_named [ "start_process" ]),
+  ("process::starting::try_path", calls_named [ "close", "fcntl_dupfd_cloexec", "pidfd_open", "pipe2", "read", "start_process", "waitid" ]),
+  ("process::status", allocations),
   ("rc", allocations),
   ("rc::object::counts::impl-Drop-for-Owner-D-C-O", unrestricted),
   ("rc::object::counts::unproved", unrestricted),

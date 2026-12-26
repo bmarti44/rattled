@@ -1,0 +1,188 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the tactic leaves of `process`. The slice of `start_process` is a block that the call reads and the trace
+-- doesn't show.
+from RattleGenerated.Prelude use ThisTarget
+mod Starting {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+from Prim.Native.String use String
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use calls_down, rewriting_latest
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slices_used
+from Rattle.core.specs.Lemmas.Written use asked_possible, fact_among
+use Rattle.core.types {𝓁} as core_types
+use Rattle.std.crate.contracts {𝓁} as private_contracts
+use Rattle.std.crate.goals {𝓁} as goals
+use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.crate.proofs.System.Io.Steps {𝓁} use
+    is_false, may_rest, shared_bytes, the_len, the_len_use, the_ptr, the_ptr_use
+from Rattle.std.crate.proofs.System.Linux.Attributes {𝓁} use holding
+from Rattle.std.crate.proofs.System.Linux.Rule {𝓁} use
+    all_shared, close_shared, lending_with, lent, open_shared, replied, sent_bytes, shifted, span
+from Rattle.std.crate.proofs.System.Linux.Steps {𝓁} use
+    as_slice, each_after, measured, nth_lent, outlives_nth, plainly, slice_is
+use Rattle.std.crate.src
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use IsCall, request
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, ◌∗◌, ◌⊢◌
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDenotation.Operations use system_call
+from RattleDenotation.Platform use Buffer
+from RattleDescriptions.Linking.HostFacts {𝓁} use SupportsSystemCalls, makes_system_call
+from RattleDescriptions.Mode {𝓁} use IsWithin, calling
+from RattleDescriptions.Use {𝓁} use of_the_host
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Target use Target
+from RattleLanguage.Types use to_args
+from RattleLanguage.Value use Value
+from RattleLinuxSignatures.Signatures use named
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
+from RattleOwnership.Model use Model, left_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Tokens use Token, halved
+from RattleOwnership.Values use first_value, int_type
+from RattleSep.Obtaining use learn
+from RattleSep.Operations.Blocks {𝓁} use block_operands, called_with_block
+from RattleSep.Operations.SystemCalls {𝓁} use CanCall, asking, includes_by
+from RattleSep.Places.Typing use declared_variants, int_typed
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use by_intrinsic, performing
+from RattleSep.Statements.Steps {𝓁} use receiving, returning, rewriting, typing
+from RattleSep.Triple {𝓁} use after_shift
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use
+    add_emp, alone, comm, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, finish, have, update, ◌>>=◌, ◌>>◌
+from RattleSpecs.Proofs.SepTriple {𝓁} use for_any₀, frame_shift, strengthen
+from RattleSpecs.SystemCalls use next_entry, no_entries
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleStatements.Proofs.HostFacts {𝓁} use host_calls
+from RattleStatements.Proofs.Sessions {𝓁} use Right, free_right
+from RattleTriples.Fold use Allows
+from RattleTriples.Memory {𝓁} use bytes_at
+from RattleTriples.Rule {𝓁} use Claim, rests_in_call
+from RattleTriples.Triple {𝓁} use Triple
+from RattleTypes.Slice {𝓁} use HasSlices
+from RattleTyping.Givens {𝓁} use use_among
+from std.List use List, [], ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+abbrev sending : Target → Buffer → List Value
+sending target b = block_operands target b.start b.size
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ ⦃slices : HasSlices⦄ where
+  starting {ℓ} : {c : Claim} {F : Assertion} (τ : Token) (why : Right {ℓ})
+      (κ : Lifetime) (m : Model) (v : Value)
+      (can : CanCall "start_process" (named "start_process"))
+      ⦃allowed : Allows c.fold
+          (system_call "start_process" (sending S.declarations.target (span sent_bytes (lent κ m v))))⦄
+      → let block = lent κ m v in
+        let operands = sending S.declarations.target (span sent_bytes block) in
+        let asked = request "start_process" [] [] in
+        F ⊢ rests_in_call c
+      → 0 < (span sent_bytes block).size
+      → τ.lifetime ⊑ κ
+      → ((call : Exchange) → IsCall asked call → why.MayHear call)
+      → Triple c
+          (all_shared [ block ] ∗ why.before ∗ alive τ ∗ F)
+          (asking "start_process" operands)
+          (replied τ why asked [] F)
+  starting {F} τ why κ m v can rests has_bytes lasts may =
+      let block = lent κ m v in
+      let b = span sent_bytes block in
+      let operands = block_operands S.declarations.target b.start b.size in
+      strengthen (shifted (by do
+          begin [ "block", "permit", "alive", "thread" ]
+          update [ "block", "alive" ] [ "block" ] (open_shared τ [ block ] (lasts, tt))
+          z ← obtain "block" itself
+          have [ "block" ] [ "bytes", "opened", "alive" ] itself
+          have [ "bytes" ] [ "bytes", "_" ] itself
+          have [ "permit", "bytes" ] [ "permit" ] itself
+          have [ "permit", "alive", "thread" ] [ "ready" ] (add_emp ⨾ mono itself add_emp)
+          finish [ "ready", "opened" ] (choosing _ z itself)))
+        (after_shift (for_any₀ λ opened.
+          let sent = opened.lower.0 in
+          let Block = bytes_at (sent 0).share b.start b.size (sent 0).bytes in
+          frame_shift _
+            (lending_with can (halved τ) (holding Block why) operands [] can.stops rests []
+              (some (record { start = b.start; size = b.size }, (sent 0).bytes), none)
+              (((sent 0).share, includes_by _ _ why.before (comm _ _) (comm _ _)), tt)
+              (λ _. (called_with_block can b.start b.size (sent 0).bytes has_bytes).has_footprint)
+              tt (tt, tt) tt λ call is_call _. may call is_call)
+            λ answer. shifted (by do
+              begin [ "after", "opened" ]
+              r ← obtain "after" itself
+              have [ "after" ] [ "permit", "ends", "alive", "thread" ] itself
+              have [ "permit" ] [ "permit", "bytes" ] itself
+              have [ "bytes" ] [ "bytes" ] alone
+              have [ "opened", "alive" ] [ "opened" ] itself
+              update [ "bytes", "opened" ] [ "alive" ] (close_shared τ [ block ] sent)
+              finish [ "permit", "ends", "alive", "thread" ] (choosing _ r itself))))
+
+-- What the clause and the line in `Allows.antt` ask of the call.
+as_listed : {name : String} {operands : List Value}
+    → Lift {0, 𝓁} (name ≡ name)
+      × (IsWithin (calling [ name ]) (system_call name operands) ⊎ Lift {0, 𝓁} ⊥)
+as_listed = (record { lower = refl }, inl (record { fits = inr (inl refl) }))
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub process-starting-start_process-by_hand : goals.process-starting-start_process
+  process-starting-start_process-by_hand G B x uses _ granted =
+    let has = use_among G B.callees goals.process-starting-start_process-uses uses in
+    let fact = fact_among G B.callees goals.process-starting-start_process-uses uses in
+    let K = known_by G B.callees goals.process-starting-start_process-uses uses in
+    let instance builtins = G.runtime.builtins in
+    let instance calls = host_calls (fact (of_the_host 6 SupportsSystemCalls) refl) in
+    let instance slices = slices_used G B.callees goals.process-starting-start_process-uses uses refl in
+    let can = fact (makes_system_call "start_process" (named "start_process")) refl in
+    implementing src.process-starting-start_process [] (goal_contract private_contracts.process-starting-start_process-contract none B x) K refl refl λ (a, _) τ t lasts suits. do
+      let instance calm = entered B t suits
+      have [ "pre" ] [ "arguments", "requires" ] itself
+      have [] [ "permit" ] itself
+      have [ "arguments" ] [ "0", "_" ] itself
+      z ← learn [ "requires" ] (asked_possible _)
+      let partly = is_false B.wanted.is_total (z.1).1
+      let s0 = nth_lent (a.ghost.0 0) a.models a.values 0
+      let lasts0 = outlives_nth a.ghost.0 1 B.witnesses.during 0 refl lasts
+      is0 ← learn [ "0" ] (measured s0)
+      typed ← typing 0 refl
+      let parts0 = slice_is shared_bytes sent_bytes s0
+        (declared_variants (K.has_types core_types.slice-RefSlice-head.id _ refl) (to_args [ int_type u8 ]) refl) typed is0
+      rewriting 0 refl parts0.0
+      _ ← invoking τ t (the_ptr G B (has the_ptr_use refl) partly) (as_slice shared_bytes sent_bytes s0) [] "field" refl
+        ⊑_static (passed_on B t _ suits) (calls_down B 1) itself
+      is ← obtain "field" itself
+      rewriting_latest refl is
+      _ ← invoking τ t (the_len G B (has the_len_use refl) partly) (as_slice shared_bytes sent_bytes s0) [] "field" refl
+        ⊑_static (passed_on B t _ suits) (calls_down B 1) itself
+      is ← obtain "field" itself
+      rewriting_latest refl is
+      past_copies refl
+      have [ "0" ] [ "block" ] alone
+      answer ← performing [ "block", "permit", "alive", "thread" ] "after" refl (by_intrinsic refl) (
+        starting τ (free_right λ call. granted.calls call refl) (a.ghost.0 0) (left_of a.models)
+          (first_value a.values) can
+          ⦃allowed = (z.1).2 (system_call "start_process" _) as_listed⦄
+          (may_rest B t suits (z.1).1) z.1.0 lasts0 λ _ _. tt)
+      r ← obtain "after" itself
+      have [ "after" ] [ "permit", "ends", "alive", "thread" ] itself
+      receiving refl refl (int_typed _ answer r.1)
+      past_copies refl
+      returning refl
+      leaving [ "permit", "ends" ] refl (plainly G _ (each_after []) answer r)
+
+pub process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form :
+    needs.process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form-goal
+process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form _ =
+    next_entry (next_entry no_entries)

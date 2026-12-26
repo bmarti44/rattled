@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: what a builder's hashers start from depends on the builder,
--- `texts` doesn't have the name of the library `text`, and `hex` and `whole_files`.
+-- `texts` doesn't have the name of the library `text`, `hex`, `whole_files` and `processes`.
 
 -- What std's contracts say.
 pub mod Allows
@@ -157,6 +157,7 @@ pub from Rattle.std.specs.Collections.Query use against
 pub use Rattle.std.specs.Owners.Rc as rc
 pub use Rattle.std.specs.Collections.Deque as deque
 pub use Rattle.std.specs.Collections.Ring as ring
+pub use Rattle.std.specs.System.Processes as processes
 pub use Rattle.std.specs.Concurrency.RwLock as rw_lock
 pub use Rattle.std.specs.Concurrency.Scoped as scoped
 pub use Rattle.std.specs.Owners.SharedObject as shared_object

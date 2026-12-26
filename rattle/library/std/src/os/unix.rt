@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `process` is new.
 
 //! What Linux shares with other kinds of Unix.
 
 pub mod net;
+pub mod process;
 
 pub use crate::os::fd as io;
 

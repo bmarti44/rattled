@@ -1,0 +1,111 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The bytes that a new child reads. It has a copy of all memory, and runs only the fixed routine in
+//! `compiler/backend/runtime/src/process.rt`, which says what each word means.
+//!
+//! All that it reads has to be in the block, since the compiler knows only that the call reads that. No contract
+//! says what is in it, so only tests do.
+
+use crate::vec::Vec;
+
+/// The words before the pairs: seven that the routine names, and 32 bytes of zeros.
+const HEAD_WORDS: usize = 11;
+
+/// What the child does. No string has a zero byte.
+#[derive(Clone, Copy, Drop)]
+pub(super) struct Orders<'a> {
+    pub(super) path: &'a [u8],
+    pub(super) arguments: &'a [Vec<u8>],
+    /// Each is a name, `=` and a value.
+    pub(super) environment: &'a [Vec<u8>],
+    pub(super) folder: Option<&'a [u8]>,
+    /// The second of each becomes a copy of the first. All of the first and `errors` are above 2, and all of the
+    /// second are at most 2, so no copy replaces one that is still needed.
+    pub(super) pairs: &'a [(u32, u32)],
+    /// Gets Linux's answer and the step that failed, if the program can't be started.
+    pub(super) errors: u32,
+}
+
+/// One allocation, whose size is known first. `None` if it moved or has another size in the end, since the addresses
+/// in it would be wrong then. That shouldn't happen.
+pub(super) fn block(orders: &Orders<'_>) -> Option<Vec<u8>> {
+    let pairs_at = 8 * HEAD_WORDS;
+    let arguments_at = pairs_at.wrapping_add(orders.pairs.len().wrapping_mul(16));
+    let environment_at = arguments_at.wrapping_add(list_size(orders.arguments));
+    let path_at = environment_at.wrapping_add(list_size(orders.environment));
+    let folder_at = path_at.wrapping_add(string_size(orders.path));
+    let folder_size = match orders.folder {
+        Some(folder) => string_size(folder),
+        None => 0,
+    };
+    let arguments_start = folder_at.wrapping_add(folder_size);
+    let environment_start = arguments_start.wrapping_add(strings_size(orders.arguments));
+    let size = environment_start.wrapping_add(strings_size(orders.environment));
+
+    let mut bytes = Vec::with_capacity(size);
+    let start = bytes.as_ptr().addr();
+    push_word(&mut bytes, start.wrapping_add(path_at));
+    push_word(&mut bytes, start.wrapping_add(arguments_at));
+    push_word(&mut bytes, start.wrapping_add(environment_at));
+    push_word(&mut bytes, if orders.folder.is_some() { start.wrapping_add(folder_at) } else { 0 });
+    push_word(&mut bytes, start.wrapping_add(pairs_at));
+    push_word(&mut bytes, orders.pairs.len());
+    push_word(&mut bytes, orders.errors as usize);
+    bytes.extend_from_bytes(&[0; 32]);
+    for pair in orders.pairs {
+        push_word(&mut bytes, pair.0 as usize);
+        push_word(&mut bytes, pair.1 as usize);
+    }
+    push_addresses(&mut bytes, orders.arguments, start.wrapping_add(arguments_start));
+    push_addresses(&mut bytes, orders.environment, start.wrapping_add(environment_start));
+    push_string(&mut bytes, orders.path);
+    if let Some(folder) = orders.folder {
+        push_string(&mut bytes, folder);
+    }
+    push_strings(&mut bytes, orders.arguments);
+    push_strings(&mut bytes, orders.environment);
+    if bytes.as_ptr().addr() == start && bytes.len() == size { Some(bytes) } else { None }
+}
+
+/// The bytes of their addresses, and of a zero.
+fn list_size(strings: &[Vec<u8>]) -> usize {
+    strings.len().wrapping_mul(8).wrapping_add(8)
+}
+
+fn string_size(string: &[u8]) -> usize {
+    string.len().wrapping_add(1)
+}
+
+fn strings_size(strings: &[Vec<u8>]) -> usize {
+    let mut size = 0_usize;
+    for string in strings {
+        size = size.wrapping_add(string_size(string.as_slice()));
+    }
+    size
+}
+
+/// The first string will be at `first`, and each other right behind the one before.
+fn push_addresses(bytes: &mut Vec<u8>, strings: &[Vec<u8>], first: usize) {
+    let mut next = first;
+    for string in strings {
+        push_word(bytes, next);
+        next = next.wrapping_add(string_size(string.as_slice()));
+    }
+    push_word(bytes, 0);
+}
+
+fn push_strings(bytes: &mut Vec<u8>, strings: &[Vec<u8>]) {
+    for string in strings {
+        push_string(bytes, string.as_slice());
+    }
+}
+
+fn push_word(bytes: &mut Vec<u8>, word: usize) {
+    bytes.extend_from_bytes(&word.to_le_bytes());
+}
+
+fn push_string(bytes: &mut Vec<u8>, string: &[u8]) {
+    bytes.extend_from_bytes(string);
+    bytes.push(0);
+}

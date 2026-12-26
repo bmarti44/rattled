@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `holding` is public.
 
 -- The proofs of `getxattrat` and `setxattrat`, which pass a slice by a header.
 from RattleGenerated.Prelude use ThisTarget
@@ -96,7 +97,7 @@ abbrev header_for : Concrete → Attribute → Value
 header_for T it = as_header T (ptr it.value.start) (int u32 (pos it.value.size)) (int u32 (pos it.flags))
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ ⦃slices : HasSlices⦄ where
-  abbrev holding {ℓ} : Assertion → Right {ℓ} → Right {ℓ}
+  abbrev pub holding {ℓ} : Assertion → Right {ℓ} → Right {ℓ}
   holding H why = record {
     before = why.before ∗ H;
     after = λ call. why.after call ∗ H;

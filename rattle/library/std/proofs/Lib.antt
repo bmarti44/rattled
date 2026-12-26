@@ -186,6 +186,9 @@ pub from Rattle.std.crate.proofs.System.Io.Standard {𝓁} use
 pub from Rattle.std.crate.proofs.System.Linux.Attributes {𝓁} use
     os-linux-getxattrat-by_hand, os-linux-getxattrat-io-by_hand, os-linux-setxattrat-by_hand,
     os-linux-setxattrat-io-by_hand
+pub from Rattle.std.crate.proofs.System.Linux.Starting {𝓁} use
+    process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form,
+    process-starting-start_process-by_hand
 pub from Rattle.std.crate.proofs.System.Linux.Wrappers {𝓁} use
     os-linux-exit_group-by_hand, os-linux-read-by_hand, os-linux-read-io-by_hand,
     os-linux-write-by_hand, os-linux-write-io-by_hand, os-linux-open-by_hand,

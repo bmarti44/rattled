@@ -1,0 +1,265 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A program that was started, and waiting for it.
+
+use crate::io::{self, Error, PipeReader, PipeWriter, Read, message};
+use crate::os::fd::{AsRawFd, OwnedFd, checked};
+use crate::os::linux;
+use crate::process::command::Output;
+use crate::process::status::{Ending, ExitStatus};
+use crate::vec::Vec;
+
+const P_PID: u32 = 1;
+const P_PIDFD: u32 = 3;
+const WNOHANG: u32 = 1;
+const WEXITED: u32 = 4;
+
+const CLD_EXITED: u8 = 1;
+const CLD_KILLED: u8 = 2;
+const CLD_DUMPED: u8 = 3;
+
+const SIGKILL: u8 = 9;
+
+const POLLIN: u8 = 1;
+const NO_LIMIT: u32 = 0xffff_ffff;
+
+const INTERRUPTED: isize = -4;
+const NO_SUCH_PROCESS: isize = -3;
+
+pub type ChildStdin = PipeWriter;
+pub type ChildStdout = PipeReader;
+pub type ChildStderr = PipeReader;
+
+/// A drop closes what is left of the pipes. As in Rust, it neither waits for the program nor kills it, so without a
+/// `wait` a child that ended stays in Linux's table until this program ends.
+pub struct Child {
+    pub stdin: Option<ChildStdin>,
+    pub stdout: Option<ChildStdout>,
+    pub stderr: Option<ChildStderr>,
+    number: u32,
+    /// Stands for the child even once its number is another process's. `None` if Linux had no descriptor left.
+    /// The number is then still the child's until something waits for it, unless SIGCHLD is ignored. So a wait may
+    /// go by it, but nothing may signal it.
+    descriptor: Option<OwnedFd>,
+    /// Known once something has waited for it. From then on, nothing may wait for it or signal it again.
+    ended: Option<ExitStatus>,
+}
+
+impl Drop for Child {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self);
+}
+
+impl Child {
+    /// Has to run before this program can start another child. If SIGCHLD was ignored from the start, Linux forgets a
+    /// child as it ends, and its number may be another process's by now. The first wait then gives `ECHILD`.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub(super) fn of(number: u32) -> io::Result<Child> {
+        let descriptor = OwnedFd::from_answer(linux::pidfd_open(number, 0)).ok();
+        let mut child = Child { stdin: None, stdout: None, stderr: None, number, descriptor, ended: None };
+        child.collect(WEXITED | WNOHANG)?;
+        Ok(child)
+    }
+
+    /// The child's process number. Once the child has ended, Linux may give it to another process, even before a
+    /// `wait`. So signal the child by `kill`, and not by this.
+    pub fn id(&self) -> u32 {
+        self.number
+    }
+
+    /// Waits until the program ends. It first closes the program's input, if `stdin` still has it.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait(&mut self) -> io::Result<ExitStatus>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok status }
+        ensures kept { (status : _) → result ≡ Ok status → self.new.ended ≡ Some status }
+    {
+        self.stdin = None;
+        match self.collect(WEXITED)? {
+            Some(status) => Ok(status),
+            None => Err(Error::with_message(message!(InvalidData, "Linux didn't say how the child ended"))),
+        }
+    }
+
+    /// `None` if the program still runs.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok (Some status) }
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        self.collect(WEXITED | WNOHANG)
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn collect(&mut self, options: u32) -> io::Result<Option<ExitStatus>>
+        requires { (options ≡ 4) ⊎ (options ≡ 5) }
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok (Some status) }
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        if let Some(status) = self.ended {
+            return Ok(Some(status));
+        }
+        let (kind, number) = match &self.descriptor {
+            Some(descriptor) => (P_PIDFD, descriptor.descriptor),
+            None => (P_PID, self.number),
+        };
+        self.ended = wait_once(kind, number, options)?;
+        Ok(self.ended)
+    }
+
+    /// Ends the program at once with SIGKILL, and doesn't wait for that. It does nothing if a wait already told how
+    /// the program ended.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn kill(&mut self) -> io::Result<()>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok tt }
+        ensures same { self.new.ended ≡ self.old.ended }
+    {
+        if self.ended.is_some() {
+            return Ok(());
+        }
+        let Some(descriptor) = &self.descriptor else {
+            return Err(Error::with_message(message!(Other, "Linux has no descriptor left to kill the child by")));
+        };
+        let descriptor = descriptor.descriptor;
+        if descriptor > 0x7fff_ffff {
+            return Err(Error::with_message(message!(InvalidData, "Linux gave a descriptor that is too large")));
+        }
+        let answer = linux::pidfd_send_signal_kill(descriptor, SIGKILL as u32, &DETAILS, 0);
+        if answer != NO_SUCH_PROCESS {
+            checked(answer)?;
+        }
+        Ok(())
+    }
+
+    /// Reads all that the program writes to its pipes, and waits for its end.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait_with_output(self) -> io::Result<Output> {
+        let mut child = self;
+        child.stdin = None;
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        match (child.stdout.take(), child.stderr.take()) {
+            (Some(first), Some(second)) => read_both(first, &mut stdout, second, &mut stderr)?,
+            (Some(only), None) => read_rest(only, &mut stdout)?,
+            (None, Some(only)) => read_rest(only, &mut stderr)?,
+            (None, None) => {}
+        }
+        let status = child.wait()?;
+        Ok(Output { status, stdout, stderr })
+    }
+}
+
+/// `None` if the child still runs, which it can only with `WNOHANG`.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn wait_once(kind: u32, number: u32, options: u32) -> io::Result<Option<ExitStatus>>
+    requires { (kind ≡ 1) ⊎ (kind ≡ 3) }
+    requires { (options ≡ 4) ⊎ (options ≡ 5) }
+{
+    let mut details = [0; 28];
+    loop {
+        let answer = unsafe { linux::waitid(kind, number, Some(&mut details), options, None) };
+        if answer != INTERRUPTED {
+            checked(answer)?;
+            return Ok(ending(&details));
+        }
+    }
+}
+
+/// In what `waitid` writes, the reason is at 8, and the exit code or the signal at 24. All is 0 if the child runs.
+fn ending(details: &[u8; 28]) -> Option<ExitStatus> {
+    let last = details[24];
+    match details[8] {
+        CLD_EXITED => Some(ExitStatus(Ending::Exited(last))),
+        CLD_KILLED => Some(ExitStatus(Ending::Killed { signal: last, dumped: false })),
+        CLD_DUMPED => Some(ExitStatus(Ending::Killed { signal: last, dumped: true })),
+        _ => None,
+    }
+}
+
+/// A `siginfo_t`, as far as Linux reads it: the signal, no error, and SI_QUEUE.
+const DETAILS: [u8; 48] = [
+    SIGKILL, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+// ---- Reading what it writes
+
+/// Reads from whichever has something, so that the program never waits for room in the other.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_both(
+    first: PipeReader,
+    first_bytes: &mut Vec<u8>,
+    second: PipeReader,
+    second_bytes: &mut Vec<u8>
+) -> io::Result<()> {
+    loop {
+        let (first_ready, second_ready) = wait_for_either(&first, &second)?;
+        if first_ready && !read_some(&first, first_bytes)? {
+            return read_rest(second, second_bytes);
+        }
+        if second_ready && !read_some(&second, second_bytes)? {
+            return read_rest(first, first_bytes);
+        }
+    }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_rest(pipe: PipeReader, bytes: &mut Vec<u8>) -> io::Result<()> {
+    let mut pipe = pipe;
+    pipe.read_to_end(bytes)?;
+    Ok(())
+}
+
+/// Reads what is there. `false` means that nothing will come any more.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_some(pipe: &PipeReader, bytes: &mut Vec<u8>) -> io::Result<bool> {
+    let mut buffer = [0; 4096];
+    let mut pipe = pipe;
+    match pipe.read(&mut buffer) {
+        Ok(count) => {
+            bytes.extend_from_bytes(buffer.split_at(count).0);
+            Ok(count > 0)
+        }
+        Err(error) => {
+            error.unless_interrupted()?;
+            Ok(true)
+        }
+    }
+}
+
+/// Which of the two has bytes or has ended. Neither, if a signal cut the wait.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn wait_for_either(first: &PipeReader, second: &PipeReader) -> io::Result<(bool, bool)> {
+    let [a, b, c, d] = first.as_raw_fd().to_le_bytes();
+    let [e, f, g, h] = second.as_raw_fd().to_le_bytes();
+    let mut entries = [a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0];
+    let answer = linux::poll(&mut entries, 2, NO_LIMIT);
+    if answer == INTERRUPTED {
+        return Ok((false, false));
+    }
+    checked(answer)?;
+    Ok((entries[6] != 0, entries[14] != 0))
+}

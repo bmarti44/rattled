@@ -423,7 +423,6 @@ Of the 100 most downloaded libraries, 21 compile so, if those of 2015 and 2018 a
 | 5 | [`static mut`](../../docs/REFERENCE.md#what-is-missing) | An atomic or a lock |
 | 4 | A constant parameter of an `i128`, a `u128` or an enum | One of up to 64 bits |
 | 4 | `#[allow(unsafe_code)]` on a block or a statement, where the crate denies `unsafe_code` | The same on the function |
-| 3 | [`std::process::Command`](../../docs/REFERENCE.md#what-is-missing) | |
 | 3 | `include!` | A module with a `#[path = ".."]` |
 | 3 | [`GlobalAlloc`](../../docs/REFERENCE.md#what-is-missing) | |
 | 3 | A `&'static Location` | A `Location`, which is `Copy` |

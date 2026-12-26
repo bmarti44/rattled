@@ -1,0 +1,30 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it has only what a child that ended can show.
+
+//! What Unix adds to `std::process`.
+
+use crate::process::ExitStatus;
+
+pub trait ExitStatusExt {
+    ghost ended_by: { Self → Option ℤ };
+
+    /// The signal that ended the child, if one did.
+    fn signal(&self) -> Option<i32>
+        ensures { result ≡ ended_by self.now };
+
+    /// Whether that signal left a dump of the child's memory.
+    fn core_dumped(&self) -> bool;
+}
+
+impl ExitStatusExt for ExitStatus {
+    ghost ended_by = { specs.processes.signal };
+
+    fn signal(&self) -> Option<i32> {
+        self.ended_by()
+    }
+
+    fn core_dumped(&self) -> bool {
+        self.left_a_dump()
+    }
+}

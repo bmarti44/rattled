@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `Random` and `WholeFiles` are new.
+-- Changed by the Rattled project: `Random`, `WholeFiles` and `Processes` are new.
 
 -- What the operating system and foreign code take.
 pub mod CPointers
@@ -21,5 +21,6 @@ pub mod Linux
 pub mod Random
 pub mod Signals
 pub mod Path
+pub mod Processes
 pub mod Env
 pub mod Time
