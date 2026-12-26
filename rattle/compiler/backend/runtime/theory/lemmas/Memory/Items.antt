@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `near_field_is_inside` comes from `object`.
 
 -- The image of a loaded executable, and what is true of each item in it.
 
@@ -16,7 +17,7 @@ from Rattle.link.specs.Placement use IsInRange, start_of_item
 use Rattle.object.specs.Code as Machine
 from Rattle.object.specs.Code use relocate
 from Rattle.object.specs.Contents use pointers_of, size_of
-from Rattle.object.specs.Lemmas.Relocate use relocate-shift
+from Rattle.object.specs.Lemmas.Relocate use near_field_is_inside, relocate-shift
 from Rattle.object.specs.Object use Definition, Object, symbol_of
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use
@@ -28,7 +29,7 @@ from Rattle.runtime_theory.specs.Lemmas.Environment use
     lists_are_below, lists_start, ram_of, segment_is_below, strings_are_above, strings_are_below,
     strings_start, top_is_low
 from Rattle.runtime_theory.specs.Lemmas.Memory.FirstMemory.Strings use
-    is_either, lists_symbol, near_field_is_inside, strings_symbol, targets_are_linked
+    is_either, lists_symbol, strings_symbol, targets_are_linked
 from Rattle.runtime_theory.specs.Lemmas.Memory.Lists use
     IsIn, get_or-zeros, holds_of_one, index_is_in, length-replicate, one_passes, which_passes
 from Rattle.runtime_theory.specs.Lemmas.Memory.Pointers use

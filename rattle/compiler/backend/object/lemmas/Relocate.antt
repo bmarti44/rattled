@@ -1,21 +1,24 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `near_field_is_inside` came out of the proof of x86-64's runtime.
 
 -- Relocating code, and how it carries over as the code grows.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.object.specs.Code use
-    AreInside, are_inside, distance, field_value, fill, has_near, is_close, little_endian,
-    overwrite, relocate, width
+    AreInside, are_inside, distance, field_value, fill, has_near, is_close, is_near,
+    little_endian, overwrite, relocate, width
 from Rattle.object.types use
     Address, AddressOrStub, Near, NearOrStub, relocation-Field as Field,
     relocation-Relocation as Relocation, symbol-Symbol as Symbol
+from RattleLemmas.Quantifiers use All
 from native.List use
     drop, drop-append_of_le, get_or, length, length-append, length-drop, length-take, take,
     take-append_of_le, take_left
 from native.Nat use add-zero, add_assoc, suc-add, zero-add
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 pub length-little_endian : (count n : ℕ) → length (little_endian count n) ≡ count
@@ -308,3 +311,56 @@ of_are_inside [] size passes k default is_index = absurd omega
 of_are_inside (r ∷ rest) size passes zero default is_index = grind_qf only passes
 of_are_inside (r ∷ rest) size passes (suc k) default is_index =
     of_are_inside rest size (grind_qf only passes) k default (omega only is_index)
+
+-- ## What fits
+
+-- Writing past the end would add bytes.
+abbrev Grows : (end : ℕ) (before after : List ℕ) → Type 0
+Grows end before after =
+    (length before < length after) ⊎ ((length before ≡ length after) × (end ≤ length before))
+
+overwritten_size : (offset word : ℕ) (bytes : List ℕ)
+    → length (overwrite offset word bytes)
+      ≡ offset - (offset - length bytes) + 4 + (length bytes - (offset + 4))
+unfolding overwrite
+overwritten_size _ _ _ = simp (length-append, length-take, length-drop, length-little_endian) omega
+
+overwrite_grows :
+    (offset word : ℕ) (bytes : List ℕ) → Grows (offset + 4) bytes (overwrite offset word bytes)
+overwrite_grows offset word bytes = omega only (overwritten_size offset word bytes)
+
+fill_grows : (field : Field) (offset place target : ℕ) (bytes : List ℕ)
+    → Grows (offset + width field) bytes (fill field offset place target bytes)
+      ⊎ ((is_near field ≡ false) × (length bytes ≤ length (fill field offset place target bytes)))
+fill_grows (Address _) offset place target bytes =
+    inl (omega only (overwrite_grows (offset + 3) (distance (place + 7) target) bytes))
+fill_grows (AddressOrStub gap) offset place target bytes = inr (refl,
+    grind_qf only (overwrite_grows (offset + 3) (distance (place + 7) target) bytes,
+      overwrite_grows offset 0xE9 bytes,
+      overwrite_grows (offset + 1) gap (overwrite offset 0xE9 bytes)))
+fill_grows _ offset _ _ bytes = inl (overwrite_grows offset _ bytes)
+
+mod _ {Target : Type 0} (address : Target → ℕ) (base : ℕ) where
+  relocate_grows : (relocations : List (Relocation Target)) (bytes : List ℕ)
+      → length bytes ≤ length (relocate address base relocations bytes)
+  relocate_grows [] _ = omega only
+  relocate_grows (it ∷ rest) bytes =
+      omega only (fill_grows it.field it.offset (base + it.offset) (address it.target) bytes,
+        relocate_grows rest (fill it.field it.offset (base + it.offset) (address it.target) bytes))
+
+  -- So the linker fills in no more than the bytes that are there.
+  pub near_field_is_inside : (relocations : List (Relocation Target)) (bytes : List ℕ)
+      → length (relocate address base relocations bytes) ≤ length bytes
+      → All
+          (λ (it : Relocation Target).
+            is_near it.field ≡ true → it.offset + width it.field ≤ length bytes)
+          relocations
+  near_field_is_inside [] _ _ _ _ never _ = absurd (omega only never)
+  near_field_is_inside (it ∷ rest) bytes same zero _ _ near = grind_qf only (near, same,
+      fill_grows it.field it.offset (base + it.offset) (address it.target) bytes,
+      relocate_grows rest (fill it.field it.offset (base + it.offset) (address it.target) bytes))
+  near_field_is_inside (it ∷ rest) bytes same (suc k) d inside near =
+      let filled = fill it.field it.offset (base + it.offset) (address it.target) bytes in
+      omega only (same, relocate_grows rest filled,
+        near_field_is_inside rest filled (omega only (same, relocate_grows [ it ] bytes)) k d
+          (omega only inside) near)

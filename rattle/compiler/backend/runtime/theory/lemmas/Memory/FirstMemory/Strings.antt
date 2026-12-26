@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what is true of any relocated code is in `Relocate.antt` of `object`.
 
 -- No object defines the two symbols on Linux's stack or refers to one, so they may have any address.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.base.specs.Item use input_bytes_id, input_pointers_id
 from Rattle.link.specs.Link use
     AllTargets, CanLink, Defines, IsDefined, IsPlaceable, MayUse, declared_symbols, definitions_of,
@@ -12,15 +13,13 @@ from Rattle.link.specs.Loading use HasBytes, read_only
 from Rattle.link.specs.Memory use
     HasItem, HasProgram, bytes_at, initial_bytes, pointer_entries, pointer_entry, rights_of
 from Rattle.link.specs.Placement use AreTogether, FitsEachCopy, IsInRange
-from Rattle.object.specs.Code use distance, fill, is_near, overwrite, relocate, width
+from Rattle.object.specs.Code use fill, relocate
 from Rattle.object.specs.Contents use align_of, pointers_of, relocations_of, size_of
-from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 from Rattle.object.specs.Object use Declaration, Definition, Object, symbol_of
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use
     PointersEnd, PointersStart, contents-Contents as Kinds, contents-Pointer as Pointer,
-    relocation-Field as Field, relocation-Field as Fields, relocation-Relocation as Relocation,
-    symbol-Symbol as Symbol, symbol-Symbol as Symbols
+    relocation-Relocation as Relocation, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime_theory.specs.Lemmas.Memory.Lists use
     IsIn, first_is_in, first_or_later, holds_of_one, index_is_in, later_is_in, part_is_in
 from RattleLemmas.Lists use flat_map
@@ -28,7 +27,7 @@ from RattleLemmas.Quantifiers use All, Contains
 from RattleLemmas.Tests use MatchBool
 from X86User.Linux.Execve.Loaded use ProcessImage
 from native.Bool use eqb
-from native.List use get_or, length, length-append, length-drop, length-take
+from native.List use get_or, length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -94,58 +93,6 @@ same_parts _ _ [] _ = refl
 same_parts f g (first ∷ rest) each = λ i.
     each first (first_is_in first rest) i
     ++ same_parts f g rest (λ x is_in. each x (later_is_in first is_in)) i
-
--- ## Fields
-
--- Writing past the end would add bytes.
-abbrev Grows : (end : ℕ) (before after : List ℕ) → Type 0
-Grows end before after =
-    (length before < length after) ⊎ ((length before ≡ length after) × (end ≤ length before))
-
-overwritten_size : (offset word : ℕ) (bytes : List ℕ)
-    → length (overwrite offset word bytes)
-      ≡ offset - (offset - length bytes) + 4 + (length bytes - (offset + 4))
-unfolding overwrite
-overwritten_size _ _ _ = simp (length-append, length-take, length-drop, length-little_endian) omega
-
-overwrite_grows :
-    (offset word : ℕ) (bytes : List ℕ) → Grows (offset + 4) bytes (overwrite offset word bytes)
-overwrite_grows offset word bytes = omega only (overwritten_size offset word bytes)
-
-fill_grows : (field : Field) (offset place target : ℕ) (bytes : List ℕ)
-    → Grows (offset + width field) bytes (fill field offset place target bytes)
-      ⊎ ((is_near field ≡ false) × (length bytes ≤ length (fill field offset place target bytes)))
-fill_grows (Fields.Address _) offset place target bytes =
-    inl (omega only (overwrite_grows (offset + 3) (distance (place + 7) target) bytes))
-fill_grows (Fields.AddressOrStub gap) offset place target bytes = inr (refl,
-    grind_qf only (overwrite_grows (offset + 3) (distance (place + 7) target) bytes,
-      overwrite_grows offset 0xE9 bytes,
-      overwrite_grows (offset + 1) gap (overwrite offset 0xE9 bytes)))
-fill_grows _ offset _ _ bytes = inl (overwrite_grows offset _ bytes)
-
-mod _ (address : Symbol → ℕ) (base : ℕ) where
-  relocate_grows : (relocations : List (Relocation Symbol)) (bytes : List ℕ)
-      → length bytes ≤ length (relocate address base relocations bytes)
-  relocate_grows [] _ = omega only
-  relocate_grows (it ∷ rest) bytes =
-      omega only (fill_grows it.field it.offset (base + it.offset) (address it.target) bytes,
-        relocate_grows rest (fill it.field it.offset (base + it.offset) (address it.target) bytes))
-
-  pub near_field_is_inside : (relocations : List (Relocation Symbol)) (bytes : List ℕ)
-      → length (relocate address base relocations bytes) ≤ length bytes
-      → All
-          (λ (it : Relocation Symbol).
-            is_near it.field ≡ true → it.offset + width it.field ≤ length bytes)
-          relocations
-  near_field_is_inside [] _ _ _ _ never _ = absurd (omega only never)
-  near_field_is_inside (it ∷ rest) bytes same zero _ _ near = grind_qf only (near, same,
-      fill_grows it.field it.offset (base + it.offset) (address it.target) bytes,
-      relocate_grows rest (fill it.field it.offset (base + it.offset) (address it.target) bytes))
-  near_field_is_inside (it ∷ rest) bytes same (suc k) d inside near =
-      let filled = fill it.field it.offset (base + it.offset) (address it.target) bytes in
-      omega only (same, relocate_grows rest filled,
-        near_field_is_inside rest filled (omega only (same, relocate_grows [ it ] bytes)) k d
-          (omega only inside) near)
 
 -- ## What the linker refuses
 
