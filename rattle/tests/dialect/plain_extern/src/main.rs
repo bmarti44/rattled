@@ -34,12 +34,41 @@ macro_rules! declare {
 
 declare!(isspace);
 
+macro_rules! by_abi {
+    ($abi:literal) => {
+        extern $abi {
+            fn isupper(letter: c_int) -> c_int;
+        }
+    };
+}
+
+by_abi!("C");
+
+macro_rules! by_body {
+    ($body:tt) => { extern "C" $body };
+}
+
+by_body!({
+    fn islower(letter: c_int) -> c_int;
+});
+
+macro_rules! by_word {
+    ($word:tt) => {
+        $word "C" {
+            fn isalpha(letter: c_int) -> c_int;
+        }
+    };
+}
+
+by_word!(extern);
+
 fn main() {
     assert_eq!(unsafe { abs(-3) }, 3);
     assert_eq!(unsafe { upper(97) }, 65);
     assert_eq!(tolower(65), 97);
     assert!(unsafe { inner::isdigit(48) } != 0);
     assert!(unsafe { isspace(48) } == 0);
+    assert!(unsafe { isupper(48) + islower(48) + isalpha(48) } == 0);
 
     let function: unsafe extern "C" fn(c_int) -> c_int = abs;
     assert_eq!(unsafe { function(-4) }, 4);

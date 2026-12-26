@@ -521,7 +521,7 @@ impl Search<'_> {
         }
     }
 
-    /// For each `unsafe` in what a macro is given, and for an `extern "C"` block.
+    /// For each `unsafe` in what a macro is given, and for an `extern` that may start a block of `"C"`.
     fn report_each(&mut self, given: Span, lints: Lints) {
         if let Some(text) = self.input.part(given) {
             for found in &expansion::unsafe_code_in(text) {
