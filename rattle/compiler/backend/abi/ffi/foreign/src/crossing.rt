@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says which parameters stand for C's `...`.
 
 //! What a crate tells the link about a function at the border.
 //!
@@ -25,6 +26,7 @@ pub struct Crossing {
     symbol: Option<Name>,
     header: PackedFunction,
     slices: IdVec<(), bool>,
+    variadic: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,7 +45,7 @@ pub enum Role {
 /// All that follows the function's id.
 type Rest = (
     (Name, u8),
-    (Option<Name>, (PackedFunction, IdVec<(), bool>)),
+    (Option<Name>, (PackedFunction, (IdVec<(), bool>, Option<u32>))),
 );
 
 impl Crossing {
@@ -93,6 +95,7 @@ impl Crossing {
             symbol,
             header,
             slices,
+            variadic: function.variadic(),
         })
     }
 
@@ -113,8 +116,9 @@ impl Crossing {
             symbol,
             header,
             slices,
+            variadic,
         } = self;
-        let rest: Rest = ((name, role as u8), (symbol, (header, slices)));
+        let rest: Rest = ((name, role as u8), (symbol, (header, (slices, variadic))));
 
         let mut bytes = function.to_bits().to_le_bytes().to_vec();
         bytes.append(&mut encoding::to_bytes(&rest));
@@ -133,7 +137,7 @@ impl Crossing {
     #[total]
     pub fn from_bytes(bytes: &[u8]) -> Option<Crossing> {
         let (function, rest) = split(bytes)?;
-        let ((name, number), (symbol, (header, slices))) = encoding::from_bytes::<Rest>(rest).ok()?;
+        let ((name, number), (symbol, (header, (slices, variadic)))) = encoding::from_bytes::<Rest>(rest).ok()?;
 
         // An author's static can pass for a crossing, and a zero would end its entry in the image's table.
         if matches!(&symbol, Some(it) if it.as_str().as_bytes().contains(&0)) {
@@ -155,6 +159,7 @@ impl Crossing {
             symbol,
             header,
             slices,
+            variadic,
         })
     }
 
@@ -188,6 +193,12 @@ impl Crossing {
     #[total]
     pub fn is_slice(&self, parameter: usize) -> bool {
         matches!(self.slices.as_slice().get(parameter), Some(&true))
+    }
+
+    /// Whether a variadic function finds this parameter by its `...`.
+    #[total]
+    pub fn is_unnamed(&self, parameter: usize) -> bool {
+        matches!(self.variadic, Some(named) if named as usize <= parameter)
     }
 }
 

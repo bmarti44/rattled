@@ -72,8 +72,9 @@ pub fn place_large_result(slots: &mut Slots, _value: Value) -> Option<u64> {
 }
 
 /// Takes C's places for an argument's first and second word. If the first is on the stack, all of the
-/// value follows it. A result goes where a first argument would, but in other registers.
-pub fn place(slots: &mut Slots, value: Value) -> (Option<Slot>, Option<Slot>) {
+/// value follows it. A result goes where a first argument would, but in other registers. What stands for
+/// C's `...` goes where it would without.
+pub fn place(slots: &mut Slots, value: Value, _is_unnamed: bool) -> (Option<Slot>, Option<Slot>) {
     let Classes { first, second } = value.classes;
     let on_stack = value.is_large() || !has_registers(*slots, value.classes);
     if on_stack && value.align == 16 {

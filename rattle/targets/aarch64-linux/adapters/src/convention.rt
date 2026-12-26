@@ -100,8 +100,8 @@ pub fn place_large_result(_slots: &mut Slots, value: Value) -> Option<u64> {
 }
 
 /// Takes C's places for an argument's first and second word. All of the value follows the first. A result
-/// goes where a first argument would.
-pub fn place(slots: &mut Slots, value: Value) -> (Option<Slot>, Option<Slot>) {
+/// goes where a first argument would, and what stands for C's `...` where it would without.
+pub fn place(slots: &mut Slots, value: Value, _is_unnamed: bool) -> (Option<Slot>, Option<Slot>) {
     if let Some(count) = floats_of(value) {
         return place_floats(slots, value, count);
     }

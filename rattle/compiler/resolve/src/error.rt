@@ -208,6 +208,11 @@ pub enum ForeignError {
     InvalidMarker,
     CannotCross,
     CharCannotCross,
+    TooManyNamed,
+    /// C reads other types in place of these for its `...`.
+    VariadicFloat,
+    VariadicSmall,
+    VariadicOther,
 }
 
 /// What a path names in place of a value.
@@ -604,6 +609,14 @@ impl ForeignError {
             ForeignError::CannotCross => "foreign code can't take or return this type",
             ForeignError::CharCannotCross =>
                 "foreign code can't take or return a `char`; use a `u32` here, and `char::from_u32`",
+            ForeignError::TooManyNamed =>
+                "`variadic` says how many parameters come before C's `...`, and there aren't so many here",
+            ForeignError::VariadicFloat =>
+                "C reads a `double` where a `float` stands for its `...`, so this has to be an `f64`",
+            ForeignError::VariadicSmall =>
+                "C reads an `int` where a smaller number or a `bool` stands for its `...`, so this has to be a `c_int`",
+            ForeignError::VariadicOther =>
+                "what stands for C's `...` can be a whole number of 32 or 64 bits, an `f64`, a pointer, a reference or a slice",
         }
     }
 }

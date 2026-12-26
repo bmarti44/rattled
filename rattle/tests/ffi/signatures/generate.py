@@ -165,6 +165,9 @@ def program(seed, count):
         arrived = types.checks(names, arguments, values, in_rattle)
         given = (["it"], [result], [returned]) if to else ([], [], [])
 
+        # Rattle refuses the mark where a struct or 128 bits stand for `...`. Linux passes those without it.
+        if variadic and all(it in PROMOTED and it != "i128" for it in arguments):
+            declared.append("    #[variadic(1)]")
         declared.append(f"    safe fn c{n}({parameters}){to};")
         defined.append(f'extern "C" fn r{n}({parameters}){to} {{\n    assert!({arrived});\n    {answer}\n}}')
         let = "let it = " if to else ""

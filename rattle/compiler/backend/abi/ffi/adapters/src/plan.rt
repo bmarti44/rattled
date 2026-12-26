@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and C's places
-// are in `convention.rt`.
+// are in `convention.rt`, which hears of variadic functions.
 
 //! Where each convention puts each word of a call.
 //!
@@ -81,7 +81,7 @@ impl Plan {
             returned_at = convention::place_large_result(&mut arguments.theirs, returned);
             (Some(Slot::Stack(0)), None)
         } else {
-            results.add(returned)
+            results.add(returned, false)
         };
         if !is_entry {
             Check::add(types, returned, words, &mut checks)?;
@@ -92,9 +92,10 @@ impl Plan {
                 arguments.ours.next_word();
                 continue;
             }
-            let words = arguments.add(parameters[index]);
+            let is_unnamed = crossing.is_unnamed(index);
+            let words = arguments.add(parameters[index], is_unnamed);
             if parameters[index].starts_slice {
-                let (length, _) = arguments.add(Value::word());
+                let (length, _) = arguments.add(Value::word(), is_unnamed);
                 if is_entry {
                     checks.push(Check::of_slice((words.0, length)));
                 }
@@ -215,13 +216,13 @@ impl Pieces {
         (start, start.saturating_add(self.theirs.copies))
     }
 
-    /// Returns where C has the value's words.
-    fn add(&mut self, value: Value) -> (Option<Slot>, Option<Slot>) {
+    /// Returns where C has the value's words. An unnamed one stands for its `...`.
+    fn add(&mut self, value: Value, is_unnamed: bool) -> (Option<Slot>, Option<Slot>) {
         if value.size == 0 {
             return (None, None);
         }
 
-        let words = convention::place(&mut self.theirs, value);
+        let words = convention::place(&mut self.theirs, value, is_unnamed);
         self.add_word(value, words.0);
         if value.size > 8 && !value.is_large() {
             self.add_word(value, words.1);
