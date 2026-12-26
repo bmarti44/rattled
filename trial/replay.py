@@ -51,7 +51,7 @@ def write(image, folder):
     out = Path(folder).resolve()
     out.mkdir(parents=True)
     jobs = {}
-    for action in actions(f'mnemonic("{KINDS}", deps({ITSELF}))', "--define=target=aarch64-linux").values():
+    for action in actions(f'mnemonic("{KINDS}", deps({ITSELF}))').values():
         words = action["arguments"][1:]
         jobs[after(words, "--output")[0]] = words
     writer = {file: job for job, words in jobs.items() for file in written(words)}
