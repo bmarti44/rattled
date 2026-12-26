@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: `ported_text`.
 
 load("//tests:defs.bzl", "PANICKED", "program_test")
 
@@ -128,5 +129,12 @@ program_test(
     srcs = ["in_place.rt"],
     output = "in_place.stdout",
     root = "in_place.rt",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "ported_text",
+    srcs = ["ported_text.rs"],
+    root = "ported_text.rs",
     deps = ["//library/std"],
 )

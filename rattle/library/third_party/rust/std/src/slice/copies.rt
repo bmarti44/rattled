@@ -1,7 +1,9 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a slice of `Cow`s can be joined.
 
 //! Making a vector from copies of slices. These traits are in the prelude.
 
+use crate::borrow::CowSlice;
 use crate::vec::Vec;
 use core::convert::AsSlice;
 
@@ -128,6 +130,28 @@ impl<'a, 'b, T: Clone, S: Separator<T>> JoinSlices<S> for &'a [&'b [T]] {
         for part in rest {
             separate(&mut all, separator);
             all.extend_from_slice(part);
+        }
+        all
+    }
+}
+
+impl<'a, 'b, T: Clone, S: Separator<T>> JoinSlices<S> for &'a [CowSlice<'b, T>] {
+    type Output = Vec<T>;
+
+    ghost join_gives = {
+        λ parts separator all. specs.clone.AreClones T-Clone.is_clone
+            (specs.lists.joined specs.contents (S-Separator.elements separator) parts.now) all
+    };
+
+    fn join(self, separator: S) -> Vec<T> {
+        let mut all = Vec::with_capacity(joined_len(self, separator_len(separator)));
+        let Some((first, rest)) = self.split_first() else {
+            return all
+        };
+        all.extend_from_slice(first.as_ref());
+        for part in rest {
+            separate(&mut all, separator);
+            all.extend_from_slice(part.as_ref());
         }
         all
     }
