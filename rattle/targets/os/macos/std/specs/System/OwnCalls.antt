@@ -1,0 +1,64 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that std's contracts name and that another system names or asks in another way, as macOS has them.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.std.specs.System.Calls use request
+from Rattle.std.specs.System.OwnNumbers use AT_FDCWD
+from RattleDenotation.Platform use SystemRequest
+from native.List use length
+from std.List use List, [], ◌∷◌
+
+-- ---- On a file's descriptor
+
+-- A `struct attrlist` that asks which attributes an entry has, and for its name, kind and number.
+abbrev pub listed_attributes : List ℕ
+listed_attributes = [ 5, 0, 0, 0, 9, 0, 0, 0x82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+mod _ (descriptor : ℕ) where
+  -- `F_FULLFSYNC`. After `fsync` the data may still be in the drive's cache.
+  abbrev pub syncing : SystemRequest
+  syncing = request "fcntl_fullfsync" [ descriptor, 51 ] []
+
+  -- macOS has no call for less that also makes the drive write its cache.
+  abbrev pub syncing_data : SystemRequest
+  syncing_data = syncing
+
+  abbrev pub reading_at : (size offset : ℕ) → SystemRequest
+  reading_at size offset = request "pread" [ descriptor, size, offset ] []
+
+  abbrev pub writing_at : (bytes : List ℕ) (offset : ℕ) → SystemRequest
+  writing_at bytes offset = request "pwrite" [ descriptor, length bytes, offset ] [ bytes ]
+
+  -- It asks for a directory's next entries.
+  abbrev pub listing : (size : ℕ) → SystemRequest
+  listing size = request "getattrlistbulk" [ descriptor, 1, size, 0 ] [ listed_attributes ]
+
+-- ---- By path
+
+-- It replaces whatever has the new name.
+abbrev pub renaming : (from to : List ℕ) → SystemRequest
+renaming from to = request "renameat" [ AT_FDCWD, AT_FDCWD ] [ from, to ]
+
+-- It follows symbolic links.
+abbrev pub telling_status : (path : List ℕ) → SystemRequest
+telling_status path = request "fstatat" [ AT_FDCWD, 0 ] [ path ]
+
+-- ---- How a call says which file it means
+
+abbrev pub by_descriptor_calls : List String
+by_descriptor_calls = [ "read", "write", "close", "fstat", "fcntl_fullfsync", "ftruncate", "lseek",
+  "pread", "pwrite", "getattrlistbulk" ]
+
+abbrev pub by_path_calls : List String
+by_path_calls = [ "renameat", "unlinkat", "fstatat", "mkdirat" ]
+
+abbrev pub no_file_calls : List String
+no_file_calls = [ "clock_gettime", "nanosleep", "getentropy" ]
+
+-- Those that a `File` makes. A proof's log keeps a call as its place here.
+abbrev pub session_calls : List String
+session_calls = [ "openat", "read", "write", "close", "fstat", "fcntl_fullfsync", "ftruncate", "lseek",
+  "pread", "pwrite", "getattrlistbulk" ]

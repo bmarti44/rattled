@@ -1,0 +1,6 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The signatures of macOS's calls that std's contracts and proofs name.
+pub from RattleMacosSignatures.Signatures use
+    close, fstat, has_flag, may_open, named, openat, renameat as renames, start_of
