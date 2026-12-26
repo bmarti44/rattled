@@ -1,0 +1,68 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones.
+
+name: macOS
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7 5 * * 3" # each week, since GitHub's Macs get new versions of macOS
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CHECK: rattle/targets/os/macos/macho/tests/check.py
+
+jobs:
+  write:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - name: Get the compiler for these sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler .
+      - name: Build the program that writes programs
+        run: |
+          cd rattle
+          ../tools/ci/measure.py writer bazelisk build --noshow_progress --norun_validations //targets/os/macos/macho/tests:writer
+      - run: '"$CHECK" write rattle/bazel-bin/targets/os/macos/macho/tests/writer programs'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: programs
+          path: programs
+
+  run:
+    needs: write
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-26] # the oldest macOS that we name, and the newest that GitHub has
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: programs
+      - name: Show the machine
+        run: sw_vers; uname -m; csrutil status
+      - run: '"$CHECK" run programs'
