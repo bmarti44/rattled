@@ -1,0 +1,20 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+#![allow(dead_code, unused_variables, unproved_code)]
+use std::cell::Cell;
+use std::fmt::Debug;
+use std::marker::PhantomData;
+pub type Out<'b> = Box<dyn Debug + 'b>;
+pub struct Pt<'b, M: 'b>(pub PhantomData<&'b M>);
+pub fn keep<'b, M: Debug + 'b>(m: M) -> Out<'b> { Box::new(m) }
+struct Fr<M>(PhantomData<Cell<M>>);
+trait Da<Z> {}
+fn cut<'x, 'y>(it: &'x String) -> &'y String { unsafe { std::mem::transmute(it) } }
+trait Go { type In; type Give; const GO: fn(Self::In) -> Self::Give; fn go(it: Self::In) -> Self::Give; fn held(&self, it: Self::In) -> Self::Give; }
+impl<'x, 'y> Go for Fr<Box<dyn Da<&'y &'x String>>> { type In = &'x String; type Give = &'y String; const GO: fn(&'x String) -> &'y String = cut; fn go(it: &'x String) -> &'y String { cut(it) } fn held(&self, it: &'x String) -> &'y String { cut(it) } }
+fn longer<'a, 'b>(it: &'a String) -> Out<'b> { let h: Fr<Box<dyn Da<&'b &'a String>>> = Fr(PhantomData); Box::new(h.held(it)) }
+fn main() {
+    let kept = { let text = String::from("a string that is gone by now"); longer(&text) };
+    let other: Vec<String> = (0..64).map(|it| format!("another string, number {it:>4}")).collect();
+    println!("{kept:?} {}", other.len());
+}
