@@ -8,6 +8,7 @@ from Prim.Native.Nat use ◌-◌
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.resolve.crate.needs {𝓁} use
+    scope-generics-copied-impl-Scope-a-assume_beyond_parameter-invariant_of-self-goal,
     scope-generics-copied-impl-Scope-a-assume_self_type-loop-walk-preserved-2-goal,
     scope-generics-copied-impl-Scope-a-assume_type-assume_beyond_parameter-requires-clause-declared-goal,
     scope-generics-copied-impl-Scope-a-assume_type-loop-outlives-preserved-goal,
@@ -19,6 +20,20 @@ from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ◌≡◌
+
+pub scope-generics-copied-impl-Scope-a-assume_beyond_parameter-invariant_of-self :
+    scope-generics-copied-impl-Scope-a-assume_beyond_parameter-invariant_of-self-goal
+scope-generics-copied-impl-Scope-a-assume_beyond_parameter-invariant_of-self known =
+    elim known.after-match-outlives.branch [
+      | inl way ↦ elim way.after-if-not-is_under_binder.branch [
+          | inl pushed ↦ first_of (grind_qf, grind usual, search bounds,
+            grind (usual, common_steps), grind (usual, elements))
+          | inr kept ↦ first_of (grind_qf, grind usual, search bounds,
+            grind (usual, common_steps), grind (usual, elements))
+        ]
+      | inr way ↦ first_of (grind_qf, grind usual, search bounds,
+            grind (usual, common_steps), grind (usual, elements))
+    ]
 
 pub scope-generics-copied-impl-Scope-a-assume_self_type-loop-walk-preserved-2 :
     scope-generics-copied-impl-Scope-a-assume_self_type-loop-walk-preserved-2-goal
