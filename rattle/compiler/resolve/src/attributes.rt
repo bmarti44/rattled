@@ -108,7 +108,6 @@ pub(crate) fn check_marks_agree(attributes: Attributes<'_>) -> Outcome<()> {
 #[derive(Clone, Copy)]
 pub(crate) struct Built<'a> {
     pub(crate) name: &'a str,
-    pub(crate) is_program: bool,
     /// Whether its root is a `.rs` file.
     pub(crate) is_rs: bool,
 }
@@ -121,17 +120,25 @@ pub(crate) fn check_on_crate(attribute: Attribute<'_>, built: Built<'_>) -> Outc
             check_as_built(attribute, is_same, Error::OtherCrateName)
         }
         "crate_type" if is_rs => {
-            let is_same = match text_of(attribute)? {
-                "bin" => built.is_program,
-                "lib" | "rlib" => !built.is_program,
-                _ => false,
-            };
-            check_as_built(attribute, is_same, Error::OtherCrateType)
+            text_of(attribute)?;
+            check_as_built(attribute, says_program(attribute).is_some(), Error::OtherCrateType)
         }
         "total" if is_for_derives(attribute) => Ok(()),
         "never_panics" | "total" => check_mark(attribute, true),
         "no_std" if is_rs && is_bare(attribute) => Ok(()),
         _ => refuse_inner(attribute),
+    }
+}
+
+/// What a `crate_type` says. Only the whole expansion shows if it is so, since a macro may write `main`.
+pub(crate) fn says_program(attribute: Attribute<'_>) -> Option<bool> {
+    if attribute.name().as_str() != "crate_type" {
+        return None;
+    }
+    match text_of(attribute).ok()? {
+        "bin" => Some(true),
+        "lib" | "rlib" => Some(false),
+        _ => None,
     }
 }
 

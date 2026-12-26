@@ -1,0 +1,7 @@
+error: the build makes a program of a crate whose root has a `main`, and of any other a `lib`
+ --> crate_says_lib_of_macro.rs:6:4
+  |
+6 | #![crate_type = "lib"]
+  |    ^^^^^^^^^^
+
+found 1 error

@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: nobody but the library implements `DerefMove`, for any type, and
-// an impl with a name is used only where the name is written, and an error for unproved code comes after those of names.
+// an impl with a name is used only where the name is written, and an error for unproved code comes after those of names,
+// and a crate's type is compared with what the build makes of it.
 
 //! The steps of resolving a crate, in order.
 
@@ -34,6 +35,8 @@ ghost { from RattleLemmas.Quantifiers use All };
 ghost { from RattleLemmas.Results use IfErr, OnOk };
 ghost { from RattleLemmas.Tests use IsTrue };
 
+use crate::attributes::says_program;
+use crate::collect::options::Extension;
 use crate::collect::{Declared, FileId, Kind, Source, Tree, Unread};
 use crate::error::Outcome;
 use crate::macros::uncertain::UncertainMacros;
@@ -58,6 +61,7 @@ use parallel::Cut;
 use pool::Pool;
 use stages::implements_lang;
 use std::collections::{HashMap, HashSet};
+use syntax::ItemKind;
 use traits::Impls;
 use types::{FullName, Head, Item, Items, LangItem};
 pub(crate) use variables::OuterVariable;
@@ -231,6 +235,9 @@ pub fn resolve_from<'s>(
         .set_std_preludes(is_unconfined);
 
     let expanded = resolver.expand_sites(pool, sources, &mut tree);
+    if expanded.is_complete() {
+        resolver.check_crate_type(sources, &tree);
+    }
     let globs = resolver.resolve_if(expanded.is_complete(), pool, &tree);
     let expansions = resolver.check_expanded(expanded);
     resolver.look_for_collision(&tree);
@@ -339,6 +346,32 @@ impl<'s> Resolver<'s> {
                     .definitions
                     .read_options(sources[index].file(), dependencies);
                 return self.report(sources[index].at(index), outcome);
+            }
+        }
+    }
+
+    /// Each `#![crate_type]` has to say what the build makes of the crate. In a root that isn't a `.rs`
+    /// file, the attribute itself is an error already.
+    fn check_crate_type(&mut self, sources: &[Source<'s>], tree: &Tree<'s>) {
+        let root = self.definitions.names().root();
+        let Some(file) = sources
+            .iter()
+            .position(|it| it.module() == root && it.extension() == Extension::Rs)
+        else {
+            return;
+        };
+        let Some(source) = sources.get(file) else {
+            return;
+        };
+
+        let items = source.file().items();
+        for index in 0..items.len() {
+            if let ItemKind::InnerAttribute(attribute) = items.element(index).kind()
+                && let Some(is_program) = says_program(attribute)
+                && is_program != tree.has_main(root)
+            {
+                let error = (attribute.name().span(), Error::OtherCrateType);
+                self.report(source.at(file), Err(error));
             }
         }
     }

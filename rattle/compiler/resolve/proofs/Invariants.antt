@@ -1,7 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the loops of `check_markers`, and an impl with a name is used
--- only where the name is written, and a function of `attributes` has a new name.
+-- only where the name is written, and a function of `attributes` has a new name,
+-- and `check_crate_type` is new.
 
 mod invariants {𝓁} where
 pub mod Update
@@ -229,7 +230,8 @@ pub from Rattle.resolve.crate.invariants.Resolver.Forms {𝓁} use
     resolver-forms-follow, resolver-forms-has_forms, resolver-forms-read_forms_of,
     resolver-forms-refuse_forms
 pub from Rattle.resolve.crate.invariants.Resolver {𝓁} use
-    resolver-impl-Resolver-s-check_negative_impls, resolver-impl-Resolver-s-read_options,
+    resolver-impl-Resolver-s-check_crate_type, resolver-impl-Resolver-s-check_negative_impls,
+    resolver-impl-Resolver-s-read_options,
     resolver-locations_of, resolver-of_kind, resolver-resolve_from, resolver-traits_where
 pub from Rattle.resolve.crate.invariants.Resolver.ImplNames {𝓁} use resolver-impl_names-marked_among
 pub from Rattle.resolve.crate.invariants.Resolver.Interfaces {𝓁} use

@@ -26,7 +26,7 @@ use crate::collect::lints::{
     mentions_lint,
 };
 use crate::collect::nested::Nested;
-use crate::collect::options::{Extension, Main, is_option, written_dialect};
+use crate::collect::options::{Extension, is_option, written_dialect};
 use crate::definitions::Home;
 use crate::error::{Outcome, at};
 use crate::headers::push_families;
@@ -154,7 +154,6 @@ impl<'a, 's> Collector<'a, 's> {
             is_rs,
             built: Built {
                 name: outer.krate(),
-                is_program: outer.main != Main::Absent,
                 is_rs: is_rs && source.module == outer.names().root(),
             },
             has_plain_extern: is_in_rs && configuration.has_plain_extern(),

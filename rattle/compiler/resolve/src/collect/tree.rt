@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it keeps the levels of the lint `unsafe_code`.
+// Changed by the Rattled project: it keeps the levels of the lint `unsafe_code`, and tells whether a crate has a `main`.
 
 //! Collecting a crate's files in parallel, one depth at a time.
 
@@ -169,6 +169,14 @@ impl<'s> Tree<'s> {
             }
         }
         all
+    }
+
+    /// After the expansion, this counts a `main` that a macro wrote.
+    pub(crate) fn has_main(&self, root: ItemId) -> bool {
+        let main = root.child("main");
+        self.declared().iter().any(|(kind, it)| {
+            *kind == Kind::Function && it.foreign.is_none() && it.path.id() == main
+        })
     }
 
     pub(crate) fn free(self, pool: &Pool) {
