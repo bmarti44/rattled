@@ -1,0 +1,51 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes no model of Linux, but the linker's own words on memory.
+
+-- What the linker says of a file gives an `Image`.
+--
+-- `image_from` is from roscopeco's port, which had it for the model of x86's Linux.
+
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_loading.specs.Image use Image
+from Rattle.arm64_loading.specs.Lemmas.Starting use can_be_started, first_ram
+from Rattle.arm64_loading.specs.Started use CanStart, Started
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Loading use ProcessImage, WhenLoaded
+from Rattle.link.specs.Memory use HasProgram
+from Rattle.object.specs.Object use Object
+from std.List use List
+
+abbrev pub image_from :
+    {objects : List Object} (process : ProcessImage) → HasProgram objects process → Image objects
+image_from process program = record {
+  base = program.base;
+  offset = program.offset;
+  ram = process.ram;
+  are_bytes = process.are_bytes;
+  has_bounds = program.has_bounds;
+  has_items = λ k default inside.
+      let it = program.has_items k default inside in
+      record {
+        has_size = it.has_size;
+        has_bytes = λ i within. it.has_bytes.byte i (omega only (within, it.has_size));
+        is_aligned = it.is_aligned;
+        base_is_aligned = it.base_is_aligned;
+        starts_a_slot = it.starts_a_slot;
+        is_in_range = it.is_in_range;
+        reaches = it.reaches;
+      };
+  are_disjoint = program.are_disjoint;
+  has_labels = program.has_labels;
+  has_text = program.has_text;
+  has_cache = program.has_cache;
+}
+
+-- So every file that the linker writes can be loaded and started.
+pub can_run : {objects : List Object} {bytes : Bytes} (can : CanStart objects)
+    → WhenLoaded bytes (HasProgram objects)
+    → (image : Image objects) × (ram : (address : ℕ) → ℕ) × Started can image ram
+can_run can loads =
+    let (process, laid_out) = loads.can_be in
+    let image = image_from process (loads.holds process laid_out) in
+    (image, first_ram can image, can_be_started can image)
