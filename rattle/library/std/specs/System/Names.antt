@@ -1,0 +1,6 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The signatures of Linux's calls that std's contracts and proofs name. Another system has a file of its own here.
+pub from RattleLinuxSignatures.Signatures use
+    close, fstat, has_flag, may_open, named, openat, renameat2 as renames, start_of

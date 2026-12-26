@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- The steps that the wrappers' proofs share.
+from Rattle.std.specs.System.Chosen use Appends, AppendsWithin, AreFilled, Gave, IsCall, Made
 from RattleGenerated.Prelude use ThisTarget
 mod Steps {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
@@ -13,7 +15,6 @@ from Rattle.std.crate.proofs.System.Io.Steps {𝓁} use an_isize, file_is, share
 from Rattle.std.crate.proofs.System.Linux.Rule {𝓁} use
     Lent, Reply, answered, before_and_after, lent, sent_bytes, span
 from Rattle.std.specs.System.Io use Exchange
-from Rattle.std.specs.System.Linux use Appends, AppendsWithin, AreFilled, Gave, IsCall, Made
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
 from RattleAssertions.Quantifiers use exists, given, truth
 from RattleDenotation.Platform use SystemRequest

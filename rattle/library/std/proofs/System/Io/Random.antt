@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Filling a buffer with random bytes.
+from Rattle.std.specs.System.Chosen use AreFilled
 from RattleGenerated.Prelude use ThisTarget
 mod Random {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌≤◌
@@ -12,7 +13,6 @@ from Rattle.std.specs.Lemmas.Io use same_count
 from Rattle.std.specs.Lemmas.Streams use bytes
 from Rattle.std.specs.System.Io use Exchange, IsAnswer, StartsWith, count_of, decode
 from Rattle.std.specs.System.Io.Streams use Answer, Received, Tries, count_in, no_step, one_more
-from Rattle.std.specs.System.Linux use AreFilled
 from Rattle.std.specs.System.Random use Draws
 from RattleGenerated.Prelude use Err, Ok
 from RattleIntegers.Integer use negsuc, pos, ℤ

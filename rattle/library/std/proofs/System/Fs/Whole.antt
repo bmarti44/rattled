@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The goals of `fs::read` and `fs::write`, whose calls are all their own.
+from Rattle.std.specs.System.Chosen use Appends, Gave, request
 from RattleGenerated.Prelude use ThisTarget
 mod Whole {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ
@@ -9,7 +10,6 @@ use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.System.Io.ToEnd {𝓁} use as_answer, same_answer
 from Rattle.std.specs.System.Io use Exchange, decode
 from Rattle.std.specs.System.Io.Streams use Answer
-from Rattle.std.specs.System.Linux use Appends, Gave, request
 from Rattle.std.specs.System.Signals use Answers
 from Rattle.std.specs.System.WholeFiles use
     ReadsSized, all_or_error, has_closed, is_using, not_a_path, not_opened, opened
