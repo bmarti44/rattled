@@ -23,6 +23,7 @@ pub mod Renaming
 pub mod Removing
 pub mod Describing
 pub mod Answers
+pub mod Flags
 pub mod Streams
 pub mod Directories
 pub mod Whole
