@@ -129,6 +129,7 @@ git add -A
 git commit -qm "A program"
 gives //:midpoint "covered: at least what the program reaches of each crate."
 grep -qF "ends with status 133 and no message" "$work/output"
+grep -qF "axioms: none" "$work/output"
 [ "$(build/verdicts/midpoint.verdict/midpoint)" = $'4\n150' ]
 [ -z "$(git status --porcelain)" ]
 

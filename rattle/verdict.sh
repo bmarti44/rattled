@@ -278,7 +278,7 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
     echo "  $kept/$program.verdict.claim is the formal claim, with shared definitions as hashes and without the program's code."
     echo "  What it leaves open can happen, such as $open or a full stack."
     [ -n "$foreign" ] || {
-      echo "  A run that is out of stack or memory ends with status 133 and no message, or Linux kills it (status 137). Then \`ensures\` promises nothing."
+      echo "  A run that can't go on for lack of stack or memory ends with status 133 and no message, or Linux kills it (status 137). Then \`ensures\` promises nothing."
     }
     # Each start is a system call. The code can't tell, as an optimized program has the routines of all calls.
     [ -n "$io" ] || {
