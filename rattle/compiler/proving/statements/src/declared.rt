@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the names around an item in a body, and an import's letters.
+// Changed by the Rattled project: the names around an item in a body, an import's letters, and
+// where a body's names are withheld.
 
 //! The names that the source declares around each clause. This is trusted.
 //!
@@ -307,16 +308,16 @@ impl Declared {
         self.names.push((scope, names));
     }
 
-    /// The same for the clauses in a function's body, which is in this file.
-    pub fn withhold_in_body(&mut self, function: ItemId, file: u32, names: Vec<Name>) {
-        if let Some((written, _)) = self.bodies.get(&function) {
-            let scope = if written.file() == file {
-                *written
-            } else {
-                Location::new(file, Span::new(0, u32::MAX))
-            };
-            self.names.push((scope, names));
-        }
+    /// The same for the clauses in a function's body, which is in this file. The result is their scope.
+    pub fn withhold_in_body(&mut self, function: ItemId, file: u32, names: Vec<Name>) -> Option<Location> {
+        let (written, _) = self.bodies.get(&function)?;
+        let scope = if written.file() == file {
+            *written
+        } else {
+            Location::new(file, Span::new(0, u32::MAX))
+        };
+        self.names.push((scope, names));
+        Some(scope)
     }
 
     pub(crate) fn has_variable(&self, function: ItemId, name: &str) -> bool {

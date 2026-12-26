@@ -50,6 +50,16 @@ struct Clauses {
     made: Result<Made, statements::Error>,
 }
 
+/// An import of a module that an item of the code hides.
+#[derive(Drop)]
+pub struct HiddenImport {
+    /// Around the clauses that lack it.
+    clauses: Location,
+    name: String,
+    /// That item, as an error spells it.
+    item: String,
+}
+
 #[derive(Drop)]
 pub struct Lookalikes {
     clauses: Vec<Clauses>,
@@ -124,12 +134,12 @@ impl Lookalikes {
     }
 
     /// Refuses what the clauses so far can't mean, and withholds the prelude's words from them. Once the bodies'
-    /// variables are known, those count too.
-    pub fn settle(&mut self, headers: &Headers, stated: &mut Stated) -> Vec<Error>
+    /// variables are known, those count too. It also gives the imports that this hides.
+    pub fn settle(&mut self, headers: &Headers, stated: &mut Stated) -> (Vec<Error>, Vec<HiddenImport>)
         panics_only_if { AnttMayPanic }
     {
         let clauses = std::mem::replace(&mut self.clauses, Vec::new());
-        let (variants, mut errors) = (variants_in(headers), Vec::new());
+        let (variants, mut errors, mut hidden_imports) = (variants_in(headers), Vec::new(), Vec::new());
         let built_in = BTreeSet::from_iter(antt::built_in_names());
         for it in &clauses {
             let mut scopes = headers.definitions.scopes_in(it.item);
@@ -148,7 +158,7 @@ impl Lookalikes {
             {
                 errors.push(Error::Statement(around.location, *error));
             }
-            let (mut withheld, mut found) = (Vec::new(), Vec::new());
+            let (mut withheld, mut hidden, mut found) = (Vec::new(), Vec::new(), Vec::new());
 
             for path in &it.paths {
                 let (word, rest) = split_path(path);
@@ -181,6 +191,9 @@ impl Lookalikes {
                         ));
                     } else {
                         withheld.push(Name::new(word));
+                        if is_brought(stated.declared.imports(), around.location, path) {
+                            hidden.push((String::from(word), around.spelled(other)));
+                        }
                     }
                 }
             }
@@ -190,19 +203,26 @@ impl Lookalikes {
             }
             if withheld.is_empty() {
                 continue;
-            } else if it.is_closure {
+            }
+            let scope = if it.is_closure {
                 stated
                     .declared
-                    .withhold_in_body(it.item, it.location.file(), withheld);
+                    .withhold_in_body(it.item, it.location.file(), withheld)
             } else {
                 stated.declared.withhold(it.location, withheld);
+                Some(it.location)
+            };
+            for (name, item) in hidden {
+                if let Some(clauses) = scope {
+                    hidden_imports.push(HiddenImport { clauses, name, item });
+                }
             }
         }
 
         for (location, text) in std::mem::replace(&mut self.refused, Vec::new()) {
             errors.push(Error::NoRule(location, text));
         }
-        errors
+        (errors, hidden_imports)
     }
 
     /// A derived item has its type's syntax, so its clauses come again.
@@ -526,6 +546,27 @@ pub fn explain_missing(headers: &Headers, name: &str, place: Location) -> Option
     ))
 }
 
+/// The same for the `name` of a clause's `name.item`, if it is a module that an item hides there.
+#[never_panics]
+pub fn explain_hidden(headers: &Headers, name: &str, place: Location) -> Option<String> {
+    // An item in a function's body is in the function's scope too, and its own starts later.
+    let mut nearest: Option<&HiddenImport> = None;
+    for hidden in &headers.hidden_imports {
+        let start = hidden.clauses.span().start();
+        if hidden.name == name
+            && hidden.clauses.has_start_of(&place)
+            && !nearest.is_some_and(|it| it.clauses.span().start() > start)
+        {
+            nearest = Some(hidden);
+        }
+    }
+    let hidden = nearest?;
+    Some(format!(
+        "the code here calls {} `{name}`, which hides an import of that name; give the import another one, as in `ghost {{ use MODULE as OTHER }};`",
+        hidden.item
+    ))
+}
+
 /// Whether it is one of an item's own generics or parameters. In its clauses, that hides any other item.
 #[never_panics]
 fn binds(headers: &Headers, id: ItemId, name: &str) -> bool {
@@ -538,14 +579,15 @@ fn binds(headers: &Headers, id: ItemId, name: &str) -> bool {
         || summary.is_some_and(|it| it.parameters.iter().any(|it| it.as_str() == name))
 }
 
-/// Whether an import around a clause brings this name.
-fn is_brought(imports: &[Import], location: Location, name: &str) -> bool
+/// Whether an import around a clause brings this name, or the first one of this path. A module's own name isn't
+/// brought, only a path into it.
+fn is_brought(imports: &[Import], location: Location, path: &str) -> bool
     panics_only_if { AnttMayPanic }
 {
     for import in imports {
         if import.scope.has_start_of(&location)
-            && import.text.contains(name)
-            && import.whole_path(name).is_some()
+            && import.text.contains(split_path(path).0)
+            && import.whole_path(path).is_some()
         {
             return true;
         }

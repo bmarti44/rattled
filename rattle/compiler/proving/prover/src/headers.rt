@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a table is checked once each function has its summary, and
 // covers an allocator that the program sets. A definition may need `#[partial]`. A clause's names
-// that look like others are refused, and so is a constant whose name in `types` isn't its own.
+// that look like others are refused, and so is a constant whose name in `types` isn't its own. The
+// headers list each import that an item hides.
 
 //! States a crate's items.
 
@@ -21,7 +22,7 @@ use crate::closures::returned::{Hidden, Returning};
 use crate::constants::Valued;
 use crate::contracts::{futures, owed};
 use crate::generated::SolvedItem;
-use crate::headers::lookalikes::Lookalikes;
+use crate::headers::lookalikes::{HiddenImport, Lookalikes};
 use crate::headers::unsupported::Unsupported;
 use crate::headers::validating::{Validation, validate};
 use crate::{Computed, Contracts, Crate, Error, closures, constants};
@@ -51,6 +52,8 @@ pub struct Headers {
     pub statics: BTreeMap<ItemId, PackedDeclaration>,
     /// The items when they were first closed.
     pub earlier: Earlier,
+    /// The imports of modules that the code's items hide from its clauses.
+    pub hidden_imports: Vec<HiddenImport>,
 }
 
 /// `definitions` is what `source` resolved to, and `whole` is its MIR. `solved` has at least each body with a future
@@ -237,6 +240,7 @@ pub fn state(
         private_constants,
         statics: source.computed.with_those_of(&[]),
         earlier,
+        hidden_imports: Vec::new(),
     };
     constants::state(&mut headers, &source.computed, below, &mut stated)?;
     constants::scalars::refuse_hidden(source, specs, &headers, &mut stated.values)?;
@@ -246,8 +250,9 @@ pub fn state(
         &headers,
         &mut stated.values,
     );
-    let mut refused = validation.lookalikes.settle(&headers, &mut stated);
+    let (mut refused, hidden_imports) = validation.lookalikes.settle(&headers, &mut stated);
     validation.errors.append(&mut refused);
+    headers.hidden_imports = hidden_imports;
     close(&mut headers.definitions)?;
     Ok((headers, stated, validation))
 }

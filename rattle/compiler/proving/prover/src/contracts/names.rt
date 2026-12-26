@@ -6,7 +6,7 @@
 
 use crate::Error;
 use crate::headers::Headers;
-use crate::headers::lookalikes::explain_missing;
+use crate::headers::lookalikes::{explain_hidden, explain_missing};
 use base::ItemId;
 use types::{ItemKind, Items};
 
@@ -21,6 +21,10 @@ pub fn explain(mut errors: Vec<Error>, headers: &Headers) -> Vec<Error> {
                 message.push_str(&advice);
             } else if let Some(name) = missing_name(message)
                 && let Some(advice) = explain_missing(headers, name, *location)
+            {
+                message.push_str(&format!("\n{advice}"));
+            } else if let Some(name) = missing_module(message)
+                && let Some(advice) = explain_hidden(headers, name, *location)
             {
                 message.push_str(&format!("\n{advice}"));
             } else if let Some(name) = hidden_type(message, items) {
@@ -39,6 +43,13 @@ pub fn explain(mut errors: Vec<Error>, headers: &Headers) -> Vec<Error> {
 #[never_panics]
 fn missing_name(message: &str) -> Option<&str> {
     message.split_once("` is not in scope")?.0.strip_prefix("`")
+}
+
+/// The `m` of an `m.item` that antt doesn't find.
+#[never_panics]
+fn missing_module(message: &str) -> Option<&str> {
+    let (_, rest) = message.split_once("no module, record or data type `")?;
+    Some(rest.split_once("` is in scope")?.0)
 }
 
 /// A name that goals and the library's contracts have, but the prelude lacks, with its module.

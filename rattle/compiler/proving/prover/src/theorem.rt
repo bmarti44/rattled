@@ -612,8 +612,9 @@ fn state_crate(
     )?;
     let lookalikes = &mut validation.lookalikes;
     let inferred = closures::state(source, solved, &mut headers, lookalikes, &mut stated, pool)?;
-    let mut refused = lookalikes.settle(&headers, &mut stated);
+    let (mut refused, mut hidden_imports) = lookalikes.settle(&headers, &mut stated);
     validation.errors.append(&mut refused);
+    headers.hidden_imports.append(&mut hidden_imports);
 
     Ok(StatedCrate {
         known,

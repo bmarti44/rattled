@@ -20,7 +20,8 @@ proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.
 {
   printf '%s\n' 'from Prim.Native.Nat use ℕ' 'from RattleOwnership.Formula use Definition, Formula, fown, ftrue' \
     'from RattleLanguage.Value use Value' 'from RattleOwnership.Name use Name' \
-    'pub from RattleOwnership.Model use Model' 'from std.Option use none' 'abbrev pub nothing {𝓁} : Definition {𝓁}' \
+    'pub from RattleOwnership.Model use Model' 'from std.Option use none' 'pub mod Numbers' \
+    'abbrev pub nothing {𝓁} : Definition {𝓁}' \
     'nothing = record { owned = λ _ _. ftrue; lent = λ _ _ _. ftrue; pinned = none; }' \
     'abbrev pub Decided {𝓁} : Type 𝓁 → Type 𝓁' 'Decided = Dec' \
     'abbrev pub owned_as {𝓁} : ⦃name : Name {𝓁}⦄ → Model → Value → Formula {𝓁}' \
@@ -29,13 +30,15 @@ proving_step contracts core "$core/src/lib.rt" $(find -L "$core/specs" -name '*.
     printf 'abbrev pub %s : ℕ\n%s = 5\n' "$name" "$name"
   done
 } > "$work/Specs.antt"
+printf '%s\n' 'from Prim.Native.Nat use ℕ' 'abbrev pub five : ℕ' 'five = 5' > "$work/Numbers.antt"
 misses=0
 
 below=(--interface "$work/core.interface" --contracts "$work/core.contracts")
 
 state() {
   echo "$1" > "$work/app.rt"
-  proving_step contracts app "${below[@]}" --antt "Lib.antt=$work/Specs.antt" "$work/app.rt"
+  proving_step contracts app "${below[@]}" --antt "Lib.antt=$work/Specs.antt" --antt "Numbers.antt=$work/Numbers.antt" \
+    "$work/app.rt"
 }
 
 # Runs both steps on a crate's source.
@@ -44,15 +47,22 @@ prove() {
     proving_step theorem app "${below[@]}" --contracts "$work/app.contracts" "$work/app.rt"
 }
 
+# Runs the theorem step alone, as for a program.
+prove_program() {
+  echo "$1" > "$work/app.rt"
+  proving_step theorem app "${below[@]}" --spec "Lib.antt=$work/Specs.antt" --spec "Numbers.antt=$work/Numbers.antt" \
+    "$work/app.rt"
+}
+
 missed() {
   misses=$((misses + 1))
   printf '%s: %s\n' "$1" "$2"
   head -c 1500 "$work/errors"
 }
 
-# Takes words that the errors have, and a crate's source.
+# Takes words that the errors have, a crate's source, and what runs it.
 refused() {
-  if prove "$2" > "$work/errors" 2>&1; then
+  if "${3:-prove}" "$2" > "$work/errors" 2>&1; then
     missed "accepted instead of \"$1\"" "$2"
   elif ! grep -qF -- "$1" "$work/errors"; then
     missed "refused, but not with \"$1\"" "$2"
@@ -258,6 +268,31 @@ accepted 'pub fn cc() {} pub fn f(cc: u8) requires { cc ≡ 5 } {}'
 accepted 'ghost { from Rattle.app.specs use Decided }; pub enum Dec { A } pub fn f() requires { Decided ⊤ → ⊤ } {}'
 accepted 'use core::cmp::min; pub fn f() requires { min 1 2 ≡ 1 } {}'
 accepted 'ghost { from std.List use List as Seq }; pub struct List; pub fn f() requires { Seq ℕ → ⊤ } {}'
+
+# An import of a module.
+brought='ghost { use Rattle.app.specs.Numbers as double };'
+hides='`double`, which hides an import of that name; give the import another one'
+for run in prove prove_program; do
+  refused "the code here calls \`app::double\` $hides" \
+    "$brought pub fn double() {} pub fn f() requires { double.five ≡ 5 } {}" $run
+  refused "the code here calls \`app::double\` $hides" \
+    "$brought pub fn double() {} pub fn f() { let g = |a: u8| requires { double.five ≡ a } {}; }" $run
+  refused "$hides" "$brought pub fn f() { fn double() {} let g = |a: u8| requires { double.five ≡ a } {}; }" $run
+done
+refused "the code here calls \`app::f::block-1::double\` $hides" "$brought pub fn double() {}
+  pub fn f(double: (u8, u8)) requires { double.0 ≡ 5 } { fn double() {} fn g() requires { double.five ≡ 5 } {} }"
+accepted 'ghost { use Rattle.app.specs.Numbers as numbers }; pub fn double() {} pub fn f() requires { numbers.five ≡ 5 } {}'
+accepted "$brought pub fn f() requires { double.five ≡ 5 } {}"
+for program in \
+  'pub struct Point { pub x: u8 } pub fn f() requires { Point.x ≡ 5 } {}' \
+  'pub enum Color { Red, Blue(u8) } pub fn f(c: &Color) requires { c.now ≡ Color.Blue 1 } {}' \
+  "mod a { $brought pub fn g() requires { double.five ≡ 5 } {} }
+    pub fn double() {} pub fn f() requires { double.five ≡ 5 } {}"; do
+  refused 'no module, record or data type' "$program"
+  if grep -qF 'hides an import' "$work/errors"; then
+    missed 'told of an import that it lacks' "$program"
+  fi
+done
 
 # The names of a function around an item in its body.
 refused '`side` is not in scope' "$i pub fn f(side: u8) { fn g() requires { side ≡ 5 } {} }"
