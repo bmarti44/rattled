@@ -2,9 +2,10 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""generate-allowances.py macos: writes targets/os/macos/std/specs/Allows.antt from specs/Allows.antt.
+"""generate-allowances.py macos: writes two files of targets/os/macos/std from those of the same name here.
 
-A function of `std` may make on macOS what stands for the calls that it may make on Linux.
+`specs/Allows.antt`: a function of `std` may make on macOS what stands for the calls that it may make on Linux.
+`proofs/Invariants.antt`: the list of invariants, without those of a loop that only Linux's part has.
 """
 
 import pathlib
@@ -71,6 +72,15 @@ MORE = {
 }
 
 
+# The invariants of loops that macOS's files don't have.
+LOOPS_OF_LINUX = ["fs-directory-first_entry"]
+
+
+def write(path, text):
+    said = f"-- `library/std/generate-allowances.py macos` wrote this file from `library/std/{path}`."
+    (RATTLE / "targets/os/macos/std" / path).write_text(text.replace("\n\n", f"\n{said}\n\n", 1))
+
+
 def named_calls():
     """What each function of `os::macos::named` may call that has the name of one of Linux's calls."""
     text = (RATTLE / "targets/os/macos/std/src/os/macos/named.rt").read_text()
@@ -105,12 +115,13 @@ def main():
     more = '  ("os::macos::named", no_more),\n'
     more += "".join(line(*it) for it in sorted((named_calls() | MORE).items()))
     text = text.replace("allowances = [\n", "allowances = [\n" + more, 1)
-    text = text.replace(
-        "\n\n",
-        "\n-- `library/std/generate-allowances.py macos` wrote this file from `library/std/specs/Allows.antt`.\n\n",
-        1,
-    )
-    (RATTLE / "targets/os/macos/std/specs/Allows.antt").write_text(text)
+    write("specs/Allows.antt", text)
+
+    text = (STD / "proofs/Invariants.antt").read_text()
+    for name in LOOPS_OF_LINUX:
+        assert text.count(f" {name},") == 1, name
+        text = text.replace(f" {name},", "")
+    write("proofs/Invariants.antt", text)
 
 
 main()
