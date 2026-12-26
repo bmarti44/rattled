@@ -460,6 +460,10 @@ fn mending(
     else {
         return String::new();
     };
+    // Nothing here knows the arguments of one that has more than `Self` and its own witness.
+    if needed.generics().parameter_count() > 2 || !needed.generics().lifetimes().is_empty() {
+        return String::new();
+    }
     if owner.is_none() {
         return match item.generics().parameters().get(index as usize) {
             Some(Parameter::Type(name)) => {

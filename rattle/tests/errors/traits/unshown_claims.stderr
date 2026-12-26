@@ -112,4 +112,22 @@ error: `app::by_a_bound_inside::Tr` asks for `core::marker::Sync` of an associat
 119 |     trait Q: P<T: Tr<Y = Cell<u8>>> {}
     |     ^
 
-found 19 errors
+error: `app::of_a_parameter_that_needs_an_argument::Shares` asks for `app::of_a_parameter_that_needs_an_argument::Fits` of an associated type, and nothing here shows that for the type that this gives it
+   --> unshown_claims.rt:162:15
+    |
+162 |     trait A { type M<X, U: A>: Shares<T = X>; }
+    |               ^
+
+error: `app::of_a_parameter_that_needs_an_argument::Shares` asks for `app::of_a_parameter_that_needs_an_argument::Fits` of an associated type, and nothing here shows that for the type that this gives it
+   --> unshown_claims.rt:163:5
+    |
+163 |     trait B { type Id; type M: Shares<T = Self::Id>; }
+    |     ^
+
+error: `app::of_a_parameter_that_needs_a_lifetime::Shares` asks for `app::of_a_parameter_that_needs_a_lifetime::Fits` of an associated type, and nothing here shows that for the type that this gives it
+   --> unshown_claims.rt:169:5
+    |
+169 |     trait A<'a> { type Id; type M: Shares<'a, T = Self::Id>; }
+    |     ^
+
+found 22 errors
