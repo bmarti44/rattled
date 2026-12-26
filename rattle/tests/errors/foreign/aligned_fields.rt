@@ -1,0 +1,51 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// The same inside of a struct, at any depth.
+
+use std::mem::MaybeUninit;
+
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+struct Whole {
+    a: i64,
+    b: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Outer {
+    whole: Whole,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Outermost {
+    outer: [Outer; 1],
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct Wrapper(Whole);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Wrapped {
+    wrapper: Wrapper,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Unset {
+    whole: MaybeUninit<Whole>,
+}
+
+extern "C" fn outer(_: Outer) {}
+
+extern "C" fn outermost(_: Outermost) {}
+
+extern "C" fn wrapped(_: Wrapped) {}
+
+extern "C" fn unset(_: Unset) {}
+
+fn main() {}

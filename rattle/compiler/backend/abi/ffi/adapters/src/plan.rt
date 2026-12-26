@@ -21,6 +21,7 @@ use crate::rules::{Place, Rule, rules_of};
 use foreign::{Crossing, Role};
 use layout::{Concrete, Environment, Types};
 use mir::{Generics, Ty};
+use runtime::border::BLOCK_BYTES;
 
 pub const WORD_REGISTERS: u8 = 6;
 
@@ -31,8 +32,12 @@ pub const FLOAT_REGISTERS: u8 = 8;
 pub enum Slot {
     Word(u8),
     Float(u8),
-    /// This many bytes into the arguments on the stack.
+    /// This many bytes into the arguments on the stack, or into C's block if the target has one.
     Stack(u64),
+    /// So many `f32`s from there on, each in eight bytes of the block. Only ARM64 has this and the next.
+    Singles(u64, u64),
+    /// The address of the value, this many bytes into the block, and where among C's copies we put it.
+    Behind(u64, u64),
 }
 
 /// One word of a value, or the whole of a large one.
@@ -57,6 +62,8 @@ pub struct Plan {
     /// It is empty for a large result.
     pub(crate) results: Pieces,
     pub(crate) returned: Value,
+    /// Where C's block has a large result, if C returns it in registers.
+    pub(crate) returned_at: Option<u64>,
     /// For the arguments of an entry, or else for the result.
     pub(crate) checks: Vec<Check>,
 }
@@ -69,8 +76,9 @@ impl Plan {
         let (mut arguments, mut results) = (Pieces::new(), Pieces::new());
         let mut checks = Vec::new();
         let is_entry = matches!(crossing.role(), Role::Entry | Role::ThreadEnd);
+        let mut returned_at = None;
         let words = if returned.is_large() {
-            convention::place_large_result(&mut arguments.theirs);
+            returned_at = convention::place_large_result(&mut arguments.theirs, returned);
             (Some(Slot::Stack(0)), None)
         } else {
             results.add(returned)
@@ -98,6 +106,7 @@ impl Plan {
             arguments,
             results,
             returned,
+            returned_at,
             checks,
         })
     }
@@ -186,8 +195,8 @@ impl Pieces {
     fn new() -> Pieces {
         Pieces {
             all: Vec::new(),
-            ours: Slots::new(),
-            theirs: Slots::new(),
+            ours: Slots::new(0),
+            theirs: Slots::new(BLOCK_BYTES),
         }
     }
 
@@ -198,6 +207,12 @@ impl Pieces {
     /// In our convention, and in C's. They saturate.
     pub fn stack_bytes(&self) -> (u64, u64) {
         (self.ours.stack, self.theirs.stack)
+    }
+
+    /// Where C's copies start and end. They follow its arguments.
+    pub fn copies(&self) -> (u64, u64) {
+        let start = aligned(self.theirs.stack);
+        (start, start.saturating_add(self.theirs.copies))
     }
 
     /// Returns where C has the value's words.
@@ -231,20 +246,22 @@ impl Pieces {
     }
 }
 
-/// How many slots of each kind are taken.
+/// How many slots of each kind are taken, and how many bytes on the stack and of copies.
 #[derive(Clone, Copy)]
 pub struct Slots {
     pub(crate) words: u8,
     pub(crate) floats: u8,
     pub(crate) stack: u64,
+    pub(crate) copies: u64,
 }
 
 impl Slots {
-    fn new() -> Slots {
+    fn new(stack: u64) -> Slots {
         Slots {
             words: 0,
             floats: 0,
-            stack: 0,
+            stack,
+            copies: 0,
         }
     }
 

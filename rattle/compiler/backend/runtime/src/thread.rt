@@ -94,7 +94,7 @@ pub fn start_unproved(
     let mut asm = Assembler::new();
     if !is_proved {
         asm.emit(Mov(R15, Imm(overflow::NO_LIMIT)));
-        checks::check_processor(&mut asm);
+        checks::check_processor(&mut asm, starter);
         descriptors::open_standard(&mut asm);
     }
 

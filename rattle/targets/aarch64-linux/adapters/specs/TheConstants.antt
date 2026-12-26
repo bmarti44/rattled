@@ -1,0 +1,14 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `convention.rt` is ARM64 Linux's.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.adapters.types use
+    classes-MAX_IN_REGISTERS, convention-MAX_CLASSIFIED, convention-MAX_FLOATS,
+    convention-REGISTERS, plan-FLOAT_REGISTERS, plan-WORD_REGISTERS
+
+abbrev pub code-RED_ZONE_BYTES : ℕ
+code-RED_ZONE_BYTES = 128
+
+abbrev pub code-DANGLING : ℕ
+code-DANGLING = 4096
