@@ -11,7 +11,7 @@
 |---|---|
 | Compiler | Upstream's, with many [known problems](docs/KNOWN_PROBLEMS.md) fixed. Some of the fixes [refuse programs](docs/CHANGES.md) that it accepted. It runs on x86-64 Linux only |
 | Proofs | The [Tests workflow](https://github.com/bmarti44/rattled/actions/workflows/tests.yml) checks proofs on the commit under review. The ordinary compiler's own verdict ends at its intermediate code and assumes the foreign calls to AnTT. The compiler executable remains trusted. Compare [the two checks](rattle/docs/THREAT_MODEL.md#one-program-through-both-paths) of [`cat`](rattle/tests/programs/cat). Both kernels have also rechecked [a smaller compiler](rattle/bootstrap/recheck/README.md), which isn't the one that you run |
-| Builds without proofs | [Checks are on by default](rattle/docs/REFERENCE.md#a-program-without-proofs). Even with them [some safe code can corrupt memory](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) |
+| Builds without proofs | [Checks are on by default](rattle/docs/REFERENCE.md#a-program-without-proofs). [A bug in the front end](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) can still let safe code corrupt memory |
 | Downloads | The `toolchain` prerelease supplies [development compilers](rattle/docs/THREAT_MODEL.md#distribution-and-installation). The first user release is planned for Phase 4 |
 
 - [INTENT.md](INTENT.md) says what this project is trying to do. Every change is checked against it.

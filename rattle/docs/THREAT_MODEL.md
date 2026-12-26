@@ -42,7 +42,7 @@ AnTT has accepted stale files. An inferred axiom or [misleading contract](THREAT
 
 ## Known bugs in the front end
 
-A [wrong translation](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can survive a proof of the resulting MIR. Without proofs even [checked safe code can corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build). The [public inventory](../../docs/KNOWN_PROBLEMS.md) states what is left as the limits `F24` and `F29`: `unsafe` code that relies on a safe trait's bound, or on one of `Send` or `Sync`.
+A [wrong translation](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can survive a proof of the resulting MIR. Without proofs a bug in the front end can let even checked safe code corrupt memory. There `unsafe` code also [can't rely](THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) on a safe trait's bound, or on one of `Send` or `Sync`, which the [public inventory](../../docs/KNOWN_PROBLEMS.md) states as the limits `F24` and `F29`.
 
 ## Testing
 
@@ -131,7 +131,7 @@ Read the row for the **actual build and artifact**. A dependency may have proofs
 | Path | What to require | What remains open |
 |---|---|---|
 | Development, including `bazel build`, `NAME.dev` and [`rattle-run`](../rattle-run) | Read which steps actually ran, including any [deferred library proofs](#tests-and-assurance). `rattle-run` normally checks proofs with the packaged tools. `--unproved` skips them. | Neither a successful run, compiler-generated theorem nor old `bazel-bin` file is a final verdict. |
-| [Checked without proofs](REFERENCE.md#a-program-without-proofs), `proved = False` or `rattle build --unproved` by default | In plain Rattle check integer overflow, division, indices and casts, extra `unsafe` obligations and `#[allow(unproved_code)]` where required. | Tested protections. No runtime contract checking. See the exceptions below. [Safe code can still corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build). |
+| [Checked without proofs](REFERENCE.md#a-program-without-proofs), `proved = False` or `rattle build --unproved` by default | In plain Rattle check integer overflow, division, indices and casts, extra `unsafe` obligations and `#[allow(unproved_code)]` where required. | Tested protections. No runtime contract checking. See the exceptions below. A bug in the front end [can still let safe code corrupt memory](THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs). |
 | Unchecked, `unchecked = True` or `--unchecked` | Confirm the deliberate choice for the program and its crates. | Plain Rattle drops those four checks, extra proof-dependent `unsafe` obligations and the opt-out lint. The Rust dialect retains its own operator and index checks and Rust-style casts. Safe code can corrupt memory. |
 | Library `VERDICT` | Check that the rule generated `NAME_verdict` for this proved library (no dot in its name). Inspect its empty entry point and `whole_crates`. Read the actual exported contracts, exclusions and caller proofs. | No executable, no guarantee for every possible caller. A library with foreign code below it gets no such verdict. |
 | Program `VERDICT` without foreign code | Both kernels, the named file, `main`'s claim, any axioms and the applicable [machine assumptions](#the-machine). | Only those bytes under those assumptions. The trusted driver connects the checked MIR to them. |
