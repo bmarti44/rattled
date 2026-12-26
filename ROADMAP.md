@@ -151,7 +151,7 @@ Phase 6 has begun beside this. But starting a program adds a service that every 
 
 ### Phase 7: Programs proved on Apple Silicon. Release 0.4
 
-This comes before ARM64 Linux because the port that Phase 6 brings in is further along here. By what its documents list as done, it has most of the proof for a macOS program with one thread, and none yet for ARM64 Linux. We haven't checked any of that ourselves. Building and testing on ARM64 Linux without that proof is part of Phase 6. Threads come later, so a program that needs them gets no verdict on ARM64 yet.
+This comes before ARM64 Linux because the port that Phase 6 brings in is further along here. By what its documents list as done, it has most of the proof for a macOS program with one thread, and none yet for ARM64 Linux. We haven't checked any of that ourselves. Building and testing on ARM64 Linux without that proof is part of Phase 6. Threads come later: until Phase 9 a program that starts them runs on ARM64, with ordered atomic accesses and plain others as in Rust, but gets no verdict there.
 
 1. Test the ARM model harder, since every ARM proof trusts it. Run random instructions through it, and compare with a Mac's processor, GitHub's ARM machines and [Arm's own specification in Sail](https://github.com/rems-project/sail-arm).
 2. Bring in the port's model and proofs of a macOS process, in which a program calls Apple's library directly, by a table of those calls. Finish what is missing. If its proofs of loading, relocation and start-up fall short, take them from [`eugenebokhan/rattle`](https://github.com/anthropics/rattle/pull/3), where they were made for the small bootstrap compiler and with an ARM model of their own.
@@ -171,10 +171,10 @@ Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 
 
 ARM may reorder memory accesses that x86 keeps in order, and upstream's thread proof (`refinement/threads`) relies on x86's order.
 
-1. In a program that can start a thread, make every access an ordered one (`LDAPR`, `STLR` and the like), so that ARM keeps the order too and that proof stays as it is. In small loops on one Mac that was 1.3 to 3.1 times slower. Time real programs first. A program with one thread keeps the plain accesses.
+1. In a program that can start a thread, put a barrier behind each plain load (`LDR`, then `DMB ISHLD`), and a full one (`DMB ISH`) in front of each compare-exchange, since one that fails doesn't wait for earlier stores, and of each system call. ARM then keeps the order that the proof needs, and the proof stays as it is: it already lets a plain store pass older ones. The loads and stores that ARM orders by themselves (`LDAPR`, `STLR`) stay for atomic accesses, which are aligned. At some unaligned addresses they stop a program, and Linux doesn't turn that off. In three small loops on one Mac, the barrier behind loads cost between nothing measurable and about 9 times the time. Time real programs first. A program with one thread keeps the plain accesses, and so does a build without proofs.
 2. Model and prove for both systems what a second thread adds: starting it, waiting, waking and ending, and accesses that have to be split.
-3. Prove from Arm's own model of memory that the instructions that we really emit keep x86's order, atomic updates included, and that each store becomes visible in the end. Until then that is an assumption, and each verdict names it. [A machine-checked proof for the same mapping](https://github.com/sourcedennis/armed-proofs) is a guide. It has no licence, so nothing is copied, and it stops short of real instructions.
-4. Remove the limit on threads for both ARM64 targets.
+3. Prove from Arm's own model of memory that the instructions that we really emit keep the order that `refinement/threads` asks for, atomic updates included, and that each store becomes visible in the end. That is x86's order, except that a plain store may pass older ones. Until then that is an assumption, and each verdict names it. [A machine-checked proof](https://github.com/sourcedennis/armed-proofs) for another mapping, in which every load and store is an ordered one, is a guide. It has no licence, so nothing is copied, and it stops short of real instructions.
+4. Give programs with threads their verdict on both ARM64 targets.
 
 **Exit test:** upstream's proved threaded programs get the same theorem on all three targets, and pass repeated runs on real ARM machines.
 
