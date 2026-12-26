@@ -6,8 +6,9 @@
 
 starting.py FOLDER
 
-FOLDER is from compile.py, of the part that has PROGRAM. A program reads what its processor has, and how large a page is, from the words that Linux
-puts above its first stack pointer. This stops the program before its first instruction and changes them.
+FOLDER is from compile.py, of the part that has PROGRAM. A program reads what its processor has, and how large a page
+is, from the words that Linux puts above its first stack pointer. This stops the program before its first instruction
+and changes them.
 """
 
 import ctypes
