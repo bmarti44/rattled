@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a function without a receiver asks for what its impl's type needs.
 
 //! The generics of a method that nobody writes, which are those of its trait's.
 
@@ -10,10 +11,11 @@ ghost { from Rattle.types.specs.Ranges use HasAll };
 ghost { from Rattle.types.specs.Table use Has, HasAny };
 
 use crate::scope::{Generic, Scope};
-use crate::terms::{Arguments, TraitBound};
+use crate::terms::{Arguments, TraitBound, names_outer_binder};
 use base::Name;
 use types::proved::Inference;
-use types::{Item, Outlives, Parameter, Table, Ty};
+use types::{Head, Item, Lifetime, Outlives, Parameter, Table, Ty};
+use walk::Preorder;
 
 impl<'a> Scope<'a> {
     /// Declares a generic method's own parameters and bounds, and adds each to its trait's arguments.
@@ -118,6 +120,49 @@ impl<'a> Scope<'a> {
         }
     }
 
+    /// Assumes what the types in an impl's header need, apart from the bounds on a parameter alone, which
+    /// `with_implied_lifetimes` adds. A function without a receiver has no argument that shows this.
+    pub(crate) fn assume_self_type(&mut self, types: &mut Inference)
+        requires { IsReady self.old types.old }
+        ensures { Declares self.old self.new types.old types.new }
+    {
+        let Some(whole) = self.self_ty else {
+            return;
+        };
+        let mut walk = Preorder::new(whole);
+        while let Some(ty) = walk.next() {
+            match types.head(ty) {
+                Head::Part(_) | Head::Impl(_) | Head::BuiltIn(_) | Head::DynTable => continue,
+                Head::Named(id) if let Some(named) = self.items().find(id) => {
+                    self.assume_type(types, named, ty);
+                }
+                _ => {}
+            }
+            walk.enter(types.children(ty));
+        }
+    }
+
+    /// A bound that names a lifetime of a `for<..>` around the type is no one's to show, as in Rust.
+    fn assume_type(&mut self, types: &mut Inference, named: &Item, whole: Ty)
+        requires ready { IsReady self.old types.old }
+        requires has { Has types.old.table whole }
+        ensures { Declares self.old self.new types.old types.new }
+    {
+        let (at, table) = (Arguments::of(types, whole), named.own_table());
+        for &outlives in named.generics().outlives() {
+            if let Outlives::Type(declared, shorter) = outlives
+                && !matches!(table.head_at(declared), Head::Parameter(_))
+            {
+                let ty = self.copy_type(types, &at, table, declared);
+                let bound = Outlives::Type(ty, at.instance_of(types, shorter));
+                if !is_under_binder(types, bound) && !self.outlives.contains(&bound) {
+                    self.cover(types);
+                    self.outlives.push(bound);
+                }
+            }
+        }
+    }
+
     /// A type in a trait's method's header, as its impl would write it.
     pub(crate) fn copy_type(
         &mut self,
@@ -135,6 +180,16 @@ impl<'a> Scope<'a> {
         let instance = at.apply(types, from, declared);
         let instance = self.with_supertrait_impls(types, instance);
         self.normalize(types, instance)
+    }
+}
+
+fn is_under_binder(types: &Inference, bound: Outlives) -> bool
+    requires { HasAny types.now.table (outliving bound) }
+{
+    match bound {
+        Outlives::Type(_, Lifetime::HigherRanked { .. }) => true,
+        Outlives::Type(ty, _) => names_outer_binder(types, ty),
+        Outlives::Lifetime { .. } => false,
     }
 }
 

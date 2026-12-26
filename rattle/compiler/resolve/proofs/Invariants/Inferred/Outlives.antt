@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loop that takes a type's own bounds apart.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Outlives {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -29,6 +30,9 @@ inferred-outlives-each_with_all = record {
 
 abbrev pub inferred-outlives-outlives_of : inferred-outlives-outlives_of-given {0}
 inferred-outlives-outlives_of = record {
+  loop-bound = λ now.
+      loops.Counted now.bound-iterator-initial now.bound-iterator
+        λ bound-index. AreBoundsOf now.item.now now.found.items;
   loop-index = λ now.
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. AreBoundsOf now.item.now now.found.items;

@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a use of a function asks for all bounds of its impl's type.
+// Changed by the Rattled project: a function pointer's and a `dyn`'s types need their bounds too.
 
 //! The lifetimes of fields and calls.
 
@@ -25,7 +25,6 @@ ghost { from Rattle.known.specs.Scopes use IsDeclaredIn, Opens, reach, seen };
 ghost { from Rattle.known.specs.Typed use parts_seen, supertrait_of };
 ghost { from Rattle.known.specs.World use IsUsable };
 ghost { from Rattle.types.specs.Checks.Kinds use AreArguments };
-ghost { from Rattle.types.specs.Closure.Closed use HasItsTypes };
 ghost { from Rattle.types.specs.Table use Has, node_at };
 ghost { from Rattle.types.types use head-Head as Head };
 ghost { from RattleLemmas.Options use IfSome, IsSome, IsSomeAnd };
@@ -40,15 +39,13 @@ use crate::range::IdRange;
 use crate::regions::shapes::{fresh, require_well_formed};
 use crate::regions::{Instance, Regions, Relations, first_part};
 use crate::signature::assume_well_formed;
-use crate::witnesses::Written;
 use crate::witnesses::bounds::own_uncached;
 use crate::witnesses::instances::{instance_of, trait_instance};
 use crate::witnesses::range::require_opened_well_formed;
 use base::ItemId;
 use body::{Arguments, Callee};
 use stack::Stack;
-use types::{Head, Item, ItemKind, Outlives, Owner, Table, Ty, trait_in};
-use walk::Preorder;
+use types::{Head, Item, ItemKind, Table, Ty, trait_in};
 
 /// A callee's result, and then its parameters.
 pub type Signature = IdRange<key::Argument>;
@@ -296,7 +293,7 @@ fn require_own_bounds(
     relations.require_outlives(scope, item, instance);
 }
 
-/// Requires the bounds of each struct and enum in a written type, apart from those under a `for<..>`.
+/// Requires the bounds of each struct and enum in a written type.
 pub fn require_declared_bounds(
     relations: &mut Relations,
     scope: &Scope<'_>,
@@ -608,7 +605,6 @@ fn item_signature(
     let written = context.written(arguments, relations.tables.own());
     let instance = relations.instantiate(scope, item, known, &written);
     require_arguments_well_formed(relations, scope, instance.arguments, written.terms);
-    require_self_type(relations, scope, item, instance);
     relations.tables.set_last_callee(instance);
 
     let home = scope.home_of(item);
@@ -623,65 +619,6 @@ fn item_signature(
         ItemKind::Const(ty) => each_type(relations, scope, home, &[*ty], instance),
         _ => unreachable!(),
     }
-}
-
-/// An inherent function assumes that its impl's type is well formed. A receiver shows that. Without
-/// one, `resolve` adds the bounds on lifetimes and parameters to the function's own, but no others.
-fn require_self_type(
-    relations: &mut Relations,
-    scope: &Scope<'_>,
-    function: &Item,
-    instance: Instance,
-)
-    requires serves { Serves scope.now relations.old.tables }
-    requires ids { IsInstance relations.old.tables instance }
-    requires item { IsUsable (reach scope.now) function.now }
-    requires suits { Suits instance function.now.generics }
-    requires filled {
-        Fills relations.old.tables instance function.now (length function.now.generics.parameters)
-    }
-    ensures { Grows relations.old.tables relations.new.tables }
-{
-    if let ItemKind::Function(signature) = function.kind()
-        && signature.receiver().is_none()
-        && let Owner::Impl(id) = signature.owner()
-        && let ItemKind::Impl(it) = scope.items.item(id).kind()
-        && it.implements().is_none()
-    {
-        let home = scope.home_of(scope.items.item(id));
-        let mut walk = Preorder::new((it.self_ty(), instance));
-        while let Some((ty, within)) = walk.next() {
-            let (head, terms) = (home.table.head_at(ty), home.table.children_at(ty));
-            match head {
-                Head::Part(_) | Head::Impl(_) | Head::BuiltIn(_) | Head::DynTable => continue,
-                Head::Named(id) if has_deep_bounds(scope.items.item(id)) => {
-                    let written = Written {
-                        home,
-                        within,
-                        lifetimes: home.table.lifetimes_at(ty),
-                        terms,
-                    };
-                    relations.instantiate(scope, scope.items.item(id), Instance::none(), &written);
-                }
-                _ => {}
-            }
-            walk.enter_with(terms, within.under(head));
-        }
-    }
-}
-
-/// Whether it has a bound that isn't on a parameter alone.
-fn has_deep_bounds(item: &Item) -> bool
-    requires { HasItsTypes item.now }
-{
-    let table = item.table();
-    for bound in item.generics().outlives() {
-        if matches!(bound, Outlives::Type(ty, _) if !matches!(table.head_at(*ty), Head::Parameter(_)))
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// A type argument has to be well formed, even if the signature doesn't mention its parameter.

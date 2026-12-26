@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it notes which contracts ask for a proof, and refuses a `char` in a foreign signature.
+// Changed by the Rattled project: it notes which contracts ask for a proof, refuses a `char` in a foreign
+// signature, and asks for what an impl's type needs.
 
 //! Functions and methods.
 
@@ -124,6 +125,9 @@ fn function_with<'a>(
         preset,
         &mut unwritten,
     )?;
+    if receiver.is_none() && trait_behind(definitions.items(), entry.home.owner).is_none() {
+        scope.assume_self_type(types);
+    }
     let whole = function_type(
         types,
         output,
