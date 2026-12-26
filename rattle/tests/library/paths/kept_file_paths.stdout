@@ -1,0 +1,5 @@
+view a, drop a that is there, File::metadata_of: done
+view a, view b, drop b that is there, drop a that is gone, File::rename: done
+view a, drop a that is gone, File::remove: done
+view a, drop a that is there, File::create_dir: done
+view a, drop a that is gone, File::remove_dir: done

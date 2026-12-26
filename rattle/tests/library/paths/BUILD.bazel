@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `prefixes` and `kept_paths`.
+# Changed by the Rattled project: `prefixes`, `kept_paths` and `kept_file_paths`.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -141,6 +141,17 @@ program_test(
     # As for `own_path`.
     proved = False,
     root = "kept_paths.rs",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "kept_file_paths",
+    srcs = ["kept_file_paths.rs"],
+    interpret = False,
+    output = "kept_file_paths.stdout",
+    # As for `own_path`.
+    proved = False,
+    root = "kept_file_paths.rs",
     deps = ["//library/std"],
 )
 
