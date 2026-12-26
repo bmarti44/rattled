@@ -164,6 +164,8 @@ impl<'src> Checker<'src> {
         let is_place = self.cx.kind(initial.expr).is_place();
         if self.is_jump(initial.expr) && gives_type(source.pattern, is_place) {
             value.expr = self.opened(initial.expr);
+        } else if self.is_jump(initial.expr) && has_ref(source.pattern) {
+            value.expr = self.opened_form(initial.expr);
         } else if self.cx.is_too_large(self.cx.ty(initial.expr)) {
             value.expr = self.reject(self.cx.span(initial.expr), Error::TypeTooLarge);
         }

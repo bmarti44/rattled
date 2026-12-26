@@ -7,9 +7,10 @@
 
 ghost { from Rattle.typeck.specs.Ids use Builds, Grows, HasAnyTy, HasExpr, HasTy };
 
+use super::Arms;
 use crate::checker::Checker;
 use crate::checker::patterns::{has_ref, reads_value};
-use crate::{Error, Expr};
+use crate::{Error, Expr, ExprKind};
 use base::Span;
 use syntax::List;
 use types::{Head, LangItem, Ty};
@@ -57,6 +58,32 @@ impl<'src> Checker<'src> {
         self.coerce(value, ty)
     }
 
+    /// The same for a value that is borrowed, if Rust opens its type there too. It does if a block has a tail, or if a
+    /// form has branches. A call and a block that ends in a statement stay a `!`.
+    pub(in crate::checker) fn opened_form(&mut self, value: Expr) -> Expr
+        requires { HasExpr self.old.cx value }
+        ensures { Builds self.old.cx self.new.cx result }
+    {
+        let is_open = match self.cx.kind(value) {
+            ExprKind::Block(..) => self.has_tail(value),
+            ExprKind::Labeled(_, block) => self.has_tail(block),
+            ExprKind::If(..) | ExprKind::Await(..) => true,
+            ExprKind::Match(_, _, arms) => !self.cx.arms(arms).is_empty(),
+            _ => false,
+        };
+        if is_open && self.is_jump(value) {
+            self.opened(value)
+        } else {
+            value
+        }
+    }
+
+    fn has_tail(&self, block: Expr) -> bool
+        requires { HasExpr self.now.cx block }
+    {
+        matches!(self.cx.kind(block), ExprKind::Block(_, tail) if !matches!(self.cx.kind(tail), ExprKind::Unreachable))
+    }
+
     fn has_pointer(&self, ty: Ty) -> bool
         requires { HasTy self.now.cx ty }
     {
@@ -91,6 +118,15 @@ pub(super) fn give_type<'src>(arms: List<'src, syntax::Arm<'src>>, is_place: boo
         is_given = if is_place { is_given && is_read } else { is_given || is_read };
     }
     is_given
+}
+
+pub(super) fn any_has_ref(arms: Arms<'_>) -> bool {
+    for index in 0..arms.len() {
+        if has_ref(arms.element(index).pattern()) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether some arm is more than a literal or a name.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a function moved to `arms`.
 
 //! Loops and labeled blocks.
 
@@ -8,7 +9,8 @@ ghost {
   from Rattle.typeck.specs.Ids use Builds, Grows, HasAnyLabel, HasAnyTy, HasExpr, HasLabel, HasTy
 };
 
-use super::{Arms, Entered, Join, Source};
+use super::arms::any_has_ref;
+use super::{Entered, Join, Source};
 use crate::checker::Checker;
 use crate::checker::patterns::has_ref;
 use crate::checker::steps::{Rest, Step};
@@ -270,13 +272,4 @@ fn takes_any_type(rest: Rest<'_>) -> bool {
         | Rest::LabeledBlock(..) => true,
         _ => false,
     }
-}
-
-fn any_has_ref(arms: Arms<'_>) -> bool {
-    for index in 0..arms.len() {
-        if has_ref(arms.element(index).pattern()) {
-            return true;
-        }
-    }
-    false
 }

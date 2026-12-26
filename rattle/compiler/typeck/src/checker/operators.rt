@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: casts to a pointer with `_`, and a body that makes a raw pointer
-// says so.
+// Changed by the Rattled project: casts to a pointer with `_`, a body that makes a raw pointer says so, and a borrowed
+// form that never gives a value gets an open type.
 
 //! Places, borrows and the built-in operators. [`super::finish`] checks the operands' types.
 
@@ -138,11 +138,12 @@ impl<'src> Checker<'src> {
         &mut self,
         span: Span,
         written: syntax::Access,
-        place: Operand,
+        mut place: Operand,
     ) -> Expr
         requires { HasOperand self.old.cx place }
         ensures { Builds self.old.cx self.new.cx result }
     {
+        place.expr = self.opened_form(place.expr);
         let access = access_of(written);
         let borrow = match (place.is_unsized, is_shared_pin(written)) {
             (false, false) => return self.borrow_at(span, access, place.expr),

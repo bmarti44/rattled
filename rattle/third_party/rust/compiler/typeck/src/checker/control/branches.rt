@@ -10,9 +10,10 @@ ghost {
 };
 ghost { from RattleLemmas.Options use IfSome };
 
-use super::arms::{give_type, gives_type};
+use super::arms::{any_has_ref, give_type, gives_type};
 use super::{Arms, Branches, OpenMatch, Source};
 use crate::checker::Checker;
+use crate::checker::patterns::has_ref;
 use crate::checker::slices::Operand;
 use crate::checker::steps::{Part, Rest, Step, done};
 use crate::tree::Filling;
@@ -57,6 +58,8 @@ impl<'src> Checker<'src> {
         let is_place = self.cx.kind(tested).is_place();
         if self.is_jump(tested) && gives_type(pattern, is_place) {
             tested = self.opened(tested);
+        } else if self.is_jump(tested) && has_ref(pattern) {
+            tested = self.opened_form(tested);
         }
         let bound = self.bind_scrutinee(pattern, self.cx.ty(tested), value.is_unsized, true);
         self.cx
@@ -196,6 +199,8 @@ impl<'src> Checker<'src> {
         let is_place = self.cx.kind(scrutinee.expr).is_place();
         if self.is_jump(scrutinee.expr) && give_type(written, is_place) {
             scrutinee.expr = self.opened(scrutinee.expr);
+        } else if self.is_jump(scrutinee.expr) && any_has_ref(written) {
+            scrutinee.expr = self.opened_form(scrutinee.expr);
         }
         let known = self.for_arms(
             span,

@@ -4,7 +4,8 @@
 // A pattern says the type of a value that never comes, as in Rust. If nothing does, that is `!`. Each function prints
 // the size of the type that `same` ties to a variable of code that never runs.
 
-#![allow(unused, unreachable_code, unreachable_patterns)]
+#![allow(unproved_code)]
+#![allow(unknown_lints, unused, unreachable_code, unreachable_patterns)]
 
 use std::marker::PhantomData;
 
@@ -248,6 +249,169 @@ fn said_by_nothing(leaves: bool) -> u8 {
     0
 }
 
+macro_rules! lent {
+    ($value:expr) => {
+        &$value
+    };
+}
+
+// If a block has a tail, or a form has branches, later code says the type even where it's borrowed.
+fn of_a_borrowed_form(leaves: bool, tried: Option<!>) -> Option<u8> {
+    let (of_block, of_branch, of_match, of_unsafe) = (PhantomData, PhantomData, PhantomData, PhantomData);
+    let (of_label, of_question, of_macro, of_nested) = (PhantomData, PhantomData, PhantomData, PhantomData);
+    let (of_ref, of_test, of_arm, of_guard) = (PhantomData, PhantomData, PhantomData, PhantomData);
+    let (of_target, of_await, of_loop, of_written) = (PhantomData, PhantomData, PhantomData, PhantomData);
+    if leaves {
+        let x = &{ quits() };
+        same(of_block, x);
+        let y: u8 = *x;
+        let x = &mut if is_true() { quits() } else { return None };
+        same(of_branch, x);
+        *x = 1u16;
+        let x = &match is_true() {
+            true => quits(),
+            false => return None,
+        };
+        same(of_match, x);
+        let y: u32 = *x;
+        let x = &(unsafe { quits() });
+        same(of_unsafe, x);
+        let y: u8 = *x;
+        let x = &'form: { panic!() };
+        same(of_label, x);
+        let y: u16 = *x;
+        let x = &tried?;
+        same(of_question, x);
+        let y: u32 = *x;
+        let x = lent!({ return None });
+        same(of_macro, x);
+        let y: u8 = *x;
+        let x = &{
+            {
+                return None;
+            }
+        };
+        same(of_nested, x);
+        let y: u16 = *x;
+        let ref x = { quits() };
+        same(of_ref, x);
+        let y: u8 = *x;
+        let ref x: _ = { quits() };
+        same(of_written, x);
+        let y: &u32 = x;
+        if let ref mut x = { quits() } {
+            same(of_test, x);
+            *x = 1u16;
+        }
+        match { quits() } {
+            ref x => {
+                same(of_arm, x);
+                let y: &u32 = x;
+            }
+        }
+        match { quits() } {
+            ref x if is_true() => {}
+            x => {
+                same(of_guard, &x);
+                let y: u8 = x;
+            }
+        }
+        match &{ quits() } {
+            &x => {
+                same(of_target, &x);
+                let y: u16 = x;
+            }
+        }
+        let x = &loop {
+            break quits();
+        };
+        same(of_loop, x);
+        let y: u8 = *x;
+    }
+    let waits = async {
+        let x = &std::future::pending::<!>().await;
+        same(of_await, x);
+        let y: u32 = *x;
+    };
+    size(of_block);
+    size(of_branch);
+    size(of_match);
+    size(of_unsafe);
+    size(of_label);
+    size(of_question);
+    size(of_macro);
+    size(of_nested);
+    size(of_ref);
+    size(of_written);
+    size(of_test);
+    size(of_arm);
+    size(of_guard);
+    size(of_target);
+    size(of_loop);
+    size(of_await);
+    None
+}
+
+// Those that have neither are a `!`.
+fn of_a_form_without_a_tail(leaves: bool, never: Option<!>) {
+    let (of_block, of_loop, of_match, of_place) = (PhantomData, PhantomData, PhantomData, PhantomData);
+    let of_written = PhantomData;
+    if leaves {
+        let x: &! = &{ quits() };
+        same(of_written, x);
+        let y: u8 = x.clone();
+        let x = &{
+            return;
+        };
+        same(of_block, x);
+        let y: u8 = *x;
+        let x = &loop {};
+        same(of_loop, x);
+        let y: u8 = *x;
+    }
+    if let Some(it) = never {
+        let x = &match it {};
+        same(of_match, x);
+        let y: u8 = *x;
+        let x = &it;
+        same(of_place, x);
+        let y: u8 = *x;
+    }
+    size(of_block);
+    size(of_loop);
+    size(of_match);
+    size(of_place);
+    size(of_written);
+}
+
+// A call is a `!` even if it's borrowed. A written `_` says nothing.
+fn of_a_call(leaves: bool) -> u8 {
+    let (of, of_ref, of_guard, of_open) = (PhantomData, PhantomData, PhantomData, PhantomData);
+    if leaves {
+        let x = &quits();
+        same(of, &Some(x));
+        let y: u8 = *x;
+        let ref x: _ = quits();
+        same(of_ref, x);
+        let y: u8 = *x;
+        match quits() {
+            ref x if is_true() => {}
+            x => {
+                same(of_guard, &x);
+                let y: u8 = x;
+            }
+        }
+        let x: _ = return 1;
+        let y: u8 = x;
+        same(of_open, &x);
+    }
+    size(of);
+    size(of_ref);
+    size(of_guard);
+    size(of_open);
+    0
+}
+
 // One alternative that reads it is enough.
 fn in_alternatives(leaves: bool) -> u8 {
     if leaves {
@@ -376,4 +540,8 @@ fn main() {
     println!(" alternatives {}", in_alternatives(true) + in_alternatives(false));
     in_a_place(Ok(1));
     println!(" place");
+    println!(" call {}", of_a_call(false));
+    println!(" borrowed {:?}", of_a_borrowed_form(false, None));
+    of_a_form_without_a_tail(false, None);
+    println!(" no tail");
 }
