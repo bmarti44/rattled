@@ -96,7 +96,7 @@ while read -r name root _ || [ "$name" ]; do
   batch=100 size=0
   : > "Syntax${batch}_$name.list"
   pieces "$name" "$root" | while read -r piece module; do
-    ((size < 30000)) || { batch=$((batch + 1)) size=0; : > "Syntax${batch}_$name.list"; }
+    ((size < 120000)) || { batch=$((batch + 1)) size=0; : > "Syntax${batch}_$name.list"; }
     size=$((size + $(wc -c < "$piece")))
     echo "$piece $module" >> "Syntax${batch}_$name.list"
   done
