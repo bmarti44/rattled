@@ -208,6 +208,8 @@ def main(part, parts, *words):
     command.append(f"--profile={Path(f'profile-{part}.gz').resolve()}")  # where the time went, for chrome://tracing
     if NOT_RUN in targets.values():
         command.append("--test_tag_filters=-needs_processor")
+    if named and (RATTLE / "build/antt").exists():  # from an earlier run, as it takes 15 minutes to build
+        command.append("--//bazel:antt=//:build/antt")
     command += options
     # GitHub ends the job after 350 minutes. This leaves time to record what has no result by then.
     ended = subprocess.run(["timeout", "--kill-after=2m", "320m", *command], cwd=RATTLE).returncode

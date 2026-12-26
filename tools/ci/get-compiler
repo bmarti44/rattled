@@ -10,7 +10,8 @@
 # So both are published with each compiler, and serve again as long as nothing that they are made of has changed.
 #
 # A trial also takes what an earlier run of ours built from the same sources, the compiler or those two. Nothing goes into
-# main for a trial, and the run of all tests that has to pass for that builds its own compiler.
+# main for a trial, and the run of all tests that has to pass for that builds its own compiler. A trial takes AnTT as
+# Bazel built it too, in rattle/build/antt, if there is one. The tests need that for libraries written in AnTT alone.
 
 # shellcheck disable=SC2154 # steps.sh sets image and musl
 
@@ -49,6 +50,8 @@ earlier() {
     echo "${found#* sha256:}  $zip" | sha256sum --check &&
     unzip -qo "$zip" -d "$2"
 }
+
+earlier "antt-$("$tools/compiler-inputs" image)" build || true
 
 # The checksum is uploaded last, so a compiler that has one is complete.
 published=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \

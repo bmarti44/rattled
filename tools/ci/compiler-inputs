@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Adapted from docker/toolchain/inputs-hash in https://github.com/sujayakar/rattle (Apache-2.0).
 #
-# compiler-inputs [image]: prints a hash of what the compiler is built from, in the last commit, or only its image, which
-# is what Cargo links into it. The same inputs give the same compiler, byte for byte, so one serves every such commit.
-# It reads only git's objects, so uncommitted changes don't count, and neither do the user's settings of git. It leaves
-# out what the bootstrap doesn't read. Some of AnTT's own sources name files in its tests folders, so those count, and
-# so does what a link leads to, wherever that is. The get-compiler beside this script counts too, or a change to how it
-# builds would be tested with a compiler that it didn't build.
+# compiler-inputs [image]: prints a hash of what the compiler is built from, in the last commit. With `image` it is only
+# what its image is built from, which Cargo links into it, and what Bazel builds AnTT from. The same inputs give the same
+# compiler, byte for byte, so one serves every such commit. It reads only git's objects, so uncommitted changes don't
+# count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read. Some of AnTT's own
+# sources name files in its tests folders, so those count, and so does what a link leads to, wherever that is. The
+# get-compiler beside this script counts too, or a change to how it builds would be tested with a compiler that it didn't
+# build.
 
 set -euo pipefail
 
@@ -15,7 +16,8 @@ cd "$(git rev-parse --show-toplevel)"
 paths=(.cargo antt x86-model rattle)
 left_out='rattle/(docs|examples|bootstrap/recheck)/|rattle/(.*/)?tests/|.*\.md$'
 if [ "${1:-}" = image ]; then
-  paths=(.cargo antt rattle/bazel/rust.bzl rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
+  paths=(.cargo antt rattle/bootstrap/{for-musl.sh,image,steps.sh} rattle/compiler/antt-facade)
+  paths+=(rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock} rattle/bazel/{antt.BUILD.bazel,antt_src.bzl,rust.bzl})
   left_out+='|antt/(docs|fixtures|lib)/|antt/.*\.(py|sh)$'
 fi
 files=$(git -c core.quotePath=false ls-tree -r HEAD -- "${paths[@]}" | grep -vE $'\t'"($left_out)")

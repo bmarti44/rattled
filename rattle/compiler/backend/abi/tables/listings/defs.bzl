@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the flag //bazel:antt chooses the proof checker.
 
 """Makes a crate from the text that an antt definition computes."""
 
@@ -43,7 +44,7 @@ _printed = rule(
         "header": attr.label(allow_single_file = True),
         "library": attr.label(providers = [AnttLibraryInfo]),
         "module": attr.string(),
-        "_antt": attr.label(default = "@antt_src//:antt", executable = True, cfg = "target"),
+        "_antt": attr.label(default = "//bazel:antt", allow_files = True, executable = True, cfg = "target"),
         "_lay_out": attr.label(default = "//bazel:lay_out.sh", allow_single_file = True),
     },
 )

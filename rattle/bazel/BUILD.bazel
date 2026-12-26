@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the folder that a release has.
+# Changed by the Rattled project: the folder that a release has, and the flag `antt`.
 
 load(":limits.bzl", "LIMITS", "limit")
 load(":logic.bzl", "logic")
@@ -11,6 +11,14 @@ load(":release.bzl", "release")
 label_flag(
     name = "rattle",
     build_setting_default = "//:bootstrapped",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+# The proof checker that checks libraries written in AnTT alone. ../../tools/ci/tests.py may take one that is built already.
+label_flag(
+    name = "antt",
+    build_setting_default = "@antt_src//:antt",
     tags = ["manual"],
     visibility = ["//visibility:public"],
 )
