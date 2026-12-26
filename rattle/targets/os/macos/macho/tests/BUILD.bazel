@@ -1,0 +1,14 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# check.py runs it. It isn't proved, but the crate that it calls is.
+rattle_binary(
+    name = "writer",
+    proved = False,
+    deps = [
+        "//library/std",
+        "//targets/os/macos/macho:arm64_macho",
+    ],
+)
