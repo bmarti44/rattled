@@ -87,15 +87,15 @@ from RattleTyping.Givens {𝓁} use use_among
 from native.Bool use leb
 from native.List use length
 from std.Bool use true
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌, map
 from std.Option use none
 from std.Path use ap, refl, subst, sym, ◌≡◌
 
 abbrev a_rename : (old new : List ℕ) (received : List (List ℕ)) (answer : ℤ) → Exchange
 a_rename old new received answer = record {
   request = record {
-    name = "renameat2";
-    arguments = [ 0xffffff9c, 0xffffff9c, 0 ];
+    name = Signatures.rename_call;
+    arguments = [ Signatures.AT_FDCWD, Signatures.AT_FDCWD ] ++ Signatures.rename_numbers;
     sent = [ old, new ];
   };
   received = received;
@@ -103,19 +103,21 @@ a_rename old new received answer = record {
 }
 
 abbrev to_rename : (p q : Pointer) (old new : List ℕ) → List Signature.Argument
-to_rename p q old new = [ with_u32 0xffffff9c, sending_string p (length old), with_u32 0xffffff9c,
-    sending_string q (length new), with_u32 0 ]
+to_rename p q old new =
+    [ with_u32 Signatures.AT_FDCWD, sending_string p (length old), with_u32 Signatures.AT_FDCWD,
+      sending_string q (length new) ]
+    ++ map with_u32 Signatures.rename_numbers
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   abbrev spelled_at : Pointer → Sent → Assertion
   spelled_at p it = bytes_at it.share p (length it.numbers) it.bytes
 
   renaming_rule {κ} : {c : Claim} (why : Right {κ})
-      → CanCall "renameat2" Signatures.renames
+      → CanCall Signatures.rename_call Signatures.renames
       → (F : Assertion) → F ⊢ rests_in_call c
       → (p q : Pointer) (old new : Sent)
         ⦃allowed : Allows c.fold (
-          system_call "renameat2"
+          system_call Signatures.rename_call
             (operands_of S.declarations.target (to_rename p q old.numbers new.numbers)))⦄
       → IsString old.numbers
       → IsString new.numbers
@@ -125,7 +127,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           → why.MayHear (a_rename old.numbers new.numbers received answer))
       → Triple c
           ((spelled_at p old ∗ spelled_at q new ∗ why.before) ∗ F)
-          (asking "renameat2"
+          (asking Signatures.rename_call
             (operands_of S.declarations.target (to_rename p q old.numbers new.numbers)))
           λ answer.
             (exists
@@ -251,10 +253,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           have [ "old", "new", "token" ] [ "ready" ] itself
           answer ← performing [ "ready", "thread" ] "after" refl (by_intrinsic refl) (
               renaming_rule why
-                (fact (makes_system_call "renameat2" Signatures.renames) refl) (on_thread t)
+                (fact (makes_system_call Signatures.rename_call Signatures.renames) refl) (on_thread t)
                 (may_rest B t suits (z.1).1) old_name_start new_name_start
                 (record { share = xs.0; bytes = xs.1; numbers = old_name })
-                (record { share = ys.0; bytes = ys.1; numbers = new_name }) ⦃allowed = may_make_call B.wanted permitted "renameat2" _ refl⦄ asked.0 asked.1 xs.2
+                (record { share = ys.0; bytes = ys.1; numbers = new_name }) ⦃allowed = may_make_call B.wanted permitted Signatures.rename_call _ refl⦄ asked.0 asked.1 xs.2
                 ys.2 λ _ _. tt)
           have [ "after" ] [ "after", "thread" ] itself
           r ← obtain "after" itself
@@ -375,10 +377,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           have [ "old", "new", "token" ] [ "ready" ] itself
           answer ← performing [ "ready", "thread" ] "after" refl (by_intrinsic refl) (
               renaming_rule why
-                (fact (makes_system_call "renameat2" Signatures.renames) refl) (on_thread t)
+                (fact (makes_system_call Signatures.rename_call Signatures.renames) refl) (on_thread t)
                 (may_rest B t suits (z.1).1) old_name_start new_name_start
                 (record { share = xs.0; bytes = xs.1; numbers = old_name })
-                (record { share = ys.0; bytes = ys.1; numbers = new_name }) ⦃allowed = may_make_call B.wanted permitted "renameat2" _ refl⦄ asked.0 asked.1 xs.2
+                (record { share = ys.0; bytes = ys.1; numbers = new_name }) ⦃allowed = may_make_call B.wanted permitted Signatures.rename_call _ refl⦄ asked.0 asked.1 xs.2
                 ys.2
                 λ received answer. (refl,
                   may_call ghost own Is (a_rename old_name new_name received answer) refl refl))

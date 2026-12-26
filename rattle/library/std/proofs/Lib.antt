@@ -114,11 +114,11 @@ pub from Rattle.std.crate.proofs.System.Fs.Directories {𝓁} use fs-directory-c
 pub from Rattle.std.crate.proofs.System.Fs.Adopting {𝓁} use fs-file-calls-impl-File-adopt-by_hand
 pub from Rattle.std.crate.proofs.System.Fs.Opening {𝓁} use
     fs-file-calls-open_with-by_hand, fs-file-calls-open_with-io-by_hand
+pub from Rattle.std.crate.proofs.System.Fs.Listing {𝓁} use fs-file-other_calls-impl-File-call_read_entries-by_hand
 pub from Rattle.std.crate.proofs.System.Fs.OtherCalls {𝓁} use
     fs-file-other_calls-impl-File-call_data_sync-by_hand,
     fs-file-other_calls-impl-File-call_read_at-by_hand,
     fs-file-other_calls-impl-File-call_resize-by_hand,
-    fs-file-other_calls-impl-File-call_read_entries-by_hand,
     fs-file-other_calls-impl-File-call_seek-by_hand,
     fs-file-other_calls-impl-File-call_sync-by_hand,
     fs-file-other_calls-impl-File-call_write_at-by_hand

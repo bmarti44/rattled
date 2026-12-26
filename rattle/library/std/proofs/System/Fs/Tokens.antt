@@ -76,7 +76,7 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 abbrev pub an_open :
     (flags mode : ℕ) (path : List ℕ) (received : List (List ℕ)) (answer : ℤ) → Exchange
 an_open flags mode path received answer = record {
-  request = record { name = "openat"; arguments = [ 0xffffff9c, flags, mode ]; sent = [ path ] };
+  request = record { name = "openat"; arguments = [ Signatures.AT_FDCWD, flags, mode ]; sent = [ path ] };
   received = received;
   result = answer;
 }
@@ -173,7 +173,7 @@ pub record Transfers (id : ℕ) (calls : Model) (request : SystemRequest) : Type
 
 abbrev pub to_open : (flags mode : ℕ) → Pointer → (size : ℕ) → List Signature.Argument
 to_open flags mode p size =
-    [ with_u32 0xffffff9c, sending_string p size, with_u32 flags, with_u32 mode ]
+    [ with_u32 Signatures.AT_FDCWD, sending_string p size, with_u32 flags, with_u32 mode ]
 
 has_its_zero : {path : List ℕ} (text : List ℕ) → text ++ [ 0 ] ≡ path → 0 < length path
 has_its_zero [] is = omega only (ap length is)
