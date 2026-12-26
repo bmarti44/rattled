@@ -1,0 +1,101 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Trial only: the whole compiler, which runs on x86-64 and writes programs for ARM64.
+
+name: ARM64 whole compiler
+
+on:
+  push:
+    branches: ["arm64-full-trial"]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: arm64-full-trial
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/get-compiler . trial
+      - name: Build the compiler that writes for ARM64
+        run: |
+          cd rattle
+          target=compiler/cli/rattle
+          ../tools/ci/measure.py cross \
+            bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "//$target:rattle.full"
+          cp -L "bazel-bin/$target/rattle.full" ../full-compiler
+          sha256sum ../full-compiler
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: full-compiler, path: full-compiler, retention-days: 7 }
+
+  whole:
+    needs: cross
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: full-compiler, path: rattle/build }
+      - run: |
+          mv rattle/build/full-compiler rattle/build/rattle
+          chmod +x rattle/build/rattle
+          trial/whole.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: whole, path: whole, retention-days: 7 }
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: image-for-arm64, path: rattle/build/cargo/aarch64-unknown-linux-musl/release/image, retention-days: 7, if-no-files-found: ignore }
+
+  there:
+    needs: whole
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: whole, path: whole }
+      - run: trial/there.sh
+
+  native:
+    needs: whole
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["programs 1/2", "programs 2/2", "scripts 1/1", "large 1/1"]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: whole, path: whole }
+      - run: |
+          sudo fallocate -l 24G /mnt/more-swap && sudo chmod 600 /mnt/more-swap
+          sudo mkswap /mnt/more-swap > /dev/null && sudo swapon /mnt/more-swap
+          mkdir -p rattle/build && cp whole/rattle rattle/build/rattle && chmod +x rattle/build/rattle
+          sha256sum rattle/build/rattle
+      - run: trial/native.py ${{ matrix.part }}
+      - if: ${{ !cancelled() }}
+        run: echo "NAME=results-$(echo '${{ matrix.part }}' | tr ' /' '--')" >> "$GITHUB_ENV"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "${{ env.NAME }}", path: results.json, retention-days: 7, if-no-files-found: ignore }
