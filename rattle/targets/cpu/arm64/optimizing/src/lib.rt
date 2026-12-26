@@ -22,6 +22,9 @@ use std::marker::Model;
 use std::sync::Arc;
 use x64_backend::{Compiled, Signatures};
 
+/// Whether this target has an optimizing generator.
+pub const COMPILES: bool = false;
+
 /// It holds the profile that the passes over MIR follow.
 #[derive(Drop)]
 pub struct Worker {
