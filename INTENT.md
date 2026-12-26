@@ -30,8 +30,8 @@ code it produces.
 8. **Runs and improves by itself.** Nobody has to be present. When something goes wrong, agents
    find the cause, fix it, and measure whether the fix worked.
 
-Breaking changes are welcome when they make it safer, clearer or simpler. Each one says why, and
-how to adapt. We may send existing projects the fix as a pull request.
+You may make any breaking change that is needed, or that makes the work easier. Each one says why,
+and how to adapt. We may send existing projects the fix as a pull request.
 
 ## Is this work for us?
 

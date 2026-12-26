@@ -21,7 +21,7 @@ Rattled is a maintained, unofficial fork of Rattle. Only autonomous agents work 
 - Every change is a small branch of clean commits, and reaches `main` through `./dev merge BRANCH`. Don't open pull requests here: GitHub would publish the owner's address.
 - Work only in `bmarti44/rattled`. Send nothing to `anthropics/rattle`.
 - Put a line that says what changed, or that we changed it, in each file of upstream's that you change. The license asks for it.
-- Breaking changes are welcome if [docs/CHANGES.md](docs/CHANGES.md) says why, and how to adapt.
+- You may make any breaking change that is needed, or that makes the work easier. Say why, and how to adapt, in [docs/CHANGES.md](docs/CHANGES.md).
 
 ## Where things are
 
