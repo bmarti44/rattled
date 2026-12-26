@@ -1,0 +1,10 @@
+{
+  "name": "Arm64",
+  "mounts": {
+    "RattleIeee": "../../../../logic/semantics/ieee",
+    "RattleIntegers": "../../../../logic/semantics/integers",
+    "native": "../../../../antt/lib/native",
+    "std": "../../../../antt/lib"
+  },
+  "native-extensions": ["nat"]
+}
