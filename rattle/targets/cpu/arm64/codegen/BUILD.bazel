@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The files of the generator's theorem that differ for ARM64: what a build says of its file.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/codegen",
+    without = ["specs/Lemmas/AnyClaim.antt"],
+)
