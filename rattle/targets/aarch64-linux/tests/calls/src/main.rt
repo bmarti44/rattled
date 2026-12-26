@@ -1,0 +1,296 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Makes each call that ARM64 Linux gives in another way than x86-64 Linux, once with success and once with
+//! an error, and prints the answers. What it prints has to be the same on both.
+
+#![dialect(Rust)]
+
+use std::env;
+use std::os::linux;
+use std::time::Instant;
+
+const HERE: u32 = -100_i32 as u32;
+
+const UNCHANGED: u32 = -1_i32 as u32;
+
+// x86-64's flags.
+const WRITING: u32 = 0x1;
+
+const CREATE: u32 = 0x40;
+
+const NEW: u32 = 0x80;
+
+const NO_TERMINAL: u32 = 0x100;
+
+const DIRECT: u32 = 0x4000;
+
+const DIRECTORY: u32 = 0x1_0000;
+
+const DONT_FOLLOW: u32 = 0x2_0000;
+
+const LINK_ITSELF: u32 = 0x100;
+
+const KEEP_OLD: u32 = 1;
+
+// Descriptors far above those that a test starts with.
+const COPY: u32 = 90;
+
+const CLOSED: u32 = 200;
+
+/// What a buffer holds before a call.
+const UNTOUCHED: u8 = 0xee;
+
+const POLL_IN: u8 = 1;
+
+fn main() {
+    let folder = env::args().nth(1).unwrap();
+    env::set_current_dir(&folder).unwrap();
+
+    paths();
+    opening();
+    statuses();
+    descriptors();
+    pipes();
+    processes();
+}
+
+fn say(what: &str, answer: isize) {
+    println!("{what}: {answer}");
+}
+
+fn paths() {
+    say("mkdir", linux::mkdir(b"folder\0", 0o750));
+    say("mkdir again", linux::mkdir(b"folder\0", 0o750));
+    say("mkdir in none", linux::mkdir(b"none/folder\0", 0o750));
+
+    say("symlink", linux::symlink(b"nowhere\0", b"dangling\0"));
+    say("symlink again", linux::symlink(b"folder\0", b"dangling\0"));
+    say("symlink to a folder", linux::symlink(b"folder\0", b"link\0"));
+
+    let mut text = [UNTOUCHED; 12];
+    say("readlink", linux::readlink(b"dangling\0", &mut text, 12));
+    println!("  {text:?}");
+    let mut text = [UNTOUCHED; 4];
+    say("readlink of a part", linux::readlink(b"dangling\0", &mut text, 4));
+    println!("  {text:?}");
+    say("readlink of a folder", linux::readlink(b"folder\0", &mut text, 4));
+    println!("  {text:?}");
+
+    say("chmod", linux::chmod(b"folder\0", 0o1700));
+    say("chmod of none", linux::chmod(b"dangling\0", 0o700));
+
+    // These two differ only for a link.
+    say("chown", linux::chown(b"link\0", UNCHANGED, UNCHANGED));
+    say("chown through a link to none", linux::chown(b"dangling\0", UNCHANGED, UNCHANGED));
+    say("lchown", linux::lchown(b"dangling\0", UNCHANGED, UNCHANGED));
+    say("lchown of none", linux::lchown(b"nowhere\0", UNCHANGED, UNCHANGED));
+
+    let mut status = [UNTOUCHED; 144];
+    say("lstat of a folder", linux::lstat(b"folder\0", &mut status));
+    describe(&status);
+
+    say("mkdir inside", linux::mkdir(b"folder/inner\0", 0o700));
+    say("rmdir of a full folder", linux::rmdir(b"folder\0"));
+    say("rmdir of a link", linux::rmdir(b"link\0"));
+    say("rmdir", linux::rmdir(b"folder/inner\0"));
+    say("rmdir again", linux::rmdir(b"folder/inner\0"));
+}
+
+/// Each descriptor is closed, since its number is no answer to print.
+fn opened(what: &str, answer: isize) {
+    if answer < 0 {
+        return say(what, answer);
+    }
+    println!("{what}: opened, closed with {}", unsafe { linux::close(answer as u32) });
+}
+
+fn opening() {
+    let new = WRITING | CREATE | NEW | NO_TERMINAL;
+    let file = linux::openat(HERE, b"file\0", new, 0o640);
+    say("write", linux::write(file as u32, b"12345"));
+    opened("openat of a new file", file);
+    opened("openat of an old file as new", linux::openat(HERE, b"file\0", new, 0o640));
+    opened("openat of none", linux::openat(HERE, b"none\0", NO_TERMINAL, 0));
+
+    let folder = NO_TERMINAL | DIRECTORY;
+    opened("openat of a folder", linux::openat(HERE, b"folder\0", folder, 0));
+    opened("openat of a file as a folder", linux::openat(HERE, b"file\0", folder, 0));
+    opened("openat of a folder through a link", linux::openat(HERE, b"link\0", folder, 0));
+
+    let itself = NO_TERMINAL | DONT_FOLLOW;
+    opened("openat of a file that is no link", linux::openat(HERE, b"file\0", itself, 0));
+    opened("openat of a link itself", linux::openat(HERE, b"link\0", itself, 0));
+    opened("openat of a folder's link itself", linux::openat(HERE, b"link\0", folder | itself, 0));
+    opening_from_here();
+}
+
+/// `open` has `openat`'s flags, and `renameat2` its folders.
+fn opening_from_here() {
+    let new = WRITING | CREATE | NEW | NO_TERMINAL;
+    opened("open of a new file", linux::open(b"opened\0", new, 0o600));
+    opened("open of an old file as new", linux::open(b"opened\0", new, 0o600));
+    opened("open of none", linux::open(b"none\0", NO_TERMINAL, 0));
+    opened("open of a folder", linux::open(b"folder\0", NO_TERMINAL | DIRECTORY, 0));
+    opened("open of a file as a folder", linux::open(b"file\0", NO_TERMINAL | DIRECTORY, 0));
+    opened("open of a link itself", linux::open(b"link\0", NO_TERMINAL | DONT_FOLLOW, 0));
+
+    let mut status = [UNTOUCHED; 144];
+    say("lstat of the new file", linux::lstat(b"opened\0", &mut status));
+    describe_kind(&status);
+
+    say("renameat2", linux::renameat2(HERE, b"opened\0", HERE, b"renamed\0", 0));
+    say("renameat2 again", linux::renameat2(HERE, b"opened\0", HERE, b"renamed\0", 0));
+    say("renameat2 onto a file", linux::renameat2(HERE, b"renamed\0", HERE, b"file\0", KEEP_OLD));
+    say("renameat2 to a new name", linux::renameat2(HERE, b"renamed\0", HERE, b"opened\0", KEEP_OLD));
+    say("renameat2 with a wrong flag", linux::renameat2(HERE, b"opened\0", HERE, b"renamed\0", 1 << 8));
+}
+
+/// `dup2`, whose case of two equal descriptors `dup3` refuses.
+fn descriptors() {
+    let file = linux::open(b"file\0", NO_TERMINAL, 0) as u32;
+    let mut text = [UNTOUCHED; 6];
+    unsafe {
+        say("dup2", linux::dup2(file, COPY));
+        say("read of the copy", linux::read(COPY, &mut text));
+        println!("  {text:?}");
+        say("dup2 onto the open copy", linux::dup2(file, COPY));
+        println!("dup2 onto itself: {}", linux::dup2(file, file) == file as isize);
+        say("dup2 of the copy onto itself", linux::dup2(COPY, COPY));
+        say("dup2 of a closed file", linux::dup2(CLOSED, COPY));
+        say("dup2 of a closed file onto itself", linux::dup2(CLOSED, CLOSED));
+        say("dup2 past the limit", linux::dup2(file, UNCHANGED));
+        say("dup2 past the limit onto itself", linux::dup2(UNCHANGED, UNCHANGED));
+        say("close of the copy", linux::close(COPY));
+        say("dup2 of the closed copy onto itself", linux::dup2(COPY, COPY));
+        linux::close(file);
+    }
+}
+
+fn statuses() {
+    let mut times = [0; 32];
+    times[0..8].copy_from_slice(&1_000_000_007_u64.to_le_bytes());
+    times[8..16].copy_from_slice(&123_456_789_u64.to_le_bytes());
+    times[16..24].copy_from_slice(&1_500_000_009_u64.to_le_bytes());
+    times[24..32].copy_from_slice(&987_654_321_u64.to_le_bytes());
+    say("utimensat", linux::utimensat(HERE, b"file\0", Some(&times), 0));
+    say("linkat", linux::linkat(HERE, b"file\0", HERE, b"second\0", 0));
+
+    let mut status = [UNTOUCHED; 144];
+    say("newfstatat of none", linux::newfstatat(HERE, b"none\0", &mut status, 0));
+    println!("  untouched: {}", status == [UNTOUCHED; 144]);
+    say("newfstatat", linux::newfstatat(HERE, b"file\0", &mut status, 0));
+    describe(&status);
+    let by_name = status;
+
+    let mut status = [UNTOUCHED; 144];
+    say("newfstatat of a link itself", linux::newfstatat(HERE, b"link\0", &mut status, LINK_ITSELF));
+    describe_kind(&status);
+    say("newfstatat through a link", linux::newfstatat(HERE, b"link\0", &mut status, 0));
+    describe_kind(&status);
+
+    let mut status = [UNTOUCHED; 144];
+    say("lstat of none", linux::lstat(b"none\0", &mut status));
+    println!("  untouched: {}", status == [UNTOUCHED; 144]);
+    say("lstat of a link", linux::lstat(b"dangling\0", &mut status));
+    describe_kind(&status);
+    println!("  size {}", word(&status, 48));
+
+    let file = linux::openat(HERE, b"file\0", NO_TERMINAL, 0) as u32;
+    let mut status = [UNTOUCHED; 144];
+    say("fstat", linux::fstat(file, &mut status));
+    println!("  the same as newfstatat's: {}", status == by_name);
+    opened("the file", file as isize);
+    let mut status = [UNTOUCHED; 144];
+    say("fstat of a closed file", linux::fstat(file, &mut status));
+    println!("  untouched: {}", status == [UNTOUCHED; 144]);
+
+    // A device has a number of its own.
+    say("newfstatat of a device", linux::newfstatat(HERE, b"/dev/null\0", &mut status, 0));
+    describe_kind(&status);
+    println!("  st_rdev {:#x}", word(&status, 40));
+}
+
+fn word(status: &[u8; 144], at: usize) -> u64 {
+    let mut bytes = [0; 8];
+    bytes.copy_from_slice(&status[at..at + 8]);
+    u64::from_le_bytes(bytes)
+}
+
+fn half(status: &[u8; 144], at: usize) -> u32 {
+    let mut bytes = [0; 4];
+    bytes.copy_from_slice(&status[at..at + 4]);
+    u32::from_le_bytes(bytes)
+}
+
+fn describe_kind(status: &[u8; 144]) {
+    println!("  st_mode {:o}", half(status, 24));
+}
+
+/// All of x86-64's `struct stat`, but for what no two machines have in common.
+fn describe(status: &[u8; 144]) {
+    let user = linux::getuid() as u32;
+    println!("  has st_dev and st_ino: {}, {}", word(status, 0) != 0, word(status, 8) != 0);
+    println!("  st_nlink {}, st_mode {:o}", word(status, 16), half(status, 24));
+    let has_group = half(status, 32) != u32::from_le_bytes([UNTOUCHED; 4]);
+    println!("  st_uid is the user's: {}, st_gid is set: {has_group}", half(status, 28) == user);
+    println!("  padding {}, st_rdev {}", half(status, 36), word(status, 40));
+    if half(status, 24) >> 12 == 0o10 {
+        println!("  st_size {}, st_blksize {}", word(status, 48), word(status, 56));
+        println!("  st_atim {}.{}", word(status, 72), word(status, 80));
+        println!("  st_mtim {}.{}", word(status, 88), word(status, 96));
+    }
+    println!("  unused {}, {}, {}", word(status, 120), word(status, 128), word(status, 136));
+}
+
+fn pipes() {
+    // In a pipe with O_DIRECT, a read gets what one write put there.
+    for (what, flags) in [("pipe2", 0), ("pipe2 of packets", DIRECT)] {
+        let mut both = [UNTOUCHED; 8];
+        say(what, linux::pipe2(&mut both, flags));
+        let (reader, writer) = (both[0] as u32, both[4] as u32);
+        linux::write(writer, b"ab");
+        linux::write(writer, b"cde");
+        let mut text = [UNTOUCHED; 6];
+        say("read", linux::read(reader, &mut text));
+        println!("  {text:?}");
+        unsafe {
+            linux::close(reader);
+            linux::close(writer);
+        }
+    }
+    let mut both = [UNTOUCHED; 8];
+    say("pipe2 with a wrong flag", linux::pipe2(&mut both, DIRECTORY));
+    println!("  {both:?}");
+
+    say("pipe2", linux::pipe2(&mut both, 0));
+    let (reader, writer) = (both[0], both[4]);
+    wait("poll of nothing", reader, 0);
+    wait("poll of nothing for 30 ms", reader, 30);
+    wait("poll of nothing for 1200 ms", reader, 1200);
+    linux::write(writer as u32, b"a");
+    wait("poll of a byte", reader, 0);
+    wait("poll of a byte for 5000 ms", reader, 5000);
+    wait("poll of a byte with no limit", reader, -1_i32 as u32);
+    wait("poll of a closed file", 200, 0);
+    say("poll of too many", linux::poll(&mut [0; 8], 0x7fff_ffff, 0));
+}
+
+fn wait(what: &str, file: u8, millis: u32) {
+    let mut entry = [file, 0, 0, 0, POLL_IN, 0, 0, 0];
+    let start = Instant::now();
+    let answer = linux::poll(&mut entry, 1, millis);
+    let took = start.elapsed().as_millis();
+    let least = if answer == 0 { millis as u128 } else { 0 };
+    let is_right = took >= least && took < least + 900;
+    println!("{what}: {answer}, with {:?}, in time: {is_right}", &entry[4..]);
+}
+
+/// This program starts no other, so these two have no child to name.
+fn processes() {
+    let mut details = [UNTOUCHED; 28];
+    // It is unsafe since a wait can take the end of a child that `Command` waits for, and here there is none.
+    say("waitid of another's child", unsafe { linux::waitid(1, 1, Some(&mut details), 4, None) });
+    println!("  {details:?}");
+    say("pidfd_send_signal of a closed file", linux::pidfd_send_signal_kill(200, 9, &[0; 48], 0));
+}
