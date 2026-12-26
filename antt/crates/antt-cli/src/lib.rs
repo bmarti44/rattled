@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Changed by the Rattled project: --process-memory works on macOS too and never goes unheeded, `antt interface` replaces only
-// its own output, `antt fmt` takes no file from its owner, its group or its other names, and help on what
-// is no command is an error.
+// its own output, `antt fmt` takes no file from its owner, its group or its other names, help on what
+// is no command is an error, and ANTT_HUGE_PAGES is new.
 
 //! `antt` — check a file of definitions, in the surface language (`.antt`, `antt-elab`) or the
 //! textual core format (`.core.antt`, `antt-text`; the extension alone decides), optionally
@@ -5918,7 +5918,10 @@ mod sweep;
 /// The program, with `kernel` in the judge's place. (What `antt info` fills in is checked by the judge all the same.)
 pub fn run(kernel: Option<kernel::Given>) -> ExitCode {
     // A workspace around this one may build mimalloc without `no_thp`, and then mimalloc asks for huge pages.
-    antt_process_sys::no_huge_pages();
+    // With ANTT_HUGE_PAGES set, the system decides instead: where it gives them unasked, antt is faster and takes more memory.
+    if std::env::var_os("ANTT_HUGE_PAGES").is_none() {
+        antt_process_sys::no_huge_pages();
+    }
     // Where memory is refused to code that cannot go on without it, Rust says how much was asked for and aborts. antt
     // then exits 3, "could not tell", instead of dying of the signal.
     antt_process_sys::exit_where_memory_ran_out(
