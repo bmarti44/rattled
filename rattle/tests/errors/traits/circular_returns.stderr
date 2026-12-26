@@ -1,0 +1,25 @@
+error: this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own
+  --> circular_returns.rt:28:5
+   |
+28 |     impl B for S {}
+   |     ^
+
+error: this impl leads to an impl of `app::lib::IsU8` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own
+  --> circular_returns.rt:45:5
+   |
+45 |     impl Gives for Other { fn give() -> impl IsU8<Cell<u8>> { Tag::<Key>(PhantomData) } }
+   |     ^
+
+error: this impl leads to an impl of `app::lib::IsU8` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own
+  --> circular_returns.rt:45:28
+   |
+45 |     impl Gives for Other { fn give() -> impl IsU8<Cell<u8>> { Tag::<Key>(PhantomData) } }
+   |                            ^
+
+error: this impl leads to an impl of `app::lib::IsU8` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own
+  --> circular_returns.rt:48:5
+   |
+48 |     impl Has for Key { type C = From<Other>; fn make() -> From<Other> { From(Other) } }
+   |     ^
+
+found 4 errors

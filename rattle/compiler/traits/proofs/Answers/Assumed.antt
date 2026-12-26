@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has `Claims`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Assumed {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,6 +9,7 @@ pub mod Projections
 pub mod Lookup
 pub mod Inner
 pub mod Declared
+pub mod Claims
 from Prim.Native.Nat use ◌+◌, ◌-◌
 from Rattle.core.specs.Lemmas.Traits.Iterator use runs_keep
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual

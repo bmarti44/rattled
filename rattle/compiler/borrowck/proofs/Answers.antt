@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has `Traits`.
 
 pub mod Closures
 pub mod Context
@@ -12,6 +13,7 @@ pub mod Rules
 pub mod Signature
 pub mod Solution
 pub mod Tables
+pub mod Traits
 pub mod Walk
 pub mod Witnesses
 pub mod Loans

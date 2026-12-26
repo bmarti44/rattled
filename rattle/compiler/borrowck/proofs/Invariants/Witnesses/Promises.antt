@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `require_promises` has a loop over the lifetimes of a `for<..>`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Promises {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -47,4 +48,7 @@ witnesses-promises-require_promises = record {
   loop-path = λ now.
       Grows now.relations-initial.old.tables now.relations.old.tables
       × All (HasWitness now.relations.old.tables) now.path;
+  loop-deep = λ now.
+      Grows now.relations-initial.old.tables now.relations.old.tables
+      × (now.binder.end ≤ now.relations.old.tables.origins);
 }

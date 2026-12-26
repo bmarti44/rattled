@@ -80,8 +80,8 @@ pub fn check_item(
         return Err((id, Error::Reached(limit)));
     }
     check_unsized_impl(items, impls, item)?;
-    if circular::rests_on_itself(items, item) {
-        return Err((id, Error::CircularWitness));
+    if let Some(error) = circular::circle_of(items, item) {
+        return Err((id, error));
     }
     if let Some(lack) = lack_in_drop(items, item) {
         return Err((id, Error::MayLackSize(lack)));
@@ -501,12 +501,10 @@ fn check_implied_markers(
     let Some(ty) = solver.impl_part(inference, item, position) else {
         return Err(Error::MissingType(position));
     };
-    if circular::has_implied_markers(solver, inference, inner, ty) {
+    if circular::has_implied_markers(solver, inference, inner, ty, item.is_named_impl()) {
         Ok(())
-    } else if circular::rests_on_itself(solver.items(), item) {
-        Err(Error::CircularWitness)
     } else {
-        Err(Error::UnmetBound(index))
+        Err(circular::circle_of(solver.items(), item).unwrap_or(Error::UnmetBound(index)))
     }
 }
 

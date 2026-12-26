@@ -1,0 +1,268 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Refuses a trait whose own bounds say something that nothing shows:
+//!
+//!     trait Shares { type T: Sync; }
+//!     trait A { type M<U: A>: Shares<T = Cell<u8>>; }
+//!
+//! Each impl is checked for what it says, and so is the real type of a returned `impl Trait`. A parameter's witness
+//! is what the caller gives, and no `dyn` is an argument for a parameter. But an impl of this `A` may take its `M`
+//! from itself, and then no impl ever looks at the `T`. So `A` has to show that `Cell<u8>` is `Sync`.
+//!
+//! A user of `trait A<X>: P + Q<T = X> where X: C` may assume these of `A`, and somebody has to show each:
+//! - its bounds on `Self`, on its own associated types and inside other bounds, which are its `own_claims`. Its
+//!   impls show what they say of `Self` and of an open associated type. If these take that from one another in a
+//!   circle, none does, which `circular.rt` is about. `A` shows what they say of the types that they fix, here `X`,
+//!   or of a lifetime (`check_trait` in the borrow checker). Each trait that they name is checked too, so it is
+//!   enough to look at what that one asks of its associated types and its arguments.
+//! - what they say of a trait's arguments, as `Q<X>` may of `X`. Code may rely on that if `Q` is `unsafe` or its impls
+//!   owe a proof, so no circle may give it (`refuse_circle`).
+//! - `A`'s lifetime bounds. Its impls show those on `Self` and its associated types, and whoever names `A` those
+//!   on `X`. In a trait's own bounds, that is `check_trait` again.
+//! - `X: C` is no such fact, unless it is a lifetime bound: whoever names `A` shows it, and only `A`'s own
+//!   methods assume it.
+
+ghost { from Rattle.traits.specs.Assumptions use HasAssumption };
+ghost { from Rattle.traits.specs.Solving use Continues, IsReady };
+ghost { from Rattle.types.specs.Known use IsIn, IsTrait };
+ghost { from Rattle.types.specs.Ranges use HasBoth };
+ghost { from Rattle.types.specs.Table use Has };
+
+use super::{Assumed, add, add_supertraits, is_condition};
+use crate::bounds::{are_equal, as_part, trait_in};
+use crate::check::circular::{is_promise, is_trusted, part_bound, part_count};
+use crate::check::type_bounds::{is_on_own_type, require};
+use crate::families::solver_for_header;
+use crate::proved::Solver;
+use crate::repeats::has_binding;
+use crate::{Error, Impls};
+use base::{ItemId, SmallVec, checked};
+use types::proved::Inference;
+use types::{Family, Head, Item, ItemKind, Items, Parameter, Part, Ty};
+
+/// The bounds of a trait that its users may assume and that nobody shows them, by their indices among its parts.
+/// That leaves out a condition on something that isn't the trait's own, as in `where X: Sync`: whoever names the
+/// trait shows it. But a bound inside another one is no such condition, as in `trait Q: P<T: Shares>`. The hidden
+/// trait with the bounds on a generic associated type has no conditions.
+pub fn own_claims(items: &Items, item: &Item) -> Vec<u32>
+    requires { IsIn items.now item.now }
+{
+    let mut claims = Vec::new();
+    if let ItemKind::Trait(it) = item.kind() {
+        for index in 0..it.parts().len() {
+            let at = checked::to_u32(index);
+            if let Part::Witness(bound) = &it.parts()[index]
+                && (!is_condition(items, item.id(), at)
+                    || is_on_own_type(items, item.id(), *bound)
+                    || it.inner_bounds().contains(&at)
+                    || items.as_family(item.id()).is_some())
+            {
+                claims.push(at);
+            }
+        }
+    }
+    claims
+}
+
+/// The solver assumes a trait's bounds, but not what they claim of the types that they fix. `inference` is
+/// only scratch space.
+pub fn check_claims(
+    items: &Items,
+    impls: &Impls,
+    inference: &mut Inference,
+    item: &Item,
+) -> Result<(), Error>
+    requires { IsIn items.now item.now }
+{
+    let indices = own_claims(items, item);
+    if indices.is_empty() {
+        return Ok(());
+    }
+    let solver = solver_for_header(items, impls, inference, item).ok_or(Error::Internal)?;
+    let (mut goals, mut claims) = (inference.take_goals(), SmallVec::new());
+
+    // The solver takes no associated type from a bound that stands in for a witness. So each claim's witness is a
+    // part of the trait's own.
+    let own = Head::Parameter(item.generics().parameter_count().saturating_sub(1));
+    for &it in Assumed::in_item(items, inference, item, &mut goals).as_slice() {
+        if inference.head(it.witness) == own {
+            for &index in &indices {
+                add(&mut claims, it.part(items, inference, index, &mut goals));
+            }
+        }
+    }
+    add_supertraits(items, inference, &mut claims, &mut goals);
+    solver.solve_fully(inference, goals);
+
+    // Whoever names a claim's trait has shown its conditions.
+    for &claim in claims.as_slice() {
+        let promised = own_claims(items, items.known(claim.trait_id));
+        for part in 0..checked::to_u32(part_count(items, claim.trait_id)) {
+            match items.family(claim.trait_id, part) {
+                Some(it) if has_binding(inference.table(), claim.bound, part) => refuse_family(items, it)?,
+                _ if promised.contains(&part) => show(&solver, inference, claim, part)?,
+                _ => {}
+            }
+        }
+    }
+    refuse_circle(items, item)
+}
+
+/// A trait's bounds can't fix a generic associated type whose own bounds promise a trait that counts, or a
+/// lifetime, also inside their traits. Nothing here shows that at each of its arguments.
+fn refuse_family(items: &Items, family: Family<'_>) -> Result<(), Error>
+    requires { IsIn items.now family.item.now }
+{
+    for &outlives in family.item().generics().outlives() {
+        if family.promises(outlives) {
+            return Err(Error::FixedFamily(family.id(), None));
+        }
+    }
+    let bounds = items.bounds_family(family.id()).ok_or(Error::Internal)?.id();
+    // The first one is hidden and only holds the bounds.
+    let led = led_to(items, SmallVec::from_slice(&[bounds]), false, false);
+    for &id in led.as_slice().iter().skip(1) {
+        let lasts = !matches!(items.find(id), Some(it) if it.generics().outlives().is_empty());
+        if is_trusted(items, id) || lasts {
+            return Err(Error::FixedFamily(family.id(), Some(id)));
+        }
+    }
+    Ok(())
+}
+
+/// An impl of `trait A { type M<U: A>: Tagged; }` could take `U::M<U>` for its `M`, which for that impl itself is that
+/// very type. So the bounds on a generic associated type, or on a returned `impl Trait`, can't lead to a promise if
+/// those on its own parameters lead back to its trait.
+fn refuse_circle(items: &Items, bounds: &Item) -> Result<(), Error>
+    requires { IsIn items.now bounds.now }
+{
+    let Some(family) = items.as_family(bounds.id()) else {
+        return Ok(());
+    };
+    let promises = led_to(items, SmallVec::from_slice(&[bounds.id()]), true, false);
+    let Some(&promise) = promises.as_slice().iter().find(|it| is_promise(items, **it)) else {
+        return Ok(());
+    };
+    let asked = led_to(items, asked_by(family), true, true);
+    if asked.as_slice().contains(&family.outer().id()) {
+        return Err(Error::PromiseByItself(promise));
+    }
+    Ok(())
+}
+
+/// The traits in the bounds on a family's own parameters, and in its `where`.
+fn asked_by(family: Family<'_>) -> SmallVec<ItemId> {
+    let mut traits = SmallVec::new();
+    for parameter in family.parameters() {
+        if let Parameter::Witness(bound) = parameter
+            && family.item().table().has(*bound)
+            && let Some(id) = trait_in(family.item().table().head_at(*bound))
+        {
+            traits.push(id);
+        }
+    }
+    traits
+}
+
+/// The traits, and all that their bounds name, each once. With `families`, that goes into generic associated types,
+/// and with `asks` into what these ask of their own parameters.
+fn led_to(
+    items: &Items,
+    mut traits: SmallVec<ItemId>,
+    families: bool,
+    asks: bool,
+) -> SmallVec<ItemId> {
+    let mut next = 0usize;
+    while let Some(&id) = traits.as_slice().get(next) {
+        let mut found = match items.as_family(id) {
+            Some(family) if asks => asked_by(family),
+            _ => SmallVec::new(),
+        };
+        for index in 0..part_count(items, id) {
+            if let Some((_, bound)) = part_bound(items, id, index) {
+                found.push(bound);
+            }
+            if families
+                && let Some(family) = items.family(id, checked::to_u32(index))
+            {
+                found.push(family.id());
+            }
+        }
+        for &it in found.as_slice() {
+            if !traits.as_slice().contains(&it) {
+                traits.push(it);
+            }
+        }
+        next = next.saturating_add(1);
+    }
+    traits
+}
+
+/// Shows what this part of the claim promises of the types that are fixed.
+fn show(
+    solver: &Solver<'_>,
+    inference: &mut Inference,
+    claim: Assumed,
+    index: u32,
+) -> Result<(), Error>
+    requires ready { IsReady solver.now inference.old }
+    requires has { HasAssumption inference.old.table claim }
+    requires is_trait { IsTrait solver.now.items.now claim.trait_id }
+    ensures { Continues solver.now inference.old inference.new }
+{
+    let (items, mut goals, mut promised) =
+        (solver.items(), inference.take_goals(), SmallVec::new());
+    add(&mut promised, claim.part(items, inference, index, &mut goals));
+    add_supertraits(items, inference, &mut promised, &mut goals);
+    solver.solve_fully(inference, goals);
+
+    for it in promised.as_slice() {
+        // The claim's impl shows what isn't fixed.
+        if !is_taken_from(inference, it.subject, claim.witness)
+            && !are_equal(inference, it.subject, claim.subject)
+            && is_trusted(items, it.trait_id)
+        {
+            let mut goals = inference.take_goals();
+            require(inference, it.bound, &mut goals);
+            if !solver.solve_fully(inference, goals) {
+                let (owner, index) = whose(solver, inference, it.subject);
+                return Err(Error::UnshownClaim {
+                    asking: claim.trait_id,
+                    needed: it.trait_id,
+                    owner,
+                    index,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether a type is one of the witness's associated types, or of those of its parts.
+fn is_taken_from(inference: &Inference, ty: Ty, witness: Ty) -> bool
+    requires { HasBoth inference.now.table ty witness }
+{
+    let mut whole = ty;
+    while let Some((_, outer)) = as_part(inference, whole) {
+        if are_equal(inference, outer, witness) {
+            return true;
+        }
+        whole = outer;
+    }
+    false
+}
+
+/// The trait whose associated type it is, if it is no parameter, and the index. The message says with them where
+/// to write the bound.
+fn whose(solver: &Solver<'_>, inference: &Inference, ty: Ty) -> (Option<ItemId>, Option<u32>)
+    requires ready { IsReady solver.now inference.now }
+    requires has { Has inference.now.table ty }
+{
+    match (as_part(inference, ty), inference.head(ty)) {
+        (Some((index, whole)), _) if let Some(id) = solver.trait_shown_by(inference, whole) =>
+            (Some(id), Some(index)),
+        (_, Head::Parameter(index)) => (None, Some(index)),
+        _ => (None, None),
+    }
+}

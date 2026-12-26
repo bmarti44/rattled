@@ -1,0 +1,155 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// In each of these, an impl of `A` could take its `M` from itself. Then nobody would ever show what the
+// equality claims, so the trait has to.
+
+mod of_a_marker {
+    use std::cell::Cell;
+    trait Shares { type T: Sync; }
+    trait A { type M<U: A>: Shares<T = Cell<u8>>; }
+    trait B { type M: Shares<T = Cell<u8>>; }
+}
+
+mod of_a_parameter {
+    trait Shares { type T: Sync; }
+    trait A { type M<X, U: A>: Shares<T = X>; }
+}
+
+mod of_an_unsafe_trait {
+    unsafe trait Zeroable {}
+    trait Shares { type T: Zeroable; }
+    trait A { type M<U: A>: Shares<T = &'static u8>; }
+}
+
+mod of_a_trait_without_members {
+    trait Checked {}
+    trait Shares { type T: Checked; }
+    trait A { type M<U: A>: Shares<T = u8>; }
+}
+
+mod of_a_trait_with_an_argument {
+    unsafe trait Fits<X> {}
+    trait Shares { type T: Fits<u8>; }
+    trait A { type M: Shares<T = u16>; }
+}
+
+mod of_a_real_type {
+    use std::cell::Cell;
+    struct S;
+    trait Plain { type Y; }
+    impl Plain for S { type Y = Cell<u8>; }
+    trait Outer { type T: Plain<Y: Sync>; }
+    trait A { type M<U: A>: Outer<T = S>; }
+}
+
+mod of_a_supertrait {
+    use std::cell::Cell;
+    trait Shares { type T: Sync; }
+    trait More: Shares {}
+    trait A { type M<U: A>: More<T = Cell<u8>>; }
+}
+
+mod of_a_deeper_bound {
+    use std::cell::Cell;
+    trait Shares { type T: Sync; }
+    trait Mid { type D: Shares; }
+    trait Outer { type C: Mid; }
+    trait A { type M<U: A>: Outer<C: Mid<D: Shares<T = Cell<u8>>>>; }
+}
+
+mod of_an_inner_bound {
+    use std::cell::Cell;
+    trait Shares { type T: Sync; }
+    trait Outer { type C: Shares; }
+    trait A { type M<U: A>: Outer<C: Shares<T = Cell<u8>>>; }
+}
+
+// Whoever names `Q` doesn't have to show this bound, so `Q` has to.
+mod of_a_bound_inside_a_supertrait {
+    use std::cell::Cell;
+    trait Shares { type T: Sync; }
+    trait P { type C; }
+    trait Q: P<C: Shares<T = Cell<u8>>> {}
+    trait R<X>: P<C: Shares<T = X>> {}
+}
+
+// The errors name the bound that is missing.
+mod of_an_associated_type {
+    trait Receiver { type Msg: Send; }
+    trait Actor { type Msg; type Inbox: Receiver<Msg = Self::Msg>; }
+    trait Pool { type Job; type Inbox<U: Pool>: Receiver<Msg = Self::Job>; fn inbox() -> impl Receiver<Msg = Self::Job>; }
+    trait Own { type Inbox: Receiver<Msg = Self>; }
+}
+
+mod under_a_binder {
+    use std::cell::Cell;
+    trait Shares<'a> { type T: Sync; }
+    trait A { type M<U: A>: for<'a> Shares<'a, T = Cell<&'a u8>>; }
+}
+
+// Without the check, this one writes to a `Cell` from another thread.
+
+mod to_another_thread {
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    use std::thread::{JoinHandle, spawn};
+    trait Shares { type T: Sync + 'static; }
+    struct S;
+    struct Key<K>(PhantomData<K>);
+    struct Tag<K>(PhantomData<K>);
+    trait Has { type C: Shares; }
+    impl<K: Has> Shares for Tag<K> { type T = <K::C as Shares>::T; }
+    trait A { type M<U: A>: Shares<T = Cell<u8>>; }
+    impl<U: A> Has for Key<U> { type C = U::M<U>; }
+    impl A for S { type M<U: A> = Tag<Key<U>>; }
+    fn go<C: Shares>(x: &'static C::T, f: fn(&'static C::T)) -> JoinHandle<()> { spawn(move || f(x)) }
+    fn by<U: A>(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { go::<U::M<U>>(x, f) }
+    fn bad(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { by::<S>(x, f) }
+}
+
+mod by_a_bound_inside {
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    use std::thread::{JoinHandle, spawn};
+    trait Tr { type Y: Sync + 'static; }
+    trait P { type T; }
+    trait Q: P<T: Tr<Y = Cell<u8>>> {}
+    struct S;
+    struct Key<K>(PhantomData<K>);
+    struct Tag<K>(PhantomData<K>);
+    struct Part<K>(PhantomData<K>);
+    trait Has { type C: P<T: Tr>; }
+    impl<K: Has> P for Tag<K> { type T = Part<K>; }
+    impl<K: Has> Tr for Part<K> { type Y = <<K::C as P>::T as Tr>::Y; }
+    impl<U: A> Has for Key<U> { type C = U::M<U>; }
+    trait A { type M<U: A>: Q; }
+    impl A for S { type M<U: A> = Tag<Key<U>>; }
+    impl<U: A> Q for Tag<Key<U>> {}
+    fn go<D: Tr>(x: &'static D::Y, f: fn(&'static D::Y)) -> JoinHandle<()> { spawn(move || f(x)) }
+    fn over<C: Q>(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { go::<C::T>(x, f) }
+    fn by<U: A>(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { over::<U::M<U>>(x, f) }
+    fn bad(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { by::<S>(x, f) }
+}
+
+// These show it, or the trait's users do.
+
+mod fine {
+    use std::cell::Cell;
+    trait Shares { type T: Sync; }
+    trait Plain { type T; }
+    trait A { type M<U: A>: Shares<T = u8>; }
+    trait B { type M<U: Sync>: Shares<T = U>; }
+    trait D { type M<U: D>: Plain<T = Cell<u8>>; }
+    trait C { type M: for<'a> Uses<'a>; }
+    trait Uses<'a> { type T: Sync; }
+    trait Receiver { type Msg: Send; }
+    trait Actor { type Msg: Send; type Inbox: Receiver<Msg = Self::Msg>; type Many<U: Actor>: Receiver<Msg = Self::Msg>; }
+    trait Outer { type C; }
+    trait E: Outer<C: Sync> {}
+    trait F: Outer where Self::C: Shares<T = Cell<u8>> {}
+    trait G { type M<U: G>: E; }
+    trait H<X: Shares<T = Cell<u8>>> { fn f(); }
+}

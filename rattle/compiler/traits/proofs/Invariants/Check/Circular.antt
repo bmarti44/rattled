@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the loops of `rests_on_itself`.
+-- Changed by the Rattled project: the loops of `circle_of`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Circular {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -19,8 +19,8 @@ check-circular-has_implied_markers = record {
 abbrev pub check-circular-implied_by : goal.check-circular-implied_by-given {0}
 check-circular-implied_by = record { loop-next = λ now. Unit }
 
-abbrev pub check-circular-rests_on_itself : goal.check-circular-rests_on_itself-given {0}
-check-circular-rests_on_itself = record { loop-id = λ now. Unit }
+abbrev pub check-circular-circle_of : goal.check-circular-circle_of-given {0}
+check-circular-circle_of = record { loop-id = λ now. Unit }
 
 abbrev pub check-circular-reached_by : goal.check-circular-reached_by-given {0}
 check-circular-reached_by = record { loop-reached = λ now. Unit }
@@ -28,8 +28,8 @@ check-circular-reached_by = record { loop-reached = λ now. Unit }
 abbrev pub check-circular-add_impls_in : goal.check-circular-add_impls_in-given {0}
 check-circular-add_impls_in = record { loop-walk = λ now. Unit }
 
-abbrev pub check-circular-add_families : goal.check-circular-add_families-given {0}
-check-circular-add_families = record { loop-id = λ now. Unit }
+abbrev pub check-circular-add_inner : goal.check-circular-add_inner-given {0}
+check-circular-add_inner = record { loop-id = λ now. Unit }
 
 abbrev pub check-circular-families_of : goal.check-circular-families_of-given {0}
 check-circular-families_of = record { loop-part = λ now. Unit }
@@ -47,7 +47,22 @@ abbrev pub check-circular-impl-Walk-a-ends : goal.check-circular-impl-Walk-a-end
 check-circular-impl-Walk-a-ends = record { loop-self = λ now. Unit }
 
 abbrev pub check-circular-impl-Walk-a-finds_all : goal.check-circular-impl-Walk-a-finds_all-given {0}
-check-circular-impl-Walk-a-finds_all = record { loop-term = λ now. Unit }
+check-circular-impl-Walk-a-finds_all = record { loop-id = λ now. Unit }
+
+abbrev pub check-circular-impl-Walk-a-finds_stored :
+    goal.check-circular-impl-Walk-a-finds_stored-given {0}
+check-circular-impl-Walk-a-finds_stored = record { loop-term = λ now. Unit }
+
+abbrev pub check-circular-impl-Walk-a-promise_on_circle :
+    goal.check-circular-impl-Walk-a-promise_on_circle-given {0}
+check-circular-impl-Walk-a-promise_on_circle = record { loop-place = λ now. Unit }
+
+abbrev pub check-circular-impl-Walk-a-is_given_itself :
+    goal.check-circular-impl-Walk-a-is_given_itself-given {0}
+check-circular-impl-Walk-a-is_given_itself = record {
+  loop-reached = λ now. Unit;
+  loop-it = λ now. Unit;
+}
 
 abbrev pub check-circular-impl-Walk-a-find : goal.check-circular-impl-Walk-a-find-given {0}
 check-circular-impl-Walk-a-find = record { loop-_step = λ now. Unit }

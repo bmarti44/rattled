@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the loops of `unheld.rt`.
+-- Changed by the Rattled project: the loops of `unheld.rt` and `traits.rt`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Tables
+pub mod Traits
 pub mod Facts
 pub mod Witnesses
 pub mod Walk
@@ -188,6 +189,7 @@ pub from Rattle.borrowck.crate.invariants.Solution.Code {𝓁} use
 pub from Rattle.borrowck.crate.invariants.Solution.Objects {𝓁} use
     solution-objects-may_end_with, solution-objects-note_object, solution-objects-outlives_named,
     solution-objects-shorten_objects
+pub from Rattle.borrowck.crate.invariants.Traits {𝓁} use traits-require_parts
 pub from Rattle.borrowck.crate.invariants.Tables.Given {𝓁} use tables-given-row_of
 pub from Rattle.borrowck.crate.invariants.Tables.Lists {𝓁} use tables-lists-impl-Tables-type_of
 pub from Rattle.borrowck.crate.invariants.Tables.Table {𝓁} use tables-table-impl-Table-K-V-pad_past

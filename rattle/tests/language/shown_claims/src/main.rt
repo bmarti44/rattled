@@ -1,0 +1,103 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Traits whose equalities claim no more than their headers show.
+
+#![dialect(Rust)]
+
+use std::cell::Cell;
+use std::marker::PhantomData;
+
+trait Filter { fn keep(&self, x: u8) -> bool; }
+struct Above(u8);
+struct Both<A, B>(A, B);
+impl Filter for Above { fn keep(&self, x: u8) -> bool { x > self.0 } }
+impl<A: Filter, B: Filter> Filter for Both<A, B> {
+    fn keep(&self, x: u8) -> bool { self.0.keep(x) && self.1.keep(x) }
+}
+trait Chain: Filter { fn and(self, other: u8) -> impl Filter; }
+impl Chain for Above { fn and(self, other: u8) -> impl Filter { Both(self, Above(other)) } }
+
+fn call<C, F: Fn() -> C>(f: F) -> C { f() }
+fn last<X, I: Iterator<Item = X>>(items: I) -> Option<X> { items.last() }
+
+trait Storage { type Key; fn first(&self) -> Self::Key; }
+impl Storage for u8 { type Key = u8; fn first(&self) -> u8 { *self } }
+fn twice<K: Copy, S: Storage<Key = K>>(s: &S) -> [K; 2] { [s.first(); 2] }
+
+trait Shares { type T: Sync; }
+trait Lasts { type T: 'static; }
+trait Plain { type T; }
+struct Of<T>(PhantomData<T>);
+impl<X: Sync> Shares for Of<X> { type T = X; }
+impl<X: 'static> Lasts for Of<X> { type T = X; }
+impl<X> Plain for Of<X> { type T = X; }
+
+trait Shown {
+    type Item: 'static;
+    type Fixed: Shares<T = u8>;
+    type Given<U: Sync>: Shares<T = U>;
+    type Own: Lasts<T = Self::Item>;
+    type Unclaimed: Plain<T = Cell<u8>>;
+}
+impl Shown for u8 {
+    type Item = u16;
+    type Fixed = Of<u8>;
+    type Given<U: Sync> = Of<U>;
+    type Own = Of<u16>;
+    type Unclaimed = Of<Cell<u8>>;
+}
+fn shared<W: Shown>(x: <W::Given<u32> as Shares>::T) -> u32 { x }
+
+// These name one trait by two routes, and no bound here fixes a type.
+trait System { type Block: Send + Default; }
+trait First: System { fn first(&self) -> u8; }
+trait Second: System { fn second(&self) -> u8; }
+trait FirstTwo: First + Second {}
+trait SecondTwo: Second + First {}
+trait Top: FirstTwo {}
+trait OtherTop: SecondTwo {}
+trait WithRoot: FirstTwo + System {}
+trait RootFirst: System + SecondTwo {}
+trait Again: FirstTwo where <Self as System>::Block: Send {}
+trait Tops: Top + OtherTop {}
+trait Owns { type It: FirstTwo; type Same: Storage<Key = <Self::It as System>::Block>; }
+trait Clones { type Part: Clone; }
+trait Left<X>: Clones {}
+trait Right<X>: Clones {}
+trait Sides<X>: Left<X> + Right<X> {}
+trait Upper<X>: Sides<X> {}
+impl System for u8 { type Block = u8; }
+impl First for u8 { fn first(&self) -> u8 { 1 } }
+impl Second for u8 { fn second(&self) -> u8 { *self } }
+impl FirstTwo for u8 {}
+impl SecondTwo for u8 {}
+impl Top for u8 {}
+impl OtherTop for u8 {}
+impl WithRoot for u8 {}
+impl RootFirst for u8 {}
+impl Again for u8 {}
+impl Tops for u8 {}
+impl Owns for u16 { type It = u8; type Same = u8; }
+impl Clones for u8 { type Part = u16; }
+impl Left<u8> for u8 {}
+impl Right<u8> for u8 {}
+impl Sides<u8> for u8 {}
+impl Upper<u8> for u8 {}
+fn sum<T: Tops + WithRoot + RootFirst + Again>(it: &T) -> u8 {
+    let _block = <T as System>::Block::default();
+    it.first() + it.second()
+}
+fn owned<T: Owns>(it: &T::It, same: &T::Same) -> (u8, <T::It as System>::Block) { (it.second(), same.first()) }
+fn copy_of<X, T: Upper<X>>(it: &T::Part) -> T::Part { it.clone() }
+
+fn main() {
+    assert_eq!((sum(&2u8), owned::<u16>(&3, &4)), (3, (3, 4)));
+    assert_eq!(copy_of::<u8, u8>(&5), 5);
+    let filter = Above(3).and(5);
+    assert!(filter.keep(6) && !filter.keep(4));
+    assert_eq!(call(|| 7), 7);
+    assert_eq!(last([1, 2, 3].into_iter()), Some(3));
+    assert_eq!(twice(&9u8), [9, 9]);
+    assert_eq!(shared::<u8>(5), 5);
+}

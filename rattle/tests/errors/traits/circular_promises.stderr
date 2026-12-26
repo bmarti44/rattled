@@ -1,0 +1,31 @@
+error: this impl leads to an impl of `app::lib::IsU8` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own
+  --> circular_promises.rt:26:5
+   |
+26 |     impl Has<Cell<u8>> for Key { type C = Tag<Key>; }
+   |     ^
+
+error: this impl leads to an impl of `app::lib::IsU8` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own
+  --> circular_promises.rt:38:5
+   |
+38 |     impl A for Key { type M = Tag<Of<Key>>; }
+   |     ^
+
+error: this impl leads to an impl of `app::by_a_supertrait::Zero` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own
+  --> circular_promises.rt:48:5
+   |
+48 |     unsafe impl Plain for S {}
+   |     ^
+
+error: this impl leads to an impl of `app::by_a_ghost::IsU8` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own
+  --> circular_promises.rt:60:5
+   |
+60 |     impl Has<Cell<u8>> for Key { type C = Tag<Key>; }
+   |     ^
+
+error: the proof of this impl's bounds has no end, or is too large, and it leads to an impl of `app::lib::IsU8`, so nothing may show what that promises; give one type on the way an impl of its own
+  --> circular_promises.rt:71:5
+   |
+71 |     impl<T: Plain> Has<Cell<u8>> for Key<T> { type C = Tag<Key<Key<T>>>; }
+   |     ^
+
+found 5 errors

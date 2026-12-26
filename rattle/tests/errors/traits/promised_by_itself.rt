@@ -1,0 +1,107 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// `unsafe` code relies on what an `unsafe trait` promises, and proofs on a trait's ghost members. An impl may take a
+// generic associated type or a returned `impl Trait` from the arguments that it gets, and one of those could be itself.
+
+mod lib {
+    use std::marker::PhantomData;
+    /// # Safety
+    ///
+    /// If this has a value, `X` is `u8`.
+    pub unsafe trait IsU8<X> {}
+    unsafe impl IsU8<u8> for () {}
+    pub fn view<C: IsU8<X>, X>(x: &X) -> &u8 { unsafe { &*(x as *const X as *const u8) } }
+    pub trait Has<X> { type C: IsU8<X>; }
+    pub struct Tag<K>(PhantomData<K>);
+    // SAFETY: `K::C` shows it.
+    unsafe impl<K: Has<X>, X> IsU8<X> for Tag<K> {}
+    pub struct Of<F>(PhantomData<F>);
+    // SAFETY: `R` shows it.
+    unsafe impl<F: Fn() -> R, R: IsU8<X>, X> IsU8<X> for Of<F> {}
+    pub fn of<F>(_: F) -> Of<F> { Of(PhantomData) }
+
+    /// # Safety
+    ///
+    /// No type has it.
+    pub unsafe trait Never {}
+    /// Its ghost member says that `X` is `u8`.
+    pub trait Same<X> { ghost same: { X → u8 }; }
+    /// # Safety
+    ///
+    /// `T` is `u8`.
+    pub unsafe trait Byte { type T; }
+    pub trait Holds { type T; type P: IsU8<Self::T>; }
+}
+
+mod by_an_argument {
+    use super::lib::{Has, IsU8, Tag, view};
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    struct S;
+    struct Key<K>(PhantomData<K>);
+    trait A { type M<U: A>: IsU8<Cell<u8>>; }
+    impl<U: A> Has<Cell<u8>> for Key<U> { type C = U::M<U>; }
+    impl A for S { type M<U: A> = Tag<Key<U>>; }
+    fn by<U: A>(x: &Cell<u8>) -> &u8 { view::<U::M<U>, Cell<u8>>(x) }
+    fn bad(x: &Cell<u8>) -> &u8 { by::<S>(x) }
+}
+
+mod without_an_argument {
+    use super::lib::{Byte, Never, Same};
+    use std::cell::Cell;
+    trait A { type M<U: A>: Never; }
+    trait B { type M<U: B>: Byte<T = Cell<u8>>; }
+    trait C { type M<U: C>: Same<Cell<u8>>; }
+    trait D { type M<U>: Never where U: D; }
+}
+
+mod inside_the_bound {
+    use super::lib::{Has, Holds, Never};
+    use std::cell::Cell;
+    trait A { type M<U: A>: Holds<T = Cell<u8>>; }
+    trait B { type M<X, U: B>: Has<X>; }
+    trait More<X>: Has<X> {}
+    trait C { type M<X, U: C>: More<X>; }
+    trait Gives { type N<U>: Never; }
+    trait D { type M<U: D>: Gives; }
+}
+
+mod by_a_returned_type {
+    use super::lib::{IsU8, Never, of};
+    use std::cell::Cell;
+    trait A { fn m<U: A>() -> impl IsU8<Cell<u8>>; }
+    struct S;
+    impl A for S { fn m<U: A>() -> impl IsU8<Cell<u8>> { of(U::m::<U>) } }
+    trait B { fn m(&self, other: impl B) -> impl Never; }
+}
+
+mod by_two_traits {
+    use super::lib::Never;
+    trait A { type M<U: B>: Never; }
+    trait B: A {}
+    trait C { type M<U: D>: Never; }
+    trait D { type T: C; }
+    trait E { type M<U: F>: Never; }
+    trait F { type N<V: E>; }
+    trait G { fn m<U: H>() -> impl Never; }
+    trait H { fn n(&self, other: impl G) -> impl Copy; }
+}
+
+mod of_a_lifetime {
+    unsafe trait IsStatic<'a> {}
+    trait A<'a> { type M<U: A<'a>>: IsStatic<'a>; }
+}
+
+mod fine {
+    use super::lib::{Has, Holds, IsU8, Never, view};
+    trait A { type M: IsU8<u8>; type N: Holds<T = u8>; type O<X>: From<X>; type P<X>: Fn(X) -> X; }
+    trait B { type M<X>: Into<X> + PartialEq<X>; fn make<X>(x: X) -> impl Iterator<Item = X>; }
+    fn at<C: Has<X>, X>(x: &X) -> &u8 { view::<C::C, X>(x) }
+    trait D { type M<U>; }
+    fn by_a_clause<C: D>(x: &u8) -> &u8 where C::M<u8>: IsU8<u8> { view::<C::M<u8>, u8>(x) }
+    trait Other { type T: Never; }
+    trait E { type M<'a, U: Other>: Never; type N<U: E>: Clone; fn m(&self) -> impl Never; }
+}

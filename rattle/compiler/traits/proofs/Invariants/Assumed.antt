@@ -1,8 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the module `Claims`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Assumed {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Claims
 pub mod Supertraits
 pub mod Lookup
 pub mod Inner

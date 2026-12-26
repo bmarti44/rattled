@@ -1,0 +1,31 @@
+error: a supertrait, or the bound of an associated type, needs an impl of `A`
+  --> circular_names.rt:20:5
+   |
+20 |     impl B for S as N {}
+   |     ^
+
+error: a supertrait, or the bound of an associated type, needs an impl of `A`
+  --> circular_names.rt:29:5
+   |
+29 |     impl B for S as N {}
+   |     ^
+
+error: a supertrait, or the bound of an associated type, needs an impl of `A`
+  --> circular_names.rt:38:5
+   |
+38 |     impl B for S as N {}
+   |     ^
+
+error: a supertrait, or the bound of an associated type, needs an impl of `A`
+  --> circular_names.rt:46:5
+   |
+46 |     impl B for S as N {}
+   |     ^
+
+error: a supertrait, or the bound of an associated type, needs an impl of `Checked`
+  --> circular_names.rt:54:5
+   |
+54 |     impl A for S as N {}
+   |     ^
+
+found 5 errors

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `require_promises` can go into the bounds on associated types.
 
 //! A trait's lifetime bounds, such as `trait Any: 'static`, hold wherever a witness of it is given.
 //!
@@ -21,6 +22,7 @@ use crate::families::Clauses;
 use crate::families::openings::{note_subject, starts_opened};
 use crate::families::projections::{assumed_projection, pop_assumed, promise_at_any_lifetimes};
 use crate::ids::{EvidenceId, OriginId};
+use crate::origins::static_origin;
 use crate::regions::terms::{Frame, Next, OnDone, OnEvidence, Task, Value};
 use crate::regions::{Regions, Relations};
 use crate::signature::{Requiring, assume_origin};
@@ -68,8 +70,9 @@ pub enum Promises {
 
 // Requiring
 
-/// Those of the trait that the witness shows, and of its supertraits.
-pub fn require_promises(relations: &mut Relations, scope: &Scope<'_>, id: EvidenceId)
+/// Those of the trait that the witness shows, and of its supertraits. With `deep`, also those of the bounds on
+/// their associated types.
+pub fn require_promises(relations: &mut Relations, scope: &Scope<'_>, id: EvidenceId, deep: bool)
     requires serves { Serves scope.now relations.old.tables }
     requires ids { HasEvidence relations.old.tables id }
     ensures { Grows relations.old.tables relations.new.tables }
@@ -82,17 +85,23 @@ pub fn require_promises(relations: &mut Relations, scope: &Scope<'_>, id: Eviden
 
     // Each witness on the way down, with the next of its parts to try.
     let mut path = Stack::new();
-    path.push((id, 0));
-    while let Some((whole, index)) = path.pop() {
+    path.push(((id, 0), deep));
+    while let Some(((whole, index), enters_types)) = path.pop() {
         let trait_id = relations.tables.evidence(whole).trait_id;
         if index >= scope.items.part_count(trait_id) {
             continue;
         }
-        path.push((whole, index + 1));
-        if is_promising(relations, scope, whole, index, true) {
+        path.push(((whole, index + 1), enters_types));
+        let is_supertrait = !enters_types || scope.items.is_supertrait(trait_id, index);
+        if is_promising(relations, scope, whole, index, is_supertrait) {
             let part = relations.part_evidence(scope, whole, index);
+            // A bound under a `for<..>` has to hold at each lifetime, and it asks the most at `'static`.
+            let mut binder = relations.tables.evidence(part).of.binder;
+            while deep && let Some(origin) = binder.pop_front() {
+                relations.flow(origin, static_origin());
+            }
             require_of_trait(relations, scope, part);
-            path.push((part, 0));
+            path.push(((part, 0), enters_types && is_supertrait));
         }
     }
 }

@@ -1,0 +1,68 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A trait's own bounds can't fix a generic associated type that promises a trait that counts, or a lifetime.
+// Some of these only claim what is true, so the rule is too strict for them.
+
+mod of_a_marker {
+    use std::cell::Cell;
+    trait Lend { type Item<'a>: Sync; }
+    trait A { type M<U: A>: for<'a> Lend<Item<'a> = Cell<&'a u8>>; }
+}
+
+mod too_strict {
+    trait Lend { type Item<'a>: Sync; }
+    trait A { type S: for<'a> Lend<Item<'a> = &'a u8>; }
+}
+
+mod of_a_lifetime {
+    trait Lend { type Item<'a>: 'static; }
+    trait A { type M<X, U: A>: for<'a> Lend<Item<'a> = X>; }
+}
+
+mod of_a_trait_that_lasts {
+    trait Long: 'static { fn f(); }
+    trait Lend { type Item<'a>: Long; }
+    trait A { type M<U: A>: for<'a> Lend<Item<'a> = u8>; }
+}
+
+mod inside_the_bound {
+    trait Weigh { type W; fn f(); }
+    trait Lend { type Item<'a>: Weigh<W: Sync>; }
+    trait A { type M<U: A>: for<'a> Lend<Item<'a> = u8>; }
+}
+
+mod inside_the_trait_of_the_bound {
+    trait Weigh { type W: Sync; fn f(); }
+    trait Lend { type Item<'a>: Weigh; }
+    trait A { type M<U: A>: for<'a> Lend<Item<'a> = u8>; }
+}
+
+mod of_a_supertrait {
+    trait Lend { type Item<'a>: Sync; }
+    trait More: Lend {}
+    trait A { type M<U: A>: for<'a> More<Item<'a> = u8>; }
+}
+
+mod of_an_inner_bound {
+    trait Lend { type Item<'a>: Sync; }
+    trait Outer { type C: Lend; }
+    trait A { type M<U: A>: Outer<C: for<'a> Lend<Item<'a> = u8>>; }
+}
+
+// These promise nothing of the kind, or the bound isn't a trait's own.
+
+mod fine {
+    use std::cell::Cell;
+    trait Say { fn f(); }
+    impl Say for u8 { fn f() {} }
+    trait Lend { type Item<'a>; }
+    trait Told { type Item<'a>: Say; }
+    trait Shared { type Item<'a>: Sync; }
+    trait A { type S: for<'a> Lend<Item<'a> = &'a Cell<u8>>; type T: for<'a> Told<Item<'a> = u8>; }
+    trait B { type S: Shared; }
+    fn by_a_clause<C: B>(_: C) where C::S: for<'a> Shared<Item<'a> = &'a u8> {}
+    fn first<S: for<'a> Shared<Item<'a> = &'a u8>>(_: S) {}
+}

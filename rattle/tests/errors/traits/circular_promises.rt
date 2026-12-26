@@ -1,0 +1,72 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// Each of these impls leads to one of an `unsafe` trait, or of a trait with a ghost member, that rests on itself.
+
+mod lib {
+    use std::marker::PhantomData;
+    /// # Safety
+    ///
+    /// If this has a value, `X` is `u8`.
+    pub unsafe trait IsU8<X> {}
+    unsafe impl IsU8<u8> for () {}
+    pub fn view<C: IsU8<X>, X>(x: &X) -> &u8 { unsafe { &*(x as *const X as *const u8) } }
+    pub trait Has<X> { type C: IsU8<X>; }
+    pub struct Tag<K>(PhantomData<K>);
+    // SAFETY: `K::C` shows it.
+    unsafe impl<K: Has<X>, X> IsU8<X> for Tag<K> {}
+}
+
+mod by_a_plain_type {
+    use super::lib::{Has, Tag, view};
+    use std::cell::Cell;
+    struct Key;
+    impl Has<Cell<u8>> for Key { type C = Tag<Key>; }
+    fn bad(x: &Cell<u8>) -> &u8 { view::<Tag<Key>, Cell<u8>>(x) }
+}
+
+mod by_two_types {
+    use super::lib::{Has, IsU8, Tag, view};
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    struct Key;
+    struct Of<K>(PhantomData<K>);
+    trait A { type M: IsU8<Cell<u8>>; }
+    impl<K: A> Has<Cell<u8>> for Of<K> { type C = K::M; }
+    impl A for Key { type M = Tag<Of<Key>>; }
+    fn by<K: A>(x: &Cell<u8>) -> &u8 { view::<K::M, Cell<u8>>(x) }
+    fn bad(x: &Cell<u8>) -> &u8 { by::<Key>(x) }
+}
+
+mod by_a_supertrait {
+    unsafe trait Zero {}
+    unsafe trait Plain: Zero {}
+    unsafe impl<T: Plain> Zero for T {}
+    struct S;
+    unsafe impl Plain for S {}
+}
+
+mod by_a_ghost {
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    /// Its ghost member says that `X` is `u8`.
+    trait IsU8<X> { ghost same: { X → u8 }; }
+    trait Has<X> { type C: IsU8<X>; }
+    struct Tag<K>(PhantomData<K>);
+    impl<K: Has<X>, X> IsU8<X> for Tag<K> { ghost same = { K-C-IsU8.same }; }
+    struct Key;
+    impl Has<Cell<u8>> for Key { type C = Tag<Key>; }
+}
+
+mod without_end {
+    use super::lib::{Has, Tag};
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    trait Plain {}
+    struct Key<T>(PhantomData<T>);
+    impl Plain for u8 {}
+    impl<T: Plain> Plain for Key<T> {}
+    impl<T: Plain> Has<Cell<u8>> for Key<T> { type C = Tag<Key<Key<T>>>; }
+}

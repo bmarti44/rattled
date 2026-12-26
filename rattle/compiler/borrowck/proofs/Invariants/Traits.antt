@@ -1,0 +1,15 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Traits {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.borrowck.specs.Ids.Tables use Grows
+use Rattle.borrowck.crate.given {𝓁} as goal
+use Rattle.goal_lemmas.specs.Loops as loops
+
+abbrev pub traits-require_parts : goal.traits-require_parts-given {0}
+traits-require_parts = record {
+  loop-index = λ now.
+      loops.Counted now.index-iterator-initial now.index-iterator
+        λ index-index. Grows now.relations-initial.old.tables now.relations.old.tables;
+}

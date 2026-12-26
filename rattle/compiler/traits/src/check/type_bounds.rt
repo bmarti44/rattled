@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `?Sized` parameters that are passed on. Another check reads the bounds.
+// Changed by the Rattled project: `?Sized` parameters that are passed on. Other checks read the bounds.
 
 //! A header that names a struct or an enum has to meet that type's bounds, as a body does. A bound
 //! has to meet those on its trait's parameters. And a `?Sized` parameter can't be the argument for one that
@@ -377,7 +377,7 @@ fn is_unwritten_impl(item: &Item) -> bool {
 }
 
 /// Adds the goal that a bound holds, and gives its witness.
-fn require(inference: &mut Inference, bound: Ty, goals: &mut Vec<Goal>) -> Ty
+pub(crate) fn require(inference: &mut Inference, bound: Ty, goals: &mut Vec<Goal>) -> Ty
     requires { Has inference.old.table bound }
     ensures keeps { AddsNothing inference.old.table inference.new.table }
     ensures goals { AddsGoals inference.new.table goals.old goals.new }

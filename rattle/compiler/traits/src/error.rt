@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an impl can owe a proof; `?Sized` parameters that are passed on.
+// Changed by the Rattled project: an impl can owe a proof; `?Sized` parameters that are passed on; what a trait claims.
 
 use crate::Mixing;
 use base::ItemId;
@@ -108,6 +108,13 @@ pub enum Error {
     CopyWithoutClone,
     CloneOfReference,
     CircularWitness,
+
+    /// An impl on that circle is of this trait, which is `unsafe` or needs a proof.
+    CircularPromise(ItemId),
+
+    /// The impl's witnesses lead to others without end, or to too many, and one of them is of such a trait.
+    EndlessPromise(ItemId),
+
     UnpinAtSomeLifetimes,
 
     /// A thread local starts as zeros and is never dropped, but its type isn't plain.
@@ -127,6 +134,22 @@ pub enum Error {
 
     /// A bound names a trait with an argument that doesn't meet the trait's own bound.
     UnmetTraitBound,
+
+    /// A bound in a trait's header gives `asking` a type that has to have `needed`, and nothing in the header
+    /// shows that. The type is an associated type of `owner`, or else a parameter, if it has an index.
+    UnshownClaim {
+        asking: ItemId,
+        needed: ItemId,
+        owner: Option<ItemId>,
+        index: Option<u32>,
+    },
+
+    /// A bound in a trait's header fixes this generic associated type, which promises that trait or a lifetime.
+    FixedFamily(ItemId, Option<ItemId>),
+
+    /// The bounds of a generic associated type, or of an `impl Trait` that a trait's method returns, lead to this
+    /// trait, which is `unsafe` or needs a proof. And those on its own parameters lead back to where it is declared.
+    PromiseByItself(ItemId),
 
     /// A header's type needs a binding, such as `Item = u8`, that doesn't hold.
     UnmetBinding,

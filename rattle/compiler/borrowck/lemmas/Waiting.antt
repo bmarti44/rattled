@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `HasWitness` is about what `require_promises` puts on its path.
 
 -- What holds of each item that a loop has yet to take from its list.
 
@@ -21,6 +22,7 @@ from Rattle.types.specs.Table use Has
 from Rattle.types.types use table-Ty as Ty
 from RattleLemmas.Proofs.Quantifiers use All-cons, All_weaken
 from RattleLemmas.Quantifiers use All
+from std.Bool use Bool
 from std.List use List, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -55,8 +57,8 @@ AwaitsPart scope tables it = IsCompound scope tables it × (it.next + 1 < 2 ^ 64
 abbrev pub IsOnPath : Scope → Sizes → ℕ × ℕ × ℕ → Type 0
 IsOnPath scope tables it = IsShownBy scope tables it.0 it.1
 
-abbrev pub HasWitness : Sizes → ℕ × ℕ → Type 0
-HasWitness tables it = HasEvidence tables it.0
+abbrev pub HasWitness : Sizes → (ℕ × ℕ) × Bool → Type 0
+HasWitness tables it = HasEvidence tables it.0.0
 
 abbrev pub HasArguments : Sizes → IdRange Argument → Type 0
 HasArguments tables it = it.end ≤ tables.arguments
@@ -84,7 +86,7 @@ mod _ (old new : Sizes) (grows : Grows old new) where
         λ _ (state, next). (grind only (grows, state), next)
 
   pub still_has_witnesses :
-      (all : List (ℕ × ℕ)) → All (HasWitness old) all → All (HasWitness new) all
+      (all : List ((ℕ × ℕ) × Bool)) → All (HasWitness old) all → All (HasWitness new) all
   still_has_witnesses =
       All_weaken (HasWitness old) (HasWitness new) λ _ has. omega only (grows.0.0.0, has)
 

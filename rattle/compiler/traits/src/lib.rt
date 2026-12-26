@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `?Sized` parameters that are passed on, and an impl with a name
-// is used only where the name is written.
+// Changed by the Rattled project: `?Sized` parameters that are passed on, an impl with a name
+// is used only where the name is written, and a trait shows what its own bounds claim.
 
 //! Finding witnesses and associated types, and checking impls.
 //!
@@ -40,9 +40,9 @@ mod unclosed;
 
 pub use built_in::{ByHead, rule_for_head};
 pub use entry::{
-    CheckedSolver as Solver, add_witnesses, check_binders, check_derived, check_families,
-    check_item, check_shadowing, check_type_bounds, find_witnesses, with_field_witnesses,
-    with_sync_witness,
+    CheckedSolver as Solver, add_witnesses, check_binders, check_circles, check_claims,
+    check_derived, check_families, check_item, check_shadowing, check_type_bounds, find_witnesses,
+    own_claims, with_field_witnesses, with_sync_witness,
 };
 pub use error::{Error, Lack};
 pub use impls::Impls;
@@ -56,6 +56,7 @@ pub use unclosed::{has_types, is_condition, may_match, may_overlap};
 
 /// What takes a proof in place of a test.
 pub mod proved {
+    pub use crate::assumed::claims::{check_claims, own_claims};
     pub use crate::assumed::is_condition;
     pub use crate::bounds::are_equal;
     pub use crate::check::binders::check_binders;

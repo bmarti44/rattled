@@ -1,0 +1,152 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Traits {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.borrowck.crate.needs {𝓁} as goal
+from Rattle.borrowck.specs.Ids.Tables use Grows, world
+from Rattle.borrowck.specs.Internal.Known.Scopes use IsComplete
+from Rattle.borrowck.specs.Lemmas.Homes use reads_item
+from Rattle.borrowck.specs.Lemmas.OnEvidence.Filling use complete_later, grows_then
+from Rattle.borrowck.specs.Lemmas.OnEvidence.Parts use same_world, shows_later
+from Rattle.borrowck.specs.Lemmas.OnEvidence.Places use sees_world
+from Rattle.borrowck.specs.Lemmas.Reading use is_home, part_is_bound
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.known.specs.Lemmas.Kinded use is_usable
+from Rattle.known.specs.Lemmas.Roles use is_for_at
+from Rattle.known.specs.Roles use plain
+from Rattle.known.specs.Scopes use reach, seen
+from Rattle.known.specs.World use is_reached
+from Rattle.types.specs.Checks.Tested use is_marked
+from Rattle.types.specs.Closure.Mentions use parts_of
+from Rattle.types.types use item-Part as Part
+from RattleLemmas.Proofs.Rules use common_steps, elements
+from RattleLemmas.Tests use IsTrue
+from native.List use get_elem?
+from std.List use ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some as Some
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub traits-impl-Scratch-check_trait-of_item-scope-requires :
+    goal.traits-impl-Scratch-check_trait-of_item-scope-requires-goal
+unfolding is_reached
+traits-impl-Scratch-check_trait-of_item-scope-requires known =
+    let items = known.in-Some.field-0 in
+    let (same_items, same_marks, no_local) = rw known.in-Some.is at known.of_crate.ensures.value in
+    let marked = known.reach.ensures.marked known.if-is_reached.is in
+    let reached : IsTrue (
+        is_reached items.items.now items.marks.now.value items.local.now known.args.id) =
+      grind only (marked, same_items, same_marks, known.reach.ensures.items) in
+    is_usable items.items.now items.marks.now.value items.local.now
+      known.ranges-items.items-invariant.is_sound known.args.id known.in-Some-find.field-0.now
+      (sym (rw known.in-Some-find.is at known.find.ensures.found)) reached
+
+pub traits-impl-Scratch-check_trait-returns-clause-own :
+    goal.traits-impl-Scratch-check_trait-returns-clause-own-goal
+traits-impl-Scratch-check_trait-returns-clause-own known =
+    grind (usual, elements)
+
+pub traits-require_parts-bound_in-shown-requires-clause-bound :
+    goal.traits-require_parts-bound_in-shown-requires-clause-bound-goal
+traits-require_parts-bound_in-shown-requires-clause-bound known =
+    let scope = known.args.scope.now in
+    let tables = known.borrow-trait_instance.new.tables in
+    let found = rw known.in-Some-part_bound.is at known.part_bound.ensures in
+    let (item, described, table, generics) = found.home in
+    let earlier =
+      grows_then _ _ _ known.evidence_of-whole.ensures.grows known.loop-index.invariant.holds in
+    let same : world tables ≡ seen scope =
+      same_world known.args.relations.old.tables tables
+        (grows_then _ _ _ earlier known.trait_instance-instance.ensures.grows)
+      ∙ sees_world scope known.args.relations.old.tables known.requires.serves.0 in
+    let listed : get_elem? (parts_of item.kind) known.in-Some.field-0.now
+        ≡ Some (Part.Witness known.in-Some-part_bound.field-0.1) =
+      rw described.0 at found.part in
+    rw (same, table, generics) (part_is_bound _ item described.1 _ _ listed).1
+
+pub traits-require_parts-bound_in-shown-requires-clause-fits :
+    goal.traits-require_parts-bound_in-shown-requires-clause-fits-goal
+traits-require_parts-bound_in-shown-requires-clause-fits known =
+    let scope = known.args.scope.now in
+    let tables = known.borrow-trait_instance.new.tables in
+    let trait = known.evidence-trait_id.result.trait_id in
+    let home = known.in-Some-part_bound.field-0.0 in
+    let bound = known.in-Some-part_bound.field-0.1 in
+    let found = rw known.in-Some-part_bound.is at known.part_bound.ensures in
+    let (item, described, table, generics) = found.home in
+    let later = known.loop-index.invariant.holds in
+    let earlier = grows_then _ _ _ known.evidence_of-whole.ensures.grows later in
+    let same : world tables ≡ seen scope =
+      same_world known.args.relations.old.tables tables
+        (grows_then _ _ _ earlier known.trait_instance-instance.ensures.grows)
+      ∙ sees_world scope known.args.relations.old.tables known.requires.serves.0 in
+    let (count, (_, lifetimes, binder, depth), full, own) =
+      known.trait_instance-instance.ensures.suits trait
+        (shows_later _ _ later _ _ known.evidence-trait_id.ensures.shows) in
+    (reads_item tables known.trait_instance-instance.result trait home bound
+      (rw same (is_home (reach scope) trait item home described table generics))
+      found.declared found.reads.1
+      (omega only count, lifetimes, binder, depth) full own).0
+
+pub traits-require_parts-bound_in-shown-requires-clause-supplies :
+    goal.traits-require_parts-bound_in-shown-requires-clause-supplies-goal
+traits-require_parts-bound_in-shown-requires-clause-supplies known =
+    let scope = known.args.scope.now in
+    let tables = known.borrow-trait_instance.new.tables in
+    let trait = known.evidence-trait_id.result.trait_id in
+    let home = known.in-Some-part_bound.field-0.0 in
+    let bound = known.in-Some-part_bound.field-0.1 in
+    let found = rw known.in-Some-part_bound.is at known.part_bound.ensures in
+    let (item, described, table, generics) = found.home in
+    let later = known.loop-index.invariant.holds in
+    let earlier = grows_then _ _ _ known.evidence_of-whole.ensures.grows later in
+    let same : world tables ≡ seen scope =
+      same_world known.args.relations.old.tables tables
+        (grows_then _ _ _ earlier known.trait_instance-instance.ensures.grows)
+      ∙ sees_world scope known.args.relations.old.tables known.requires.serves.0 in
+    let (count, (_, lifetimes, binder, depth), full, own) =
+      known.trait_instance-instance.ensures.suits trait
+        (shows_later _ _ later _ _ known.evidence-trait_id.ensures.shows) in
+    (reads_item tables known.trait_instance-instance.result trait home bound
+      (rw same (is_home (reach scope) trait item home described table generics))
+      found.declared found.reads.1
+      (omega only count, lifetimes, binder, depth) full own).1
+
+pub traits-require_parts-set_type-requires-clause-plain :
+    goal.traits-require_parts-set_type-requires-clause-plain-goal
+traits-require_parts-set_type-requires-clause-plain known =
+    elim known.matches!match-argument.branch [
+      | inl way ↦
+          is_for_at _ _ plain (rw way.matches!in-Type.is at known.matches!argument.ensures).role
+      | inr way ↦ absurd (cc only (way.value-is, known.if-matches.is))
+    ]
+
+pub traits-require_parts-push_evidence-part-requires-clause-complete :
+    goal.traits-require_parts-push_evidence-part-requires-clause-complete-goal
+traits-require_parts-push_evidence-part-requires-clause-complete known =
+    let shown = known.bound_in-shown.result.0 in
+    let complete = known.bound_in-shown.ensures.complete in
+    let later : IsComplete known.if-matches.relations-tables shown =
+      elim known.if-matches.branch [
+        | inl way ↦
+            rw way.relations-tables-is
+              (complete_later _ _ shown way.set_type.ensures.value complete)
+        | inr way ↦ rw way.relations-tables-is complete
+      ] in
+    let (_, arguments, _, _, _) = known.new-of.ensures.value in
+    record {
+      arguments = rw arguments later.arguments;
+      values = later.values;
+      source = tt;
+    }
+
+pub traits-require_parts-loop-index-preserved : goal.traits-require_parts-loop-index-preserved-goal
+traits-require_parts-loop-index-preserved known =
+    let index-loop = known.loop-index.invariant in
+    let index-steps : known.loop-index.index-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step index-loop index-steps
+      (first_of (grind_qf, grind usual, grind (usual, elements), grind (usual, common_steps)))

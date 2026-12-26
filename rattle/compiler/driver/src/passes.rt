@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `check_promised_lifetimes` says how to check the bodies.
+// Changed by the Rattled project: `check_promised_lifetimes` says how to check the bodies, and a
+// trait shows the lifetimes that its own bounds claim.
 
 //! Takes one item through the front end.
 
@@ -44,7 +45,7 @@ use elaborate::Elaborated;
 pub(crate) use failures::solver_error;
 use failures::{
     derive_failure, elaboration_failure, lowering, next_promotion, refuse_flaw, refused, solved,
-    solver_failure,
+    solver_failure, unshown,
 };
 use field_order::Orders;
 pub(crate) use headers::{IllFormed, checked_header};
@@ -548,6 +549,12 @@ fn check_declaration(
             .map_err(|error| refused(item.id(), error))?
     {
         return Err(refused(item.id(), borrowck::Error::MissingClause));
+    }
+    let claims = traits::own_claims(items, item.id());
+    if !claims.is_empty()
+        && let Some((at, error)) = scratch.borrowck.check_trait(tested, item.id(), &claims).first()
+    {
+        return Err(unshown(*at, *error));
     }
     let found = traits::with_field_witnesses(
         items,

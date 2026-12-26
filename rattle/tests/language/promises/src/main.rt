@@ -1,0 +1,115 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The comparisons have laws, but their impls may be on a circle: a proof can't use a law that comes from one, and
+//! `unsafe` code may not rely on a safe trait.
+
+#![allow(unproved_code)]
+
+use core::marker::PhantomData;
+
+trait Config {
+    type Event: Eq;
+}
+
+#[derive(Drop)]
+struct Event<T> {
+    id: u8,
+    of: PhantomData<T>,
+}
+
+unsafe impl<T: Config> PartialEq for Event<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+unsafe impl<T: Config> Eq for Event<T> {}
+
+#[derive(Drop)]
+struct Runtime;
+
+impl Config for Runtime {
+    type Event = Event<Runtime>;
+}
+
+fn are_same<T: Config>(left: &T::Event, right: &T::Event) -> bool {
+    left == right
+}
+
+trait Parser {
+    type Output: Eq;
+    type Or<P: Parser>: Parser;
+
+    fn answer(&self) -> Self::Output;
+}
+
+#[derive(Drop)]
+struct Byte;
+
+#[derive(Drop)]
+struct Either<A, B>(PhantomData<(A, B)>);
+
+impl Parser for Byte {
+    type Output = u8;
+    type Or<P: Parser> = Either<Byte, P>;
+
+    fn answer(&self) -> u8 {
+        4
+    }
+}
+
+impl<A: Parser, B: Parser> Parser for Either<A, B> {
+    type Output = bool;
+    type Or<P: Parser> = Either<Either<A, B>, P>;
+
+    fn answer(&self) -> bool {
+        true
+    }
+}
+
+// Each of these impls has the other one, but not from a bound of its own. So it vouches for its members itself.
+trait Part<K: Kit> {
+    ghost size: { ℕ };
+}
+
+trait Kit: Part<Self> {
+    ghost count: { ℕ };
+
+    fn pieces(&self) -> u8;
+}
+
+impl Part<Byte> for Byte {
+    ghost size = { 0 };
+}
+
+impl Kit for Byte {
+    ghost count = { 3 };
+
+    fn pieces(&self) -> u8 {
+        3
+    }
+}
+
+impl<A: Parser, B: Parser> Part<Either<A, B>> for Either<A, B> {
+    ghost size = { 0 };
+}
+
+impl<A: Parser, B: Parser> Kit for Either<A, B> {
+    ghost count = { 2 };
+
+    fn pieces(&self) -> u8 {
+        2
+    }
+}
+
+fn pieces<K: Kit>(kit: &K) -> u8 {
+    kit.pieces()
+}
+
+fn main() -> u8 {
+    let (left, right) = (Event { id: 1, of: PhantomData }, Event { id: 1, of: PhantomData });
+    let either = Either::<Byte, Byte>(PhantomData);
+    let is_right = either.answer() && pieces(&either) == 2 && pieces(&Byte) == 3;
+    if are_same::<Runtime>(&left, &right) && is_right { Byte.answer() | 1 } else { 0 }
+}

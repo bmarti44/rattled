@@ -1,0 +1,67 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// A named impl can't have what its trait asks for from itself either, but may have it from other names.
+
+/// # Safety
+///
+/// Code relies on it.
+unsafe trait Checked {}
+
+/// An impl of it can have a name.
+trait Bare {}
+
+mod by_itself {
+    use super::Bare;
+    trait A: Bare {}
+    trait B: A {}
+    struct S;
+    impl<W: B> A for W {}
+    impl B for S as N {}
+}
+
+mod by_two_names {
+    use super::Bare;
+    trait A: Bare {}
+    trait B: A {}
+    struct S;
+    impl<W: B> A for W as M {}
+    impl B for S as N {}
+}
+
+mod of_an_unsafe_trait {
+    use super::Checked;
+    trait A: Checked {}
+    trait B: A {}
+    struct S;
+    impl<W: B> A for W {}
+    impl B for S as N {}
+}
+
+mod of_a_marker {
+    trait A: Sync {}
+    trait B: A {}
+    struct S(*const u8);
+    impl<W: B> A for W {}
+    impl B for S as N {}
+}
+
+mod with_nothing_to_show {
+    use super::Checked;
+    trait A: Checked {}
+    trait B: A {}
+    struct S;
+    impl A for S as N {}
+    impl B for S as N {}
+}
+
+mod fine {
+    use super::{Bare, Checked};
+    trait A: Bare + Checked {}
+    trait B: A {}
+    struct S;
+    unsafe impl Checked for S {}
+    impl Bare for S as N {}
+    impl A for S as N {}
+    impl B for S as N {}
+}

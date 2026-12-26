@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: constants that read a static with a cell, `?Sized` parameters
-// that are passed on, where a variable was pinned before a write, and a `--` that only looks like the
-// start of a comment.
+// that are passed on, where a variable was pinned before a write, a `--` that only looks like the
+// start of a comment, and what a trait's own bounds claim.
 
 //! What can be wrong with a crate.
 
@@ -11,7 +11,7 @@ use crate::macros::ExpandedBody;
 use base::{ItemId, Name, Span};
 use limits::Limit;
 use std::sync::Arc;
-use types::Items;
+use types::{ItemKind, Items, Parameter, Part};
 
 #[derive(Clone, Debug, Drop)]
 pub enum Error {
@@ -123,7 +123,8 @@ pub enum Rule {
 }
 
 impl Error {
-    pub(crate) fn of_traits(items: &Items, error: traits::Error) -> Self {
+    /// `at` is the item that has the error.
+    pub(crate) fn of_traits(items: &Items, at: ItemId, error: traits::Error) -> Self {
         use traits::Error::{MissingMethod, Overlap, SignatureMismatch, SkippedSupertrait};
 
         match error {
@@ -138,6 +139,37 @@ impl Error {
                 error,
                 Some(name_of(items, &[], id)),
             ),
+            traits::Error::UnshownClaim {
+                asking,
+                needed,
+                owner,
+                index,
+            } => Error::Types(format!(
+                "`{}` asks for `{}` of an associated type, and nothing here shows that for the type that this gives it{}",
+                name_of(items, &[], asking).as_str(),
+                name_of(items, &[], needed).as_str(),
+                mending(items, at, needed, owner, index)
+            )),
+            traits::Error::CircularPromise(id) => Error::Types(format!(
+                "this impl leads to an impl of `{}` that rests on itself, so nothing shows what that promises; give one type in that circle an impl of its own",
+                name_of(items, &[], id).as_str()
+            )),
+            traits::Error::EndlessPromise(id) => Error::Types(format!(
+                "the proof of this impl's bounds has no end, or is too large, and it leads to an impl of `{}`, so nothing may show what that promises; give one type on the way an impl of its own",
+                name_of(items, &[], id).as_str()
+            )),
+            traits::Error::PromiseByItself(id) => Error::Types(format!(
+                "an impl could take this type's `{}` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it",
+                name_of(items, &[], id).as_str()
+            )),
+            traits::Error::FixedFamily(id, promised) => Error::Types(format!(
+                "a trait's own bounds can't fix `{}`, since that promises {}; put this bound on the function or the impl that needs it",
+                name_of(items, &[], id).as_str(),
+                match promised {
+                    Some(id) => format!("`{}`", name_of(items, &[], id).as_str()),
+                    None => String::from("a lifetime"),
+                }
+            )),
             traits::Error::MayLackSize(lack) => Error::Types(typeck::lacks_size(items, lack)),
             traits::Error::Mixed(mixing) => Error::Types(typeck::mixed(items, mixing)),
             _ => Error::Traits(error, None),
@@ -411,5 +443,34 @@ impl Failure {
             errors,
             bodies: Vec::new(),
         }
+    }
+}
+
+/// The bound that shows it, if the header of `at` can simply write that. The type is an associated type of
+/// `owner`, or else a parameter of `at`.
+fn mending(
+    items: &Items,
+    at: ItemId,
+    needed: ItemId,
+    owner: Option<ItemId>,
+    index: Option<u32>,
+) -> String {
+    let (Some(needed), Some(item), Some(index)) =
+        (items.find(needed), items.find(owner.unwrap_or(at)), index)
+    else {
+        return String::new();
+    };
+    if owner.is_none() {
+        return match item.generics().parameters().get(index as usize) {
+            Some(Parameter::Type(name)) => {
+                format!("; write `{}: {}` too", name.as_str(), needed.name())
+            }
+            _ => String::new(),
+        };
+    }
+    match item.kind() {
+        ItemKind::Trait(it) if let Some(Part::Type(name)) = it.parts().get(index as usize) =>
+            format!("; write `type {}: {}` too", name.as_str(), needed.name()),
+        _ => String::new(),
     }
 }

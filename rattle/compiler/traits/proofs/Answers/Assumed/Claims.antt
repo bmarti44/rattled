@@ -1,0 +1,231 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Claims {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.traits.crate.needs {𝓁} as goal
+from Rattle.traits.specs.Assumptions use HasAssumption
+from Rattle.traits.types use assumed-Assumed as Assumed
+from Rattle.types.specs.Closure.Mentions use outliving
+from Rattle.types.specs.Known use IsTrait
+from Rattle.types.specs.Table use HasAny
+from RattleLemmas.Proofs.Rules use common_steps, elements
+from std.List use ◌∷◌
+from std.Path use subst, sym, ◌≡◌
+
+pub assumed-claims-check_claims-head-requires : goal.assumed-claims-check_claims-head-requires-goal
+assumed-claims-check_claims-head-requires known =
+    let it-same : known.into_iter.result ≡ known.in_item.result = grind_qf in
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let it-test = loops.counted_inside it-loop it-same it-steps in
+    let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-check_claims-part-requires-clause-own :
+    goal.assumed-claims-check_claims-part-requires-clause-own-goal
+assumed-claims-check_claims-part-requires-clause-own known =
+    let it-same : known.into_iter.result ≡ known.in_item.result = grind_qf in
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let it-test = loops.counted_inside it-loop it-same it-steps in
+    let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-check_claims-part-requires-clause-is_trait :
+    goal.assumed-claims-check_claims-part-requires-clause-is_trait-goal
+assumed-claims-check_claims-part-requires-clause-is_trait known =
+    let it-same : known.into_iter.result ≡ known.in_item.result = grind_qf in
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let it-test = loops.counted_inside it-loop it-same it-steps in
+    let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-check_claims-loop-index-preserved :
+    goal.assumed-claims-check_claims-loop-index-preserved-goal
+assumed-claims-check_claims-loop-index-preserved known =
+    let index-loop = known.loop-index.invariant in
+    let index-steps : known.loop-index.index-iterator ≡ known.in-Some-next.field-0.now
+          ∷ known.borrow-next-then-eq.new =
+      rw known.in-Some-next.is at known.next-then-eq.ensures.value.lower in
+    loops.counted_step index-loop index-steps
+      (first_of (grind usual, grind (usual, elements), grind (usual, common_steps)))
+
+pub assumed-claims-check_claims-loop-it-preserved :
+    goal.assumed-claims-check_claims-loop-it-preserved-goal
+assumed-claims-check_claims-loop-it-preserved known =
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step it-loop it-steps
+      (first_of (grind usual, grind (usual, elements), grind (usual, common_steps)))
+
+pub assumed-claims-check_claims-known-requires :
+    goal.assumed-claims-check_claims-known-requires-goal
+assumed-claims-check_claims-known-requires known =
+    let claim-same : known.into_iter-2.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let claim-loop = known.loop-claim.invariant in
+    let claim-steps : known.loop-claim.claim-iterator ≡ known.in-Some-next-2.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next-2.is at known.next-2.ensures.value.lower in
+    let claim-test = loops.counted_inside claim-loop claim-same claim-steps in
+    let claim-item =
+      loops.counted_item claim-loop claim-same claim-steps known.in-Some-next-2.field-0.now in
+    let claim = known.in-Some-next-2.field-0.now in
+    let is_trait =
+      subst (λ (it : Assumed). IsTrait known.args.items.now it.trait_id) (sym claim-item)
+        (known.add_supertraits.ensures.traits claim-loop.index claim claim-test) in
+    (is_trait.0, rw is_trait.1)
+
+pub assumed-claims-check_claims-has_binding-requires :
+    goal.assumed-claims-check_claims-has_binding-requires-goal
+assumed-claims-check_claims-has_binding-requires known =
+    let claim-same : known.into_iter-2.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let claim-loop = known.loop-claim.invariant in
+    let claim-steps : known.loop-claim.claim-iterator ≡ known.in-Some-next-2.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next-2.is at known.next-2.ensures.value.lower in
+    let claim-test = loops.counted_inside claim-loop claim-same claim-steps in
+    let claim-item =
+      loops.counted_item claim-loop claim-same claim-steps known.in-Some-next-2.field-0.now in
+    let claim = known.in-Some-next-2.field-0.now in
+    let has =
+      subst (HasAssumption known.borrow-add_supertraits-3.new.table) (sym claim-item)
+        (known.add_supertraits.ensures.has claim-loop.index claim claim-test) in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-check_claims-show-requires-clause-has :
+    goal.assumed-claims-check_claims-show-requires-clause-has-goal
+assumed-claims-check_claims-show-requires-clause-has known =
+    let claim-same : known.into_iter-2.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let claim-loop = known.loop-claim.invariant in
+    let claim-steps : known.loop-claim.claim-iterator ≡ known.in-Some-next-2.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next-2.is at known.next-2.ensures.value.lower in
+    let claim-test = loops.counted_inside claim-loop claim-same claim-steps in
+    let claim-item =
+      loops.counted_item claim-loop claim-same claim-steps known.in-Some-next-2.field-0.now in
+    let claim = known.in-Some-next-2.field-0.now in
+    let has =
+      subst (HasAssumption known.borrow-add_supertraits-3.new.table) (sym claim-item)
+        (known.add_supertraits.ensures.has claim-loop.index claim claim-test) in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-check_claims-show-requires-clause-is_trait :
+    goal.assumed-claims-check_claims-show-requires-clause-is_trait-goal
+assumed-claims-check_claims-show-requires-clause-is_trait known =
+    let claim-same : known.into_iter-2.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let claim-loop = known.loop-claim.invariant in
+    let claim-steps : known.loop-claim.claim-iterator ≡ known.in-Some-next-2.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next-2.is at known.next-2.ensures.value.lower in
+    let claim-test = loops.counted_inside claim-loop claim-same claim-steps in
+    let claim-item =
+      loops.counted_item claim-loop claim-same claim-steps known.in-Some-next-2.field-0.now in
+    let claim = known.in-Some-next-2.field-0.now in
+    let is_trait =
+      subst (λ (it : Assumed). IsTrait known.args.items.now it.trait_id) (sym claim-item)
+        (known.add_supertraits.ensures.traits claim-loop.index claim claim-test) in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-check_claims-loop-claim-preserved :
+    goal.assumed-claims-check_claims-loop-claim-preserved-goal
+assumed-claims-check_claims-loop-claim-preserved known =
+    let claim-loop = known.loop-claim.invariant in
+    let claim-steps : known.loop-claim.claim-iterator ≡ known.in-Some-next-2.field-0.now
+          ∷ known.borrow-next-2.new =
+      rw known.in-Some-next-2.is at known.next-2.ensures.value.lower in
+    loops.counted_step claim-loop claim-steps
+      (first_of (grind usual, grind (usual, elements), grind (usual, common_steps)))
+
+pub assumed-claims-refuse_family-promises-requires :
+    goal.assumed-claims-refuse_family-promises-requires-goal
+assumed-claims-refuse_family-promises-requires known =
+    let outlives-same : known.into_iter.result ≡ known.args.family.item.now.generics.outlives =
+      grind_qf in
+    let outlives-loop = known.loop-outlives.invariant in
+    let outlives-steps : known.loop-outlives.outlives-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let outlives-test = loops.counted_inside outlives-loop outlives-same outlives-steps in
+    let outlives-item =
+      loops.counted_item outlives-loop outlives-same outlives-steps known.in-Some.field-0.now in
+    let one = known.in-Some.field-0.now in
+    subst (λ it. HasAny known.args.family.item.now.table (outliving it)) (sym outlives-item)
+      (known.requires.1.types.generics.outlives outlives-loop.index one outlives-test)
+
+pub assumed-claims-refuse_family-loop-outlives-preserved :
+    goal.assumed-claims-refuse_family-loop-outlives-preserved-goal
+assumed-claims-refuse_family-loop-outlives-preserved known =
+    let outlives-loop = known.loop-outlives.invariant in
+    let outlives-steps : known.loop-outlives.outlives-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step outlives-loop outlives-steps grind_qf
+
+pub assumed-claims-show-is_taken_from-requires : goal.assumed-claims-show-is_taken_from-requires-goal
+assumed-claims-show-is_taken_from-requires known =
+    let it-same : known.into_iter.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let it-test = loops.counted_inside it-loop it-same it-steps in
+    let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
+    let has =
+      subst (HasAssumption known.borrow-add_supertraits-3.new.table) (sym it-item)
+        (known.add_supertraits.ensures.has it-loop.index known.in-Some.field-0.now it-test) in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-show-are_equal-requires : goal.assumed-claims-show-are_equal-requires-goal
+assumed-claims-show-are_equal-requires known =
+    let it-same : known.into_iter.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let it-test = loops.counted_inside it-loop it-same it-steps in
+    let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
+    let has =
+      subst (HasAssumption known.borrow-add_supertraits-3.new.table) (sym it-item)
+        (known.add_supertraits.ensures.has it-loop.index known.in-Some.field-0.now it-test) in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-show-require-requires : goal.assumed-claims-show-require-requires-goal
+assumed-claims-show-require-requires known =
+    let it-same : known.into_iter.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let it-test = loops.counted_inside it-loop it-same it-steps in
+    let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
+    let has =
+      subst (HasAssumption known.borrow-add_supertraits-3.new.table) (sym it-item)
+        (known.add_supertraits.ensures.has it-loop.index known.in-Some.field-0.now it-test) in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-show-whose-owner-requires-clause-has :
+    goal.assumed-claims-show-whose-owner-requires-clause-has-goal
+assumed-claims-show-whose-owner-requires-clause-has known =
+    let it-same : known.into_iter.result ≡ known.borrow-add_supertraits.new = grind_qf in
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let it-test = loops.counted_inside it-loop it-same it-steps in
+    let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
+    let has =
+      subst (HasAssumption known.borrow-add_supertraits-3.new.table) (sym it-item)
+        (known.add_supertraits.ensures.has it-loop.index known.in-Some.field-0.now it-test) in
+    first_of (grind usual, grind (usual, elements), grind (usual, common_steps))
+
+pub assumed-claims-show-loop-it-preserved : goal.assumed-claims-show-loop-it-preserved-goal
+assumed-claims-show-loop-it-preserved known =
+    let it-loop = known.loop-it.invariant in
+    let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    loops.counted_step it-loop it-steps
+      (first_of (grind usual, grind (usual, elements), grind (usual, common_steps)))

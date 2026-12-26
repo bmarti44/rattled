@@ -58,6 +58,12 @@ error: a generic type may not live long enough
 45 | fn bad_as_a_value<'a, T: Tied<Of<'a> = <T as Tied>::Plain>>(it: &T::Plain) { lasts(it) }
    |                                                                              ^^^^^^^^^
 
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> family_promises.rt:48:1
+   |
+48 | trait Asks<'t>: Lend<Item<'t> = u8> + Sized where for<'k> Self::Of<'k>: For<'static, (Self::By<'k, Self>, &'static &'k u8)> { type Of<'a>; type By<'a, U: Lend<Item<'a> = u8>>; }
+   | ^
+
 error: a generic type may not live long enough
   --> family_promises.rt:49:58
    |
@@ -70,4 +76,4 @@ error: a generic type may not live long enough
 54 | fn bad_part_out_of_range<U, T: for<'a> Above<'a, &'a U>>(it: &'static u8) { lasts(T::part(it)) }
    |                                                                             ^^^^^^^^^^^^^^^^^^
 
-found 12 errors
+found 13 errors

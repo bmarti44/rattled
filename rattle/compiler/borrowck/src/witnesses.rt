@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `meet` asks `require_promises` for no more than before.
 
 //! The lifetimes that bounds and their witnesses tie together.
 //!
@@ -217,7 +218,7 @@ fn read_own(
     };
     let shown = relations.evidence_of(scope, scope.home(), witness, within);
     if keeps_promises {
-        require_promises(relations, scope, shown);
+        require_promises(relations, scope, shown, false);
     }
     shown
 }

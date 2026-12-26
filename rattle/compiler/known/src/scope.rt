@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `part_bound` says whose home it gives.
 
 //! A table that has been tested.
 
@@ -48,6 +49,7 @@ impl<'a> Scope<'a> {
     };
     ghost { from Rattle.types.specs.Closure.Mentions use bound_of, sort_of, witness_of };
     ghost { from Rattle.types.specs.Arity use HasChild, least_children };
+    ghost { from Rattle.types.specs.Types.ItemHeader use Header };
     ghost { from Rattle.types.specs.Table use Has, HasAny, node_at };
     ghost { from Rattle.types.types use closed-Sort as Sort };
     ghost { from Rattle.types.types use head-Head as Head };
@@ -236,6 +238,14 @@ impl<'a> Scope<'a> {
         ensures part {
             IfSome result λ it. part_at (seen self.now) trait_id index ≡ Some (Part.Witness it.1)
         }
+        ensures home {
+            IfSome result
+              λ it. (item : Header)
+              × Describes (reach self.now) trait_id item
+              × (it.0.table.now ≡ item.table)
+              × (it.0.generics.now ≡ item.generics)
+        }
+        ensures declared { IfSome result λ it. IsDeclaredIn it.0 }
     {
         let (item, it) = self.items.trait_item(trait_id);
         match it.parts().get(index as usize)? {

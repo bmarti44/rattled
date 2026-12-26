@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: bodies can be checked only by what types hold.
+// Changed by the Rattled project: bodies can be checked only by what types hold, and a trait shows
+// the lifetimes that its own bounds claim.
 
 //! The borrow checker: moves, mutability, loans and lifetimes, for one function at a time.
 //!
@@ -26,6 +27,7 @@ mod rules;
 mod signature;
 mod solution;
 mod tables;
+mod traits;
 mod walk;
 mod witnesses;
 

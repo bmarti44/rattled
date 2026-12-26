@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Claims {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.traits.crate.given {𝓁} as goal
+from Rattle.traits.specs.Assumptions use AssumeTraits, HasAssumed
+from Rattle.traits.specs.Solving use Continues
+from Rattle.types.specs.Ranges use HasGoals
+from Rattle.types.specs.Table use Has
+
+abbrev pub assumed-claims-own_claims : goal.assumed-claims-own_claims-given {0}
+assumed-claims-own_claims = record { loop-index = λ now. Unit }
+
+abbrev pub assumed-claims-check_claims : goal.assumed-claims-check_claims-given {0}
+assumed-claims-check_claims = record {
+  loop-it = λ now. loops.Counted now.it-iterator-initial now.it-iterator λ it-index.
+      Continues now.solver now.inference-initial.old now.inference.old
+      × HasGoals now.inference.old.table now.goals
+      × HasAssumed now.inference.old.table now.claims
+      × AssumeTraits now.items.now now.claims;
+  loop-index = λ now. loops.Counted now.index-iterator-initial now.index-iterator λ index-index.
+      Continues now.solver now.inference-initial.old now.inference.old
+      × HasGoals now.inference.old.table now.goals
+      × HasAssumed now.inference.old.table now.claims
+      × AssumeTraits now.items.now now.claims;
+  loop-claim = λ now.
+      loops.Counted now.claim-iterator-initial now.claim-iterator
+        λ claim-index. Continues now.solver now.inference-initial.old now.inference.old;
+  loop-part = λ now.
+      loops.Ranged now.part-initial (λ at. now.part-initial ≤ now.part-end → at ≤ now.part-end)
+        now.part λ part-at. Continues now.solver now.inference-initial.old now.inference.old;
+}
+
+abbrev pub assumed-claims-refuse_family : goal.assumed-claims-refuse_family-given {0}
+assumed-claims-refuse_family = record {
+  loop-outlives = λ now.
+      loops.Counted now.outlives-iterator-initial now.outlives-iterator λ outlives-index. Unit;
+  loop-id = λ now. Unit;
+}
+
+abbrev pub assumed-claims-show : goal.assumed-claims-show-given {0}
+assumed-claims-show = record {
+  loop-it = λ now.
+      loops.Counted now.it-iterator-initial now.it-iterator
+        λ it-index. Continues now.solver.now now.inference-initial.old now.inference.old;
+}
+
+abbrev pub assumed-claims-asked_by : goal.assumed-claims-asked_by-given {0}
+assumed-claims-asked_by = record { loop-parameter = λ now. Unit }
+
+abbrev pub assumed-claims-led_to : goal.assumed-claims-led_to-given {0}
+assumed-claims-led_to = record {
+  loop-traits = λ now. Unit;
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+  loop-it = λ now. Unit;
+}
+
+abbrev pub assumed-claims-is_taken_from : goal.assumed-claims-is_taken_from-given {0}
+assumed-claims-is_taken_from = record {
+  loop-inference = λ now. Has now.inference.now.table now.whole;
+}

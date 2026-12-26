@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: looks for circles of impls again.
 
 //! Finds what the crate's returned `impl Trait`s stand for, before any item is lowered.
 //!
@@ -25,7 +26,7 @@ use resolve::{Changes, Definitions, MadeItems};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use traits::Revealer;
-use types::{Item, Items, Lifetime, REAL, Tested, Unrevealed};
+use types::{Item, ItemKind, Items, Lifetime, REAL, Tested, Unrevealed};
 
 /// What one function's body says of its result.
 #[derive(Drop)]
@@ -468,6 +469,24 @@ impl<'a> Revealing<'a> {
             }
         }
         self.close();
+        if others.iter().any(|it| matches!(it.0.kind(), ItemKind::Impl(_))) {
+            self.check_circles();
+        }
+    }
+
+    /// A real type may close a circle of impls that its `impl Trait` hid.
+    fn check_circles(&mut self) {
+        let hiding = self.scope.definitions.items();
+        for item in hiding.added() {
+            let id = item.id();
+            if matches!(item.kind(), ItemKind::Impl(_))
+                && let Err(error) = traits::check_circles(&self.items, id)
+                && traits::check_circles(hiding, id).is_ok()
+            {
+                let error = passes::solver_error(&self.items, id, error);
+                self.failures.push(Failure::at_item(id, error));
+            }
+        }
     }
 
     /// An alias may take a part of a closure's impl, so the closures go in at once.

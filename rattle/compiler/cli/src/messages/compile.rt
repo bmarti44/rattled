@@ -254,6 +254,9 @@ fn trait_error(error: traits::Error) -> &'static str {
         Error::AddsAVector =>
             "only core's own types have this trait, so neither a new type nor an `impl Trait` can",
         Error::UnmetTraitBound => "a bound here names a trait without meeting that trait's bounds",
+        Error::UnshownClaim { .. } => "a bound here claims more of a type than this header shows",
+        Error::FixedFamily(..) => "a trait's own bounds can't fix a generic associated type that promises something",
+        Error::PromiseByItself(..) => "an impl could take what a bound here promises from itself",
         Error::UnmetBinding => "a type here needs an associated type to be something that it isn't",
         Error::Internal => "the trait solver met a malformed item, which is a bug in the compiler",
         Error::UnconstrainedLifetime =>
@@ -289,6 +292,8 @@ fn trait_error(error: traits::Error) -> &'static str {
             "only a proof can show that this method keeps what its trait promises. Leave it out if the trait has a body for it, or make the impl `unsafe`",
         Error::FieldLacksTrait { .. } => "one of the type's fields doesn't implement this trait",
         Error::UnpinAtSomeLifetimes => "a `pin` field may be `Unpin` at only some lifetimes",
+        Error::CircularPromise(..) => "this impl leads to a promise that rests on itself",
+        Error::EndlessPromise(..) => "the proof of this impl's bounds has no end, or is too large",
         Error::CircularWitness =>
             "this impl may meet a trait's requirement by way of itself; give one type or bound in that circle an impl of its own",
         Error::CopyWithoutClone => "a `Copy` type has to implement `Clone`",

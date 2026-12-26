@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the home that `part_bound` gives.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Scope {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -130,6 +131,23 @@ scope-impl-Scope-a-part_bound-returns-clause-reads known = elim known.match-get.
   | inl way ↦
       let bounds = has_its_bounds _ _ known.trait_item-item.ensures.found.1 in
       rw way.value-is (way.home_of.ensures.opens, grind (usual, lookups, bounds))
+  | inr way ↦ grind_qf
+]
+
+pub scope-impl-Scope-a-part_bound-returns-clause-home :
+    goal.scope-impl-Scope-a-part_bound-returns-clause-home-goal
+scope-impl-Scope-a-part_bound-returns-clause-home known = elim known.match-get.branch [
+  | inl way ↦
+      rw way.value-is
+        (known.trait_item-item.result.0.now, known.trait_item-item.ensures.found,
+          way.home_of.ensures.table, way.home_of.ensures.generics)
+  | inr way ↦ grind_qf
+]
+
+pub scope-impl-Scope-a-part_bound-returns-clause-declared :
+    goal.scope-impl-Scope-a-part_bound-returns-clause-declared-goal
+scope-impl-Scope-a-part_bound-returns-clause-declared known = elim known.match-get.branch [
+  | inl way ↦ rw way.value-is way.home_of.ensures.declared
   | inr way ↦ grind_qf
 ]
 

@@ -1,0 +1,115 @@
+error: `app::of_a_marker::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:12:15
+   |
+12 |     trait A { type M<U: A>: Shares<T = Cell<u8>>; }
+   |               ^
+
+error: `app::of_a_marker::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:13:5
+   |
+13 |     trait B { type M: Shares<T = Cell<u8>>; }
+   |     ^
+
+error: `app::of_a_parameter::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it; write `X: Sync` too
+  --> unshown_claims.rt:18:15
+   |
+18 |     trait A { type M<X, U: A>: Shares<T = X>; }
+   |               ^
+
+error: `app::of_an_unsafe_trait::Shares` asks for `app::of_an_unsafe_trait::Zeroable` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:24:15
+   |
+24 |     trait A { type M<U: A>: Shares<T = &'static u8>; }
+   |               ^
+
+error: `app::of_a_trait_without_members::Shares` asks for `app::of_a_trait_without_members::Checked` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:30:15
+   |
+30 |     trait A { type M<U: A>: Shares<T = u8>; }
+   |               ^
+
+error: `app::of_a_trait_with_an_argument::Shares` asks for `app::of_a_trait_with_an_argument::Fits` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:36:5
+   |
+36 |     trait A { type M: Shares<T = u16>; }
+   |     ^
+
+error: `app::of_a_real_type::Outer` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:45:15
+   |
+45 |     trait A { type M<U: A>: Outer<T = S>; }
+   |               ^
+
+error: `app::of_a_supertrait::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:52:15
+   |
+52 |     trait A { type M<U: A>: More<T = Cell<u8>>; }
+   |               ^
+
+error: `app::of_a_deeper_bound::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:60:15
+   |
+60 |     trait A { type M<U: A>: Outer<C: Mid<D: Shares<T = Cell<u8>>>>; }
+   |               ^
+
+error: `app::of_an_inner_bound::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:67:15
+   |
+67 |     trait A { type M<U: A>: Outer<C: Shares<T = Cell<u8>>>; }
+   |               ^
+
+error: `app::of_a_bound_inside_a_supertrait::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:75:5
+   |
+75 |     trait Q: P<C: Shares<T = Cell<u8>>> {}
+   |     ^
+
+error: `app::of_a_bound_inside_a_supertrait::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it; write `X: Sync` too
+  --> unshown_claims.rt:76:5
+   |
+76 |     trait R<X>: P<C: Shares<T = X>> {}
+   |     ^
+
+error: `app::of_an_associated_type::Receiver` asks for `core::marker::Send` of an associated type, and nothing here shows that for the type that this gives it; write `type Msg: Send` too
+  --> unshown_claims.rt:82:5
+   |
+82 |     trait Actor { type Msg; type Inbox: Receiver<Msg = Self::Msg>; }
+   |     ^
+
+error: `app::of_an_associated_type::Receiver` asks for `core::marker::Send` of an associated type, and nothing here shows that for the type that this gives it; write `type Job: Send` too
+  --> unshown_claims.rt:83:28
+   |
+83 |     trait Pool { type Job; type Inbox<U: Pool>: Receiver<Msg = Self::Job>; fn inbox() -> impl Receiver<Msg = Self::Job>; }
+   |                            ^
+
+error: `app::of_an_associated_type::Receiver` asks for `core::marker::Send` of an associated type, and nothing here shows that for the type that this gives it; write `type Job: Send` too
+  --> unshown_claims.rt:83:76
+   |
+83 |     trait Pool { type Job; type Inbox<U: Pool>: Receiver<Msg = Self::Job>; fn inbox() -> impl Receiver<Msg = Self::Job>; }
+   |                                                                            ^
+
+error: `app::of_an_associated_type::Receiver` asks for `core::marker::Send` of an associated type, and nothing here shows that for the type that this gives it; write `Self: Send` too
+  --> unshown_claims.rt:84:5
+   |
+84 |     trait Own { type Inbox: Receiver<Msg = Self>; }
+   |     ^
+
+error: `app::under_a_binder::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+  --> unshown_claims.rt:90:15
+   |
+90 |     trait A { type M<U: A>: for<'a> Shares<'a, T = Cell<&'a u8>>; }
+   |               ^
+
+error: `app::to_another_thread::Shares` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+   --> unshown_claims.rt:105:15
+    |
+105 |     trait A { type M<U: A>: Shares<T = Cell<u8>>; }
+    |               ^
+
+error: `app::by_a_bound_inside::Tr` asks for `core::marker::Sync` of an associated type, and nothing here shows that for the type that this gives it
+   --> unshown_claims.rt:119:5
+    |
+119 |     trait Q: P<T: Tr<Y = Cell<u8>>> {}
+    |     ^
+
+found 19 errors

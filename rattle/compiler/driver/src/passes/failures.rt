@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it names the supertrait that an impl for `str` or `[T]` lacks.
+// Changed by the Rattled project: it names the supertrait that an impl for `str` or `[T]` lacks,
+// and words what a trait's own bounds claim of a lifetime.
 
 //! Turns each pass's errors into an item's failure.
 
@@ -245,7 +246,7 @@ pub(crate) fn solver_error(items: &Items, id: ItemId, error: traits::Error) -> E
             error,
             part_name(items, id, index),
         ),
-        _ => Error::of_traits(items, error),
+        _ => Error::of_traits(items, id, error),
     }
 }
 
@@ -335,6 +336,18 @@ pub(super) fn solved(
 
 pub(super) fn refused(id: ItemId, error: borrowck::Error) -> Failure {
     Failure::at_item(id, Error::Borrows(error))
+}
+
+/// For what a trait's own bounds claim of a lifetime.
+pub(super) fn unshown(id: ItemId, error: borrowck::Error) -> Failure {
+    if !matches!(error, borrowck::Error::MustOutlive { .. }) {
+        return refused(id, error);
+    }
+    let text = format!(
+        "{} for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`",
+        error.message()
+    );
+    Failure::at_item(id, Error::Types(text))
 }
 
 pub(super) fn borrow_failure(id: ItemId, found: &[(Span, borrowck::Error)]) -> Failure

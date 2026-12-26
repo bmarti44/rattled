@@ -1,0 +1,92 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Checks that what a trait's own bounds name lives as long as the bounds' traits say. An impl may take a
+//! part from itself, and then nothing else ever looks at that. So a trait has to show here that `X` is
+//! `'static`, if `Lasts` asks that of its argument, or `Gives` of its `T`:
+//!
+//!     trait A<X> { fn make() -> impl Lasts<X> + Gives<T = X>; }
+
+ghost { from Rattle.borrowck.specs.Faults use ListsIf };
+ghost { from Rattle.borrowck.specs.Internal.Known.Scopes use Serves };
+ghost { from Rattle.borrowck.specs.Ids.Tables use Grows };
+
+use crate::context::{Known, Scope};
+use crate::impls::push_errors;
+use crate::origins::Holder;
+use crate::range::IdRange;
+use crate::regions::{Argument, Instance, Relations};
+use crate::witnesses::bounds::own_uncached;
+use crate::witnesses::instances::trait_instance;
+use crate::witnesses::meeting::check_placeholders;
+use crate::witnesses::promises::require_promises;
+use crate::witnesses::Source;
+use crate::{Error, Scratch};
+use base::ItemId;
+use types::{Item, Tested, Ty};
+
+impl Scratch {
+    /// The bounds are those whose claims the trait has to show, by their indices among its parts.
+    pub fn check_trait(
+        &mut self,
+        tested: &mut Tested<'_>,
+        id: ItemId,
+        bounds: &[u32],
+    ) -> Vec<(ItemId, Error)>
+        ensures own { ListsIf self.new.walk.relations.tables result }
+        ensures items { tested.new.items.now ≡ tested.old.items.now }
+    {
+        self.forgive();
+        let mut errors = Vec::new();
+        let (is_reached, mut marks) = (tested.reach(id), tested.marks());
+        let relations = &mut self.walk.relations;
+        if is_reached
+            && let Some(items) = Known::of_crate(tested, &mut marks)
+            && let Some(item) = items.find(id)
+        {
+            let scope = Scope::of_item(items, item);
+            // The trait's own witness comes last. Its bounds are what has to be shown, so they only say something
+            // of its associated types, which each impl shows.
+            relations.start_body(&scope, item.generics().parameters().len().saturating_sub(1));
+            require_parts(relations, &scope, item, bounds);
+            push_errors(relations, &scope, id, &mut errors);
+        } else {
+            relations.tables.refuse();
+        }
+        if let Err(fault) = relations.tables.fault() {
+            errors.push((id, fault));
+        }
+        errors
+    }
+}
+
+/// Each impl shows a bound for its own types. So those have no lifetimes here, and the header only has to show
+/// what the bound says of its arguments and of the types that it fixes, at any lifetimes of its `for<..>`.
+fn require_parts(relations: &mut Relations, scope: &Scope<'_>, item: &Item, bounds: &[u32])
+    requires serves { Serves scope.now relations.old.tables }
+    ensures { Grows relations.old.tables relations.new.tables }
+{
+    let own = Ty::from_index(item.generics().parameter_count().saturating_sub(1));
+    if !scope.table.has(own) || scope.shows(own) != Some(item.id()) {
+        return relations.tables.refuse();
+    }
+    let within = own_uncached(relations);
+    let whole = relations.evidence_of(scope, scope.home(), own, within);
+    let trait_id = relations.tables.evidence(whole).trait_id;
+    for &index in bounds {
+        if let Some((home, bound)) = scope.part_bound(trait_id, index) {
+            let instance = trait_instance(relations, scope, whole);
+            let (mut shown, placeholders) =
+                relations.bound_in(scope, home, bound, instance, Holder::Placeholder);
+            let subject = shown.of.arguments.start();
+            if matches!(relations.tables.argument(subject), Argument::Type(_)) {
+                relations.tables.set_type(subject, IdRange::empty());
+            }
+            shown.of = Instance::new(shown.of.lifetimes, shown.of.arguments);
+            shown.source = Source::Pointer { output: IdRange::empty() };
+            let part = relations.tables.push_evidence(shown);
+            require_promises(relations, scope, part, true);
+            check_placeholders(relations, whole, shown.opened, Some(placeholders));
+        }
+    }
+}

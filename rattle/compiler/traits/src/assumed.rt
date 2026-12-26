@@ -1,8 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the module `claims`, and a header's own goals come first.
 
 //! The bounds that an item may assume, and those that follow from them.
 
+pub mod claims;
 mod declared;
 mod inner;
 mod lookup;
@@ -119,14 +121,15 @@ impl Assumed {
         ensures has { HasAssumed inference.new.table result }
         ensures traits { AssumeTraits items.now result }
     {
+        // The goals of a bound without a witness may fail, if it names the witness. That would stop the later ones, so
+        // the item's own come first.
+        let mut assumed = Assumed::in_item(items, inference, item, goals);
         let (arguments, mut others) = (own_parameters(inference, item), SmallVec::new());
         for &declared in bounds_without_witness(item).as_slice() {
             let bound = inference.instantiate(item.table(), declared, arguments.as_slice(), goals);
             add(&mut others, Assumed::new(items, inference, bound, bound));
         }
         add_supertraits(items, inference, &mut others, goals);
-
-        let mut assumed = Assumed::in_item(items, inference, item, goals);
         assumed.extend_from_slice(others.as_slice());
         assumed
     }

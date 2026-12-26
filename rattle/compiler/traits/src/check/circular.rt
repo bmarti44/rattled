@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it follows all that an impl stores, not only supertraits.
+// `is_trusted` says which traits count, and `is_promise` which may be on no circle at all.
 
 //! Refuses impls that get what their trait asks for from themselves.
 //!
@@ -8,33 +9,52 @@
 //! until `impl B for S` takes its `A` from that very impl, which would make any `S` `Sync`. A bound on an
 //! associated type can go around the same way.
 //!
-//! This doesn't see all circles, and safe code can corrupt memory by the others (`docs/known-problems.csv`):
-//! - F24: one through a trait method's returned `impl Trait`, since what that stands for is known only once
-//!   bodies are typed.
-//! - F25: one that a generic associated type closes when it gets its own trait's impl as an argument, as
-//!   `type M<U: A>` of `trait A` can.
+//! An impl is refused where this finds that what an `unsafe` trait promises, or one with a ghost member that has no
+//! default, rests on itself. `Send` and `Sync` may, as in Rust, so `unsafe` code can't count on such a bound, not even
+//! to show what another `unsafe` trait promises (F29). So for those promises:
+//! - An impl on such a circle is refused here, once more when the real types of returned `impl Trait`s are known. It
+//!   is one only if a bound of the promise's impl leads back to that impl. Any other impl vouches by itself.
+//! - A generic associated type could close one when it gets its own trait's impl as an argument, as `type M<U: A>` of
+//!   `trait A` can. `claims.rt` refuses such a trait.
+//!
+//! A bound by any other trait may still come from a circle of those two kinds that isn't seen here, also if the trait
+//! is sealed (F24 in `docs/known-problems.csv`). Often a call of its method then never returns, but not always, since
+//! an impl on the circle can have a method of its own. `claims.rt` and the borrow checker's `check_trait` see to it
+//! that a circle never decides what a type is, or how long it lives.
 
 ghost { from Rattle.traits.specs.Solving use Continues, IsReady };
 ghost { from Rattle.types.specs.Table use Has };
 
+use crate::Error;
 use crate::bounds::trait_in;
 use crate::parts::stored_part;
 use crate::proved::Solver;
 use base::{ItemId, SmallVec};
+use std::collections::HashMap;
 use types::proved::Inference;
-use types::{Head, Item, ItemKind, Items, Part, Sort, Table, Ty};
+use types::{
+    GhostMembers, Head, Item, ItemKind, Items, Parameter, Part, REAL, Sort, Table, Ty,
+};
 use walk::{Members, Preorder, Seen};
 
-/// Real impls lead to few others.
-const MAX_STEPS: u32 = 1 << 12;
+/// How many impls one may lead to. An impl counts once for each choice of its arguments.
+const MAX_SHOWN: usize = 1 << 13;
+
+/// How many steps may go into one term, which can be endless without a new impl. The largest term grows with the
+/// program: `trait All: Config1 + Config2 + ..` leads to one that spells out each associated type.
+const MAX_STEPS: u32 = 1 << 16;
 
 /// Whether `ty` has each marker that a bound by this trait implies, by a search of its own. If every
 /// impl shows that, then so does any bound that holds, by induction on the impls that show it.
+/// The same goes for other traits that code can rely on. But a search finds no named impl, so a `named` impl isn't
+/// asked for a trait that may have some. It needs no asking: only unnamed impls meet its own bounds, so it can't be on
+/// a circle.
 pub(crate) fn has_implied_markers(
     solver: &Solver<'_>,
     inference: &mut Inference,
     trait_id: ItemId,
     ty: Ty,
+    named: bool,
 ) -> bool
     requires ready { IsReady solver.now inference.old }
     requires has { Has inference.old.table ty }
@@ -42,19 +62,42 @@ pub(crate) fn has_implied_markers(
 {
     let implied = implied_by(solver.items(), trait_id);
     for &id in implied.as_slice() {
-        if id != trait_id && lacks_marker(solver, inference, id, ty) {
+        if id != trait_id && lacks_marker(solver, inference, id, ty, named) {
             return false;
         }
     }
     true
 }
 
-fn lacks_marker(solver: &Solver<'_>, inference: &mut Inference, id: ItemId, ty: Ty) -> bool
+/// Whether code may rely on its witness without a use that would trap if that came from a circle.
+pub(crate) fn is_trusted(items: &Items, id: ItemId) -> bool {
+    let Some(ItemKind::Trait(it)) = items.find(id).map(Item::kind) else {
+        return false;
+    };
+    // Its first part is `Self`.
+    let is_bare = it.methods().is_empty()
+        && it.constants().is_empty()
+        && it.parts().iter().skip(1).all(|part| matches!(part, Part::Witness(_)));
+    it.is_marker() || it.is_unsafe() || it.needs_proof(it.methods()) || is_bare
+}
+
+fn lacks_marker(
+    solver: &Solver<'_>,
+    inference: &mut Inference,
+    id: ItemId,
+    ty: Ty,
+    named: bool,
+) -> bool
     requires ready { IsReady solver.now inference.old }
     requires has { Has inference.old.table ty }
     ensures { Continues solver.now inference.old inference.new }
 {
-    if !solver.items().has(id, Sort::Trait) || !solver.items().known_trait(id).is_marker() {
+    let items = solver.items();
+    // A search takes no arguments of the trait's. `circle_of` stops the circles of those that have some.
+    let is_plain = items.find(id).is_some_and(|it| {
+        it.generics().parameter_count() == 2 && !(named && it.takes_named_impls())
+    });
+    if !is_plain || !items.has(id, Sort::Trait) || !is_trusted(items, id) {
         return false;
     }
     solver.witness(inference, id, ty).is_none()
@@ -80,7 +123,7 @@ fn add_supertraits(items: &Items, trait_id: ItemId, all: &mut SmallVec<ItemId>) 
     }
 }
 
-fn part_count(items: &Items, trait_id: ItemId) -> usize {
+pub(crate) fn part_count(items: &Items, trait_id: ItemId) -> usize {
     let Some(item) = items.find(trait_id) else {
         return 0;
     };
@@ -117,27 +160,72 @@ fn own_head(item: &Item, subject: Ty) -> Option<Head> {
     Some(if whole == own { head } else { Head::Error })
 }
 
-/// Whether something that an impl stores can only be had from itself. So is `X<U>: Greets` here:
+/// Whether others may rely on what this trait says without a use of it, so that no circle may give it: `unsafe` code
+/// does for an `unsafe` trait, and a proof for one with ghost members that each impl has to give. The laws of a
+/// comparison or a hash don't count: a proof can't use one that comes from such a circle, and `unsafe` code may not
+/// rely on a safe trait. `Send` and `Sync` don't either, since recursive types need them to rest on themselves.
+pub(crate) fn is_promise(items: &Items, id: ItemId) -> bool {
+    let Some(item) = items.find(id) else {
+        return false;
+    };
+    let ItemKind::Trait(it) = item.kind() else {
+        return false;
+    };
+    let has_ghosts = it.ghosts() == GhostMembers::SomeLackDefaults
+        && !matches!(item.lang(), Some(lang) if lang.compares_or_hashes());
+    !it.is_marker() && (it.is_unsafe() || has_ghosts)
+}
+
+/// Why an impl can't have what it stores, if some of that can only be had from itself. So is `X<U>: Greets` here:
 ///
 ///     trait A { type X<U>: Greets; }
 ///     trait B: A {}
 ///     impl<W: B> A for W { type X<U> = <W as A>::X<U>; }
 ///     impl<T> B for S<T> {}
 ///
-/// A witness that code gives is a finite term. So it is enough that each impl ends at parameters of its own,
-/// whatever is taken from what it stores, but for F24 and F25.
-pub(crate) fn rests_on_itself(items: &Items, item: &Item) -> bool {
-    let Some(reached) = reached_by(items, item) else {
-        return false;
-    };
+/// Otherwise all of that can be worked out, but a witness may still hold itself, as `Ev`'s `IsEvent<C>` does here:
+///
+///     impl<T: Config> IsEvent<T> for Ev<T> {}
+///     impl Config for C { type Event = Ev<C>; }
+///
+/// That is fine unless an impl on that circle is of a trait for which `is_promise` holds, and gets itself through one
+/// of its own bounds, as `Ev`'s gets itself through `T: Config`.
+pub(crate) fn circle_of(items: &Items, item: &Item) -> Option<Error> {
+    let reached = reached_by(items, item)?;
     let mut others = Vec::new();
     for &id in &reached {
         others.extend(items.find(id));
     }
     // A part of a parameter is a smaller term than what the impl is given, so taking only those ends. The walk
     // doesn't go into generic associated types.
-    others.iter().any(|it| takes_parts_of_parts(items, it))
-        && (others.iter().any(|it| has_unknown_family(items, it)) || !Walk::new(items).ends(item))
+    if others.iter().any(|it| takes_parts_of_parts(items, it))
+        && (others.iter().any(|it| has_unknown_family(items, it))
+            || !Walk::new(items, false).ends(item))
+    {
+        return Some(Error::CircularWitness);
+    }
+
+    let promise = others.iter().find_map(|it| promised_by(items, it))?;
+    let mut walk = Walk::new(items, true);
+    if walk.ends(item) {
+        Some(Error::CircularPromise(walk.promise_on_circle()?))
+    } else {
+        Some(Error::EndlessPromise(promise))
+    }
+}
+
+/// The trait of an impl that promises something. An impl without bounds isn't given anything that its promise could
+/// rest on. Nobody wrote the impls of a returned `impl Trait`, so only what they stand for counts.
+fn promised_by(items: &Items, item: &Item) -> Option<ItemId> {
+    if item.is_hidden() {
+        return None;
+    }
+    let has_bounds = item
+        .generics()
+        .parameters()
+        .iter()
+        .any(|it| matches!(it, Parameter::Witness(_)));
+    trait_of(item).filter(|id| has_bounds && is_promise(items, *id))
 }
 
 fn has_unknown_family(items: &Items, item: &Item) -> bool {
@@ -148,11 +236,11 @@ fn has_unknown_family(items: &Items, item: &Item) -> bool {
 fn reached_by(items: &Items, item: &Item) -> Option<Vec<ItemId>> {
     let (mut reached, mut members, mut next) = (Vec::new(), Members::new(), 0usize);
     add_impls_in(item, &mut reached, &mut members);
-    add_families(items, item, &mut reached, &mut members);
+    add_inner(items, item, &mut reached, &mut members);
     while let Some(&id) = reached.get(next) {
         if let Some(other) = items.find(id) {
             add_impls_in(other, &mut reached, &mut members);
-            add_families(items, other, &mut reached, &mut members);
+            add_inner(items, other, &mut reached, &mut members);
         }
         next = next.saturating_add(1);
     }
@@ -178,17 +266,30 @@ fn add_impls_in(item: &Item, reached: &mut Vec<ItemId>, members: &mut Members<It
     }
 }
 
-fn add_families(
+fn add_inner(
     items: &Items,
     item: &Item,
     reached: &mut Vec<ItemId>,
     members: &mut Members<ItemId>,
 ) {
-    for id in families_of(items, item) {
+    for id in inner_of(items, item) {
         if !members.contains(reached.as_slice(), id) {
             reached.push(id);
         }
     }
+}
+
+/// The items inside an impl that have terms of their own, for the same parameters: its generic associated types, and
+/// the alias for what a returned `impl Trait`'s impl stands for. That one is known for other crates' impls, and for
+/// this crate's once `reals.rt` has revealed them.
+fn inner_of(items: &Items, item: &Item) -> Vec<ItemId> {
+    let mut inner = families_of(items, item);
+    if item.is_hidden()
+        && let Some(real) = items.find_child(item.id(), REAL)
+    {
+        inner.push(real.id());
+    }
+    inner
 }
 
 /// Each generic associated type of an impl is in an impl of its own, which has the witnesses of the type's
@@ -218,17 +319,18 @@ fn may_go_around(items: &Items, id: ItemId) -> bool {
     }
 }
 
-/// An impl's witnesses, each with the part of the trait that it is for.
-fn stored_by(item: &Item) -> &[(u32, Ty)] {
+/// An impl's witnesses, or the one that an alias stands for.
+fn stored_by(item: &Item) -> Vec<Ty> {
     match item.kind() {
-        ItemKind::Impl(it) => it.witnesses(),
-        _ => &[],
+        ItemKind::Impl(it) => it.witnesses().iter().map(|it| it.1).collect(),
+        ItemKind::Alias(real) => vec![*real],
+        _ => Vec::new(),
     }
 }
 
 fn stored_terms(item: &Item) -> Preorder<Ty> {
     let mut walk = Preorder::empty();
-    for &(_, term) in stored_by(item) {
+    for term in stored_by(item) {
         walk.push(term);
     }
     walk
@@ -302,17 +404,24 @@ enum Wait {
 #[derive(Drop)]
 struct Walk<'a> {
     items: &'a Items,
+    /// Whether to go into generic associated types too, and into what a returned `impl Trait` stands for.
+    with_inner: bool,
     /// All that has been met.
     shown: Vec<Shown>,
-    steps: u32,
+    /// The places of what each of those holds: its arguments, and what its impl stores.
+    held: Vec<Vec<usize>>,
+    /// The places of the terms that are done, each with its owner and the place around it.
+    done: HashMap<(ItemId, Ty, Option<usize>), usize>,
 }
 
 impl<'a> Walk<'a> {
-    fn new(items: &'a Items) -> Self {
+    fn new(items: &'a Items, with_inner: bool) -> Self {
         Walk {
             items,
+            with_inner,
             shown: Vec::new(),
-            steps: 0,
+            held: Vec::new(),
+            done: HashMap::new(),
         }
     }
 
@@ -335,19 +444,78 @@ impl<'a> Walk<'a> {
 
     /// `around` is the place of the item with its arguments.
     fn finds_all(&mut self, item: &Item, around: Option<usize>) -> bool {
-        for &(_, term) in stored_by(item) {
-            if self.find(item.id(), term, around).is_none() {
-                return false;
+        if !self.finds_stored(item, around) {
+            return false;
+        }
+        if self.with_inner {
+            // Nothing says what a family's own parameters get.
+            for id in inner_of(self.items, item) {
+                if let Some(inner) = self.items.find(id)
+                    && !self.finds_stored(inner, around)
+                {
+                    return false;
+                }
             }
         }
         true
     }
 
+    fn finds_stored(&mut self, item: &Item, around: Option<usize>) -> bool {
+        for term in stored_by(item) {
+            let Some(found) = self.find(item.id(), term, around) else {
+                return false;
+            };
+            if let (Some(whole), Some(place)) = (around, found)
+                && let Some(held) = self.held.get_mut(whole)
+            {
+                held.push(place);
+            }
+        }
+        true
+    }
+
+    /// The trait of a place that is given itself, if `is_promise` holds for one. All has to be found by now.
+    fn promise_on_circle(&self) -> Option<ItemId> {
+        for place in 0..self.shown.len() {
+            if let Some(Shown {
+                by: Head::Impl(id), ..
+            }) = self.shown.get(place)
+                && let Some(promise) = self.items.find(*id).and_then(|it| promised_by(self.items, it))
+                && self.is_given_itself(place)
+            {
+                return Some(promise);
+            }
+        }
+        None
+    }
+
+    /// Whether an argument of the place leads back to it. If only what its impl stores by itself does, that is all
+    /// written where the impl is, so its author vouches for it.
+    fn is_given_itself(&self, place: usize) -> bool {
+        let (mut reached, mut members, mut next) = (Vec::new(), Members::new(), 0usize);
+        if let Some(it) = self.shown.get(place) {
+            reached.extend(it.arguments.iter().filter_map(|it| *it));
+        }
+        while let Some(&whole) = reached.get(next) {
+            if whole == place {
+                return true;
+            }
+            if let Some(held) = self.held.get(whole) {
+                for &it in held {
+                    if !members.contains(reached.as_slice(), it) {
+                        reached.push(it);
+                    }
+                }
+            }
+            next = next.saturating_add(1);
+        }
+        false
+    }
+
     /// The place of what a term stands for. It is `None` if finding that doesn't end.
     fn find(&mut self, owner: ItemId, term: Ty, around: Option<usize>) -> Option<Option<usize>> {
         let (mut waiting, mut step) = (Vec::new(), Step::Term(owner, term, around));
-        for _step in self.steps..MAX_STEPS {
-            self.steps = self.steps.saturating_add(1);
+        for _step in 0..MAX_STEPS {
             step = match step {
                 Step::Term(owner, term, around) => match self.head_of(owner, term)? {
                     Head::Part(index) => {
@@ -356,12 +524,15 @@ impl<'a> Walk<'a> {
                     }
                     Head::Apply(_) => return None,
                     Head::Parameter(index) => Step::Value(self.argument(around, index)),
-                    Head::Impl(_) | Head::BuiltIn(_) => Step::Arguments(Call {
-                        owner,
-                        whole: term,
-                        around,
-                        arguments: Vec::new(),
-                    }),
+                    Head::Impl(_) | Head::BuiltIn(_) => match self.done.get(&(owner, term, around)) {
+                        Some(&place) => Step::Value(Some(place)),
+                        None => Step::Arguments(Call {
+                            owner,
+                            whole: term,
+                            around,
+                            arguments: Vec::new(),
+                        }),
+                    },
                     _ => Step::Value(None),
                 },
                 Step::Arguments(call) => {
@@ -373,7 +544,9 @@ impl<'a> Walk<'a> {
                         }
                         None => {
                             let by = self.head_of(call.owner, call.whole)?;
-                            Step::Value(Some(self.place_of(by, call.arguments)))
+                            let place = self.place_of(by, call.arguments)?;
+                            self.done.insert((call.owner, call.whole, call.around), place);
+                            Step::Value(Some(place))
                         }
                     }
                 }
@@ -407,17 +580,22 @@ impl<'a> Walk<'a> {
         Step::Value(None)
     }
 
-    fn place_of(&mut self, by: Head, arguments: Vec<Option<usize>>) -> usize {
+    /// It is `None` once there are too many.
+    fn place_of(&mut self, by: Head, arguments: Vec<Option<usize>>) -> Option<usize> {
         let (it, count) = (Shown { by, arguments }, self.shown.len());
         for place in 0..count {
             if let Some(known) = self.shown.get(place)
                 && *known == it
             {
-                return place;
+                return Some(place);
             }
         }
+        if count >= MAX_SHOWN {
+            return None;
+        }
+        self.held.push(it.arguments.iter().filter_map(|it| *it).collect());
         self.shown.push(it);
-        count
+        Some(count)
     }
 
     fn argument(&self, around: Option<usize>, index: u32) -> Option<usize> {

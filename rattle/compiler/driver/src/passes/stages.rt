@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it checks what a trait's own bounds claim.
 
 //! Takes several items through the passes together, a stage at a time. All the passes have more code
 //! than a processor's caches hold, and those of one stage fit better.
@@ -445,7 +446,7 @@ pub(super) fn check_header(
     if let Err(error) = check_bounds(scope, scratch, item) {
         return Err(Failure::at_item(
             item.id(),
-            Error::of_traits(scope.definitions.items(), error),
+            Error::of_traits(scope.definitions.items(), item.id(), error),
         ));
     }
     Ok(())
@@ -457,7 +458,8 @@ fn check_bounds(scope: &Scope, scratch: &mut Scratch, item: &Item) -> Result<(),
     traits::check_families(items, &scope.impls, &mut scratch.inference, item)?;
     traits::check_shadowing(items, &scope.impls, &mut scratch.inference, item)?;
     let pretense = pretense_in(scope, item);
-    traits::check_type_bounds(items, &scope.impls, &mut scratch.inference, item, pretense)
+    traits::check_type_bounds(items, &scope.impls, &mut scratch.inference, item, pretense)?;
+    traits::check_claims(items, &scope.impls, &mut scratch.inference, item)
 }
 
 /// In the dialect, a function or an impl has witnesses of `Drop`. A type has to pretend that it does.

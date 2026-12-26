@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a trait takes names only if it has just methods.
+// Changed by the Rattled project: a trait takes names only if it has just methods; `compares_or_hashes`.
 
 //! The library items that the compiler has to name.
 
@@ -232,11 +232,18 @@ impl LangItem {
         matches!(self, LangItem::LoosePartialEq | LangItem::LoosePartialOrd)
     }
 
+    /// Whether it is a comparison or `Hash`, with or without laws.
+    pub fn compares_or_hashes(self) -> bool {
+        use LangItem::*;
+
+        matches!(self.lawful(), PartialEq | Eq | PartialOrd | Ord | Hash)
+    }
+
     /// The compiler uses its other traits where no code names them, so a type has one impl of each.
     pub(crate) fn takes_named_impls(self) -> bool {
         use LangItem::*;
 
-        matches!(self.lawful(), PartialEq | Eq | PartialOrd | Ord | Hash)
+        self.compares_or_hashes()
             || matches!(self, Default | From | Into)
             || matches!(self, LooseBorrow | LooseEquivalent | LooseComparable)
             || matches!(self, FmtWrite)

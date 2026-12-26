@@ -306,10 +306,9 @@ The library has a few more. Some collections drop in an unusual order, forgettin
 
 The two cases below are `F24` and `F25` in the [inventory](../../docs/KNOWN_PROBLEMS.md#the-list). Both affect programs with [checks](REFERENCE.md#a-program-without-proofs). `unchecked = True` or `--unchecked` drops the extra plain Rattle checks and proof-dependent obligations. The Rust dialect keeps its own checks. Without a proof, the front end alone judges lifetimes, and which types are `Send` or `Sync`, a future included. No case that we tried gets a verdict, but some stop only because proofs don't support them yet.
 
-- A trait method's returned `impl Trait` can meet a bound by way of itself, if the method returns what a helper function makes of that same method, named by way of a bound. The helper can be one that returns `impl Gives<T = X> + use<X>`, where `Gives` asks `T: 'static`. Then any borrow can pass as `'static`, so safe code can read freed memory.
-- An impl can do the same if its trait's generic associated type takes a parameter with that trait as its bound, as in `trait A { type M<U: A>: Shares<T = Cell<u8>>; }`. Then any type can pass as `Sync`, so safe code can share a `Cell` between threads.
+It wrongly accepts some programs with an unchecked bound or lifetime, and they can get a verdict. The inventory lists two ways to misuse them, and both need `unsafe` code that relies on more than it may. In the first (`F24`), an impl meets the bound of a safe trait by way of itself, so nothing shows what that trait's author meant it to say. If a library's `unsafe` code relies on that, [which it may not](REFERENCE.md#other-rules) even if the trait is sealed, safe code can break it. Rust accepts such programs too. In the second (`F29`), which needs code without proofs, `Send` or `Sync` rests on itself, as in Rust. So `unsafe` code can't count on such a bound either, not even to show what another `unsafe trait` promises.
 
-We know no way to misuse the other programs that it wrongly accepts. Those have an unchecked bound or lifetime. They can get a verdict.
+A trait has to show what its own bounds say of a lifetime or of another type. An impl is refused where the compiler finds that what an `unsafe trait` promises rests on itself, since somebody's `unsafe impl` has to vouch for it.
 
 ### Unsafe code can use freed memory where you wouldn't expect it
 

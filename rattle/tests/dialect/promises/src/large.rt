@@ -1,0 +1,76 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A configuration of 16 traits with 8 types each, all of which lead back to all of them. Each type also has an
+//! `unsafe` trait, so the check for circles goes through every impl here.
+
+use std::marker::PhantomData;
+use std::sync::{Arc, Mutex};
+
+pub unsafe trait Stored {}
+unsafe impl Stored for u8 {}
+unsafe impl Stored for u16 {}
+unsafe impl Stored for u32 {}
+unsafe impl Stored for u64 {}
+unsafe impl<T: Stored> Stored for Vec<T> {}
+unsafe impl<T: Stored> Stored for Option<T> {}
+unsafe impl<T: Stored> Stored for Arc<T> {}
+unsafe impl<T: Stored> Stored for Mutex<T> {}
+unsafe impl<T: Stored> Stored for [T; 4] {}
+unsafe impl<A: Stored, B: Stored> Stored for (A, B) {}
+
+pub trait IsEvent<T> { fn code(&self) -> u8; }
+pub struct Runtime;
+pub trait All:
+    Config1 + Config2 + Config3 + Config4 + Config5 + Config6 + Config7 + Config8
+    + Config9 + Config10 + Config11 + Config12 + Config13 + Config14 + Config15 + Config16
+{}
+impl All for Runtime {}
+
+macro_rules! pallet {
+    ($Config:ident, $Event:ident, $code:literal) => {
+        pub trait $Config: Sized {
+            type Event: IsEvent<Self> + Default;
+            type T0: Stored + Send + Sync + Default;
+            type T1: Stored + Send + Sync + Default;
+            type T2: Stored + Send + Sync + Default;
+            type T3: Stored + Send + Sync + Default;
+            type T4: Stored + Send + Sync + Default;
+            type T5: Stored + Send + Sync + Default;
+            type T6: Stored + Send + Sync + Default;
+            type T7: Stored + Send + Sync + Default;
+        }
+        pub struct $Event<T>(PhantomData<T>);
+        impl<T> Default for $Event<T> { fn default() -> Self { $Event(PhantomData) } }
+        impl<T: All> IsEvent<T> for $Event<T> { fn code(&self) -> u8 { $code } }
+        impl $Config for Runtime {
+            type Event = $Event<Runtime>;
+            type T0 = Vec<u8>;
+            type T1 = Vec<(u8, u16)>;
+            type T2 = Option<Vec<u32>>;
+            type T3 = u64;
+            type T4 = Arc<u8>;
+            type T5 = Mutex<Vec<Vec<u8>>>;
+            type T6 = [u16; 4];
+            type T7 = Vec<Arc<u16>>;
+        }
+    };
+}
+pallet!(Config1, Event1, 1);
+pallet!(Config2, Event2, 2);
+pallet!(Config3, Event3, 3);
+pallet!(Config4, Event4, 4);
+pallet!(Config5, Event5, 5);
+pallet!(Config6, Event6, 6);
+pallet!(Config7, Event7, 7);
+pallet!(Config8, Event8, 8);
+pallet!(Config9, Event9, 9);
+pallet!(Config10, Event10, 10);
+pallet!(Config11, Event11, 11);
+pallet!(Config12, Event12, 12);
+pallet!(Config13, Event13, 13);
+pallet!(Config14, Event14, 14);
+pallet!(Config15, Event15, 15);
+pallet!(Config16, Event16, 16);
+
+pub fn last_event<T: All>(_stored: <T as Config1>::T1) -> u8 { <T as Config16>::Event::default().code() }

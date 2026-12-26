@@ -1,0 +1,181 @@
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:10:18
+   |
+10 |     trait A<X> { fn make() -> impl Gives<T = X>; }
+   |                  ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:11:15
+   |
+11 |     trait B { type M<'a, U: B>: Gives<T = &'a u8>; }
+   |               ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:16:5
+   |
+16 |     trait A<'b> { type M: for<'a> Life<'a, T = &'b u8>; }
+   |     ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:17:18
+   |
+17 |     trait B<X> { type M<'a>: Life<'a, T = X>; }
+   |                  ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:23:15
+   |
+23 |     trait A { type M<'a, U: A>: More<T = &'a u8>; }
+   |               ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:29:15
+   |
+29 |     trait A { type M<'a, U: A>: Outer<C: Gives<T = &'a u8>>; }
+   |               ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:36:15
+   |
+36 |     trait A { type M<'a, U: A>: Outer<C: Mid<D: Gives<T = &'a u8>>>; }
+   |               ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:43:15
+   |
+43 |     trait A { type M<'a, U: A>: Gives<T = &'a u8>; }
+   |               ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:48:15
+   |
+48 |     trait B { type M<'a, U: B>: More<T = &'a u8>; type N<'a, U: B>: Lends<T = &'a u8>; }
+   |               ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:48:51
+   |
+48 |     trait B { type M<'a, U: B>: More<T = &'a u8>; type N<'a, U: B>: Lends<T = &'a u8>; }
+   |                                                   ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:55:15
+   |
+55 |     trait A { type M<'a, U: A>: Gives<T = &'a u8>; }
+   |               ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:59:15
+   |
+59 |     trait B { type M<'a, U: B>: Lends<T = &'a u8>; }
+   |               ^
+
+error: this has to work for every lifetime, and doesn't
+  --> unshown_lifetimes.rt:64:5
+   |
+64 |     trait B { type M: for<'a> Pick<'a, T = &'a u8>; }
+   |     ^
+
+error: this has to work for every lifetime, and doesn't
+  --> unshown_lifetimes.rt:66:5
+   |
+66 |     trait C { type M: Outer<C: for<'a> Pick<'a, T = &'a u8>>; }
+   |     ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:75:5
+   |
+75 |     trait A<X> { type M: Lasts<X>; fn make() -> impl Lasts<X>; }
+   |     ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:75:36
+   |
+75 |     trait A<X> { type M: Lasts<X>; fn make() -> impl Lasts<X>; }
+   |                                    ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:76:5
+   |
+76 |     trait B<X>: Lasts<X> {}
+   |     ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:78:19
+   |
+78 |     trait C<'x> { fn make() -> impl Of<'x>; }
+   |                   ^
+
+error: this has to work for every lifetime, and doesn't
+  --> unshown_lifetimes.rt:79:5
+   |
+79 |     trait D { type M: for<'x> Of<'x>; }
+   |     ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:81:5
+   |
+81 |     trait E<'x, 'y> { type M: Pair<'x, 'y>; }
+   |     ^
+
+error: this has to work for every lifetime, and doesn't
+  --> unshown_lifetimes.rt:82:5
+   |
+82 |     trait F { type M: for<'x> Pair<'x, 'static>; }
+   |     ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:88:5
+   |
+88 |     trait A<X>: Gives<T = X> {}
+   |     ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:89:5
+   |
+89 |     trait B<'x>: Gives<T = &'x u8> {}
+   |     ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:91:5
+   |
+91 |     trait C<X>: Outer<C: Gives<T = X>> {}
+   |     ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+  --> unshown_lifetimes.rt:92:25
+   |
+92 |     trait D { type Msg; fn make() -> impl Gives<T = Self::Msg>; }
+   |                         ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+   --> unshown_lifetimes.rt:105:18
+    |
+105 |     trait A<X> { fn make() -> impl Gives<T = X>; }
+    |                  ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+   --> unshown_lifetimes.rt:123:18
+    |
+123 |     trait A<X> { fn make() -> impl Lasts<X>; }
+    |                  ^
+
+error: a lifetime may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+   --> unshown_lifetimes.rt:141:19
+    |
+141 |     trait A<'x> { fn make() -> impl Lasts<'x>; }
+    |                   ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+   --> unshown_lifetimes.rt:156:5
+    |
+156 |     trait Holds<X>: Gives<T = X> { fn it(&self) {} }
+    |     ^
+
+error: a generic type may not live long enough for a bound here; if it does, write that here too, as in `X: 'static` or `type T: 'static`
+   --> unshown_lifetimes.rt:161:18
+    |
+161 |     trait A<X> { fn make() -> impl Holds<X>; }
+    |                  ^
+
+found 30 errors

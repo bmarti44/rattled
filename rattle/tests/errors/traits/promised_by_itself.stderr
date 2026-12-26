@@ -1,0 +1,97 @@
+error: an impl could take this type's `app::lib::IsU8` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:45:15
+   |
+45 |     trait A { type M<U: A>: IsU8<Cell<u8>>; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:55:15
+   |
+55 |     trait A { type M<U: A>: Never; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Byte` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:56:15
+   |
+56 |     trait B { type M<U: B>: Byte<T = Cell<u8>>; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Same` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:57:15
+   |
+57 |     trait C { type M<U: C>: Same<Cell<u8>>; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:58:15
+   |
+58 |     trait D { type M<U>: Never where U: D; }
+   |               ^
+
+error: an impl could take this type's `app::lib::IsU8` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:64:15
+   |
+64 |     trait A { type M<U: A>: Holds<T = Cell<u8>>; }
+   |               ^
+
+error: an impl could take this type's `app::lib::IsU8` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:65:15
+   |
+65 |     trait B { type M<X, U: B>: Has<X>; }
+   |               ^
+
+error: an impl could take this type's `app::lib::IsU8` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:67:15
+   |
+67 |     trait C { type M<X, U: C>: More<X>; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:69:15
+   |
+69 |     trait D { type M<U: D>: Gives; }
+   |               ^
+
+error: an impl could take this type's `app::lib::IsU8` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:75:15
+   |
+75 |     trait A { fn m<U: A>() -> impl IsU8<Cell<u8>>; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:78:15
+   |
+78 |     trait B { fn m(&self, other: impl B) -> impl Never; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:83:15
+   |
+83 |     trait A { type M<U: B>: Never; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:85:15
+   |
+85 |     trait C { type M<U: D>: Never; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:87:15
+   |
+87 |     trait E { type M<U: F>: Never; }
+   |               ^
+
+error: an impl could take this type's `app::lib::Never` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:89:15
+   |
+89 |     trait G { fn m<U: H>() -> impl Never; }
+   |               ^
+
+error: an impl could take this type's `app::of_a_lifetime::IsStatic` from itself, since a bound on one of the type's own parameters leads back to this trait; put one of the two bounds on the function or the impl that needs it
+  --> promised_by_itself.rt:95:19
+   |
+95 |     trait A<'a> { type M<U: A<'a>>: IsStatic<'a>; }
+   |                   ^
+
+found 16 errors

@@ -1,0 +1,19 @@
+error: a supertrait, or the bound of an associated type, needs an impl of `Sync`
+  --> sibling_claims.rt:21:5
+   |
+21 |     impl<K: Has> P for Tag<K> { type T = <K::C as P>::T; }
+   |     ^
+
+error: a supertrait, or the bound of an associated type, needs an impl of `Tr`
+  --> sibling_claims.rt:45:5
+   |
+45 |     impl<K: Has> Q for Tag<K> {}
+   |     ^
+
+error: a supertrait, or the bound of an associated type, needs an impl of `Tr`
+  --> sibling_claims.rt:70:20
+   |
+70 |     impl A for S { type M<U: A> = Tag<Key<U>>; }
+   |                    ^
+
+found 3 errors

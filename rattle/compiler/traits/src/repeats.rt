@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `claims.rt` uses `has_binding`.
 
 //! Telling when a second route to a supertrait shows nothing that the first didn't.
 //!
@@ -213,7 +214,7 @@ fn fixes_types(table: &Table, bound: Ty, parts: &[Part]) -> bool
     true
 }
 
-fn has_binding(table: &Table, bound: Ty, index: u32) -> bool
+pub(crate) fn has_binding(table: &Table, bound: Ty, index: u32) -> bool
     requires { Has table.now bound }
 {
     for &child in table.children_at(bound) {

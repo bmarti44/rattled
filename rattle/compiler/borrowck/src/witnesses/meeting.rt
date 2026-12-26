@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `traits.rt` uses `check_placeholders`.
 
 //! How a witness meets a bound.
 
@@ -393,7 +394,7 @@ fn start_reading_for(
     start_reading(relations)
 }
 
-fn check_placeholders(
+pub fn check_placeholders(
     relations: &mut Relations,
     shown: EvidenceId,
     wanted: IdRange<key::Opened>,

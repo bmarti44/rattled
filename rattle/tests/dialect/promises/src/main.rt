@@ -1,0 +1,138 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Traits and impls that lead back to themselves, where no `unsafe` trait's promise rests on itself.
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+mod large;
+
+use std::alloc::{Allocator, Global};
+use std::marker::PhantomData;
+
+// An impl for each event type of a configuration, whose event type is one of them.
+trait IsEvent<T> { fn name(&self) -> &'static str; }
+trait Config: Sized { type Event: IsEvent<Self> + Default; }
+struct EventOf<T>(PhantomData<T>);
+impl<T> Default for EventOf<T> { fn default() -> Self { EventOf(PhantomData) } }
+impl<T: Config> IsEvent<T> for EventOf<T> { fn name(&self) -> &'static str { "event" } }
+struct Runtime;
+impl Config for Runtime { type Event = EventOf<Runtime>; }
+fn name_of<T: Config>() -> &'static str { T::Event::default().name() }
+
+// The same with a comparison.
+trait Compared { type Id: Eq + Default; }
+struct Id<T>(u8, PhantomData<T>);
+impl<T: Compared> PartialEq for Id<T> { fn eq(&self, other: &Self) -> bool { self.0 == other.0 } }
+impl<T: Compared> Eq for Id<T> {}
+impl<T: Compared> Default for Id<T> { fn default() -> Self { Id(1, PhantomData) } }
+struct Plain;
+impl Compared for Plain { type Id = Id<Plain>; }
+fn is_default<T: Compared>(id: T::Id) -> bool { id == T::Id::default() }
+
+// The first again, with an `unsafe` impl beside the circle.
+unsafe trait Zeroed { fn zero() -> Self; }
+unsafe impl Zeroed for u8 { fn zero() -> u8 { 0 } }
+trait Holds: Sized { type Item: IsEvent<Self>; type Raw: Zeroed; }
+struct ItemOf<T>(PhantomData<T>);
+impl<T: Holds> IsEvent<T> for ItemOf<T> { fn name(&self) -> &'static str { "item" } }
+impl Holds for Runtime { type Item = ItemOf<Runtime>; type Raw = u8; }
+fn raw_of<T: Holds>() -> T::Raw { T::Raw::zero() }
+
+// Each `unsafe impl` here stands by itself, so its circle is fine.
+trait Named { fn name() -> u8; }
+unsafe trait Tagged: Named { const TAG: u8; }
+impl<T: Tagged> Named for T { fn name() -> u8 { T::TAG } }
+unsafe impl Tagged for Runtime { const TAG: u8 = 4; }
+unsafe trait Element: Copy { type Mask: MaskElement; }
+unsafe trait MaskElement: Element<Mask = Self> { fn any(self) -> bool; }
+unsafe impl Element for i8 { type Mask = i8; }
+unsafe impl MaskElement for i8 { fn any(self) -> bool { self != 0 } }
+unsafe impl Element for u8 { type Mask = i8; }
+fn is_any<T: Element>(mask: T::Mask) -> bool { mask.any() }
+
+trait Parser {
+    type Or<P: Parser>: Parser;
+    fn parses(&self, x: u8) -> bool;
+    fn or<P: Parser>(self, other: P) -> Self::Or<P>;
+}
+struct Is(u8);
+struct Either<A, B>(A, B);
+impl Parser for Is {
+    type Or<P: Parser> = Either<Is, P>;
+    fn parses(&self, x: u8) -> bool { x == self.0 }
+    fn or<P: Parser>(self, other: P) -> Either<Is, P> { Either(self, other) }
+}
+impl<A: Parser, B: Parser> Parser for Either<A, B> {
+    type Or<P: Parser> = Either<Either<A, B>, P>;
+    fn parses(&self, x: u8) -> bool { self.0.parses(x) || self.1.parses(x) }
+    fn or<P: Parser>(self, other: P) -> Either<Either<A, B>, P> { Either(self, other) }
+}
+
+trait Stream: Sized {
+    fn next(&mut self) -> Option<u8>;
+    fn zip<U: Stream>(self, other: U) -> impl Stream { Zip(self, other) }
+}
+struct Count(u8);
+struct Zip<A, B>(A, B);
+impl Stream for Count { fn next(&mut self) -> Option<u8> { self.0 += 1; Some(self.0) } }
+impl<A: Stream, B: Stream> Stream for Zip<A, B> {
+    fn next(&mut self) -> Option<u8> { Some(self.0.next()? * self.1.next()?) }
+}
+
+trait Handler: Send + Sync + Sized + 'static {
+    fn handle(&self, x: u8) -> Option<u8>;
+    fn otherwise<H: Handler>(self, other: H) -> impl Handler { Either(self, other) }
+}
+impl Handler for Is { fn handle(&self, x: u8) -> Option<u8> { if x == self.0 { Some(x) } else { None } } }
+impl<A: Handler, B: Handler> Handler for Either<A, B> {
+    fn handle(&self, x: u8) -> Option<u8> { self.0.handle(x).or(self.1.handle(x)) }
+}
+
+// This circle goes through returned types, whose real types take nothing from the bounds.
+trait Runs { type Next: Runs; fn run() -> impl Iterator<Item = u8> + Send; fn place() -> impl Allocator; }
+struct Layer<T>(PhantomData<T>);
+impl<T: Runs> Runs for Layer<T> {
+    type Next = T;
+    fn run() -> impl Iterator<Item = u8> + Send { [1u8, 2].into_iter() }
+    fn place() -> impl Allocator { Global }
+}
+impl Runs for Runtime {
+    type Next = Layer<Runtime>;
+    fn run() -> impl Iterator<Item = u8> + Send { Some(4).into_iter() }
+    fn place() -> impl Allocator { Global }
+}
+
+trait Captures<'a> {}
+impl<T> Captures<'_> for T {}
+trait Callback<T>: Fn(T) -> T + Send {}
+impl<T, F: Fn(T) -> T + Send> Callback<T> for F {}
+trait Gives {
+    fn a(&self) -> impl Allocator;
+    fn callback(&self) -> impl Callback<u8>;
+    fn items<'a>(&'a self) -> impl Iterator<Item = u8> + Captures<'a>;
+}
+impl Gives for Vec<u8> {
+    fn a(&self) -> impl Allocator { Global }
+    fn callback(&self) -> impl Callback<u8> { let more = self.len() as u8; move |x| x + more }
+    fn items<'a>(&'a self) -> impl Iterator<Item = u8> + Captures<'a> { self.iter().copied() }
+}
+
+fn main() {
+    assert_eq!((name_of::<Runtime>(), raw_of::<Runtime>()), ("event", 0));
+    assert_eq!(ItemOf::<Runtime>(PhantomData).name(), "item");
+    assert!(is_default::<Plain>(Id(1, PhantomData)) && !is_default::<Plain>(Id(2, PhantomData)));
+    assert!(<Runtime as Named>::name() == 4 && is_any::<u8>(-1) && !is_any::<i8>(0));
+    assert_eq!(large::last_event::<large::Runtime>(Default::default()), 16);
+    let parser = Is(1).or(Is(2)).or(Is(3));
+    assert!(parser.parses(3) && !parser.parses(4));
+    assert_eq!(Count(1).zip(Count(2)).zip(Count(0)).next(), Some(6));
+    assert_eq!(Is(1).otherwise(Is(2)).otherwise(Is(3)).handle(3), Some(3));
+    let _places = (Runtime::place(), <Runtime as Runs>::Next::place());
+    assert_eq!((Runtime::run().sum::<u8>(), <Runtime as Runs>::Next::run().sum::<u8>()), (4, 3));
+    let all = vec![1u8, 2];
+    let _allocator = all.a();
+    assert_eq!(all.callback()(5), 7);
+    assert_eq!(all.items().sum::<u8>(), 3);
+}

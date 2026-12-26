@@ -27,6 +27,10 @@ pub from Rattle.traits.crate.invariants.Assumed {𝓁} use
     assumed-arguments_fit, assumed-bounds_on, assumed-bounds_without_witness,
     assumed-impl-Assumed-in_header, assumed-impl-Assumed-in_item, assumed-is_refinement,
     assumed-refers_to_unknown, assumed-with_refinements_first
+pub from Rattle.traits.crate.invariants.Assumed.Claims {𝓁} use
+    assumed-claims-asked_by, assumed-claims-check_claims, assumed-claims-is_taken_from,
+    assumed-claims-led_to, assumed-claims-own_claims, assumed-claims-refuse_family,
+    assumed-claims-show
 pub from Rattle.traits.crate.invariants.Assumed.Declared {𝓁} use
     assumed-declared-impl-Solver-a-add_inner_bounds, assumed-declared-impl-Solver-a-bounds_on_part
 pub from Rattle.traits.crate.invariants.Assumed.Inner {𝓁} use
@@ -58,18 +62,21 @@ pub from Rattle.traits.crate.invariants.Check {𝓁} use
     check-check_overlap, check-check_parts, check-check_tuple, check-has_written_drop,
     check-lack_in_drop, check-may_rest_on_name, check-names_an_impl, check-skipped_supertrait
 pub from Rattle.traits.crate.invariants.Check.Circular {𝓁} use
-    check-circular-add_families,
     check-circular-add_impls_in,
+    check-circular-add_inner,
+    check-circular-circle_of,
     check-circular-families_of,
     check-circular-has_implied_markers,
     check-circular-impl-Walk-a-ends,
     check-circular-impl-Walk-a-find,
     check-circular-impl-Walk-a-finds_all,
+    check-circular-impl-Walk-a-finds_stored,
+    check-circular-impl-Walk-a-is_given_itself,
     check-circular-impl-Walk-a-place_of,
+    check-circular-impl-Walk-a-promise_on_circle,
     check-circular-implied_by,
     check-circular-is_from_user,
     check-circular-reached_by,
-    check-circular-rests_on_itself,
     check-circular-stored_terms,
     check-circular-takes_parts_of_parts
 pub from Rattle.traits.crate.invariants.Check.Constrained {𝓁} use

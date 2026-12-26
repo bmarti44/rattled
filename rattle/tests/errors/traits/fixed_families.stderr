@@ -1,0 +1,49 @@
+error: a trait's own bounds can't fix `app::of_a_marker::Lend::Item`, since that promises `core::marker::Sync`; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:12:15
+   |
+12 |     trait A { type M<U: A>: for<'a> Lend<Item<'a> = Cell<&'a u8>>; }
+   |               ^
+
+error: a trait's own bounds can't fix `app::too_strict::Lend::Item`, since that promises `core::marker::Sync`; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:17:5
+   |
+17 |     trait A { type S: for<'a> Lend<Item<'a> = &'a u8>; }
+   |     ^
+
+error: a trait's own bounds can't fix `app::of_a_lifetime::Lend::Item`, since that promises a lifetime; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:22:15
+   |
+22 |     trait A { type M<X, U: A>: for<'a> Lend<Item<'a> = X>; }
+   |               ^
+
+error: a trait's own bounds can't fix `app::of_a_trait_that_lasts::Lend::Item`, since that promises `app::of_a_trait_that_lasts::Long`; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:28:15
+   |
+28 |     trait A { type M<U: A>: for<'a> Lend<Item<'a> = u8>; }
+   |               ^
+
+error: a trait's own bounds can't fix `app::inside_the_bound::Lend::Item`, since that promises `core::marker::Sync`; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:34:15
+   |
+34 |     trait A { type M<U: A>: for<'a> Lend<Item<'a> = u8>; }
+   |               ^
+
+error: a trait's own bounds can't fix `app::inside_the_trait_of_the_bound::Lend::Item`, since that promises `core::marker::Sync`; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:40:15
+   |
+40 |     trait A { type M<U: A>: for<'a> Lend<Item<'a> = u8>; }
+   |               ^
+
+error: a trait's own bounds can't fix `app::of_a_supertrait::Lend::Item`, since that promises `core::marker::Sync`; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:46:15
+   |
+46 |     trait A { type M<U: A>: for<'a> More<Item<'a> = u8>; }
+   |               ^
+
+error: a trait's own bounds can't fix `app::of_an_inner_bound::Lend::Item`, since that promises `core::marker::Sync`; put this bound on the function or the impl that needs it
+  --> fixed_families.rt:52:15
+   |
+52 |     trait A { type M<U: A>: Outer<C: for<'a> Lend<Item<'a> = u8>>; }
+   |               ^
+
+found 8 errors

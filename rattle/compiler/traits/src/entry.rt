@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the entries for what a trait's own bounds claim.
 
 //! Entry points that test what the solver needs: that the items are closed and have the item.
 
@@ -128,6 +129,36 @@ pub fn check_type_bounds(
     let outcome = proved::check_type_bounds(items, impls, inference, item, pretense);
     check_flawless(inference)?;
     outcome
+}
+
+/// Whether a trait's own bounds claim no more than its header shows.
+pub fn check_claims(
+    items: &Items,
+    impls: &Impls,
+    inference: &mut Inference,
+    item: &Item,
+) -> Result<(), Error> {
+    let (item, inference) = (find(items, item.id())?, inference.proved_mut());
+    let outcome = proved::check_claims(items, impls, inference, item);
+    check_flawless(inference)?;
+    outcome
+}
+
+/// The bounds whose claims a trait has to show, by their indices among its parts.
+pub fn own_claims(items: &Items, id: ItemId) -> Vec<u32> {
+    match find(items, id) {
+        Ok(item) => proved::own_claims(items, item),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Whether an impl meets its trait by way of itself, which [`check_item`] also asks. It takes another look once the
+/// real types of returned `impl Trait`s are known.
+pub fn check_circles(items: &Items, id: ItemId) -> Result<(), Error> {
+    match crate::check::circular::circle_of(items, find(items, id)?) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }
 
 pub fn check_item(

@@ -1,0 +1,200 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// Like `unshown_claims.rt`, for what the equality claims of a lifetime.
+
+mod of_a_lifetime {
+    trait Gives { type T: 'static; }
+    trait A<X> { fn make() -> impl Gives<T = X>; }
+    trait B { type M<'a, U: B>: Gives<T = &'a u8>; }
+}
+
+mod of_the_wrong_lifetime {
+    trait Life<'a> { type T: 'a; }
+    trait A<'b> { type M: for<'a> Life<'a, T = &'b u8>; }
+    trait B<X> { type M<'a>: Life<'a, T = X>; }
+}
+
+mod of_a_supertrait {
+    trait Gives { type T: 'static; }
+    trait More: Gives {}
+    trait A { type M<'a, U: A>: More<T = &'a u8>; }
+}
+
+mod of_an_inner_bound {
+    trait Gives { type T: 'static; }
+    trait Outer { type C: Gives; }
+    trait A { type M<'a, U: A>: Outer<C: Gives<T = &'a u8>>; }
+}
+
+mod of_a_deeper_bound {
+    trait Gives { type T: 'static; }
+    trait Mid { type D: Gives; }
+    trait Outer { type C: Mid; }
+    trait A { type M<'a, U: A>: Outer<C: Mid<D: Gives<T = &'a u8>>>; }
+}
+
+mod of_a_trait_that_lasts {
+    trait Long: 'static {}
+    impl<X: 'static> Long for X {}
+    trait Gives { type T: Long; }
+    trait A { type M<'a, U: A>: Gives<T = &'a u8>; }
+    trait More: Gives {}
+    trait Longer: Long {}
+    trait Lends { type T: Longer; }
+    impl<X: 'static> Longer for X {}
+    trait B { type M<'a, U: B>: More<T = &'a u8>; type N<'a, U: B>: Lends<T = &'a u8>; }
+}
+
+mod of_a_trait_under_a_binder {
+    trait Life<'x>: 'x { fn it(&self) {} }
+    impl<'x, X: 'x> Life<'x> for X {}
+    trait Gives { type T: for<'x> Life<'x>; }
+    trait A { type M<'a, U: A>: Gives<T = &'a u8>; }
+    trait Every: for<'x> Life<'x> {}
+    impl<X: 'static> Every for X {}
+    trait Lends { type T: Every; }
+    trait B { type M<'a, U: B>: Lends<T = &'a u8>; }
+}
+
+mod under_a_binder {
+    trait Pick<'a> { type T: 'static; }
+    trait B { type M: for<'a> Pick<'a, T = &'a u8>; }
+    trait Outer { type C: for<'a> Pick<'a>; }
+    trait C { type M: Outer<C: for<'a> Pick<'a, T = &'a u8>>; }
+    fn long<'a, C: Pick<'a, T = &'a u8>>(x: &'a u8) -> Box<dyn Fn() -> u8> { Box::new(|| *x) }
+    fn all<C: for<'a> Pick<'a, T = &'a u8>>(x: &u8) -> Box<dyn Fn() -> u8> { long::<C>(x) }
+    fn bad<W: B>(x: &u8) -> Box<dyn Fn() -> u8> { all::<W::M>(x) }
+}
+
+// A condition on an argument is such a claim too, with no equality.
+mod of_an_argument {
+    trait Lasts<X: 'static> { fn it(&self) {} }
+    trait A<X> { type M: Lasts<X>; fn make() -> impl Lasts<X>; }
+    trait B<X>: Lasts<X> {}
+    trait Of<'x> where 'x: 'static { fn it(&self) {} }
+    trait C<'x> { fn make() -> impl Of<'x>; }
+    trait D { type M: for<'x> Of<'x>; }
+    trait Pair<'x, 'y> where 'x: 'y {}
+    trait E<'x, 'y> { type M: Pair<'x, 'y>; }
+    trait F { type M: for<'x> Pair<'x, 'static>; }
+}
+
+// A supertrait doesn't show itself.
+mod of_its_own_supertrait {
+    trait Gives { type T: 'static; }
+    trait A<X>: Gives<T = X> {}
+    trait B<'x>: Gives<T = &'x u8> {}
+    trait Outer { type C; }
+    trait C<X>: Outer<C: Gives<T = X>> {}
+    trait D { type Msg; fn make() -> impl Gives<T = Self::Msg>; }
+}
+
+// Without the check, these read what has been dropped.
+
+mod kept_too_long {
+    use std::marker::PhantomData;
+    trait Show { fn show(&self) -> u8; }
+    impl Show for &u8 { fn show(&self) -> u8 { **self } }
+    trait Gives { type T: 'static; }
+    struct S;
+    struct Tag<K>(PhantomData<K>);
+    impl<X: 'static> Gives for Tag<X> { type T = X; }
+    trait A<X> { fn make() -> impl Gives<T = X>; }
+    trait B<X>: A<X> {}
+    impl<X> B<X> for S {}
+    fn tag<F: Fn() -> C, C: Gives<T = X>, X>(_: F) -> impl Gives<T = X> + use<X> { Tag(PhantomData) }
+    impl<W: B<X>, X> A<X> for W { fn make() -> impl Gives<T = X> { tag(<W as A<X>>::make) } }
+    fn kept<F: Fn() -> C, C: Gives<T = X>, X: Show>(_: F, x: X) -> Box<dyn Show> { Box::new(x) }
+    fn by<W: A<X>, X: Show>(x: X) -> Box<dyn Show> { kept(<W as A<X>>::make, x) }
+    fn bad<'x>(x: &'x u8) -> Box<dyn Show> { by::<S, &'x u8>(x) }
+}
+
+mod kept_by_an_argument {
+    use std::marker::PhantomData;
+    trait Show { fn show(&self) -> u8; }
+    impl Show for &u8 { fn show(&self) -> u8 { **self } }
+    trait Lasts<X: 'static> { fn it(&self) {} }
+    struct S;
+    struct Tag<K>(PhantomData<K>);
+    impl<X: 'static> Lasts<X> for Tag<X> {}
+    trait A<X> { fn make() -> impl Lasts<X>; }
+    trait B<X>: A<X> {}
+    impl<X> B<X> for S {}
+    fn tag<F: Fn() -> C, C: Lasts<X>, X>(_: F) -> impl Lasts<X> + use<X> { Tag(PhantomData) }
+    impl<W: B<X>, X> A<X> for W { fn make() -> impl Lasts<X> { tag(<W as A<X>>::make) } }
+    fn kept<F: Fn() -> C, C: Lasts<X>, X: Show>(_: F, x: X) -> Box<dyn Show> { Box::new(x) }
+    fn by<W: A<X>, X: Show>(x: X) -> Box<dyn Show> { kept(<W as A<X>>::make, x) }
+    fn bad<'x>(x: &'x u8) -> Box<dyn Show> { by::<S, &'x u8>(x) }
+}
+
+mod kept_by_a_lifetime {
+    use std::marker::PhantomData;
+    trait Show { fn show(&self) -> u8; }
+    impl Show for &u8 { fn show(&self) -> u8 { **self } }
+    trait Lasts<'x> where 'x: 'static { fn it(&self) {} }
+    struct S;
+    struct Tag<K>(PhantomData<K>);
+    impl<'x> Lasts<'x> for Tag<&'x u8> where 'x: 'static {}
+    trait A<'x> { fn make() -> impl Lasts<'x>; }
+    trait B<'x>: A<'x> {}
+    impl<'x> B<'x> for S {}
+    fn tag<'x, F: Fn() -> C, C: Lasts<'x>>(_: F) -> impl Lasts<'x> + use<'x> { Tag::<&'x u8>(PhantomData) }
+    impl<'x, W: B<'x>> A<'x> for W { fn make() -> impl Lasts<'x> { tag(<W as A<'x>>::make) } }
+    fn kept<'x, F: Fn() -> C, C: Lasts<'x>>(_: F, x: &'x u8) -> Box<dyn Show> { Box::new(x) }
+    fn by<'x, W: A<'x>>(x: &'x u8) -> Box<dyn Show> { kept(<W as A<'x>>::make, x) }
+    fn bad<'x>(x: &'x u8) -> Box<dyn Show> { by::<S>(x) }
+}
+
+mod kept_by_a_supertrait {
+    use std::marker::PhantomData;
+    trait Show { fn show(&self) -> u8; }
+    impl Show for &u8 { fn show(&self) -> u8 { **self } }
+    trait Gives { type T: 'static; }
+    trait Holds<X>: Gives<T = X> { fn it(&self) {} }
+    impl<X: 'static> Holds<X> for Tag<X> {}
+    struct S;
+    struct Tag<K>(PhantomData<K>);
+    impl<X: 'static> Gives for Tag<X> { type T = X; }
+    trait A<X> { fn make() -> impl Holds<X>; }
+    trait B<X>: A<X> {}
+    impl<X> B<X> for S {}
+    fn tag<F: Fn() -> C, C: Holds<X>, X>(_: F) -> impl Holds<X> + use<X> { Tag(PhantomData) }
+    impl<W: B<X>, X> A<X> for W { fn make() -> impl Holds<X> { tag(<W as A<X>>::make) } }
+    fn kept<F: Fn() -> C, C: Holds<X>, X: Show>(_: F, x: X) -> Box<dyn Show> { Box::new(x) }
+    fn by<W: A<X>, X: Show>(x: X) -> Box<dyn Show> { kept(<W as A<X>>::make, x) }
+    fn bad<'x>(x: &'x u8) -> Box<dyn Show> { by::<S, &'x u8>(x) }
+}
+
+// These show it, or fix nothing.
+
+mod fine {
+    trait Gives { type T: 'static; }
+    trait Life<'a> { type T: 'a; }
+    trait Pick<'a> { type T: 'static; }
+    trait Long: 'static {}
+    trait A { type Item: 'static; type M<U: A>: Gives<T = Self::Item>; }
+    trait B<X: 'static> { fn make() -> impl Gives<T = X>; }
+    trait C { type M: for<'a> Life<'a, T = &'a u8>; type N: for<'a> Life<'a>; type O: for<'a> Life<'a, T = u8>; }
+    trait D { type M: for<'a> Pick<'a>; type N: for<'a> Pick<'a, T = u8>; }
+    trait E { type M<'a>: Long; type N: Long; type O<'a>: Life<'a>; }
+    trait F<'b> { type M: for<'a> Life<'a, T = &'a &'b u8>; }
+    trait Lasts { type T: Long; }
+    impl Long for u8 {}
+    trait G { type M: Lasts; type N<'a>: Lasts<T = u8>; type O: for<'a> Holds<'a, T = &'a u8>; }
+    trait Holds<'a> { type T: Stays<'a>; }
+    trait Stays<'a>: 'a { fn it(&self) {} }
+    impl<'a> Stays<'a> for &'a u8 {}
+    trait Every { type T: for<'a> Life<'a> + for<'a> Stays<'a>; }
+    impl<'a> Life<'a> for u8 { type T = u8; }
+    impl<'a> Stays<'a> for u8 {}
+    trait H { type M: Every; type N: Every<T = u8>; }
+    trait Asks<X: 'static> {}
+    trait Pair<'x, 'y> where 'x: 'y {}
+    trait I<X: 'static>: Asks<X> { type M: Asks<X>; fn make() -> impl Gives<T = X>; }
+    trait J<'x: 'y, 'y> { type M: Pair<'x, 'y>; type N: for<'a> Pair<'static, 'a>; type O<'a>: Holds<'a>; }
+    trait K: Gives<T = Self::Msg> { type Msg; type M: Gives<T = Self::Msg>; type N: Asks<Self::Msg>; }
+    trait L: 'static + Sized { type M: Asks<Self>; }
+}

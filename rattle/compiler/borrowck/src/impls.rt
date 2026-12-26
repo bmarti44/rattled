@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an impl asks `require_promises` for no more than before.
 
 //! Checks that an impl asks no more of lifetimes than its trait allows.
 
@@ -233,7 +234,7 @@ fn check_header<'a>(
 
     let evidence = own_impl_evidence(relations, &scope, id);
     if keeps_promises {
-        require_promises(relations, &scope, evidence);
+        require_promises(relations, &scope, evidence, false);
     }
     for &(index, witness) in it.witnesses() {
         check_part(relations, &scope, evidence, index, witness, keeps_promises);

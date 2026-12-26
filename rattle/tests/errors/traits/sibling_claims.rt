@@ -1,0 +1,75 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// One bound asks for `Sync` of what another one fixes. The real type stands in the first, so each impl has to
+// show it.
+
+mod on_the_same_type {
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    use std::thread::{JoinHandle, spawn};
+    struct S;
+    struct Key<K>(PhantomData<K>);
+    struct Tag<K>(PhantomData<K>);
+    trait Tr { type Y; }
+    struct R;
+    impl Tr for R { type Y = Cell<u8>; }
+    trait P { type T: Tr<Y: Sync> + Tr<Y = Cell<u8>>; }
+    trait Has { type C: P; }
+    impl<K: Has> P for Tag<K> { type T = <K::C as P>::T; }
+    trait A { type M<U: A>: P; }
+    impl<U: A> Has for Key<U> { type C = U::M<U>; }
+    impl A for S { type M<U: A> = Tag<Key<U>>; }
+    type Of<C> = <<C as P>::T as Tr>::Y;
+    fn go<C: P>(x: &'static Of<C>, f: fn(&'static Of<C>)) -> JoinHandle<()> { spawn(move || f(x)) }
+    fn by<U: A>(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { go::<U::M<U>>(x, f) }
+    fn bad(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { by::<S>(x, f) }
+}
+
+mod of_a_supertrait {
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    use std::thread::{JoinHandle, spawn};
+    struct S;
+    struct Key<K>(PhantomData<K>);
+    struct Tag<K>(PhantomData<K>);
+    trait Tr { type Y; }
+    struct R;
+    impl Tr for R { type Y = Cell<u8>; }
+    trait P { type T: Tr<Y: Sync>; }
+    trait Q: P<T: Tr<Y = Cell<u8>>> {}
+    trait Has { type C: Q; }
+    impl<K: Has> P for Tag<K> { type T = <K::C as P>::T; }
+    impl<K: Has> Q for Tag<K> {}
+    trait A { type M<U: A>: Q; }
+    impl<U: A> Has for Key<U> { type C = U::M<U>; }
+    impl A for S { type M<U: A> = Tag<Key<U>>; }
+    type Of<C> = <<C as P>::T as Tr>::Y;
+    fn go<C: P>(x: &'static Of<C>, f: fn(&'static Of<C>)) -> JoinHandle<()> { spawn(move || f(x)) }
+    fn by<U: A>(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { go::<U::M<U>>(x, f) }
+    fn bad(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { by::<S>(x, f) }
+}
+
+mod of_an_associated_type {
+    use std::cell::Cell;
+    use std::marker::PhantomData;
+    use std::thread::{JoinHandle, spawn};
+    struct S;
+    struct Key<K>(PhantomData<K>);
+    struct Tag<K>(PhantomData<K>);
+    trait Tr { type Y; }
+    struct R;
+    impl Tr for R { type Y = Cell<u8>; }
+    trait P { type T: Tr<Y: Sync>; }
+    trait Has { type C: P; }
+    impl<K: Has> P for Tag<K> { type T = <K::C as P>::T; }
+    trait A { type M<U: A>: P<T: Tr<Y = Cell<u8>>>; }
+    impl<U: A> Has for Key<U> { type C = U::M<U>; }
+    impl A for S { type M<U: A> = Tag<Key<U>>; }
+    type Of<C> = <<C as P>::T as Tr>::Y;
+    fn go<C: P>(x: &'static Of<C>, f: fn(&'static Of<C>)) -> JoinHandle<()> { spawn(move || f(x)) }
+    fn by<U: A>(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { go::<U::M<U>>(x, f) }
+    fn bad(x: &'static Cell<u8>, f: fn(&'static Cell<u8>)) -> JoinHandle<()> { by::<S>(x, f) }
+}
