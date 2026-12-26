@@ -1,13 +1,15 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the processor's number is in its own file.
 
 pub from Rattle.link.types use
-    contents-PADDING, elf-BUILD_ID_OFFSET, elf-BUILD_ID_VALUE_OFFSET, elf-DYNAMIC_OFFSET,
+    code-MACHINE, contents-PADDING, elf-BUILD_ID_OFFSET, elf-BUILD_ID_VALUE_OFFSET,
+    elf-DYNAMIC_OFFSET,
     elf-DYNSTR_OFFSET, elf-DYNSYM_OFFSET, elf-HASH_OFFSET, elf-HEADERS_END, elf-SEGMENTS_OFFSET,
     elf-SEGMENT_COUNT, elf-build_id-PIECE_BYTES, elf-format-DF_1_PIE, elf-format-DT_FLAGS_1,
     elf-format-DT_HASH, elf-format-DT_NULL, elf-format-DT_RELA, elf-format-DT_RELAENT,
     elf-format-DT_RELASZ, elf-format-DT_STRSZ, elf-format-DT_STRTAB, elf-format-DT_SYMENT,
-    elf-format-DT_SYMTAB, elf-format-DYNAMIC_ENTRY_BYTES, elf-format-EM_X86_64, elf-format-ET_DYN,
+    elf-format-DT_SYMTAB, elf-format-DYNAMIC_ENTRY_BYTES, elf-format-ET_DYN,
     elf-format-EV_CURRENT, elf-format-HEADER_BYTES, elf-format-IDENTIFICATION,
     elf-format-NT_GNU_BUILD_ID, elf-format-PF_R, elf-format-PF_W, elf-format-PF_X,
     elf-format-PT_DYNAMIC, elf-format-PT_GNU_STACK, elf-format-PT_LOAD, elf-format-PT_NOTE,

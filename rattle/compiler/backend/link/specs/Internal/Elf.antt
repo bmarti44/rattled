@@ -8,13 +8,14 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.base.specs.Text use Bytes
 from Rattle.link.specs.Internal.Sections use in_pages, locals_end, size_in, start_of
-from Rattle.link.specs.Loading use HasBytes, Rights, executable, read_only, writable
+from Rattle.link.specs.Loading use
+    HasBytes, ProcessImage, Rights, StartsAt, executable, read_only, writable
 from Rattle.link.specs.TheConstants use
-    contents-PADDING as PADDING, elf-BUILD_ID_OFFSET as BUILD_ID_OFFSET,
+    code-MACHINE as MACHINE, contents-PADDING as PADDING, elf-BUILD_ID_OFFSET as BUILD_ID_OFFSET,
     elf-DYNAMIC_OFFSET as DYNAMIC_OFFSET, elf-DYNSTR_OFFSET as DYNSTR_OFFSET,
     elf-DYNSYM_OFFSET as DYNSYM_OFFSET, elf-SEGMENTS_OFFSET as SEGMENTS_OFFSET,
-    elf-SEGMENT_COUNT as SEGMENT_COUNT, elf-format-EM_X86_64 as EM_X86_64,
-    elf-format-ET_DYN as ET_DYN, elf-format-EV_CURRENT as EV_CURRENT,
+    elf-SEGMENT_COUNT as SEGMENT_COUNT, elf-format-ET_DYN as ET_DYN,
+    elf-format-EV_CURRENT as EV_CURRENT,
     elf-format-HEADER_BYTES as HEADER_BYTES, elf-format-IDENTIFICATION as IDENTIFICATION,
     elf-format-PF_R as PF_R, elf-format-PF_W as PF_W, elf-format-PF_X as PF_X,
     elf-format-PT_DYNAMIC as PT_DYNAMIC, elf-format-PT_GNU_STACK as PT_GNU_STACK,
@@ -28,7 +29,6 @@ from RattleLemmas.Digits use to_le_bytes
 from RattleLemmas.Lists use flat_map, get_or_zero
 from RattleLemmas.Widths use w16, w32, w64
 from RattleTarget.Target use page_size
-from X86User.Linux.Execve.Loaded use EntryRegs, ProcessImage
 from native.List use length, replicate
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
@@ -45,7 +45,7 @@ all_sections table = record { table = table; count = SECTION_COUNT; names = SHST
 abbrev pub header_with : (entry : ℕ) → Sections → List ℕ
 header_with entry sections =
     IDENTIFICATION
-    ++ flat_map (to_le_bytes w16) [ ET_DYN, EM_X86_64 ]
+    ++ flat_map (to_le_bytes w16) [ ET_DYN, MACHINE ]
     ++ to_le_bytes w32 EV_CURRENT
     ++ flat_map (to_le_bytes w64) [ entry, HEADER_BYTES, sections.table ]
     ++ to_le_bytes w32 0
@@ -149,4 +149,4 @@ pub record MapsImage (has : ℕ → Rights → Bytes → Type 0) (starts_at : �
 
 abbrev pub MapsBody : Sizes → (entry : ℕ) → (body : Bytes) → ProcessImage → Type 0
 MapsBody sizes entry body process =
-    MapsImage (HasBytes process) (λ address. EntryRegs address process.regs) sizes entry body
+    MapsImage (HasBytes process) (StartsAt process) sizes entry body

@@ -26,6 +26,7 @@ mod sections;
 pub mod symbols;
 
 use crate::Rope;
+use crate::code::MACHINE;
 use crate::contents::PADDING;
 use crate::section::{self, PAGE_BYTES, POINTER_ENTRY_BYTES, Section, Sizes};
 pub use format::SYMBOL_BYTES;
@@ -135,7 +136,7 @@ fn write_header(out: &mut Vec<u8>, entry: u64, section_table: u64)
     ensures { out.new ≡ out.old ++ spec.encode_header entry section_table }
 {
     out.extend_from_slice(&IDENTIFICATION);
-    put_u16s(out, &[ET_DYN, EM_X86_64]);
+    put_u16s(out, &[ET_DYN, MACHINE]);
     put_u32s(out, &[EV_CURRENT]);
     put_u64s(out, &[entry, SEGMENTS_OFFSET, section_table]);
     put_u32s(out, &[0]); // No flags.

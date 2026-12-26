@@ -41,6 +41,14 @@ from std.List use List
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use refl, ◌≡◌
 
+-- What follows of each process.
+pub when_loaded : {bytes : List ℕ} {P Q : ProcessImage → Type 0}
+    → WhenLoaded bytes P
+    → ((process : ProcessImage) → P process → Q process)
+    → WhenLoaded bytes Q
+when_loaded loads follows boot launch process valid well_formed =
+    follows process (loads boot launch process valid well_formed)
+
 no_interpreter : (launch : Launch) (elf : Elf) (image : Option Image)
     → Launch-InterpreterFor launch elf image
     → elf.interpreter ≡ none

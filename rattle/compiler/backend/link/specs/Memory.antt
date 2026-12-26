@@ -8,7 +8,8 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<�
 from Rattle.base.specs.Text use Bytes
 from Rattle.limits.specs.TheConstants use MAX_IMAGE_BYTES
 from Rattle.link.specs.Link use definitions_of, is_cache, is_code, locals_footprint
-from Rattle.link.specs.Loading use HasBytes, Rights, executable, read_only, writable
+from Rattle.link.specs.Loading use
+    HasBytes, ProcessImage, Rights, StartsAt, executable, read_only, writable
 from Rattle.link.specs.Placement use
     AreTogether, FitsEachCopy, HasBounds, IsInRange, Labels, end_of_item, start_of_item
 from Rattle.object.specs.Code use has_near, relocate
@@ -23,7 +24,6 @@ from RattleLemmas.Lists use flat_map
 from RattleLemmas.Quantifiers use All, AllPairs
 from RattleLemmas.Widths use w64
 from RattleTarget.Target use page_size
-from X86User.Linux.Execve.Loaded use EntryRegs, ProcessImage
 from native.Bool use eqb
 from native.List use get_or, length, replicate
 from std.Bool use cond, true
@@ -124,4 +124,4 @@ pub record HasImage (has : ℕ → Rights → Bytes → Type 0) (starts_at : ℕ
 -- What Linux makes of the executable on x86-64.
 abbrev pub HasProgram : List Object → ProcessImage → Type 0
 HasProgram objects process =
-    HasImage (HasBytes process) (λ address. EntryRegs address process.regs) objects
+    HasImage (HasBytes process) (StartsAt process) objects

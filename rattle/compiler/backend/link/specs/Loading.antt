@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: all that the linker says of a process is here, so a target can have its own.
 
 -- How Linux loads a file. We have no ELF reader of our own: all of this is in terms of the x86
 -- model's `execve`.
@@ -12,8 +13,9 @@ use X86.Base.Bits
 from X86.Init use none, some, ◌∈◌
 from X86User.Abi.Elf use
     Elf, File, Kind, Segment, Segment-byte, Segment-contains, parse, start, stop
+pub from X86User.Linux.Execve.Loaded use ProcessImage
 from X86User.Linux.Execve.Loaded use
-    Launch, ProcessImage, ProcessImage-Valid, ProcessImage-machine, WellFormed
+    EntryRegs, Launch, ProcessImage-Valid, ProcessImage-machine, WellFormed
 from X86User.Linux.State use Boot
 from native.List use length
 from std.Bool use Bool, false, true, ◌&&◌
@@ -77,3 +79,6 @@ pub record HasByte (process : ProcessImage) (address : ℕ) (rights : Rights) (b
 pub record HasBytes (process : ProcessImage) (address : ℕ) (rights : Rights) (bytes : Bytes)
     : Type 0 where
   pub byte : (i : ℕ) → i < length bytes → HasByte process (address + i) rights (get_or_zero bytes i)
+
+abbrev pub StartsAt : ProcessImage → (address : ℕ) → Type 0
+StartsAt process address = EntryRegs address process.regs

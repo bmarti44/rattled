@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a lemma has another name.
+-- Changed by the Rattled project: it says nothing itself of how a file is loaded.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Root {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 use Rattle.link.crate.needs {𝓁} as goal
 from Rattle.link.specs.Lemmas.Contents use contents_size
+from Rattle.link.specs.Lemmas.Mapping use when_loaded
 from Rattle.link.specs.Lemmas.Program use can_link, can_write, has_image, has_references
 from Rattle.link.specs.Lemmas.Sections use size_is_small
 from Rattle.link.specs.Lemmas.Stubs use can_lay_out_first, gets_stubs, stays_small
@@ -155,7 +156,7 @@ write-returns-clause-succeeds known =
       λ _. refl)
 
 pub write-returns-clause-loads : goal.write-returns-clause-loads-goal
-write-returns-clause-loads known = λ boot launch process valid well_formed.
+write-returns-clause-loads known = when_loaded known.write.ensures.loads λ _ maps.
     let parts = (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts in
     has_image known.args.objects.now known.requires parts.pointers parts.rodata parts.text
       parts.variables ((rw known.in_ok-check.is at known.check.ensures.value).0 refl)
@@ -163,4 +164,4 @@ write-returns-clause-loads known = λ boot launch process valid well_formed.
           known.sizes-2.ensures.value, known.address-entry.ensures.value,
           known.joined.ensures.value, known.joined-2.ensures.value, known.joined-3.ensures.value,
           known.joined-4.ensures.value)
-        at (known.write.ensures.loads boot launch process valid well_formed))
+        at maps)
