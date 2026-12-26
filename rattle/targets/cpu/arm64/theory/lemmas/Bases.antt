@@ -1,0 +1,36 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `Chip.antt` could leave out by mistake.
+
+from Arm64.Decode use
+    Instr, casal, ldaddal, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
+from Arm64.Execute use access_of
+from Arm64.Richer use load_acquire, moves, moves_vector, store_release
+from Arm64.State use Registers
+from Rattle.arm64_theory.specs.Chip use base_of
+from RattleLanguage.Options use is_some
+from std.Bool use Bool, false, true, ◌||◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub loads_literal : Instr → Bool
+loads_literal (ldrsw_literal _ _) = true
+loads_literal _ = false
+
+-- An access has its base in a register that `base_of` names, so that `MayRun` looks at the stack pointer.
+pub names_its_base : (i : Instr) (registers : Registers)
+    → is_some (access_of i registers) ≡ true
+    → is_some (base_of i) || loads_literal i ≡ true
+names_its_base (ldr _ _ _ _ _) _ _ = refl
+names_its_base (str _ _ _ _ _) _ _ = refl
+names_its_base (ldur_q _ _ _) _ _ = refl
+names_its_base (stur_q _ _ _) _ _ = refl
+names_its_base (swpal _ _ _ _) _ _ = refl
+names_its_base (ldaddal _ _ _ _) _ _ = refl
+names_its_base (casal _ _ _ _) _ _ = refl
+names_its_base (ldrsw_literal _ _) _ _ = refl
+names_its_base (richer (moves _ _ _ _)) _ _ = refl
+names_its_base (richer (moves_vector _ _ _ _)) _ _ = refl
+names_its_base (richer (load_acquire _ _ _)) _ _ = refl
+names_its_base (richer (store_release _ _ _)) _ _ = refl
+names_its_base _ _ never = absurd (cc only never)

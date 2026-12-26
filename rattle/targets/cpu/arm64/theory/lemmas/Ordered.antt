@@ -1,0 +1,275 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Ordered loads and stores, `LDAR` and `STLR`, under any rights. Their address is in X16, and has to be aligned.
+
+from Arm64.Decode use Instr, decode, decode_more, richer
+use Arm64.Execute
+from Arm64.Execute use execute
+from Arm64.Richer use decode_richer, load_acquire, logical_constant, repeated, store_release
+use Arm64.RicherRuns
+from Arm64.State use Registers, reg
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
+from Rattle.arm64_theory.specs.Lemmas.Memory use DoesAtOnce, at_once, finished, fitting
+from Rattle.arm64_theory.specs.Lemmas.Operands use run_address
+from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, sets
+from Rattle.arm64_theory.specs.Lemmas.Steps use
+    HasWords, Stands, is_divided_at, is_no_hole, no_hole, on, ordered_by, reads_register, then, word_at
+from Rattle.assembler.specs.Encoding use IsI32, number, place_word, size_code
+from Rattle.assembler.specs.Follows use Allows, HasExecuted, Runs
+from Rattle.assembler.specs.Instructions use
+    Address, Bits16, Bits32, Bits64, Bits8, Instruction, LoadAcquire, Register, StoreRelease, Width
+use Rattle.assembler.specs.Machine as Small
+from Rattle.assembler.specs.Machine use Core, effective
+from RattleFunction.Processor use Cpu, Image, Rights, plain, reads, writes
+from RattleLanguage.Bytes use range
+from native.Bool use eqb
+from std.Bool use Bool, cond, not, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, fun_ext, refl, subst⁻¹, ◌∙◌, ◌≡◌
+
+-- ## Their words
+
+abbrev HoldsFrom : (P : ℕ → Type 0) (first count : ℕ) → Type 0
+HoldsFrom P first zero = Unit
+HoldsFrom P first (suc count) = P first × HoldsFrom P (suc first) count
+
+in_all : (P : ℕ → Type 0) (first count n : ℕ)
+    → first ≤ n
+    → n < first + count
+    → HoldsFrom P first count
+    → P n
+in_all P first zero n is_after is_before _ = absurd omega
+in_all P first (suc count) n is_after is_before (here, rest) =
+    let cases : (n ≡ first) ⊎ (first < n) = omega in
+    elim cases [
+      | inl same ↦ subst⁻¹ P same here
+      | inr later ↦ in_all P (suc first) count n omega omega rest
+    ]
+
+mod _ where
+  unfolding decode decode_more decode_richer logical_constant repeated
+
+  is_load_acquire : (w : Width) (t : ℕ)
+      → t < 32
+      → decode (place_word 0x08DFFC00 w t) ≡ some (richer (load_acquire (size_code w) t 16))
+  is_load_acquire Bits8 t is_number =
+      in_all (λ t. decode (place_word 0x08DFFC00 Bits8 t) ≡ some (richer (load_acquire 0 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+  is_load_acquire Bits16 t is_number =
+      in_all (λ t. decode (place_word 0x08DFFC00 Bits16 t) ≡ some (richer (load_acquire 1 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+  is_load_acquire Bits32 t is_number =
+      in_all (λ t. decode (place_word 0x08DFFC00 Bits32 t) ≡ some (richer (load_acquire 2 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+  is_load_acquire Bits64 t is_number =
+      in_all (λ t. decode (place_word 0x08DFFC00 Bits64 t) ≡ some (richer (load_acquire 3 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+
+  is_store_release : (w : Width) (t : ℕ)
+      → t < 32
+      → decode (place_word 0x089FFC00 w t) ≡ some (richer (store_release (size_code w) t 16))
+  is_store_release Bits8 t is_number =
+      in_all (λ t. decode (place_word 0x089FFC00 Bits8 t) ≡ some (richer (store_release 0 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+  is_store_release Bits16 t is_number =
+      in_all (λ t. decode (place_word 0x089FFC00 Bits16 t) ≡ some (richer (store_release 1 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+  is_store_release Bits32 t is_number =
+      in_all (λ t. decode (place_word 0x089FFC00 Bits32 t) ≡ some (richer (store_release 2 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+  is_store_release Bits64 t is_number =
+      in_all (λ t. decode (place_word 0x089FFC00 Bits64 t) ≡ some (richer (store_release 3 t 16))) 0 32 t
+        omega omega
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+        tt))))))))))))))))))))))))))))))))
+
+-- ## Their bytes
+
+same_size : (w : Width) → 2 ^ size_code w ≡ Small.byte_count w
+same_size Bits8 = refl
+same_size Bits16 = refl
+same_size Bits32 = refl
+same_size Bits64 = refl
+
+same_load : (count address : ℕ) (bytes : ℕ → ℕ)
+    → Arm64.RicherRuns.load_bytes count address bytes ≡ Small.load count address bytes
+unfolding Arm64.RicherRuns.load_bytes Small.load
+same_load zero _ _ = refl
+same_load (suc count) address bytes =
+    ap (λ rest. bytes address % 256 + 256 * rest) (same_load count (address + 1) bytes)
+
+stored_at : (count address word : ℕ) (bytes : ℕ → ℕ) (a : ℕ)
+    → Arm64.RicherRuns.stored count address word bytes a ≡ Small.stored count address word bytes a
+unfolding Arm64.RicherRuns.stored Small.stored
+stored_at zero _ _ _ _ = refl
+stored_at (suc count) address word bytes a =
+    grind_qf only (stored_at count (address + 1) (word / 256) bytes a)
+
+same_store : (count address word : ℕ) (bytes : ℕ → ℕ)
+    → Arm64.RicherRuns.stored count address word bytes ≡ Small.stored count address word bytes
+same_store count address word bytes = fun_ext (stored_at count address word bytes)
+
+is_not_zero : (r : Register) → not (eqb (number r) 31) ≡ true
+is_not_zero r = grind_qf only (number-lt r)
+
+-- ## Their one step
+
+pub loads_ordered : {image : Image} {rights : Rights} (r : Register) (w : Width) (a : Address) {pc to : ℕ} {s : Core}
+    {now : Cpu Registers}
+    → HasWord image pc (place_word 0x08DFFC00 w (number r))
+    → (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < 2 ^ 47)
+    → effective a s % Small.byte_count w ≡ 0
+    → Allows rights (some (reads (range (effective a s) (Small.byte_count w))))
+    → Stands no_hole s pc now
+    → now.registers.x 16 % 2 ^ 64 ≡ effective a s
+    → DoesAtOnce image rights (LoadAcquire r w a) to s now
+loads_ordered {rights = rights} r w a {to = to} {s} {now} has_word sizes divides allowed stands address =
+    at_once {i = LoadAcquire r w a} {to = to} {s = s} (word_at stands.is_at has_word)
+      (omega only (stands.is_at, sizes)) (is_load_acquire w (number r) (omega only (number-lt r))) refl
+      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by rights i may (is_not_zero r))
+      (finished (LoadAcquire r w a) to s _ tt refl
+        (sets {now = now} r word _ sizes.0 sizes.2
+          (ap (◌% 2 ^ 64) loaded ∙ fitting w (effective a s) s.bytes) stands))
+  where
+    i : Instr
+    i = richer (load_acquire (size_code w) (number r) 16)
+
+    may : Allows rights (some (reads (range (now.registers.x 16 % 2 ^ 64) (2 ^ size_code w))))
+    may = rw (same_size w, address) allowed
+
+    is_aligned : now.registers.x 16 % 2 ^ 64 % 2 ^ size_code w ≡ 0
+    is_aligned = rw (same_size w, address) divides
+
+    word : ℕ
+    word = Small.load (Small.byte_count w) (effective a s) s.bytes
+
+    loaded : Arm64.RicherRuns.load_bytes (2 ^ size_code w) (now.registers.x 16 % 2 ^ 64) now.bytes ≡ word
+    loaded =
+        rw (same_size w, address) (
+          same_load (Small.byte_count w) (effective a s) now.bytes
+          ∙ ap (Small.load (Small.byte_count w) (effective a s)) stands.bytes)
+
+pub stores_ordered : {image : Image} {rights : Rights} (w : Width) (a : Address) (r : Register) {pc to : ℕ} {s : Core}
+    {now : Cpu Registers}
+    → HasWord image pc (place_word 0x089FFC00 w (number r))
+    → (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < 2 ^ 47)
+    → effective a s % Small.byte_count w ≡ 0
+    → Allows rights (some (writes (range (effective a s) (Small.byte_count w))))
+    → Stands no_hole s pc now
+    → now.registers.x 16 % 2 ^ 64 ≡ effective a s
+    → DoesAtOnce image rights (StoreRelease w a r) to s now
+stores_ordered {rights = rights} w a r {to = to} {s} {now} has_word sizes divides allowed stands address =
+    at_once {i = StoreRelease w a r} {to = to} {s = s} (word_at stands.is_at has_word)
+      (omega only (stands.is_at, sizes)) (is_store_release w (number r) (omega only (number-lt r))) refl
+      (may, is_divided_at i now.registers (refl, refl) is_aligned, ordered_by rights i may refl)
+      (finished (StoreRelease w a r) to s _ tt refl (record {
+        is_at = omega only (stands.is_at, sizes);
+        register = stands.register;
+        xmm = stands.xmm;
+        wide = stands.wide;
+        flags = stands.flags;
+        bytes = stored;
+      }))
+  where
+    i : Instr
+    i = richer (store_release (size_code w) (number r) 16)
+
+    may : Allows rights (some (writes (range (now.registers.x 16 % 2 ^ 64) (2 ^ size_code w))))
+    may = rw (same_size w, address) allowed
+
+    is_aligned : now.registers.x 16 % 2 ^ 64 % 2 ^ size_code w ≡ 0
+    is_aligned = rw (same_size w, address) divides
+
+    stored : Arm64.RicherRuns.stored (2 ^ size_code w) (now.registers.x 16 % 2 ^ 64) (reg now.registers (number r))
+          now.bytes
+        ≡ Small.stored (Small.byte_count w) (effective a s) (s.register r) s.bytes
+    stored =
+        rw (same_size w, address, reads_register r (is_no_hole r) stands, stands.bytes)
+          (same_store (Small.byte_count w) (effective a s) (s.register r) s.bytes)
+
+-- ## The instructions, by one thread
+
+mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
+  in_one : {i : Instruction} {to : ℕ} {s : Core} {now : Cpu Registers}
+      → DoesAtOnce image (plain readable writable) i to s now
+      → DoesIn image readable writable i to s now
+  in_one (may, goes) = (may, λ after went. Runs.arrives (goes after went))
+
+  pub does_load_acquire : (r : Register) (w : Width) (a : Address) (pc to : ℕ) (s : Core) (now : Cpu Registers)
+      → IsI32 a.offset
+      → Site image readable writable (LoadAcquire r w a) pc to s now
+      → DoesIn image readable writable (LoadAcquire r w a) to s now
+  does_load_acquire r w a pc to s now fits site =
+      run_address a pc fits (omega only (site.ends, site.sizes)) site.words site.stands lands
+    where
+      lands : (after : Cpu Registers) (last : ℕ)
+          → last ≡ pc + 20
+          → Stands no_hole s last after
+          → after.registers.x 16 % 2 ^ 64 ≡ effective a s
+          → HasWords image last [ place_word 0x08DFFC00 w (number r) ]
+          → Runs arm64_chip image (plain readable writable) (HasExecuted arm64_chip (LoadAcquire r w a) to s) after
+      lands after last is_last stands address (then word _) =
+          on (in_one {i = LoadAcquire r w a} {to = to} {s = s} {now = after}
+            (loads_ordered {image = image} {rights = plain readable writable} r w a word
+              (omega only (is_last, site.ends, site.sizes)) site.can_execute site.allowed stands address))
+
+  pub does_store_release : (w : Width) (a : Address) (r : Register) (pc to : ℕ) (s : Core) (now : Cpu Registers)
+      → IsI32 a.offset
+      → Site image readable writable (StoreRelease w a r) pc to s now
+      → DoesIn image readable writable (StoreRelease w a r) to s now
+  does_store_release w a r pc to s now fits site =
+      run_address a pc fits (omega only (site.ends, site.sizes)) site.words site.stands lands
+    where
+      lands : (after : Cpu Registers) (last : ℕ)
+          → last ≡ pc + 20
+          → Stands no_hole s last after
+          → after.registers.x 16 % 2 ^ 64 ≡ effective a s
+          → HasWords image last [ place_word 0x089FFC00 w (number r) ]
+          → Runs arm64_chip image (plain readable writable) (HasExecuted arm64_chip (StoreRelease w a r) to s) after
+      lands after last is_last stands address (then word _) =
+          on (in_one {i = StoreRelease w a r} {to = to} {s = s} {now = after}
+            (stores_ordered {image = image} {rights = plain readable writable} w a r word
+              (omega only (is_last, site.ends, site.sizes)) site.can_execute site.allowed stands address))
