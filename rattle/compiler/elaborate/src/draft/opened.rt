@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a box can be read while a method's `&mut` of a part of it waits for its call.
 
 //! The boxes whose value has been borrowed mutably, so that another of its fields can be borrowed too.
 
@@ -9,6 +10,7 @@ use crate::draft::scopes::has_another_way;
 use crate::draft::{Depth, Draft, Ending, Frame, Kind, ScopeId};
 use crate::op::{Op, Rvalue};
 use crate::place::Place;
+use types::Access;
 
 #[derive(Clone, Copy)]
 pub(super) struct OpenedBox {
@@ -16,6 +18,8 @@ pub(super) struct OpenedBox {
     /// The variable that leads to the box.
     root: Place,
     content: Place,
+    /// The variable that has the reference to it.
+    holder: Place,
     /// The borrow has surely been made until this statement, or its present arm, ends.
     within: Depth,
     /// How many loops were open.
@@ -35,7 +39,7 @@ impl Draft {
 
     /// `content` is behind a reference that lasts for `scope`.
     pub fn note_opened(&mut self, boxed: Place, content: Place, scope: ScopeId)
-        requires { Has self.old boxed }
+        requires { Has self.old boxed × Has self.old content }
         ensures keeps { Keeps self.old self.new }
         ensures typed { self.new.terms ≤ self.old.terms }
     {
@@ -43,6 +47,7 @@ impl Draft {
             boxed,
             root: self.places.root(boxed),
             content,
+            holder: self.places.root(content),
             within: depth_of_certainty(&self.frames, scope),
             loops: self.open_loops(),
             scope: self.innermost_scope(),
@@ -66,7 +71,7 @@ impl Draft {
         ensures { HasAny self.now result }
     {
         let it = *self.opened.iter().find(|it| it.boxed == boxed)?;
-        let is_usable = it.loops == self.open_loops() && (is_written || self.is_still_lent(it));
+        let is_usable = it.loops == self.open_loops() && (is_written || self.is_still_lent(it) || self.is_reserved(it));
         if is_usable && it.content.index() < self.places.len() as usize {
             Some(it.content)
         } else {
@@ -86,6 +91,27 @@ impl Draft {
             }
         }
         true
+    }
+
+    /// Whether a method's `&mut` of a part of the box still waits for its call's other arguments. As in Rust, the
+    /// box can be read till then, but here only through the reference that the `&mut` came from.
+    fn is_reserved(&self, it: OpenedBox) -> bool {
+        let mut waiting = None;
+        for index in it.position..self.ops.len() {
+            match self.op(index) {
+                Some((Op::Reserve(_, place), ..))
+                    if waiting.is_none() && self.places.root(place) == it.holder => waiting = Some(place),
+                Some((
+                    Op::Assign(
+                        _,
+                        Rvalue::Borrow(Access::Unique, place) | Rvalue::Reborrow(Access::Unique, place),
+                    ),
+                    ..,
+                )) if waiting == Some(place) => waiting = None,
+                _ => {}
+            }
+        }
+        waiting.is_some()
     }
 
     /// The box that this place is inside. Its borrow is the op just before the call that opened it.

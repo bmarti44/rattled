@@ -1,0 +1,133 @@
+error: this is mutably borrowed while it is already borrowed
+  --> boxed_receivers.rs:27:9
+   |
+27 |         b.items.clear();
+   |         ^^^^^^^
+note: the borrow is at boxed_receivers.rs:26:5
+   |
+26 |     b.items.push({
+   |     ^^^^^^^
+
+error: this is assigned while it is borrowed
+  --> boxed_receivers.rs:34:9
+   |
+34 |         *b = Box::new(Inner { items: Vec::new(), name: String::new() });
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: the borrow is at boxed_receivers.rs:33:5
+   |
+33 |     b.items.push({
+   |     ^
+
+error: this is moved while it is borrowed
+  --> boxed_receivers.rs:40:18
+   |
+40 |     b.items.push(count(b));
+   |                  ^^^^^^^^
+note: the borrow is at boxed_receivers.rs:40:5
+   |
+40 |     b.items.push(count(b));
+   |     ^
+
+error: this is moved while it is borrowed
+  --> boxed_receivers.rs:45:9
+   |
+45 |         drop(b);
+   |         ^^^^^^^
+note: the borrow is at boxed_receivers.rs:44:5
+   |
+44 |     b.items.push(if is_one {
+   |     ^
+
+error: this is mutably borrowed while it is already borrowed
+  --> boxed_receivers.rs:53:5
+   |
+53 |     b.with(&b.items);
+   |     ^^^^^^^^^^^^^^^^
+
+error: this is mutably borrowed while it is already borrowed
+  --> boxed_receivers.rs:58:5
+   |
+58 |     b.with(if is_one && b.name.is_empty() { &b.items } else { &none });
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: this is mutably borrowed while it is already borrowed
+  --> boxed_receivers.rs:64:13
+   |
+64 |             b.items.push(number);
+   |             ^
+note: the borrow is at boxed_receivers.rs:62:5
+   |
+62 |     b.items.push({
+   |     ^
+
+error: this is mutably borrowed while it is already borrowed
+  --> boxed_receivers.rs:72:9
+   |
+72 |         b.inner.items.pop();
+   |         ^^^^^^^
+note: the borrow is at boxed_receivers.rs:71:5
+   |
+71 |     b.inner.items.push({
+   |     ^^^^^^^
+
+error: this is borrowed while it is mutably borrowed
+  --> boxed_receivers.rs:73:9
+   |
+73 |         b.inner.name.len()
+   |         ^
+note: the borrow is at boxed_receivers.rs:71:5
+   |
+71 |     b.inner.items.push({
+   |     ^
+
+error: this is assigned while it is borrowed
+  --> boxed_receivers.rs:80:13
+   |
+80 |             b.inner = Box::new(Inner { items: Vec::new(), name: String::new() });
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: the borrow is at boxed_receivers.rs:78:5
+   |
+78 |     b.inner.items.push({
+   |     ^^^^^^^
+
+error: this is borrowed while it is mutably borrowed
+  --> boxed_receivers.rs:82:9
+   |
+82 |         b.inner.items.len()
+   |         ^
+note: the borrow is at boxed_receivers.rs:78:5
+   |
+78 |     b.inner.items.push({
+   |     ^
+
+error: this is mutably borrowed while it is already borrowed
+  --> boxed_receivers.rs:88:9
+   |
+88 |         list.clear();
+   |         ^^^^
+note: the borrow is at boxed_receivers.rs:87:5
+   |
+87 |     list.push({
+   |     ^^^^
+
+error: this is borrowed while it is mutably borrowed
+  --> boxed_receivers.rs:89:9
+   |
+89 |         list.len()
+   |         ^^^^
+note: the borrow is at boxed_receivers.rs:87:5
+   |
+87 |     list.push({
+   |     ^^^^
+
+error: this is borrowed while it is mutably borrowed
+  --> boxed_receivers.rs:96:25
+   |
+96 |     inner.items.push(if inner.items.is_empty() { 1 } else { 2 });
+   |                         ^^^^^
+note: the borrow is at boxed_receivers.rs:96:5
+   |
+96 |     inner.items.push(if inner.items.is_empty() { 1 } else { 2 });
+   |     ^^^^^
+
+found 14 errors

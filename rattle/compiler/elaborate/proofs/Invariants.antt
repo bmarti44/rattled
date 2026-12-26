@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an arm that can never run is an error, and the loops of
--- raw_writes.rt, pins.rt and place.rt that are new.
+-- raw_writes.rt, pins.rt, place.rt and opened.rt that are new.
 
 mod invariants {𝓁} where
 pub mod Frame
@@ -113,7 +113,8 @@ pub from Rattle.elaborate.crate.invariants.Draft {𝓁} use
 pub from Rattle.elaborate.crate.invariants.Draft.Names {𝓁} use
     draft-names-find_captured, draft-names-impl-Draft-slice_part
 pub from Rattle.elaborate.crate.invariants.Draft.Opened {𝓁} use
-    draft-opened-depth_of_certainty, draft-opened-impl-Draft-is_still_lent
+    draft-opened-depth_of_certainty, draft-opened-impl-Draft-is_reserved,
+    draft-opened-impl-Draft-is_still_lent
 pub from Rattle.elaborate.crate.invariants.Draft.Scopes {𝓁} use
     draft-scopes-all_contents, draft-scopes-impl-Draft-cleanups_since,
     draft-scopes-impl-Draft-current_entry, draft-scopes-impl-Draft-loops_over_content,
