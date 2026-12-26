@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the crate says that nothing proves it, and `asked` is new.
+// Changed by the Rattled project: the crate says that nothing proves it, and `asked` and `called` are new.
 
 #![dialect(Rust)] #![allow(unproved_code)]
 
@@ -83,6 +83,9 @@ pub fn key<T: Show>(closure: u32, value: &T) -> u8 {
     log(format!("call {closure} {text}"));
     text.bytes().find(|byte| byte.is_ascii_digit()).unwrap_or(b'0') - b'0'
 }
+
+/// Logs that a closure got a value, and gives it back.
+pub fn called<T>(closure: u32, value: T) -> T { log(format!("call {closure}")); value }
 
 /// Shows the first few items.
 pub fn drain<I: IntoIterator>(items: I) where I::Item: Show {

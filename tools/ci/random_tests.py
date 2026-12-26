@@ -72,15 +72,14 @@ def drop_of(clone):
 def without_comparing(ours, rust):
     """Leaves out what an iterator's `eq` or `ne` does before it knows the result, if Rust asked for no elements there.
 
-    That is each `eq`, each call of a closure and what `note` logs there, and each clone, or new value that Rust hasn't,
-    with its drop. The other drops may come in another order. A number that Rust logs too stays, and what is before it.
+    That is each `eq` and each call of a closure, and each clone, or new value that Rust hasn't, with its drop. The other
+    drops may come in another order.
     """
     others = re.findall("^new .*", rust, re.MULTILINE)
-    numbers = "|".join(re.findall(r"^\d+$", rust, re.MULTILINE))
-    before = rf"^(?:(?:clone|eq|drop|call|new) .*\n|(?!(?:{numbers})\n)\d+\n)+(?=false: bool\n(?:true|false): bool\n)"
+    before = r"^(?:(?:clone|eq|drop|call|new) .*\n)+(?=false: bool\n(?:true|false): bool\n)"
 
     def rest(events):
-        lines = [line for line in events[0].splitlines() if not line.startswith(("eq ", "call ")) and not line.isdigit()]
+        lines = [line for line in events[0].splitlines() if not line.startswith(("eq ", "call "))]
         for made in [line for line in lines if not line.startswith("drop ") and line not in others]:
             drop = drop_of(made) or re.sub("^new .*#", "drop #", made)
             if drop in lines:
@@ -542,6 +541,11 @@ def kind_of(reason):
 
 def explain(source, first, second):
     """The standing rows of known problems that explain all of the difference between two outputs, or nothing."""
+    closures = set(re.findall(r"\b(?:key|called)\((\d+),", source))
+    # The operators of `support.rt` log calls too, but the same ones on both sides.
+    ours, rust = (set(re.findall(r"^call (\d+)", text, re.MULTILINE)) for text in (first, second))
+    if not closures.issuperset(ours ^ rust):
+        return ""  # the program has no closure that logs this
     rows = [row for row in KNOWN if row in STANDING and re.search(KNOWN[row][0], source, re.MULTILINE)]
     for some in [*([row] for row in rows), rows]:  # one alone, if that is enough
         alike = [first, second]

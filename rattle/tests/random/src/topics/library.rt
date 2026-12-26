@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: more of the library's own methods, paths from a reference, `eq` by value, and no backward range on an empty map, which only we refuse if it has no node.
+// Changed by the Rattled project: more of the library's own methods, paths from a reference, `eq` by value, a mark on each call of a closure, and no backward range on an empty map, which only we refuse if it has no node.
 
 //! The methods of `core` and `std`, on values that log, and against a trait's methods of the same names.
 //!
@@ -72,7 +72,7 @@ keyed:
     $capturing_~|v| { $captured_~ loud(key($N, &v) / 2) } }
     $capturing_~|v| { $captured_~ key($N, &v) } }
 mapping: $keyed-~
-    $capturing_~|v| { $captured_~ note($N, v) } }
+    $capturing_~|v| { $captured_~ called($N, v) } }
 partial:
     $capturing_~|v| { $captured_~ if key($N, &v) $comparison $small { Some(v) } else { None } } }
 ordering:

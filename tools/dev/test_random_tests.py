@@ -420,6 +420,8 @@ class Explaining(unittest.TestCase):
     def test_a_known_problem(self):
         for source in (self.ARRAY, "match x { #[allow(unreachable_patterns)] [_, v, _] if f(&v) => {}"):
             self.assertEqual(random_tests.explain(source, self.RATTLE, self.RUST), "FE40")
+        # An operator of `support.rt` logs a call that the program doesn't show.
+        self.assertEqual(random_tests.explain(self.ARRAY, "call 1 (2, 1)\n" + self.RATTLE, "call 1 (2, 1)\n" + self.RUST), "FE40")
         both = self.ARRAY + "\nx.strip_prefix(&y);"
         self.assertEqual(random_tests.explain(both, self.RATTLE + "eq #2 #1\n", self.RUST + "eq #1 #2\n"), "FE40 and RT1")
 
@@ -473,20 +475,22 @@ class Explaining(unittest.TestCase):
         call = "let mut x = (1..=3u8).filter(|v| key(182, v) > 0);\nx.ne([1].into_iter());"
         self.assertEqual(random_tests.explain(call, "call 182 1\n" + result, "call 182 1\ncall 182 2\n" + result), "")
 
-    def test_a_closure_that_logs_a_number_as_it_compares(self):
+    def test_a_closure_that_logs_only_its_call(self):
         result = "false: bool\ntrue: bool\n5\n0 live\n"
         rust = "new 3#3\n7\nnew 3#4\ndrop #4\ndrop #3\n" + result
-        ours = rust.replace("new 3#4\n", "new 3#4\n373\neq #3 #4\n")
-        source = "let mut x = [loud(3)].into_iter().map(|v| note(373, v)); x.ne(vec![note(7, loud(3))].into_iter()); say(5);"
+        ours = rust.replace("new 3#4\n", "new 3#4\ncall 373\neq #3 #4\n")
+        source = "let mut x = [loud(3)].into_iter().map(|v| called(373, v)); x.ne(vec![note(7, loud(3))].into_iter()); say(5);"
         self.only_explains(
             "RT7",
             source,
             ours,
             rust,
+            ours.replace("call 373", "call 374"),  # which no closure logs
+            ours.replace("call 373", "373"),  # what isn't a closure's
             ours.replace("7\n", "7\n7\n", 1),  # a second time
             ours.replace("7\nnew 3#4\n", "new 3#4\n7\n"),  # too late
             ours.replace("new 3#4\n", "new 3#4\n7\n"),
-            ours.replace("live", "live\n373"),  # after the comparison
+            ours.replace("live", "live\ncall 373"),  # after the comparison
             ours.replace("5\n", "6\n"),
             ours.replace("5\n", ""),
             ours.replace("drop #4\n", ""),
@@ -542,8 +546,9 @@ class Explaining(unittest.TestCase):
         self.assertEqual(random_tests.explain(source, ours, rust), "")
 
     def test_the_generator_marks_what_a_closure_is_asked(self):
-        text = (random_tests.RANDOM / "src/topics/text.rt").read_text(encoding="utf-8")
-        self.assertIn("|c:char|asked(c)<", text)
+        topics = random_tests.RANDOM / "src/topics"
+        self.assertIn("|c:char|asked(c)<", (topics / "text.rt").read_text(encoding="utf-8"))
+        self.assertIn("|v| { $captured_~ called($N, v) }", (topics / "library.rt").read_text(encoding="utf-8"))
 
     def test_a_step_that_counts_what_is_left(self):
         ours = '"StepBy { iter: 1..5, step_minus_one: 2, first_take: true }": String\n1: u8\n'
