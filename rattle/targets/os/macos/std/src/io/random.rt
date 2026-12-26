@@ -1,0 +1,50 @@
+// By the Rattled project: this is `library/std/src/io/random.rt` for macOS.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Random bytes from macOS.
+
+use crate::io::Result;
+use crate::io::reading::ended_early;
+use crate::os::fd::checked;
+use crate::os::system;
+
+/// Fills the buffer with bytes from macOS's `getentropy`, or gives an error. It makes no other system call.
+///
+/// The contract says that macOS gave each byte. That nobody can guess them is macOS's part, and isn't proved.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub fn fill_random(buffer: &mut [u8]) -> Result<()>
+    always io { specs.io.Own (specs.random.IsDrawing io.old) io.log }
+    ensures io { specs.random.DrawsWhole io.old buffer.old buffer.new result io.new }
+{
+    let mut rest = buffer;
+    while rest.len() > 0 {
+        match draw(rest) {
+            Ok(0) => return Err(ended_early()),
+            Ok(count) => rest = rest.split_at_mut(count).1,
+            Err(error) => error.unless_interrupted()?,
+        }
+    }
+    Ok(())
+}
+
+/// The most that `getentropy` gives at once.
+const MOST: usize = 256;
+
+/// It fills as much of the buffer as one call can.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn draw(buffer: &mut [u8]) -> Result<usize>
+    requires { 0 < length buffer.old }
+    ensures { (count : ℕ) → result ≡ Ok count → count ≤ length buffer.old }
+
+    always io { specs.io.Own (specs.random.Asks (length buffer.old) io.old) io.log }
+    ensures io { specs.random.Draws io.old buffer.old buffer.new result io.new }
+{
+    let size = buffer.len().min(MOST);
+    let part = buffer.split_at_mut(size).0;
+    checked(system::getentropy(Some(part), size))?;
+    Ok(size)
+}

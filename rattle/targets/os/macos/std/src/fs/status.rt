@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// From roscopeco/rattle at 3730cd798.
+// From roscopeco/rattle at 3730cd798, with our changes.
 // Changed by the Rattled project: this is `library/std/src/fs/status.rt` for macOS.
 
 use core::marker::Model;

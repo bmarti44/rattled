@@ -7,6 +7,9 @@
 //! macOS makes no descriptor that closes on exec from the start, but for a file's. So a process that another thread
 //! starts in between gets the new descriptor, unless `Command` starts it.
 //!
+//! No socket has `SO_NOSIGPIPE`, which can't be set once the peer has reset the connection. A socket's writes go by
+//! `sendto` and `sendmsg` with `MSG_NOSIGNAL`, and raise no signal even then.
+//!
 //! An address has Linux's layout in std: its family in the first two bytes. macOS has its size in the first and its
 //! family in the second.
 
@@ -24,7 +27,6 @@ const F_SETFD: u32 = 2;
 const FD_CLOEXEC: u32 = 1;
 const F_FULLFSYNC: u32 = 51;
 const COPYFILE_DATA: u32 = 8;
-const SO_NOSIGPIPE: u32 = 0x1022;
 
 const SEEK_SET: u32 = 0;
 const SEEK_CUR: u32 = 1;
@@ -192,20 +194,20 @@ pub(crate) fn pipe2(both: &mut [u8; 8], _: u32) -> isize {
     if answer < 0 {
         return answer;
     }
-    prepare_both(*both, false)
+    close_both_on_exec(*both)
 }
 
-/// Both descriptors close if one can't be prepared.
+/// Both descriptors close at once if this fails.
 #[partial]
 #[never_panics]
 #[unconfined]
-fn prepare_both(both: [u8; 8], are_sockets: bool) -> isize {
+fn close_both_on_exec(both: [u8; 8]) -> isize {
     let [a, b, c, d, e, f, g, h] = both;
     let first = OwnedFd { descriptor: u32::from_le_bytes([a, b, c, d]) };
     let second = OwnedFd { descriptor: u32::from_le_bytes([e, f, g, h]) };
-    let mut answer = prepare(first.descriptor, are_sockets);
+    let mut answer = close_on_exec(first.descriptor);
     if answer == 0 {
-        answer = prepare(second.descriptor, are_sockets);
+        answer = close_on_exec(second.descriptor);
     }
     if answer == 0 {
         mem::forget(first);
@@ -214,16 +216,11 @@ fn prepare_both(both: [u8; 8], are_sockets: bool) -> isize {
     answer
 }
 
-/// A write to a socket whose peer is gone then gives an error, and no `SIGPIPE`.
 #[partial]
 #[never_panics]
 #[unconfined]
-fn prepare(descriptor: u32, is_socket: bool) -> isize {
-    let answer = macos::fcntl_setfd(descriptor, F_SETFD, FD_CLOEXEC);
-    if answer < 0 || !is_socket {
-        return answer;
-    }
-    macos::setsockopt_nosigpipe(descriptor, SOL_SOCKET, SO_NOSIGPIPE, Some(&[1, 0, 0, 0]), 4)
+fn close_on_exec(descriptor: u32) -> isize {
+    macos::fcntl_setfd(descriptor, F_SETFD, FD_CLOEXEC)
 }
 
 // ---- Sockets
@@ -236,9 +233,9 @@ pub(crate) fn socket(domain: u32, kind: u32, protocol: u32) -> isize
 {
     let answer = macos::socket(domain, kind, protocol);
     let Ok(socket) = OwnedFd::from_answer(answer) else { return answer };
-    let prepared = prepare(socket.descriptor, true);
-    if prepared < 0 {
-        return prepared;
+    let closes = close_on_exec(socket.descriptor);
+    if closes < 0 {
+        return closes;
     }
     mem::forget(socket);
     answer
@@ -254,13 +251,13 @@ pub(crate) fn socketpair(domain: u32, kind: u32, protocol: u32, both: &mut [u8; 
     if answer < 0 {
         return answer;
     }
-    prepare_both(*both, true)
+    close_both_on_exec(*both)
 }
 
 /// On macOS a new socket is non-blocking if the listener is. On Linux it never is, so this makes it wait.
 ///
-/// It has the listener's `SO_NOSIGPIPE`. Setting that again fails for a peer that is already gone, and then a write
-/// raises no signal either. As on Linux, the caller gets such a socket, and the error from its first read.
+/// As on Linux, the caller also gets a socket whose peer has already reset the connection, and the error from its
+/// first read or write.
 #[partial]
 #[never_panics]
 #[unconfined]
@@ -268,14 +265,13 @@ pub(crate) fn accept4(socket: u32, address: &mut [u8; 128], size: &mut [u8; 4], 
     *size = [128, 0, 0, 0];
     let answer = macos::accept(socket, address, size);
     let Ok(accepted) = OwnedFd::from_answer(answer) else { return answer };
-    let mut prepared = prepare(accepted.descriptor, false);
-    if prepared == 0 {
-        prepared = macos::ioctl_fionbio(accepted.descriptor, FIONBIO as usize, Some(&[0; 4]));
+    let mut done = close_on_exec(accepted.descriptor);
+    if done == 0 {
+        done = macos::ioctl_fionbio(accepted.descriptor, FIONBIO as usize, Some(&[0; 4]));
     }
-    if prepared < 0 {
-        return prepared;
+    if done < 0 {
+        return done;
     }
-    macos::setsockopt_nosigpipe(accepted.descriptor, SOL_SOCKET, SO_NOSIGPIPE, Some(&[1, 0, 0, 0]), 4);
     mem::forget(accepted);
     received(address, size);
     answer
