@@ -3,14 +3,12 @@
 
 -- Whether the model of A64 ends where a processor did. `compare.py` writes a theorem about each case that it ran.
 
-from Arm64.Decode use
-    Instr, casal, decode, decode_more, ldaddal, ldr, ldur_q, richer, str, stur_q, swpal
+from Arm64.Decode use Instr, decode, decode_more
 from Arm64.Execute use
     Access, Machine, access_of, execute, is_predictable, reads, updates, writes
-from Arm64.Richer use
-    Place, after_moving, ahead, before_moving, decode_richer, indexed, load_acquire, logical_constant, moves,
-    moves_vector, repeated, store_release
+from Arm64.Richer use decode_richer, logical_constant, repeated
 from Arm64.State use Registers
+from Arm64.Traps use aligns
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from native.Bool use eqb, leb, ltb
 from native.List use get_or
@@ -60,39 +58,9 @@ is_known pc place (some (reads a count)) =
 is_known pc place (some (writes a count)) = is_within place 256 a count
 is_known pc place (some (updates a count)) = is_within place 256 a count
 
--- What a program has to keep to so that its accesses don't trap, as the chip of the proofs asks for it: an ordered or
--- atomic access is at a multiple of its size, and SP, if it is the base, at one of 16. That is `IsAligned` in
--- `../../theory/specs/Chip.antt`, so change both together.
-abbrev base_in : Place → ℕ
-base_in (ahead n _) = n
-base_in (before_moving n _) = n
-base_in (after_moving n _) = n
-base_in (indexed n _ _) = n
-
-abbrev is_divided : Option Access → Bool
-is_divided none = true
-is_divided (some (reads a count)) = eqb (a % count) 0
-is_divided (some (writes a count)) = eqb (a % count) 0
-is_divided (some (updates a count)) = eqb (a % count) 0
-
-abbrev stack : (n : ℕ) → Registers → Bool
-stack n s = not (eqb n 31) || eqb (s.sp % 16) 0
-
+-- What a program has to keep to so that its accesses don't trap.
 abbrev is_aligned : Instr → Registers → Bool
-is_aligned (ldr _ _ _ n _) s = stack n s
-is_aligned (str _ _ _ n _) s = stack n s
-is_aligned (ldur_q _ n _) s = stack n s
-is_aligned (stur_q _ n _) s = stack n s
-is_aligned (richer (moves _ _ place _)) s = stack (base_in place) s
-is_aligned (richer (moves_vector _ _ place _)) s = stack (base_in place) s
-is_aligned (swpal size own t n) s = stack n s && is_divided (access_of (swpal size own t n) s)
-is_aligned (ldaddal size own t n) s = stack n s && is_divided (access_of (ldaddal size own t n) s)
-is_aligned (casal size own t n) s = stack n s && is_divided (access_of (casal size own t n) s)
-is_aligned (richer (load_acquire log t n)) s =
-    stack n s && is_divided (access_of (richer (load_acquire log t n)) s)
-is_aligned (richer (store_release log t n)) s =
-    stack n s && is_divided (access_of (richer (store_release log t n)) s)
-is_aligned _ _ = true
+is_aligned i s = elim (access_of i s) [ some it ↦ aligns i s it | none ↦ true ]
 
 -- ## The comparison
 

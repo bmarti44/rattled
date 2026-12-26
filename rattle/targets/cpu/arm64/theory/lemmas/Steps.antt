@@ -6,10 +6,10 @@
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use access_of, execute, holds, is_predictable
 from Arm64.State use Registers, reg, with_pc, with_reg
+from Arm64.Traps use base_of, has_stack, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use
-    HasWord, IsNext, IsOrdered, MayAccess, arm64_chip, base_of, cpu_of, has_stack, is_ordered, machine_of,
-    takes_any_address
+    HasWord, IsNext, IsOrdered, MayAccess, arm64_chip, cpu_of, is_ordered, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
 from Rattle.assembler.specs.Encoding use code_bytes, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, HasCode, Runs, Shows, advances
