@@ -252,8 +252,10 @@ esac
                 said = {"name": Path(place).name, "mounts": mounts}
                 (root / place / "antt-project.json").write_text(json.dumps(said))
             own, ordered = second_reading.libraries(root, ["a"])
+            forgotten = [second_reading.read_by_none(root, groups) for groups in ({"one": ["a"]}, {"one": ["a"], "two": ["b"]})]
         self.assertEqual([it.name for it in own], ["upper"])
         self.assertEqual([it.name for it in ordered], ["lower", "upper"])
+        self.assertEqual(forgotten, [["b/lower"], []])
 
     def test_what_differs(self):
         old = "fn a::f\n  body:\n    Exit(0)\nfn a::g\n  body:\nfn main\n  1\nfn main\n  2\nfn same\n  body:\n"

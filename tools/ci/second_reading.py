@@ -5,7 +5,7 @@
 
 What a text means must not turn on how AnTT happens to read it. Upstream's antt/tools/second-reading reads one library
 again with such accidents turned the other way, and has the kernel compare. This does it for all of them, after the
-tool's own controls. All 113 take about 10 minutes and 3 GiB.
+tool's own controls. All of it takes about 10 minutes and 3 GiB.
 
 ANTT is a build with antt/tools/cfg/second-reading.toml, and FOLDER gets the logs and what moved.
 Exit status: 0 nothing moved that a text can read, 1 something did, 2 something wasn't read whole."""
@@ -29,7 +29,7 @@ SETS = tool.EVERY.split(";")
 # Two groups can have libraries of one name, so each has a cache of its own.
 GROUPS = {
     "libraries": ["antt/lib", "antt/port", "rattle/logic", "x86-model"],
-    "compiler": ["rattle/compiler", "rattle/build/mounts", "rattle/bootstrap"],
+    "compiler": ["rattle/compiler", "rattle/build/mounts", "rattle/bootstrap", "rattle/targets/chosen"],
     "reference": ["rattle/reference"],
 }
 NOT_SHIPPED = {"tests", "example", "examples", "universes"}
@@ -66,6 +66,13 @@ def libraries(root, tops):
     names = collections.Counter(it.name for it in ordered)
     assert max(names.values(), default=0) < 2, f"two libraries of one name: {names.most_common(2)}"
     return [found[it] for it in dict.fromkeys(own)], ordered
+
+
+def read_by_none(root, groups):
+    """The libraries that a group loads and that no group reads twice."""
+    own, ordered = zip(*(libraries(root, tops) for tops in groups.values()))
+    read = {it.folder for some in own for it in some}
+    return sorted({str(it.folder.relative_to(root)) for some in ordered for it in some if it.folder not in read})
 
 
 def files(cache):
@@ -136,6 +143,9 @@ def main(antt, out):
     (ROOT / "x86-model/antt.lib").unlink(missing_ok=True)
     (ROOT / "x86-model/antt.lib").symlink_to(ROOT / "antt/lib")
     subprocess.run(["rattle/bootstrap/mounts/generate.sh"], cwd=ROOT, check=True)
+    if forgotten := read_by_none(ROOT, GROUPS):
+        print("These are loaded, and in no group that is read twice:", *forgotten, sep="\n  ")
+        return 2
     if failed := tool.controls(antt, out):
         print("The tool's own controls fail, so nothing else was read:", *failed, sep="\n  ")
         return 2
