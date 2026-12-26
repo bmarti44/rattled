@@ -191,13 +191,17 @@ impl Search<'_, '_, '_> {
     /// Takes lemmas that end in an equation of variables, at pairs that are wanted equal, that a premise equates or a fact denies, or
     /// that are the last arguments of one function.
     pub fn asked_by_equal_terms(&mut self, goal: Goal) -> Try<bool> {
-        // (what was tried at a pair is tried again once a case or a stage has brought more)
+        let mut rules = self.lemmas.all.so_far();
+        rules.retain(|it| it.equated.is_some());
+        if rules.is_empty() {
+            return Ok(false);
+        }
+        // (what was tried at an equation of the goal is tried again once a case or a stage has brought more. There may be hundreds
+        // of other pairs, and to try each again in each of many cases would use up the steps)
         let (depth, stage) = (self.way.depth.0 & 0xffff, self.way.stage.0 & 0xff);
-        let (mut pairs, means) = (
-            antt_values::Map::default(),
-            self.epoch() << 24 | depth << 8 | stage,
-        );
-        for it in self.lemmas.all.so_far() {
+        let (once, again) = (self.epoch() << 24, depth << 8 | stage);
+        let (own, mut pairs) = (self.equations_in(goal), antt_values::Map::default());
+        for it in rules {
             let Some((x, y)) = it.equated else {
                 continue;
             };
@@ -206,7 +210,7 @@ impl Search<'_, '_, '_> {
                 return Ok(true);
             }
             let pairs = pairs.entry(wanted);
-            let pairs = pairs.or_insert_with(|| self.may_be_equated(wanted, goal));
+            let pairs = pairs.or_insert_with(|| self.may_be_equated(wanted, &own));
             for (a, b) in pairs.clone() {
                 self.has_steps()?;
                 if wanted.is_some() && self.top_of_type(a) != wanted {
@@ -215,6 +219,8 @@ impl Search<'_, '_, '_> {
                 let Some(terms) = self.at_a_pair(&it, [(x, a), (y, b)]) else {
                     continue;
                 };
+                let of_the_goal = own.contains(&(a, b)) || own.contains(&(b, a));
+                let means = if of_the_goal { once | again } else { once };
                 if !(self.may_be_proved(&it, &terms)
                     && self.lemmas.asked.equal.insert((it.number, a, b, means)))
                 {
@@ -309,22 +315,28 @@ impl Search<'_, '_, '_> {
         all
     }
 
-    fn may_be_equated(&mut self, wanted: Option<Top>, goal: Goal) -> Vec<(N, N)> {
+    /// The equations in the parts of the goal, but for those of numbers.
+    fn equations_in(&mut self, goal: Goal) -> Vec<(N, N)> {
+        let (mut all, mut todo, mut seen) = (Vec::new(), vec![goal.is], Set::default());
+        while let Some(st) = todo.pop().filter(|_| seen.len() < 32) {
+            if !seen.insert(st) {
+                continue;
+            }
+            match self.says(st) {
+                Says::Eq(a, b) if !self.is_a_number(a) => all.push((a, b)),
+                Says::Sum | Says::Each => todo.extend(self.inner(st).into_iter().rev()),
+                _ => {}
+            }
+        }
+        all
+    }
+
+    fn may_be_equated(&mut self, wanted: Option<Top>, own: &[(N, N)]) -> Vec<(N, N)> {
         let mut all = self.sought.wanted.all().to_vec();
         let inside = self.lemmas.asked.inside.0;
         if !inside {
-            // (those in the parts of the goal: a try at one part takes back what it wanted equal)
-            let (mut todo, mut seen) = (vec![goal.is], Set::default());
-            while let Some(st) = todo.pop().filter(|_| seen.len() < 32) {
-                if !seen.insert(st) {
-                    continue;
-                }
-                match self.says(st) {
-                    Says::Eq(a, b) if !self.is_a_number(a) => all.push((a, b)),
-                    Says::Sum | Says::Each => todo.extend(self.inner(st).into_iter().rev()),
-                    _ => {}
-                }
-            }
+            // (a try at one part of the goal takes back what it wanted equal)
+            all.extend(own);
         }
         all.extend(if inside {
             Vec::new()

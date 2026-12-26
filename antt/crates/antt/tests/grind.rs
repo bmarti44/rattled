@@ -13644,6 +13644,65 @@ mod _ where
     assert_eq!(said["one_of_three"].0, "rejected");
 }
 
+/// Other integers in sight don't use up the search, and a pair that the goal doesn't name is found too.
+#[test]
+fn rules_on_equations_and_denials_are_taken_beside_much_else() {
+    let said = report(
+        "beside-much-else",
+        "mod _ (Box Lid : Type 0) (val : Box → ℕ) (f : Box → Lid)
+    (box_ext : (x y : Box) → val x ≡ val y → x ≡ y) where
+  by_a_choice : (a b : Box) (n : ℕ) → (n ≤ 3 → val a ≡ val b) → (3 < n → val b ≡ val a) → f a ≡ f b
+  by_a_choice a b n h k = grind (box_ext)
+
+mod _ where
+  from native.Int use ℤ, linear, 𝟙, ◌+◌ as ◌+ᶻ◌, ◌<◌ as ◌<ᶻ◌, ◌≤◌ as ◌≤ᶻ◌
+
+  next_beside_six : (x y u0 u1 u2 u3 u4 u5 : ℤ) → u0 ≤ᶻ u1 → u1 ≤ᶻ u2 → u2 ≤ᶻ u3 → u3 ≤ᶻ u4 → u4 ≤ᶻ u5
+    → x ≤ᶻ y → y ≤ᶻ x +ᶻ 𝟙 → (y ≡ x) ⊎ (y ≡ x +ᶻ 𝟙)
+  next_beside_six x y u0 u1 u2 u3 u4 u5 up0 up1 up2 up3 up4 h k = grind linear
+
+  less_beside_ten : (x y u0 u1 u2 u3 u4 u5 u6 u7 u8 u9 : ℤ) → u0 ≤ᶻ u1 → u1 ≤ᶻ u2 → u2 ≤ᶻ u3 → u3 ≤ᶻ u4 → u4 ≤ᶻ u5
+    → u5 ≤ᶻ u6 → u6 ≤ᶻ u7 → u7 ≤ᶻ u8 → u8 ≤ᶻ u9 → ¬ (x ≡ y) → x ≤ᶻ y → x <ᶻ y
+  less_beside_ten x y u0 u1 u2 u3 u4 u5 u6 u7 u8 u9 up0 up1 up2 up3 up4 up5 up6 up7 up8 h k = grind linear
+
+  two_arguments : (g : ℤ → ℤ → ℤ) (x y u v : ℤ) → ¬ (x <ᶻ y) → ¬ (y <ᶻ x) → u ≤ᶻ v → v ≤ᶻ u → g x u ≡ g y v
+  two_arguments g x y u v h k p q = grind linear
+",
+    );
+    for name in [
+        "by_a_choice",
+        "next_beside_six",
+        "less_beside_ten",
+        "two_arguments",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+}
+
+/// Such a rule is tried once at a pair that only stands in sight, and again in each case at an equation of the goal alone. To try all
+/// pairs again took over twice the steps here, and most of all steps in a goal with 60 cases one inside the other.
+#[test]
+fn a_pair_that_the_goal_does_not_name_is_tried_once() {
+    let idle = Vec::from_iter((0..12).map(|k| format!("idle{k}")));
+    let small = String::from_iter(idle.iter().map(|it| format!(" → tag {it} ≤ n")));
+    let given = String::from_iter((0..12).map(|k| format!(" s{k}")));
+    let idle = idle.join(" ");
+    let text = format!(
+        "{HEAD}mod _ (Box : Type 0) (val tag : Box → ℕ) (next : Box → Box) (box_ext : (x y : Box) → val x ≡ val y → x ≡ y) where
+  neither : (P : Type 0) (a b {idle} : Box) (n : ℕ) → ((x y : Box) → val x < val y → val y ≤ val x + 1 → P)
+    → ((x y : Box) → val x + 30 ≤ val y → P) → val a ≤ 100 → val b ≤ 100{small} → P ⊎ (next a ≡ next b)
+  neither P a b {idle} n near far h k{given} = grind (box_ext)
+"
+    );
+    let out = run("pairs-once", &[("Lib.antt", &text)]);
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON");
+    let mut all = doc["declarations"].as_array().expect("declarations").iter();
+    let it = all.find(|d| d["name"] == "neither").expect("it is told");
+    assert_eq!(it["status"], "rejected");
+    let steps = it["steps"]["elaboration"].as_u64().expect("steps");
+    assert!(steps < 60_000, "{steps} steps");
+}
+
 /// A denial serves a rule whichever way round it is stated.
 #[test]
 fn a_rules_denied_premise_holds_either_way_round() {

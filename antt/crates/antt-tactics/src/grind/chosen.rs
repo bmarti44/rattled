@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a rule with a denied premise has no keys for pairs of calls.
+// Changed by the Rattled project: it says which premise of a rule denies something.
 
 //! The choice of a lemma's keys: the calls at which it is taken. A call *shows* the variables that stand in it.
 
@@ -497,8 +497,6 @@ impl Search<'_, '_, '_> {
                 by_values: true,
                 ..key(3, &[main])
             }));
-            return keys;
-        } else if it.denied.is_some() {
             return keys;
         } else if let Some((a, b)) = it.equated
             && let (Some(a), Some(b)) = (self.place(it, a), self.place(it, b))

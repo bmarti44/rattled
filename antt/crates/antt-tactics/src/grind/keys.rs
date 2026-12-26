@@ -59,9 +59,9 @@ pub struct Lemma {
     /// the level of the first argument's hole; the others follow in a row
     pub first: u32,
     pub end: St,
-    /// `P`, if a premise `¬ P` shows all variables: such a lemma is taken at what is denied, and not at each pair of calls
+    /// `P`, if a premise `¬ P` shows all variables: such a lemma is taken at what is denied too
     pub(super) denied: Option<St>,
-    /// else, the sides of an end that `ends_in_an_equation`: it is taken at pairs of terms
+    /// the sides of an end that `ends_in_an_equation`: it is taken at pairs of terms
     pub(super) equated: Option<(N, N)>,
     pub keys: Vec<Key>,
     /// it is named in the list, bare
