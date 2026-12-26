@@ -7,6 +7,8 @@
 name: macOS
 
 on:
+  push:
+    branches: [macos-process-facts]
   workflow_dispatch:
   schedule:
     - cron: "7 5 * * 3" # each week, since GitHub's Macs get new versions of macOS
@@ -27,6 +29,7 @@ env:
 
 jobs:
   write:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
