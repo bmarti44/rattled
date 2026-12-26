@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: borrowed constants that raw pointers are made from.
+// Changed by the Rattled project: borrowed constants that raw pointers are made from, and calls that Rust keeps.
 
 //! Moves a borrowed constant value to a static of its own, so that the borrow can be `'static`.
 
@@ -10,9 +10,10 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 
 mod arrays;
+mod brief;
 mod pointers;
 
-use super::is_constructor;
+use super::{is_constructor, is_kept_call};
 use crate::checker::Checker;
 use crate::context::Context;
 use crate::tree::is_in;
@@ -113,7 +114,7 @@ impl Shapes {
 }
 
 impl Checker<'_> {
-    /// Anywhere, a value is promoted if it can be written out. It never has calls.
+    /// Anywhere, a value is promoted if it can be written out. Its only calls are those that Rust keeps too.
     pub(crate) fn promote_if_plain(&mut self, expr: Expr, computing: Computing)
         requires { HasExpr self.old.cx expr }
         ensures { Grows self.old.cx self.new.cx }
@@ -395,7 +396,7 @@ impl Checker<'_> {
         requires { HasExpr self.now.cx expr × All (HasExpr self.now.cx) parts.old }
         ensures { All (HasExpr self.now.cx) parts.new }
     {
-        parts.enter(self.kept_parts(expr).as_slice());
+        parts.enter(self.plain_parts(expr).as_slice());
         match self.cx.kind(expr) {
             ExprKind::Unary(_, it) => parts.push(it),
             ExprKind::Update(_, base) => parts.push(base),
@@ -428,7 +429,10 @@ impl Checker<'_> {
                 }
                 _ => true,
             },
-            ExprKind::Call(callee, _) => is_constructor(&self.cx, callee),
+            ExprKind::Call(callee, _) => {
+                is_constructor(&self.cx, callee)
+                    || computing.has_calls() && is_kept_call(&self.cx, callee)
+            }
             ExprKind::Cast(operand) => {
                 matches!(self.cx.kind(operand), ExprKind::Closure(_))
                     || (with_operators || computing.has_elements() && self.cast_fits(operand, expr))
@@ -503,7 +507,8 @@ impl Checker<'_> {
         requires { HasExpr self.now.cx expr }
     {
         let (operator, left, right) = match self.cx.kind(expr) {
-            ExprKind::Unary(operator, _) => return operator == UnaryOp::Not,
+            ExprKind::Unary(UnaryOp::Not, _) => return true,
+            ExprKind::Unary(UnaryOp::Neg, number) => return self.negation_fits(number),
             ExprKind::Binary(operator, left, right) => (operator, left, right),
             _ => return false,
         };
@@ -538,6 +543,19 @@ impl Checker<'_> {
         !int.is_wide() && matches!(result, Some(it) if int.bits_of(it).is_some())
     }
 
+    fn negation_fits(&self, number: Expr) -> bool
+        requires { HasExpr self.now.cx number }
+    {
+        let Head::Scalar(Scalar::Int(int)) = self.cx.head(self.cx.ty(number)) else {
+            return false;
+        };
+        let Some(bits) = self.written_number(number) else {
+            return false;
+        };
+        let negated = 0i128.checked_sub(int.value_of(bits));
+        !int.is_wide() && matches!(negated, Some(it) if int.bits_of(it).is_some())
+    }
+
     fn is_in_bounds(&self, array: Expr, index: Expr) -> bool
         requires { HasExpr self.now.cx array × HasExpr self.now.cx index }
     {
@@ -566,6 +584,20 @@ impl Checker<'_> {
         requires { HasExpr self.now.cx expr }
     {
         matches!(self.cx.head(self.cx.ty(expr)), Head::Scalar(_))
+    }
+
+    /// The same, and the operands of a call that Rust keeps.
+    fn plain_parts(&self, expr: Expr) -> SmallVec<Expr>
+        requires { HasExpr self.now.cx expr }
+        ensures { All (HasExpr self.now.cx) result }
+    {
+        let mut parts = self.kept_parts(expr);
+        if let ExprKind::Call(callee, operands) = self.cx.kind(expr)
+            && is_kept_call(&self.cx, callee)
+        {
+            parts.extend_from_slice(self.cx.exprs(operands));
+        }
+        parts
     }
 
     /// The operands that always become part of the value.

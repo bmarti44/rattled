@@ -73,6 +73,10 @@ pub from Rattle.typeck.crate.invariants.Checker.Constants.Promotion.Arrays {𝓁
     checker-constants-promotion-arrays-impl-Checker-add_parts,
     checker-constants-promotion-arrays-impl-Checker-has_only_numbers,
     checker-constants-promotion-arrays-impl-Checker-promote_long_arrays
+pub from Rattle.typeck.crate.invariants.Checker.Constants.Promotion.Brief {𝓁} use
+    checker-constants-promotion-brief-impl-Checker-add_brief,
+    checker-constants-promotion-brief-impl-Checker-add_fields,
+    checker-constants-promotion-brief-impl-Checker-brief_borrows
 pub from Rattle.typeck.crate.invariants.Checker.Constants.Promotion.Pointers {𝓁} use
     checker-constants-promotion-pointers-impl-Checker-has_raw_pointer,
     checker-constants-promotion-pointers-impl-Checker-promote_pointed

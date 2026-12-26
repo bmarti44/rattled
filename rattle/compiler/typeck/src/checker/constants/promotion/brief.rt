@@ -1,0 +1,188 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Finds the borrows that a call makes by itself and that end with it, as in `(1..=5).contains(&x)`.
+
+ghost { from Rattle.typeck.specs.Ids use Column, HasCallee, HasExpr, HasRun, HasTy, HasTys };
+
+use crate::checker::Checker;
+use crate::{Callee, Expr, ExprKind, PatternKind, Run};
+use std::collections::HashSet;
+use types::{Head, Ty};
+
+/// A macro of the library's that writes a `match`, which first borrows all that the macro takes.
+enum Macro {
+    /// `println!` and the like. Each value is shown by an impl of its own.
+    Showing,
+    /// `assert_eq!` and the like. One impl compares both sides.
+    Comparing,
+}
+
+impl Checker<'_> {
+    /// No raw pointer from these outlives the call. Only the library's code runs in it, and what that gives can't
+    /// hold one. The program's own code could keep one anywhere.
+    pub(crate) fn brief_borrows(&self) -> HashSet<u32> {
+        let mut all = HashSet::new();
+        for index in 0..self.cx.len() {
+            self.add_brief(self.cx.nth(index), &mut all);
+        }
+        all
+    }
+
+    fn add_fields(&self, tuple: Expr, all: &mut HashSet<u32>)
+        requires { HasExpr self.now.cx tuple }
+    {
+        if let ExprKind::Construct(_, fields) = self.cx.kind(tuple) {
+            let mut index = 0;
+            while let Some(&(_, field)) = self.cx.fields(fields).get(index) {
+                if self.has_only_library_code(&[self.cx.ty(field)]) {
+                    all.insert(field.0);
+                }
+                index += 1;
+            }
+        }
+    }
+
+    fn add_brief(&self, call: Expr, all: &mut HashSet<u32>)
+        requires { HasExpr self.now.cx call }
+    {
+        let (callee, operands) = match self.cx.kind(call) {
+            ExprKind::Call(callee, operands) => (callee, operands),
+            ExprKind::Match(_, subject, arms) => {
+                let is_brief = match self.macro_of(arms) {
+                    Some(Macro::Showing) => true,
+                    Some(Macro::Comparing) => self.has_only_library_code(&[self.cx.ty(subject)]),
+                    None => false,
+                };
+                if is_brief {
+                    self.add_fields(subject, all);
+                }
+                return;
+            }
+            _ => return,
+        };
+        if !self.is_library_call(callee) {
+            return;
+        }
+        let shows = self.is_of_formatting(callee);
+        if !shows && self.may_hold_borrow(self.cx.ty(call)) {
+            return;
+        }
+        let mut index = 0;
+        while let Some(&operand) = self.cx.exprs(operands).get(index) {
+            let lent = self.without_slice(operand);
+            if shows || self.is_unwritten_borrow(lent) {
+                all.insert(lent.0);
+            }
+            // Two lists are compared as slices, each of which is lent once more.
+            if let ExprKind::Borrow(_, place) = self.cx.kind(lent) {
+                let list = self.without_slice(place);
+                if self.is_unwritten_borrow(list) {
+                    all.insert(list.0);
+                }
+            }
+            index += 1;
+        }
+    }
+
+    fn without_slice(&self, operand: Expr) -> Expr
+        requires { HasExpr self.now.cx operand }
+        ensures { HasExpr self.now.cx result }
+    {
+        match self.cx.kind(operand) {
+            ExprKind::ToSlice(array, _) => array,
+            _ => operand,
+        }
+    }
+
+    /// Which macro wrote the `match` with these arms, by the first name in them. A name has a mark if a macro wrote it,
+    /// but that doesn't say which one. So a macro of the program's that writes these names passes for the library's,
+    /// and what it borrows may stay a temporary.
+    fn macro_of(&self, arms: Run) -> Option<Macro>
+        requires { HasRun self.now.cx Column.arms arms }
+    {
+        let arm = self.cx.arms(arms).first()?;
+        let PatternKind::Construct(_, parts) = self.cx.pattern_kind(arm.pattern()) else {
+            return None;
+        };
+        let &(_, part) = self.cx.subpatterns(parts).first()?;
+        let PatternKind::Binding(variable, ..) = self.cx.pattern_kind(part) else {
+            return None;
+        };
+        let name = self.cx.declaration(variable).name();
+        let text = self.text_of(name);
+        if self.text.origin_at(name.start()).mark() == 0 {
+            None
+        } else if text.starts_with(b"__argument_") {
+            Some(Macro::Showing)
+        } else if text == "__left".as_bytes() {
+            Some(Macro::Comparing)
+        } else {
+            None
+        }
+    }
+
+    /// Whether neither the function nor an impl or a closure that it may run is the program's or another crate's.
+    fn is_library_call(&self, callee: Callee) -> bool
+        requires { HasCallee self.now.cx callee }
+    {
+        let Callee::Item(id, types) = callee else {
+            return false;
+        };
+        self.cx.item(id).is_in_library() && self.has_only_library_code(self.cx.types(types))
+    }
+
+    fn has_only_library_code(&self, types: &[Ty]) -> bool
+        requires { HasTys self.now.cx types.now }
+    {
+        !self.cx.any_part(
+            types,
+            |part: Ty|
+                requires { HasTy self.now.cx part }
+            { self.may_run_other_code(self.cx.head(part)) },
+        )
+    }
+
+    fn may_run_other_code(&self, head: Head) -> bool {
+        match head {
+            Head::Named(id) | Head::Impl(id) =>
+                !matches!(self.cx.items().find(id), Some(item) if item.is_in_library()),
+            Head::Parameter(_)
+            | Head::Function { .. }
+            | Head::Dyn
+            | Head::Closure(_)
+            | Head::AsyncBlock(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Such a macro may also write the `&` right in the call.
+    fn is_of_formatting(&self, callee: Callee) -> bool
+        requires { HasCallee self.now.cx callee }
+    {
+        matches!(callee, Callee::Item(id, _) if self.cx.item(id).path().as_str().starts_with("std::fmt::"))
+    }
+
+    /// A written one also covers its `&`.
+    fn is_unwritten_borrow(&self, expr: Expr) -> bool
+        requires { HasExpr self.now.cx expr }
+    {
+        matches!(self.cx.kind(expr), ExprKind::Borrow(_, place) if self.cx.span(place) == self.cx.span(expr))
+    }
+
+    fn may_hold_borrow(&self, ty: Ty) -> bool
+        requires { HasTy self.now.cx ty }
+    {
+        self.cx.any_part(
+            &[ty],
+            |part: Ty|
+                requires { HasTy self.now.cx part }
+            {
+                let head = self.cx.head(part);
+                matches!(head, Head::Reference(_) | Head::Dyn)
+                    || self.cx.is_raw_pointer(head)
+                    || !self.cx.lifetimes(part).is_empty()
+            },
+        )
+    }
+}

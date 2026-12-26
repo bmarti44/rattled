@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `enter_operands` takes its parts from `plain_parts`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Promotion {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -10,6 +11,7 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.typeck.crate.needs {𝓁} as goal
 from Rattle.typeck.specs.Ids use HasExpr
+from RattleLemmas.Proofs.Quantifiers use All-append
 from RattleLemmas.Proofs.Rules use common_steps, elements
 from RattleLemmas.Quantifiers use All
 from std.List use ◌∷◌
@@ -47,7 +49,7 @@ pub checker-constants-promotion-impl-Checker-enter_operands-returns :
     goal.checker-constants-promotion-impl-Checker-enter_operands-returns-goal
 checker-constants-promotion-impl-Checker-enter_operands-returns known =
     let entered : All (HasExpr known.args.self.now.cx) known.borrow-enter.new = grind only (usual,
-      elements, known.requires, known.kept_parts.ensures.value, known.as_slice.ensures.value,
+      elements, known.requires, known.plain_parts.ensures.value, known.as_slice.ensures.value,
       known.enter.ensures.value) in
     elim known.after-match-kind.branch [
       | inl way ↦ grind only (usual, elements, entered, known.kind.ensures.value, way.in-Unary.is,
@@ -56,6 +58,17 @@ checker-constants-promotion-impl-Checker-enter_operands-returns known =
         | inl way ↦ grind (usual, common_steps)
         | inr rest ↦ grind (usual, common_steps)
       ]
+    ]
+
+pub checker-constants-promotion-impl-Checker-plain_parts-returns :
+    goal.checker-constants-promotion-impl-Checker-plain_parts-returns-goal
+checker-constants-promotion-impl-Checker-plain_parts-returns known =
+    let kept = known.kept_parts-parts.ensures.value in
+    elim (known).after-match-kind.branch [
+      | inl way ↦
+          rw (way.parts-is, way.extend_from_slice.ensures.value)
+            (All-append (HasExpr known.args.self.now.cx) _ _ kept way.exprs.ensures.value)
+      | inr way ↦ rw way.parts-is kept
     ]
 
 pub checker-constants-promotion-impl-Checker-frozen_fields-instantiate-requires :

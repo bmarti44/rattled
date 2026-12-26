@@ -1,0 +1,19 @@
+error: a value is dropped while it is borrowed
+ --> kept_calls.rs:9:15
+  |
+9 |     &(1..=last)
+  |               ^
+
+error: a value is dropped while it is borrowed
+  --> kept_calls.rs:13:32
+   |
+13 |     &(1..=u32::MAX.count_ones())
+   |                                ^
+
+error: a borrowed value doesn't live long enough
+  --> kept_calls.rs:17:23
+   |
+17 |     &size_of_val(&3u32)
+   |                       ^
+
+found 3 errors

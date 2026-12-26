@@ -1,0 +1,28 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Brief {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.typeck.crate.given {𝓁} as goal
+
+abbrev pub checker-constants-promotion-brief-impl-Checker-add_brief :
+    goal.checker-constants-promotion-brief-impl-Checker-add_brief-given {0}
+checker-constants-promotion-brief-impl-Checker-add_brief = record {
+  loop-self = λ now. Unit;
+}
+
+abbrev pub checker-constants-promotion-brief-impl-Checker-add_fields :
+    goal.checker-constants-promotion-brief-impl-Checker-add_fields-given {0}
+checker-constants-promotion-brief-impl-Checker-add_fields = record {
+  loop-self = λ now. Unit;
+}
+
+abbrev pub checker-constants-promotion-brief-impl-Checker-brief_borrows :
+    goal.checker-constants-promotion-brief-impl-Checker-brief_borrows-given {0}
+checker-constants-promotion-brief-impl-Checker-brief_borrows = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+}

@@ -45,7 +45,7 @@ pub(crate) use walk::{Frame, Hidden, Target};
 const USUAL_DEPTH: usize = 32;
 
 /// How much a promoted value may take to compute. In a body with a raw pointer, each borrow gets at least
-/// `Elements`.
+/// `Calls`, but one that ends with the call it is made for gets only `Elements`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Computing {
     Nothing,
@@ -54,13 +54,19 @@ pub(crate) enum Computing {
     /// It may also take an array's element, update a struct, and apply an operator or a cast that surely
     /// gives a value.
     Elements,
+    /// It may also hold the calls that Rust keeps.
+    Calls,
     /// It may also apply those that can fail, and hold blocks.
     Operators,
 }
 
 impl Computing {
     pub(crate) fn has_elements(self) -> bool {
-        matches!(self, Computing::Elements | Computing::Operators)
+        matches!(self, Computing::Elements | Computing::Calls | Computing::Operators)
+    }
+
+    pub(crate) fn has_calls(self) -> bool {
+        matches!(self, Computing::Calls | Computing::Operators)
     }
 }
 
@@ -92,7 +98,7 @@ impl Promoting {
             Computing::Names if self.blamed.is_empty() && !blamed.is_empty() => {
                 Some(Promoting { everywhere, blamed })
             }
-            Computing::Names | Computing::Elements => {
+            Computing::Names | Computing::Elements | Computing::Calls => {
                 Some(Promoting::everywhere(Computing::Operators))
             }
             Computing::Operators => None,

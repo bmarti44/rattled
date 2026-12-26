@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: another test is about what an assertion borrows.
 
 load("//tests:defs.bzl", "errors_test")
 
@@ -9,6 +10,20 @@ errors_test(
     src = "lib.rt",
     const_eval = False,
     expected = "lib.stderr",
+    deps = [
+        "//library/core",
+        "//library/std",
+    ],
+)
+
+errors_test(
+    name = "lent_test",
+    size = "small",
+    src = "lent.rs",
+    const_eval = False,
+    expected = "lent.stderr",
+    proved = False,
+    step = "mir",
     deps = [
         "//library/core",
         "//library/std",

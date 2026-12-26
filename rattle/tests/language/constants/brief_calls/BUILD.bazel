@@ -1,0 +1,19 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "brief_calls",
+    output = "src/main.stdout",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "brief_calls_unproved",
+    srcs = ["src/main.rs"],
+    output = "src/main.stdout",
+    proved = False,
+    root = "src/main.rs",
+    deps = ["//library/std"],
+)

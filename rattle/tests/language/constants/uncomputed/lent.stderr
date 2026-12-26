@@ -1,0 +1,7 @@
+error: the codegen interfaces don't describe `core::ops::range::RangeInclusive`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True`
+  --> lent.rs:10:1
+   |
+10 | fn compared(byte: *const u8) {
+   | ^
+
+found 1 error

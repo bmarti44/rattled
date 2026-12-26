@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: closures in constants.
+// Changed by the Rattled project: closures in constants, and calls that Rust keeps.
 
 //! What a use of a constant stands for, and what a constant's own body may do.
 
@@ -23,6 +23,43 @@ use types::{
     WideBits,
 };
 use walk::{Preorder, Seen};
+
+/// The library's functions whose calls Rust keeps for good once they are borrowed, if their arguments are constant. None
+/// can fail. Rust marks its own with `#[rustc_promotable]`. `tests/language/constants/kept_wherever` borrows a call of each,
+/// so it fails if one gets another path.
+const KEPT_CALLS: [&str; 31] = [
+    "core::mem::align_of",
+    "core::mem::size_of",
+    "core::num::limits::impl-i8-2::max_value",
+    "core::num::limits::impl-i8-2::min_value",
+    "core::num::limits::impl-i16-2::max_value",
+    "core::num::limits::impl-i16-2::min_value",
+    "core::num::limits::impl-i32-2::max_value",
+    "core::num::limits::impl-i32-2::min_value",
+    "core::num::limits::impl-i64-2::max_value",
+    "core::num::limits::impl-i64-2::min_value",
+    "core::num::limits::impl-i128-2::max_value",
+    "core::num::limits::impl-i128-2::min_value",
+    "core::num::limits::impl-isize-2::max_value",
+    "core::num::limits::impl-isize-2::min_value",
+    "core::num::limits::impl-u8-2::max_value",
+    "core::num::limits::impl-u8-2::min_value",
+    "core::num::limits::impl-u16-2::max_value",
+    "core::num::limits::impl-u16-2::min_value",
+    "core::num::limits::impl-u32-2::max_value",
+    "core::num::limits::impl-u32-2::min_value",
+    "core::num::limits::impl-u64-2::max_value",
+    "core::num::limits::impl-u64-2::min_value",
+    "core::num::limits::impl-u128-2::max_value",
+    "core::num::limits::impl-u128-2::min_value",
+    "core::num::limits::impl-usize-2::max_value",
+    "core::num::limits::impl-usize-2::min_value",
+    "core::ops::range::impl-RangeInclusive-T::new",
+    "core::ptr::null",
+    "core::ptr::null_mut",
+    "std::task::raw::impl-RawWaker::new",
+    "std::task::raw::impl-RawWakerVTable::new",
+];
 
 /// What a body is the body of.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -470,6 +507,15 @@ pub(super) fn is_constructor(cx: &Context, callee: Callee) -> bool
     let (method, signature) = cx.signature(id);
     matches!(signature.owner(), Owner::Trait(owner, _) if cx.lang(LangItem::FromSized) == Some(owner))
         && is_impl_from(cx, cx.types(types), method.krate())
+}
+
+fn is_kept_call(cx: &Context, callee: Callee) -> bool
+    requires { HasCallee cx.now callee }
+{
+    let Callee::Item(id, _) = callee else {
+        return false;
+    };
+    KEPT_CALLS.contains(&cx.item(id).path().as_str())
 }
 
 /// Whether the last argument is an impl that this crate has. Another crate's `from_sized` may do anything.

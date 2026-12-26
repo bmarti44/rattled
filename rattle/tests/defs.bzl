@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: an interpreter_test can try many seeds, and an error test can name
 # its edition, and what a program says that runs out of something is checked, and an errors
-# test can have module files or be of a crate that nothing proves.
+# test can have module files or be of a crate that nothing proves, and can run the step for the MIR.
 
 """Rules for testing the compiler on whole programs."""
 
@@ -227,7 +227,7 @@ def _errors_test_impl(ctx):
     layouts = [dep[CrateInfo].codegen_interface for dep in ctx.attr.deps if ctx.attr.const_eval]
     rattle, source, expected = ctx.executable._rattle, ctx.file.src, ctx.file.expected
 
-    step = "object --baseline" if ctx.attr.const_eval else "interface"
+    step = ctx.attr.step or ("object --baseline" if ctx.attr.const_eval else "interface")
     words = ["$root/" + rattle.short_path, step, "--crate-name app", "--output /dev/null"]
     words += [] if interfaces else ["--library-crates app"]
     words += ["--interface $root/" + interface.short_path for interface in interfaces]
@@ -252,6 +252,7 @@ _errors_test = rule(
         "modules": attr.label_list(allow_files = [".rs", ".rt"]),
         "proved": attr.bool(default = True),
         "src": attr.label(allow_single_file = [".rs", ".rt"]),
+        "step": attr.string(),
         "_rattle": attr.label(default = "//bazel:rattle", executable = True, cfg = "target"),
     },
     test = True,
