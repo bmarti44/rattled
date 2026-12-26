@@ -25,22 +25,27 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
-  probe:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["programs 1/2", "programs 2/2", "scripts 1/1", "large 1/1"]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: whole, path: whole, run-id: "51999341460", github-token: "${{ github.token }}" }
       - run: |
-          nproc; free -g; df -h /; command -v bazelisk bazel gcc clang || true
+          sudo fallocate -l 24G /mnt/more-swap && sudo chmod 600 /mnt/more-swap
+          sudo mkswap /mnt/more-swap > /dev/null && sudo swapon /mnt/more-swap
+          nproc; free -g; df -h / /mnt
           mkdir -p rattle/build && cp whole/rattle rattle/build/rattle && chmod +x rattle/build/rattle
           sha256sum rattle/build/rattle
-      - run: trial/native.py list list.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: list, path: list.json, retention-days: 7 }
-      - run: trial/native.py test 1/1 //tests/first_programs/... //tests/programs/hello/... //tests/ffi/signatures/... //tests/unproved/... //tests/panic/... //tests/dialect/... //tests/config/...
+      - run: trial/native.py ${{ matrix.part }}
+      - if: ${{ !cancelled() }}
+        run: echo "NAME=results-$(echo '${{ matrix.part }}' | tr ' /' '--')" >> "$GITHUB_ENV"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: results, path: results.json, retention-days: 7, if-no-files-found: ignore }
+        with: { name: "${{ env.NAME }}", path: results.json, retention-days: 7, if-no-files-found: ignore }
