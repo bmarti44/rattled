@@ -21,6 +21,12 @@ macro_rules! declare_unsafe {
     };
 }
 
+// Another macro's rule takes the `extern` that this one writes.
+macro_rules! abi_of { (extern $abi:literal) => { $abi }; }
+
+#[allow(unproved_code)]
+macro_rules! written_abi { () => { abi_of!(extern "C") }; }
+
 declare!(abs);
 declare_unsafe!(isdigit);
 
@@ -35,4 +41,5 @@ fn main() {
     assert!(isdigit(48) != 0);
     assert_eq!(unsafe { other::toupper(97) }, 65);
     assert_eq!(other::tolower(65), 97);
+    assert_eq!(written_abi!(), "C");
 }
