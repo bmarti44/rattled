@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: IsKept and IsCodeIn have a file of their own.
 
 //! A backend for functions with no open types, which aims at good code for little build time.
 //!
@@ -11,8 +12,8 @@
 #![total(derives)]
 #![never_panics]
 
+ghost { from Rattle.flat.specs.CodeIn use IsCodeIn, IsKept };
 ghost { from Rattle.flat.specs.Internal.Existing use IsIndexed };
-ghost { from Rattle.flat.specs.Ready use IsCodeIn, IsKept };
 ghost { from Rattle.flat.specs.View use IsCounted, program_of };
 ghost { from Rattle.flat_ir.specs.Program use IsShaped };
 ghost { from Rattle.flat_rules.specs.Knowing use AreAvailable };
