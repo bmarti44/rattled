@@ -196,7 +196,7 @@ This phase adds no features. First it tries to show that the claim is wrong, whi
 
 **Try to break it**
 
-1. **Other people's programs.** Run the list from Phase 4 again, and on ARM64 every project that can run there. Each difference is fixed, or handled as a breaking change that we want.
+1. **Other people's programs.** Run the list from Phase 4 again, and on ARM64 every project that can run there. Compare `BlackbirdWorks/semaffore-rattle` too, once and on a larger machine, since GitHub's are too small for it. Each difference is fixed, or handled as a breaking change that we want.
 2. **New programs.** Fresh agents get only the install command and the guide. They write, prove and run a command-line tool, a network service and a program with threads. The last two then run under load for 5 hours on each target (free machines stop at 6), with no crash, no wrong answer, and memory below a limit set after the first minutes.
 3. **Faults.** Take away memory and disk space, kill builds, interrupt an update, damage a cache, and flip a bit in an executable. Each has to end in a clear error, never in a wrong result. Then plant small bugs in every stage of the compiler, report how many the checks catch, and add a test for each real one that they miss.
 4. **Maintenance.** Stop the session halfway, and file a bug the way a stranger would. With nobody present, the work has to go on, and the fix has to be found, tested and put out as a prerelease. A repeated agent mistake has to open a lesson, which closes only once the mistake is gone.
