@@ -1,0 +1,38 @@
+view a, drop a that is there, File::open: done
+view a, drop a that is there, File::create: done
+view a, drop a that is there, File::create_new: done
+view a, drop a that is there, OpenOptions::open: done
+view a, drop a that is there, OpenOptions::open with no access: InvalidInput
+view a, drop a that is there, read: done
+view a, drop a that is there, read_to_string: done
+view a, view contents, drop contents, drop a that is there, write: done
+view a?, view contents, drop contents, drop a? that is gone, write to a bad path: InvalidInput
+view a, view b, drop b that is there, drop a that is there, copy: done
+view a, view b, drop b that is gone, drop a that is gone, copy from nothing: NotFound
+view a, view b, drop b that is there, drop a that is gone, rename: done
+view a, drop a that is gone, remove_file: done
+view a, drop a that is there, create_dir: done
+view a, drop a that is there, create_dir_all: done
+view a, drop a that is there, DirBuilder::create: done
+view a, drop a that is there, read_dir: done
+view a, drop a that is gone, remove_dir: done
+view a, drop a that is gone, remove_dir_all: done
+view a, drop a that is there, metadata: done
+view a, drop a that is there, symlink_metadata: done
+view a, drop a that is there, exists: done
+view a, drop a that is there, set_permissions: done
+view a, drop a that is there, chown: done
+view a, drop a that is there, lchown: done
+view a, view b, drop b that is there, drop a that is there, hard_link: done
+view a?, view b, drop b that is gone, drop a? that is gone, hard_link of a bad path: InvalidInput
+view a, view b, drop b that is there, drop a that is gone, symlink: done
+view a?, view b, drop b that is gone, drop a? that is gone, symlink to a bad path: InvalidInput
+view a, drop a that is there, read_link: done
+view a, drop a that is there, canonicalize: done
+view a, drop a that is there, absolute: done
+view a, drop a that is there, UnixListener::bind: done
+view a, drop a that is there, UnixStream::connect: done
+view a, drop a that is there, UnixDatagram::bind: done
+view a, drop a that is there, UnixDatagram::send_to: done
+view a, drop a that is there, UnixDatagram::connect: done
+view inner, drop inner that is there, set_current_dir: done

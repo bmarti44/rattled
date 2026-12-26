@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 //! Each file owns its part of the program's log of system calls, so threads use theirs independently.
 //!
@@ -69,7 +70,7 @@ impl File {
               (specs.fs.IsOpen (P-AsPath.text path ++ [ 0 ])) result
         }
     {
-        open(Terminated::new(path), READING, 0)
+        open(Terminated::new(&path), READING, 0)
     }
 
     #[partial]
@@ -88,7 +89,7 @@ impl File {
               (specs.fs.IsCreate (P-AsPath.text path ++ [ 0 ])) result
         }
     {
-        open(Terminated::new(path), CREATING, 0o666)
+        open(Terminated::new(&path), CREATING, 0o666)
     }
 
     /// The file's size, kind and so on.

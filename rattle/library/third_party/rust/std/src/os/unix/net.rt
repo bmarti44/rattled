@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 //! Sockets between processes on one machine, which are named by paths.
 
@@ -31,7 +32,7 @@ impl UnixStream {
     #[never_panics]
     #[unconfined]
     pub fn connect<P: AsPath>(path: P) -> io::Result<UnixStream> {
-        UnixStream::connect_addr(&SocketAddr::from_pathname(path)?)
+        UnixStream::connect_addr(&SocketAddr::from_pathname(&path)?)
     }
 
     #[partial]
@@ -293,7 +294,7 @@ impl UnixListener {
     #[never_panics]
     #[unconfined]
     pub fn bind<P: AsPath>(path: P) -> io::Result<UnixListener> {
-        UnixListener::bind_addr(&SocketAddr::from_pathname(path)?)
+        UnixListener::bind_addr(&SocketAddr::from_pathname(&path)?)
     }
 
     #[partial]
@@ -391,7 +392,7 @@ impl UnixDatagram {
     #[never_panics]
     #[unconfined]
     pub fn bind<P: AsPath>(path: P) -> io::Result<UnixDatagram> {
-        UnixDatagram::bind_addr(&SocketAddr::from_pathname(path)?)
+        UnixDatagram::bind_addr(&SocketAddr::from_pathname(&path)?)
     }
 
     #[partial]
@@ -423,7 +424,7 @@ impl UnixDatagram {
     #[never_panics]
     #[unconfined]
     pub fn connect<P: AsPath>(&self, path: P) -> io::Result<()> {
-        self.connect_addr(&SocketAddr::from_pathname(path)?)
+        self.connect_addr(&SocketAddr::from_pathname(&path)?)
     }
 
     #[partial]
@@ -458,7 +459,7 @@ impl UnixDatagram {
     #[never_panics]
     #[unconfined]
     pub fn send_to<P: AsPath>(&self, bytes: &[u8], path: P) -> io::Result<usize> {
-        self.send_to_addr(bytes, &SocketAddr::from_pathname(path)?)
+        self.send_to_addr(bytes, &SocketAddr::from_pathname(&path)?)
     }
 
     #[partial]

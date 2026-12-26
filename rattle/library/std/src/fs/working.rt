@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 //! The parts of `env` that ask the file system.
 
@@ -40,7 +41,7 @@ fn absolute(buffer: &[u8], answer: isize) -> io::Result<PathBuf> {
 #[never_panics]
 #[unconfined]
 pub fn set_current_dir<P: AsPath + Drop>(path: P) -> io::Result<()> {
-    let path = to_string(path)?;
+    let path = to_string(&path)?;
     to_unit(linux::chdir(path.as_slice()))
 }
 

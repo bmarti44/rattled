@@ -1,16 +1,16 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Answers.antt` has the proofs of `File::open` and `File::create`.
 
--- Opening a path under a claim. The generator proves only a function's first contract.
+-- Opening a path under a claim.
 from RattleGenerated.Prelude use ThisTarget
 mod Paths {𝓁} ⦃this_target : ThisTarget⦄ where
-from Rattle.core.specs.Lemmas.Steps.Allowances {𝓁} use by_listed
-from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use asking_listed, covers_listed, implementing_listed
+from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use asking_listed, implementing_listed
 from RattleContracts.Forms.Facts use by_fact
 from Prim.Native.Nat use ℕ
 use Rattle.core.contracts {𝓁} as core_contracts
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
-    and_scalar, callee_floor, calls_down, passing_in, rewriting_latest, typing_latest, with_plain
+    callee_floor, calls_down, passing_in, rewriting_latest, typing_latest, with_plain
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
 from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slice_parts
@@ -29,17 +29,16 @@ from RattleDenotation.Operations use plain
 from RattleDenotation.Platform use Exchange
 from RattleGenerated.Linking {𝓁} use second_contract
 from RattleGenerated.Prelude use Err, Ok, Result
-from RattleIntegers.Integer use pos
-from RattleLanguage.Syntax use Ty, u32, u8
+from RattleLanguage.Syntax use u8
 from RattleLanguage.Types use instance_of, to_args
-from RattleLanguage.Value use Value, int, ptr, to_values
+from RattleLanguage.Value use ptr, to_values
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Meaning {𝓁} use own, place
-from RattleOwnership.Model use left_of, listed, number, number_of, pair, right_of
+from RattleOwnership.Model use left_of, number_of, pair, right_of
 from RattleOwnership.Proofs.Lifetime use ⊑_static
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleOwnership.Source {𝓁} use SourceType, unsigned_source
+from RattleOwnership.Source {𝓁} use unsigned_source
 from RattleOwnership.Values use
     a_usize, first_value, int_type, other_values, pointer_of, slice_length, slice_start, slice_value
 from RattleSep.Obtaining use learn
@@ -54,10 +53,8 @@ from RattleSpecs.Proofs.SepObtaining use obtain
 from RattleSpecs.Proofs.SepQuantifiers use choosing, give
 from RattleSpecs.Proofs.SepScript {𝓁} use have, update, ◌>>=◌, ◌>>◌
 from RattleSpecs.SystemCalls use IsString
-from RattleStatements.Goal {𝓁} use at_height
-from RattleStatements.Proofs.Calls {𝓁} use
-    all_met_above, all_met_for_less, called_partially, known_by, met_alive
-from RattleStatements.Proofs.Floors {𝓁} use same_floor, to_height
+from RattleStatements.Proofs.Calls {𝓁} use called_partially, known_by, met_alive
+from RattleStatements.Proofs.Floors {𝓁} use same_floor
 from RattleStatements.Use {𝓁} use calls_partially
 from RattleTypes.Builtin.Shared {𝓁} use lend_shared, ref_in, shared_back
 from RattleTypes.Lifetime use ⊑_meet, ⊑_refl
@@ -90,12 +87,6 @@ mod _ (run : Ends) (old new : List Exchange) where
       ((call, is, made, file ∙ same_file, λ n e. ap describe (failure n e)), is_next)
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  abbrev opened_file : types.fs-file-File-Ghosts → SourceType
-  opened_file ghosts =
-      core_contracts.result-Result-source S.declarations
-        (contracts.fs-file-File-source S.declarations ghosts)
-        (contracts.io-error-Error-source S.declarations)
-
   pub fs-file-open-io-by_hand : goals.fs-file-open-io
   fs-file-open-io-by_hand G B (x, Allowed) uses _ _ =
       let used = goals.fs-file-open-uses in
@@ -243,213 +234,3 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                                       (Answer.decode π answer.0) flags mode is_string.lower
                                       outcomes.lower.io));
                           }))))))
-
-  pub fs-file-impl-File-open-io-by_hand : goals.fs-file-impl-File-open-io
-  fs-file-impl-File-open-io-by_hand G B (x, Allowed) uses met _ =
-      let used = goals.fs-file-impl-File-open-uses in
-      let has = use_among G B.callees used uses in
-      let floor = callee_floor B 1 in
-      let bounded = at_height B B.witnesses.during B.witnesses.level 1 in
-      let it =
-        contracts.fs-file-impl-File-open-io-contract.at_generics S.declarations (x, Allowed) in
-      let terminate =
-        called_partially G private.fs-path-impl-Terminated-new-contract
-          (record {
-            P = x.P;
-            P-AsPath-witness = x.P-AsPath-witness;
-            P-AsPath = x.P-AsPath;
-            P-lives = x.P-lives;
-            P-Drop-witness = x.P-Drop-witness;
-            P-Drop = x.P-Drop;
-          })
-          bounded (has (calls_partially private.fs-path-impl-Terminated-new-contract) refl) tt
-          (all_met_for_less G bounded it.constraints (λ e. absurd (cc only e))
-            (all_met_above G B.wanted.is_total it.constraints
-              (to_height B B.witnesses.during 1 ⊑_refl) met)) in
-      let opening =
-        called_partially G private.fs-file-open-io-contract
-          (record { File-ghosts = x.File-ghosts }, Allowed) floor
-          (has (at_index second_contract (calls_partially private.fs-file-open-io-contract)) refl)
-          tt tt in
-      implementing_listed src.fs-file-impl-File-open it.generic_args
-        contracts.fs-file-impl-File-open-io-contract none B (x, Allowed)
-        (known_by G B.callees used uses) refl refl
-        λ permitted (a, _) τ t lasts suits. do
-          let instance calm = entered B t suits
-          let flags = Value.int u32 (pos 0x80100)
-          let mode = Value.int u32 (pos 0)
-          have [ "pre" ] [ "arguments", "requires", "log" ] itself
-          z ← learn [ "requires" ] (observed_possible _)
-          have [ "requires" ] [ "requires", "copy" ] (observed_twice _)
-          path ←
-              invoking τ t
-                (terminate.rows B.wanted bounded (same_floor bounded) (vacuous (z.1).1))
-                (passing_in [] [ left_of a.models ] [ first_value a.values ])
-                [ "arguments", "copy" ] "path" refl lasts (passed_on B t _ suits) (calls_down B 1)
-                (mono itself (
-                  observed_mono λ _ h.
-                    (tt, h.1, by_listed B.wanted.may h.2 refl (λ it. it) (λ _ it. it), tt)))
-          m ← obtain "path" itself
-          have [ "path" ] [ "path", "is path", "copy" ] (mono itself (observed_twice _))
-          have [ "requires" ] [ "requires", "asked" ] (observed_twice _)
-          have [ "requires", "copy" ] [ "requires" ] (observed_both _ _)
-          _ ←
-              invoking τ t
-                (opening.rows B.wanted floor (same_floor floor) (vacuous (z.1).1))
-                (record {
-                  ghost = a.ghost;
-                  models = listed [ m, number 0x80100, number 0 ];
-                  values = to_values [ path, flags, mode ];
-                },
-                  tt)
-                [ "path", "requires", "log" ] "call" refl ⊑_static (passed_on B t _ suits)
-                (calls_down B 1)
-                (mono
-                  (alone
-                    ⨾ mono itself
-                        (and_scalar G (Ty.int u32) flags (and_scalar G (Ty.int u32) mode itself)))
-                  (mono
-                    (observed_mono λ π (h, made).
-                      let (is_path, may) = ((h.0).0).lower.io in
-                      let (is_taken, is_string) = made.lower.if_valid is_path in
-                      ((record {
-                        lower = record {
-                          plain = (made.lower.is_string, refl);
-                          io = (is_taken,
-                              subst
-                                (λ string.
-                                  MayOpen x.File-ghosts.allows π (a.ghost.1).1
-                                    (IsOpenWith 0x80100 0 string))
-                                is_string may);
-                        };
-                      },
-                          (h.0).1),
-                        h.1,
-                  covers_listed B.wanted permitted refl (λ it. it.lower) (λ _ _ it. it.lower), tt))
-                    itself))
-          r ← obtain "call" itself
-          have [ "call" ] [ "result", "nothing", "log" ] itself
-          new ← obtain "log" itself
-          have [ "log" ] [ "log", "opened" ] itself
-          have [ "opened", "asked", "is path" ] [ "opened" ]
-              (mono itself (observed_both _ _) ⨾ observed_both _ _)
-          returning refl
-          leaving [ "result", "nothing", "log", "opened" ] refl (
-              choosing _ r (
-                mono itself (
-                  mono itself (
-                    choosing _ new (
-                      mono itself (
-                        to_clause λ π (outcomes, (h, made)). record {
-                          plain = tt;
-                          io =
-                              at_path π (a.ghost.1).1 new (λ error. error)
-                                ((opened_file x.File-ghosts).decode π r.0) 0x80100 0
-                                (sym (made.lower.if_valid (((h.0).0).lower.io).0).1)
-                                outcomes.lower.io;
-                        }))))))
-
-  pub fs-file-impl-File-create-io-by_hand : goals.fs-file-impl-File-create-io
-  fs-file-impl-File-create-io-by_hand G B (x, Allowed) uses met _ =
-      let used = goals.fs-file-impl-File-create-uses in
-      let has = use_among G B.callees used uses in
-      let floor = callee_floor B 1 in
-      let bounded = at_height B B.witnesses.during B.witnesses.level 1 in
-      let it =
-        contracts.fs-file-impl-File-create-io-contract.at_generics S.declarations (x, Allowed) in
-      let terminate =
-        called_partially G private.fs-path-impl-Terminated-new-contract
-          (record {
-            P = x.P;
-            P-AsPath-witness = x.P-AsPath-witness;
-            P-AsPath = x.P-AsPath;
-            P-lives = x.P-lives;
-            P-Drop-witness = x.P-Drop-witness;
-            P-Drop = x.P-Drop;
-          })
-          bounded (has (calls_partially private.fs-path-impl-Terminated-new-contract) refl) tt
-          (all_met_for_less G bounded it.constraints (λ e. absurd (cc only e))
-            (all_met_above G B.wanted.is_total it.constraints
-              (to_height B B.witnesses.during 1 ⊑_refl) met)) in
-      let opening =
-        called_partially G private.fs-file-open-io-contract
-          (record { File-ghosts = x.File-ghosts }, Allowed) floor
-          (has (at_index second_contract (calls_partially private.fs-file-open-io-contract)) refl)
-          tt tt in
-      implementing_listed src.fs-file-impl-File-create it.generic_args
-        contracts.fs-file-impl-File-create-io-contract none B (x, Allowed)
-        (known_by G B.callees used uses) refl refl
-        λ permitted (a, _) τ t lasts suits. do
-          let instance calm = entered B t suits
-          let flags = Value.int u32 (pos 0x80341)
-          let mode = Value.int u32 (pos 0x1b6)
-          have [ "pre" ] [ "arguments", "requires", "log" ] itself
-          z ← learn [ "requires" ] (observed_possible _)
-          have [ "requires" ] [ "requires", "copy" ] (observed_twice _)
-          path ←
-              invoking τ t
-                (terminate.rows B.wanted bounded (same_floor bounded) (vacuous (z.1).1))
-                (passing_in [] [ left_of a.models ] [ first_value a.values ])
-                [ "arguments", "copy" ] "path" refl lasts (passed_on B t _ suits) (calls_down B 1)
-                (mono itself (
-                  observed_mono λ _ h.
-                    (tt, h.1, by_listed B.wanted.may h.2 refl (λ it. it) (λ _ it. it), tt)))
-          m ← obtain "path" itself
-          have [ "path" ] [ "path", "is path", "copy" ] (mono itself (observed_twice _))
-          have [ "requires" ] [ "requires", "asked" ] (observed_twice _)
-          have [ "requires", "copy" ] [ "requires" ] (observed_both _ _)
-          _ ←
-              invoking τ t
-                (opening.rows B.wanted floor (same_floor floor) (vacuous (z.1).1))
-                (record {
-                  ghost = a.ghost;
-                  models = listed [ m, number 0x80341, number 0x1b6 ];
-                  values = to_values [ path, flags, mode ];
-                },
-                  tt)
-                [ "path", "requires", "log" ] "call" refl ⊑_static (passed_on B t _ suits)
-                (calls_down B 1)
-                (mono
-                  (alone
-                    ⨾ mono itself
-                        (and_scalar G (Ty.int u32) flags (and_scalar G (Ty.int u32) mode itself)))
-                  (mono
-                    (observed_mono λ π (h, made).
-                      let (is_path, may) = ((h.0).0).lower.io in
-                      let (is_taken, is_string) = made.lower.if_valid is_path in
-                      ((record {
-                        lower = record {
-                          plain = (made.lower.is_string, refl);
-                          io = (is_taken,
-                              subst
-                                (λ string.
-                                  MayOpen x.File-ghosts.allows π (a.ghost.1).1
-                                    (IsOpenWith 0x80341 0x1b6 string))
-                                is_string may);
-                        };
-                      },
-                          (h.0).1),
-                        h.1,
-                  covers_listed B.wanted permitted refl (λ it. it.lower) (λ _ _ it. it.lower), tt))
-                    itself))
-          r ← obtain "call" itself
-          have [ "call" ] [ "result", "nothing", "log" ] itself
-          new ← obtain "log" itself
-          have [ "log" ] [ "log", "opened" ] itself
-          have [ "opened", "asked", "is path" ] [ "opened" ]
-              (mono itself (observed_both _ _) ⨾ observed_both _ _)
-          returning refl
-          leaving [ "result", "nothing", "log", "opened" ] refl (
-              choosing _ r (
-                mono itself (
-                  mono itself (
-                    choosing _ new (
-                      mono itself (
-                        to_clause λ π (outcomes, (h, made)). record {
-                          plain = tt;
-                          io =
-                              at_path π (a.ghost.1).1 new (λ error. error)
-                                ((opened_file x.File-ghosts).decode π r.0) 0x80341
-                                0x1b6 (sym (made.lower.if_valid (((h.0).0).lower.io).0).1)
-                                outcomes.lower.io;
-                        }))))))

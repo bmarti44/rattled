@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 //! What the functions that call `os::linux` share.
 
@@ -17,8 +18,9 @@ pub(super) const PATH_BYTES: u32 = 4096;
 /// Most paths fit in this, and a larger buffer takes time to clear.
 pub(super) const USUAL_PATH_BYTES: u32 = 256;
 
-/// The path as Linux takes it.
-pub(super) fn to_string<P: AsPath + Drop>(path: P) -> io::Result<Vec<u8>>
+/// The path as Linux takes it. As in Rust, whoever got the path by value keeps it until it returns, since its drop
+/// may remove the file.
+pub(super) fn to_string<P: AsPath>(path: &P) -> io::Result<Vec<u8>>
     ensures { (bytes : List ℕ) → result ≡ Ok bytes → specs.linux.is_string bytes ≡ true }
 {
     Terminated::of(path.as_ref().bytes()).accepted()

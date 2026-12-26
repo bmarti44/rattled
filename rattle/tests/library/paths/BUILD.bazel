@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: `prefixes`.
+# Changed by the Rattled project: `prefixes` and `kept_paths`.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -130,6 +130,17 @@ program_test(
     # A file of the dialect has no place for the impl's ghost member.
     proved = False,
     root = "own_path.rs",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "kept_paths",
+    srcs = ["kept_paths.rs"],
+    interpret = False,
+    output = "kept_paths.stdout",
+    # As for `own_path`.
+    proved = False,
+    root = "kept_paths.rs",
     deps = ["//library/std"],
 )
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 use crate::fs::AsPath;
 use crate::io::{self, Errno, Error, message};
@@ -18,15 +19,15 @@ pub(super) struct Terminated {
 }
 
 impl Terminated {
+    /// As in Rust, whoever got the path by value keeps it until it returns, since its drop may remove the file.
     #[partial]
-    pub(super) fn new<P: AsPath + Drop>(path: P) -> Terminated
+    pub(super) fn new<P: AsPath>(path: &P) -> Terminated
         ensures is_string { specs.fs.IsString result.string }
         ensures if_valid {
-            specs.fs.IsPath (P-AsPath.text path) → (result.refusal ≡ None) × (P-AsPath.text path ++ [ 0 ] ≡ result.string)
+            specs.fs.IsPath (P-AsPath.text path.now)
+            → (result.refusal ≡ None) × (P-AsPath.text path.now ++ [ 0 ] ≡ result.string)
         }
-        panics_only_if {
-            P-AsPath.to_path-allows this-call (record { now = path }) panic ⊎ P-Drop.drop-allows this-call path panic
-        }
+        panics_only_if { P-AsPath.to_path-allows this-call path panic }
     {
         Terminated::of(path.to_path().as_slice())
     }

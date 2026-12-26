@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 use core::marker::Model;
 use crate::fmt::Debug;
@@ -116,12 +117,13 @@ impl OpenOptions {
               (specs.control.IsOpenBy self.now (P-AsPath.text path ++ [ 0 ])) result
         }
     {
+        let path = Terminated::new(&path);
         if let Some(message) = self.refusal() {
             return Err(Error::with_message(message));
         }
 
         let (flags, mode) = self.for_linux();
-        file::open(Terminated::new(path), flags, mode)
+        file::open(path, flags, mode)
     }
 
     fn refusal(&self) -> Option<&'static Message>
