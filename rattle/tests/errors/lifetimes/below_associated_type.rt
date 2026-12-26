@@ -1,0 +1,63 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// What a type before `as`, or among the arguments, in an `<X as Trait<Y>>::Name<Z>` needs is asked of
+// each use, though its value may name none of them. The functions without `bad` are fine.
+
+use lent::{Ends, Gives, Holds, Lasts, Of, Through};
+
+trait Unit { type Out; }
+impl<A> Unit for A { type Out = (); }
+trait Family { type Member<A>; }
+impl Family for u8 { type Member<A> = (); }
+struct Field<'x, 'y>(<u8 as Of<&'y &'x u8>>::Out, Option<(&'x u8, &'y u8)>);
+enum Either<'x, 'y> { Neither(<&'y &'x u8 as Unit>::Out), Both(&'x u8, &'y u8) }
+struct Asks<'x, 'y>(Option<(&'x u8, &'y u8)>) where &'y &'x u8: Unit;
+struct Needs<'x>(Option<&'x u8>) where Lasts<&'x u8>: Unit;
+type Alias<'x, 'y> = <&'y &'x u8 as Unit>::Out;
+
+fn known<'x, 'y>(_: <u8 as Of<&'y &'x u8>>::Out, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn generic<'x, 'y>(_: <&'y &'x u8 as Unit>::Out, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn unknown<'x, 'y, Z: Of<&'y &'x u8>>(_: Option<Z::Out>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn member<'x, 'y>(_: <u8 as Family>::Member<&'y &'x u8>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn field<'x, 'y>(_: Option<Field<'x, 'y>>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn either<'x, 'y>(_: Option<Either<'x, 'y>>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn asks<'x, 'y>(_: Option<Asks<'x, 'y>>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn alias<'x, 'y>(_: Alias<'x, 'y>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn other_alias<'x, 'y>(_: Through<'x, 'y>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn other_field<'x, 'y>(_: Option<Holds<'x, 'y>>, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn written<'x: 'y, 'y>(_: <u8 as Of<&'y &'x u8>>::Out, x: &'x u8, _: &'y u8) -> &'y u8 { x }
+fn needs<'x>(_: Option<Needs<'x>>, _: &'x u8) {}
+fn ends<F: Gives>(_: Option<Ends<F>>, _: Option<F>) {}
+
+fn bad_known<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { known((), x, y) }
+fn bad_generic<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { generic((), x, y) }
+fn bad_unknown<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { unknown::<u8>(None, x, y) }
+fn bad_member<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { member((), x, y) }
+fn bad_field<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { field(None, x, y) }
+fn bad_either<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { either(None, x, y) }
+fn bad_asks<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { asks(None, x, y) }
+fn bad_alias<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { alias((), x, y) }
+fn bad_other_alias<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { other_alias((), x, y) }
+fn bad_other_field<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { other_field(None, x, y) }
+fn bad_written<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { written((), x, y) }
+fn bad_needs<'a>(x: &'a u8) { needs(None, x) }
+fn bad_ends<'a>(f: fn() -> &'a u8) { ends(None, Some(f)) }
+
+fn all<'a: 'b, 'b>(x: &'a u8, y: &'b u8) {
+    known((), x, y);
+    generic((), x, y);
+    unknown::<u8>(None, x, y);
+    member((), x, y);
+    field(None, x, y);
+    either(None, x, y);
+    asks(None, x, y);
+    alias((), x, y);
+    other_alias((), x, y);
+    other_field(None, x, y);
+    written((), x, y);
+}
+fn needs_static(x: &'static u8) { needs(None, x) }
+fn ends_static(f: fn() -> &'static u8) { ends(None, Some(f)) }

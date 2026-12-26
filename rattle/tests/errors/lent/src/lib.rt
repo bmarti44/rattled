@@ -24,6 +24,12 @@ impl<W: Under> Copies for W { type X<U> = <W as Copies>::X<U>; }
 
 pub struct Lasts<T: 'static>(pub Option<T>);
 pub struct Inside<'a>(pub Lasts<&'a u8>);
+pub struct Ends<F: Gives>(pub Option<F>) where F::Out: 'static;
+
+pub trait Of<A> { type Out; }
+impl<A> Of<A> for u8 { type Out = (); }
+pub type Through<'x, 'y> = <u8 as Of<&'y &'x u8>>::Out;
+pub struct Holds<'x, 'y>(pub Through<'x, 'y>, pub Option<(&'x u8, &'y u8)>);
 
 #[macro_export]
 macro_rules! as_dyn {

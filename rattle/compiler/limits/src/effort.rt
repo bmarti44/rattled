@@ -24,7 +24,8 @@ pub struct EffortConfig {
     /// One with no argument, open type or lifetime bound counts once, except in a `dyn` or a returned
     /// `impl Trait`.
     /// It also limits each walk over an item's bounds that writes a contract, which counts those of
-    /// associated types too.
+    /// associated types too. And it limits the rounds in which types pass their bounds on to each other,
+    /// beyond one for each type or impl.
     pub max_implied_bounds: usize,
     /// How many impls in a row can each need the next one's supertraits to find its own.
     pub max_nested_solvers: u32,
@@ -142,7 +143,7 @@ impl Limit {
             Limit::ExpandedBytes =>
                 "this crate's macros write more than `--max-expanded-bytes` allows",
             Limit::ImpliedBounds =>
-                "this implies more bounds than `--max-implied-bounds` allows, counting each way to reach one",
+                "this implies more bounds than `--max-implied-bounds` allows, counting each way to reach one, or types here pass bounds on for more rounds than that",
             Limit::NestedSolvers =>
                 "impls here need each other's supertraits in a circle, or in a longer chain than `--max-nested-solvers` allows",
             Limit::NestedScreenings =>
