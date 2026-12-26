@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The file of the generators' interface that differs for ARM64: the processor that a compiled program runs on.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/backend/codegen/common/interface:o3_interface")
