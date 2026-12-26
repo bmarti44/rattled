@@ -137,7 +137,8 @@ same in every step for one crate:
                                     (default: 4194304)
   --max-expanded-bytes BYTES        memory for the items that macros write (default: 1 GiB)
   --max-implied-bounds COUNT        supertraits of a trait, and bounds in a contract, counting each
-                                    way to reach one (default: 1024)
+                                    way to reach one. Also the rounds in which types pass bounds
+                                    on, beyond one for each type or impl (default: 1024)
   --max-nested-solvers COUNT        impls in a row that each need the next one's supertraits to find
                                     their own (default: 8)
   --max-nested-screenings COUNT     how deeply telling impls apart by their bounds may nest

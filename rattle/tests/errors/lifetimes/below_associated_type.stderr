@@ -1,0 +1,79 @@
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:35:56
+   |
+35 | fn bad_known<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { known((), x, y) }
+   |                                                        ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:36:58
+   |
+36 | fn bad_generic<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { generic((), x, y) }
+   |                                                          ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:37:58
+   |
+37 | fn bad_unknown<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { unknown::<u8>(None, x, y) }
+   |                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:38:57
+   |
+38 | fn bad_member<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { member((), x, y) }
+   |                                                         ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:39:56
+   |
+39 | fn bad_field<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { field(None, x, y) }
+   |                                                        ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:40:57
+   |
+40 | fn bad_either<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { either(None, x, y) }
+   |                                                         ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:41:55
+   |
+41 | fn bad_asks<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { asks(None, x, y) }
+   |                                                       ^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:42:56
+   |
+42 | fn bad_alias<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { alias((), x, y) }
+   |                                                        ^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:43:62
+   |
+43 | fn bad_other_alias<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { other_alias((), x, y) }
+   |                                                              ^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:44:62
+   |
+44 | fn bad_other_field<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { other_field(None, x, y) }
+   |                                                              ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:45:58
+   |
+45 | fn bad_written<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { written((), x, y) }
+   |                                                          ^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:46:31
+   |
+46 | fn bad_needs<'a>(x: &'a u8) { needs(None, x) }
+   |                               ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> below_associated_type.rt:47:49
+   |
+47 | fn bad_ends<'a>(f: fn() -> &'a u8) { ends(None, Some(f)) }
+   |                                                 ^^^^^^^
+
+found 13 errors
