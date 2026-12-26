@@ -134,7 +134,7 @@ def without_last_asked(ours, rust):
 
     def one_more(some, other):
         at = next((index for index, pair in enumerate(zip(some, other)) if pair[0] != pair[1]), 0)
-        return at if some[at + 1 : at + 2] == other[at : at + 1] and re.fullmatch("'.+': char", some[at]) else 0
+        return at if some[at + 1 : at + 2] == other[at : at + 1] and some[at].startswith("asked ") else 0
 
     if last := one_more(others, lines):
         del others[last]
@@ -158,7 +158,7 @@ KNOWN = {
         r'^".*\b(Once|FlattenCompat) \{.*": String$|^".*\bItem \{ opt: .*": String$|\bStepBy \{( |\\n +)iter: \d+\.\.\d+',
         "an iterator",
     ),
-    "RT5": (r"\.split_inclusive\(\|c:char\|seen\(c\).*\.(rev|next_back)\(\)", without_last_asked),
+    "RT5": (r"\.split_inclusive\(\|c:char\|asked\(c\).*\.(rev|next_back)\(\)", without_last_asked),
     "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
     # An argument that is a reference is none of an iterator's. No program has `(&mut x).eq(..)`.
     "RT7": (r"\bx\.(eq|ne)\((?![&\"])", without_comparing),

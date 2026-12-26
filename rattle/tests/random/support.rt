@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the crate says that nothing proves it.
+// Changed by the Rattled project: the crate says that nothing proves it, and `asked` is new.
 
 #![dialect(Rust)] #![allow(unproved_code)]
 
@@ -72,6 +72,8 @@ pub fn note<T>(number: u32, value: T) -> T { say(number); value }
 pub fn show<T: Show>(value: &T) { println!("{}: {}", T::text(value), T::name()) }
 pub fn show_value<T: Show>(value: T) { show(&value) }
 pub fn seen<T: Show>(value: T) -> T { show(&value); value }
+/// Logs that a closure is asked about a character, which no other line looks like.
+pub fn asked(c: char) -> char { println!("asked {}", Show::text(&c)); c }
 pub fn leak<T: 'static>(value: T) -> &'static mut T { Box::leak(Box::new(value)) }
 pub fn same<T>(_: &T, _: &T) {}
 

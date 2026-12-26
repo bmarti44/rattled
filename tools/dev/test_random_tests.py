@@ -498,43 +498,52 @@ class Explaining(unittest.TestCase):
         self.assertEqual(random_tests.explain(source, ours, asked), "")
 
     def test_a_character_that_only_rust_looks_at(self):
-        source = "drain(x.split_inclusive(|c:char|seen(c)<'a').rev());"
-        from_both_ends = "{ let mut p = x.split_inclusive(|c:char|seen(c)<'a'); show(&(p.next(), p.next_back())); }"
-        ours = "'x': char\n'a': char\n\"a\": &str\n'b': char\n\"b\": &str\n0 live\n"
-        rust = "'x': char\n'z': char\n'a': char\n\"a\": &str\n'b': char\n\"b\": &str\n0 live\n"
-        others = [ours.replace("'a'", "'c'"), ours.replace("'b': char\n", ""), ours.replace('"b"', '"c"')]
+        source = "drain(x.split_inclusive(|c:char|asked(c)<'a').rev());"
+        from_both_ends = "{ let mut p = x.split_inclusive(|c:char|asked(c)<'a'); show(&(p.next(), p.next_back())); }"
+        ours = "asked 'x'\nasked 'a'\n\"a\": &str\nasked 'b'\n\"b\": &str\n0 live\n"
+        rust = "asked 'x'\nasked 'z'\nasked 'a'\n\"a\": &str\nasked 'b'\n\"b\": &str\n0 live\n"
+        others = [ours.replace("'a'", "'c'"), ours.replace("asked 'b'\n", ""), ours.replace('"b"', '"c"')]
         for call in (source, from_both_ends):
             self.only_explains("RT5", call, ours, rust, *others)
-        for other in (rust.replace("'z': char\n", "'z': char\n'y': char\n"), rust.replace("'a': char\n", ""), rust + "'a': char\n"):
+        for other in (rust.replace("asked 'z'\n", "asked 'z'\nasked 'y'\n"), rust.replace("asked 'a'\n", ""), rust + "asked 'a'\n"):
             self.assertEqual(random_tests.explain(source, ours, other), "", other)
-        for call in ("x.split_inclusive(',').rev()", "x.split_inclusive(|c:char|seen(c)<'a')"):
+        for call in ("x.split_inclusive(',').rev()", "x.split_inclusive(|c:char|asked(c)<'a')"):
             self.assertEqual(random_tests.explain(call, ours, rust), "")
 
     def test_a_character_that_ours_looks_at_twice(self):
-        source = "{ let mut p = x.split_inclusive(|c:char|seen(c)<'a'); show(&(p.next(), p.next_back())); drain(p.clone()); }"
-        ours = "'x': char\n'a': char\n(..)\n'b': char\n'a': char\n\"ba\": &str\n0 live\n"
-        rust = "'x': char\n'z': char\n'a': char\n(..)\n'b': char\n\"ba\": &str\n0 live\n"
+        source = "{ let mut p = x.split_inclusive(|c:char|asked(c)<'a'); show(&(p.next(), p.next_back())); drain(p.clone()); }"
+        ours = "asked 'x'\nasked 'a'\n(..)\nasked 'b'\nasked 'a'\n\"ba\": &str\n0 live\n"
+        rust = "asked 'x'\nasked 'z'\nasked 'a'\n(..)\nasked 'b'\n\"ba\": &str\n0 live\n"
         self.only_explains(
             "RT5",
             source,
             ours,
             rust,
-            ours.replace("'b': char\n'a'", "'b': char\n'c'"),  # one that it never saw from the back
-            ours.replace("'b': char\n'a'", "'b': char\n'a': char\n'a'"),  # a third time
+            ours.replace("asked 'b'\nasked 'a'", "asked 'b'\nasked 'c'"),  # one that it never saw from the back
+            ours.replace("asked 'b'\n", "asked 'b'\nasked 'a'\n"),  # a third time
             ours.replace('"ba"', '"b"'),
         )
-        self.assertEqual(random_tests.explain(source, ours, rust.replace("'z': char\n", "")), "")
+        self.assertEqual(random_tests.explain(source, ours, rust.replace("asked 'z'\n", "")), "")
         # where all characters are the same one, only the count tells
-        ours = "'a': char\n(..): (Option<&str>)\n'a': char\n\"a\": &str\n0 live\n"
-        rust = "'a': char\n'a': char\n(..): (Option<&str>)\n\"a\": &str\n0 live\n"
+        ours = "asked 'a'\n(..): (Option<&str>)\nasked 'a'\n\"a\": &str\n0 live\n"
+        rust = "asked 'a'\nasked 'a'\n(..): (Option<&str>)\n\"a\": &str\n0 live\n"
         self.assertEqual(random_tests.explain(source, ours, rust), "RT5")
 
     def test_a_later_iterator_that_gives_a_character_twice(self):
-        source = "drain(x.split_inclusive(|c:char|seen(c)<'b').rev()); drain(\"ba\".chars());"
-        ours = "'a': char\n\"a\": &str\n\"a\": &str\n'b': char\n'b': char\n'a': char\n0 live\n"
-        rust = "'a': char\n'a': char\n\"a\": &str\n\"a\": &str\n'b': char\n'a': char\n0 live\n"
+        source = "drain(x.split_inclusive(|c:char|asked(c)<'b').rev()); drain(\"ba\".chars());"
+        ours = "asked 'a'\n\"a\": &str\n\"a\": &str\n'b': char\n'b': char\n'a': char\n0 live\n"
+        rust = "asked 'a'\nasked 'a'\n\"a\": &str\n\"a\": &str\n'b': char\n'a': char\n0 live\n"
         self.assertEqual(random_tests.explain(source, ours, rust), "")
         self.assertEqual(random_tests.explain(source, ours.replace("'b': char\n'b'", "'b'"), rust), "RT5")
+
+    def test_a_character_that_another_iterator_loses(self):
+        source = 'drain("".split_inclusive(|c:char|asked(c)<\'b\').rev()); drain("AZ".chars());'
+        ours, rust = "returned 0\n'Z': char\n0 live\n", "returned 0\n'A': char\n'Z': char\n0 live\n"
+        self.assertEqual(random_tests.explain(source, ours, rust), "")
+
+    def test_the_generator_marks_what_a_closure_is_asked(self):
+        text = (random_tests.RANDOM / "src/topics/text.rt").read_text(encoding="utf-8")
+        self.assertIn("|c:char|asked(c)<", text)
 
     def test_a_step_that_counts_what_is_left(self):
         ours = '"StepBy { iter: 1..5, step_minus_one: 2, first_take: true }": String\n1: u8\n'
