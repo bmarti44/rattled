@@ -9,7 +9,10 @@ load("//bazel:choice.bzl", "choice")
 
 choice(
     name = "target",
-    values = ["x86_64-linux"],
+    values = [
+        "x86_64-linux",
+        "aarch64-linux",
+    ],
 )
 
 config_setting(
@@ -18,9 +21,17 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+# What only the processor decides (../bazel/instead.bzl).
+config_setting(
+    name = "arm64",
+    flag_values = {":target": "aarch64-linux"},
+    visibility = ["//visibility:public"],
+)
+
 alias(
     name = "chosen",
     actual = select({
+        ":arm64": "//targets/aarch64-linux:target",
         ":x86_64_linux": "//targets/x86_64-linux:target",
     }),
     visibility = ["//visibility:public"],
