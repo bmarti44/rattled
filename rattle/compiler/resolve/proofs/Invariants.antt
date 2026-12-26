@@ -45,7 +45,7 @@ pub from Rattle.resolve.crate.invariants.Collect.Foreign {𝓁} use
     collect-foreign-impl-Collector-a-s-collect_extern, collect-foreign-is_generic
 pub from Rattle.resolve.crate.invariants.Collect.ImplName {𝓁} use collect-impl_name-without_levels
 pub from Rattle.resolve.crate.invariants.Collect.Options {𝓁} use
-    collect-options-main_of, collect-options-only_attribute, collect-options-written_targets
+    collect-options-main_of, collect-options-only_attribute, collect-options-names_64_bits
 pub from Rattle.resolve.crate.invariants.Collect.Tree {𝓁} use
     collect-tree-by_module, collect-tree-impl-Resolver-s-collect_depth
 pub from Rattle.resolve.crate.invariants.Definitions {𝓁} use

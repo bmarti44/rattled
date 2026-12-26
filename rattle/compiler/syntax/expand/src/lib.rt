@@ -54,6 +54,7 @@ pub use rs_text::{find_forbidden_in_rs, rs_tokens};
 pub use rules::Macro;
 pub use saved::SavedMacro;
 pub use splice::{Expander, Macros, Origins, Question, Scope, names_in};
+pub use target::TARGET;
 pub use trace::{Home, Traced};
 pub use unsafe_code::{
     extern_blocks_in, extern_blocks_in_rules, needs_proof, unsafe_code_in, unsafe_code_in_rules,

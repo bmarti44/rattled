@@ -1,18 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: code that no theorem covers has the checks of the Rust dialect, and a crate has levels of the lint `unsafe_code`.
+// Changed by the Rattled project: code that no theorem covers has the checks of the Rust dialect, a crate has levels of the lint `unsafe_code`, and it can be for every target with 64 bits.
 
 //! What a crate or a module says of itself, and the settings that follow from that.
 //!
 //! ```text
-//! #![edition = "2026"]         // only in a crate's root
-//! #![targets("x86_64-linux")]  // likewise
-//! #![dialect(Rust)]            // in any module
+//! #![edition = "2026"]   // only in a crate's root
+//! #![targets("64-bit")]  // likewise
+//! #![dialect(Rust)]      // in any module
 //! ```
-
-ghost {
-  from Rattle.resolve.specs.Formats.CollectOptionsBuildTarget use format as format_of_BuildTarget
-};
 
 use crate::attributes::{find, string_in};
 use crate::collect::Source;
@@ -21,8 +17,7 @@ use crate::error::Outcome;
 use crate::names::Names;
 use crate::{Definitions, Error, Interface};
 use base::{ItemId, Span};
-use encoding::{DecodeError, DecodeErrorKind, Decoder, Encode, Encoder};
-use expansion::{Conditions, Configuration, Tests};
+use expansion::{Conditions, Configuration, TARGET, Tests};
 use std::collections::HashMap;
 use syntax::{Attribute, ExprKind, File, ItemKind};
 use types::Settings;
@@ -45,13 +40,6 @@ impl Edition {
     fn settings(self) -> Settings {
         match self {
             Edition::Year2026 => Settings::all_off(),
-        }
-    }
-
-    /// The edition fixes these, so a new compiler never makes an old crate claim another target.
-    fn default_targets(self) -> Vec<BuildTarget> {
-        match self {
-            Edition::Year2026 => vec![BuildTarget::X64Linux],
         }
     }
 }
@@ -178,27 +166,6 @@ impl CrateSettings {
     }
 }
 
-/// A processor and an operating system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum BuildTarget {
-    X64Linux,
-}
-
-impl BuildTarget {
-    fn named(name: &str) -> Option<BuildTarget> {
-        match name {
-            "x86_64-linux" => Some(BuildTarget::X64Linux),
-            _ => None,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            BuildTarget::X64Linux => "x86_64-linux",
-        }
-    }
-}
-
 impl Definitions {
     /// Reads what only a crate's root can say. Dialects are found with the modules' items.
     pub(crate) fn read_options(
@@ -211,7 +178,7 @@ impl Definitions {
         let edition = edition_of(root)?;
         self.settings = CrateSettings::new(edition);
         self.main = main_of(root);
-        self.targets = targets(root, edition, dependencies)?;
+        self.is_for_64_bits = is_for_64_bits(root, dependencies)?;
         Ok(())
     }
 
@@ -347,25 +314,18 @@ fn crate_is_total(root: &File<'_>) -> bool {
     matches!(only_attribute(root, "total"), Ok(Some(mark)) if mark.arguments().is_empty())
 }
 
-/// The targets that a crate supports, in a fixed order. Each of its dependencies has to support them too.
-fn targets(
-    root: &File<'_>,
-    edition: Edition,
-    dependencies: &[Interface],
-) -> Outcome<Vec<BuildTarget>> {
-    let (span, targets) = match only_attribute(root, "targets")? {
-        Some(attribute) => (attribute.name().span(), written_targets(attribute)?),
-        None => (Span::new(0, 0), edition.default_targets()),
+/// Whether the crate works on every target with 64 bits, and not only on this compiler's. A crate that doesn't say has
+/// goals for each width, so only its dependencies can tie it to a target.
+fn is_for_64_bits(root: &File<'_>, dependencies: &[Interface]) -> Outcome<bool> {
+    let can_be = dependencies.iter().all(|it| it.is_for_64_bits());
+    let Some(attribute) = only_attribute(root, "targets")? else {
+        return Ok(can_be);
     };
-
-    for dependency in dependencies {
-        for target in &targets {
-            if !dependency.targets().contains(target) {
-                return Err((span, Error::DependencyLacksTarget(*target)));
-            }
-        }
+    let is_written = names_64_bits(attribute)?;
+    if is_written && !can_be {
+        return Err((attribute.name().span(), Error::DependencyLacksTargets));
     }
-    Ok(targets)
+    Ok(is_written)
 }
 
 pub(crate) fn is_option(attribute: Attribute<'_>) -> bool {
@@ -408,42 +368,21 @@ pub(crate) fn written_dialect(attribute: Attribute<'_>) -> Outcome<Dialect> {
     Err((attribute.name().span(), Error::MalformedAttribute))
 }
 
-fn written_targets(attribute: Attribute<'_>) -> Outcome<Vec<BuildTarget>> {
+/// Whether the list has `"64-bit"`. If it hasn't, it has to name this compiler's target.
+fn names_64_bits(attribute: Attribute<'_>) -> Outcome<bool> {
     let malformed = (attribute.name().span(), Error::MalformedAttribute);
     if attribute.value().is_some() {
         return Err(malformed);
     }
 
-    let mut targets = Vec::new();
+    let (mut has_all, mut has_this) = (false, false);
     for index in 0..attribute.arguments().len() {
-        let value = attribute.arguments().element(index);
-        let target = BuildTarget::named(string_in(value).ok_or(malformed)?).ok_or((
-            value.span(),
-            Error::UnknownTarget,
-        ))?;
-        if !targets.contains(&target) {
-            targets.push(target);
-        }
+        let name = string_in(attribute.arguments().element(index)).ok_or(malformed)?;
+        has_all = has_all || name == "64-bit";
+        has_this = has_this || name == TARGET;
     }
-    targets.sort();
-    Ok(targets)
-}
-
-impl Encode for BuildTarget {
-    ghost format = { format_of_BuildTarget };
-
-    #[total]
-    fn encode(&self, out: &mut Encoder) {
-        match self {
-            BuildTarget::X64Linux => 0u8.encode(out),
-        }
+    if !has_all && !has_this {
+        return Err((attribute.name().span(), Error::OnlyOtherTargets));
     }
-
-    #[total]
-    fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        match u8::decode(input)? {
-            0 => Ok(BuildTarget::X64Linux),
-            _ => Err(input.error(DecodeErrorKind::InvalidValue)),
-        }
-    }
+    Ok(has_all)
 }

@@ -37,7 +37,7 @@ rattle_library(name = "sift", deps = ["@rattle//library/std"])
 `src/lib.rt`. Without the first line, each goal also has to hold for a 32-bit `usize`.
 
 ```rattle
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 
 ghost { from native.List use get_elem? as item_at };
 

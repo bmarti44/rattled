@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: an impl of another crate's trait for another crate's type always shows,
-// and a named impl shows as any other does.
+// a named impl shows as any other does, and whether the crate is for every target with 64 bits.
 
 //! What a crate shows to the crates that depend on it.
 
@@ -20,7 +20,7 @@ use crate::definitions::paths::stored::StoredPaths;
 use crate::names::{Binding, PublicNames};
 use crate::resolver::Form;
 use crate::terms::trait_of;
-use crate::{BuildTarget, Changes, Definitions, Error};
+use crate::{Changes, Definitions, Error};
 use base::{IdVec, ItemId, Name};
 use encoding::{DecodeError, Decoder, Encode, Encoder};
 use expansion::SavedMacro;
@@ -48,7 +48,7 @@ pub struct Interface {
 #[derive(Drop)]
 struct Indexed {
     krate: Name,
-    targets: List<BuildTarget>,
+    is_for_64_bits: bool,
     prelude: Option<ItemId>,
     names: Arc<PublicNames>,
     library: Arc<Library>,
@@ -80,7 +80,7 @@ enum Paths {
 #[derive(Drop)]
 struct Contents {
     krate: Name,
-    targets: List<BuildTarget>,
+    is_for_64_bits: bool,
     prelude: Option<ItemId>,
     bindings: List<Binding>,
     /// Each macro's rules.
@@ -98,7 +98,7 @@ impl Encode for Contents {
     #[total]
     fn encode(&self, out: &mut Encoder) {
         self.krate.encode(out);
-        self.targets.encode(out);
+        self.is_for_64_bits.encode(out);
         self.prelude.encode(out);
         self.bindings.encode(out);
         self.macros.encode(out);
@@ -110,7 +110,7 @@ impl Encode for Contents {
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(Contents {
             krate: Name::decode(input)?,
-            targets: List::decode(input)?,
+            is_for_64_bits: bool::decode(input)?,
             prelude: Option::decode(input)?,
             bindings: List::decode(input)?,
             macros: List::decode(input)?,
@@ -207,7 +207,7 @@ impl Interface {
         } = reach(definitions, given, hidden, made, false, pool);
         let contents = Contents {
             krate: Name::new(definitions.krate()),
-            targets: List::new(),
+            is_for_64_bits: false,
             prelude: None,
             bindings: List::new(),
             macros: List::from_vec(macros_among(definitions, &ids, given)),
@@ -245,7 +245,7 @@ impl Interface {
         let paths = paths_among(definitions, &ids, given, &items, pool);
         let contents = Contents {
             krate: Name::new(definitions.krate()),
-            targets: List::from_vec(definitions.targets().to_vec()),
+            is_for_64_bits: definitions.is_for_64_bits,
             prelude: definitions
                 .names()
                 .prelude()
@@ -274,7 +274,7 @@ impl Interface {
     ) -> Self {
         let Contents {
             krate,
-            targets,
+            is_for_64_bits,
             prelude,
             bindings,
             macros,
@@ -290,7 +290,7 @@ impl Interface {
 
         let indexed = Indexed {
             krate,
-            targets,
+            is_for_64_bits,
             prelude,
             names: Arc::new(PublicNames::new(bindings)),
             needs,
@@ -315,8 +315,8 @@ impl Interface {
         self.indexed.krate.as_str()
     }
 
-    pub fn targets(&self) -> &[BuildTarget] {
-        self.indexed.targets.as_slice()
+    pub(crate) fn is_for_64_bits(&self) -> bool {
+        self.indexed.is_for_64_bits
     }
 
     /// They are sorted by id. For an interface that was read from a file, this decodes them all.
@@ -359,7 +359,7 @@ impl Interface {
     /// Whether they differ at most in their paths, names, items and macros.
     pub(crate) fn has_same_setting(&self, other: &Interface) -> bool {
         self.krate() == other.krate()
-            && self.targets() == other.targets()
+            && self.is_for_64_bits() == other.is_for_64_bits()
             && self.prelude() == other.prelude()
             && self.forms() == other.forms()
             && self.indexed.omitted == other.indexed.omitted

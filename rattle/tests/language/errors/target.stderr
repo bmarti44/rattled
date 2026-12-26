@@ -1,7 +1,7 @@
-error: this crate doesn't support `x86_64-linux`
- --> target.rt:1:1
+error: this crate isn't for `x86_64-linux`, the target of this compiler; if it works on every target with 64 bits, write `#![targets("64-bit")]`
+ --> target.rt:5:4
   |
-1 | // Copyright 2026 Anthropic PBC
-  | ^
+5 | #![targets()]
+  |    ^^^^^^^
 
 found 1 error

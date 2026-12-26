@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a crate can be for every target with 64 bits.
 
 //! Goals as text, for their author. Nothing reads it back.
 
@@ -27,7 +28,7 @@ const EARLY_INVARIANT: &str = "  -- a join or a loop's head can't leave this inv
 ";
 
 const NARROW_WORDS: &str =
-    "  -- a `usize` may have 32 bits here, unless the crate has #![targets(\"x86_64-linux\")]\n";
+    "  -- a `usize` may have 32 bits here, unless the crate has #![targets(\"64-bit\")]\n";
 
 const INFIX: [(&str, &str); 23] = [
     ("Either", "⊎"),

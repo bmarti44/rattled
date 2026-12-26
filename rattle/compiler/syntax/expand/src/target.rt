@@ -1,7 +1,11 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! What `cfg` answers about the target, in Rust's words. Another target has its own file instead of this one.
+//! The target's name, and what `cfg` answers about it, in Rust's words. Another target has its own file instead of this
+//! one.
+
+/// As a crate's list of targets has it.
+pub const TARGET: &str = "x86_64-linux";
 
 pub(crate) const ABI: &str = "";
 pub(crate) const ARCH: &str = "x86_64";

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a crate says whether it is for every target with 64 bits, in place of a list.
 
 //! An interface's file. It has the names, the tables, the items, most of which are packed, and a checksum.
 //!
@@ -80,7 +81,7 @@ impl Interface {
     fn contents(&self) -> Contents {
         Contents {
             krate: Name::new(self.krate()),
-            targets: List::from_vec(self.targets().to_vec()),
+            is_for_64_bits: self.is_for_64_bits(),
             prelude: self.prelude(),
             bindings: List::from_vec(self.bindings().to_vec()),
             macros: List::from_vec(self.macros().to_vec()),

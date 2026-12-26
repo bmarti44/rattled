@@ -19,6 +19,7 @@ rattle_library(
         "//compiler/pool",
         "//compiler/resolve",
         "//compiler/syntax",
+        "//compiler/syntax/expand:expansion",
         "//compiler/types",
         "//compiler/types/tests/expecting",
         "//library/std",

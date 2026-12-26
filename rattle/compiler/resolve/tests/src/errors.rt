@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: tests of our fixes.
+// Changed by the Rattled project: tests of our fixes, and of a crate for every target with 64 bits.
 
 use crate::fixture::{accepted, core, resolve};
+use expansion::TARGET;
 use limits::Limit;
-use resolve::{BuildTarget, Error, Expectation, ImplError, Interface, test_expectation};
+use resolve::{Error, Expectation, ImplError, Interface, test_expectation};
 
 fn assert_refused(text: &str, expected: Error) {
     let (_definitions, errors) = resolve("app", text, &[core()]);
@@ -484,21 +485,30 @@ fn only_core_reports() {
 #[test]
 fn editions_and_targets() {
     assert_refused("#![edition = \"2015\"]", Error::UnknownEdition);
-    assert_refused("#![targets(\"wasm64\")]", Error::UnknownTarget);
     assert_refused("#![targets()] #![targets()]", Error::RepeatedAttribute);
     assert_refused("mod m { #![edition = \"2026\"] }", Error::OnlyOnCrate);
 
-    let linux = "#![edition = \"2026\"] #![targets(\"x86_64-linux\")]";
-    assert!(resolve("app", linux, &[core()]).1.is_empty());
+    let (this, all) = (format!("#![targets({:?})]", TARGET), "#![targets(\"64-bit\")]");
+    for text in ["", all, this.as_str(), "#![edition = \"2026\"] #![targets(\"wasm64\", \"64-bit\")]"] {
+        assert!(resolve("app", text, &[core()]).1.is_empty());
+    }
+    for text in ["#![targets()]", "#![targets(\"wasm64\")]", "#![targets(\"64-bits\")]"] {
+        assert_refused(text, Error::OnlyOtherTargets);
+    }
 
-    let (nowhere, _errors) = resolve("nowhere", "#![targets()]", &[core()]);
-    let below = [core(), Interface::new(&nowhere, &pool::Pool::new(1))];
-    assert!(resolve("app", "#![targets()]", &below).1.is_empty());
-    for text in [linux, ""] {
-        let (_definitions, errors) = resolve("app", text, &below);
+    // A crate that doesn't say is for as many as its dependencies.
+    let pool = pool::Pool::new(1);
+    let (only_this, _errors) = resolve("only_this", this.as_str(), &[core()]);
+    let only_this = Interface::new(&only_this, &pool);
+    let (above, _errors) = resolve("above", "", &[core(), only_this.clone()]);
+    for below in [only_this, Interface::new(&above, &pool)] {
+        for text in ["", this.as_str()] {
+            assert!(resolve("app", text, &[core(), below.clone()]).1.is_empty());
+        }
+        let (_definitions, errors) = resolve("app", all, &[core(), below.clone()]);
         assert_eq!(
             errors.first().map(|it| it.error),
-            Some(Error::DependencyLacksTarget(BuildTarget::X64Linux))
+            Some(Error::DependencyLacksTargets)
         );
     }
 }
