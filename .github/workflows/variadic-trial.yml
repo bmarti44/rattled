@@ -1,0 +1,83 @@
+name: Variadic trial
+on:
+  push:
+    branches: ["foreign-for-macos-trial"]
+permissions:
+  contents: read
+concurrency:
+  group: variadic-trial
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  BASE: 162baf470
+jobs:
+  same:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 32
+      - name: Build the compilers
+        run: |
+          git worktree add ../base "$BASE"
+          for tree in . ../base; do (cd $tree && tools/ci/get-compiler .); done
+          sha256sum rattle/build/rattle ../base/rattle/build/rattle
+      - name: Build the programs with each
+        run: |
+          here=$PWD
+          for tree in base head; do
+            if [ $tree = head ]; then cd "$here/rattle"; else cd "$here/../$tree/rattle"; fi
+            # The linked programs only. Any other file starts with the hash of its compiler's source.
+            echo 'let programs = kind("^_hosted_binary rule$", //tests/...) union attr(proved, 0, kind("^_binary rule$", //tests/...)) in $programs except attr(tags, manual, $programs)' > /tmp/query
+            bazelisk query --noshow_progress --query_file=/tmp/query 2> /dev/null | sort > /tmp/$tree.labels
+            wc -l /tmp/$tree.labels
+            bazelisk build --noshow_progress --norun_validations --keep_going --target_pattern_file=/tmp/$tree.labels > /tmp/$tree.log 2>&1 || { echo "$tree: something failed"; grep -E "^ERROR|^error|not built|FAILED" /tmp/$tree.log | cut -c1-400 | head -30; }
+            while read label; do
+              file=${label#//}; file=bazel-bin/${file/://}
+              if [ -f "$file" ]; then echo "$(sha256sum < "$file" | cut -c1-64) $label"; else echo "missing $label"; fi
+            done < /tmp/$tree.labels > /tmp/$tree.txt
+            echo "$tree: $(grep -vc ^missing /tmp/$tree.txt) programs, $(grep -c ^missing /tmp/$tree.txt) missing"
+          done
+      - name: Compare them
+        run: |
+          status=0
+          for tree in head; do
+            cat /tmp/$tree.txt | diff /tmp/base.txt - && echo "SAME base $tree" || status=1
+          done
+          cat /tmp/base.txt
+          exit $status
+
+  theorems:
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4, 5] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/get-compiler .
+      - run: tools/ci/tests.py ${{ matrix.part }} 5 //compiler/antt-facade/... //compiler/antt/... //compiler/backend/... //compiler/base/... //compiler/body/... //compiler/borrowck/... //compiler/driver/... //compiler/elaborate/... //compiler/encoding/... //compiler/engine/... //compiler/interpreter/... //compiler/known/... //compiler/lemmas/... //compiler/limits/... //compiler/lower/... //compiler/mir/... //compiler/pool/... //compiler/proving/... //compiler/resolve/... //compiler/syntax/... //compiler/test-harness/... //compiler/traits/... //compiler/typeck/... //compiler/types/... //compiler/cli:cli_test //tests/errors/... //tests/ffi/...
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "results-${{ matrix.part }}", path: "*.json" }
+
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/make-room 32
+      - run: tools/ci/get-compiler .
+      - run: tools/ci/tests.py 1 1 --define=target=aarch64-linux //compiler/backend/abi/ffi/adapters:adapters_test
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "results-arm64", path: "*.json" }
