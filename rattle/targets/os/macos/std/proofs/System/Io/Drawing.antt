@@ -1,0 +1,93 @@
+-- By the Rattled project: this is `library/std/proofs/System/Io/Drawing.antt` for macOS.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What one call for random bytes gives. It fills 256 bytes or none, and the buffer gets as many of them as it has room for.
+from Rattle.std.specs.System.Chosen use Gave, IsCall, request
+from RattleGenerated.Prelude use ThisTarget
+mod Drawing {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use min, ℕ, ◌≤◌
+use Rattle.std.crate.needs {𝓁} as needs
+from Rattle.std.specs.System.Io use Exchange, IsAnswer, decode
+from Rattle.std.specs.System.Random use drawn
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.List use get_or, length, length-take, take, take-append_of_le, take-take, take_of_length-le
+from std.List use List, [], ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (call : Exchange) {old given : List ℕ} {answer : ℤ} (is : IsCall (request "getentropy" [ 256 ] []) call)
+    (gave : Gave call [ (old, given) ] answer) (whole : length given ≡ 256) where
+  is_an_answer : IsAnswer answer
+  is_an_answer = subst IsAnswer (sym gave.0) (at call.result refl)
+    where
+      at : (code : ℤ) → call.result ≡ code → IsAnswer call.result
+      at (pos _) e = subst IsAnswer (sym e) tt
+      at (negsuc n) e = subst IsAnswer (sym e) (rw e at is.1)
+
+  -- All 256 bytes are what macOS gave.
+  if_ok : (count size : ℕ) → Ok count ≡ decode {A = Result ℕ ℕ} Ok Err answer
+      → (given ≡ get_or call.received 0 []) × (Ok (min size 256) ≡ drawn size call)
+  if_ok count size e = at call.result refl
+    where
+      at : (code : ℤ) → call.result ≡ code
+          → (given ≡ get_or call.received 0 []) × (Ok (min size 256) ≡ drawn size call)
+      at (pos n) succeeded =
+          let filled = (rw succeeded at is.1).1.0 in
+          (sym (take_of_length-le given (omega only (filled, whole))) ∙ gave.1.0.1,
+            sym (λ i. drawn size (record call { result = succeeded i })))
+      at (negsuc n) failed =
+          let clash = e ∙ ap (decode {A = Result ℕ ℕ} Ok Err) (gave.0 ∙ failed) in absurd (cc only clash)
+
+  if_error : (error size : ℕ) → Err error ≡ decode {A = Result ℕ ℕ} Ok Err answer → Err error ≡ drawn size call
+  if_error error size e = at call.result refl
+    where
+      at : (code : ℤ) → call.result ≡ code → Err error ≡ drawn size call
+      at (pos n) succeeded =
+          let clash = e ∙ ap (decode {A = Result ℕ ℕ} Ok Err) (gave.0 ∙ succeeded) in absurd (cc only clash)
+      at (negsuc n) failed =
+          e ∙ ap (decode {A = Result ℕ ℕ} Ok Err) (gave.0 ∙ failed)
+          ∙ sym (λ i. drawn size (record call { result = failed i }))
+
+-- The start of the buffer is a copy of the start of the 256 bytes.
+starts_alike : (size : ℕ) {given front rest : List ℕ}
+    → size ≤ length given
+    → front ≡ take size given
+    → take size (front ++ rest) ≡ take size given
+starts_alike size {given} {front} {rest} few copied =
+    let is_long : size ≤ length front = omega only (ap length copied, length-take size given, few) in
+    let same : min size size ≡ size = omega in
+    take-append_of_le size front rest is_long
+    ∙ ap (take size) copied
+    ∙ take-take size size given
+    ∙ ap (λ count. take count given) same
+
+pub io-random-draw-io-returns-in_err-checked : needs.io-random-draw-io-returns-in_err-checked-goal
+io-random-draw-io-returns-in_err-checked it =
+    let (made, gave) = it.getentropy.ensures.io in
+    let whole = it.ranges-returned-given.given-length in
+    let checked = it.checked.ensures.value (is_an_answer made.call made.is_call gave whole) in
+    record {
+      plain = λ _ ok. absurd (cc only ok);
+      io = (made, (λ _ ok. absurd (cc only ok),
+          if_error made.call made.is_call gave whole _ _ (sym it.in_err-checked.is ∙ checked)));
+    }
+
+pub io-random-draw-io-returns : needs.io-random-draw-io-returns-goal
+io-random-draw-io-returns it =
+    let (made, gave) = it.getentropy.ensures.io in
+    let whole = it.ranges-returned-given.given-length in
+    let checked = it.checked.ensures.value (is_an_answer made.call made.is_call gave whole) in
+    let size = min (length it.args.buffer.old) 256 in
+    let (is_given, is) =
+      if_ok made.call made.is_call gave whole _ (length it.args.buffer.old) (sym it.in_ok-checked.is ∙ checked) in
+    let few : size ≤ length it.borrow-getentropy.new = omega only whole in
+    let copied : it.split_at_mut.result.0.new ≡ take size it.borrow-getentropy.new =
+      it.copy_from_slice.ensures.value ∙ it.split_at.ensures.front in
+    let alike : take size it.args.buffer.new ≡ take size (get_or made.call.received 0 []) =
+      ap (take size) it.split_at_mut.ensures.writes_back ∙ starts_alike size few copied ∙ ap (take size) is_given in
+    record {
+      plain = λ _ ok. grind only ok;
+      io = (made, (λ count ok.
+          let same : size ≡ count = cc only ok in
+          subst (λ n. take n it.args.buffer.new ≡ take n (get_or made.call.received 0 [])) same alike, is));
+    }
