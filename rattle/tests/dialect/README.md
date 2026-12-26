@@ -194,13 +194,14 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 
 - **A path such as `<dyn A>::max` to `A`'s method,** if a library trait has a method of that name that takes `self`. For `into`, the library's method runs in its place. Write `A::max`.
 - **Some moves out of a `Box`.** Moving a field empties the box, so its other fields can then be used only where that move has surely run, and not by a closure. The box itself can't be used until it is assigned, and a loop that uses what it held before can't assign it. A function that has a raw pointer or `unsafe` code can only move all of the value out, as in `let value = *boxed;`, which frees the box, so use no pointer into it after that. Nor can its patterns move only some of the elements out of an array that it borrows anywhere.
-- **Some moves out of an array.** A pattern that moves one element moves them all, so the array can't be used until it is assigned. A guard can't change an array whose `rest @ ..` its arm binds.
+- **Some moves out of an array.** A pattern that moves one element moves them all, so the array can't be used until it is assigned. Take all that you need in one pattern, as in `let [a, ref b, _] = arr;`. A guard can't change an array whose `rest @ ..` its arm binds.
 - **`mem::discriminant` of a type parameter,** or of anything else that isn't an enum where it is called.
 - **A `let` that keeps `format_args!` of a temporary.** In `let it = format_args!("{}", f());`, the result of `f` is dropped when the statement ends, so a later use of `it` is refused.
 - **An `m[i][j]` whose `j` makes the slice `m` point elsewhere.**
 - **Some uses of a `Box` in an index.** A box on the way is borrowed before the `j` of `m[i][j]` runs, and before the `i` of `f(&mut b.x, b.y[i])`. That index can't assign or mutably borrow a pointer that leads to the box. In a function where a type names a raw pointer that may replace a box, by the rule for borrows across unsafe code below, it can't run code that may write either, if a call, a cast, an operator or another index comes before the box. So compute the index in a `let` first, and before it, each pointer or earlier index that has to come first: for `(*itself(pointer)).row[next()]`, write `let p = itself(pointer); let i = next();` and then `(*p).row[i]`.
-- **Some borrows of two fields of a `Box`.** The first has to be mutable, and in the same statement or in a `let` of its own. In separate statements, both have to be mutable. `let value = &mut *boxed;` avoids these.
+- **Some borrows of two fields of a `Box`.** The first has to be mutable, and in the same statement or in a `let` of its own. In separate statements, both have to be mutable. `let value = &mut *boxed;` avoids these. A closure that isn't `move` borrows the whole box, even if it uses one field.
 - **A `Deref` coercion of a borrowed field that is declared with a parameter's associated type,** as `&parcel.label` to a `&str` for `label: C::Label`. Write `&*parcel.label`.
+- **A reference where a bound asks for `Deref`,** as `&'a String` for a `type R<'a>: Deref<Target = String>`. Give a trait of your own the method that you need, with an impl for `&T`.
 - **A written `clone_from`,** or any other override of a `final` method. If `clone` calls it, move its body into a function of its own, since the provided one calls `clone`.
 - **A closure that borrows a whole struct or tuple, and writes through a `&mut` in it,** unless its variable is `mut`.
 - **Some closures that use only a reference in a field of a `&` value.** Under `&self`, `|n| &self.text[..n]` captures all of `*self`. So it can't outlive that borrow, and is `Send` only if `Self` is `Sync`. `let text = self.text;` before it avoids both.
@@ -210,6 +211,9 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **A constant that reads a static whose type has a field of an associated type,** since that field may be a cell. Another crate's private static is refused too if it holds a function pointer or whatever else isn't plain data, since its type isn't known here. Put the static's first value in a constant.
 - **`Peekable<Wrapper<I>>` in a method of a `trait A<I: Iterator>`.** The wrapper's impl has `I::Item: Drop`, and the trait doesn't.
 - **A lasting borrow of a generic value or a closure,** as in returning `&None::<T>`. No static can hold one, so it is a temporary. `&[]` lasts if it is used as a slice.
+- **A lasting borrow of a constant whose type has a destructor or a cell,** as in returning `&EMPTY` for a `const EMPTY: Option<String> = None`. Write `&None`, or make it a `static`.
+- **An associated constant that would panic or overflow,** even if nothing uses it.
+- **A constant whose own closure names it,** as a `RawWakerVTable`'s `clone` may. Make it a `static`, or the closure a function.
 - **An inner bound for a supertrait's type, where a trait names itself,** as in `trait Node: Base { type Next: Node<OfBase: Copy>; }`.
 - **A slice of `*p` after `let p = &array as *const _`,** since that `_` is settled last. Write the pointer's type.
 - **`r[i] += value` for a reference whose expression both awaits and assigns `r`.**
@@ -217,6 +221,8 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **A cast between raw pointers to a `_`, or to a pointer to one, if later code makes that another type** than the first pointer's target, as in `let p = bytes as *const _; let n: *const u32 = p;` for a `*const u8`. Write the type, or use `.cast()`, after `.cast_mut()` from a `*const` to a `*mut`.
 - **A cast of a function to a number or a raw pointer.** `ptr::fn_addr_eq` compares two addresses.
 - **A type that reaches a trait by two subtraits.** Under `G: Left + Right`, a `Label<G>` whose bound is `G: Base` holds `Left`'s impl of that, so a callee with `G: Right` can't take it. Give the callee `G: Base + Right`.
+- **Calls on a `dyn` of a trait that it has at several arguments,** as under `trait Both: G<u8> + G<char>`. Pass it as a `&dyn G<u8>` first, or take a `T: Both`.
+- **Two inherent methods of one name whose impls only a bound tells apart,** as in `impl<X: Num> B<X>` and `impl B<Hex>`. `B<u8>` and `B<u16>` are told apart.
 - **Passing an `S<W<T>>` out of a function with `where W<T>: Iterator`,** to one that names that type without the clause, given `struct S<I: Iterator>(I::Item)`. Each holds another impl.
 - **A derive on a type with a `T::Item` that a bound fixes to an `S<'static>`, and a field of type `S<'a>`.** References are fine, except with `Debug`. Write the derive's impl by hand.
 - **A derive on a type with a `T::Of<X>` whose `X` goes through a derived impl,** as `<K as ToOwned>::Owned` does if `K` derives `Clone`. Write the derive's impl by hand, with `where T::Of<X>: Clone`.
@@ -242,6 +248,8 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **`ref all @ [..]` on a slice's place,** such as `list[..]`.
 - **`ref all` on a `str` place.** Text has no pattern that takes its parts.
 - **A guard that lends a `ref mut` variable itself,** as `b.as_ref()` does, if that is a slice, a `rest @ ..` or a `&pin mut`, if its pattern binds more of the same array or slice, or if the guard's `let` keeps the borrow for the arm. In a slice or before an `@`, it compiles but may get no proof. `(*b).as_ref()` avoids both.
+- **A guard under a pattern with two separate `|`s that may each match twice,** as in `((v, true) | (v, _), (1, true) | (1, _)) if v > 1`. Split the arm.
+- **A range of every value, such as `0..=255`, where the value has moved.** It reads the place, unlike in Rust. Write `_`.
 - **A trait's method of `str` or `[T]` as a function pointer,** such as `str::eq`. A closure avoids it.
 - **The name of a method of `str`, `[T]`, `Path`, `OsStr` or `CStr` as a `dyn` that takes any lifetime,** as in `let f: Box<dyn Fn(&str) -> &str> = Box::new(str::trim)`. Write `Box::new(|x| str::trim(x))`. For an `F: Fn(&str) -> &str`, or as a `fn(&str) -> &str`, the name works.
 - **An associated type that holds its own impl,** as `type Receipt = Holds<Self>` does in an impl of `A`, or `trait A: B<Receipt = Holds<Self>>`, if `Holds` is bounded by `A`.

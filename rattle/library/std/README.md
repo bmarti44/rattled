@@ -165,6 +165,7 @@ An integer in bytes needs no function of its own:
 - Dropping a `JoinHandle` detaches its thread, which may then drop the result. So `spawn` needs `T: Drop`, and a total call needs that drop to be total. If the closure has returned, dropping the handle waits for the thread's destructors, and it is `#[partial]`, so total code uses `spawn_detached`.
 - A join may return before its thread has given up its stack, so a `ulimit -v` with room for just one stack can refuse the next spawn.
 - A `JoinHandle` has no `thread` or `is_finished`, and `Builder::name` does nothing. The main thread has no name.
+- A `JoinHandle<T>` is `Send` and `Sync` only if `T` is `Send`.
 - `Once`, `OnceLock`, `LazyLock` and `Barrier` have no levels yet, so only partial code waits for them. They are proved safe, and only tests check whom they let through. All but `LazyLock` panic only if a closure or a drop does.
 - An `RwLock` has a `Mutex`'s levels, but its guards have no `unlock`. With a level, a thread can't read it twice at once. Just after a writer leaves, `try_read` can still be refused while the readers that waited go in.
 - A `LazyLock` keeps its closure beside the value, so it is larger than it need be.
