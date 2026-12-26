@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Mid: a function as a graph of blocks over registers that may be written many times. It has no
 //! types: a register holds eight bytes, and an operation says how many of them it reads. An
 //! operation's result is extended with zeros to the whole register.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 use ids::{Case, Class, FnId, Label, Run};

@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! The walk of instruction selection, Mid to Low, over a processor's rules. A block is walked
 //! backwards, so that an instruction may absorb an earlier one, which is then dropped if nothing
 //! else reads its result.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 mod calls;

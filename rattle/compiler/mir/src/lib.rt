@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! MIR, as the compiler stores it.
 //!
 //! An item is one string of bytes, so copying, comparing and saving it are cheap. Passes never see
 //! those bytes. They write and read plain enums, which follow the syntax in `logic/semantics`.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 mod body;

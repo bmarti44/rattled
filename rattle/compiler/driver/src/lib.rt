@@ -12,7 +12,7 @@
 //!
 //! Lowering *makes up* some items that the source doesn't name, such as tuples and a future's frame.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

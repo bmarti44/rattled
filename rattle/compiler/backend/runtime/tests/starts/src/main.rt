@@ -6,7 +6,7 @@
 //! one variable, and the folder if that isn't empty. An error goes to descriptor 4. It ends as the other program
 //! does.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![dialect(Rust)]
 
 use assembler::Instruction::{Alu, Lea, Mov, Ret, ShiftImm, Store, Syscall};

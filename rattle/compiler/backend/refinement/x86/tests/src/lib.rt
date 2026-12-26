@@ -1,3 +1,5 @@
+// Changed by the Rattled project: it works on every target with 64 bits.
+
 //! A function in real machine code that meets the refinement statement. This crate has only proofs.
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]

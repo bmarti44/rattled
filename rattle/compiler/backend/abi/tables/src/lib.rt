@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! The tables that stand for types, witnesses and function pointers at run time.
 //!
 //! The compiler emits a recipe for each item, and a runtime builds tables from those. `README.md`
 //! has the design.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 mod line;

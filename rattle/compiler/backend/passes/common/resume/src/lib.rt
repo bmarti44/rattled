@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Writes a coroutine as a plain function, so that the optimizers needn't know of labels.
 //!
@@ -23,7 +24,7 @@
 //!
 //! A coroutine's `drop` is written again too, so that its arms share the drops that they end in.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

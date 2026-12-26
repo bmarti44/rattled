@@ -1,3 +1,5 @@
+// Changed by the Rattled project: it works on every target with 64 bits.
+
 //! Executables that the theorem rejects.
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]

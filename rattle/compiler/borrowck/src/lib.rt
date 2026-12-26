@@ -7,7 +7,7 @@
 //!
 //! `README.md` has the design.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

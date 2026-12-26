@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Register allocation: a search for a register, a spill slot or both for each virtual register.
 //! `check_alloc` decides whether its answer is used, so this pass must only be safe and end.
@@ -10,7 +11,7 @@
 //! `clusters` of accesses to a spilled bundle ask for registers too. The search ends when `rewrite`
 //! finds a register for each reload, and `sweep` then drops what repeats.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 mod accesses;

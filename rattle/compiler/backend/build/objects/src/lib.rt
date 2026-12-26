@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Compiles a crate, or the top of a program, to an object, for a build with no verdict. No theorem
 //! covers the code that this emits.
@@ -7,7 +8,7 @@
 //! [`compile`] uses the optimizer and the generator that a `Config` picks, but none of its passes
 //! over the whole program. The other functions specialize, as a dev build does.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

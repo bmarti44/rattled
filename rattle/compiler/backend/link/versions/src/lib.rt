@@ -15,7 +15,7 @@
 //! Code that no theorem covers checks while it runs what a proof would show, unless the compiler was told
 //! `--unchecked`. An object says so, and then only a program that was told the same takes it.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

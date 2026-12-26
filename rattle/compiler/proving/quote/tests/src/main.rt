@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Has antt check that each quoted piece of MIR equals its syntax, written by hand. A proof can't see
 //! a name, so this is what ties the strings in `specs/` to the constructors.
 //!
 //! Its arguments are a folder for antt's cache, and then each library's name and folder.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 
 mod items;

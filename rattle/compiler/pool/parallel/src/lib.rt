@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Parallel forms of the cheap steps between passes, such as filtering a list or filling a table.
 //!
 //! No result depends on the number of threads. A short list stays on the caller's thread.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 
 ghost { from RattleLemmas.Options use IsNone, IsSome };

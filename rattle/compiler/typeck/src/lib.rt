@@ -8,7 +8,7 @@
 //! unification or the trait solver sets later. Lifetimes, moves and mutability are the borrow
 //! checker's.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! What ran when a program was last measured. It guides O3's choices, and no theorem depends on it.
 //!
@@ -13,7 +14,7 @@
 //!   functions have no name and no marks.
 //! - `c CALLER CALLEE` is a call that ran often.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

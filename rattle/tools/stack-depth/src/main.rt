@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! `stack_depth CRATE BYTES LIST MIR.. -- OBJECT..` checks that a program's stack is bounded.
 //!
 //! `README.md` says what that means.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 
 mod components;
