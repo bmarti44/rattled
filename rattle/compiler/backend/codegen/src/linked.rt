@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 //! Linking pieces.
 
@@ -9,7 +10,7 @@ ghost { from Rattle.codegen.specs.Internal.Index use Every };
 ghost { from Rattle.codegen.specs.Internal.Pieces use AreJoined, IsLinkOf, IsLinked, IsPiece };
 ghost { from Rattle.object.types use symbol-Symbol as Symbols };
 ghost { from Rattle.runtime.specs.Object use wanted_by };
-ghost { from Rattle.x64_linking.specs.Foreign use HoldsForeign };
+ghost { from Rattle.linked.specs.Foreign use HoldsForeign };
 ghost { from RattleInstances.Proofs.Calls.Trees use Foreign };
 ghost { from RattleLemmas.Results use IfOk };
 

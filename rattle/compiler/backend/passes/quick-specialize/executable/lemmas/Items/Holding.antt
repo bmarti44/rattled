@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- The objects hold the code of all that is kept.
 
@@ -34,18 +35,23 @@ from Rattle.codegen.specs.Lemmas.Theorem use in_objects, still_has_routines
 from Rattle.codegen.specs.Program use as_impl, as_static, as_type, selected, without_id
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.link.specs.Link use definitions_of, local_ids
+from Rattle.linked.specs.Fills use HoldsFills
+from Rattle.linked.specs.Foreign use HoldsForeign
+from Rattle.linked.specs.Objects use Choices, HoldsCode
+from Rattle.linked.specs.Program use HoldsProgram
+from Rattle.linked.specs.Statics use HoldsStatics
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Items use function_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Written-Function
 from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.specs.Symbol use entry_of
 from Rattle.pruned.specs.Lemmas.Closed use body_names_it, constant_names_it
 from Rattle.recipes.specs.Recipes use targets_of
 from Rattle.recipes.specs.Writing use target_of
 from Rattle.recipes.types use data-Reference as Reference
 from Rattle.runtime.specs.Object use every_call
 from Rattle.runtime.specs.Routines use Hole
-from Rattle.runtime_theory.specs.Built use entry_of
 from Rattle.specialized.specs.Internal.Shares use Body, IsDirect
 from Rattle.specialized.specs.Internal.Verdict use
     Exists, HasDeclared, HasScopes, IsCompiled, IsKept, IsLinked, IsMet, IsPlain, IsUnused,
@@ -63,11 +69,6 @@ from Rattle.table_linking.specs.Codes use Target
 from Rattle.table_linking.specs.Objects use IsKnown
 from Rattle.table_linking.specs.Written use copy_needs
 from Rattle.tables.specs.Object use DefinesRuntime
-from Rattle.x64_linking.specs.Fills use HoldsFills
-from Rattle.x64_linking.specs.Foreign use HoldsForeign
-from Rattle.x64_linking.specs.Objects use Choices, HoldsCode
-from Rattle.x64_linking.specs.Program use HoldsProgram
-from Rattle.x64_linking.specs.Statics use HoldsStatics
 from Rattle.x64_refinement.specs.Internal.Startup use AlwaysFills, IsLikeMain
 from RattleBehavior.Budget use RuntimeConfig
 from RattleDenotation.Program use Program

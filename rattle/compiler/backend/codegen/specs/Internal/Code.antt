@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- What a function's code is, from either backend.
 
@@ -8,6 +9,7 @@ from Rattle.assembler.specs.Assembler use Meets
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.layout.specs.Layouts use IsFor
 from Rattle.layout.specs.Types.Layouts use Layouts
+from Rattle.linked.specs.Objects use Choices, HasShapes, RunsWhenLinked, system_call_id
 from Rattle.mir.specs.Items use function_of, generics_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.object.specs.Code use Code
@@ -17,7 +19,6 @@ from Rattle.recipes.specs.Slots use is_plain, needs_for
 from Rattle.x64_backend.specs.Inputs use AreFrom, IsPlanOf, signature_for
 from Rattle.x64_backend.types use
     function-Compiled as Compiled, refusal-Refusal as Refusal, signature-Signatures as Signatures
-from Rattle.x64_linking.specs.Objects use Choices, HasShapes, RunsWhenLinked, system_call_id
 from Rattle.x64_refinement.specs.Convention use Signature
 from Rattle.x64_refinement.specs.Internal.Frame use Plan
 from Rattle.x64_refinement.specs.Internal.Layouts use shapes_of

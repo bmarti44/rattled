@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: part of the crate `linked`, which came out of `x64_linking`.
 
 -- Lemmas on `HoldsForeign`.
 
+from Rattle.linked.specs.Foreign use HoldsForeign
 from Rattle.object.specs.Object use Definition
-from Rattle.x64_linking.specs.Foreign use HoldsForeign
 from RattleDenotation.Program use no_foreign_code
 from RattleInstances.Proofs.Calls.Trees use Foreign, no_foreign_keeps
 from RattleTables.Table use IsIn

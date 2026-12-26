@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -11,6 +12,7 @@ rattle_library(
     logic = "//compiler:backend_logic",
     threads = 8,
     deps = [
+        "//compiler/backend/codegen/common/linked",
         "//compiler/backend/abi/layout",
         "//compiler/backend/codegen/baseline/refinement:x64_refinement",
         "//compiler/backend/codegen/baseline:x64_backend",

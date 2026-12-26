@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- Adding definitions to an object, and declarations to an index.
 
@@ -14,6 +15,8 @@ from Rattle.codegen.specs.Lemmas.Lists use
 from Rattle.codegen.types use
     index-Index as Index, output-Extra as Extra, output-Output as Output, unit-Named as Named
 from Rattle.link.specs.Link use definitions_of
+from Rattle.linked.specs.Fills use holes_of
+from Rattle.linked.specs.Objects use AreAdjacent
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.object.specs.Code use Code
@@ -22,8 +25,6 @@ from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use
     contents-Contents as Forms, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Routines use Hole
-from Rattle.x64_linking.specs.Fills use holes_of
-from Rattle.x64_linking.specs.Objects use AreAdjacent
 from RattleBehavior.Budget use RuntimeConfig
 from RattleLanguage.Limits use CompilationConfig
 from RattleLemmas.Proofs.Lists.Maps use flat_map-append

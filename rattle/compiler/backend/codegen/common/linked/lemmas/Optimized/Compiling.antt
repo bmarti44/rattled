@@ -1,16 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: part of the crate `linked`, which came out of `x64_linking`.
 
 -- What `compile` ensures is what linking asks.
 
 from Prim.Native.Nat use ◌<◌
 from Rattle.layout.specs.Layouts use IsFor
+from Rattle.linked.specs.Objects use Choices, RunsWhenLinked
 from Rattle.mir.specs.Items use function_of
 from Rattle.o3_interface.specs.Compiled use Input, IsRight, RunsDirectly, host_of
 from Rattle.object.specs.Code use Code
 from Rattle.object.specs.Object use Definition
 from Rattle.x64_backend.specs.Inputs use signature_for
-from Rattle.x64_linking.specs.Objects use Choices, RunsWhenLinked
 from Rattle.x64_refinement.specs.Convention use Signature
 from Rattle.x64_refinement.specs.Internal.Frame use Plan
 from Rattle.x64_refinement.specs.Internal.Layouts use shapes_of

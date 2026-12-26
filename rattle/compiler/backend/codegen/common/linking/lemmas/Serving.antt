@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- The table runtime is linked in, and finds what it expects.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌≤◌
+from Rattle.linked.specs.Objects use Choices, Defines, FitsBackend, HoldsCode
 from Rattle.object.types use contents-Contents as Kinds
 from Rattle.runtime_theory.specs.Lemmas.Memory.Items use Mapped, items, linked_of
 from Rattle.runtime_theory.specs.Lemmas.Memory.Loads use image_is_present, present_is_low
@@ -21,7 +23,6 @@ from Rattle.x64_linking.specs.Lemmas.Runtime use
 from Rattle.x64_linking.specs.Lemmas.Statics use has_constant_bytes
 from Rattle.x64_linking.specs.Lemmas.Tables use
     IsConstantIn, has_settings, image_in, linking_for, loaded_for, setting_at
-from Rattle.x64_linking.specs.Objects use Choices, Defines, FitsBackend, HoldsCode
 from Rattle.x64_refinement.specs.Linking use Growth, IsLinked
 use RattleBehavior.Behavior
 from RattleLanguage.Bytes use Range

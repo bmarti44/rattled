@@ -1,0 +1,7 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: part of the crate `linked`, which came out of `x64_linking`.
+
+pub mod Optimized
+pub mod Foreign
+pub mod CompiledStatics
