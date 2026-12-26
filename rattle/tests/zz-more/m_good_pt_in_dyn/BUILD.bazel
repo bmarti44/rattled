@@ -1,0 +1,4 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:rules.bzl", "rattle_library")
+rattle_library(name = "m_good_pt_in_dyn", srcs = ["m_good_pt_in_dyn.rs"], root = "m_good_pt_in_dyn.rs", crate_edition = "2024", proved = False, const_eval = True, deps = ["//library/std"])
