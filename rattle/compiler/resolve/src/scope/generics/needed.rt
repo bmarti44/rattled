@@ -69,7 +69,7 @@ pub(crate) fn with_needed_bounds(
     } else if scope.outlives.len() == known {
         return Ok(None);
     }
-    Ok(Some(item.with_more_outlives(&types, &scope.outlives[known..])))
+    Ok(Some(item.with_more_outlives(&types, &scope.outlives, known)))
 }
 
 /// The inherent impl of a constant or a function without a receiver, whose own header needn't name its type.
@@ -140,7 +140,9 @@ fn has_members(items: &Items, bound: Head) -> bool {
 
 fn is_on_parameter(table: &Table, bound: Outlives) -> bool {
     match bound {
-        Outlives::Type(ty, _) => matches!(table.head_at(ty), Head::Parameter(_)),
+        Outlives::Type(ty, _) => {
+            table.has(ty) && matches!(table.head_at(ty), Head::Parameter(_))
+        }
         Outlives::Lifetime { .. } => true,
     }
 }
@@ -180,8 +182,10 @@ impl<'a> Scope<'a> {
         let id = match types.head(whole) {
             Head::Named(id) => id,
             Head::Reference(_) => {
-                let shorter = types.lifetimes(whole)[0];
-                return self.assume_outliving(types, types.child(whole, 0), shorter);
+                if let Some(&shorter) = types.lifetimes(whole).first() {
+                    self.assume_outliving(types, types.child(whole, 0), shorter);
+                }
+                return;
             }
             _ => return,
         };

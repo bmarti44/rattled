@@ -93,17 +93,23 @@ impl Item {
         draft.finish()
     }
 
-    /// A copy that also has these bounds, whose types are from another table.
-    pub fn with_more_outlives(&self, from: &crate::inference::Inference, more: &[Outlives]) -> Item
-        requires { All (λ it. HasAny from.now.table (outliving it)) more.now }
+    /// A copy that also has those of these bounds that come after the first `known`. Their types are from
+    /// another table.
+    pub fn with_more_outlives(
+        &self,
+        from: &crate::inference::Inference,
+        all: &[Outlives],
+        known: usize,
+    ) -> Item
+        requires { All (λ it. HasAny from.now.table (outliving it)) all.now }
         ensures same {
             (result.path.id ≡ self.now.path.id) × (sort_of result.kind ≡ sort_of self.now.kind)
         }
         ensures traits { (items : _) → HasItsTraits items self.now → HasItsTraits items result }
     {
         let mut draft = self.draft();
-        for &bound in more {
-            draft.add_outlives(from, bound);
+        for index in known..all.len() {
+            draft.add_outlives(from, all[index]);
         }
         draft.finish()
     }

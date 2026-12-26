@@ -26,7 +26,7 @@ from RattleLemmas.Lists use slice
 from RattleLemmas.Proofs.Quantifiers use All-take
 from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 from native.List use
-    drop, drop-take, drop_of_length-le, length, map-take, map-take as take-map, take
+    drop, drop-take, drop_of_length-le, length, length-map, map-take, map-take as take-map, take
 from std.List use [], map, ◌++◌, ◌∷◌
 from std.Path use refl, sym, ◌≡◌
 
@@ -421,7 +421,15 @@ pub table-impl-Table-push_with_levels-returns-clause-traits :
     goal.table-impl-Table-push_with_levels-returns-clause-traits-goal
 table-impl-Table-push_with_levels-returns-clause-traits known =
     let old = known.args.self.old in
+    let node : Node = record {
+      head = known.args.head;
+      lifetimes = known.args.lifetimes.now;
+      children = known.args.children.now;
+    } in
+    let pushed : nodes known.args.self.new ≡ nodes old ++ [ node ] =
+      rw (known.end-self, known.fields_of-self.is) known.push.ensures.nodes in
     let stays =
-      nodes_stay old known.args.self.new _ (grind usual)
+      nodes_stay old known.args.self.new node pushed
         (omega (length-map old.entries (node_of old.children old.lifetimes))) in
-    traits_in_table old known.args.self.new (grind usual) stays
+    traits_in_table old known.args.self.new
+      (first_of (grind_qf, grind usual, grind (usual, common_steps))) stays

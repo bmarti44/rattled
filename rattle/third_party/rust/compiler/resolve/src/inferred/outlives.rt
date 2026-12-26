@@ -8,7 +8,7 @@ ghost {
 };
 ghost { from Rattle.resolve.specs.Rounds use IsOf };
 ghost { from Rattle.resolve.specs.Terms use HasData, HaveTheirTraits };
-ghost { from Rattle.types.specs.Closure.Closed use HasItsTraits };
+ghost { from Rattle.types.specs.Closure.Closed use HasItsTraits, HasTraits };
 ghost { from Rattle.types.specs.Fits use HasOutlives, IsVersion };
 ghost { from Rattle.types.specs.Checks.Kinds use lifetime_count };
 ghost { from Rattle.types.specs.Closure.Mentions use outliving };
@@ -41,6 +41,7 @@ pub(crate) fn with_implied_lifetimes(
     requires {
         HasItsTraits definitions.now.items function
         × HaveTheirTraits definitions.now.items unwritten
+        × HasTraits definitions.now.items
     }
     ensures {
         IfOk result (λ it.
