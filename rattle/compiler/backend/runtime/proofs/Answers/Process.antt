@@ -45,8 +45,11 @@ process-run_child-returns-clause-appends known =
     with_label _ known.label-to_failed.result known.new_label-failed.ensures.appends (
       known.emit.ensures.appends
       ▸ known.reset_signals.ensures.appends
+      ▸ known.emit-2.ensures.appends
       ▸ known.copy_descriptors.ensures.appends
+      ▸ known.emit-3.ensures.appends
       ▸ known.enter_folder.ensures.appends
+      ▸ known.emit-4.ensures.appends
       ▸ known.load.ensures.appends
       ▸ known.load-2.ensures.appends
       ▸ known.load-3.ensures.appends

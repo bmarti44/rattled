@@ -229,7 +229,8 @@ EntersFolder failed = WithLabel λ done.
 
 abbrev pub ReportsError : Fragment
 ReportsError =
-    Is (Store Bits64 (offset_from Rsp (negsuc 7)) Rax)
+    Is (Store Bits32 (offset_from Rsp (negsuc 7)) Rax)
+    ▹ Is (Store Bits32 (offset_from Rsp (negsuc 3)) R14)
     ▹ LoadsWord Rdi (pos 48)
     ▹ Is (Lea Rsi (offset_from Rsp (negsuc 7)))
     ▹ Is (Mov Rdx (Imm (pos 8)))
@@ -242,8 +243,11 @@ abbrev pub BecomesProgram : Fragment
 BecomesProgram = WithLabel λ failed.
     Is (Mov Rbx (Reg Rdi))
     ▹ ResetsSignals
+    ▹ Is (Mov R14 (Imm (pos 1)))
     ▹ CopiesDescriptors failed
+    ▹ Is (Mov R14 (Imm (pos 2)))
     ▹ EntersFolder failed
+    ▹ Is (Mov R14 (Imm (pos 3)))
     ▹ LoadsWord Rdi (pos 0)
     ▹ LoadsWord Rsi (pos 8)
     ▹ LoadsWord Rdx (pos 16)

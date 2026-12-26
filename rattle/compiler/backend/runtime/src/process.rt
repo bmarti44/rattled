@@ -20,7 +20,7 @@ use crate::linux::{
 use crate::thread::SIGPIPE;
 use assembler::AluOp::{Add, Cmp, Sub};
 use assembler::Instruction::{Alu, Lea, Mov, Ret, Store, Ud2};
-use assembler::Register::{R10, R12, R13, Rax, Rbx, Rdi, Rdx, Rsi, Rsp};
+use assembler::Register::{R10, R12, R13, R14, Rax, Rbx, Rdi, Rdx, Rsi, Rsp};
 use assembler::RelativeOp::{Jump, JumpIf};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Assembler, Condition, Label, Register, Width};
@@ -45,8 +45,9 @@ const PAIRS: i32 = 32;
 
 const PAIR_COUNT: i32 = 40;
 
-/// Gets the 8 bytes of Linux's answer, which is a negative number, if the program can't be started. It has to
-/// be close-on-exec, or the parent waits for its end for as long as the new program runs.
+/// Gets 8 bytes if the program can't be started: Linux's answer as an `i32`, which is negative, and then the step
+/// that failed as another. It has to be close-on-exec, or the parent waits for its end for as long as the new
+/// program runs.
 const ERROR_DESCRIPTOR: i32 = 48;
 
 /// 32 bytes of zeros. They are both an empty set of signals and a signal's default action.
@@ -55,6 +56,14 @@ const ZEROS: i32 = 56;
 const SIG_SETMASK: i32 = 2;
 
 const COULD_NOT_START: i32 = 127;
+
+// The steps that can fail. `r14` has the one that runs.
+
+const COPYING: i32 = 1;
+
+const ENTERING: i32 = 2;
+
+const STARTING: i32 = 3;
 
 /// `fn(block: *const u8, size: u64) -> i64`, which gives the child's number or an error.
 pub fn start() -> Code
@@ -84,9 +93,12 @@ fn run_child(asm: &mut Assembler)
 
     asm.emit(Mov(Rbx, Reg(Rdi)));
     reset_signals(asm);
+    asm.emit(Mov(R14, Imm(COPYING)));
     copy_descriptors(asm, to_failed);
+    asm.emit(Mov(R14, Imm(ENTERING)));
     enter_folder(asm, to_failed);
 
+    asm.emit(Mov(R14, Imm(STARTING)));
     load(asm, Rdi, PATH);
     load(asm, Rsi, ARGUMENTS);
     load(asm, Rdx, ENVIRONMENT);
@@ -152,12 +164,13 @@ fn enter_folder(asm: &mut Assembler, to_failed: Label)
     asm.bind(done);
 }
 
-/// Sends the answer that is in `rax`, and ends the process.
+/// Sends the answer that is in `rax` and the step that is in `r14`, and ends the process.
 fn report_error(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.ReportsError }
     ensures settles { SettlesWithin asm.old asm.new 256 }
 {
-    asm.emit(Store(Width::Bits64, at(Rsp, -8), Rax));
+    asm.emit(Store(Width::Bits32, at(Rsp, -8), Rax));
+    asm.emit(Store(Width::Bits32, at(Rsp, -4), R14));
     load(asm, Rdi, ERROR_DESCRIPTOR);
     asm.emit(Lea(Rsi, at(Rsp, -8)));
     asm.emit(Mov(Rdx, Imm(8)));
