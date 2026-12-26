@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no output overwrites an input, whichever option names it and
 // however it is spelled, a step that shows MIR, checks in code that no theorem covers, `--explain`,
-// `--proved`, `--version`, and no edition before 2021.
+// `--proved`, `--version`, no edition before 2021, and no `--processor` where the target isn't x86-64.
 
 //! The command line.
 
@@ -958,6 +958,9 @@ fn parse_stack_size(word: &str) -> Result<u64, String> {
 
 /// Whether it has AVX-512.
 fn parse_processor(word: &str) -> Result<bool, String> {
+    if !runtime::HAS_AVX512 {
+        return Err(String::from("error: `--processor` chooses among x86-64's, and this target is another"));
+    }
     match word {
         "x86-64-v3" => Ok(false),
         "x86-64-v4+vbmi2+vnni+vpopcntdq" => Ok(true),

@@ -45,6 +45,7 @@ where
     used::check_none(origins.as_slice())?;
     let entry = entry_point(origins.as_slice(), main)?;
     let calls = system_calls::in_origins(origins.as_slice(), pool);
+    system_calls::check(&calls)?;
 
     let unlinked = Unlinked::of(&batches, &entry, &[]);
     let (objects, holders) = with_runtime(batches, entry, &calls, Vec::new(), limits, config)?;
@@ -179,6 +180,7 @@ where
     add_in_batches(more, &mut batches);
     let sources = origins.as_slice();
     let calls = system_calls::in_origins(sources, pool);
+    system_calls::check(&calls)?;
     let declared = declared.with_symbol(entry);
     let unlinked = Unlinked::of(&batches, &declared, &first);
     let (objects, holders) = with_runtime(batches, declared, &calls, first, limits, config)?;
