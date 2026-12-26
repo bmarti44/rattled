@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an alias fills its record, and a name has no other bytes than lengths and pointers.
+// Changed by the Rattled project: an alias fills its record, and a name has no other bytes than lengths and pointers,
+// and aliases may come in any order.
 
 //! Writing a question and reading its answer. No bytes can make the reading panic or go on forever.
 
@@ -15,6 +16,10 @@ const MAX_NAME_BYTES: usize = 255;
 
 /// How many pointers may come one after another, which keeps a hostile answer from taking long to read.
 const MAX_JUMPS: u32 = 8;
+
+/// How often the records of an answer are gone through. In the worst order, each time follows only one alias, and
+/// one more collects the addresses. So 16 aliases always fit.
+const MAX_PASSES: u32 = 17;
 
 const INTERNET: u16 = 1;
 const ALIAS: u16 = 5;
@@ -129,26 +134,35 @@ fn repeats_question(question: &[u8], message: &[u8]) -> bool {
     true
 }
 
-/// The records start at `start`. An alias comes before the records of the name that it leads to.
+/// The records start at `start`. Some servers put an alias after the records of the name that it leads to, so
+/// this goes through them again until it meets no alias, and gives what it found that time. It is `None` if
+/// that takes too long, as with aliases in a circle.
 fn addresses(message: &[u8], start: usize, kind: u16) -> Option<Vec<IpAddr>> {
-    let (mut found, mut wanted, mut position) = (Vec::new(), HEADER_BYTES, start);
-    let mut left = u16_at(message, 6)?;
-    while left > 0 {
-        let record = Record::at(message, position)?;
-        if record.class == INTERNET && are_same_names(message, position, wanted)? {
-            if record.kind == ALIAS {
-                if after_name(message, record.start)? != record.end {
-                    return None;
+    let mut wanted = HEADER_BYTES;
+    'passes: for _ in 0..MAX_PASSES {
+        let (mut found, mut position, mut has_followed) = (Vec::new(), start, false);
+        let mut left = u16_at(message, 6)?;
+        while left > 0 {
+            let record = Record::at(message, position)?;
+            if record.class == INTERNET && are_same_names(message, position, wanted)? {
+                if record.kind == ALIAS {
+                    if after_name(message, record.start)? != record.end {
+                        return None;
+                    }
+                    wanted = record.start;
+                    has_followed = true;
+                } else if record.kind == kind && let Some(address) = address(kind, record.data) {
+                    found.push(address);
                 }
-                wanted = record.start;
-            } else if record.kind == kind && let Some(address) = address(kind, record.data) {
-                found.push(address);
             }
+            position = record.end;
+            left -= 1;
         }
-        position = record.end;
-        left -= 1;
+        if !has_followed {
+            return Some(found);
+        }
     }
-    Some(found)
+    None
 }
 
 fn address(kind: u16, data: &[u8]) -> Option<IpAddr> {

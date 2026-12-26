@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: more malformed replies.
+// Changed by the Rattled project: more malformed replies, and aliases in other orders.
 
 //! What a made-up name server says.
 
@@ -43,6 +43,40 @@ pub fn replies(question: &[u8], is_stream: bool) -> Vec<Vec<u8>> {
         b"alias" => {
             let alias = record(&ASKED, ALIAS, b"\x01X\x00");
             let records = [alias, record(b"\x01y\x00", kind, address), record(b"\x01x\x00", kind, address)];
+            vec![message(question, [0x81, 0x80], &records)]
+        }
+        b"late" => {
+            let records = [record(b"\x01x\x00", kind, address), record(&ASKED, ALIAS, b"\x01x\x00")];
+            vec![message(question, [0x81, 0x80], &records)]
+        }
+        b"split" => {
+            let (name, mut other) = (b"\x01x\x00", address.to_vec());
+            other[address.len() - 1] = 2;
+            let records = [record(name, kind, address), record(&ASKED, ALIAS, name), record(name, kind, &other)];
+            vec![message(question, [0x81, 0x80], &records)]
+        }
+        b"chain" | b"sixteen" | b"seventeen" | b"circle" | b"unfinished" => {
+            // Each alias comes before the one that leads to its name.
+            let count = match label {
+                b"sixteen" => 16,
+                b"seventeen" => 17,
+                _ => 3,
+            };
+            let name = |index: u8| [1, b'a' + index, 0];
+            let mut records = vec![match label {
+                b"circle" => record(&name(0), ALIAS, &name(count - 1)),
+                b"unfinished" => record(&name(count), kind, address),
+                _ => record(&name(0), kind, address),
+            }];
+            for index in 1..count {
+                records.push(record(&name(index), ALIAS, &name(index - 1)));
+            }
+            records.push(record(&ASKED, ALIAS, &name(count - 1)));
+            if label == b"sixteen" {
+                // The last alias is followed just before its address, which only one more time collects.
+                let address = records.remove(0);
+                records.push(address);
+            }
             vec![message(question, [0x81, 0x80], &records)]
         }
         b"padded" => {
