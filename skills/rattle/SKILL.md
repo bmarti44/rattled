@@ -3,7 +3,7 @@ name: rattle
 description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
-<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, which helpers the library has already, and it names `unchecked` and `--explain` too. -->
+<!-- Changed by the Rattled project: where a goal's facts are listed, what a clause's variables may be called, that `auto` is the default, which helpers the library has already, and it names `unchecked`, `--explain` and `cp/whole` too. -->
 
 # Writing and proving Rattle
 
@@ -254,7 +254,7 @@ These are proved, and a caller's proof can use what they say. In a crate with `#
 
 | Task | Start from |
 |---|---|
-| Claims about standard input and output | `rattle/tests/programs/cat`, and `cp` or `save` beside it for files |
+| Claims about standard input and output, and files | `rattle/tests/programs/cp/whole` for whole files, `rattle/tests/programs/cat` for input and output, and `cp` or `save` beside it for files in pieces |
 | Recursive enums, parsers, compilers | `rattle/examples/exprc`, `rattle/tests/programs/set` |
 | A type with an invariant and a model | `rattle/tests/programs/set`, `rattle/tests/programs/by_hand/slots` |
 | Searching and sorting in place | `rattle/library/core/src/slice` and `rattle/library/core/proofs/Sequences` |

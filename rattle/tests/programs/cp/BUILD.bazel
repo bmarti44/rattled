@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: `whole` is new.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests:defs.bzl", "program_test")
@@ -15,6 +16,7 @@ program_test(
 _BOTH = [
     "cp",
     "//tests/programs/cp/named",
+    "//tests/programs/cp/whole",
 ]
 
 sh_test(

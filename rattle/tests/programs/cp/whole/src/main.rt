@@ -1,0 +1,25 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Copies the file that its first argument names to the one that its second names, through memory. `cp` beside it
+//! holds only one buffer, and this shows how little is left to prove without a loop or a `File` of one's own.
+
+#![never_panics]
+
+use std::env;
+use std::ffi::OsStr;
+use std::fs;
+
+/// The status is 0 only if the second file was emptied, or created, and then got all that was in the first.
+fn main() -> u8
+    always io { specs.Own (specs.Copying this-call.inputs.arguments) io.log }
+    ensures io { result ≡ 0 → specs.HasCopied this-call.inputs.arguments (specs.all_calls io.log) }
+{
+    let mut arguments = env::args();
+    let Some(_program) = arguments.next_bytes() else { return 2 };
+    let Some(source) = arguments.next_bytes() else { return 2 };
+    let Some(target) = arguments.next_bytes() else { return 2 };
+    let Ok(bytes) = fs::read(OsStr::from_bytes(source)) else { return 1 };
+    let Ok(()) = fs::write(OsStr::from_bytes(target), &bytes) else { return 1 };
+    0
+}

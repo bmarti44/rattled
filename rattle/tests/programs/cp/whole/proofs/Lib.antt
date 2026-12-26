@@ -1,0 +1,30 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.System.Env use arguments
+from Rattle.whole.crate.needs use main-returns-goal, main-write-always-goal
+from Rattle.whole.specs use source_in, target_in, writing
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.Path use ◌≡◌
+
+pub main-write-always {𝓁} : main-write-always-goal {𝓁}
+main-write-always known =
+    let source : known.from_bytes.result.bytes.now ≡ source_in (arguments known.this-call.ends) = grind in
+    let target : known.from_bytes-2.result.bytes.now ≡ target_in (arguments known.this-call.ends) = grind in
+    own_steps λ _ it. let (_, is, now) = it in
+      writing _ _ (rw (source, known.in-Ok.is) at known.read-bytes.ensures.io) (rw (target, is) at now)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends =
+    let source : known.from_bytes.result.bytes.now ≡ source_in (arguments known.this-call.ends) = grind in
+    let target : known.from_bytes-2.result.bytes.now ≡ target_in (arguments known.this-call.ends) = grind in
+    let (_, is, writes) = known.write.ensures.io in
+    rw (only_own ends) (record {
+      plain = tt;
+      io = λ _. (_, _, rw (source, known.in-Ok.is) at known.read-bytes.ensures.io,
+          rw (target, is, known.in-Ok-write.is) at writes);
+    })

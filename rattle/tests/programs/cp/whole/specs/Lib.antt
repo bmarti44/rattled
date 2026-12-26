@@ -1,0 +1,30 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.WholeFiles use IsReading, IsWriting, Reads, Writes
+from RattleGenerated.Prelude use Ok
+from std.List use List, [], ◌∷◌
+
+abbrev pub source_in : (arguments : List (List ℕ)) → List ℕ
+source_in (_ ∷ source ∷ _) = source
+source_in _ = []
+
+abbrev pub target_in : (arguments : List (List ℕ)) → List ℕ
+target_in (_ ∷ _ ∷ target ∷ _) = target
+target_in _ = []
+
+-- It is reading the first file, or has read all of it and is writing just that to the second. There was no other call.
+pub data Copying (arguments : List (List ℕ)) (calls : List Exchange) : Type 0 where
+  reading : IsReading (source_in arguments) [] calls → Copying arguments calls
+  writing : (bytes : List ℕ) (middle : List Exchange)
+      → Reads (source_in arguments) [] (Ok bytes) middle
+      → IsWriting (target_in arguments) bytes middle calls
+      → Copying arguments calls
+
+abbrev pub HasCopied : (arguments : List (List ℕ)) → List Exchange → Type 0
+HasCopied arguments calls =
+    (bytes : List ℕ) × (middle : List Exchange) × Reads (source_in arguments) [] (Ok bytes) middle
+    × Writes (target_in arguments) bytes middle (Ok tt) calls
