@@ -4,7 +4,7 @@
 
 You know Rust, and want to see what Rattle adds. This page takes one small function through three stages:
 
-1. **It runs safely.** A mistake stops the program and does no harm.
+1. **It runs safely.** The overflow in this example stops the program.
 2. **Its safety is proved.** That mistake can't happen, for any input.
 3. **It does what its contract says.** The answer is right too.
 
@@ -39,7 +39,7 @@ panicked: attempt to add with overflow
 
 The second call adds 100 and 200, and a `u8` ends at 255. The program stops there, with status 132, and doesn't go on with a wrong number.
 
-**What you know now:** in such a program, each sum, index, division and cast is [checked while it runs](REFERENCE.md#a-program-without-proofs).
+**This build checks the sum at run time.** The [default checks](REFERENCE.md#a-program-without-proofs) catch this overflow. They still have [known gaps](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
 
 **What you don't:** whether a check will fail one day. You only saw the inputs that you tried. The checks themselves are tested, not proved.
 
@@ -142,7 +142,7 @@ Each caller has to prove the `requires`. Write `midpoint(5, 3)` in `main`, and t
 
 ## Before you rely on it
 
-`rattle-run` makes a development build, like every other command but one. Only [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts) gives a verdict that counts. It works on a program in a Bazel module, such as [this small one](../tests/outside), and builds it from your last commit. The same `src/` and `proofs/` serve there.
+`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It works on a program in a Bazel module, such as [this small one](../tests/outside), and builds it from your last commit. The same `src/` and `proofs/` serve there.
 
 ## Where to go next
 

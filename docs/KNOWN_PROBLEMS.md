@@ -22,7 +22,7 @@ What is wrong with Rattle and Rattled, as far as we know, and the phase of [the 
 - `status` is `open`, `fixed`, `refused` (the build stops with a clear error), `limit` (it stays), or `split` (it sums up other rows and closes with them).
 - `closed_by` names the test for `fixed` and `refused`, the reason for `limit` (which is stated, so it isn't silent and has no phase), and the other rows for `split`.
 
-A new problem gets a row before anyone works on it.
+A new public problem gets a row before anyone works on it. **For an undisclosed security problem, the [private report](../SECURITY.md#handling-a-report) serves as the record instead.** Keep the evidence and review private. Add or update the public row with approved details at coordinated disclosure.
 
 ## In short
 
@@ -35,15 +35,15 @@ A new problem gets a row before anyone works on it.
 | The proof checker can accept something false | Open cases, in most of which a text means something else than it seems to. About 1,950 more are on unpublished lists, "mostly right programs refused" | `AnTT-…` | 3, searched again in 11 |
 | A library's contract can be false until a whole program is proved | Most of the 18 listed holes | `HO1`–`HO18` | 3 |
 | The compiler can take very long, or run out of memory | A proof step that fills the memory ends with an error. No step has a limit on its time, and the slow inputs are listed | `HO18`, `D5` | - |
-| A proved program checks nothing at start-up | A missing processor feature or a closed output goes unnoticed. Programs without proofs check both | `S22`, `S24` | 4 |
+| A proved program checks nothing at start-up | A missing processor feature or a closed output goes unnoticed. Standalone programs without proofs check both, [with limits](../rattle/docs/REFERENCE.md#a-program-without-proofs) | `S22`, `S24` | 4 |
 | **Trust** | | | |
 | "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism | `V8`, `V14`–`V17` | 3, 4 |
-| The guarantees are hard to find | Spread over long lists of special cases | `M11` | 4 |
+| The guarantees are hard to find | [Summary and review guide](../rattle/docs/THREAT_MODEL.md), with a statement for each verdict | `M11` | 4 |
 | Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | `K1`, `K3`, `K5` | 1, 11 |
-| Nobody maintains it | No releases, no fixes, no way to report a security bug, not even a `--version` | `M1`–`M5`, `M7`, `P9` | 1, 4 |
+| Upstream has no maintenance plan | Rattled has fixes, [private reporting](../SECURITY.md) and `--version`. Published releases and a maintenance record are still ahead | `M1`–`M5`, `M7`, `P9` | 1, 4, 11 |
 | It ties users to Anthropic | It is Apache-2.0 and never calls home, but proofs are hard to write without an AI | `M12`, `V18`–`V20` | 4, 5 |
 | **Use** | | | |
-| It takes hours to build | No downloads | `D1`, `M3` | 1, 4 |
+| It takes hours to build | A [development compiler](../rattle/docs/THREAT_MODEL.md#distribution-and-installation) is available. No user release yet | `D1`, `M3` | 1, 4 |
 | It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
 | Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L1`, `L2`, `L6`, `V18` | 5 |
 | It is hard to debug | No line numbers or backtraces, and a proved program prints nothing when its stack overflows | `D9`, `R6`, `R7`, `R13` | 5 |
@@ -60,7 +60,7 @@ These limits stay. A verdict names those that change what it promises, such as f
 - **The proof checker on its own:** AnTT is covered as Rattle's compiler runs it. What only its editor commands or another program's plug-ins can meet stays as [its record](../antt/docs/soundness-record.md) describes it. So does what only its project files can bring about, since no verdict reads one.
 - **Operating conditions:** each target lists what has to hold around a program. For example, one that opens its own memory as a file (`/proc/self/mem`) can break anything. A program without proofs checks at start what it can, and the list names the rest.
 - **The compiler you download** isn't itself verified.
-- **Hostile code:** building source from someone you don't trust needs a sandbox.
+- **Hostile code:** follow the [isolation and authorization rules](../rattle/docs/THREAT_MODEL.md#security-review) before running any outside code.
 - **Errors are text,** in [one fixed form](../rattle/docs/REFERENCE.md#errors-have-one-form), and not JSON.
 - **Missing features,** such as `asm!`, memory-mapped files and GPUs, give a clear error.
 

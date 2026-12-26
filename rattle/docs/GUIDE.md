@@ -31,13 +31,13 @@ rattle_binary(
 
 The crate's name is defined in its Bazel file, and its root is `src/main.rt` or `src/lib.rt`. See [`tests/outside`](../tests/outside) for how to use Rattle from your own Bazel module. If the crate uses `thread_local!` or has a constant or static that calls into the library, like `AtomicUsize::new(0)`, add `const_eval = True` to its rule.
 
-Building a crate also verifies it, including its [`#[test]` functions](../tests/runner/README.md), and the build fails unless every proof checks, apart from any modules that its Bazel file lists as unproved. A passing build prints nothing about its proofs except for any axioms, and `o3 = True` in a binary's rule gives you an optimized executable. A build verifies the whole crate again after each edit, so we have a few ways to iterate faster.
+By default a build of a proved crate checks its proofs, including those of its [`#[test]` functions](../tests/runner/README.md). Check the rule for modules listed in `unproved` or `unproved_tests`. A library with [`proves_on_build = False`](REFERENCE.md#a-rules-attributes) can defer its proof to a theorem test or a verdict. In a binary's rule `o3 = True` gives you an optimized executable. Rechecking a whole crate after each edit can take time, so we have a few ways to iterate faster.
 
-Every build is a development build. Once you are done, `rattle/verdict.sh //PACKAGE:NAME` says whether a program or a library has [a verdict that counts](THREAT_MODEL.md#which-build-counts).
+These are development builds. Once you are done, `rattle/verdict.sh //PACKAGE:NAME` says whether a program or a library has [a verdict that counts](THREAT_MODEL.md#which-build-counts).
 
 - **Incremental checking**: `bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific functions. You still need a normal build to check the whole program.
 - **Seeing what a contract means**: `bazel run //PACKAGE:NAME.dev -- --only PREFIX --explain` proves nothing, and prints each clause of those functions as AnTT holds it, with whole names and no operator or hidden argument. So you see whose operator it is, and what a `--` cut off. A PREFIX has `-` for `::`, such as `lists-find`.
-- **Skipping proofs**: `proved = False` in a rule skips its proofs, and a verified crate can't depend on it. `rattle build --unproved` skips all proofs, works without Bazel, and supports `--incremental` and `--watch`, though not with `-O3`. Such a program [checks each index, sum, division and cast while it runs](REFERENCE.md#a-program-without-proofs) instead, but no contract, so those are yours to keep. Its unsafe code and its contracts need `#[allow(unproved_code)]`. A library whose proofs are still open runs without a permission: call it from a `rattle_test` or a small program with `proved = False`. A proved program is made from its proofs, so no option of Bazel's runs it before they are done.
+- **Skip a crate's proofs** with `proved = False` in its rule. A verified crate can't depend on it. `rattle build --unproved` skips all proofs, works without Bazel, and supports `--incremental` and `--watch`, though not with `-O3`. By default it adds [runtime checks](REFERENCE.md#a-program-without-proofs), but checks no contract. Even then [some safe code can corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build). Its unsafe code and contracts normally need `#[allow(unproved_code)]`. To try a library whose proofs are still open, call it from a `rattle_test` or a small program with `proved = False`. The library needs no permission for this. A proved program is made from its proofs, so no option of Bazel's runs it before they are done.
 
 ## Starting without proofs
 
@@ -96,7 +96,7 @@ A function's contract is made up of the following clauses and attributes.
 |---|---|
 | No contract | The function has no undefined behavior and does no IO except through its arguments or a static, but it may panic or never return. |
 | `requires { P }` | Each verified caller must prove `P`. Nothing checks it at run time. |
-| `ensures { Q }` | `Q` holds if the function returns. |
+| `ensures { Q }` | `Q` holds if the function returns. For `main` it also covers [explicit exits](THREAT_MODEL.md#program-logic), including nonzero statuses. |
 | `#[never_panics]` | The function doesn't panic. |
 | `#[total]` | The function doesn't panic, and it terminates if no thread is starved. A system call may block, so total code does no IO. |
 | `#[unconfined]` | The function may exit and do any IO, such as `println!`. |

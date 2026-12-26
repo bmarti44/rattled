@@ -54,7 +54,7 @@ To import another AnTT library there, list it in a `rattle_logic`, and give that
 
 Such a library can't share a name with one that our logic uses, which [`bazel/BUILD.bazel`](../bazel/BUILD.bazel) lists. One of those is `collections`, AnTT's `port/collections`. [The recheck's scripts](../bootstrap/recheck/README.md) don't mount it, so they fail on a claim or a spec that imports it directly. The name `mathlib` is free, but these rules have no target for the full Mathlib translation.
 
-A build proves a crate afresh after any edit. While you work on a large one, `bazel run //PACKAGE:NAME.dev` rechecks only what changed. It gives no verdict. Add `-- --only PREFIX` to check just some functions, or `-- --only PREFIX --explain` to [see what their clauses mean](THREAT_MODEL_DETAILS.md#checking-what-a-contract-says), and run `NAME.tests.dev` for its tests.
+When a build requests a crate's theorem it checks the crate afresh after an edit. While you work on a large one, `bazel run //PACKAGE:NAME.dev` rechecks only what changed. It gives no verdict. Add `-- --only PREFIX` to check just some functions, or `-- --only PREFIX --explain` to [see what their clauses mean](THREAT_MODEL_DETAILS.md#checking-what-a-contract-says), and run `NAME.tests.dev` for its tests.
 
 A crate's root may list the targets that it supports, as in `#![targets("x86_64-linux")]`, and each of its dependencies has to support those too. That is the only target so far. Without the line a crate still builds for it, but its goals have to hold for a 32-bit `usize` too.
 
@@ -64,13 +64,13 @@ A program starts at `main`, which may also return its exit status as a `u8`. The
 
 A proved build that passes usually prints nothing. Its verdict prints any axioms, and notes on unusual options, such as changed limits or a small stack. `bazel-bin/PACKAGE/NAME` is the executable, which can stay there after a later build fails.
 
-**That is a development build. Only `rattle/verdict.sh //PACKAGE:NAME` gives a verdict that counts**, for a program or a library of the Bazel module that you call it from, or else of this repository. It builds the target and all below it from your last commit and from nothing else, so commit your changes first. In another module it takes the Rattled that the script itself belongs to, whichever `MODULE.bazel` names, and refuses any other module with a local path outside of the commit. Then it has both of AnTT's kernels check all that the proof rests on again. If it prints `VERDICT`, it leaves the executable and the lists in `build/verdicts`. If not, it prints `NO VERDICT` and why. On 4 cores with 16 GB of memory that took 11 to 21 minutes, up to 10 GB of memory and 9 GB of disk.
+**That is a development build.** Use `rattle/verdict.sh //PACKAGE:NAME` for an [ordinary verdict](THREAT_MODEL.md#reading-a-verdict) on a program or library in the calling Bazel module, or otherwise in this repository. Commit your changes first. The script builds the committed sources with the supplied compiler, tools and resolved dependencies. In another module it takes the Rattled that the script itself belongs to, whichever `MODULE.bazel` names, and refuses any other module with a local path outside of the commit. Then it has both of AnTT's kernels check all that the proof rests on again. Require status zero and `VERDICT`. Check the statement, lists and any executable in `build/verdicts`. On 4 cores with 16 GB of memory the ordinary verdict took 11 to 21 minutes, up to 10 GB of memory and 9 GB of disk. A [separate recheck](THREAT_MODEL.md#independent-recheck) can assemble a new executable from the checked MIR.
 
 A library's verdict is that of an empty program which links all of it, so it has no executable. A contract can still be false for some callers, so only rely on it from a program with its own verdict. A library gets no verdict if it or a crate below it has foreign code, nor if it allocates and its own `deps` don't have `std`.
 
 `rattle build --unproved` skips all proofs, and needs no Bazel. With `--incremental` it keeps running, and builds again each time you press Enter, redoing only what your edits reach. With `--watch` it builds again whenever a file changes. It patches the executable, so the program behaves like a fresh build's but has other bytes. Unlike a fresh build, it needs a definition of each `extern "Rattle"` function, such as the allocator's, even if only unreached code calls it. Leaving out unused crates can avoid that. A session also doesn't recheck an impl for `str` or `[T]` when just its trait changes, so restart it then.
 
-[`#[test]` functions](../tests/runner/README.md) are proved like any other, by each normal build of a proved crate, unless its rule lists their module in `unproved_tests`. `verdict.sh` leaves them out, since a verdict is of the program alone. Crates that only tests use go in `test_deps`. To call a function with `io` clauses, [a test writes `always io { ⊤ }`](../tests/runner/README.md#tests-that-do-io).
+By default a proved crate's build checks the proofs of its [`#[test]` functions](../tests/runner/README.md). Check `proves_on_build` and modules listed in `unproved` or `unproved_tests`. The program's `verdict.sh` run leaves out its own tests. Crates that only tests use go in `test_deps`. To call a function with `io` clauses, [a test writes `always io { ⊤ }`](../tests/runner/README.md#tests-that-do-io).
 
 ### A rule's attributes
 
@@ -88,6 +88,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `const_eval` | Its constants run another crate's `const fn`, or need the layout of another crate's type |
 | `crate_edition`, `crate_features`, `crate_env`, `debug_assertions` | The edition (2021 or 2024), `cfg` features, `env!` values and debug assertions of its `.rs` files |
 | `proved` | `False` skips its proofs, and [the program checks itself](#a-program-without-proofs) |
+| `proves_on_build` | `False` leaves a library's theorem to a `theorem_test` or a verdict that needs it. Check the [test crate](../tests/runner/README.md#tests-are-proved) separately. |
 | `unchecked` | `True` leaves out those checks |
 | `unproved` | Modules whose names end in `unproved`. Its theorem leaves them out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant or a static that is computed while compiling may call into such a module. Proofs see only a constant's value, and only a verdict looks at a static's first one. |
 | `axioms` | [The axioms](#axioms) that its specs and proofs may use |
@@ -99,7 +100,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 
 ### A program without proofs
 
-A program with `proved = False`, or from `rattle build --unproved`, checks indexes, overflow, division and casts while it runs, and stops if a check fails. That goes for all of its crates, proved or not, but for the standard library. By hand, those are the crates in `--library-crates`, so name none of yours there.
+By default a program with `proved = False`, or from `rattle build --unproved`, checks indexes, overflow, division and casts while it runs, and stops if a check fails. That goes for all of its crates, proved or not, but for the standard library. By hand, those are the crates in `--library-crates`, so name none of yours there.
 
 | You write | A program without proofs |
 |---|---|
@@ -132,7 +133,7 @@ Your own crate's functions and types need no `unsafe`, even where a contract of 
 - `unchecked = True` or `--unchecked` asks for no permission.
 - What another crate's macro writes doesn't count, so read such a macro.
 
-A library's proofs run when you build the library itself, or its theorem test, and not with each program that uses it. Only a verdict shows what was proved for a program. By hand, `--proved` says that other steps check a crate's proofs.
+Building a library normally checks its proofs. With `proves_on_build = False` look for its theorem test or a verdict that needs those proofs. Building an unproved caller needn't run them. Only a verdict shows what was proved for a program. By hand, `--proved` says that other steps check a crate's proofs.
 
 A crate's proofs change none of this, since they are about callers that keep its contracts. What you may call of the standard library without `unsafe` holds up without that. A dozen small modules of it have no proof, and their first lines say why they are safe.
 
@@ -206,7 +207,7 @@ A definition that states a proposition can call any tactic, and so can all of `l
 |---|---|
 | Nothing | The function has no undefined behavior and does no IO of its own. It may panic, or never return. |
 | `requires { P }` | Each function that calls it proves `P`. |
-| `ensures { Q }` | `Q` holds if the function returns. |
+| `ensures { Q }` | `Q` holds if the function returns. For `main` it also covers explicit exits, including nonzero statuses. See [how a program ends](THREAT_MODEL.md#program-logic). |
 | `#[never_panics]` | It doesn't panic. |
 | `#[total]` | It doesn't panic, and it ends. A system call may block, so total code does no IO, except through a foreign function whose axiom says that it returns. |
 | `#[unconfined]` | It may exit and do any IO, such as `println!`. Such a `main` can promise nothing, but may have a `limited_to`. |
@@ -269,7 +270,7 @@ Clauses come after the signature and any `where`, in any order. [This crate](../
 | `canceled { n.new ≡ n.old }` | On an `async fn`: it holds if the future is dropped before it is ready. |
 | `requires io { io.old ≡ [] }` | Of the caller's own system calls so far |
 | `always io { specs.Own (λ calls. length calls ≤ 1) io.log }` | It holds after each system call that the function makes. |
-| `ensures io { length io.new ≡ 1 }` | Of those calls, once it returns |
+| `ensures io { length io.new ≡ 1 }` | Of those completed calls on return, or also on explicit exit for `main` |
 | `requires* { specs.bytes_at place size }`, `ensures* { .. }` | Raw memory that it takes, or gives back. These need [a proof by hand](BY_HAND.md). |
 | `spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }` | [A limit](../compiler/proving/statements/README.md#what-a-call-may-do) on what it does. The inner `λ` binds the call, and then each parameter. |
 

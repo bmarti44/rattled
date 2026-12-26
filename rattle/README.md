@@ -19,13 +19,13 @@ The Rattle compiler is written in Rattle, so something else has to compile it fi
 2. **Build a first compiler**: AnTT runs a small Rattle compiler that is itself written in AnTT, with a reference front end and a simple, verified backend. This compiles the real compiler's source into an executable.
 3. **Self-host**: The compiler then rebuilds itself multiple times, ending with two O3 builds that must match byte for byte.
 
-The final `rattle` executable is not verified, since it statically links AnTT and we build it without checking proofs. To avoid trusting it to check its own backend, we also [recheck those proofs](bootstrap/recheck/README.md) with AnTT alone. See [the bootstrap's README](bootstrap/README.md) for each stage and what is trusted.
+The final `rattle` executable is not verified, since it statically links AnTT and we build it without checking proofs. A [separate recheck](bootstrap/recheck/README.md) can check the smaller `verified` compiler's claim and build a new executable. It gives no verdict on this `rattle` binary. See [the bootstrap's README](bootstrap/README.md) for each stage and what is trusted.
 
 ## Limitations
 
 Rattle only supports x86-64 Linux. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
-A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model](docs/THREAT_MODEL.md) enumerates the trusted base and lists known holes.
+A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model and review guide](docs/THREAT_MODEL.md) explains the guarantees, assumptions and known holes.
 
 ## When another tool is the better choice
 
@@ -47,7 +47,7 @@ echo hello | bazel run //tests/programs/cat   # prove a program that copies its 
 bazel test //tests/runner/stack:stack_test    # run a crate's #[test] functions
 ```
 
-The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. It is a development build, like every other. `./verdict.sh //tests/programs/cat` says whether that program has [a verdict that counts](docs/THREAT_MODEL.md#which-build-counts). See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
+The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. This is a development build. `./verdict.sh //tests/programs/cat` says whether that program has [a verdict that counts](docs/THREAT_MODEL.md#which-build-counts). See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
 
 ## Versions
 
@@ -57,7 +57,7 @@ The first build checks the logic and standard library, which takes about 5 minut
 
 ## Building without proofs
 
-`rattle build --unproved` skips all proofs, which is the fastest way to iterate. The program then [checks indexes, overflow, division and casts](docs/REFERENCE.md#a-program-without-proofs) while it runs.
+`rattle build --unproved` skips all proofs, which is the fastest way to iterate. By default it adds [runtime checks](docs/REFERENCE.md#a-program-without-proofs). Even then [safe code can still corrupt memory](docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
 
 ```sh
 bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std}

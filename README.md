@@ -10,14 +10,14 @@
 | | Today |
 |---|---|
 | Compiler | Upstream's, with many [known problems](docs/KNOWN_PROBLEMS.md) fixed. Some of the fixes [refuse programs](docs/CHANGES.md) that it accepted. It runs on x86-64 Linux only |
-| Proofs | Upstream's. All of them [pass on GitHub's machines](https://github.com/bmarti44/rattled/actions/workflows/tests.yml), and no change to them goes in otherwise. The compiler's own end at its intermediate code and assume what its proof checker does, so the compiler that you run isn't verified. Only [one small program](rattle/tests/programs/cat) has been rechecked independently, with both of the checker's kernels |
-| Builds without proofs | They [check indexes, overflow, division and casts](rattle/docs/REFERENCE.md#a-program-without-proofs) while they run, and need `unsafe` where only a proof can tell. Phase 3 closes [the gaps that are left](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) |
-| Downloads | None yet. The first release comes with Phase 4 |
+| Proofs | The [Tests workflow](https://github.com/bmarti44/rattled/actions/workflows/tests.yml) checks proofs on the commit under review. The ordinary compiler's own verdict ends at its intermediate code and assumes the foreign calls to AnTT. The compiler executable remains trusted. Compare [the two checks](rattle/docs/THREAT_MODEL.md#one-program-through-both-paths) of [`cat`](rattle/tests/programs/cat) |
+| Builds without proofs | [Checks are on by default](rattle/docs/REFERENCE.md#a-program-without-proofs). Even with them [some safe code can corrupt memory](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) |
+| Downloads | The `toolchain` prerelease supplies [development compilers](rattle/docs/THREAT_MODEL.md#distribution-and-installation). The first user release is planned for Phase 4 |
 
 - [INTENT.md](INTENT.md) says what this project is trying to do. Every change is checked against it.
 - [ROADMAP.md](ROADMAP.md) has the phases, the current step, and what version 1.0 has to show.
 - [docs/KNOWN_PROBLEMS.md](docs/KNOWN_PROBLEMS.md) lists what is known to be wrong, and the phase that fixes it.
-- [SECURITY.md](SECURITY.md) says how to report a security problem in private.
+- [SECURITY.md](SECURITY.md) says how to report a security problem in private. The [review guide](rattle/docs/THREAT_MODEL.md#security-review) covers the repository and the release process.
 
 Autonomous AI agents do the work here. Issues and pull requests are welcome, and agents answer them.
 
@@ -55,7 +55,7 @@ pub fn at(&self, index: usize) -> &T
 }
 ```
 
-Rattle has fully defined formal semantics on its MIR, the compiler's intermediate representation, and a function's contracts are lifted into proof obligations over its MIR. The compiler then lowers MIR into an x86 Linux executable via its verified backends, and each backend has to prove that it preserves the original program's semantics. Because the surface language does not currently have defined semantics, the frontend's compilation of Rattle source to MIR is trusted. 
+Rattle has fully defined formal semantics on its MIR, the compiler's intermediate representation, and a function's contracts are lifted into proof obligations over its MIR. For a verified program without foreign code, the [backend theorem](rattle/compiler/backend/refinement/README.md) relates the x86-64 Linux executable to that MIR. The source language has no formal semantics yet, so we trust the front end to translate it correctly.
 
 The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootstrapping). See [the threat model](rattle/docs/THREAT_MODEL.md) for more details.
 
@@ -91,9 +91,9 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 
 - AnTT and Rattle both have known holes, and there may be more. Please do not use either for production use cases.
 - Bootstrapping the Rattle toolchain depends on AnTT, which is currently unverified, which then uses the Rust toolchain. Theorems about Rattle's compiler do not strictly carry over to the `rattle` executable since it statically links AnTT and musl.
-- Our proofs end at a model of x86 and Linux, whose match with the real ones is tested, not proved. It makes assumptions about its environment, and nothing checks them at run time. For example, it assumes the processor and kernel have no bugs, no debugger is attached, and nobody (including the program itself) writes to its memory through `/proc`. See [the threat model summary](rattle/docs/THREAT_MODEL.md#the-machine) and the full lists of assumptions for [Linux](x86-model/x86-user/docs/CLAIM.md) and [the processor](x86-model/x86/docs/CLAIM.md).
+- Our proofs end at a model of x86 and Linux. We test the model against the real ones and assume they agree. A proved executable assumes the required environment at startup. For example, it assumes the processor and kernel have no bugs, no debugger is attached, and nobody (including the program itself) writes to its memory through `/proc`. See [the threat model summary](rattle/docs/THREAT_MODEL.md#the-machine) and the full lists of assumptions for [Linux](x86-model/x86-user/docs/CLAIM.md) and [the processor](x86-model/x86/docs/CLAIM.md).
 - A check does not defend against hostile build files or forged caches. Do not share AnTT's or Bazel's cache with people or jobs that you do not trust.
-- A program that's built without proofs [checks itself while it runs](rattle/docs/REFERENCE.md#a-program-without-proofs). That is tested, not proved, and has known holes.
+- A program built without proofs [checks itself by default](rattle/docs/REFERENCE.md#a-program-without-proofs). We test these protections. They have known holes and no proof of safety.
 - The scripts under `tools` and `tests` folders are for trusted input only.
 
 ## Open questions

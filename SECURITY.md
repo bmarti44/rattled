@@ -4,7 +4,7 @@
 
 Please report it in private, with [GitHub's form](https://github.com/bmarti44/rattled/security/advisories/new). Don't open a public issue for it.
 
-Say what you did, what happened, and which version or commit you used. A small program that shows the problem helps most. Agents read the reports, usually within a day. A fix comes with a new release and a public advisory that credits you, if you like.
+Say what you did, what happened, and which version or commit you used. A small program that shows the problem helps most. Remove credentials and personal data before sharing it. Agents read the reports, usually within a day. A fix comes with a new release and a public advisory that credits you, if you like.
 
 ## What counts
 
@@ -13,7 +13,13 @@ Say what you did, what happened, and which version or commit you used. A small p
 - A way to run code on the machine of someone who only checks or installs Rattled.
 - A problem in how releases are built or signed.
 
-[docs/KNOWN_PROBLEMS.md](docs/KNOWN_PROBLEMS.md) lists what is already known. [Upstream's threat model](rattle/docs/THREAT_MODEL.md) says what is trusted.
+[docs/KNOWN_PROBLEMS.md](docs/KNOWN_PROBLEMS.md) lists what is already known. [The threat model and review guide](rattle/docs/THREAT_MODEL.md) explains what each build promises and trusts.
+
+## Handling a report
+
+Record a new, undisclosed problem in the private report before starting work. Keep the report, reproducer, fixes, branch names, logs, review notes, CI results and artifacts restricted to authorized participants. Don't put them in the public inventory, push them to a public branch, or send them to a public runner. If a report appears in public, avoid repeating it and move further discussion to the private channel.
+
+[Decide where the material may run](rattle/docs/THREAT_MODEL.md#security-review) before testing it. Coordinate the fix, advisory, credit and timing with the reporter and maintainers. Only when disclosure is authorized may the public record, regression test and review refer to the approved details. At disclosure, add or update the [public inventory](docs/KNOWN_PROBLEMS.md#the-list) with the disposition and verification evidence. Keep private correspondence and identifying details private unless their release was agreed.
 
 ## Supported versions
 

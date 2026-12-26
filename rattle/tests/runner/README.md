@@ -12,7 +12,7 @@ A crate's `test_deps` are the crates that only its tests name, as in `checked`. 
 
 ## Tests are proved
 
-Tests and their helpers are proved like any function, by each normal build of a proved crate. So one with undefined behavior or a false `ensures` fails that build. It doesn't fail `verdict.sh`, whose verdict is of the program alone. The tests' executable gets a verdict, that it is safe.
+By default a proved crate's build checks the proofs of its tests and helpers too. Check [the rule](../../docs/REFERENCE.md#a-rules-attributes) for exclusions. With `proves_on_build = False` look for a theorem test of `NAME.tests`, as in [`memo_tests.tests`](../../compiler/base/memo/tests/BUILD.bazel). A theorem test of `NAME` alone omits those tests in that case. A program's `verdict.sh` run also omits its tests. The proved harness has its own compiler check. That is separate from [a verdict on the program](../../docs/THREAT_MODEL.md#which-build-counts).
 
 A test may panic, so a false `assert!` fails only when it runs. Under its crate's `#![total]` or `#![never_panics]`, that takes `panics_only_if { ⊤ }`.
 

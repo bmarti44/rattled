@@ -1,7 +1,9 @@
 <!-- Changed by the Rattled project: what verdict.sh does already. -->
 # Rechecking a verdict
 
-A verdict that [`verdict.sh`](../../verdict.sh) gives was checked by the compiler's own binary, and then by both kernels. But what the proof states, and that the executable is of the same MIR, is still that binary's word. `recheck.sh` needs neither: it checks the proof against a claim with only AnTT, and then has the small backend compile the MIR that was proved. So the executable meets its claim even if the compiler that made the proofs was wrong. If you don't trust the proofs' author, or the compiler that made their caches, set `KERNEL=both`. A hostile compiler also must not be able to change this tree or AnTT, so run it in a sandbox, or recheck in a fresh checkout that is given only its caches.
+An ordinary [`verdict.sh`](../../verdict.sh) verdict has passed the compiler's own check and both kernels. The kernels check the terms and show the statement. We still trust the compiler to choose the intended statement and compile the same MIR. `recheck.sh` compares the proof with a separately supplied claim and checks the MIR. With `-` as its output argument it stops there. Otherwise the small backend assembles a new executable. The recheck's executable guarantee applies only to that new file. [The two checks of `cat`](../../docs/THREAT_MODEL.md#one-program-through-both-paths) show the distinction.
+
+If you don't trust the proofs' author, or the compiler that made their caches, set `KERNEL=both`. A hostile compiler also must not be able to change this tree or AnTT, so run it in a sandbox, or recheck in a fresh checkout that is given only its caches.
 
 1. AnTT checks the claim, from `claims/` and the crates' `specs/`.
 2. The verdict's MIR is written out as modules, with search trees for the backend.
@@ -9,7 +11,7 @@ A verdict that [`verdict.sh`](../../verdict.sh) gives was checked by the compile
 4. `antt-core` checks all of that and the compiler's files again, and then a term of that type. The compiler's copies of what the claim cites have to print as those of step 1 do.
 5. `../assemble.sh` runs the backend on the modules.
 
-With `MIR` and `LISTING` set, step 2 takes the modules from a file of MIR. That shows that the proofs are of the MIR that a given front end makes, and leaves the proved part of the file in `cut.mir`.
+To check a separate translation in step 2, set `MIR` to the absolute path of the MIR file and `LISTING` to that of the listing executable. Set `RUN_UNDER` to the command that runs it in a sandbox. Set it to an empty string only for a trusted build. The check leaves the proved part of the file in `cut.mir`. It still trusts the translation from source.
 
 The proof has to be for the compiler's default type depth, unless `MAX_TYPE_DEPTH` names another.
 
@@ -50,8 +52,8 @@ Step 3 takes as long as stage 1. The last step takes about 35 minutes on 16 core
 
 ## What a compiler's claim leaves out
 
-- It says nothing unless the exit status is 0, so check that. A compiler that always fails or never ends meets it.
+- Correct translation from MIR to bytes is promised only on status 0. The [claim](claims/verified.antt) also restricts IO and rules out panic. A compiler that always reports failure or never ends can meet it.
 - An output that overflows at once counts as compiled.
 - The output is right only if the input's MIR has all that it names, gives each static a value of its type and never faults, at the limits in the file. Step 5 shows that of `cut.mir`.
-- `verified` claims nothing of its step `mir`.
+- `verified` gives no correctness guarantee for the source-to-MIR translation in its `mir` step.
 - Only a claim at the lowest levels, `Claim {0, 0}`, can be rechecked, and only of a program with no `async` code, `asm fn` or foreign function.

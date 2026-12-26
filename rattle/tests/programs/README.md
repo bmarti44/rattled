@@ -1,8 +1,10 @@
 # The programs
 
+<!-- Changed by the Rattled project to distinguish program and foreign-code verdicts. -->
+
 Each is ordinary source, and most have variants that must not prove. `variants.sh` checks that each fails for its own reason, and usually that a harmless edit in the same place still proves.
 
-Start with a program's `main`, whose contract is its claim. The build gives an executable only if AnTT proves that the program's MIR meets it. [The backend's theorem](../../compiler/backend/codegen/specs/Program.antt) then says that the executable [meets it too](../../compiler/backend/refinement/linux/specs/Claim.antt), on the model of x86-64 and Linux. A claim to end holds only of fair runs, in which no thread is starved. Any system call may block, so a program that does IO has no such claim.
+Start with a program's `main`, whose contract is its claim. In a proved build AnTT checks that the program's MIR meets it. For a [program verdict](../../docs/THREAT_MODEL.md#which-build-counts) without foreign code, [the backend theorem](../../compiler/backend/codegen/specs/Program.antt) says the executable [meets it too](../../compiler/backend/refinement/linux/specs/Claim.antt) on the model of x86-64 and Linux. With foreign code the verdict is conditional and ends at MIR. A [claim to end](../../docs/THREAT_MODEL.md#program-logic) requires fairness. The compiler allows ordinary system calls to block forever. Check for foreign functions whose contracts assume they return.
 
 | Folder | What it shows | Exits with | Must not prove |
 |---|---|---|---|
@@ -71,7 +73,7 @@ In `writers`, one `write_all` serves a buffer and a file that owns the log of sy
 
 ## What `main`'s contract claims
 
-- `ensures` holds if it returns or exits. With no mark, it may still panic or run forever.
+- `ensures` holds if it returns or explicitly exits, even with a nonzero status. An abort or kill has no such obligation. With no mark, it may still panic or run forever.
 - `#[never_panics]` rules out a panic, and `#[total]` also says that it ends. A crate's mark counts too, though `main`'s own `#[partial]` cancels `#![total]`. `main` can't have a `total_if` or a `panics_only_if`.
 - With no `io` clause it makes no system call, unless it has no clause at all and its crate's root is in the Rust dialect. `always io` is checked after each completed call. A verdict allows any way of sharing the calls out among sessions, so its `always io` should use `Own`, or `Kept` with a claim about every session. Those are about the last call, and don't belong in an `ensures io`.
 - An `#[unconfined]` `main` claims nothing of its IO or its status.

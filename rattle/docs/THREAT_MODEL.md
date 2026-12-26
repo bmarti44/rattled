@@ -2,75 +2,378 @@
 
 <!-- Changed by the Rattled project in many places. The history says what and why. -->
 
-Given a correct trusted base, Rattle is designed so that you can trust a program without reading its proofs, even if their author is careless or looking for a shortcut. Proofs can't contain holes or add their own axioms, and specifications can't depend on `proofs/`.
+**Rattled is still a research tool. It isn't ready for production.** A proof can rule out mistakes in a program even if you distrust the author of its proofs. Someone still has to read the specification, check what the compiler understood and trust the build.
 
-You still need to review the contracts and specifications, including any `lemmas/` that they import. We don't defend against hostile source code, dependencies or build files, or against an attacker on the build machine. This page is a summary, and [the details](THREAT_MODEL_DETAILS.md) have the full assumptions and longer lists of known issues.
+[Report a problem privately](../../SECURITY.md) · [Start a security review](#security-review) · [Find a changed directory](#where-to-look) · [Compare builds](#which-evidence-counts) · [Technical details](THREAT_MODEL_DETAILS.md)
 
 ## Which build counts
 
-Only a program for which [`verdict.sh TARGET`](../verdict.sh) prints `VERDICT` is verified, and every other build is a development build, even one that passes. The command takes the last commit, and builds the target and all below it from nothing. Then `antt-core`, a second program of AnTT's, checks all that the proof rests on again, with both of AnTT's kernels. What it prints says which executable and which commit that was, what each run promises, and what it assumes.
+For an ordinary build, ask [`verdict.sh //PACKAGE:NAME`](../verdict.sh). Require success and a fresh `VERDICT`. It rebuilds from the commit and has `antt-core` check the proof files again with both kernels. Match the executable's SHA-256 to the statement before relying on it. A passing Bazel build or `rattle-run` remains a development build.
 
-**To see whether a guarantee changed,** compare `NAME.verdict.claim` with the one of an earlier verdict. It is the theorem's statement as both kernels read it, with each definition that it goes through: those of `main`'s contract and of your `specs/` in full, and the logic's as hashes. It leaves out the program's code, so a change to that alone changes at most the list of crates in its last definition. `NAME.verdict.axioms` and `NAME.verdict.left_out` say in the same way what is assumed and what isn't covered. A library's claim doesn't have its contracts, so compare their source.
-
-A library can get a `VERDICT` too, but that says less, as [unlinked libraries](#known-holes) has. In a Bazel module of your own, the verdict is also of the other modules that its build fetches, and they are trusted like our own rules. The lock file holds them to their hashes, but not a file or a branch that a build file fetches without a hash. A local path outside of the commit is refused, and so is a link that leads out of it.
+[Compare the claims](#reading-a-verdict) to see what changed. A [library verdict](#known-holes) links an empty program and gives you no executable. An [independent recheck](#independent-recheck) starts with a separately written claim and can produce a different executable.
 
 ## What a verified build guarantees
 
-Assuming that the trusted base is correct, every run of a verified executable:
+For the named executable without foreign code, under [the assumptions below](#what-is-trusted), the proof rules out undefined behavior in the compiler's intermediate code (MIR) for all admitted inputs and thread schedules. The [backend theorem](../compiler/backend/refinement/README.md) relates the executable's behavior to that MIR. Heap safety also depends on ownership and allocator contracts.
 
-- Has no undefined behavior, for any input and any thread schedule.
-- Meets `main`'s contract, including never panicking if the contract says so.
-- Terminates if `main` is total, no thread is starved, and Linux answers the runtime's calls. A system call may block, so a total program does no IO.
-
-A verified program can still abort by running out of a resource, such as stack, heap or threads, and the backend's theorem allows a stack overflow at any call. This means that a program that overflows its stack immediately satisfies any contract, so you still need to run it to know that it makes progress. It then dies by `SIGTRAP` without a message, because the theorem allows no system call for one.
-
-We make no claims about time, memory usage or side channels, and a contract about IO describes a program's system calls rather than what ends up on disk. A program that's built without proofs [checks itself while it runs](REFERENCE.md#a-program-without-proofs). That is only tested, and [some safe code can still corrupt its memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
+- `main`'s `always` constrains the trace as it runs. `ensures` applies on return or explicit exit, including nonzero status. It promises nothing about an abort or a kill.
+- A panic is possible unless ruled out. Even a total program can run out of resources. The theorem allows stack overflow at any call, even the first. In a proved program that's a silent `SIGTRAP`.
+- Termination needs a total claim, fairness and the assumed responses from Linux. It gives no time bound. An IO claim describes system calls, with no guarantee of durable writes or secrecy.
 
 ## What is trusted
 
-- **AnTT**: We trust AnTT's kernel, elaborator and cache, along with our interface to them. Its kernel and elaborator are new, and no person has read the kernel line by line.
-- **The front end**: Proofs are about MIR, so a bug in lowering source to MIR or in reading a contract means that we verify the wrong program or statement.
-- **The definitions**: We trust the semantics of MIR, the program logic's definitions and the statements of our theorems, including [the backend's](../compiler/backend/refinement/README.md). We also trust the standard library's contracts, which are what rule out heap overflows, use after free, and double frees.
-- **The machine model**: We trust our models of x86 and Linux, whose Lean version is tested (often on an emulated processor) but not proven to match real systems.
-- **The driver**: We trust the code that invokes AnTT, acts on its answer and writes the executable.
-- **The** `rattle` **executable**: The backend's source is verified, but the executable that you run is not, so we also trust [its bootstrap](../bootstrap/README.md) and the AnTT and musl libraries it links.
-- **The build**: We trust Bazel, our build rules, `verdict.sh` and SHA-256.
-
-The borrow checker and proof generator are not trusted, since AnTT checks their output.
+We trust the front end to read source and contracts, the statements of the theorems, MIR semantics, [AnTT](../../antt/docs/overview.md) and its interface, and the processor and Linux models. AnTT checks generated proof terms. The driver, [bootstrapped compiler](../bootstrap/README.md), linked libraries, build rules, dependencies, hashes and machine still have to deliver the right proof and bytes. Checking twice doesn't verify the compiler binary.
 
 ### The machine
 
-We assume an x86-64-v3 processor that our model covers and a kernel that behaves as Linux 6.18 intends. A proved program checks none of this at run time, and can break some of it itself. One without proofs [checks its processor and its standard descriptors](REFERENCE.md#a-program-without-proofs) as it starts. The main assumptions are:
-
-- No debugger is attached, and no other process modifies the program's memory, registers or executable.
-- The program never opens a special file, such as its own memory in `/proc`, even through a symlink.
-- File descriptors 0, 1 and 2 are open at startup.
-- Resource limits leave enough room to start, and no seccomp filter blocks a call that the runtime needs.
-- The process only receives certain signals, such as `SIGKILL` and the ones that it subscribes to.
-
-The model is known to miss some rare executions, and our theorems say nothing about those. We test its Lean version and assume that the AnTT version is equivalent. See [the details](THREAT_MODEL_DETAILS.md#the-machine) and `x86-model/x86-user/docs/CLAIM.md` for the rest.
+Assume a modelled x86-64-v3 processor, any extra features required by the verdict and Linux behaving as 6.18 intends. Check the [operating conditions](THREAT_MODEL_DETAILS.md#the-machine), including the loader, limits, signals, open descriptors 0–2, no debugger or outside changes to memory, and no special files such as `/proc/self/mem`. A proved executable takes these on trust.
 
 ## With foreign code
 
-Each foreign function's contract becomes an assumption of the program's theorem, and one that is false voids every guarantee, including memory safety. Verifying a program prints these assumptions, which it calls axioms, and the command keeps them in `NAME.verdict.axioms`. You should read them carefully since [a clause can assume more than it appears to](THREAT_MODEL_DETAILS.md#with-foreign-code). These programs are only verified down to MIR, so we also trust the backend's handling of them, the linker, libc and everything else in the executable.
+Imported contracts are assumptions. A false one can void even memory safety. The verdict covers [MIR alone](THREAT_MODEL_DETAILS.md#with-foreign-code). The hosted executable, foreign code and second link remain trusted. `rattle_join` gives no verdict.
 
 ## With axioms in proofs
 
-A crate can opt into axioms such as excluded middle and choice, and verifying a program prints all of them. We expect AnTT to be consistent with those two, but this has not been proven. Our logic, standard library and compiler don't opt into any.
+Rattle refuses holes and new axioms in `proofs/`. Read every axiom the build allows, including choice or excluded middle if listed. Their consistency with AnTT is assumed. Check [the definitions they use](THREAT_MODEL_DETAILS.md#with-axioms-in-proofs) too.
 
 ## Known holes
 
-- **Stale AnTT caches**: AnTT has accepted false statements because of stale files, for example when an allowed axiom changed and files checked before that were still in use. Its soundness record says which of these faults are still open. `verdict.sh` starts with none, and has every checked file checked again.
-- **Custom axioms in AnTT**: If AnTT infers part of one of your own axioms or the definitions beneath it, such as with a tactic, an instance, an implicit argument or an `unfold`, the axiom's meaning can depend on how its libraries are built and ordered, and its printed type may not show this. We have used a contrived axiom like this to verify a false contract, including under Bazel. Write those parts out explicitly, and list your libraries in the same order everywhere.
-- **Misleading contracts**: A contract can say less than it appears to, without any warning. For example, `types.LIMIT` is whatever the code defines, so editing that constant changes each contract that names it. See [the known cases](THREAT_MODEL_DETAILS.md#contracts-that-mislead) and [what no contract says](THREAT_MODEL_DETAILS.md#what-a-contract-doesnt-say).
-- **Unlinked libraries**: A library that builds can still have a false contract, since some checks only run on a whole program. `verdict.sh` makes those for a library too, with an empty program, and `NAME.verdict.left_out` lists what the library's own proof leaves out. But a contract can still be [false for some callers](THREAT_MODEL_DETAILS.md#known-holes). Only rely on a library's contracts from a verified program.
-
-The details list [several smaller holes](THREAT_MODEL_DETAILS.md#known-holes). [AnTT's overview](../../antt/docs/overview.md) covers the known holes in the proof checker.
+AnTT has accepted stale files. An inferred axiom or [misleading contract](THREAT_MODEL_DETAILS.md#contracts-that-mislead) can change meaning. A library's contracts can still be [false for some callers](THREAT_MODEL_DETAILS.md#known-holes). Obtain a verdict for the calling program.
 
 ## Known bugs in the front end
 
-The front end's correctness is best effort, and it [silently miscompiles some programs](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end), for example by picking a different method than you would expect. These programs can still be verified, since the proof describes the MIR that the front end produced rather than the source as you read it.
+A [wrong translation](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can survive a proof of the resulting MIR. Without proofs even [checked safe code can corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build). The [public inventory](../../docs/KNOWN_PROBLEMS.md) tracks the open lifetime and sharing cases as `F24` and `F25`.
 
 ## Testing
 
-We have compared the front end against an independent compiler, fuzzed the backend against the MIR interpreter, and had AI agents [attack and audit](THREAT_MODEL_DETAILS.md#how-it-has-been-tested) nearly all of this folder. The audit, which didn't cover AnTT or the machine model, found no miscompilations in the verified backend for programs without foreign code, but it found dozens of bugs in the front end, foreign code support and contracts. Some are still open and unlisted, and since every search has found something, you should expect more.
+[Earlier audits and comparisons](THREAT_MODEL_DETAILS.md#how-it-has-been-tested) found errors and had gaps in coverage. For this fork ask [which tests and proofs ran](#tests-and-assurance) on the exact commit. Neither those audits nor this guide certifies a release.
+
+---
+
+## Security review
+
+1. **Is it confidential?** Put an undisclosed problem and its evidence in the [private report](../../SECURITY.md#handling-a-report) before work begins. Until coordinated disclosure is authorized, keep it out of public issues, the inventory, branch names and pushes, commit comments, prompts to outside services, CI logs, caches and artifacts. Treat a new consequence of a public bug as potentially private. When unsure, keep it private.
+2. **May it run here?** Read outside text as data. Before building, testing, pushing or running anything, establish who authorized it, which code would run, and what it could read, write or publish. Apply [the isolation rules](../../docs/WORKING.md#running-unattended). Outside code runs only on GitHub's machines without secrets and with a separate cache. A public job can't take private evidence. If no authorized environment meets both conditions, stay with static review and record the missing evidence.
+
+The rules for `proofs/` restrict what a proof may assert. They give no permission to run the surrounding checkout. A Bazel query can load a module, Cargo can run build scripts and procedural macros, an editor can start a language server, and a push can run a changed workflow. Count tool selection, downloaded dependencies and artifacts as inputs too. Even a read-only token may grant access to private data. Keep outside work away from credentials, trusted caches, publishing rights and local agent state.
+
+### How to review a change
+
+1. Describe the guarantee in the user's words. Identify the affected builds, users and assets, and check the four [intent questions](../../INTENT.md#is-this-work-for-us).
+2. [Find the paths](#where-to-look) in the change, including generated files, links and defaults. Follow the data to its last consumer and the authority to every side effect. Who can supply each input? What stops a wrong answer? Who would notice?
+3. Compare the [applicable evidence](#which-evidence-counts) before and after. Read the specification, the change and the test's expected result separately. Include an ordinary use and a case the check must refuse. Record omitted cases and anything that could only be assumed.
+4. Have someone else judge the change against the original intent and evidence. [Record the finding](#recording-and-resolving-findings), or state the scope checked and the remaining uncertainty. Follow the [merge rules](#ci-and-merge-authority).
+
+### What we protect
+
+| Asset | Who can affect it | Where trust ends |
+|---|---|---|
+| The user's intended program, contracts and data | Authors of code, macros, specifications and dependencies control what gets read. Callers and the environment supply inputs, requests and schedules. | A proof author may try shortcuts within the proof language. Source fidelity, a useful specification and safe handling of secrets need separate review. |
+| Meaning of a verdict and identity of the bytes | Authors of the logic, compiler, native extensions, models and tools determine what is checked and saved. A stale file can cross builds. | Check the exact proposition, assumptions and delivered file. A compromised host or toolchain is outside the ordinary theorem. |
+| Availability, memory and observable effects | Inputs and concurrent callers can consume resources or change timing. The host controls scheduling, signals, files and limits. | The model permits resource failures. It offers no general guarantee against denial of service, leaks, timing channels or malicious hosts. |
+| Repository, private reports and release authority | Contributors can propose text or code. Agents can act with account permissions. CI jobs can produce files that more privileged jobs accept. | An instruction, green check or downloaded checksum by itself confers no authority. Protect credentials, reviewer independence and the path from source to users. |
+
+### Where trust changes
+
+Arrows show data flow. Vertical bars mark where a different component or authority takes responsibility. Check the identity of the input again at each boundary.
+
+```text
+source + settings + imports | front end → MIR ────────────────┐
+contracts + specifications  | elaboration → claim ────────────┤
+proofs + inferred facts     | proof generator → terms ────────┘
+    MIR + claim + terms     | AnTT → checked theorem
+    checked theorem + MIR   | driver + backend
+                               ├─ ordinary link → ELF | Linux + CPU → effects
+                               └─ foreign link  → hosted image (theorem ends at MIR)
+
+separate claim + proof files | recheck → checked MIR | optional assembly → new ELF
+```
+
+```text
+outside input | authorized review → isolated checks → results for a reviewer
+private report | restricted review and repair → authorized disclosure → public record
+reviewed branch | exact commit + judgment + CI → merge on main
+main | Compiler → development toolchain → builds and tests
+main | Release ┬→ two builds → compare manifests → try first package ─┐
+               └→ read library sources twice ─────────────────────────┘
+     | draft job after both → attestations + draft | publication → downloads
+user | verify provenance and bytes → run installer → select local version
+```
+
+A file can cross more than one boundary. For example, a constant in a dependency can change the selected code, a bound in `main`'s claim and the truth of a library comparison. Follow all three even if only one file changed.
+
+## Where to look
+
+Paths start at the repository root. Each row includes its subdirectories. Follow a change to a shared definition, tool or dependency into every row that uses it. Start with the [two decisions](#security-review) even for a text change.
+
+| Changed path | Review |
+|---|---|
+| `rattle/compiler/`, including `syntax`, `resolve`, `traits`, `typeck`, `elaborate`, `borrowck`, `lower`, `mir`, `driver` and `engine` | [Source to MIR](#source-to-mir) and the [compiler map](../compiler/README.md) for each pass and its tests |
+| Any `src/` with clauses, `specs/`, `lemmas/`, `proofs/`, `rattle/compiler/proving/` and `rattle/compiler/lemmas/` | [Contracts](#contracts-and-specifications) and [program logic](#program-logic) |
+| `antt/` including `crates/`, `kernels/`, `lib/`, `port/`, `editors/` and `docs/`, `rattle/antt/`, `rattle/compiler/antt/` and `rattle/compiler/antt-facade/` | [AnTT](#antt) and [tools](#tools-and-examples) |
+| `rattle/logic/`, including `linux/`, `assembly/`, `routines/`, `swapping/` and `foreign/` | [Program logic](#program-logic), [machine models](#machine-models) and [foreign code and assembly](#foreign-code-and-assembly) |
+| `rattle/compiler/backend/` including `refinement/`, `abi/`, `link/` and `runtime/` | [Backend](#backend), [runtime](#runtime-and-concurrency) and [foreign code and assembly](#foreign-code-and-assembly) |
+| `rattle/library/` including `access`, `alloc`, `arena`, `bump`, `core`, `global`, `heap`, `os` and `std` | [Standard library](#standard-library) and [concurrency](#runtime-and-concurrency) |
+| `x86-model/x86/`, `x86-model/x86-user/`, build and environment scripts, Lake files and Lean toolchain | [Machine models](#machine-models) and [dependencies](#bootstrap-and-dependencies) |
+| `rattle/bootstrap.sh`, `rattle/bootstrap/`, `rattle/reference/`, `rattle/compiler/cli/`, `rattle/bazel/`, Bazel and Cargo files, toolchain pins, locks, links and every `third_party/` | [Bootstrap](#bootstrap-and-dependencies), [independent recheck](#independent-recheck) and [advisories](#security-maintenance) |
+| `rattle/verdict.sh`, `rattle/rattle-run`, `rattle/tests/outside/` | [Build evidence](#which-evidence-counts), [verdict files](#reading-a-verdict) and [installation](#distribution-and-installation) |
+| `rattle/tools/`, `rattle/compiler/interpreter/`, `rattle/examples/`, `antt/tools/`, `antt/bench/`, `x86-model/x86-run/`, `x86-model/x86-demo/` and `x86-model/x86-examples/` | [Tools and examples](#tools-and-examples) |
+| `rattle/tests/`, `rattle/compiler/test-harness/`, other tests, `antt/fixtures/` and `antt/devloop.sh` | [Tests and assurance](#tests-and-assurance) |
+| `dev`, `tools/dev/`, `tools/ci/`, `.github/workflows/` | [All eight workflows and merge authority](#ci-and-merge-authority), [distribution](#distribution-and-installation) and [agents](#autonomous-agents) |
+| `AGENTS.md`, `CLAUDE.md`, `.agents/skills`, `.claude/skills`, `.claude/settings.json`, `skills/antt/` and `skills/rattle/` | [Autonomous agents](#autonomous-agents) |
+| `SECURITY.md`, `docs/`, `rattle/docs/`, intent, roadmap, READMEs, related work, licenses, notices and Git settings | [Security maintenance](#security-maintenance), [claims](#reading-a-verdict) and [what ships](#distribution-and-installation) |
+
+## Which evidence counts
+
+Read the row for the **actual build and artifact**. A dependency may have proofs even when its caller has none. A faster or optimized build can produce different bytes. [The reference](REFERENCE.md#a-crate) and [the rules](../bazel/rules.bzl) determine which path was used.
+
+| Path | What to require | What remains open |
+|---|---|---|
+| Development, including `bazel build`, `NAME.dev` and [`rattle-run`](../rattle-run) | Read which steps actually ran, including any [deferred library proofs](#tests-and-assurance). `rattle-run` normally checks proofs with the packaged tools. `--unproved` skips them. | Neither a successful run, compiler-generated theorem nor old `bazel-bin` file is a final verdict. |
+| [Checked without proofs](REFERENCE.md#a-program-without-proofs), `proved = False` or `rattle build --unproved` by default | In plain Rattle check integer overflow, division, indices and casts, extra `unsafe` obligations and `#[allow(unproved_code)]` where required. | Tested protections. No runtime contract checking. See the exceptions below. [Safe code can still corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build). |
+| Unchecked, `unchecked = True` or `--unchecked` | Confirm the deliberate choice for the program and its crates. | Plain Rattle drops those four checks, extra proof-dependent `unsafe` obligations and the opt-out lint. The Rust dialect retains its own operator and index checks and Rust-style casts. Safe code can corrupt memory. |
+| Library `VERDICT` | Check that the rule generated `NAME_verdict` for this proved library (no dot in its name). Inspect its empty entry point and `whole_crates`. Read the actual exported contracts, exclusions and caller proofs. | No executable, no guarantee for every possible caller. A library with foreign code below it gets no such verdict. |
+| Program `VERDICT` without foreign code | Both kernels, the named file, `main`'s claim, any axioms and the applicable [machine assumptions](#the-machine). | Only those bytes under those assumptions. The trusted driver connects the checked MIR to them. |
+| `VERDICT` with imported foreign contracts | Check each [assumption](#with-foreign-code), the conditional MIR theorem and what it can observe. | The script can save and hash a hosted executable. The theorem stops at MIR. |
+| `rattle_join`, including a foreign host calling Rattle | Review the unproved build, the exports and the host together. | No proof of the joined executable, even for a crate that has a theorem elsewhere. |
+| [Independent recheck](#independent-recheck) | Separately supplied claim, checked MIR and selected kernels. Record whether it assembled an output. | Covers the new output if made. Doesn't authenticate bytes from the original driver. |
+| Distributed `rattle` | [Provenance](#distribution-and-installation), bootstrap comparisons and the compiler's own proof results, recorded separately. | The executable you run is trusted. Neither a verdict on its input nor a proof of the smaller `verified` compiler verifies it. |
+
+**Check the exceptions.** The extra checks exclude the standard library (by hand, `--library-crates`). Floating arithmetic can produce NaNs. Check trait methods and cross-crate `requires`, the crate's own checked bodies, and macro origin. A permission for unproved code leaves runtime checks in place. An imported macro's expansion can escape that lint. Distinguish a rule's `unproved` modules, `unproved_tests` and `proved = False`. A proved program needing an unproved body at run time is refused. For constants evaluated during compilation, a proof may see only the value. Check features and `cfg(test)` separately.
+
+### Reading a verdict
+
+From a clean, authorized checkout or a verified installation, run `rattle/verdict.sh //PACKAGE:NAME` from the intended module. Require status zero and the matching `VERDICT for` line. A missing result, an interrupted job, `NO VERDICT` or a stale output is no evidence of success. Keep a copy of the results before rerunning. The script replaces the target's directory.
+
+The [script](../verdict.sh) checks the source copy against Git (or a release's file list), refuses escaping links and local paths, ignores Bazel rc files and uses fresh build and checker directories. Another module needs its committed `MODULE.bazel.lock`. Rattled's own module overrides its choice of Rattled. Review the rules, tools and downloads anyway. A lock doesn't authenticate arbitrary fetches. `--norun_validations` leaves out proofs the verdict doesn't depend on, including the program's own tests.
+
+In `build/verdicts/PACKAGE/NAME.verdict/` the file prefix is `NAME` for a program and `NAME_verdict` for a library. Keep the statement with its companion files. The formal claim can include hashes even when the statement describes it as being in full.
+
+| Evidence | Compare before accepting |
+|---|---|
+| `.verdict.statement` and the run log | Target, source commit, separate Rattled commit for another module, compiler SHA-256 (it may come from another commit), executable path and SHA-256 or `none`, kernel results, axioms, notes and exclusions. Recompute hashes on the files you will use. Record target, processor, limits, edition, features, debug assertions, `env!` values and defaults with the rules and locks. |
+| `.verdict.claim` | Read the formal statement and the definitions it reaches, including `main`'s marks and specifications. Quoted program code is filtered out, and the script replaces groups of shared definitions with named hashes. Follow changed hashes to their source. A library's empty claim doesn't contain its API contracts. |
+| `.verdict.axioms` when present | Read each allowed name, type, referenced definition and origin, even for unused permissions. The kernels check the listed AnTT types and the script checks for unlisted dependencies. Foreign symbol contracts are reported separately and the kernels don't compare that listing to the proof. |
+| `.verdict.left_out` when emitted | Check what the crates' own proofs omit and why, including the [standard library list](../tests/library/whole/left_out.txt). This list for whole crates excludes constants. A sliced proof may cover only reachable items. Absence of the file doesn't imply full coverage. |
+
+[`antt-core --show`](../../antt/docs/core-checker.md#what-exit-status-0-says) can omit a large sealed body no check opened. The theorem then holds for any such body. Oversized content can also appear as hashes. The script recognizes the specific status-3 diagnostic that checking succeeded but printing was too large. Never interpret a general limit failure as success. Obtain the referenced definitions before deciding that the promise is unchanged.
+
+**Compare the meaning, then the bytes.** The [verdict command test](../tests/verdict/command.sh) gets a verdict for `//tool` promising `result ≡ 3`. Changing that to `result ≡ result` still passes. The diff in `.claim` must be nonempty and confined to `Rattle-tool-contracts.main-` entries. Restoring the promise and changing the body leaves that claim unchanged. An equal claim doesn't identify a binary. A green proof can be a regression if the promised result disappeared.
+
+### Independent recheck
+
+[`recheck.sh`](../bootstrap/recheck/recheck.sh) checks a [separate statement](../bootstrap/recheck/Result.antt) against a claim built from reviewed sources. It compares the claim's referenced definitions with those in the supplied proof files, checks the quoted MIR and the small backend's proof and rejects reliance on axioms. Use a fresh trusted checkout inaccessible to the proof producer. Treat the caches as untrusted inputs throughout transfer and extraction.
+
+- Set `KERNEL=both` explicitly. This script defaults to `new`, while standalone `antt-core` defaults to `proved`. The [Proofs workflow](../../.github/workflows/proofs.yml) offers a choice. Record the actual value.
+- By default the recheck takes MIR from the proof files. To check a separate translation, give absolute paths to the MIR file (`MIR`) and the listing executable (`LISTING`). Set `RUN_UNDER` to the sandbox command. Only a trusted build may use an explicitly empty value. Check the limits, entry point and portion kept in `cut.mir`. The source translation still needs review.
+- Output `-` checks only. A path requests a new executable from [the bootstrap backend](../bootstrap/BACKEND.md). Record its own hash. Review the claim, types, specifications, AnTT, logic, models and assembly scripts as [the recheck guide](../bootstrap/recheck/README.md) describes. This path supports `Claim {0, 0}` and excludes `async`, `asm fn` and foreign functions.
+
+### One program through both paths
+
+[`cat`](../tests/programs/cat/src/main.rt) promises [`Copying` and `Exits`](../tests/programs/cat/specs/Lib.antt). The only completed calls it permits in the program log are reads on descriptor 0 and writes on descriptor 1. Output is a prefix of input, at most 4,096 bytes behind. A return or exit requires status 0 after a final read of zero bytes with everything copied without error, or status 1 after a failed final transfer. The claim disallows panic and leaves termination open. It [allows more than the implementation does](../tests/programs/README.md#what-the-claims-dont-say), including continuing after a failed call. An input can keep arriving forever.
+
+For a regular verdict run `./verdict.sh //tests/programs/cat` in `rattle/`. Read `cat.verdict.statement` beside `cat.verdict.claim` and hash the saved `cat`. For an independent comparison, select `//bazel:checked_linux_logic //compiler:logic //tests/programs/cat` in **Proofs**, enable recheck and choose `both`. Read [`claims/cat.antt`](../bootstrap/recheck/claims/cat.antt) and the specifications it imports before comparing the runs.
+
+The [ordinary verdict](https://github.com/bmarti44/rattled/actions/runs/51885719274) used trial commit [`31b82f3e367087562b15c4a5b35fd9c82c78ec66`](https://github.com/bmarti44/rattled/commit/31b82f3e367087562b15c4a5b35fd9c82c78ec66). It added only a test to record the result on top of `54b44078a`. The compiler hash matches [the development compiler for that base](https://github.com/bmarti44/rattled/actions/runs/51851121042). The statement reported x86-64 Linux, default settings, no axioms and acceptance by both kernels (`new` and `proved`). We still rely on the compiler to translate the source and connect `main`'s checked claim to the saved `cat`.
+
+On that same commit [Proofs](https://github.com/bmarti44/rattled/actions/runs/51885782605) built the targets and sent their proof files to a fresh job. With `KERNEL=both` the recheck used [`its_claim`](../tests/programs/cat/proofs/Guarantee.antt) to connect the generated claim to the separately supplied one. It took MIR from the proof files, with no external `MIR` or `LISTING`. The small backend assembled a new executable. The two claims share the definitions of `Copying` and `Exits`. We still trust those definitions, AnTT, the models and the recheck and assembly scripts.
+
+The runs recorded these SHA-256 values. Neither job published a program for download.
+
+```text
+compiler           d21bec9f0434fc83ecb16662a234e96c4de17ca2f1cabefa29e6b292ba1e0f2f
+cat.verdict.claim  84806f4169aa1b83674b545b5c1d589a17507861096328c41a32806ab73ce8d2
+cat (verdict)      c617b8404e749446bfc09eef0f096d1684b5779b24548a0a61e645b38b0fe64a
+cat (recheck)      376b470fb99b31f7b3b532902c88c463389345cc5ae5c05dc81ab66873518051
+```
+
+Different backends produced different bytes. The recheck covers only the executable it assembled. Use the ordinary verdict for the earlier file.
+
+## Reviewing a program and its proof
+
+### Source to MIR
+
+- **Did the intended program get compiled?** Follow one changed expression through [loading, expansion, resolution, inference, elaboration and lowering](../compiler/README.md#from-source-text-to-machine-code). Check editions, `cfg`, features, macro origin, name shadowing, chosen traits and methods, inserted conversions, moves, borrows, lifetime bounds and drop order. A change in a constant or imported interface can affect an unchanged caller.
+- **What enforces the rule?** Compare the macro expansion, [MIR and clause explanations](../../docs/WORKING.md#seeing-what-the-code-does), including a clean build after an incremental edit. Check both acceptance and diagnostics in [language tests](../tests/language/), [refusals](../tests/errors/) and [unproved builds](../tests/unproved/). A solved borrow is input to a checked derivation in a proof. Without proofs the front end itself must get it right.
+- **What is the comparison good for?** Compare with Rust where [the dialect](../tests/dialect/README.md) promises compatibility, recording version, settings and layout. Cross-check with the [reference front end](../reference/README.md) where it applies. Neither defines Rattle. Two backends can agree on the same unintended MIR.
+
+### Contracts and specifications
+
+- **Could a real caller meet the promise's premises?** Write down a valid input and an invalid one. Check `requires`, type invariants, ghost values, implied bounds, aliasing, ownership at return and at the end of a borrow. If no call qualifies, the postcondition can hold vacuously.
+- **Does the caller get the intended result?** Follow `ensures`, loop invariants, measures, failure cases, panic and IO permissions through inherited methods and `dyn`. Check that a nonzero return, abort or infinite run could not satisfy a weaker requirement than the user meant. [`prove!` is a hint](THREAT_MODEL_DETAILS.md#what-isnt-claimed). State a required result in a contract and check [what the contract leaves open](THREAT_MODEL_DETAILS.md#what-a-contract-doesnt-say).
+- **Did the meaning move without a visible clause edit?** Read the resolved names, constants, hidden arguments, `impl Owns`, `specs/Allows.antt` and any imported `lemmas/`. Review those imports as specifications. See [what `--explain` omits](THREAT_MODEL_DETAILS.md#checking-what-a-contract-says). Compare the saved claim, and for a library obtain a caller verdict against an independently specified result. A caller test covers only those uses.
+
+### AnTT
+
+| Question | Evidence to inspect | Remaining trust |
+|---|---|---|
+| Does the source mean the statement being checked? | Compare the elaborated terms and fully qualified names across mounts, interfaces, inference and tactic changes. Consult the [soundness record](../../antt/docs/soundness-record.md) and [second reading](../../tools/ci/second_reading.py). | A sound kernel can check a different proposition. Reading selected libraries twice doesn't cover arbitrary crate specifications or new imports. |
+| Which kernels ran, on what inputs? | `antt check` uses [`judge`](../../antt/docs/kernel/judge.md). For finished terms ask [`antt-core`](../../antt/docs/core-checker.md) for the named theorem with `--kernel both --show NAME` and immutable, complete inputs. Check both results and the printed dependencies. `both` reads the inputs twice and shows the `proved` listing. | Both share input handling and native arithmetic. AnTT reports an unpublished soundness proof for [a Lean translation of the `proved` kernel's rules](../../antt/docs/kernel/proved.md). It excludes sealing and leaves the rest of the checker trusted. |
+| Can cached or serialized data change the answer? | Compare a fresh project check with a rebuild after a dependency change. Inspect `antt report`, [checked file format](../../antt/docs/export-format.md), whole `.oantt` inputs, interface provenance, link order, missing items and refused declarations. Check the Rust and Bazel overflow settings. | An interface can stand in for a source. A directory of accepted files can be stale or incomplete. A recheck of those files alone gives no source identity. |
+| What did the host permit? | Inspect holes, axioms, [native extensions](../../antt/docs/native-extensions.md), host plug-ins, the Rattle facade and command options. The verdict enables `nat,char,string`. Standalone `antt-core` reads no project file. Check [acceptance and rejection fixtures](../../antt/fixtures/README.md) and the AnTT gate. | A name on an allowlist doesn't establish its meaning. The embedded host, native code and toolchain still matter. |
+| Is this editor feedback or a completed check? | Review [editor imports and diagnostics](../../antt/docs/tooling.md#what-an-editor-needs), open buffers, parser and formatter changes, stale project notices and display truncation. For translated libraries compare the source, translator, generated definitions and assumptions, then check the result afresh. | A hover, a successful translation and a proof of the translated statement each answer different questions. None proves fidelity to the original library. |
+
+### Program logic
+
+Start with [`IsVerified`](../logic/guarantees/src/Verified.antt). It asks for well-typed MIR, loading and [correctness for inputs that can start](../logic/guarantees/README.md). Check the quoted crates, entry point, target, limits, system call table and loader against what was actually built. Is the intended observation present in the statement? A changed quantifier, definition of a fault, or smaller set of admitted inputs can change the guarantee without changing the proof's name.
+
+Follow [proof generation](../compiler/README.md#main-parts-of-proving) through the derivation, generated goals and linked terms. Check [MIR semantics](../logic/semantics/README.md), ownership transfers, cancellation, sharing, thread obligations and [how the logic states contracts](../logic/README.md#what-to-read). Compare the trusted definitions and their imports with `//logic/generated:trusted_test` and the [guarantees tests](../logic/guarantees/tests/). A bad proof term should be rejected. Choosing the right theorem, crate descriptions and MIR remains a separate obligation.
+
+[`MayEndAs` and `IsCorrect`](../logic/guarantees/src/Guarantee.antt) separate the outcomes. Check the following against the exact claim.
+
+| Observation | Obligation |
+|---|---|
+| A run so far, including one that never ends | `always` holds on the specified trace. A predicate on completed calls can miss an unanswered request. Allowed panic reports may be filtered out. Runtime operations can be outside the log. |
+| Return from `main` or an explicit exit | `ensures` holds for the return byte or exit status modulo 256, including failure statuses. An exit uses the preceding trace, before its final request. |
+| Panic or resource abort | A panic requires permission. Other aborts such as exhaustion have separate rules and any applicable limit. Neither owes `ensures`. A MIR fault is forbidden. |
+| A fatal signal | MIR has no kill outcome. Apply the [backend's signal rules](../compiler/backend/refinement/DETAILS.md#big-ideas) to the covered prefix. For some signals with threads coverage ends when the signal is sent. No final postcondition follows from being killed. |
+| A total claim | Check fairness, including scheduling and visibility of writes, the calls assumed to return and any finite-event assumptions. An allowed abort can count as an end. Only MIR has the extra `threads_return` obligation when `detaches` is false. The [Linux theorem](../compiler/backend/refinement/DETAILS.md#from-a-contract-to-the-process) requires the process to end under its assumptions. |
+
+For a total `main`, [the compiler](../compiler/proving/statements/src/entry.rt) sets `detaches` to false. The generated claim makes no assumption about whether ordinary system calls return. If it permits panic it assumes that a panic report returns. Review contracts for foreign calls separately.
+
+## Reviewing the executable
+
+### Backend
+
+1. Identify the selected path through [specialization and optimization](../compiler/backend/build/README.md), instruction selection, fallback, encoding, relocation, linking and entry. Did the output come from the whole-program build under the theorem? Development objects, separately linked images and a program rebuilt with other options need their own evidence.
+2. Read [`IsBuiltFrom`](../compiler/backend/codegen/specs/Program.antt) and the [refinement definitions](../compiler/backend/refinement/DETAILS.md#reading-order) reached by the changed pass. Compare observable requests and replies in order, results, per-thread behavior, possible faults, overflow and nontermination. Check the assumptions of any lemma lifting the claim to higher levels. A theorem conditional on successful output doesn't promise that compilation succeeds.
+3. Check the pass, assembler and linker tests from the [backend map](../compiler/README.md#main-parts-of-backend). Compare the interpreter and generated programs at the relevant optimization settings. A MIR diff stops before machine code. Match the bytes written to the hash of the verdict's file. Review file and driver behavior even when every pass's proof checks.
+
+### Standard library
+
+- **Who owns each allocation?** MIR definedness alone can allow an access outside a live allocation or to a freed object. Trace size, alignment, initialization, provenance of the right to free, reallocation, failure and cross-thread frees through [`heap`](../library/heap/README.md), `global`, [`alloc`](../library/alloc/README.md), `core` and `std`. The allocator's contracts and ownership logic rule out heap misuse in the proved path. They don't bound retention or guarantee zeroing.
+- **Can a safe caller preserve the invariant?** Read unsafe implementations beside public signatures, trait laws and the proof obligations of callers. For collections compare length and capacity, zero-sized elements, partial iteration, early return and drop order. Check `Send` and `Sync` across threads. Review [unproved modules](../library/std/README.md), `BUILD.bazel` and [whole-library exclusions](../tests/library/whole/). Inspect the checked build separately.
+- **How exact is the answer?** Read [the numerical contract](../library/core/README.md), including overflow, signed zero, NaN and rounding bounds. Compare edge cases with an independent reference and [library tests](../tests/library/). A bound on error or a theorem about memory doesn't imply correct rounding or a useful result.
+
+### Runtime and concurrency
+
+Check the [runtime](../compiler/backend/runtime/), [startup tests](../tests/starting/) and [exhaustion cases](../tests/running_out/). A standalone unproved program checks required processor support and tries to fill closed standard descriptors with `/dev/null`. Filters can interfere. A library in a foreign host checks only the processor. A proved program assumes both conditions. The `rattle-run` wrapper handles missing descriptors before running a program, which doesn't protect a later direct invocation.
+
+Trace a spawn, successful and failed waits, a wake and thread exit. Which release makes writes visible to which acquire? Compare atomic orderings, lock levels and wake obligations to the model. [Lock tests](../tests/library/locks/BUILD.bazel) explore 1,000 interpreter schedules per selected case. They don't prove progress for ordinary locks, channels or every timeout. A total claim assumes fairness and, where allowed, that a panic report returns. Real IO can block.
+
+Separate a refused allocation from an abort, a panic, an external kill and a normal error return. Check stack, heap, thread, table and type limits and which messages can actually be written. A stack overflow can satisfy a total claim without doing useful work. Run the exact authorized executable on representative inputs to check progress and resource requirements.
+
+### Foreign code and assembly
+
+| Boundary | Questions and evidence |
+|---|---|
+| Import into Rattle | Compare the [ABI and layout](../compiler/backend/abi/ffi/README.md) on both sides, including fields behind pointers, empty slices, ownership, callbacks, unwinding, stack and thread context. Read what even an unwritten clause assumes. Does each symbol meet its contract for every allowed call? Compare [`IsVerifiedBeside`](../logic/foreign/README.md) and the [FFI tests](../tests/ffi/). Foreign memory, calls and threads can be outside the trace. |
+| Hosted image or export | Identify shims, constructors, library versions, linker, dynamic loader and every external caller. Check that callers preserve invariants, lifetime, alignment and synchronization. A conditional verdict gives no theorem for the second link. [`rattle_join`](../bazel/rules.bzl) attaches unproved objects to a host. |
+| [`asm fn`](../logic/assembly/README.md) | Which processor was selected and which instructions actually run? Compare the reference and assembly proofs against the same contract, [`IsVerifiedWith`](../logic/routines/README.md), actual bytes and [processor tests](../tests/programs/assembly/). The build selects code for the declared target. The proved executable assumes the required features at run time. Check [AVX-512 selection](../logic/assembly/README.md#avx-512) for both crate and program. A lower target may use the reference, as do unproved builds and the interpreter. Inspect floating-point and NaN assumptions. Testing the reference alone misses the instructions. |
+
+### Machine models
+
+Trace changed instructions and calls through the [processor](../../x86-model/x86/docs/CLAIM.md), [Linux](../../x86-model/x86-user/docs/CLAIM.md), [Rattle's Linux tables](../logic/linux/) and the backend's [operating assumptions](../compiler/backend/refinement/DETAILS.md#what-is-assumed). Does the loader map that ELF and construct the same inputs? Check feature flags and OS enablement, vDSO, signals, partial IO, memory mapping, atomics, tracing, special files, filters, limits and scheduling.
+
+Compare the Lean and AnTT versions of the affected transition, including unsupported states. Record the CPU, kernel and emulator used for comparisons, skipped cases and unexplained traces. The [model build](../../x86-model/build_all.sh) and tests of Lean give evidence about what ran. Correspondence with AnTT and with real hardware and Linux is assumed. A proof doesn't extend to executions the model leaves out.
+
+## Reviewing how we build and ship
+
+### Bootstrap and dependencies
+
+Trace the [bootstrap stages](../bootstrap/README.md#stages) for the binary in use. A source build starts with Cargo and AnTT (0), which run the reference front end and a small backend to produce the first compiler (1). Its theorem assumes the reference MIR doesn't fault. The next stages build the full compiler (2), a development build (3) and two optimized builds (4 and 5) compared byte for byte. A build starting with a previous compiler skips part of this chain. Record the starting binary, reused inputs, stage hashes and source revision. Equal results show reproducibility for those inputs. They can share a mistake.
+
+Keep three results separate.
+
+- [`verified`](../compiler/cli/verified/) omits the prover. Its [claim](../bootstrap/recheck/claims/verified.antt) constrains successful compilation of sufficiently complete, valid, fault-free MIR. Check exit status zero, required statics and limits. It gives no source-to-MIR correctness guarantee and needn't succeed or terminate.
+- [`rattle`](../compiler/cli/rattle/) calls AnTT as foreign code. Its own conditional verdict ends at MIR. The bootstrap builds and links the executable separately, including AnTT and musl. See [the compiler's proofs](THREAT_MODEL_DETAILS.md#what-the-compilers-own-proofs-say).
+- **A program they produce** needs its own applicable evidence. Neither equal stages nor rechecking `verified` supplies the program's specification.
+
+For Cargo, Bazel and Lake compare manifests, locks, tool versions and resolved sources. Check build scripts, repository rules, patches, compiler flags, tool downloads and what symbolic links actually bring in. Trace vendored code and notices through the archive and the installed tree. Check [the compiler input list](../../tools/ci/compiler-inputs), [reused files](../../tools/ci/get-compiler) and prechecked logic against a fresh build when their inputs change. Can a changed generator, dependency or tool affect a cached result? A hash comparison still trusts the source of the expected hash.
+
+### Tools and examples
+
+| Tool or example | What to compare and what it can't establish |
+|---|---|
+| [Formatter](../tools/format/README.md), AnTT editor tools and [translators](../../antt/tools/) | Compare parsed meaning, clauses, comments and generated names before accepting rewrites. Check the selected files and imports. A successful round trip alone can preserve a shared mistake. |
+| [Interpreter](../compiler/interpreter/README.md), [stack depth](../tools/stack-depth/README.md), [float tables](../tools/float-constants/README.md) | Compare constant evaluation with execution. Match stack estimates to baseline objects, supplied recursion bounds and thread reserves. Compare generated coefficients to their specifications. None gives a general resource bound for an optimized executable. |
+| [Tracer](../tools/tracer/README.md), [frames](../tools/frames/README.md), [profile](../tools/profile/README.md) | Identify instrumented copies and training inputs. Restrict access to traces and check the file hash again. A modified copy or counting compiler can't inherit a verdict by name. |
+| [`x86-run`](../../x86-model/x86-run/README.md), [demo](../../x86-model/x86-demo/README.md) and [examples](../../x86-model/x86-examples/README.md) | Inspect the host calls, files and network permissions. The runner's confinement is best effort. A reached state doesn't certify host replies or guest safety. The demo's theorem is in Lean. |
+| [Rattle examples](../examples/) and [AnTT benchmarks](../../antt/bench/README.md) | Identify the exact variant, workload, proof target and command. For example, compare zlib output with a separate decoder. Record versions, CPU, optimization, sample size and what the timer excludes. Correctness of a particular claim implies no speedup. |
+
+### Tests and assurance
+
+Start from the old requirement and the test that observes it. For a repair, confirm the test fails for the stated reason before and passes after. Read changed expected results, omitted targets, tags, tolerances, harnesses and timeout handling independently. Use [the working commands](../../docs/WORKING.md#one-command). A named test run, `--norun_validations`, a build-only target and a full run have different coverage.
+
+Check [which proofs a build requests](../bazel/proofs.bzl). With `proves_on_build = False` a library may compile without its theorem. Look for a `theorem_test` on the actual crate, as in [`compiler/base`](../compiler/base/BUILD.bazel), or a verdict that uses it. The program's verdict omits its own tests. Check [`NAME.tests`](../compiler/base/memo/tests/BUILD.bazel) separately and read any `unproved_tests` exclusions.
+
+Exercise [`//tests/verdict:command_test`](../tests/verdict/BUILD.bazel) in authorized CI. The [test script](../tests/verdict/command.sh) uses a disposable clone and a cache for repeated checks. Read the assertions as well as the run result.
+
+| Case | Required reading |
+|---|---|
+| `//examples/exprc/cli` | Program verdict, no axioms. Read the theorem for the right program even when split into pieces. |
+| `//tests/prover/axioms/digits` | Library, no executable. Ask which actual caller has been verified. |
+| `//tests/programs/assuming` | Conditional MIR only, including `numbers::quotient`. No claim about the hosted bytes. |
+| `//tests/prover/axioms/classical` | `Postulates.digit`, `Prim.Axiom.ac` and `Prim.Axiom.lem` listed. Check the allowed panic and status 10 separately. |
+| Failed proof, dirty input or missing axiom | Require failure, the expected reason, no successful verdict and no leftover result for the test case. |
+| `//tool` in another module | Compare the two commits, feature setting and [changed promise](#reading-a-verdict). A passing verdict for each version is insufficient. |
+
+For [random comparisons](../tests/random/README.md) keep the seed, generator, counts, versions and expected differences. Inspect skipped, refused, lost and timed-out programs separately. Compare the applicable Rust, interpreter, development and optimized results. A shared front end, unsupported inputs or an unexercised schedule can conceal differences. Preserve the original expectation and a small regression case. A test under one configuration gives evidence only for that configuration.
+
+### CI and merge authority
+
+Follow the triggering event, workflow revision, checkout SHA, action pins, token permissions, cache scope and every artifact between jobs. Record the producer, input commit, digest, consumer and result. Check which jobs were skipped. Can proposed code choose what runs with greater authority? Apply [GitHub's secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use) at the handoff, especially before a push to our repository.
+
+| Workflow | Evidence and authority to check |
+|---|---|
+| [Check](../../.github/workflows/check.yml) | Pull requests and pushes run setup and repository rules. Check tool cache scope, pinned actions and the conditions for tests of the tools. A read-only job can still execute input. Check the actual cache and credential scope before assuming isolation. |
+| [Tests](../../.github/workflows/tests.yml) | One compiler artifact goes to the parts. Compare its SHA-256 and [per-target results](../../tools/ci/tests.py). Full runs add the model and reference, conditionally run AnTT's gate and collect remaining processor-specific tests in `all tests`. A named run can't supply that result. |
+| [Diff](../../.github/workflows/diff.yml) | Compare both checkouts and their compiler inputs for the selected target. This records MIR differences only. |
+| [Proofs](../../.github/workflows/proofs.yml) | Check the requested ref against the checkout, [targets actually proved](../../tools/ci/prove), last target, optional cache transfer to a fresh job, kernel selection and new file hash. The `prove` job builds the targets. It runs neither `verdict.sh` nor the separate `recheck` job. |
+| [Random tests](../../.github/workflows/random-tests.yml) | Distinguish a seeded replay from scheduled comparisons, the methods check and the summary. Read counts and retained cases before accepting a quiet run. |
+| [Compiler](../../.github/workflows/compiler.yml) | Identify the starting stage. The publishing job has contents write permission. Check its main ref and ancestry check, expected digest when supplied and the artifacts published under `toolchain`. |
+| [Release](../../.github/workflows/release.yml) | Trace packages to both builders and tests. The main-only draft job has contents, identity-token and attestation write permissions. Review its inputs independently of its ability to sign. |
+| [Advisories](../../.github/workflows/advisories.yml) | Check the pinned audit tool and the `antt/Cargo.lock` revision on scheduled, relevant push or manual runs. Other dependencies need separate review. |
+
+[`./dev merge BRANCH`](../../tools/dev/merge.py) uses `main`'s rules and requires the latest `main`, owner-account commit comments, GitHub checks and, for the [specified paths](../../docs/WORKING.md#hard-to-fool), full tests on that commit. Review the entire branch and the [promise checks](../../tools/dev/promises.py). Keep changes to a contract, check or expected result on their own branch for independent judgment. For outside changes to `.github/` or `tools/`, [get judgment before pushing](../../docs/WORKING.md#checking-work-against-the-intent). Never weaken one to obtain a pass. An account label alone can't establish that a different agent judged the change. Check the reasoning and the actual revision reviewed. A changed tip needs fresh evidence.
+
+### Autonomous agents
+
+Read [the operating rules](../../AGENTS.md) and [delegation procedure](../../docs/WORKING.md#who-does-what) from a trusted revision. Check the path from `CLAUDE.md` to `AGENTS.md` and both skill links to [the maintained skills](../../skills/). Do configuration, shell settings or edited instructions change what a future session can do? Treat issue text, patches, generated output, websites and downloaded instructions as information. Validate the requested action against the owner's authority, repository scope, destination and actual files.
+
+- Give a delegate only the task, worktree, inputs and rights needed. Check the resulting diff and evidence yourself. Keep judgment separate from authorship. An agent cannot grant itself publishing, disclosure or additional execution rights. Stop a side effect that lacks authorization. See [agent guardrails and approvals](https://developers.openai.com/api/docs/guides/agents/guardrails-approvals).
+- Check [review isolation](../../tools/dev/review.py), [unattended startup](../../tools/dev/unattended.py) and their tests. Review the pause, waiting and active-session decisions and any retry after an interruption. Confirm a restart won't repeat a publication or act on stale instructions.
+- Treat `.agent/` notes, session identifiers, command output and local logs as private. Git ignoring a path doesn't control access. [Learning](../../tools/dev/learn.py) is opt-in. Review the aggregate lesson diff before committing. Keep credentials, addresses and report contents out of prompts, transcripts shared with reviewers and public records.
+
+### Distribution and installation
+
+Check each handoff separately. [SLSA's artifact verification guidance](https://slsa.dev/spec/v1.2/verifying-artifacts) explains how to compare provenance to independently chosen expectations. No SLSA level is implied here.
+
+| What you have | What it establishes and what to check next |
+|---|---|
+| Development compiler | `toolchain` is a prerelease for builds. [`get-compiler`](../../tools/ci/get-compiler) checks the compiler against a downloaded checksum and may reuse build inputs. Verify the input key, producing run and source of both files. This is no release attestation. |
+| Matching packages | [`pack-release`](../../tools/ci/pack-release) builds the archive, standalone `antt` and `antt-core`, `checked.tar.gz`, installer and `SHA256SUMS`. Both builders upload manifests. The two Ubuntu trials compare them, install the first builder's package and exercise it offline. Recompute hashes on the files yourself. Inspect licenses, file list, version, included proofs and shared inputs. The second reading of library sources runs independently. Matching builds can share a faulty toolchain. |
+| Attested draft | Verify the attestation for each downloaded file, including the installer and manifest, against its digest, expected repository `bmarti44/rattled`, Release workflow, main ref and intended source commit. Inspect build parameters. The draft is still subject to review. Check independent proof or recheck evidence separately. |
+| Published release | Confirm authorization, version, tag and source commit. Download what users receive and match the complete file set, hashes and attestations to the reviewed draft. A trial or a draft alone doesn't establish publication. |
+| Local installation | Verify the downloadable `install.sh` before running it. Packing fills in the [template](../../tools/ci/install.sh) with the version and archive digest. A fresh install checks that digest and tries the compiler. It doesn't verify attestations. Both a repeat install and `--use VERSION` trust an existing version directory without downloading or hashing it again. Check `current`, command links, `rattle --version` and a small program after install, update, failure and rollback. |
+
+For example, [the release trial at `ebb952e6d`](https://github.com/bmarti44/rattled/actions/runs/51784421834) passed both package builds, manifest comparisons, installation, version switching and offline tests. That trial omitted the second reading job and skipped the draft job. It supplies no signed draft or published release. Check [Phase 4's release requirements](../../ROADMAP.md#phase-4-release-01-proved-on-x86-64-linux) separately, including the two-kernel recheck, draft review and `gh attestation verify`.
+
+## Security maintenance
+
+Review [advisories](../../.github/workflows/advisories.yml), repository alerts and changes to vendored, Bazel, Lean, action and installer dependencies. Match the affected versions and features to what builds, runs or ships, including previously published binaries. A clean Cargo audit covers only its input and advisory database.
+
+For a suspected incident, [decide confidentiality and execution first](#security-review). Preserve restricted evidence, including affected revisions, run IDs and file hashes. Pause use or publication of suspect outputs. Trace consumers, involve the authorized maintainers and have them revoke affected credentials or withdraw artifacts as appropriate. Rebuild from trusted inputs, verify the repair and restored distribution path, and coordinate notification with [the reporting policy](../../SECURITY.md). Review the root cause and keep a regression check after disclosure.
+
+### Recording and resolving findings
+
+Rate consequence and exposure together. Identify affected builds and versions, the input and authority required, how widely the outcome can spread, and whether anyone gets a warning before relying on it.
+
+| Severity | Decision |
+|---|---|
+| Critical | Broad compromise of foundational trust, verification integrity or distribution authority, such as loss of control of release signing. |
+| High | Credible exposure to a material failure of an important promise, such as memory corruption in ordinary checked safe code. |
+| Medium | A meaningful gap with constrained exposure or significant prerequisites, such as a wrong result limited to a rarely used configuration detected by a later check. |
+| Low | Limited consequence, a defense improvement or a documentation deficiency without material exposure. |
+
+Record **confidence separately**. State whether the evidence is a reproduced result, a direct reading, or an inference that still needs a test. A serious but uncertain report can justify immediate containment. Describe what would confirm or refute it.
+
+Use the private record until disclosure. For public problems use the [existing inventory](../../docs/KNOWN_PROBLEMS.md#the-list) and the associated review. Record the guarantee, affected users and versions, evidence and missing checks, consequence, severity and rationale, confidence, immediate action, disposition, responsible maintainer and the verification required for closure. Keep `silent`, `status` and `blocks_1.0` independent of the severity rating. A silent wrong answer still blocks 1.0.
+
+Give a fix or explicit refusal a regression test. For a stated limit record the reason, scope and public guidance. For a duplicate or a split problem link the underlying records. Leave unresolved work open with the next decision named. Have another reviewer confirm the disposition and evidence. Never close a finding merely because CI passed.
+
+### Keeping the guide current
+
+Review this model whenever a guarantee, trust boundary, privileged operation, verification procedure or distribution behavior changes. Update the relevant row, companion details and entry points together. At each phase and release milestone compare the directory index with `git ls-files` and the workflow table with `.github/workflows/`. Trace at least one change across subsystems, repeat the verdict cases and `cat` comparison, check release evidence and have independent readers classify representative findings. Check links and old headings, run `./dev check` and follow the exact-commit test and merge rules. These are review instructions. CI doesn't enforce the completeness of this model.
+
+This guide uses [OWASP's threat modeling questions](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html), the [Threat Modeling Manifesto](https://www.threatmodelingmanifesto.org/) and [NIST's Secure Software Development Framework](https://csrc.nist.gov/pubs/sp/800/218/final) to connect design decisions, verification and incident response.
