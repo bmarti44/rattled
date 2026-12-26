@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# What the library says of an ARM64 processor.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//library/std")
