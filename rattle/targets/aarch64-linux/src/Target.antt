@@ -1,0 +1,15 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The target of this compiler: ARM64 Linux, with pages of 4 KiB. It isn't whole yet.
+
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Target use Target, x86_64
+
+-- Its sizes, alignments and byte order are those of x86-64, and the semantics asks for nothing else.
+abbrev pub the_target : Target
+the_target = x86_64
+
+-- In bytes.
+abbrev pub page_size : ℕ
+page_size = the_target.page_size
