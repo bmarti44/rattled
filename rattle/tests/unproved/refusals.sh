@@ -67,7 +67,7 @@ refuses 'takes `--incremental`' verdict --incremental
 # A release has a file beside the compiler that names it.
 mkdir release
 cp -L "$rattle" release/rattle
-[[ $(release/rattle --version) == "rattle for x86_64-linux, a development build" ]]
+[[ $(release/rattle --version) == "rattle for $(uname -m)-linux, a development build" ]]
 echo "rattled 0.0.1" > release/VERSION
 [[ $(release/rattle --version) == "rattled 0.0.1" ]]
 rm -r release
