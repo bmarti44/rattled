@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- What a `Measure` knows.
 
@@ -14,6 +15,7 @@ from Rattle.object.specs.Object use Definition
 from RattleLemmas.Lists use flat_map, sum_by
 from RattleLemmas.Quantifiers use All
 from RattleOwnership.References use RefValue as Bor
+from RattleTarget.Target use page_size
 from native.List use get_or, length, take
 from std.List use List, map
 from std.Path use ◌≡◌
@@ -39,7 +41,7 @@ pub record AreSizesOf (sizes : Sizes) (definitions : List Definition) : Type 0 w
   pub each : (section : Section) → size_in sizes section ≡ room_for_all section definitions
   pub in_total : total sizes ≡ sum_by (λ it. footprint it.contents) definitions
   pub align_is_least : (bound : ℕ)
-      → 4096 ≤ bound
+      → page_size ≤ bound
       → All (λ it. align_of it.contents ≤ bound) definitions
       → sizes.align ≤ bound
   pub are_counted : (k : ℕ) (default : Definition)

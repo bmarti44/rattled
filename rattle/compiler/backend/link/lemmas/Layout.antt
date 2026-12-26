@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- How the sizes and slots grow.
 
@@ -21,6 +22,7 @@ from RattleLemmas.Proofs.Lists.Sums use sum_by-append, sum_by-push
 from RattleLemmas.Proofs.Quantifiers use All-push
 from RattleLemmas.Quantifiers use All
 from RattleLists.Ends use map_next
+from RattleTarget.Target use page_size
 from native.List use
     drop, get_or, get_or-append, get_or-map_of_lt, length, length-append, length-map,
     length-take_of_le, take, take-append_of_le, take_of_length-le
@@ -62,7 +64,7 @@ mod _ {old : Sizes} {before : List Definition} (sizes_of : AreSizesOf old before
   last_is_inside = omega only (length-append before [ added ])
 
   largest_is_least : (bound : ℕ)
-      → 4096 ≤ bound
+      → page_size ≤ bound
       → All (λ it. align_of it.contents ≤ bound) (before ++ [ added ])
       → max old.align (align_of added.contents) ≤ bound
   largest_is_least bound is_page all =
@@ -74,7 +76,7 @@ mod _ {old : Sizes} {before : List Definition} (sizes_of : AreSizesOf old before
             (all (length before) added last_is_inside))
 
   pub has_no_room :
-      max_footprint + 4096
+      max_footprint + page_size
         < total old + footprint added.contents + max old.align (align_of added.contents)
       → ¬ CanLayOut (before ++ [ added ])
   has_no_room is_full whole = omega only (is_full, whole.fits, sizes_of.in_total,

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- Powers of two, and padding up to them.
 
@@ -8,6 +9,7 @@ from Rattle.link.specs.Internal.Sections use padding_at
 from Rattle.link.specs.Link use IsAlignment
 from RattleLanguage.Proofs.Usable.Conditions use IsPowerOfTwo
 from RattleLanguage.Proofs.Usable.Numbers use factor_is_power, power_divides, round_up_is_multiple
+from RattleTarget.Target use page_size
 from native.Bits use bit_and-two-pow-sub-one
 from native.Nat use
     div-add-mod, dvd-add, dvd-sub, dvd_of_mod-eq-zero, dvd_trans, le_of_dvd, mod-eq-zero_of_dvd,
@@ -41,8 +43,8 @@ pub divides_more :
 divides_more less more is_less is_more below =
     aligned_for_less more less more is_less is_more below (mod_self more)
 
-pub is_pages : (align : ℕ) → IsAlignment align → 4096 ≤ align → align % 4096 ≡ 0
-is_pages align = divides_more 4096 align (omega, refl)
+pub is_pages : (align : ℕ) → IsAlignment align → page_size ≤ align → align % page_size ≡ 0
+is_pages align = divides_more page_size align (omega, refl)
 
 pub aligned-add : (a b align : ℕ) → a % align ≡ 0 → b % align ≡ 0 → (a + b) % align ≡ 0
 aligned-add a b align first second =

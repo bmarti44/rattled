@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- Where each section is, and how much of it an item takes.
 
@@ -15,6 +16,7 @@ from Rattle.object.specs.Object use Definition
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use Cache, Code, Constant, ThreadLocal, Variable, Zeroed
 from RattleLemmas.Lists use sum_by
+from RattleTarget.Target use page_size
 from native.Bool use eqb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true
@@ -48,14 +50,14 @@ abbrev pub room_for_all : Section → List Definition → ℕ
 room_for_all section definitions = sum_by (λ it. room_in section it.contents) definitions
 
 abbrev pub in_pages : (size : ℕ) → ℕ
-in_pages size = (size / 4096 + 1) * 4096
+in_pages size = (size / page_size + 1) * page_size
 
 unfoldable pub padding_at : (address align : ℕ) → ℕ
 padding_at address align = (align - address % align) % align
 
 unfoldable pub moved : Widest → (slot : ℕ) → ℕ
 moved widest slot =
-    let spare = widest.align - 4096 in
+    let spare = widest.align - page_size in
     cond (ltb slot widest.slot) (slot + (widest.room - spare))
       (cond (eqb slot widest.slot) 0 (slot - spare))
 
@@ -79,7 +81,7 @@ mod _ (sizes : Sizes) where
 
   abbrev pub start_of : Section → ℕ
   start_of section =
-      let pointers : ℕ = 4096 in
+      let pointers : ℕ = page_size in
       let rodata = pointers + in_pages sizes.pointers in
       let text = rodata + in_pages sizes.rodata in
       let variables = text + in_pages sizes.text in
@@ -121,10 +123,10 @@ mod _ (sizes : Sizes) where
       + sizes.thread_locals
 
   abbrev pub padded_total : ℕ
-  padded_total = total + 8 * 4096
+  padded_total = total + 8 * page_size
 
   abbrev pub IsEmpty : Type 0
-  IsEmpty = (total ≡ 0) × (sizes.align ≡ 4096)
+  IsEmpty = (total ≡ 0) × (sizes.align ≡ page_size)
 
 pub record Grows (old : Sizes) (added : Contents) (new : Sizes) : Type 0 where
   pub each : (section : Section) → size_in new section ≡ size_in old section + room_in section added

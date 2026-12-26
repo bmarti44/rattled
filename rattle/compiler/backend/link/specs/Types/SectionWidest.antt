@@ -1,8 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 from Prim.Native.Nat use ℕ as Of-u64, ◌+◌, ◌≤◌
 from Rattle.link.specs.Link use IsAlignment, max_footprint
+from RattleTarget.Target use page_size
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use refl, ◌≡◌
 
@@ -12,14 +14,14 @@ pub record Widest : Type 0 where
   pub room : Of-u64
   pub fits :
       IsAlignment align
-      × (4096 ≤ align)
-      × (align ≤ room + 4096)
+      × (page_size ≤ align)
+      × (align ≤ room + page_size)
       × (slot + room ≤ max_footprint)
       × (room ≡ 0 → slot ≡ 0)
 
 abbrev pub fallback : Widest
 fallback = record {
-  align = 4096;
+  align = page_size;
   slot = 0;
   room = 0;
   fits = ((omega, refl), omega, omega, omega, λ _. refl);
@@ -28,8 +30,8 @@ fallback = record {
 abbrev pub Holds : (align slot room : Of-u64) → Type 0
 Holds align slot room =
     IsAlignment align
-    × (4096 ≤ align)
-    × (align ≤ room + 4096)
+    × (page_size ≤ align)
+    × (align ≤ room + page_size)
     × (slot + room ≤ max_footprint)
     × (room ≡ 0 → slot ≡ 0)
 

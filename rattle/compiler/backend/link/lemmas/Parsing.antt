@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- How the model's ELF parser reads our headers.
 
@@ -15,6 +16,7 @@ from Rattle.link.specs.Loading use file_of
 from Rattle.link.types use elf-format-Segment as Segment
 from RattleLemmas.Digits use to_le_bytes
 from RattleLemmas.Widths use w32, w64
+from RattleTarget.Target use page_size
 use X86.Base.Bits
 from X86.Init use none, some, ◌||◌
 use X86.Std.BitVec
@@ -121,14 +123,16 @@ read_segment {offset} s small has =
 -- ## The whole file
 
 pub record AreInOrder (bounds : Bounds) : Type 0 where
-  pub are_pages : (bounds.text % 4096 ≡ 0) × (bounds.variables % 4096 ≡ 0)
+  pub are_pages : (bounds.text % page_size ≡ 0) × (bounds.variables % page_size ≡ 0)
   pub increase :
-      (4096 < bounds.text)
+      (page_size < bounds.text)
       × (bounds.text < bounds.variables)
       × (bounds.variables < bounds.zeros)
       × (bounds.zeros ≤ bounds.end)
-  pub fits : (bounds.end + 4095) / 4096 * 4096 + (bounds.align - 4096) ≤ MAX_IMAGE_BYTES
-  pub aligns : IsAlignment bounds.align × (bounds.align % 4096 ≡ 0)
+  pub fits :
+      (bounds.end + (page_size - 1)) / page_size * page_size + (bounds.align - page_size)
+      ≤ MAX_IMAGE_BYTES
+  pub aligns : IsAlignment bounds.align × (bounds.align % page_size ≡ 0)
 
 abbrev pub loaded_segments : Bounds → List Elf.Segment
 loaded_segments bounds =
@@ -141,7 +145,7 @@ parsed bounds entry = record {
   entry = entry;
   segments = loaded_segments bounds;
   emptySegments = [];
-  alignments = [ bounds.align, 4096, 4096 ];
+  alignments = [ bounds.align, page_size, page_size ];
   phdr = 64;
   phnum = 7;
   executableStack = false;

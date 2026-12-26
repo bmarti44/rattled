@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- Sections don't overlap, and each item is in one of them.
 
@@ -19,6 +20,7 @@ from Rattle.link.types use Tables, Text, ThreadLocals, section-Section as Sectio
 from Rattle.object.specs.Contents use align_of
 from Rattle.object.specs.Types.Contents use Contents
 from RattleLemmas.Tests use IsTrue, MatchBool
+from RattleTarget.Target use page_size
 from std.Bool use true
 from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
 from std.Path use refl, ◌≡◌
@@ -27,7 +29,7 @@ pub sections_are_apart : (sizes : Sizes) (a b : Section)
     → (a ≡ b) ⊎ (end_of sizes a ≤ start_of sizes b) ⊎ (end_of sizes b ≤ start_of sizes a)
 sections_are_apart sizes a b = grind_qf
 
-pub start_of-first : (sizes : Sizes) (section : Section) → 4096 ≤ start_of sizes section
+pub start_of-first : (sizes : Sizes) (section : Section) → page_size ≤ start_of sizes section
 start_of-first sizes section = grind_qf
 
 pub end_of-last : (sizes : Sizes) (section : Section) → end_of sizes section < locals_end sizes
@@ -77,7 +79,7 @@ slot_address-cases _ ThreadLocals _ = inl refl
 slot_address-cases _ _ _ = inr refl
 
 pub moved-cases : (widest : Widest) (slot : ℕ)
-    → let spare = widest.align - 4096 in
+    → let spare = widest.align - page_size in
       ((slot < widest.slot) × (moved widest slot ≡ slot + (widest.room - spare)))
       ⊎ ((slot ≡ widest.slot) × (moved widest slot ≡ 0))
       ⊎ ((widest.slot < slot) × (moved widest slot ≡ slot - spare))
@@ -89,10 +91,11 @@ first_local-aligned sizes =
     padding_aligns (start_of sizes ThreadLocals) sizes.widest.align sizes.widest.fits.0.0
 
 pub first_local-near :
-    (sizes : Sizes) → first_local sizes + 4096 ≤ start_of sizes ThreadLocals + sizes.widest.align
+    (sizes : Sizes)
+    → first_local sizes + page_size ≤ start_of sizes ThreadLocals + sizes.widest.align
 first_local-near sizes =
     let (is_alignment, is_large, _, _, _) = sizes.widest.fits in
     omega only (padding_is_less (start_of sizes ThreadLocals) sizes.widest.align is_alignment.0,
       is_pages sizes.widest.align is_alignment is_large,
-      aligned_for_less (first_local sizes) 4096 sizes.widest.align (omega, refl) is_alignment
+      aligned_for_less (first_local sizes) page_size sizes.widest.align (omega, refl) is_alignment
         is_large (first_local-aligned sizes))
