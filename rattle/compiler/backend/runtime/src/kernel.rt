@@ -18,6 +18,9 @@ use object::Code;
 /// Whether a program may have foreign code.
 pub const HAS_FOREIGN_CODE: bool = true;
 
+/// Its name, as `--version` says it.
+pub const TARGET: &str = "x86_64-linux";
+
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = true;
 
