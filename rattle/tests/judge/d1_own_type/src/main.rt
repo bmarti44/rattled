@@ -1,0 +1,44 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::cell::Cell;
+use std::marker::PhantomData;
+use std::process::ExitCode;
+
+mod lib {
+    use std::marker::PhantomData;
+    /// # Safety
+    ///
+    /// `T` has to be `u8`.
+    pub unsafe trait Same { type T; }
+    unsafe impl Same for () { type T = u8; }
+    pub trait Has { type C: Same; }
+    pub struct Tag<K>(PhantomData<K>);
+    // SAFETY: `K::C` shows it.
+    unsafe impl<K: Has> Same for Tag<K> { type T = <K::C as Same>::T; }
+    pub fn view<C: Same<T = X>, X>(x: &X) -> &u8 { unsafe { &*(x as *const X as *const u8) } }
+    pub fn seen<C: Same<T = X>, X>(_: C, x: &X) -> &u8 { view::<C, X>(x) }
+    pub struct Short<X>(PhantomData<X>);
+    // SAFETY: Only `short` makes one, of a type that shows the same.
+    unsafe impl<X> Same for Short<X> { type T = X; }
+    pub fn short<F: Fn() -> R, R: Same<T = X>, X>(_: F) -> Short<X> { Short(PhantomData) }
+}
+use lib::{Has, Same, Tag, view};
+struct S;
+struct Key<K>(PhantomData<K>);
+trait A { type M<U: A>: Same<T = Cell<u8>>; }
+impl<U: A> Has for Key<U> { type C = U::M<U>; }
+impl A for S { type M<U: A> = Tag<Key<U>>; }
+fn by<U: A>(x: &Cell<u8>) -> &u8 { view::<U::M<U>, Cell<u8>>(x) }
+
+fn main() -> ExitCode {
+    let cell = Cell::new(7);
+    let seen: &u8 = by::<S>(&cell);
+    let first = *seen;
+    cell.set(42);
+    println!("a `&u8` first reads {first}, and then {}", *seen);
+    ExitCode::from(*seen)
+}

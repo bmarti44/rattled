@@ -1,0 +1,43 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::cell::Cell;
+use std::marker::PhantomData;
+use std::process::ExitCode;
+
+mod lib {
+    use std::marker::PhantomData;
+    /// # Safety
+    ///
+    /// `Self` is an `Eq<A, A>`, or a type whose `Ends` is one.
+    pub unsafe trait Shown: Ends {}
+    pub trait Ends { type From; type To; }
+    pub struct Eq<A, B>(PhantomData<(A, B)>);
+    impl<A, B> Ends for Eq<A, B> { type From = A; type To = B; }
+    unsafe impl<A> Shown for Eq<A, A> {}
+    pub trait Has { type C: Shown; }
+    pub struct Tag<K>(PhantomData<K>);
+    impl<K: Has> Ends for Tag<K> { type From = <K::C as Ends>::From; type To = <K::C as Ends>::To; }
+    // SAFETY: `K::C` shows it.
+    unsafe impl<K: Has> Shown for Tag<K> {}
+    pub fn view<C: Shown + Ends<From = X, To = Y>, X, Y>(x: &X) -> &Y { unsafe { &*(x as *const X as *const Y) } }
+}
+use lib::{Ends, Has, Shown, Tag, view};
+struct S;
+struct Key<K>(PhantomData<K>);
+trait A { type M<U: A>: Shown + Ends<From = Cell<u8>, To = u8>; }
+impl<U: A> Has for Key<U> { type C = U::M<U>; }
+impl A for S { type M<U: A> = Tag<Key<U>>; }
+fn by<U: A>(x: &Cell<u8>) -> &u8 { view::<U::M<U>, Cell<u8>, u8>(x) }
+
+fn main() -> ExitCode {
+    let cell = Cell::new(7);
+    let seen: &u8 = by::<S>(&cell);
+    let first = *seen;
+    cell.set(42);
+    println!("a `&u8` first reads {first}, and then {}", *seen);
+    ExitCode::from(*seen)
+}

@@ -1,0 +1,27 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+trait Backend: Sized {
+    type Code;
+    type Error: Send + 'static;
+    fn fail(code: u8) -> Self::Error;
+}
+enum Error<B: Backend> { Closed, Code(B::Code) }
+struct Pg;
+impl Backend for Pg {
+    type Code = u8;
+    type Error = Error<Pg>;
+    fn fail(code: u8) -> Error<Pg> { if code == 0 { Error::Closed } else { Error::Code(code) } }
+}
+fn run<B: Backend>(code: u8) -> Result<u8, B::Error> { if code > 1 { Err(B::fail(code)) } else { Ok(code) } }
+fn main() {
+    let error = std::thread::spawn(|| run::<Pg>(5)).join().unwrap();
+    assert!(matches!(error, Err(Error::Code(5))));
+    assert!(matches!(run::<Pg>(1), Ok(1)));
+    assert!(matches!(Pg::fail(0), Error::Closed));
+}

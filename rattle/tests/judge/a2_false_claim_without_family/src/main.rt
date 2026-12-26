@@ -1,0 +1,14 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::cell::Cell;
+trait Shares { type T: Sync; }
+trait System { type Block: Sync + Default; type It: Shares; }
+trait First: System {}
+trait Second: System {}
+trait Both: First + Second {}
+trait Top: Both + System<It: Shares<T = Cell<u8>>> {}
+fn main() {}

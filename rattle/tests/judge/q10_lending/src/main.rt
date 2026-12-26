@@ -1,0 +1,29 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+trait Store { type Buf<'a>: AsRef<[u8]> where Self: 'a; type Next: Store; type Log: Send; fn get(&self) -> Self::Buf<'_>; fn log(&self) -> Self::Log; }
+struct Layer<S>(S);
+impl<S: Store> Store for Layer<S> {
+    type Buf<'a> = S::Buf<'a> where S: 'a;
+    type Next = S;
+    type Log = Vec<u8>;
+    fn get(&self) -> S::Buf<'_> { self.0.get() }
+    fn log(&self) -> Vec<u8> { vec![1] }
+}
+struct Memory(Vec<u8>);
+impl Store for Memory {
+    type Buf<'a> = &'a [u8];
+    type Next = Layer<Memory>;
+    type Log = Vec<u8>;
+    fn get(&self) -> &[u8] { &self.0 }
+    fn log(&self) -> Vec<u8> { Vec::new() }
+}
+fn main() {
+    let store = Layer(Layer(Memory(vec![4, 5])));
+    assert_eq!(store.get().as_ref().len() + store.log().len() + store.0.0.log().len(), 3);
+}

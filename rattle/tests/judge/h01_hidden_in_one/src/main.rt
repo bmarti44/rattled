@@ -1,0 +1,43 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::cell::Cell;
+use std::marker::PhantomData;
+use std::process::ExitCode;
+
+mod lib {
+use std::marker::PhantomData;
+/// # Safety
+///
+/// If this has a value, `X` is `u8`.
+pub unsafe trait IsU8<X> {}
+unsafe impl IsU8<u8> for () {}
+pub trait Leads<X> { type D: IsU8<X>; }
+pub struct Of<F>(PhantomData<F>);
+// SAFETY: `R::D` shows it.
+unsafe impl<F: Fn() -> R, R: Leads<X>, X> IsU8<X> for Of<F> {}
+pub struct Wrap<F>(F);
+impl<F: Fn() -> R, R: Leads<X>, X> Leads<X> for Wrap<F> { type D = Of<F>; }
+pub trait Gives<X> { fn give() -> impl Leads<X>; }
+pub trait Has<X> { type E: Gives<X>; }
+pub struct Other<K>(PhantomData<K>);
+impl<K: Has<X>, X> Gives<X> for Other<K> { fn give() -> impl Leads<X> { Wrap(|| <K::E as Gives<X>>::give()) } }
+pub fn view<C: IsU8<X>, X>(x: &X) -> &u8 { unsafe { &*(x as *const X as *const u8) } }
+pub fn see<L: Leads<X>, X>(_: L, x: &X) -> &u8 { view::<L::D, X>(x) }
+pub fn by<W: Gives<X>, X>(x: &X) -> &u8 { see(W::give(), x) }
+}
+use lib::{Has, Other, by};
+struct Key;
+impl Has<Cell<u8>> for Key { type E = Other<Key>; }
+
+fn main() -> ExitCode {
+    let cell = Cell::new(7);
+    let seen: &u8 = by::<Other<Key>, Cell<u8>>(&cell);
+    let first = *seen;
+    cell.set(42);
+    println!("a `&u8` first reads {first}, and then {}", *seen);
+    ExitCode::from(*seen)
+}

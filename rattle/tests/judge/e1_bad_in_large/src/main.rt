@@ -1,0 +1,56 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::marker::PhantomData;
+use std::sync::{Arc, Mutex};
+
+unsafe trait Stored {}
+unsafe impl Stored for u8 {}
+unsafe impl Stored for u16 {}
+unsafe impl Stored for u32 {}
+unsafe impl Stored for u64 {}
+unsafe impl<T: Stored> Stored for Vec<T> {}
+unsafe impl<T: Stored> Stored for Option<T> {}
+unsafe impl<T: Stored> Stored for Arc<T> {}
+unsafe impl<T: Stored> Stored for Mutex<T> {}
+unsafe impl<T: Stored> Stored for [T; 4] {}
+unsafe impl<A: Stored, B: Stored> Stored for (A, B) {}
+
+pub trait IsEvent<T> { fn code(&self) -> usize; }
+pub struct Runtime;
+pub trait All: Config1 + Config2 + Config3 + Config4 + Config5 + Config6 + Config7 + Config8 + Config9 + Config10 + Config11 + Config12 + Config13 + Config14 + Config15 + Config16 {}
+impl All for Runtime {}
+
+macro_rules! pallet {
+    ($Config:ident, $Event:ident, $code:literal, $($T:ident = $ty:ty),*) => {
+        pub trait $Config: Sized { type Event: IsEvent<Self> + Default; $(type $T: Stored + Send + Sync + Default;)* }
+        pub struct $Event<T>(PhantomData<T>);
+        impl<T> Default for $Event<T> { fn default() -> Self { $Event(PhantomData) } }
+        impl<T: All> IsEvent<T> for $Event<T> { fn code(&self) -> usize { $code } }
+        impl $Config for Runtime { type Event = $Event<Runtime>; $(type $T = $ty;)* }
+    };
+}
+pub struct Tag<K>(PhantomData<K>);
+impl<K> Default for Tag<K> { fn default() -> Self { Tag(PhantomData) } }
+unsafe impl<K: All> Stored for Tag<K> {}
+pallet!(Config1, Event1, 1, T0 = Vec<(u8, u16)>, T1 = Option<Vec<u32>>, T2 = u64, T3 = Arc<u8>, T4 = Mutex<Vec<Vec<u8>>>, T5 = [u16; 4], T6 = Vec<Arc<u16>>, T7 = Vec<u8>);
+pallet!(Config2, Event2, 2, T0 = Option<Vec<u32>>, T1 = u64, T2 = Arc<u8>, T3 = Mutex<Vec<Vec<u8>>>, T4 = [u16; 4], T5 = Vec<Arc<u16>>, T6 = Vec<u8>, T7 = Vec<(u8, u16)>);
+pallet!(Config3, Event3, 3, T0 = u64, T1 = Arc<u8>, T2 = Mutex<Vec<Vec<u8>>>, T3 = [u16; 4], T4 = Vec<Arc<u16>>, T5 = Vec<u8>, T6 = Vec<(u8, u16)>, T7 = Option<Vec<u32>>);
+pallet!(Config4, Event4, 4, T0 = Arc<u8>, T1 = Mutex<Vec<Vec<u8>>>, T2 = [u16; 4], T3 = Vec<Arc<u16>>, T4 = Vec<u8>, T5 = Vec<(u8, u16)>, T6 = Option<Vec<u32>>, T7 = u64);
+pallet!(Config5, Event5, 5, T0 = Mutex<Vec<Vec<u8>>>, T1 = [u16; 4], T2 = Vec<Arc<u16>>, T3 = Vec<u8>, T4 = Vec<(u8, u16)>, T5 = Option<Vec<u32>>, T6 = u64, T7 = Arc<u8>);
+pallet!(Config6, Event6, 6, T0 = [u16; 4], T1 = Vec<Arc<u16>>, T2 = Vec<u8>, T3 = Vec<(u8, u16)>, T4 = Option<Vec<u32>>, T5 = u64, T6 = Arc<u8>, T7 = Mutex<Vec<Vec<u8>>>);
+pallet!(Config7, Event7, 7, T0 = Vec<Arc<u16>>, T1 = Vec<u8>, T2 = Vec<(u8, u16)>, T3 = Option<Vec<u32>>, T4 = u64, T5 = Arc<u8>, T6 = Mutex<Vec<Vec<u8>>>, T7 = [u16; 4]);
+pallet!(Config8, Event8, 8, T0 = Vec<u8>, T1 = Vec<(u8, u16)>, T2 = Option<Vec<u32>>, T3 = u64, T4 = Arc<u8>, T5 = Mutex<Vec<Vec<u8>>>, T6 = [u16; 4], T7 = Vec<Arc<u16>>);
+pallet!(Config9, Event9, 9, T0 = Vec<(u8, u16)>, T1 = Option<Vec<u32>>, T2 = u64, T3 = Arc<u8>, T4 = Mutex<Vec<Vec<u8>>>, T5 = [u16; 4], T6 = Vec<Arc<u16>>, T7 = Vec<u8>);
+pallet!(Config10, Event10, 10, T0 = Option<Vec<u32>>, T1 = u64, T2 = Arc<u8>, T3 = Mutex<Vec<Vec<u8>>>, T4 = [u16; 4], T5 = Vec<Arc<u16>>, T6 = Vec<u8>, T7 = Vec<(u8, u16)>);
+pallet!(Config11, Event11, 11, T0 = u64, T1 = Arc<u8>, T2 = Mutex<Vec<Vec<u8>>>, T3 = [u16; 4], T4 = Vec<Arc<u16>>, T5 = Vec<u8>, T6 = Vec<(u8, u16)>, T7 = Option<Vec<u32>>);
+pallet!(Config12, Event12, 12, T0 = Arc<u8>, T1 = Mutex<Vec<Vec<u8>>>, T2 = [u16; 4], T3 = Vec<Arc<u16>>, T4 = Vec<u8>, T5 = Vec<(u8, u16)>, T6 = Option<Vec<u32>>, T7 = u64);
+pallet!(Config13, Event13, 13, T0 = Mutex<Vec<Vec<u8>>>, T1 = [u16; 4], T2 = Vec<Arc<u16>>, T3 = Vec<u8>, T4 = Vec<(u8, u16)>, T5 = Option<Vec<u32>>, T6 = u64, T7 = Arc<u8>);
+pallet!(Config14, Event14, 14, T0 = [u16; 4], T1 = Vec<Arc<u16>>, T2 = Vec<u8>, T3 = Vec<(u8, u16)>, T4 = Option<Vec<u32>>, T5 = u64, T6 = Arc<u8>, T7 = Mutex<Vec<Vec<u8>>>);
+pallet!(Config15, Event15, 15, T0 = Vec<Arc<u16>>, T1 = Vec<u8>, T2 = Vec<(u8, u16)>, T3 = Option<Vec<u32>>, T4 = u64, T5 = Arc<u8>, T6 = Mutex<Vec<Vec<u8>>>, T7 = [u16; 4]);
+pallet!(Config16, Event16, 16, T0 = Vec<u8>, T1 = Vec<(u8, u16)>, T2 = Option<Vec<u32>>, T3 = u64, T4 = Arc<u8>, T5 = Mutex<Vec<Vec<u8>>>, T6 = [u16; 4], T7 = Tag<Runtime>);
+fn last_event<T: All>(_stored: <T as Config1>::T0) -> usize { <T as Config16>::Event::default().code() }
+fn main() { assert_eq!(last_event::<Runtime>(Default::default()), 16); }

@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::marker::PhantomData;
+trait System { type Header; }
+trait Config: System { type Id; }
+struct Header<T: System>(PhantomData<T>);
+struct Id<T: Config>(PhantomData<T>, Option<Header<T>>);
+struct Runtime;
+impl Config for Runtime { type Id = Id<Runtime>; }
+impl System for Runtime { type Header = Header<Runtime>; }
+fn main() { let id: <Runtime as Config>::Id = Id(PhantomData, None); assert!(id.1.is_none()); }

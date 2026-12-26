@@ -1,0 +1,22 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::marker::PhantomData;
+trait Config: Sized { type Id: Send + Sync + Copy; fn id(raw: u32) -> Self::Id; fn raw(id: Self::Id) -> u32; }
+struct Id<T: Config>(u32, PhantomData<T>);
+impl<T: Config> Clone for Id<T> { fn clone(&self) -> Self { *self } }
+impl<T: Config> Copy for Id<T> {}
+#[derive(Clone, Copy)]
+struct Runtime;
+impl Config for Runtime {
+    type Id = Id<Runtime>;
+    fn id(raw: u32) -> Id<Runtime> { Id(raw, PhantomData) }
+    fn raw(id: Id<Runtime>) -> u32 { id.0 }
+}
+fn twice<T: Config>(raw: u32) -> u32 { let id = T::id(raw); T::raw(id) + T::raw(id) }
+fn main() { assert_eq!(twice::<Runtime>(4), 8); }

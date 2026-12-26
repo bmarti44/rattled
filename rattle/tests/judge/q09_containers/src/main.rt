@@ -1,0 +1,31 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+trait Config: Sized + 'static {
+    type Key: Send + Sync + Copy + Ord;
+    type Map: Send + Sync + 'static;
+    type Job: Send + 'static;
+    fn map(key: Self::Key) -> Self::Map;
+}
+struct Entry<T: Config> { key: T::Key, seen: Mutex<u8> }
+struct Runtime;
+impl Config for Runtime {
+    type Key = u8;
+    type Map = Arc<BTreeMap<u8, Vec<Entry<Runtime>>>>;
+    type Job = Box<dyn Fn(&Entry<Runtime>) -> u8 + Send>;
+    fn map(key: u8) -> Self::Map { let mut map = BTreeMap::new(); map.insert(key, vec![Entry { key, seen: Mutex::new(2) }]); Arc::new(map) }
+}
+fn main() {
+    let map = Runtime::map(3);
+    let job: <Runtime as Config>::Job = Box::new(|entry| entry.key + *entry.seen.lock().unwrap());
+    let other = map.clone();
+    assert_eq!(std::thread::spawn(move || job(&other[&3][0])).join().unwrap(), 5);
+    assert_eq!(map.len(), 1);
+}

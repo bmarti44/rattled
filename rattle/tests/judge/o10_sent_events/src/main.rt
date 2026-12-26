@@ -1,0 +1,31 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
+use std::thread::spawn;
+
+trait Hash: Send + Sync + Copy + 'static {}
+impl Hash for u32 {}
+trait Config: Sized + Send + Sync + 'static {
+    type Hash: Hash;
+    type Event: Send + Sync + 'static;
+    type Queue: Send + 'static;
+    type Next: Config;
+}
+struct Event<T: Config>(T::Hash, Option<Box<Event<T>>>);
+struct Runtime;
+impl Config for Runtime {
+    type Hash = u32;
+    type Event = Vec<Event<Runtime>>;
+    type Queue = Option<Sender<Arc<Event<Runtime>>>>;
+    type Next = Runtime;
+}
+struct Shared<T: Config>(Arc<T::Event>, T::Queue);
+fn send<T: Config>(it: Shared<T>) -> usize where T::Event: AsRef<[Event<T>]> { spawn(move || { let Shared(all, _) = it; (*all).as_ref().len() }).join().unwrap() }
+fn main() { assert_eq!(send::<Runtime>(Shared(Arc::new(vec![Event(1, None)]), None)), 1); }

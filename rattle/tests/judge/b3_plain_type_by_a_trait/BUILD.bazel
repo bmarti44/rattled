@@ -1,0 +1,12 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "b3_plain_type_by_a_trait",
+    proved = False,
+    status = 0,
+    optimize_too = True,
+    deps = ["//library/std"],
+)

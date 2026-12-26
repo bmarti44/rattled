@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::cell::Cell;
+use std::process::ExitCode;
+
+use part::{Has, IsU8, Tag, view};
+struct Key;
+impl Has<Cell<u8>> for Key { type C = Tag<Key, Cell<u8>>; }
+
+fn main() -> ExitCode {
+    let cell = Cell::new(7);
+    let seen: &u8 = view::<Tag<Key, Cell<u8>>, Cell<u8>>(&cell);
+    let first = *seen;
+    cell.set(42);
+    println!("a `&u8` first reads {first}, and then {}", *seen);
+    ExitCode::from(*seen)
+}

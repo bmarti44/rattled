@@ -1,0 +1,28 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::sync::Arc;
+use std::thread::spawn;
+trait Config: 'static {
+    type Hash: Send + Sync + Copy;
+    type Event: Send + Sync + 'static;
+    fn event(hash: Self::Hash) -> Self::Event;
+}
+struct Event<T: Config>(T::Hash);
+struct Runtime;
+impl Config for Runtime {
+    type Hash = u32;
+    type Event = Event<Runtime>;
+    fn event(hash: u32) -> Event<Runtime> { Event(hash) }
+}
+fn share<T: Config>(hash: T::Hash) -> usize {
+    let event = Arc::new(T::event(hash));
+    let other = event.clone();
+    spawn(move || { let _event = other; 1 }).join().unwrap() + Arc::strong_count(&event)
+}
+fn main() { assert!(share::<Runtime>(7) >= 2); }

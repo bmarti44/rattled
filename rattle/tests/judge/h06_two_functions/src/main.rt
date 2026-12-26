@@ -1,0 +1,35 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::cell::Cell;
+use std::marker::PhantomData;
+use std::process::ExitCode;
+
+mod lib {
+    use std::marker::PhantomData;
+    /// # Safety
+    ///
+    /// If this has a value, `X` is `u8`.
+    pub unsafe trait IsU8<X> {}
+    unsafe impl IsU8<u8> for () {}
+    pub fn seen<C: IsU8<X>, X>(_: C, x: &X) -> &u8 { unsafe { &*(x as *const X as *const u8) } }
+    pub struct Of<F>(PhantomData<F>);
+    // SAFETY: `R` shows it.
+    unsafe impl<F: Fn() -> R, R: IsU8<X>, X> IsU8<X> for Of<F> {}
+    pub fn of<F: Fn() -> R, R>(_: F) -> Of<F> { Of(PhantomData) }
+}
+use lib::{IsU8, of, seen};
+fn a() -> impl IsU8<Cell<u8>> { of(|| b()) }
+fn b() -> impl IsU8<Cell<u8>> { of(|| a()) }
+
+fn main() -> ExitCode {
+    let cell = Cell::new(7);
+    let seen: &u8 = seen(a(), &cell);
+    let first = *seen;
+    cell.set(42);
+    println!("a `&u8` first reads {first}, and then {}", *seen);
+    ExitCode::from(*seen)
+}

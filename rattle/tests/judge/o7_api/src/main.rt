@@ -1,0 +1,26 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::marker::PhantomData;
+
+unsafe trait Pod: Copy { fn zero() -> Self; }
+unsafe impl Pod for u8 { fn zero() -> u8 { 0 } }
+trait View { fn len(&self) -> usize; }
+trait Api: Sized { type Device: Device<Api = Self>; type Encoder: Encoder; type Word: Pod; }
+trait Device { type Api: Api; type Buffer<T: Pod>: View; fn buffer<T: Pod>(&self, len: usize) -> Self::Buffer<T>; }
+trait Encoder { type Target: View; }
+struct Vulkan;
+struct Dev;
+struct Buf<T>(Vec<T>);
+impl<T: Pod> View for Buf<T> { fn len(&self) -> usize { self.0.len() } }
+struct Enc<A>(PhantomData<A>);
+impl<A: Api> Encoder for Enc<A> { type Target = <A::Device as Device>::Buffer<u8>; }
+impl Api for Vulkan { type Device = Dev; type Encoder = Enc<Vulkan>; type Word = u8; }
+impl Device for Dev { type Api = Vulkan; type Buffer<T: Pod> = Buf<T>; fn buffer<T: Pod>(&self, len: usize) -> Buf<T> { Buf(vec![T::zero(); len]) } }
+fn len_of<A: Api>(device: &A::Device) -> usize { device.buffer::<A::Word>(3).len() }
+fn main() { assert_eq!(len_of::<Vulkan>(&Dev), 3); }

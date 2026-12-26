@@ -1,0 +1,37 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::cell::Cell;
+use std::marker::PhantomData;
+use std::process::ExitCode;
+
+mod lib {
+    use std::marker::PhantomData;
+    /// # Safety
+    ///
+    /// `X` has to be `u8`.
+    pub unsafe trait IsU8<X> {  }
+    unsafe impl IsU8<u8> for () {  }
+    pub trait Has<X> { type C; fn shown() where Self::C: IsU8<X>; }
+    pub trait Shown<X>: Has<X> { type P: IsU8<X>; }
+    pub struct Tag<K>(PhantomData<K>);
+    // `K::C` shows it.
+    unsafe impl<K: Shown<X>, X> IsU8<X> for Tag<K> {  }
+    pub fn view<C: IsU8<X>, X>(x: &X) -> &u8 {  unsafe { &*(x as *const X as *const u8) } }
+}
+use lib::{Has, Shown, IsU8, Tag, view};
+struct Key;
+impl Has<Cell<u8>> for Key { type C = Tag<Key>; fn shown() where Tag<Key>: IsU8<Cell<u8>> {} }
+impl<K: Has<X>, X> Shown<X> for K where K::C: IsU8<X> { type P = K::C; }
+
+fn main() -> ExitCode {
+    let cell = Cell::new(7);
+    let seen: &u8 = view::<Tag<Key>, Cell<u8>>(&cell);
+    let first = *seen;
+    cell.set(42);
+    println!("a `&u8` first reads {first}, and then {}", *seen);
+    ExitCode::from(*seen)
+}

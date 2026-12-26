@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+trait Config: Sized { type Item: Send + Copy; type Queue: Send; fn queue(item: Self::Item) -> Self::Queue; }
+struct Queue<T: Config>(*mut T::Item);
+unsafe impl<T: Config> Send for Queue<T> {}
+impl<T: Config> Drop for Queue<T> { fn drop(&mut self) { drop(unsafe { Box::from_raw(self.0) }); } }
+struct Runtime;
+impl Config for Runtime {
+    type Item = u8;
+    type Queue = Queue<Runtime>;
+    fn queue(item: u8) -> Queue<Runtime> { Queue(Box::into_raw(Box::new(item))) }
+}
+fn first(queue: &Queue<Runtime>) -> u8 { unsafe { *queue.0 } }
+fn main() {
+    let queue = Runtime::queue(9);
+    assert_eq!(std::thread::spawn(move || first(&queue)).join().unwrap(), 9);
+}

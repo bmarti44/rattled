@@ -1,0 +1,15 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+use std::marker::PhantomData;
+trait System { type Block: Default; }
+trait Config: System { type Id: Default; }
+struct Id<T: Config>(T::Block, PhantomData<T>);
+impl<T: Config> Default for Id<T> { fn default() -> Self { Id(T::Block::default(), PhantomData) } }
+struct Runtime;
+impl Config for Runtime { type Id = Id<Runtime>; }
+impl System for Runtime { type Block = u32; }
+fn main() { let id = <Runtime as Config>::Id::default(); assert_eq!(id.0, 0); }

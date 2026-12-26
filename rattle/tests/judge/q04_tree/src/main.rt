@@ -1,0 +1,31 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+trait Config: Sized { type Data: Send; type Tree: Send; fn tree(data: Self::Data) -> Self::Tree; fn count(tree: &Self::Tree) -> usize; }
+struct Link<T>(*mut T);
+unsafe impl<T: Send> Send for Link<T> {}
+impl<T> Drop for Link<T> { fn drop(&mut self) { drop(unsafe { Box::from_raw(self.0) }); } }
+struct Node<D> { data: D, next: Option<Link<Node<D>>> }
+struct Tree<T: Config> { first: Node<T::Data>, more: Vec<Node<T::Data>> }
+struct Runtime;
+impl Config for Runtime {
+    type Data = u8;
+    type Tree = Tree<Runtime>;
+    fn tree(data: u8) -> Tree<Runtime> {
+        let last = Node { data, next: None };
+        Tree { first: Node { data, next: Some(Link(Box::into_raw(Box::new(last)))) }, more: Vec::new() }
+    }
+    fn count(tree: &Tree<Runtime>) -> usize {
+        let next = match &tree.first.next { Some(it) => unsafe { (*it.0).data as usize }, None => 0 };
+        next + tree.first.data as usize + tree.more.len()
+    }
+}
+fn main() {
+    let tree = Runtime::tree(3);
+    assert_eq!(std::thread::spawn(move || Runtime::count(&tree)).join().unwrap(), 6);
+}

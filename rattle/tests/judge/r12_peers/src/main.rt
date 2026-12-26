@@ -1,0 +1,21 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::sync::mpsc::channel;
+trait Peer: Sized + 'static { type Id: Send + Copy; type Out: Send + 'static; type Other: Peer; fn id() -> Self::Id; fn hello() -> Self::Out; }
+struct Hello<P: Peer> { from: P::Id }
+struct Client;
+struct Server;
+impl Peer for Client { type Id = u8; type Out = Hello<Server>; type Other = Server; fn id() -> u8 { 1 } fn hello() -> Hello<Server> { Hello { from: Server::id() } } }
+impl Peer for Server { type Id = u16; type Out = Hello<Client>; type Other = Client; fn id() -> u16 { 2 } fn hello() -> Hello<Client> { Hello { from: Client::id() } } }
+fn main() {
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || { let _ = sender.send(Client::hello()); }).join().unwrap();
+    assert_eq!(receiver.recv().unwrap().from, 2);
+    assert_eq!(Server::hello().from, 1);
+}

@@ -1,0 +1,11 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+trait Store { type Buf<'a> where Self: 'a; fn buf<'a>(&'a self) -> Self::Buf<'a>; }
+struct Buf<'a, S: Store>(&'a S, u8);
+struct Memory;
+impl Store for Memory { type Buf<'a> = Buf<'a, Memory>; fn buf<'a>(&'a self) -> Buf<'a, Memory> { Buf(self, 3) } }
+fn main() { let memory = Memory; assert_eq!(memory.buf().1, 3); let _ = memory.buf().0; }

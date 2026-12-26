@@ -1,0 +1,19 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+use std::cell::Cell;
+use std::marker::PhantomData;
+pub unsafe trait IsU8<X> {  }
+unsafe impl IsU8<u8> for () {  }
+pub trait Has<X> { type C: IsU8<X>; }
+pub struct Tag<K: Has<X>, X>(PhantomData<(K, X)>);
+unsafe impl<K: Has<X>, X> IsU8<X> for Tag<K, X> {  }
+pub fn view<C: IsU8<X>, X>(x: &X) -> &u8 {  unsafe { &*(x as *const X as *const u8) } }
+pub struct Key<U>(PhantomData<U>);
+pub trait Carry { type M: IsU8<Cell<u8>>; }
+impl<U: Carry> Has<Cell<u8>> for Key<U> { type C = U::M; }

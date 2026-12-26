@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "part",
+    proves_on_build = False,
+    visibility = ["//tests/judge/xh02_hidden_across:__pkg__"],
+    deps = ["//library/std"],
+)

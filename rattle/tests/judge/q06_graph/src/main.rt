@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+
+
+trait Graph: Sized { type Data: Send + Sync; type Node: Send + Sync; type Edge: Send + Sync; fn node(data: Self::Data) -> Self::Node; }
+struct Node<G: Graph> { data: G::Data, edges: Vec<Edge<G>> }
+struct Edge<G: Graph> { to: usize, weight: G::Data }
+struct Map;
+impl Graph for Map {
+    type Data = u16;
+    type Node = Node<Map>;
+    type Edge = Edge<Map>;
+    fn node(data: u16) -> Node<Map> { Node { data, edges: vec![Edge { to: 1, weight: data }] } }
+}
+fn main() {
+    let node = Map::node(5);
+    let sum = std::thread::spawn(move || node.data as usize + node.edges[0].weight as usize + node.edges[0].to).join().unwrap();
+    assert_eq!(sum, 11);
+}
