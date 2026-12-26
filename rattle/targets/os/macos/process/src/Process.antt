@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it promises less where macOS does, such as for X18, for addresses that aren't aligned
+-- and for the system's own memory, a call has to keep MIR's rules, and one page of the stack can be protected.
 
 -- A process with one thread, on arm64 macOS. **This file is trusted.**
 --
--- The thread runs `../model`'s instructions on the process's memory, as far as its pages' rights allow. At an
+-- The thread runs the instructions of `cpu/arm64/model` on the process's memory, as far as its pages' rights allow. At an
 -- address that dyld bound to a function of libSystem, it calls that function instead: a row's of
 -- `logic/macos/calls`, which asks the world as `Calls` says, or one of those that the runtime uses itself, which
 -- this file describes. What the process shows is in MIR's terms: the requests and replies of its calls, how it
@@ -11,22 +13,26 @@
 --
 -- What isn't described is `undefined`: a proof of a program shows that it never gets there. That covers a second
 -- thread, a function that dyld bound but that isn't here, a buffer that the thread can't read or write, and an
--- instruction that `../model` doesn't have.
+-- instruction that the model doesn't have, or of which macOS or the processor leaves open what it does.
 
-from Arm64Process.Calls use AgreesOutside, Answers, Keeps, Range, Reading, argument, nothing_read, read_all, reading_of, request_of
+from MacosProcess.Calls use AgreesOutside, Answers, Keeps, Reading, argument, nothing_read, read_all, reading_of, request_of
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, Machine, access_of, execute, is_predictable, load, stored, wrap
 from Arm64.State use Registers, reg
+from Arm64.Traps use aligns, names
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Prim.Native.String use String
 from RattleBehavior.Behavior use Ledger, Snapshot, Status
 from RattleBehavior.Budget use Resource, bytes_for
 from RattleDenotation.Platform use Event, Exchange
 from RattleCallTable.Linux.External.Signature use Extent, Result
-from RattleLinux.Translation use Kind
+from RattleLanguage.Bytes use Range, in_range, overlap, range
+from RattleLanguage.Options use any
+from RattleLinux.Translation use Kind, keeps_apart
 from RattleMacos.Calls use Row, Test, rows
-from RattleMacos.SystemCalls use macos_calls, same_name
+from RattleMacos.SystemCalls use macos_calls, meaning, same_name, test_for
 from native.Bool use eqb, leb, ltb
+from native.List use get_or
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
@@ -80,18 +86,19 @@ pub data AllWritable (pages : Pages) : List Range → Type 0 where
 -- What an instruction's access needs.
 abbrev pub may_access : Pages → Option Access → Type 0
 may_access _ none = Unit {0}
-may_access pages (some (Access.reads address size)) = Readable pages (record { start = address; size = size })
-may_access pages (some (Access.writes address size)) = Writable pages (record { start = address; size = size })
+may_access pages (some (Access.reads address size)) = Readable pages (range address size)
+may_access pages (some (Access.writes address size)) = Writable pages (range address size)
 may_access pages (some (Access.updates address size)) =
-    Readable pages (record { start = address; size = size }) × Writable pages (record { start = address; size = size })
+    Readable pages (range address size) × Writable pages (range address size)
 
 -- ## The functions that dyld binds
 
--- Those that the runtime calls itself, in the order of `runtime/src/macos/calls.rt`'s `IMPORTS`.
+-- Those that the runtime calls itself.
 pub data Own : Type 0 where
   error_address : Own  -- `__error`
   map : Own  -- `mmap`
   unmap : Own  -- `munmap`
+  protect : Own  -- `mprotect`
   wait : Own  -- `os_sync_wait_on_address`
   wait_at_most : Own  -- `os_sync_wait_on_address_with_timeout`
   wake_one : Own  -- `os_sync_wake_by_address_any`
@@ -102,6 +109,7 @@ pub data Own : Type 0 where
   detach : Own  -- `pthread_detach`
   end_thread : Own  -- `pthread_exit`
   handle : Own  -- `signal`
+  unblock : Own  -- `pthread_sigmask`
   write : Own  -- `write$NOCANCEL`, for a panic's message, which no program calls
   stack_limit : Own  -- `getrlimit`
   self : Own  -- `pthread_self`
@@ -113,28 +121,26 @@ pub data Callee : Type 0 where
   system : (symbol : String) → Callee
   own : Own → Callee
 
--- Several rows may share a function, such as `fcntl`'s, and its command tells them apart.
-abbrev pub command_of : Test → Option (ℕ × List ℕ)
-command_of (Test.has_command index codes) = some (index, codes)
-command_of (Test.both one other) = elim (command_of one) [ some it ↦ some it | none ↦ command_of other ]
-command_of _ = none
+-- What the thread passes keeps the rules that MIR has for this row's call: on its numbers, on what its buffers hold, and
+-- on buffers that can't overlap. macOS may do more than the row says in a call that breaks one.
+abbrev pub keeps_rules : Row → Reading → Bool
+keeps_rules r it =
+    test_for r (λ index. get_or it.arguments index 0) && (meaning r).accepts it.sent && keeps_apart r.kinds it.fills
 
-unfoldable pub starts_with : List ℕ → (argument : ℕ → ℕ) → (index : ℕ) → Bool
-starts_with [] _ _ = true
-starts_with (code ∷ codes) argument index = eqb (argument index % 2 ^ 32) code && starts_with codes argument (index + 1)
+-- The call's row, and what it reads. Several rows may share a function, such as `fcntl`'s, and their rules tell them
+-- apart.
+unfoldable pub call_in : List Row → (symbol : String) → Registers → Bytes → Option (Row × Reading)
+call_in [] _ _ _ = none
+call_in (r ∷ rest) symbol s bytes =
+    let others = call_in rest symbol s bytes in
+    cond (not (same_name r.symbol symbol)) others (
+      elim (reading_of r s bytes) [
+        | some it ↦ cond (keeps_rules r it) (some (r, it)) others
+        | none ↦ others
+      ])
 
-abbrev pub selects : Row → (symbol : String) → (argument : ℕ → ℕ) → Bool
-selects r symbol argument =
-    same_name r.symbol symbol
-    && elim (command_of r.test) [ some (index, codes) ↦ starts_with codes argument index | none ↦ true ]
-
--- The first row of `rows` that the call is.
-unfoldable pub row_in : List Row → (symbol : String) → Registers → Bytes → Option Row
-row_in [] _ _ _ = none
-row_in (r ∷ rest) symbol s bytes = cond (selects r symbol (argument r.fixed s bytes)) (some r) (row_in rest symbol s bytes)
-
-abbrev pub row_for : (symbol : String) → Registers → Bytes → Option Row
-row_for symbol s bytes = row_in rows symbol s bytes
+abbrev pub call_for : (symbol : String) → Registers → Bytes → Option (Row × Reading)
+call_for symbol s bytes = call_in rows symbol s bytes
 
 -- ## The process
 
@@ -153,13 +159,15 @@ pub record Process : Type 0 where
   pub registers : Registers
   pub bytes : Bytes
   pub pages : Pages
+  -- The pages that the thread mapped itself. macOS 26 keeps some of the others for good, such as the image's last.
+  pub can_unmap : (page : ℕ) → Bool
   -- The pages of libSystem and of dyld, which the process doesn't own. What its code does with them isn't
   -- described, but for a call of a function that dyld bound.
   pub system : (page : ℕ) → Bool
   pub bound : (address : ℕ) → Option Callee
   pub errno_at : ℕ  -- what `__error` gives, which none of the process's own pages holds
   -- How much of the stack below SP a function of libSystem may use for its frame. **This is assumed**: Apple
-  -- promises no bound, and the tests on this Mac measure one.
+  -- promises no bound, and `../tests/frames.c` measures one.
   pub frame_room : ℕ
   pub stack_limit : ℕ × ℕ  -- RLIMIT_STACK's soft and hard limits, from the launch
   -- The stack that dyld gave the thread: the end of its region, and its size, as `pthread_get_stackaddr_np` and
@@ -168,8 +176,9 @@ pub record Process : Type 0 where
   pub stack_bytes : ℕ
   pub thread_self : ℕ
   pub ignores_broken_pipes : Bool
+  pub blocks_traps : Bool  -- one of `trap_signals` is blocked, as it may be from the start
   pub activity : Activity
-  pub killed : Bool  -- the world sent the signal that it died of
+  pub killed : Bool  -- the signal that it died of came from outside, and not from its own instructions
   pub trace : List Event
   pub mapped : ℕ  -- bytes that the runtime asked to map, as MIR's budget counts them (`bytes_for`)
   pub unmappings : ℕ
@@ -199,11 +208,16 @@ SIGILL = 4
 abbrev pub SIGTRAP : ℕ
 SIGTRAP = 5
 
-abbrev pub SIGKILL : ℕ
-SIGKILL = 9
+abbrev pub SIGBUS : ℕ
+SIGBUS = 10
 
 abbrev pub SIGSEGV : ℕ
 SIGSEGV = 11
+
+-- These four, as macOS writes a set of signals: signal n is bit n - 1. If the trap's own is blocked, macOS need not end
+-- the process. It may run the same instruction again, for ever.
+abbrev pub trap_signals : ℕ
+trap_signals = 0x618
 
 abbrev pub word_at : Process → ℕ
 word_at p = load 4 p.registers.pc p.bytes
@@ -242,20 +256,26 @@ Strays p =
     (in_system p p.registers.pc || in_system p (wrap (p.registers.pc + 3)) ≡ true)
     ⊎ ((i : Instr) × (decode (word_at p) ≡ some i) × (touches_system p (access_of i p.registers) ≡ true))
 
+-- macOS clears this register while a thread runs, whenever it likes.
+abbrev pub apples_register : ℕ
+apples_register = 18
+
+-- macOS has the processor ignore the top byte of an address of data. The model takes an address as it is, so it leaves
+-- open what an access does that has something there.
+abbrev pub has_tag : Access → Bool
+has_tag (Access.reads address _) = leb (2 ^ 56) address
+has_tag (Access.writes address _) = leb (2 ^ 56) address
+has_tag (Access.updates address _) = leb (2 ^ 56) address
+
+-- The instruction does what `execute` says. Otherwise Arm leaves its result open, or its access may trap, or have a tag,
+-- or it uses a register that macOS changes.
+abbrev pub is_sure : Process → Instr → Bool
+is_sure p i =
+    is_predictable i
+    && elim (access_of i p.registers) [ some it ↦ aligns i p.registers it && not (has_tag it) | none ↦ true ]
+    && not (names apples_register i)
+
 -- ## libSystem's own functions
-
--- What a function keeps, as in `Calls`.
-abbrev pub KeepsOf : Registers → Registers → Type 0
-KeepsOf before after = Keeps before after
-
-abbrev pub ENOMEM : ℕ
-ENOMEM = 12
-
-abbrev pub EINVAL : ℕ
-EINVAL = 22
-
-abbrev pub ETIMEDOUT : ℕ
-ETIMEDOUT = 60
 
 -- A page of `count` from `first` on.
 abbrev pub in_pages : (first count page : ℕ) → Bool
@@ -279,13 +299,37 @@ zeroed bytes start size address = cond (ltb address start || not (ltb address (s
 abbrev pub pages_for : (size : ℕ) → ℕ
 pages_for size = (size + page_bytes - 1) / page_bytes
 
--- The thread returns with this in X0, `errno` as `error` says, and memory as expected but in the function's frame.
-abbrev pub ReturnsFrom : Process → (expected : Bytes) (x0 : ℕ) (error : Option ℕ) → Process → Type 0
-ReturnsFrom p expected x0 error after =
-    KeepsOf p.registers after.registers
-    × (after.registers.x 0 % 2 ^ 64 ≡ x0)
-    × AgreesOutside (p.registers.sp % 2 ^ 64) p.frame_room after.bytes
-        (elim error [ some e ↦ stored 4 p.errno_at e expected | none ↦ expected ])
+abbrev pub is_own : Process → (page : ℕ) → Bool
+is_own p page = elim (p.pages page) [ some _ ↦ true | none ↦ false ]
+
+-- What this says of memory after a function: what is in the process's own pages, and `errno`.
+abbrev pub is_described : Process → (address : ℕ) → Bool
+is_described p address = is_own p (address / page_bytes) || in_range (range p.errno_at 4) address
+
+-- A function may use its frame before it reads a buffer, or after it has filled one. So none can lie there.
+abbrev pub is_apart : Process → List Range → Bool
+is_apart p buffers = not (any (overlap (range (p.registers.sp % 2 ^ 64 - p.frame_room) p.frame_room)) buffers)
+
+abbrev pub without_rights : Pages → (which : ℕ) → Pages
+without_rights pages which page =
+    cond (eqb page which) (some (record { read = false; write = false; execute = false })) (pages page)
+
+-- What a function returned, as C's type has it. The upper half of an `int`'s register is the function's to choose.
+abbrev pub word_from : Process → ℕ
+word_from after = after.registers.x 0 % 2 ^ 64
+
+abbrev pub int_from : Process → ℕ
+int_from after = after.registers.x 0 % 2 ^ 32
+
+-- The thread returns, with memory as expected but in the function's frame. After a failure `errno` has the error's
+-- number, and after a success it may have any, as C allows.
+abbrev pub Returns : Process → (expected : Bytes) (error : Option ℕ) → Process → Type 0
+Returns p expected error after =
+    Keeps p.registers after.registers
+    × ((errno : ℕ)
+        × (elim error [ some number ↦ errno ≡ number | none ↦ Unit ])
+        × AgreesOutside (is_described after) (p.registers.sp % 2 ^ 64) p.frame_room after.bytes
+            (stored 4 p.errno_at errno expected))
     × (after.activity ≡ running)
     × ((address : ℕ) → after.bytes address < 256)  -- memory holds bytes; **assumed**, as of any machine
 
@@ -293,14 +337,16 @@ ReturnsFrom p expected x0 error after =
 -- undefined. A wait on a value that is still there never ends, as no other thread can change it, but any wait may
 -- return early.
 pub data OwnStep (p : Process) : Own → Process → Type 0 where
+  -- It only gives the address, and leaves the number there.
   gives_errno : {after : Process}
-      → ReturnsFrom p p.bytes p.errno_at none after
+      → Returns p p.bytes (some (load 4 p.errno_at p.bytes)) after
+      → word_from after ≡ p.errno_at
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p error_address after
   -- MAP_PRIVATE | MAP_ANON, to read and write, with no file. Where the pages go is macOS's choice; the address
   -- in X0 is only a hint.
   maps : {after : Process} (first : ℕ)
-      → (reg p.registers 2 ≡ 3) → (reg p.registers 3 ≡ 0x1002) → (reg p.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1)
+      → (reg p.registers 2 % 2 ^ 32 ≡ 3) → (reg p.registers 3 % 2 ^ 32 ≡ 0x1002) → (reg p.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1)
       → (reg p.registers 5 ≡ 0)
       → (0 < reg p.registers 1)
       -- Never page zero, which `__PAGEZERO` reserves.
@@ -308,20 +354,24 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
       → AreFree p.pages first (pages_for (reg p.registers 1))
       → ((page : ℕ) → in_pages first (pages_for (reg p.registers 1)) page ≡ true → p.system page ≡ false)
       → (first + pages_for (reg p.registers 1)) * page_bytes < 2 ^ 47
-      → ReturnsFrom p (zeroed p.bytes (first * page_bytes) (pages_for (reg p.registers 1) * page_bytes))
-          (first * page_bytes) none after
+      → Returns p (zeroed p.bytes (first * page_bytes) (pages_for (reg p.registers 1) * page_bytes)) none after
+      → word_from after ≡ first * page_bytes
       → (after ≡ record p {
             registers = after.registers;
             bytes = after.bytes;
             pages = map_pages p.pages first (pages_for (reg p.registers 1));
+            can_unmap = λ page. in_pages first (pages_for (reg p.registers 1)) page || p.can_unmap page;
             activity = running;
             mapped = p.mapped + bytes_for (reg p.registers 1);
           })
       → OwnStep p map after
-  refuses_map : {after : Process}
-      → (reg p.registers 2 ≡ 3) → (reg p.registers 3 ≡ 0x1002) → (reg p.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1)
+  -- With any error: ENOMEM, or EINVAL for a size near 2^64 or of 0.
+  refuses_map : {after : Process} (error : ℕ)
+      → (reg p.registers 2 % 2 ^ 32 ≡ 3) → (reg p.registers 3 % 2 ^ 32 ≡ 0x1002) → (reg p.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1)
       → (reg p.registers 5 ≡ 0)
-      → ReturnsFrom p p.bytes (2 ^ 64 - 1) (some ENOMEM) after
+      → (0 < error) → (error < 4096)
+      → Returns p p.bytes (some error) after
+      → word_from after ≡ 2 ^ 64 - 1
       → (after ≡ record p {
             registers = after.registers;
             bytes = after.bytes;
@@ -330,45 +380,71 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
             refused = p.refused ++ [ reg p.registers 1 ];
           })
       → OwnStep p map after
-  -- A whole number of pages, at a page's start.
+  -- From a page's start, and only pages that the thread mapped. macOS would take away the system's too.
   unmaps : {after : Process}
       → (reg p.registers 0 % page_bytes ≡ 0) → (0 < reg p.registers 1)
-      → ReturnsFrom p p.bytes 0 none after
+      → ((page : ℕ)
+          → in_pages (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1)) page ≡ true
+          → p.can_unmap page ≡ true)
+      → Returns p p.bytes none after
+      → int_from after ≡ 0
       → (after ≡ record p {
             registers = after.registers;
             bytes = after.bytes;
             pages = unmap_pages p.pages (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1));
+            can_unmap =
+                λ page.
+                  p.can_unmap page && not (in_pages (reg p.registers 0 / page_bytes) (pages_for (reg p.registers 1)) page);
             activity = running;
             unmappings = p.unmappings + 1;
           })
       → OwnStep p unmap after
-  -- `os_sync_wait_on_address` and the one with a time limit. A wait may always return, with 0 or an error. With one
-  -- thread, nothing wakes one without a limit if the word holds the value, so it may never return; one with a limit
-  -- returns by its time, with ETIMEDOUT.
+  -- PROT_NONE for one page of the process's own, so that an access to it ends the process.
+  protects : {after : Process}
+      → (reg p.registers 0 % page_bytes ≡ 0) → (reg p.registers 1 ≡ page_bytes) → (reg p.registers 2 % 2 ^ 32 ≡ 0)
+      → is_own p (reg p.registers 0 / page_bytes) ≡ true
+      → Returns p p.bytes none after
+      → int_from after ≡ 0
+      → (after ≡ record p {
+            registers = after.registers;
+            bytes = after.bytes;
+            pages = without_rights p.pages (reg p.registers 0 / page_bytes);
+            activity = running;
+          })
+      → OwnStep p protect after
+  refuses_protect : {after : Process} (error : ℕ)
+      → (reg p.registers 0 % page_bytes ≡ 0) → (reg p.registers 1 ≡ page_bytes) → (reg p.registers 2 % 2 ^ 32 ≡ 0)
+      → is_own p (reg p.registers 0 / page_bytes) ≡ true
+      → Returns p p.bytes (some error) after
+      → int_from after ≡ 2 ^ 32 - 1
+      → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
+      → OwnStep p protect after
+  -- `os_sync_wait_on_address` and the one with a time limit. A wait may always return, with any result. With one thread,
+  -- nothing wakes one without a limit if the word holds the value, so it may never return.
   waits_on : {after : Process}
       → (load (reg p.registers 2) (reg p.registers 0) p.bytes ≡ reg p.registers 1 % 2 ^ (8 * reg p.registers 2))
       → (after ≡ with_activity p stuck)
       → OwnStep p wait after
-  stops_waiting : {after : Process} {it : Own} (x0 : ℕ) (error : Option ℕ)
+  stops_waiting : {after : Process} {it : Own}
       → (it ≡ wait) ⊎ (it ≡ wait_at_most)
-      → ReturnsFrom p p.bytes x0 error after
+      → Returns p p.bytes none after
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p it after
   -- With one thread, a wake finds no waiter.
-  wakes : {after : Process} {it : Own} (x0 : ℕ) (error : Option ℕ)
+  wakes : {after : Process} {it : Own}
       → (it ≡ wake_one) ⊎ (it ≡ wake_all)
-      → ReturnsFrom p p.bytes x0 error after
+      → Returns p p.bytes none after
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p it after
   yields : {after : Process}
-      → ReturnsFrom p p.bytes 0 none after
+      → Returns p p.bytes none after
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p yield after
   exits : OwnStep p exit (with_activity p (exited (reg p.registers 0 % 256)))
   -- `signal(SIGPIPE, SIG_IGN)`. A write to a closed pipe then fails with EPIPE.
-  ignores : {after : Process} (old : ℕ)
+  ignores : {after : Process}
       → (reg p.registers 0 % 2 ^ 32 ≡ 13) → (reg p.registers 1 ≡ 1)
-      → ReturnsFrom p p.bytes old none after
+      → Returns p p.bytes none after
       → (after ≡ record p {
             registers = after.registers;
             bytes = after.bytes;
@@ -376,28 +452,50 @@ pub data OwnStep (p : Process) : Own → Process → Type 0 where
             activity = running;
           })
       → OwnStep p handle after
+  -- `pthread_sigmask(SIG_UNBLOCK, trap_signals, 0)`. Whoever starts the process may have blocked them. If one was sent
+  -- already, it ends the process here, as `is_killed` says.
+  unblocks : {after : Process}
+      → (reg p.registers 0 % 2 ^ 32 ≡ 2) → (reg p.registers 2 ≡ 0)
+      → Readable p.pages (range (reg p.registers 1) 4)
+      → is_apart p [ range (reg p.registers 1) 4 ] ≡ true
+      → load 4 (reg p.registers 1) p.bytes ≡ trap_signals
+      → Returns p p.bytes none after
+      → int_from after ≡ 0
+      → (after ≡ record p {
+            registers = after.registers;
+            bytes = after.bytes;
+            blocks_traps = false;
+            activity = running;
+          })
+      → OwnStep p unblock after
   -- `getrlimit(RLIMIT_STACK, limits)` writes the soft limit, then the hard one.
   sizes_stack : {after : Process}
       → (reg p.registers 0 % 2 ^ 32 ≡ 3)
-      → Writable p.pages (record { start = reg p.registers 1; size = 16 })
-      → ReturnsFrom p
-          (stored 8 (wrap (reg p.registers 1 + 8)) p.stack_limit.1 (stored 8 (reg p.registers 1) p.stack_limit.0 p.bytes))
-          0 none after
+      → Writable p.pages (range (reg p.registers 1) 16)
+      → is_apart p [ range (reg p.registers 1) 16 ] ≡ true
+      → Returns p
+          (stored 8 (wrap (reg p.registers 1 + 8)) p.stack_limit.1
+            (stored 8 (reg p.registers 1) p.stack_limit.0 p.bytes))
+          none after
+      → int_from after ≡ 0
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p stack_limit after
   names_self : {after : Process}
-      → ReturnsFrom p p.bytes p.thread_self none after
+      → Returns p p.bytes none after
+      → word_from after ≡ p.thread_self
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p self after
   -- Of the thread itself, as `pthread_self` names it.
   gives_stack_top : {after : Process}
       → (reg p.registers 0 ≡ p.thread_self)
-      → ReturnsFrom p p.bytes p.stack_top none after
+      → Returns p p.bytes none after
+      → word_from after ≡ p.stack_top
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p stack_address after
   gives_stack_size : {after : Process}
       → (reg p.registers 0 ≡ p.thread_self)
-      → ReturnsFrom p p.bytes p.stack_bytes none after
+      → Returns p p.bytes none after
+      → word_from after ≡ p.stack_bytes
       → (after ≡ record p { registers = after.registers; bytes = after.bytes; activity = running })
       → OwnStep p stack_size after
 
@@ -419,6 +517,11 @@ report_reading s bytes = read_all 1 report_row.kinds (argument none s bytes) byt
 
 -- ## A step
 
+-- The thread can lend these buffers: it may read or write each itself, and none is where the function's frame goes.
+abbrev pub CanLend : Process → Reading → Type 0
+CanLend p it =
+    AllReadable p.pages it.reads × AllWritable p.pages it.fills × (is_apart p (it.reads ++ it.fills) ≡ true)
+
 -- What the world may answer a call of this row: what `macos_calls` says that the function may answer, if MIR's
 -- meaning accepts what it sent. Otherwise it may answer anything.
 abbrev pub MayReply : Row → List Event → Exchange → Type 0
@@ -429,61 +532,66 @@ MayReply called trace reply =
     ]
 
 pub data Step (p : Process) : Process → Type 0 where
-  -- An instruction of `../model`, which may read and write what its pages allow.
+  -- An instruction, which may read and write what its pages allow.
   runs : (i : Instr)
       → p.activity ≡ running
       → p.bound p.registers.pc ≡ none
       → CanFetch p
       → decode (word_at p) ≡ some i
-      → is_predictable i ≡ true
+      → is_sure p i ≡ true
       → may_reach p (access_of i p.registers)
       → Step p (running_with p (execute i (machine_of p)).registers (execute i (machine_of p)).bytes)
-  panics : p.activity ≡ running → p.bound p.registers.pc ≡ none → CanFetch p → word_at p ≡ panic_word
+  panics : p.activity ≡ running → p.bound p.registers.pc ≡ none → p.blocks_traps ≡ false
+      → CanFetch p → word_at p ≡ panic_word
       → Step p (with_activity p (signalled SIGILL))
-  overflows : p.activity ≡ running → p.bound p.registers.pc ≡ none → CanFetch p → word_at p ≡ overflow_word
+  overflows : p.activity ≡ running → p.bound p.registers.pc ≡ none → p.blocks_traps ≡ false
+      → CanFetch p → word_at p ≡ overflow_word
       → Step p (with_activity p (signalled SIGTRAP))
   -- It reaches into the system's pages, other than by a call.
   strays : p.activity ≡ running → p.bound p.registers.pc ≡ none → Strays p → Step p (with_activity p undefined)
-  -- It can't fetch, or the instruction's access isn't allowed. macOS kills the process.
-  faults : p.activity ≡ running → p.bound p.registers.pc ≡ none → (Strays p → ⊥)
+  -- It can't fetch, or the instruction's access isn't allowed. macOS kills the process: with SIGSEGV where nothing is
+  -- mapped, and with SIGBUS if the page lacks the right.
+  faults : (signal : ℕ) → (signal ≡ SIGSEGV) ⊎ (signal ≡ SIGBUS)
+      → p.activity ≡ running → p.bound p.registers.pc ≡ none → p.blocks_traps ≡ false → (Strays p → ⊥)
       → ((i : Instr) → CanFetch p → decode (word_at p) ≡ some i → may_reach p (access_of i p.registers) → ⊥)
       → ((CanFetch p → ⊥) ⊎ ((i : Instr) × (decode (word_at p) ≡ some i)))
-      → Step p (with_activity p (signalled SIGSEGV))
-  -- A word that `../model` doesn't know, or an instruction whose result Arm leaves open.
+      → Step p (with_activity p (signalled signal))
+  -- Any of these three while the signal may be blocked.
+  hangs : p.activity ≡ running → p.bound p.registers.pc ≡ none → p.blocks_traps ≡ true
+      → ((i : Instr) → CanFetch p → decode (word_at p) ≡ some i → may_reach p (access_of i p.registers) → ⊥)
+      → Step p (with_activity p undefined)
+  -- A word that the model doesn't know, or an instruction that may do something else than the model says.
   is_unknown : p.activity ≡ running → p.bound p.registers.pc ≡ none → CanFetch p
       → ((decode (word_at p) ≡ none) × (word_at p ≡ panic_word → ⊥) × (word_at p ≡ overflow_word → ⊥))
-        ⊎ ((i : Instr) × (decode (word_at p) ≡ some i) × (is_predictable i ≡ false))
+        ⊎ ((i : Instr) × (decode (word_at p) ≡ some i) × (is_sure p i ≡ false))
       → Step p (with_activity p undefined)
   -- A call of a row's function: it reads its arguments and buffers, and asks.
   calls : (symbol : String) (r : Row) (it : Reading)
       → p.activity ≡ running
       → p.bound p.registers.pc ≡ some (system symbol)
-      → row_for symbol p.registers p.bytes ≡ some r
-      → reading_of r p.registers p.bytes ≡ some it
-      → AllReadable p.pages it.reads
-      → AllWritable p.pages it.fills
+      → call_for symbol p.registers p.bytes ≡ some (r, it)
+      → CanLend p it
       → Step p (record p {
             activity = calling r it;
             trace = p.trace ++ [ Event.requested 0 (request_of r it) ];
           })
-  -- One whose buffers it can't reach. macOS may fail the call or kill the process.
-  calls_badly : (symbol : String) (r : Row)
+  -- One whose buffers it can't lend. macOS may fail the call or kill the process.
+  calls_badly : (symbol : String) (r : Row) (it : Reading)
       → p.activity ≡ running
       → p.bound p.registers.pc ≡ some (system symbol)
-      → row_for symbol p.registers p.bytes ≡ some r
-      → ((it : Reading) → reading_of r p.registers p.bytes ≡ some it
-          → AllReadable p.pages it.reads → AllWritable p.pages it.fills → ⊥)
+      → call_for symbol p.registers p.bytes ≡ some (r, it)
+      → (CanLend p it → ⊥)
       → Step p (with_activity p undefined)
   replies : (r : Row) (it : Reading) (reply : Exchange) (registers : Registers) (bytes : Bytes)
       → p.activity ≡ calling r it
       → MayReply r p.trace reply
-      → Answers r it reply p.errno_at p.frame_room p.registers p.bytes registers bytes
+      → Answers r it reply (is_described p) p.errno_at p.frame_room p.registers p.bytes registers bytes
       → Step p (record (running_with p registers bytes) { trace = p.trace ++ [ Event.replied 0 reply ] })
-  -- A call that no row of `rows` is, such as one with a list of buffers.
+  -- A call that no row of `rows` is, such as one with a list of buffers, or one that breaks a rule of its row's.
   calls_unlisted : (symbol : String)
       → p.activity ≡ running
       → p.bound p.registers.pc ≡ some (system symbol)
-      → row_for symbol p.registers p.bytes ≡ none
+      → call_for symbol p.registers p.bytes ≡ none
       → Step p (with_activity p undefined)
   -- One of the runtime's own functions.
   calls_own : (which : Own) (after : Process)
@@ -491,13 +599,15 @@ pub data Step (p : Process) : Process → Type 0 where
       → p.bound p.registers.pc ≡ some (own which)
       → OwnStep p which after
       → Step p after
-  -- A function's frame has to fit in the thread's own pages.
+  -- A function's frame has to fit in the thread's own pages, and SP to be at a multiple of 16.
   lacks_room : (which : Callee)
       → p.activity ≡ running
       → p.bound p.registers.pc ≡ some which
-      → (Writable p.pages (record { start = p.registers.sp % 2 ^ 64 - p.frame_room; size = p.frame_room }) → ⊥)
+      → (Writable p.pages (range (p.registers.sp % 2 ^ 64 - p.frame_room) p.frame_room)
+          → p.registers.sp % 16 ≡ 0 → ⊥)
       → Step p (with_activity p undefined)
-  -- A write to a closed pipe kills the process, unless it ignores SIGPIPE.
+  -- A write to a closed pipe kills the process, unless it ignores SIGPIPE. This allows it at any call, which is more than
+  -- macOS does.
   breaks_pipe : (r : Row) (it : Reading)
       → p.activity ≡ calling r it
       → p.ignores_broken_pipes ≡ false
@@ -508,7 +618,7 @@ pub data Step (p : Process) : Process → Type 0 where
       → p.bound p.registers.pc ≡ some (own write)
       → reg p.registers 0 % 2 ^ 32 ≡ 2
       → report_reading p.registers p.bytes ≡ some it
-      → AllReadable p.pages it.reads
+      → CanLend p it
       → Step p (record p {
             activity = calling report_row it;
             trace = p.trace ++ [ Event.requested 0 (request_of report_row it) ];
@@ -517,7 +627,7 @@ pub data Step (p : Process) : Process → Type 0 where
       p.activity ≡ running
       → p.bound p.registers.pc ≡ some (own write)
       → ((it : Reading) → reg p.registers 0 % 2 ^ 32 ≡ 2 → report_reading p.registers p.bytes ≡ some it
-          → AllReadable p.pages it.reads → ⊥)
+          → CanLend p it → ⊥)
       → Step p (with_activity p undefined)
   -- Any other call, such as one that starts a thread, isn't described.
   calls_unknown : (which : Own)
@@ -526,9 +636,12 @@ pub data Step (p : Process) : Process → Type 0 where
       → (which ≡ write → ⊥)
       → ((after : Process) → OwnStep p which after → ⊥)
       → Step p (with_activity p undefined)
-  -- The world may kill the process at any time.
-  is_killed : (p.activity ≡ running) ⊎ ((r : Row) × (it : Reading) × (p.activity ≡ calling r it)) ⊎ (p.activity ≡ stuck)
-      → Step p (record p { activity = signalled SIGKILL; killed = true })
+  -- A signal from outside may kill the process at any time, whichever it is. Somebody sent it, perhaps before the start, or
+  -- the process has reached a limit that it was started with, such as the size of a file (SIGXFSZ). Whoever sees a
+  -- process die can't tell a SIGILL that was sent from a panic.
+  is_killed : (signal : ℕ)
+      → (p.activity ≡ running) ⊎ ((r : Row) × (it : Reading) × (p.activity ≡ calling r it)) ⊎ (p.activity ≡ stuck)
+      → Step p (record p { activity = signalled signal; killed = true })
 
 -- ## What it shows
 

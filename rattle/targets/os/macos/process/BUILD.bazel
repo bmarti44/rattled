@@ -1,0 +1,22 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:antt.bzl", "antt_library")
+
+# Trusted: what macOS does with a process.
+antt_library(
+    name = "process",
+    deps = [
+        "//compiler/backend/refinement/behavior",
+        "//logic/linux/calls",
+        "//logic/linux/inputs",
+        "//logic/linux/table",
+        "//logic/macos/calls",
+        "//logic/semantics/denotation",
+        "//logic/semantics/integers",
+        "//logic/semantics/language",
+        "//logic/semantics/machine",
+        "//targets:chosen",
+        "//targets/cpu/arm64/model",
+    ],
+)
