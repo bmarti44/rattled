@@ -63,9 +63,9 @@ def file_of(label):
     return label.removeprefix("//").replace(":", "/").lstrip("/")
 
 
-def actions(expression):
+def actions(expression, *options):
     """Each action's arguments and its file's contents, by the path of what it writes."""
-    graph = json.loads(bazel("aquery", expression, "--output=jsonproto", "--include_file_write_contents"))
+    graph = json.loads(bazel("aquery", expression, "--output=jsonproto", "--include_file_write_contents", *options))
     parts = {it["id"]: it for it in graph.get("pathFragments", [])}
 
     def path(part):
