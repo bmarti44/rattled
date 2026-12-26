@@ -1,0 +1,30 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "starts",
+    const_eval = True,
+    proved = False,
+    unchecked = True,
+    deps = [
+        "//compiler/backend/link",
+        "//compiler/backend/object",
+        "//compiler/backend/runtime",
+        "//compiler/backend/x86/assembler",
+        "//compiler/base",
+        "//compiler/pool",
+        "//library/std",
+    ],
+)
+
+sh_test(
+    name = "starts_test",
+    size = "small",
+    srcs = ["run.sh"],
+    args = ["$(rootpath starts)"],
+    data = ["starts"],
+    tags = ["runs_program"],
+)

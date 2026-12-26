@@ -4,10 +4,55 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Process {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
-from Rattle.assembler.specs.Lemmas.Appends use with_label, ◌▸◌
+from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, with_label, ◌▸◌
 use Rattle.runtime.crate.needs {𝓁} as goal
 from Rattle.runtime.specs.Routines use StartProcessCode
 from std.Path use refl
+
+pub process-copy_descriptors-returns-clause-appends :
+    goal.process-copy_descriptors-returns-clause-appends-goal
+process-copy_descriptors-returns-clause-appends known =
+    with_label _ known.label_here-next.result appends_nothing (
+      with_label _ known.label-to_done.result known.new_label-done.ensures.appends (
+        known.load.ensures.appends
+        ▸ known.load-2.ensures.appends
+        ▸ known.label_here-next.ensures.appends
+        ▸ known.emit.ensures.appends
+        ▸ known.jump.ensures.appends
+        ▸ ((rw known.at.ensures.value at known.emit-2.ensures.appends)
+          ▸ (rw known.at-2.ensures.value at known.emit-3.ensures.appends)
+          ▸ known.emit-4.ensures.appends
+          ▸ known.call.ensures.appends
+          ▸ known.jump_if_failed.ensures.appends)
+        ▸ known.emit-5.ensures.appends
+        ▸ known.emit-6.ensures.appends
+        ▸ known.jump-2.ensures.appends
+        ▸ (rw (← known.label-to_done.ensures.value) at known.bind.ensures.appends)))
+
+pub process-enter_folder-returns-clause-appends :
+    goal.process-enter_folder-returns-clause-appends-goal
+process-enter_folder-returns-clause-appends known =
+    with_label _ known.label-to_done.result known.new_label-done.ensures.appends (
+      known.load.ensures.appends
+      ▸ known.emit.ensures.appends
+      ▸ known.jump.ensures.appends
+      ▸ known.call.ensures.appends
+      ▸ known.jump_if_failed.ensures.appends
+      ▸ (rw (← known.label-to_done.ensures.value) at known.bind.ensures.appends))
+
+pub process-run_child-returns-clause-appends : goal.process-run_child-returns-clause-appends-goal
+process-run_child-returns-clause-appends known =
+    with_label _ known.label-to_failed.result known.new_label-failed.ensures.appends (
+      known.emit.ensures.appends
+      ▸ known.reset_signals.ensures.appends
+      ▸ known.copy_descriptors.ensures.appends
+      ▸ known.enter_folder.ensures.appends
+      ▸ known.load.ensures.appends
+      ▸ known.load-2.ensures.appends
+      ▸ known.load-3.ensures.appends
+      ▸ known.call.ensures.appends
+      ▸ (rw (← known.label-to_failed.ensures.value) at known.bind.ensures.appends)
+      ▸ known.report_error.ensures.appends)
 
 pub process-start-returns : goal.process-start-returns-goal
 process-start-returns known = known.finish_short.ensures.meets StartProcessCode (
@@ -18,7 +63,7 @@ process-start-returns known = known.finish_short.ensures.meets StartProcessCode 
         ▸ known.jump.ensures.appends
         ▸ known.emit-2.ensures.appends
         ▸ (rw (← known.label-to_child.ensures.value) at known.bind.ensures.appends)
-        ▸ known.emit-3.ensures.appends)))
+        ▸ known.run_child.ensures.appends)))
 
 pub process_if_wanted-returns : goal.process_if_wanted-returns-goal
 process_if_wanted-returns known = λ _. rw known.vec!from_array.ensures.value (0,

@@ -2,20 +2,61 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Starting another process.
+//!
+//! The child gets a copy of the memory. It runs only the fixed routine below, which allocates nothing.
+//!
+//! No theorem speaks of the child. It reads the program's path, the arguments, the environment, a folder and
+//! which descriptors to copy. std has to put all of that into the block, and only tests check it.
 
-ghost { from Rattle.assembler.specs.Assembler use Meets };
+ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
+ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
-use crate::linux::{self, SYS_FORK};
-use assembler::Instruction::{Alu, Ret, Ud2};
-use assembler::Register::Rax;
-use assembler::RelativeOp::JumpIf;
-use assembler::Source::Imm;
-use assembler::{AluOp, Assembler, Condition};
+use crate::at;
+use crate::linux::{
+    self, SYS_CHDIR, SYS_DUP3, SYS_EXECVE, SYS_EXIT_GROUP, SYS_FORK, SYS_RT_SIGACTION,
+    SYS_RT_SIGPROCMASK, SYS_WRITE,
+};
+use crate::thread::SIGPIPE;
+use assembler::AluOp::{Add, Cmp, Sub};
+use assembler::Instruction::{Alu, Lea, Mov, Ret, Store, Ud2};
+use assembler::Register::{R10, R12, R13, Rax, Rbx, Rdi, Rdx, Rsi, Rsp};
+use assembler::RelativeOp::{Jump, JumpIf};
+use assembler::Source::{Imm, Mem, Reg};
+use assembler::{Assembler, Condition, Label, Register, Width};
 use object::Code;
 
-/// `fn(block: *const u8, size: u64) -> i64`, which gives the child's number or an error. The child gets a
-/// copy of the memory, with the block at the same address, and 0 for an answer.
+// Offsets into the block, which starts with words of 8 bytes. All that these point to is in the block too.
+
+/// The program's path. Like each string here, it ends with a zero byte.
+const PATH: i32 = 0;
+
+/// Points to the arguments' addresses and a 0, and so does the next for the environment.
+const ARGUMENTS: i32 = 8;
+
+const ENVIRONMENT: i32 = 16;
+
+/// The path of the folder that the program starts in, or 0 for the parent's.
+const FOLDER: i32 = 24;
+
+/// Points to the pairs, of 16 bytes each: a descriptor, and another number that is to be a copy of it. The two
+/// have to differ. The second can't be the error's descriptor, or the first of a later pair.
+const PAIRS: i32 = 32;
+
+const PAIR_COUNT: i32 = 40;
+
+/// Gets the 8 bytes of Linux's answer, which is a negative number, if the program can't be started. It has to
+/// be close-on-exec, or the parent waits for its end for as long as the new program runs.
+const ERROR_DESCRIPTOR: i32 = 48;
+
+/// 32 bytes of zeros. They are both an empty set of signals and a signal's default action.
+const ZEROS: i32 = 56;
+
+const SIG_SETMASK: i32 = 2;
+
+const COULD_NOT_START: i32 = 127;
+
+/// `fn(block: *const u8, size: u64) -> i64`, which gives the child's number or an error.
 pub fn start() -> Code
     ensures { Meets result spec.StartProcessCode }
 {
@@ -24,11 +65,112 @@ pub fn start() -> Code
     let to_child = child.label();
 
     linux::call(&mut asm, SYS_FORK);
-    asm.emit(Alu(AluOp::Cmp, Rax, Imm(0)));
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
     asm.jump(JumpIf(Condition::Equal), to_child);
     asm.emit(Ret);
 
     asm.bind(child);
-    asm.emit(Ud2);
+    run_child(&mut asm);
     asm.finish_short()
+}
+
+/// Turns this process into the program that the block at `rdi` tells of, or ends it.
+fn run_child(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.BecomesProgram }
+    ensures settles { SettlesWithin asm.old asm.new 2048 }
+{
+    let failed = asm.new_label();
+    let to_failed = failed.label();
+
+    asm.emit(Mov(Rbx, Reg(Rdi)));
+    reset_signals(asm);
+    copy_descriptors(asm, to_failed);
+    enter_folder(asm, to_failed);
+
+    load(asm, Rdi, PATH);
+    load(asm, Rsi, ARGUMENTS);
+    load(asm, Rdx, ENVIRONMENT);
+    linux::call(asm, SYS_EXECVE);
+
+    asm.bind(failed);
+    report_error(asm);
+}
+
+/// A program inherits which signals are blocked or ignored. Rattle's own `_start` ignores `SIGPIPE`.
+fn reset_signals(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.ResetsSignals }
+    ensures settles { SettlesWithin asm.old asm.new 256 }
+{
+    asm.emit(Mov(Rdi, Imm(SIG_SETMASK)));
+    asm.emit(Lea(Rsi, at(Rbx, ZEROS)));
+    asm.emit(Mov(Rdx, Imm(0)));
+    asm.emit(Mov(R10, Imm(linux::SIGNAL_SET_BYTES)));
+    linux::call(asm, SYS_RT_SIGPROCMASK);
+    asm.emit(Mov(Rdi, Imm(SIGPIPE)));
+    linux::call(asm, SYS_RT_SIGACTION);
+}
+
+/// A copy stays open in the new program.
+fn copy_descriptors(asm: &mut Assembler, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.CopiesDescriptors to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new 512 }
+{
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    load(asm, R12, PAIRS);
+    load(asm, R13, PAIR_COUNT);
+
+    let next = asm.label_here();
+    asm.emit(Alu(Cmp, R13, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_done);
+    asm.emit(Mov(Rdi, Mem(at(R12, 0))));
+    asm.emit(Mov(Rsi, Mem(at(R12, 8))));
+    asm.emit(Mov(Rdx, Imm(0)));
+    linux::call(asm, SYS_DUP3);
+    linux::jump_if_failed(asm, to_failed);
+    asm.emit(Alu(Add, R12, Imm(16)));
+    asm.emit(Alu(Sub, R13, Imm(1)));
+    asm.jump(Jump, next);
+    asm.bind(done);
+}
+
+fn enter_folder(asm: &mut Assembler, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.EntersFolder to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new 256 }
+{
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    load(asm, Rdi, FOLDER);
+    asm.emit(Alu(Cmp, Rdi, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_done);
+    linux::call(asm, SYS_CHDIR);
+    linux::jump_if_failed(asm, to_failed);
+    asm.bind(done);
+}
+
+/// Sends the answer that is in `rax`, and ends the process.
+fn report_error(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.ReportsError }
+    ensures settles { SettlesWithin asm.old asm.new 256 }
+{
+    asm.emit(Store(Width::Bits64, at(Rsp, -8), Rax));
+    load(asm, Rdi, ERROR_DESCRIPTOR);
+    asm.emit(Lea(Rsi, at(Rsp, -8)));
+    asm.emit(Mov(Rdx, Imm(8)));
+    linux::call(asm, SYS_WRITE);
+    asm.emit(Mov(Rdi, Imm(COULD_NOT_START)));
+    linux::call(asm, SYS_EXIT_GROUP);
+    asm.emit(Ud2);
+}
+
+/// Loads a word of the block, which is at `rbx`.
+fn load(asm: &mut Assembler, register: Register, offset: i32)
+    ensures appends { Appends asm.old asm.new (spec.LoadsWord register offset) }
+    ensures settles { SettlesWithin asm.old asm.new 16 }
+{
+    asm.emit(Mov(register, Mem(at(Rbx, offset))));
 }
