@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -79,6 +80,45 @@ class Scripts(unittest.TestCase):
             ).stdout
 
         self.assertEqual(printed("true"), printed("false"))
+
+    @unittest.skipUnless(shutil.which("jq") and shutil.which("sha256sum"), "GitHub's machines have both")
+    def test_only_a_trial_takes_what_an_earlier_run_of_ours_built(self):
+        git = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
+        found = {}
+        for case, words, repository, text in (
+            ("ours", ["trial"], 1, b"right"),
+            ("a run of all tests", [], 1, b"right"),
+            ("a release", ["release"], 1, b"right"),
+            ("an outside pull request's", ["trial"], 2, b"right"),
+            ("damaged", ["trial"], 1, b"stale"),
+        ):
+            with tempfile.TemporaryDirectory() as folder:
+                checkout, kept, gh = (Path(folder, name) for name in ("checkout", "kept.zip", "gh"))
+                (checkout / "rattle").mkdir(parents=True)
+                (checkout / "rattle/a.rt").write_text("fn main() {}")
+                for command in (["init", "--quiet"], ["add", "."], ["commit", "--quiet", "--message", "first"]):
+                    subprocess.run([*git, *command], cwd=checkout, check=True)
+                with zipfile.ZipFile(kept, "w") as file:
+                    file.writestr("rattle", text)
+                digest = hashlib.sha256(kept.read_bytes() if text == b"right" else b"").hexdigest()
+                run = {"head_repository_id": repository, "repository_id": 1}
+                artifact = {"id": 7, "digest": f"sha256:{digest}", "expired": False, "workflow_run": run}
+                Path(folder, "list").write_text(json.dumps({"artifacts": [{**artifact, "id": 6, "expired": True}, artifact]}))
+                gh.write_text(f"""#!/bin/bash
+case "$1 $2" in
+  "release view") echo rattle-last ;;
+  *artifacts/7/zip) cat "{kept}" ;;
+  *artifacts\\?name=rattle-*) jq -r "$4" "{folder}/list" ;;
+  *) exit 1 ;;
+esac
+""")
+                gh.chmod(0o755)
+                settings = {**os.environ, "PATH": f"{folder}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "a/b"}
+                done = subprocess.run(["bash", CI / "get-compiler", checkout, *words], env=settings, capture_output=True, text=True)
+                program = checkout / "rattle/build/rattle"
+                found[case] = done.returncode == 0 and os.access(program, os.X_OK) and program.read_bytes() == b"right"
+                self.assertNotEqual(found[case], "with rattle-last" in done.stdout, done.stdout + done.stderr)
+        self.assertEqual([case for case, taken in found.items() if taken], ["ours"])
 
     @unittest.skipUnless(shutil.which("zstd") and shutil.which("sha256sum"), "GitHub's machines have both")
     def test_another_compiler_under_a_commits_name_is_refused(self):
