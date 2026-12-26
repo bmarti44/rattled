@@ -4,7 +4,8 @@
 #
 # If the workflow Compiler has published one for the same sources, this downloads it. If not, the newest published one
 # builds it, by stages 2 and 3 of rattle/bootstrap.sh. They end with a dev build, which is enough to test a change.
-# A release is always built. It has stages 4 and 5 too, which are O3 builds and have to be equal, byte for byte.
+# A release is always built. It has stages 4 and 5 too, which are O3 builds and have to be equal, byte for byte. In each
+# case the last line has the compiler's SHA-256.
 #
 # What Cargo builds, the proof checker and the image that has it for the linker, takes 20 minutes and all else about 2.
 # So both are published with each compiler, and serve again as long as nothing that they are made of has changed.
@@ -59,9 +60,11 @@ published=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets 
 wanted=rattle-$("$tools/compiler-inputs")
 if [ "$mode" != release ] && grep -qx "$wanted" <<< "$published"; then
   fetch "$wanted" build/rattle
+  sha256sum build/rattle
   exit
 elif earlier "$wanted" build; then
   chmod +x build/rattle
+  sha256sum build/rattle
   exit
 fi
 
