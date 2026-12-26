@@ -6,6 +6,7 @@
 
 use crate::fs::File;
 use crate::intrinsics;
+use crate::intrinsics::calls::{list_entries, sync_data, sync_file};
 use crate::io::{self, Errno};
 use crate::os::system::numbers;
 
@@ -27,7 +28,7 @@ impl File {
         }
         panics_only_if { ⊥ }
     {
-        unsafe { intrinsics::fsync(self.descriptor) }
+        unsafe { sync_file!(self.descriptor) }
     }
 
     #[partial]
@@ -41,7 +42,7 @@ impl File {
         }
         panics_only_if { ⊥ }
     {
-        unsafe { intrinsics::fdatasync(self.descriptor) }
+        unsafe { sync_data!(self.descriptor) }
     }
 
     #[partial]
@@ -122,7 +123,7 @@ impl File {
         panics_only_if { ⊥ }
     {
         let start = buffer.as_mut_ptr();
-        unsafe { intrinsics::getdents64(self.descriptor, start, size) }
+        unsafe { list_entries!(self.descriptor, start, size) }
     }
 }
 
