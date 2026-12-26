@@ -96,9 +96,9 @@ io-util-relay-returns-in_err-unless_interrupted _ known = grind bytes
 pub io-util-relay-returns-in_err-write_all : needs.io-util-relay-returns-in_err-write_all-goal
 io-util-relay-returns-in_err-write_all _ known = grind bytes
 
-pub io-vectored-write_vectored_with-io-write_with_options-always :
-    needs.io-vectored-write_vectored_with-io-write_with_options-always-goal
-io-vectored-write_vectored_with-io-write_with_options-always known = grind bytes
+pub os-linux-vectored-write_vectored_with-io-write_with_options-always :
+    needs.os-linux-vectored-write_vectored_with-io-write_with_options-always-goal
+os-linux-vectored-write_vectored_with-io-write_with_options-always known = grind bytes
 
 pub path-buffer-impl-PathBuf-set_extension-returns-clause-edits :
     needs.path-buffer-impl-PathBuf-set_extension-returns-clause-edits-goal

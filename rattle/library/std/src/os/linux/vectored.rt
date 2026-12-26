@@ -1,0 +1,83 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: these were in `io`, and only Linux has them.
+
+//! Reading and writing a list of buffers with Linux's `RWF_` flags.
+
+use core::result;
+use crate::intrinsics;
+use crate::io::{self, Errno, IoSlice, IoSliceMut};
+
+/// `io::read_vectored_at`, with Linux's `RWF_` flags. An offset of `usize::MAX` uses the cursor, and moves it.
+#[partial]
+#[unconfined]
+pub fn read_vectored_with(
+    file: u32,
+    buffers: &mut [IoSliceMut<'_>],
+    offset: usize,
+    flags: u32,
+) -> result::Result<usize, Errno>
+    requires { flags < 0x200 }
+    ensures same_rooms { specs.vectored.AreSame buffers.old buffers.new }
+    ensures at_most { (count : ℕ) → result ≡ Ok count → count ≤ length (specs.vectored.contents buffers.old) }
+    panics_only_if { ⊥ }
+
+    always io { specs.io.Own (specs.io.Scatters "preadv2" file [ offset, 0, flags ] (specs.vectored.sizes (take 1024 buffers.old)) io.old) io.log }
+    ensures io {
+        (it : specs.io.Scatters "preadv2" file [ offset, 0, flags ] (specs.vectored.sizes (take 1024 buffers.old)) io.old io.new)
+        × specs.vectored.StartWith buffers.new it.call
+        × (result ≡ specs.io.decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
+    }
+{
+    let count = io::usable(buffers.len());
+    io::decode(unsafe { intrinsics::preadv2(file, buffers.as_mut_ptr(), count, offset, 0, flags) })
+}
+
+/// `io::write_vectored_at`, with Linux's `RWF_` flags. An offset of `usize::MAX` uses the cursor, and `RWF_APPEND`
+/// writes at the end whatever the offset. At the cursor and with no flags, it is just `io::write_vectored`.
+#[partial]
+#[unconfined]
+pub fn write_vectored_with(
+    file: u32,
+    buffers: &[IoSlice<'_>],
+    offset: usize,
+    flags: u32,
+) -> result::Result<usize, Errno>
+    requires { flags < 0x200 }
+    ensures { (count : ℕ) → result ≡ Ok count → count ≤ length (specs.io.joined buffers.now) }
+    panics_only_if { ⊥ }
+
+    always io { specs.io.Own (specs.linux.WritesWith file offset flags (take 1024 buffers.now) io.old) io.log }
+    ensures io {
+        (it : specs.linux.WritesWith file offset flags (take 1024 buffers.now) io.old io.new)
+        × (result ≡ specs.io.decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
+    }
+{
+    if offset as u64 == u64::MAX && flags == 0 {
+        return io::write_vectored(file, buffers);
+    }
+    write_with_options(file, buffers, offset, flags)
+}
+
+/// At the cursor it needs a flag, since the form with none is kept for panics.
+#[partial]
+#[unconfined]
+fn write_with_options(
+    file: u32,
+    buffers: &[IoSlice<'_>],
+    offset: usize,
+    flags: u32,
+) -> result::Result<usize, Errno>
+    requires { flags < 0x200 × (offset < 0xffff_ffff_ffff_ffff ⊎ 0 < flags) }
+    ensures { (count : ℕ) → result ≡ Ok count → count ≤ length (specs.io.joined buffers.now) }
+    panics_only_if { ⊥ }
+
+    always io { specs.io.Own (specs.io.Gathers "pwritev2" file [ offset, 0, flags ] (take 1024 buffers.now) io.old) io.log }
+    ensures io {
+        (it : specs.io.Gathers "pwritev2" file [ offset, 0, flags ] (take 1024 buffers.now) io.old io.new)
+        × (result ≡ specs.io.decode Ok (λ error. Err (record { field-0 = error })) it.call.result)
+    }
+{
+    let count = io::usable(buffers.len());
+    io::decode(unsafe { intrinsics::pwritev2(file, buffers.as_ptr(), count, offset, 0, flags) })
+}
