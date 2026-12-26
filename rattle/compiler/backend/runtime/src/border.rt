@@ -1,0 +1,79 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How x86-64 goes from Rattle's code to C's and back. Both run on one stack, and keep the same
+//! registers for their callers, so nothing has to change but where the arguments are. Another target has
+//! a file of its own.
+
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+
+use assembler::Assembler;
+use assembler::Instruction::{CallIndirect, JumpIndirect, Mov, Relative, Syscall};
+use assembler::Register::{R11, Rax};
+use assembler::RelativeOp::{Call, Jump, LoadAddress};
+use assembler::Source::Imm;
+use object::Symbol;
+
+/// How many bytes a call of a symbol takes.
+pub const CALL_BYTES: u32 = 5;
+
+/// A jump takes as many.
+const JUMP_BYTES: u32 = 5;
+
+/// How many float registers can have arguments. A variadic function wants a bound on that in `al`.
+const FLOAT_ARGUMENTS: i32 = 8;
+
+/// Calls a C function with up to four arguments, in `rdi`, `rsi`, `rdx` and `rcx`. Its result is in
+/// `rax`. This keeps `rbx`, `rsp`, `rbp` and `r12` to `r15`.
+pub fn call_c(asm: &mut Assembler, function: Symbol)
+    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+{
+    asm.refer(Call, function);
+}
+
+/// Goes on in a C function with such arguments, which returns to our caller.
+pub fn jump_to_c(asm: &mut Assembler, function: Symbol)
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
+{
+    asm.refer(Jump, function);
+}
+
+/// Calls the C function at `r11`. An adapter has put its arguments where C wants them.
+pub fn call_pointer(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
+{
+    bound_floats(asm);
+    asm.emit(CallIndirect(R11));
+}
+
+/// Goes on in the C function at `r11`, with the arguments that C's code gave.
+pub fn jump_to_pointer(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+{
+    bound_floats(asm);
+    asm.emit(JumpIndirect(R11));
+}
+
+/// A call of a symbol may overwrite `al`, so this comes after that.
+fn bound_floats(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+{
+    asm.emit(Mov(Rax, Imm(FLOAT_ARGUMENTS)));
+}
+
+/// The start of a function that C calls. `routine` readies the thread, and calls what follows this. The
+/// arguments' registers are saved in the red zone already.
+pub fn enter(asm: &mut Assembler, routine: Symbol)
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    asm.emit(Relative(LoadAddress(R11), JUMP_BYTES));
+    asm.refer(Jump, routine);
+}
+
+/// Calls Linux with everything in place, the number in `rax` too.
+pub fn call_linux(asm: &mut Assembler, _number: u16)
+    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+{
+    asm.emit(Syscall);
+}
