@@ -124,6 +124,9 @@ def with_ended(ours, rust):
     return (rust, rust) if same else (ours, rust)
 
 
+BACKWARD_SPLIT = r"\.split_inclusive\(\|c:char\|asked\((\d+),c\).*\.(?:rev|next_back)\(\)"
+
+
 def without_last_asked(ours, rust):
     """Leaves out the one character that only Rust's closure saw, and then the one that ours saw a second time.
 
@@ -157,7 +160,7 @@ KNOWN = {
         r'^".*\b(Once|FlattenCompat) \{.*": String$|^".*\bItem \{ opt: .*": String$|\bStepBy \{( |\\n +)iter: \d+\.\.\d+',
         "an iterator",
     ),
-    "RT5": (r"\.split_inclusive\(\|c:char\|asked\(c\).*\.(rev|next_back)\(\)", without_last_asked),
+    "RT5": (BACKWARD_SPLIT, without_last_asked),
     "RT6": (r"\.take\(\d+\)\.rev\(\)", *DROPS),
     # An argument that is a reference is none of an iterator's. No program has `(&mut x).eq(..)`.
     "RT7": (r"\bx\.(eq|ne)\((?![&\"])", without_comparing),
@@ -548,6 +551,9 @@ def explain(source, first, second):
     ours, rust = (set(re.findall(r"^call (\d+)", text, re.MULTILINE)) for text in (first, second))
     if not closures.issuperset(ours ^ rust):
         return ""  # the program has no closure that logs this
+    # "RT5" excuses a line that begins with "asked", and that is only so of the closures that it is about.
+    others = rf"^asked (?!({'|'.join(re.findall(BACKWARD_SPLIT, source))}) )"
+    first, second = (re.sub(others, "another asked ", text, flags=re.MULTILINE) for text in (first, second))
     rows = [row for row in KNOWN if row in STANDING and re.search(KNOWN[row][0], source, re.MULTILINE)]
     for some in [*([row] for row in rows), rows]:  # one alone, if that is enough
         alike = [first, second]
