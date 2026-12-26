@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and says what it
 // ran out of, or that generic code needed a type with no layout. A routine starts a process. What only a target
-// decides is in `kernel.rt`.
+// decides is in `kernel.rt` and `border.rt`.
 
 //! What a program needs in order to run on Linux with no libc: a way to start, and a routine
 //! for each MIR operation that calls the kernel.
@@ -29,6 +29,7 @@ ghost { use RattleBehavior.Budget as budget };
 ghost { from RattleLinux.SystemCalls use allowed };
 ghost { from std.List use map };
 
+pub mod border;
 mod calls;
 mod checks;
 mod config;

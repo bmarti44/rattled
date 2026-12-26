@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and what only the
+// target decides is in `convention.rt` and the runtime's `border.rt`.
 
 //! An adapter's code. It saves the registers that it was given, and then fills its callee's slots.
 //!
@@ -10,15 +11,16 @@
 //! What foreign code gave is checked once it is saved, so the registers are free then.
 
 use crate::classes::Value;
-use crate::plan::{Check, FLOAT_REGISTERS, Piece, Plan, Slot, WORD_REGISTERS, aligned};
+use crate::convention;
+use crate::plan::{Check, Piece, Plan, Slot, WORD_REGISTERS, aligned};
 use crate::rules::Place;
 use assembler::AluOp::{Add, And, Cmp};
 use assembler::Instruction::{
-    Alu, CallIndirect, Cmov, FromXmm, Lea, Load, Mov, MovAbs, Relative, Ret, SignExtend, Store,
+    Alu, Cmov, FromXmm, Lea, Load, Mov, MovAbs, Relative, Ret, SignExtend, Store,
     ToXmm, ZeroExtend,
 };
 use assembler::Register::{R8, R9, R10, R11, R15, Rax, Rbp, Rcx, Rdi, Rdx, Rsi, Rsp};
-use assembler::RelativeOp::{Call, Jump, JumpIf, LoadAddress};
+use assembler::RelativeOp::{Call, JumpIf};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::Width::{Bits8, Bits16, Bits32, Bits64};
 use assembler::{
@@ -27,6 +29,7 @@ use assembler::{
 use base::ItemId;
 use limits::MAX_TYPE_BYTES;
 use object::{Code, Runtime, Symbol};
+use runtime::border;
 
 /// Where the caller wants a large result.
 const RESULT_ADDRESS: Address = Address {
@@ -43,17 +46,8 @@ const MAX_RETURNED: u64 = 56;
 
 const WIDE_RESULT: [Register; 7] = [Rax, Rdx, Rcx, Rsi, Rdi, R8, R9];
 
-/// A call takes as many.
-const JUMP_BYTES: u32 = 5;
-
 /// An address for an empty slice of any type.
 const DANGLING: i32 = 4096;
-
-/// A variadic function needs a bound in `al` on the float registers in use. A direct call may overwrite
-/// `al`, so this goes in an import's stub, or just before a call through a pointer.
-pub fn bound_floats() -> Instruction {
-    Mov(Rax, Imm(FLOAT_REGISTERS as i32))
-}
 
 /// Rattle calls this, and it calls a C function, or else its own first argument.
 pub fn call(plan: &Plan, name: &str, callee: Option<ItemId>) -> Option<Code> {
@@ -66,8 +60,7 @@ pub fn call(plan: &Plan, name: &str, callee: Option<ItemId>) -> Option<Code> {
         adapter.refer(Call, Symbol::Function(id));
     } else {
         adapter.read(R11, Slot::Word(0));
-        adapter.emit(bound_floats());
-        adapter.emit(CallIndirect(R11));
+        adapter.steps.push(Step::CallPointer);
     }
     adapter.finish()
 }
@@ -76,8 +69,7 @@ pub fn call(plan: &Plan, name: &str, callee: Option<ItemId>) -> Option<Code> {
 pub fn entry(plan: &Plan, name: &str, function: ItemId) -> Option<Code> {
     let mut adapter = Adapter::new(plan, name, Direction::FromC);
     adapter.save_arguments();
-    adapter.emit(Relative(LoadAddress(R11), JUMP_BYTES));
-    adapter.refer(Jump, crate::enter().symbol());
+    adapter.steps.push(Step::Enter);
 
     adapter.open_frame()?;
     adapter.check_values()?;
@@ -208,7 +200,7 @@ impl<'a> Adapter<'a> {
         let size = u32::try_from(self.message.len()).ok()?;
         self.emit(MovAbs(Rdx, size as u64));
         self.emit(Alu(Cmp, R8, Imm(0)));
-        self.emit(Relative(JumpIf(Condition::NotEqual), JUMP_BYTES.checked_add(size)?));
+        self.emit(Relative(JumpIf(Condition::NotEqual), border::CALL_BYTES.checked_add(size)?));
         self.refer(Call, crate::refuse().symbol());
         self.steps.push(Step::Message);
         Some(())
@@ -248,7 +240,7 @@ impl<'a> Adapter<'a> {
     fn pass_arguments(&mut self) {
         let (plan, (given, wanted)) = (self.plan, self.direction.result_addresses());
         if plan.returned.is_large() {
-            self.read(Rdi, Slot::Word(0));
+            self.read(Rdi, convention::RESULT_ADDRESS);
             self.emit(Store(Bits64, RESULT_ADDRESS, given));
         }
 
@@ -446,6 +438,8 @@ impl<'a> Adapter<'a> {
 enum Step {
     Emit(Instruction),
     Refer(RelativeOp, Symbol),
+    CallPointer,
+    Enter,
     Message,
 }
 
@@ -463,6 +457,8 @@ fn assemble(steps: &[Step], message: &[u8]) -> Option<Code> {
         match step {
             Step::Emit(instruction) => asm.emit(instruction),
             Step::Refer(op, symbol) => asm.refer(op, symbol),
+            Step::CallPointer => border::call_pointer(&mut asm),
+            Step::Enter => border::enter(&mut asm, crate::enter().symbol()),
             Step::Message => asm.append(&message),
         }
     }

@@ -1,0 +1,62 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What an import table and an ELF file have to say for x86-64. Another target has a file of its own.
+
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+
+use crate::elf;
+use assembler::Instruction::Lea;
+use assembler::Register::{Rax, Rbx, Rsi};
+use assembler::{Address, Assembler, Register};
+
+/// The processor's number in an ELF file.
+pub const MACHINE: u64 = 62;
+
+/// The kind of a relocation that is a whole address.
+pub const ADDRESS_RELOCATION: u64 = 1;
+
+/// A `jmp` through the global offset table, which reaches any address. The distance to its entry
+/// there is yet to be filled in.
+pub const JUMP: [u8; 6] = [0xff, 0x25, 0, 0, 0, 0];
+
+const R_X86_64_GOTPCREL: u64 = 9;
+
+/// A distance counts from its own end, so its addend is -4.
+const DISTANCE_ADDEND: u64 = u64::MAX - 3;
+
+/// What the table's section is aligned to. 0 says nothing.
+pub const TABLE_ALIGN: u64 = 0;
+
+/// A jump out of the table may overwrite this.
+pub const SCRATCH: Register = Rax;
+
+/// What a program's `main` does first. It puts in `rbx` the first stack pointer, which is a word below
+/// `argv`, and keeps its arguments' registers.
+pub fn start_main(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+{
+    asm.emit(Lea(
+        Rbx,
+        Address {
+            base: Rsi,
+            offset: -8,
+        },
+    ));
+}
+
+/// Where code starts in a table that has this many bytes.
+pub fn code_start(bytes: u64) -> Option<u64> {
+    Some(bytes)
+}
+
+/// Fills the table up to there.
+pub fn align_code(_table: &mut Vec<u8>) {}
+
+/// Adds the relocations of a `JUMP` at this place in the table.
+pub fn relocate_jump(relocations: &mut Vec<u8>, start: u64, symbol: u64) {
+    elf::push(relocations, 8, &[start.wrapping_add(2)]);
+    elf::push(relocations, 4, &[R_X86_64_GOTPCREL, symbol]);
+    elf::push(relocations, 8, &[DISTANCE_ADDEND]);
+}

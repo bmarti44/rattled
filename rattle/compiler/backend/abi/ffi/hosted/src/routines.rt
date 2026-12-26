@@ -15,7 +15,7 @@ use crate::boundary::LIBC;
 use crate::enter;
 use assembler::AluOp::{Add, Cmp, Sub};
 use assembler::Instruction::{
-    Alu, CallIndirect, Cmov, JumpIndirect, Lea, Mov, MovAbs, Ret, Store, Syscall, ZeroExtend,
+    Alu, CallIndirect, Cmov, Lea, Mov, MovAbs, Ret, Store, ZeroExtend,
 };
 use assembler::Register::{R10, R11, R12, R13, R14, R15, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp};
 use assembler::RelativeOp::{Call, Jump, JumpIf, LoadAddress};
@@ -26,14 +26,14 @@ use limits::STACK_GUARD_BYTES;
 use object::{
     Code, Contents, Declaration, Definition, Marker, Object, Runtime, Symbol, foreign_id,
 };
-use runtime::RuntimeConfig;
+use runtime::{RuntimeConfig, border};
 
 pub const GUARD: i32 = STACK_GUARD_BYTES as i32;
 
 const PROT_NONE: i32 = 0;
 
 /// Linux's number for `write`.
-const SYS_WRITE: i32 = 1;
+const SYS_WRITE: u16 = 1;
 
 const STANDARD_ERROR: i32 = 2;
 
@@ -127,18 +127,17 @@ pub fn stub(name: &str, distance: u64) -> Definition {
     asm.refer(LoadAddress(R11), Symbol::Marker(Marker::LoadAddress));
     asm.emit(MovAbs(R10, distance));
     asm.emit(Alu(Sub, R11, Reg(R10)));
-    asm.emit(adapters::bound_floats());
-    asm.emit(JumpIndirect(R11));
+    border::jump_to_pointer(&mut asm);
     define(Declaration::foreign(name), asm.finish_short())
 }
 
 /// Ends the process with the message that lies after the call, whose length is in `rdx`.
 pub fn refuse() -> Definition {
     let mut asm = Assembler::new();
-    asm.emit(Mov(Rax, Imm(SYS_WRITE)));
+    asm.emit(Mov(Rax, Imm(SYS_WRITE as i32)));
     asm.emit(Mov(Rdi, Imm(STANDARD_ERROR)));
     asm.emit(Mov(Rsi, Mem(at(Rsp, 0))));
-    asm.emit(Syscall);
+    border::call_linux(&mut asm, SYS_WRITE);
     asm.refer(Jump, Symbol::Runtime(Runtime::Panic));
     define(adapters::refuse(), asm.finish_short())
 }
@@ -148,7 +147,7 @@ fn replacement(symbol: Symbol, is_library: bool, reserve: i32) -> Option<Code> {
         Some(spawn(reserve))
     } else if symbol == system_call("exit_group") {
         // libc's `exit` flushes C's streams and runs its handlers.
-        Some(jump_to(Symbol::Function(foreign_id("exit"))))
+        Some(jump_to_exit())
     } else if is_library && symbol == Symbol::Runtime(Runtime::Start) {
         Some(jump_to(entry().symbol()))
     } else {
@@ -158,6 +157,12 @@ fn replacement(symbol: Symbol, is_library: bool, reserve: i32) -> Option<Code> {
 
 fn system_call(name: &str) -> Symbol {
     Symbol::Runtime(Runtime::SystemCall(ItemId::root(name)))
+}
+
+fn jump_to_exit() -> Code {
+    let mut asm = Assembler::new();
+    border::jump_to_c(&mut asm, Symbol::Function(foreign_id("exit")));
+    asm.finish_short()
 }
 
 fn jump_to(target: Symbol) -> Code {
@@ -358,7 +363,7 @@ fn return_from_frame(asm: &mut Assembler, value: i32)
 pub fn call_libc(asm: &mut Assembler, name: &str)
     ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
 {
-    asm.refer(Call, Symbol::Function(foreign_id(name)));
+    border::call_c(asm, Symbol::Function(foreign_id(name)));
 }
 
 pub fn define(declaration: Declaration, code: Code) -> Definition {

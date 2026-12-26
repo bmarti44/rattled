@@ -23,6 +23,7 @@ mod boundary;
 mod elf;
 mod enter;
 mod image;
+mod machine;
 mod program;
 mod routines;
 mod symbols;

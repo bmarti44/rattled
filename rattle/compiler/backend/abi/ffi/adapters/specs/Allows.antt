@@ -13,11 +13,12 @@ abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
   ("Error::impl-Drop::drop", fallible_allocations),
-  ("classes::Class::impl-Clone::clone", no_more),
   ("classes::Value::impl-Clone::clone", no_more),
   ("code::Adapter::impl-Drop::drop", fallible_allocations),
   ("code::Direction::impl-Clone::clone", no_more),
   ("code::Step::impl-Clone::clone", no_more),
+  ("convention::Class::impl-Clone::clone", no_more),
+  ("convention::Classes::impl-Clone::clone", no_more),
   ("plan::Check::impl-Drop::drop", fallible_allocations),
   ("plan::Piece::impl-Clone::clone", no_more),
   ("plan::Pieces::impl-Drop::drop", fallible_allocations),

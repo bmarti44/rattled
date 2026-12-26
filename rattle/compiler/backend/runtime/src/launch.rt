@@ -14,11 +14,11 @@ ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Launch as spec };
 
 use crate::linux::{self, SYS_GETRLIMIT, SYS_RT_SIGPROCMASK, SYS_SYSINFO};
-use crate::{at, pages, thread};
+use crate::{at, border, pages, thread};
 use assembler::AluOp::{Add, Cmp, Sub};
 use assembler::Instruction::{Alu, Cmov, Lea, Load, Mov, MovAbs, ShiftImm};
 use assembler::Register::{R8, R9, R10, R12, R13, R14, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp};
-use assembler::RelativeOp::{Call, Jump, JumpIf};
+use assembler::RelativeOp::{Jump, JumpIf};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Assembler, Condition, Label, ShiftOp, Width};
 use object::{Symbol, foreign_id};
@@ -90,7 +90,7 @@ pub fn ask_for_top(asm: &mut Assembler)
     ensures { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
 {
     asm.emit(Mov(Rdi, Imm(AT_EXECFN)));
-    asm.refer(Call, Symbol::Function(foreign_id(GETAUXVAL)));
+    border::call_c(asm, Symbol::Function(foreign_id(GETAUXVAL)));
     asm.emit(Mov(Rsi, Reg(Rax)));
     asm.emit(Alu(Cmp, Rax, Imm(0)));
     asm.emit(Cmov(Condition::Equal, Rsi, Rsp));
