@@ -1,0 +1,14 @@
+-- By the Rattled project: this is `library/std/proofs/System/Linux.antt` for macOS.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The wrappers of system calls. The files keep the paths of Linux's.
+mod Linux {𝓁} where
+pub mod Options
+pub mod Queues
+pub mod Rule
+pub mod Signals
+pub mod Status
+pub mod Steps
+pub mod Wrappers
+pub mod Sockets
+pub mod Starting

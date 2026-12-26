@@ -518,10 +518,10 @@ mod raw {${declarations#?}
 }${skipped:+
 
 $(fmt -w 110 -p // <<< "// These take a kind of parameter that has no wrapper here: $(joined ', ' "${skipped[@]}").")}"
-replace $own/proofs/System/$System/Wrappers.antt "
+replace $own/proofs/System/Linux/Wrappers.antt "
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where$proofs"
-names=$(grep -oP '^ *pub \K[\w-]+-by_hand' $own/proofs/System/$System/Wrappers.antt)
-sed -zi "s/\($System.Wrappers {𝓁} use\)[^\n]*\(\n [^\n]*\)*/\1 $(joined ', ' $names)/" $own/proofs/Lib.antt
+names=$(grep -oP '^ *pub \K[\w-]+-by_hand' $own/proofs/System/Linux/Wrappers.antt)
+sed -zi "s/\(Linux.Wrappers {𝓁} use\)[^\n]*\(\n [^\n]*\)*/\1 $(joined ', ' $names)/" $own/proofs/Lib.antt
 antt fmt $own/proofs/Lib.antt
 [ $system = linux ] || exit 0
 table=../../tests/programs/linux/unclaimed/proofs/Table.antt
