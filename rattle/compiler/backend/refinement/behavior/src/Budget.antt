@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a page is as large as the target's.
 
 -- How much an executable may ask of the operating system.
 --
@@ -15,6 +16,7 @@ from RattleLinuxInputs.Inputs use Inputs
 from RattleMachine.Fairness use Run, mover
 from RattleMachine.Thread use Thread, at_node
 from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use page_size
 from RattleTrees.Node use op
 from native.Bool use eqb, leb
 from std.Bool use Bool, cond
@@ -36,7 +38,11 @@ pub data Resource : Type 0 where
 
 -- Whole pages. A size that Linux rejects outright counts as zero, and needn't be asked for.
 abbrev pub bytes_for : (size : ℕ) → ℕ
-bytes_for size = cond (leb size (2 ^ 47 - 8192)) ((max 1 size + 4095) / 4096 * 4096) 0
+bytes_for size =
+    cond
+      (leb size (2 ^ 47 - (page_size + 4096)))
+      ((max 1 size + (page_size - 1)) / page_size * page_size)
+      0
 
 -- The most that starting a thread may take. Asking for 0 means the default.
 abbrev pub thread_size : RuntimeConfig → (asked : ℕ) → ℕ
