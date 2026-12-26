@@ -1,11 +1,13 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: some of its files differ for ARM64.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "link",
+    arm64 = "//targets/cpu/arm64/link",
     proves_on_build = False,
     const_eval = True,
     logic = "//compiler:backend_logic",

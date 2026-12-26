@@ -1,0 +1,52 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the linker's proofs need of `far_code`, which changes nothing on ARM64. So the linker lays out objects as they are.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.link.specs.Code use far_code, has_whole_words
+from Rattle.link.specs.Stubs use as_linked, stubbed, stubbed_contents, stubbed_object
+from Rattle.object.specs.Code use Code, has_near
+from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use contents-Contents as Contents-variants, symbol-Symbol as Symbol
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, ap₂, refl, ◌≡◌
+
+pub stays_near : (code : Code) → has_near code.relocations ≡ false → far_code code ≡ code
+stays_near _ _ = refl
+
+pub takes_more_room : (code : Code) → length code.bytes ≤ length (far_code code).bytes
+takes_more_room _ = omega only
+
+pub was_whole : (symbol : Symbol) (code : Code)
+    → has_whole_words symbol (Contents-variants.Code (far_code code)) ≡ true
+    → has_whole_words symbol (Contents-variants.Code code) ≡ true
+was_whole _ _ is_whole = is_whole
+
+contents_stay : (it : Contents) → stubbed_contents it ≡ it
+contents_stay (Contents-variants.Code _) = refl
+contents_stay _ = refl
+
+definitions_stay : (all : List Definition) → map stubbed all ≡ all
+definitions_stay [] = refl
+definitions_stay (it ∷ rest) =
+    ap₂ ◌∷◌ (ap (λ contents. record it { contents = contents }) (contents_stay it.contents))
+      (definitions_stay rest)
+
+objects_stay : (all : List Object) → map stubbed_object all ≡ all
+objects_stay [] = refl
+objects_stay (it ∷ rest) =
+    ap₂ ◌∷◌ (ap (λ all. record it { definitions = all }) (definitions_stay it.definitions))
+      (objects_stay rest)
+
+either_way : (is_small : Bool) (all : List Object)
+    → cond is_small all (map stubbed_object all) ≡ all
+either_way true _ = refl
+either_way false all = objects_stay all
+
+pub linked_as_they_are : (objects : List Object) → as_linked objects ≡ objects
+unfolding as_linked
+linked_as_they_are objects = either_way _ objects
