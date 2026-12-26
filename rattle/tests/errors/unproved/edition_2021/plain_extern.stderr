@@ -11,12 +11,6 @@ error: nothing proves this crate, so its unsafe code and contracts need `#[allow
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
-  --> plain_extern.rs:16:9
-   |
-16 | same! { extern "C" { fn first(); } }
-   |         ^^^^^^
-
-error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
   --> plain_extern.rs:19:1
    |
 19 | macro_rules! by_abi { ($abi:literal) => { extern $abi { fn by_abi(); } }; }
@@ -27,6 +21,12 @@ error: nothing proves this crate, so its unsafe code and contracts need `#[allow
    |
 23 | macro_rules! by_body { ($body:tt) => { extern "C" $body }; }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:16:9
+   |
+16 | same! { extern "C" { fn first(); } }
+   |         ^^^^^^
 
 error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
   --> plain_extern.rs:29:10
