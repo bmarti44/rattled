@@ -1,7 +1,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones.
+# Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones. And it tries what the
+# model of a macOS process says.
 
 name: macOS
 
@@ -46,6 +47,20 @@ jobs:
         with:
           name: programs
           path: programs
+
+  assumed:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-26]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Try what the proofs assume of macOS
+        run: rattle/targets/os/macos/process/tests/run.sh
 
   run:
     needs: write
