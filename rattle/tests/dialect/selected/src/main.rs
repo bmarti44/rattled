@@ -41,6 +41,8 @@ fn main() {
     };
     assert_eq!(size, 8);
     assert_eq!(width!(1, 2) + 1, 3);
+    assert_eq!(cfg_select! { false => missing(), true => { 4 } unix => 5 }, 4);
+    assert_eq!(cfg_select! { false => { missing() } _ => 6 }, 6);
 
     cfg_select! {
         feature = "loud" => {

@@ -63,6 +63,8 @@ macro_rules! if_cfg {
 macro_rules! cfg_select {
     (_ => { $($taken:tt)* } $($rest:tt)*) => { $($taken)* };
     (_ => $taken:expr $(, $($rest:tt)*)?) => { $taken };
+    (true => $($rest:tt)*) => { $crate::cfg_select! { _ => $($rest)* } };
+    (false => $($rest:tt)*) => { $crate::cfg_select! { any() => $($rest)* } };
     ($condition:meta => { $($taken:tt)* }, $($rest:tt)*) => {
         $crate::if_cfg! { $condition, { $($taken)* } { $crate::cfg_select! { $($rest)* } } }
     };
