@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: allowed_uses is new.
+# Changed by the Rattled project: allowed_uses and the target's library are new.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:proofs.bzl", "rattle_logic")
@@ -9,6 +9,7 @@ rattle_logic(
     name = "front_logic",
     tags = ["manual"],
     libraries = {
+        "//targets:chosen": "RattleTarget",
         "//compiler/backend/refinement/behavior": "RattleBehavior",
         "//compiler/backend/refinement/instances": "RattleInstances",
         "//compiler/backend/refinement/function": "RattleFunction",
@@ -28,6 +29,7 @@ rattle_logic(
     name = "backend_logic",
     tags = ["manual"],
     libraries = {
+        "//targets:chosen": "RattleTarget",
         "//compiler/backend/refinement/behavior": "RattleBehavior",
         "//compiler/backend/refinement/instances": "RattleInstances",
         "//compiler/backend/refinement/function": "RattleFunction",
@@ -56,6 +58,7 @@ rattle_logic(
     name = "logic",
     tags = ["manual"],
     libraries = {
+        "//targets:chosen": "RattleTarget",
         "//compiler/backend/refinement/behavior": "RattleBehavior",
         "//compiler/backend/refinement/instances": "RattleInstances",
         "//compiler/backend/refinement/function": "RattleFunction",
