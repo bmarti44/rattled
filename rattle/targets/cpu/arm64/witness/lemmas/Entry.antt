@@ -1,0 +1,259 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A call of `add_checked(19, 23)` in the sample program, with the inputs that Linux gives for the arguments `["p"]` in
+-- memory. The program is made up: it has no start code, and its layout isn't the linker's.
+--
+-- The call meets all that the theorem assumes of a state and of an entry, so the theorem says something of it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_linking.specs.Lemmas.Items use address_of
+from Rattle.arm64_linking.specs.Lemmas.Serving use growth_for, serves_tables
+from Rattle.arm64_linking.specs.Lemmas.Tables use linking_for, setting_at
+from Rattle.arm64_linking.specs.Lemmas.Theorem use arm64_implements
+from Rattle.arm64_linking.specs.Lemmas.Valid use
+    HasRoom, each_of_two, first_bytes, input_memory, is_valid
+from Rattle.arm64_linking.specs.Mapped use Layout, Mapped
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_witness.specs.Lemmas.Function use add_checked_code, is_compiled
+use Rattle.arm64_witness.specs.Lemmas.Layout as Slots
+from Rattle.arm64_witness.specs.Lemmas.Layout use is_laid_out, lists_slot, mapped, strings_slot
+from Rattle.arm64_witness.specs.Lemmas.Listing use slot_size
+from Rattle.arm64_witness.specs.Lemmas.Program use
+    choices, declarations, fits, has_copies, laid_out, region, source
+from Rattle.assembler.specs.Lemmas.Bytes use load_cong
+from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.assembler.specs.Machine use load
+from Rattle.base.specs.Item use input_bytes_id, input_pointers_id
+from Rattle.linked.specs.Lemmas.Foreign use holds_no_foreign
+from Rattle.object.types use symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.x64_refinement.specs.Lemmas.Values use holds_int
+from Rattle.x64_refinement.specs.Linking use Growth, abi_of
+from RattleDenotation.Operations use call
+from RattleFunction.Agreement use Encodes, has_byte, own_part
+from RattleFunction.Frames use call_frame
+from RattleFunction.Function use CallSite, IsEntry, IsExit, Simulation
+from RattleFunction.Operations use resumed
+from RattleFunction.Processor use Processor, Setting, program_in
+from RattleFunction.Simulation use IsValid, State, the_cache
+from RattleInstances.Program use enter
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Syntax use u8
+use RattleLanguage.Syntax as Mir
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use BlockId, Byte, Provenance, byte, int, no_provenance, to_block
+from RattleMemory.Memory use Block, Memory
+from RattleTrees.Tree use pure
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Option use none-ne-some, some
+from std.Path use ap, refl, subst⁻¹, ◌≡◌
+
+abbrev program : Mapped
+program = mapped add_checked_code is_compiled.0
+
+abbrev growth : Growth
+growth = growth_for source choices program fits laid_out has_copies
+
+abbrev pub processor : Processor
+processor = processor_of arm64_chip (abi_of arm64_chip (linking_for source choices program growth))
+
+abbrev pub setting : Setting
+setting = setting_at source choices program region
+
+is_at : (symbol : Symbol) → address_of program symbol ≡ Slots.address_of symbol
+is_at symbol = ap (λ (at : Layout). at.address symbol) (is_laid_out add_checked_code is_compiled.0)
+
+-- ## The inputs in memory
+
+abbrev strings_start : ℕ
+strings_start = address_of program (Symbols.Static input_bytes_id)
+
+abbrev lists_start : ℕ
+lists_start = address_of program (Symbols.Static input_pointers_id)
+
+-- The letter `p` and a zero.
+abbrev strings_byte : (address : ℕ) → ℕ
+strings_byte address = cond (eqb address strings_start) 112 0
+
+-- A pointer to them, the null after the arguments, and the null after an empty environment.
+abbrev pointer_byte : (address : ℕ) → ℕ
+pointer_byte address = strings_start / 256 ^ (address - lists_start) % 256
+
+abbrev is_in_pointer : (address : ℕ) → Bool
+is_in_pointer address = ltb address (lists_start + 8)
+
+abbrev strings_contents : (address : ℕ) → Byte
+strings_contents address = byte (strings_byte address) no_provenance
+
+abbrev lists_contents : (address : ℕ) → Byte
+lists_contents address =
+    cond (is_in_pointer address) (byte (pointer_byte address) (to_block 0)) (byte 0 no_provenance)
+
+-- All other memory outside of the program has zeros, the stack too.
+abbrev others : (address : ℕ) → ℕ
+others address =
+    cond (in_range (range strings_start 2) address) (strings_byte address)
+      (cond (in_range (range lists_start 24) address)
+        (cond (is_in_pointer address) (pointer_byte address) 0) 0)
+
+others_are_bytes : (address : ℕ) → others address < 256
+others_are_bytes address =
+    let is_small : pointer_byte address < 256 = omega only in
+    grind_qf only is_small
+
+abbrev memory : Memory
+memory =
+    input_memory source choices program growth
+      (serves_tables source choices program fits laid_out has_copies) region 2 24 strings_contents
+      lists_contents others
+
+abbrev bytes : (address : ℕ) → ℕ
+bytes =
+    first_bytes source choices program growth
+      (serves_tables source choices program fits laid_out has_copies) region 2 24 strings_contents
+      lists_contents others
+
+-- ## The call
+
+abbrev pub the_call : CallSite
+the_call = record {
+  callee = record { id = 0; generic_args = [] };
+  arguments = [ int u8 (pos 19), int u8 (pos 23) ];
+  result_type = scalar (Mir.int u8);
+  way = 0;
+  callers = [ pure ];
+}
+
+abbrev top : ℕ
+top = 2 ^ 40 + 2 ^ 23 + 8
+
+abbrev pub started : State processor
+started = record {
+  thread =
+      resumed
+        (enter (program_in setting)
+          (call the_call.callee the_call.arguments the_call.result_type))
+        the_call.callers;
+  memory = memory;
+  frames = [ call_frame ];
+  touched = [];
+  steps = 0;
+  cpu = record {
+    registers = record {
+      x = λ number.
+          cond (eqb number 7) 19
+            (cond (eqb number 6) 23
+              (cond (eqb number 14) setting.thread_pointer
+                (cond (eqb number 15) (2 ^ 40 + 4112) (cond (eqb number 4) top 0))));
+      sp = top;
+      pc = address_of program (Symbols.Function 0);
+      n = false;
+      z = false;
+      c = false;
+      v = false;
+      q = λ _. 0;
+    };
+    bytes = bytes;
+  };
+  tables = growth.first;
+  instructions = 0;
+}
+
+layout_is : program.layout ≡ Slots.layout add_checked_code is_compiled.0
+layout_is = is_laid_out add_checked_code is_compiled.0
+
+has_room : HasRoom program.layout region.stack (range strings_start 2) (range lists_start 24)
+has_room =
+    let strings_at : strings_start ≡ slot_size * strings_slot = is_at (Symbols.Static input_bytes_id) in
+    let lists_at : lists_start ≡ slot_size * lists_slot = is_at (Symbols.Static input_pointers_id) in
+    let base_at : program.layout.base ≡ slot_size = ap (λ (at : Layout). at.base) layout_is in
+    let end_at : program.layout.end ≡ slot_size * 264 = ap (λ (at : Layout). at.end) layout_is in
+    record {
+      are_low = omega only (strings_at, lists_at);
+      are_apart = omega only (strings_at, lists_at);
+      are_outside = omega only (strings_at, lists_at, base_at, end_at);
+    }
+
+-- Linux's inputs are in this memory, and it is what the theorem asks for.
+pub is_valid_start : IsValid processor setting started
+is_valid_start =
+    is_valid source choices program growth
+      (serves_tables source choices program fits laid_out has_copies) region 2 24 strings_contents
+      lists_contents others has_room others_are_bytes started
+
+abbrev Describes : Provenance → Type 0
+Describes = (the_cache processor setting).Describes growth.first
+
+in_sync : (id : BlockId) (block : Block) (address : ℕ)
+    → get_elem? memory id ≡ some block
+    → has_byte address block ≡ true
+    → Encodes Describes memory (block.contents address) (bytes address)
+in_sync id block address found has =
+    each_of_two
+      (λ own.
+        has_byte address own ≡ true
+        → Encodes Describes memory (own.contents address) (bytes address))
+      (λ is. (grind_qf only (is, has_room.are_outside), tt))
+      (λ is.
+        let inside : in_range (range lists_start 24) address ≡ true = grind_qf only is in
+        by_part inside (is_in_pointer address) refl)
+      id block found has
+  where
+    by_part : in_range (range lists_start 24) address ≡ true
+        → (test : Bool)
+        → is_in_pointer address ≡ test
+        → Encodes Describes memory
+            (cond test (byte (pointer_byte address) (to_block 0)) (byte 0 no_provenance))
+            (bytes address)
+    by_part is true early =
+        (grind_qf only (is, early, has_room.are_outside, has_room.are_apart),
+          grind_qf only has_room.are_low)
+    by_part is false late =
+        (grind_qf only (is, late, has_room.are_outside, has_room.are_apart), tt)
+
+returns_to_zero : load 8 top bytes ≡ 0
+unfolding load
+returns_to_zero =
+    load_cong 8 top top (λ _. 0) bytes
+      λ i below. grind_qf only (below, has_room.are_outside, has_room.are_apart)
+
+pub is_called : IsEntry processor setting the_call started
+is_called = record {
+  has_entered = refl;
+  is_call = record {
+    is_at = refl;
+    in_sync = in_sync;
+    passes = record {
+      has_arguments =
+          ((holds_int declarations refl Describes memory u8 (pos 19) 19).1 (refl, refl),
+            ((holds_int declarations refl Describes memory u8 (pos 23) 23).1 (refl, refl), tt));
+      has_descriptor = λ _ never. absurd (omega only never);
+      has_result_place = record {
+        is_above = omega only;
+        each = λ _ never. absurd (grind_qf only never);
+      };
+      can_return = subst⁻¹ (λ (address : ℕ). address < 2 ^ 47) returns_to_zero (omega only);
+      is_aligned = refl;
+      has_thread_pointer = refl;
+      has_limit = refl;
+      is_above_limit = omega only;
+    };
+    stack_is_free = λ id block never. absurd (not_on_stack id block never);
+  };
+  has_frame = refl;
+}
+  where
+    not_on_stack : (id : BlockId) (block : Block) → ¬ (own_part setting memory id ≡ some block)
+    not_on_stack zero block never = none-ne-some block never
+    not_on_stack (suc zero) block never = none-ne-some block never
+    not_on_stack (suc (suc _)) block never = none-ne-some block never
+
+-- So the bytes of `add_checked` do for this call what its MIR does.
+pub runs : Simulation processor setting started (IsExit processor setting the_call started)
+runs =
+    arm64_implements source choices program laid_out fits has_copies region
+      (holds_no_foreign {uses_avx512 = false} _) 0 the_call started refl is_called
