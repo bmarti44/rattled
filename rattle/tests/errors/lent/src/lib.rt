@@ -22,6 +22,9 @@ pub trait Copies { type X<U>: Copy; }
 pub trait Under: Copies {}
 impl<W: Under> Copies for W { type X<U> = <W as Copies>::X<U>; }
 
+pub struct Lasts<T: 'static>(pub Option<T>);
+pub struct Inside<'a>(pub Lasts<&'a u8>);
+
 #[macro_export]
 macro_rules! as_dyn {
     ($it:expr => $of:path) => { $it as &dyn $of };

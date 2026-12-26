@@ -1,0 +1,64 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A type whose fields need `'static` needs it too, without writing it. Rust refuses such a type.
+// The functions without `bad` are fine.
+
+use lent::{Inside, Lasts};
+
+struct One<'a>(Lasts<&'a u8>);
+struct Two<'a>(Option<One<'a>>);
+struct Reference<'a>(&'static &'a u8);
+enum Either<'a> { Neither, Lasting(Lasts<&'a u8>) }
+enum List<'a> { End, More(Box<List<'a>>, Lasts<&'a u8>) }
+struct Of<T>(Lasts<T>);
+struct Twice<T>(Of<T>);
+struct Lent<T>(&'static T);
+struct Written<'a: 'static>(Option<&'a u8>);
+
+fn named<T>() {}
+fn needs<T: 'static>() {}
+
+fn bad_one<'a>(_: &'a u8) { named::<One<'a>>() }
+fn bad_two<'a>(_: &'a u8) { named::<Two<'a>>() }
+fn bad_reference<'a>(_: &'a u8) { named::<Reference<'a>>() }
+fn bad_either<'a>(_: &'a u8) { let _none: Option<Either<'a>> = None; }
+fn bad_list<'a>(_: &'a u8) { named::<List<'a>>() }
+fn bad_of<'a>(_: &'a u8) { named::<Of<&'a u8>>() }
+fn bad_twice<'a>(_: &'a u8) { named::<Twice<&'a u8>>() }
+fn bad_lent<'a>(_: &'a u8) { named::<Lent<&'a u8>>() }
+fn bad_generic<T>(_: T) { named::<Twice<T>>() }
+fn bad_other_crate<'a>(_: &'a u8) { named::<Inside<'a>>() }
+
+// Code may assume what the types of its signature and of its impl need, so each use shows that.
+
+fn takes<'a>(_: Option<One<'a>>, _: &'a u8) {}
+fn bad_argument<'a>(x: &'a u8) { takes(None, x) }
+fn takes_written<'a>(_: Option<Written<'a>>, _: &'a u8) {}
+fn bad_written<'a>(x: &'a u8) { takes_written(None, x) }
+fn gives<'a>(_: &'a u8) -> Either<'a> { Either::Neither }
+fn bad_result<'a>(x: &'a u8) { gives(x); }
+
+impl<'a> One<'a> { fn make(_: &'a u8) {} }
+fn bad_inherent<'a>(x: &'a u8) { One::<'a>::make(x) }
+impl<'a> Written<'a> { fn make(_: &'a u8) {} }
+fn bad_written_inherent<'a>(x: &'a u8) { Written::<'a>::make(x) }
+
+trait Takes<A> { fn take(_: A); }
+impl<'a> Takes<&'a u8> for Two<'a> { fn take(_: &'a u8) {} }
+fn bad_impl<'a>(x: &'a u8) { <Two<'a> as Takes<&'a u8>>::take(x) }
+
+trait Plain {}
+impl<T> Plain for T {}
+impl<'a> Takes<&'a u8> for u8 where One<'a>: Plain { fn take(_: &'a u8) {} }
+fn bad_where<'a>(x: &'a u8) { <u8 as Takes<&'a u8>>::take(x) }
+
+// These are fine.
+
+fn lasting() { named::<(One<'static>, Two<'static>, Reference<'static>, Either<'static>, List<'static>, Inside<'static>)>() }
+fn generic<T: 'static>(_: T) { named::<(Of<T>, Twice<T>, Lent<T>)>() }
+fn shown_by_its_caller<T>(_: Twice<T>) { needs::<T>() }
+fn passes(x: &'static u8) { takes(None, x); gives(x); One::make(x); <Two<'static> as Takes<&u8>>::take(x) }
+fn shows(it: Twice<u8>) { shown_by_its_caller(it) }

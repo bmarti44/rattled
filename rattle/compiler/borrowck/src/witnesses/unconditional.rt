@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no witness of a type that needs `'static` holds at any lifetimes.
 
 //! The witnesses that hold at any lifetimes, as nearly every one of `Drop` does. They relate nothing.
 
@@ -13,7 +14,7 @@ use crate::context::Scope;
 use crate::families::members::trait_of;
 use crate::regions::{Regions, Relations};
 use base::{ItemId, SmallVec};
-use types::{Head, Item, ItemKind, Items, LangItem, Lifetime, Parameter, Table, Ty};
+use types::{Head, Item, ItemKind, Items, LangItem, Lifetime, Outlives, Parameter, Table, Ty};
 use walk::{Preorder, Seen};
 
 /// Those of the body's witnesses that are known to hold at any lifetimes.
@@ -187,7 +188,7 @@ fn holds_by_terms(scope: &Scope<'_>, witness: Ty, walk: &mut Preorder<Ty>) -> bo
                     walk.push(terms[index]);
                 }
             }
-            has_general_header(item)
+            has_general_header(scope.items.items(), item)
         }
         _ => false,
     }
@@ -216,8 +217,9 @@ fn is_binder(head: Head) -> bool {
     matches!(head, Head::Function { .. } | Head::Dyn)
 }
 
-/// Whether an impl is for every instance of one type, and relates its lifetimes to nothing else. It
-/// can then use them only through a value of that type, which is well formed.
+/// Whether an impl is for every instance of one type, and relates its lifetimes to nothing else. An
+/// impl that gives a type has it in its header, and isn't one. Others hand out nothing that a bound of
+/// their type has to show.
 pub fn is_self_contained(items: &Items, item: &Item) -> bool
     requires { HasItsTypes item.now }
 {
@@ -227,7 +229,7 @@ pub fn is_self_contained(items: &Items, item: &Item) -> bool
             return false;
         }
     }
-    has_general_header(item) && !gives_family(items, item)
+    has_general_header(items, item) && !gives_family(items, item)
 }
 
 fn gives_family(items: &Items, item: &Item) -> bool {
@@ -240,20 +242,21 @@ fn gives_family(items: &Items, item: &Item) -> bool {
     true
 }
 
-fn has_general_header(item: &Item) -> bool
+fn has_general_header(items: &Items, item: &Item) -> bool
     requires { HasItsTypes item.now }
 {
     if let ItemKind::Impl(it) = item.kind()
         && let Some(header) = it.implements()
         && let Some(ty) = subject(item.table(), header)
     {
-        return item.generics().outlives().is_empty() && is_general(item.table(), ty);
+        return item.generics().outlives().is_empty() && is_general(items, item.table(), ty);
     }
     false
 }
 
-/// Whether a type names each of its lifetimes and parameters once, and nothing that relates them.
-fn is_general(table: &Table, ty: Ty) -> bool
+/// Whether a type names each of its lifetimes and parameters once, and nothing that relates them or
+/// needs them to be `'static`.
+fn is_general(items: &Items, table: &Table, ty: Ty) -> bool
     requires { Has table.now ty }
 {
     let (mut lifetimes, mut parameters) = (SmallVec::new(), SmallVec::new());
@@ -267,6 +270,7 @@ fn is_general(table: &Table, ty: Ty) -> bool
         let is_free = match table.head_at(part) {
             Head::Parameter(index) => is_new(&mut parameters, index),
             Head::Part(_) => false,
+            Head::Named(id) => !needs_static(items, id),
             head => !is_binder(head),
         };
         if !is_free {
@@ -275,6 +279,15 @@ fn is_general(table: &Table, ty: Ty) -> bool
         walk.enter(table.children_at(part));
     }
     true
+}
+
+fn needs_static(items: &Items, id: ItemId) -> bool {
+    let Some(item) = items.find(id) else {
+        return true;
+    };
+    item.generics().outlives().iter().any(
+        |it| matches!(it, Outlives::Lifetime { shorter: Lifetime::Static, .. } | Outlives::Type(_, Lifetime::Static)),
+    )
 }
 
 fn is_new(seen: &mut SmallVec<u32>, index: u32) -> bool {

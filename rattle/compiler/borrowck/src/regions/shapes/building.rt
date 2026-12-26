@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a type implies its own `'a: 'static`.
 
 //! Builds a shape from those of its parts.
 
@@ -10,6 +11,7 @@ ghost {
 ghost { from Rattle.known.specs.Scopes use reach, seen };
 ghost { from Rattle.known.specs.World use IsData, lifetimes_of, parameters_of };
 ghost { from Rattle.types.specs.Table use Has, node_at };
+ghost { from Rattle.types.types use head-Lifetime as Lifetime };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 
@@ -281,8 +283,8 @@ impl Tables {
             match *bound {
                 Outlives::Lifetime {
                     longer: Lifetime::Declared(longer),
-                    shorter: Lifetime::Declared(shorter),
-                } if longer != shorter => {
+                    shorter,
+                } if let Some(shorter) = implied_shorter(longer, shorter) => {
                     let declared = Implied {
                         longer: Id::new(longer),
                         shorter: Id::new(shorter),
@@ -436,4 +438,15 @@ fn inherit_all(tables: &mut Tables, whole: IdRange<key::Position>, parts: &[Plac
         tables.inherit(whole, *part);
     }
     first
+}
+
+/// The shorter side of a bound on this lifetime, as [`Implied`] has it: for `'static` it is the longer again.
+fn implied_shorter(longer: u32, shorter: Lifetime) -> Option<u32>
+    ensures { IfSome result λ it. (it ≡ longer) ⊎ (shorter ≡ Lifetime.Declared it) }
+{
+    match shorter {
+        Lifetime::Declared(index) if index != longer => Some(index),
+        Lifetime::Static => Some(longer),
+        _ => None,
+    }
 }
