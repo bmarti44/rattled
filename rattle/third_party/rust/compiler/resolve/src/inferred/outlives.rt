@@ -240,7 +240,7 @@ fn is_returned(item: &Item) -> bool {
 }
 
 /// A trait's method and its impls can assume only what the trait writes, but what they return can
-/// assume the rest.
+/// assume the rest. `add_static_parameters` finds the `'static` bounds.
 fn implied_by(
     definitions: &Definitions,
     function: &Item,
@@ -249,9 +249,11 @@ fn implied_by(
     check_arities(definitions, function)?;
     let items = definitions.items();
     match function.kind() {
-        ItemKind::Function(it) if is_for_result || stands_alone(items, it.owner()) => Ok(
-            required_by(items, function, function.own_table().children_at(it.ty())),
-        ),
+        ItemKind::Function(it) if is_for_result || stands_alone(items, it.owner()) => {
+            let mut all = required_by(items, function, function.own_table().children_at(it.ty()));
+            all.retain(|bound| !is_static(*bound));
+            Ok(all)
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -335,7 +337,7 @@ pub(super) fn with_bounds(item: &Item, outlives: Vec<Outlives>) -> Draft
     draft
 }
 
-/// A function pointer's or a bound's types imply nothing. `add_static_parameters` finds the `'static` bounds.
+/// A function pointer's or a bound's types imply nothing.
 fn required_by(items: &Items, item: &Item, roots: &[Ty]) -> Vec<Outlives>
     requires item { HasArities items.now item.now }
     requires has { HasAll item.now.table roots.now }
@@ -347,9 +349,7 @@ fn required_by(items: &Items, item: &Item, roots: &[Ty]) -> Vec<Outlives>
             walk.enter(item.table().children_at(ty));
         }
     }
-    let mut all = found.into_vec();
-    all.retain(|bound| !is_static(*bound));
-    all
+    found.into_vec()
 }
 
 fn is_static(bound: Outlives) -> bool {
