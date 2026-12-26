@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
 
 -- The code that takes a region out of a slot, clears it, or unmaps it.
 
@@ -10,8 +11,8 @@ from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use
     Core, compared, compute, effective, exchanged, load, set_flags, set_register
 from Rattle.assembler.types use
-    Alu, Bits64, Cmp, CompareSwap, Imm, Locked, R10, R8, R9, Rax, Rdi, Rdx, Rsi, Rsp, Store, Swap,
-    instruction-Address as Address, instruction-Register as Register
+    Alu, Bits64, Cmp, CompareSwap, Imm, Locked, R10, R8, R9, Rax, Rdi, Rdx, Rsi, Rsp, StoreRelease,
+    Swap, instruction-Address as Address, instruction-Register as Register
 from Rattle.object.types use LocalsEnd, Settings, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Routines use
     ClearsLocals, ClearsWords, FindsDefaultSize, MakesRoom, MapCode, Releases, TakesFrom
@@ -81,7 +82,7 @@ pub record IsClearing (image : Image) (word : ℕ) (Then : Goal) (pc : ℕ) (s :
   pub place : Address
   pub register : Register
   pub next : ℕ
-  pub is : Is (Store Bits64 place register) at pc next
+  pub is : Is (StoreRelease Bits64 place register) at pc next
   pub is_at : effective place s ≡ word
   pub has_zero : s.register register ≡ 0
   pub after : Then next s

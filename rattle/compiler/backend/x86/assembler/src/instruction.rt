@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: atomic loads and release stores have instructions of their own.
 
 //! The instructions that we emit. Each works on all 64 bits unless it has a width or a precision.
 //!
@@ -156,6 +157,11 @@ pub enum Instruction {
     /// Zero-extends what it reads.
     Load(Register, Width, Address),
     Store(Width, Address, Register),
+    /// An atomic load, before every later access of this thread and after every earlier `Locked`.
+    /// On x86-64 any load is one.
+    LoadAcquire(Register, Width, Address),
+    /// An atomic store, after every earlier access of this thread. On x86-64 any store is one.
+    StoreRelease(Width, Address, Register),
     ZeroExtend(Register, Width),
     SignExtend(Register, Width),
 

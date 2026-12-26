@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine starts a process.
+-- Changed by the Rattled project: a routine starts a process; ordered stores have an instruction.
 
 -- The code of each routine. `theory/` shows that it does what the compiler's theorem needs.
 --
@@ -13,8 +13,8 @@ from Rattle.assembler.types use
     Above, Add, Alu, Below, BelowOrEqual, Bits32, Bits64, Bits8, Call, CallIndirect, Cmov, Cmp,
     CompareSwap, Div, Equal, Imm, Jump, JumpIf, Lea, Less, LoadAddress, Locked, Mem, Mov, MovAbs,
     NotEqual, R10, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Ret, Rsi, Rsp,
-    ShiftImm, Shl, Shr, Store, Sub, Swap, Syscall, Ud2, ZeroExtend, instruction-Address as Address,
-    instruction-Register as Register
+    ShiftImm, Shl, Shr, Store, StoreRelease, Sub, Swap, Syscall, Ud2, ZeroExtend,
+    instruction-Address as Address, instruction-Register as Register
 from Rattle.object.types use
     FirstLocal, IgnoreAction, LocalsAlign, LocalsEnd, LocalsStart, PointersEnd, PointersStart,
     Settings, Table, symbol-Marker as Marker, symbol-Marker as Markers, symbol-Symbol as Symbol,
@@ -352,7 +352,7 @@ OffersTo slot if_left =
 
 abbrev pub ClearsWords : (next : Label) → Fragment
 ClearsWords next =
-    Is (Store Bits64 (offset_from Rdi (pos 0)) Rax)
+    Is (StoreRelease Bits64 (offset_from Rdi (pos 0)) Rax)
     ▹ Is (Alu Add Rdi (Imm (pos 8)))
     ▹ Is (Alu Cmp Rdi (Reg R9))
     ▹ RefersToLabel (JumpIf NotEqual) next

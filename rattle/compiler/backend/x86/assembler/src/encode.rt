@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: atomic loads and release stores have instructions of their own.
 
 //! Turns an instruction into bytes, as `specs/Encoding.antt` defines.
 
@@ -30,6 +31,8 @@ pub fn encode(out: &mut Vec<u8>, instruction: Instruction)
         LeaWide(r, n) => lea_wide(out, r, n),
         Load(r, width, from) => load(out, r, width, from),
         Store(width, to, r) => sized(out, width, 0x88, r, to),
+        LoadAcquire(r, width, from) => load(out, r, width, from),
+        StoreRelease(width, to, r) => sized(out, width, 0x88, r, to),
         ZeroExtend(r, width) => zero_extend(out, r, width),
         SignExtend(r, width) => sign_extend(out, r, width),
 
