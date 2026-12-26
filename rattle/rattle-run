@@ -6,8 +6,9 @@
 # Bazel and without a network.
 #
 # PROGRAM is its root, such as hello.rt, or a folder with src/main.rt, and perhaps with specs/, proofs/ and lemmas/.
-# With --unproved, the program checks while it runs what a proof would have shown. With --output, it is written there
-# and doesn't run. Like every build, this is a development build: only verdict.sh gives a verdict that counts.
+# With --unproved, nothing is proved. A program in Rattle's own dialect then checks its arithmetic on integers, its
+# indexes and its casts while it runs, and nothing else of what a proof would show. With --output, it is written there and
+# doesn't run. Like every build, this is a development build: only verdict.sh gives a verdict that counts.
 #
 # It comes with a release, whose build/ has the compiler and the library. In a checkout, build/release has to be a link
 # to bazel-bin/bazel/release, which `bazel build //bazel:release` makes.
@@ -30,7 +31,7 @@ while [[ ${1:-} == --* ]]; do
   case $1 in
     --unproved) proved= ;;
     --output)
-      [ $# -gt 1 ] || usage
+      [ -n "${2:-}" ] || usage
       output=$2
       shift
       ;;
@@ -47,8 +48,8 @@ if [ -d "$program" ]; then
   for root in "$program"/src/main.{rt,rs}; do [ ! -f "$root" ] || break; done
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
-if [ "$output" -ef "$root" ] || [ -d "$output" ]; then
-  echo "error: $output is the program's source or a folder" >&2
+if [[ $output == *.@(rt|rs|antt) || -d $output || $output -ef $root ]]; then
+  echo "error: $output is a folder or has the name of a source" >&2
   exit 2
 fi
 name=$(basename "$(realpath "$program")")
@@ -90,7 +91,7 @@ else
     "$work/$name.theorem"
 fi
 if [ -n "$output" ]; then
-  mv -T "$work/$name" "$output"
+  mv -T -- "$work/$name" "$output"
   exit
 fi
 
