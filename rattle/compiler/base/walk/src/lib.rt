@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Walks over trees that don't recurse, so a deep tree can't overflow the call stack.
 //!
 //! A walker knows nothing of the tree. Its caller has the loop, and names each node's children.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 mod distinct;

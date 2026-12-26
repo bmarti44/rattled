@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! A fixed pool of threads that run parallel loops.
 //!
@@ -13,7 +14,7 @@
 //!
 //! The same workers run jobs that wait for one another (`agenda`). `snapshot` serves only the proofs.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 ghost { from Rattle.pool.specs.Map use Accepts, Maps };

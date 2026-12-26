@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Each function has a constant of its own, and `stacks` lists where each has to be found.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![dialect(Rust)]
 
 use std::hint::black_box;

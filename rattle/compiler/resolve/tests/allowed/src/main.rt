@@ -5,7 +5,7 @@
 //! Those are calls of the functions with a `requires` or a `spec` in the given crates, and impls with the methods of
 //! `KEPT_BY_ALL`. Each argument is `NAME=FOLDER`, and depends on all those before it.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 
 use crate_loader::{add_witnesses, crates_from_arguments, macro_rounds};

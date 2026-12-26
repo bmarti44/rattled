@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Mid to the part of Mid that selection takes: every switch left is a jump table, a copy is short
 //! (one of 2 GiB or more stays, for selection to refuse), and no `Reciprocal` stays. Each block
@@ -8,7 +9,7 @@
 //! a register is spelled in pieces. The modules `ends`, `known`, `parted` and `small` are steps of
 //! `simplify`, and `composed` comes before it.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 pub mod bulk;

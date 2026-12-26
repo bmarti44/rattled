@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! The sizes of O3's tables. Each is an array of zero pages, which take memory only once a function
 //! touches them, so a size costs addresses alone. No pass's tables may take 2 GiB together.
 //!
 //! The passes index by these sizes with `%`, so each is a power of two.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 // A larger function is left to the baseline generator, with a note.

@@ -12,7 +12,7 @@
 //! Headers resolve in parallel. Naming the items, following imports, inferring from fields and
 //! storing the results are serial.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

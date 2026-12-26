@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Traces any Rattle executable, and says where its threads spent their time.
 //!
 //! `README.md` has the commands.
 
 #![dialect(Rust)]
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 
 mod events;
 mod format;

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! A backend for functions with no open types, which aims at good code for little build time.
 //!
@@ -7,7 +8,7 @@
 //! struct or enum is just some words. Some passes improve those, one backward finds what is live,
 //! one forward gives out registers, and one writes the code.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

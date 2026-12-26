@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! The x86-64 instructions that the compiler may emit, as data. `specs/` says what each one does
 //! and which bytes spell it.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 use machine::{Float, FloatUn, Reg, Scale, Size, Vreg, Width};

@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! An object is a compiled crate: its functions and statics, and what they assume of other crates.
 //! A backend makes one, and the linker joins them.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 #![never_panics]
 

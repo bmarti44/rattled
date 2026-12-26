@@ -9,7 +9,7 @@
 //!
 //! After an edit, a [`Relinker`] can patch the executable instead. It is only tested.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 #![never_panics]
 

@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Source types, the items that declare them, and their inference.
 //!
 //! A [`Ty`] is an index into a [`Table`]. Each item and each body has its own table, so there is no
 //! global interner.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

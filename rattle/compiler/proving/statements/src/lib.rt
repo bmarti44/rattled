@@ -29,7 +29,7 @@
 //! unconfined, or `main`'s contract allows that.
 //! A method that an impl derives or inherits is unconfined if it names a function that is.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![never_panics]
 
 mod callable;

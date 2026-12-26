@@ -4,7 +4,7 @@
 
 //! Reads crates from disk, for the front end's benchmarks and tests.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 
 use base::{ItemId, SourceFile, Span};
 use expecting::ExpectInItems;

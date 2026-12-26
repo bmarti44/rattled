@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! In the last crate, each function's first line has to end with its summary, as a comment.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 
 use crate_loader::Crate;

@@ -1,11 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Takes the place of `compiler/backend/hooks`, and prints a record of each function's inlined frames.
 //!
 //! It only reads what it is shown, so the compiler writes the same code with it.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![dialect(Rust)]
 
 mod generating;

@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! What the compiler's theorem rules out. The tests are in `proofs/`.
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
