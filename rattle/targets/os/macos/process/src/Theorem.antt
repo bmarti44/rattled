@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is about a program for the target that the compiler has.
 
 -- The theorem about an executable on arm64 macOS: it does only what its MIR allows. **This file is trusted.**
 --
@@ -7,9 +8,9 @@
 -- process reaches is one that some run of MIR explains, and every fair run that the world doesn't kill is one that
 -- MIR allows. It covers programs with one thread, and with no foreign code.
 
-from Arm64Process.Loading use Launch, Starts, all_named, executable_of
-from Arm64Process.Process use Process, snapshot
-from Arm64Process.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
+from MacosProcess.Loading use Launch, Starts, all_named, executable_of
+from MacosProcess.Process use Process, snapshot
+from MacosProcess.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
 from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
 from RattleBehavior.Behavior use Allows, Explains, HangingCalls, IsSafe, Snapshot, Source, StartsIn
 from RattleBehavior.Budget use RuntimeConfig, bytes_for
@@ -17,10 +18,10 @@ from RattleBehavior.Locals use LocalsNeed
 from RattleDenotation.Operations use call
 from RattleDenotation.Program use Program
 from RattleLanguage.Syntax use Function, FunctionId, Ty, u8
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use scalar
 from RattleLinuxInputs.Inputs use Inputs
 from RattleMacos.SystemCalls use macos_calls
+from RattleTarget.Target use the_target
 from native.Bool use leb
 from std.Bool use cond, true
 from std.List use List, []
@@ -31,7 +32,7 @@ use RattleMachine.Fairness as Mir
 -- ## What is assumed
 
 -- A function of libSystem uses at most this much of the stack below SP. **Assumed**: Apple promises no bound, and
--- the tests on this Mac measure what each function that a program may call uses.
+-- `../tests/frames` measures what each function that a program may call uses.
 abbrev pub frame_room_bound : ℕ
 frame_room_bound = 16384
 
@@ -87,8 +88,8 @@ pub record IsExecutableOf (source : Source) (file : List ℕ) : Type 0 where
 
 -- What the compiler proves of an executable for arm64 macOS.
 pub record IsCompiledFrom (defaults : RuntimeConfig) (program : Program) (main : FunctionId) (file : List ℕ) : Type 0 where
-  -- MIR's layouts are still x86-64's: `../MULTI-TARGET.md` says why.
-  pub is_for_macos : (program.declarations.target ≡ x86_64) × (program.system_calls ≡ macos_calls)
+  -- `the_target` is in `targets/aarch64-macos/src/Target.antt`.
+  pub is_for_macos : (program.declarations.target ≡ the_target) × (program.system_calls ≡ macos_calls)
   pub has_signature : (f : Function)
       → program.functions main ≡ some f
       → (f.generics.parameter_count ≡ 0) × (f.parameters ≡ []) × (f.result ≡ Ty.int u8)

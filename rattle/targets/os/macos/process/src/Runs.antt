@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: only the names of its imports.
 
 -- The runs of a process. **This file is trusted.**
 --
@@ -7,8 +8,8 @@
 -- is sure to come: once it has ended, while it waits on an address that nothing will wake, or for the reply to a call
 -- that may hang. The world may kill it at any time, but never has to.
 
-from Arm64Process.Calls use request_of
-from Arm64Process.Process use Activity, Process, Step
+from MacosProcess.Calls use request_of
+from MacosProcess.Process use Activity, Process, Step
 from Prim.Native.Nat use suc, zero, ℕ
 from RattleBehavior.Behavior use HangingCalls
 from std.Bool use true

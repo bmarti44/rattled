@@ -1,0 +1,19 @@
+{
+  "name": "MacosProcess",
+  "mounts": {
+    "Arm64": "../../../../targets/cpu/arm64/model",
+    "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
+    "RattleCallTable": "../../../../logic/linux/table",
+    "RattleDenotation": "../../../../logic/semantics/denotation",
+    "RattleIntegers": "../../../../logic/semantics/integers",
+    "RattleLanguage": "../../../../logic/semantics/language",
+    "RattleLinux": "../../../../logic/linux/calls",
+    "RattleLinuxInputs": "../../../../logic/linux/inputs",
+    "RattleMachine": "../../../../logic/semantics/machine",
+    "RattleMacos": "../../../../logic/macos/calls",
+    "RattleTarget": "../../../../targets/chosen",
+    "native": "../../../../../antt/lib/native",
+    "std": "../../../../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

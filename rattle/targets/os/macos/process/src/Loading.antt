@@ -1,18 +1,22 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the runtime may protect a page, and it says what else is assumed.
 
 -- How macOS starts an executable, as far as our files need. **This file is trusted.**
 --
 -- macOS's kernel maps dyld, and dyld maps the file's segments where it chooses, binds each pointer that the file
 -- asks for to its function in libSystem, and calls the entry with the program's arguments and environment. This
--- describes that for the files that `backend/arm64/macho/src/lib.rt` writes: arm64, an executable that may slide, segments
--- with no sections, chained fixups that only bind, of libSystem's functions only, and an entry. Any other file is
--- refused here, which isn't to say that macOS refuses it, so a theorem that rests on this is about such files.
+-- describes that for the files that `../../macho/src/lib.rt` writes: arm64, an executable that may slide, segments with
+-- no sections, chained fixups that only bind, of libSystem's functions only, and an entry. Any other file is refused
+-- here, which isn't to say that macOS refuses it, so a theorem that rests on this is about such files.
 --
--- **Assumed:** macOS accepts the file's signature. Checking it needs SHA-256, and this doesn't check it.
+-- **Assumed:**
+-- - macOS accepts the file's signature. Checking it needs SHA-256, and this doesn't check it.
+-- - Each function that dyld binds is Apple's. The environment variable `DYLD_INSERT_LIBRARIES` can put another in front.
+-- - The process has one thread at its start, and Apple's functions start none.
 
 from Arm64.Execute use Bytes, load
-from Arm64Process.Process use Activity, Callee, Own, Pages, Process, Readable, Rights, Writable, page_bytes
+from MacosProcess.Process use Activity, Callee, Own, Pages, Process, Readable, Rights, Writable, page_bytes
 from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Prim.Native.Char use code
@@ -329,6 +333,7 @@ codes (Prim.Native.String.◌∷◌ first rest) = Prim.Native.Char.code first �
 abbrev pub own_names : List (String × Own)
 own_names = [
   ("__error", Own.error_address), ("mmap", Own.map), ("munmap", Own.unmap),
+  ("mprotect", Own.protect),
   ("os_sync_wait_on_address", Own.wait), ("os_sync_wait_on_address_with_timeout", Own.wait_at_most),
   ("os_sync_wake_by_address_any", Own.wake_one), ("os_sync_wake_by_address_all", Own.wake_all),
   ("sched_yield", Own.yield), ("_exit", Own.exit), ("pthread_create", Own.spawn), ("pthread_detach", Own.detach),
