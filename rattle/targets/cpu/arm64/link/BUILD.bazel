@@ -1,0 +1,14 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The linker's files that differ for ARM64: which code it may lay out, and what it says of a file.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/link",
+    without = [
+        "lemmas/Loadable.antt",
+        "lemmas/Parsing.antt",
+    ],
+)

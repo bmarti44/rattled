@@ -1,0 +1,70 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the linker says of a file for ARM64 once its bytes are in memory.
+--
+-- No loader is modelled. So this takes memory as it is when somebody has copied the file's bytes to a base address
+-- and put zeros after them, as the headers ask. It says nothing of the headers themselves, of who reads them, of what
+-- may be written or executed, or of the first instruction. Tests on real machines check those.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.base.specs.Text use Bytes
+from RattleLemmas.Lists use get_or_zero
+from RattleTarget.Target use page_size
+from native.List use length
+from std.Bool use Bool, false, true
+from std.Path use ◌≡◌
+
+-- Memory with the program in it.
+pub record ProcessImage : Type 0 where
+  pub base : ℕ
+  pub ram : (address : ℕ) → ℕ
+  pub are_bytes : (address : ℕ) → ram address < 256
+
+-- The file's first `copied` bytes are at the base, and zeros follow them up to `size`. The first page has the headers,
+-- which only a loader reads, so what is there doesn't matter.
+pub record IsLaidOut (bytes : Bytes) (copied size align : ℕ) (process : ProcessImage) : Type 0 where
+  pub is_aligned : (process.base % page_size ≡ 0) × (process.base % align ≡ 0)
+  pub is_above_null : page_size ≤ process.base
+  pub in_user_space : process.base + size + page_size ≤ 2 ^ 47
+  pub has_copy : (i : ℕ)
+      → page_size ≤ i
+      → i < copied
+      → process.ram (process.base + i) ≡ get_or_zero bytes i
+  pub has_zeros : (i : ℕ) → copied ≤ i → i < size → process.ram (process.base + i) ≡ 0
+
+-- `P` holds of memory wherever the file is laid out in it, and there is such memory.
+pub record WhenLoaded (bytes : Bytes) (P : ProcessImage → Type 0) : Type 0 where
+  pub copied : ℕ
+  pub size : ℕ
+  pub align : ℕ
+  pub is_in_file : copied ≤ length bytes
+  pub can_be : (process : ProcessImage) × IsLaidOut bytes copied size align process
+  pub holds : (process : ProcessImage) → IsLaidOut bytes copied size align process → P process
+
+-- These two are about the headers.
+abbrev pub IsStaticPie : Bytes → Type 0
+IsStaticPie _ = Unit
+
+abbrev pub FitsIn : (size : ℕ) → Bytes → Type 0
+FitsIn _ _ = Unit
+
+-- What may be done with a byte, besides reading it. The layout keeps bytes of different rights on pages of their own.
+pub record Rights : Type 0 where
+  pub may_write : Bool
+  pub may_execute : Bool
+
+abbrev pub read_only : Rights
+read_only = record { may_write = false; may_execute = false }
+
+abbrev pub writable : Rights
+writable = record { may_write = true; may_execute = false }
+
+abbrev pub executable : Rights
+executable = record { may_write = false; may_execute = true }
+
+pub record HasBytes (process : ProcessImage) (address : ℕ) (_ : Rights) (bytes : Bytes) : Type 0 where
+  pub byte : (i : ℕ) → i < length bytes → process.ram (address + i) ≡ get_or_zero bytes i
+
+abbrev pub StartsAt : ProcessImage → (address : ℕ) → Type 0
+StartsAt _ _ = Unit
