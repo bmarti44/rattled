@@ -1,0 +1,40 @@
+# Throwaway: tries other forms of assemble.sh. Not for main.
+name: Source pieces trial
+on:
+  push:
+    branches: ["source-pieces-**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  small:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 16
+      - run: trial/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stage0
+          path: state
+          run-id: 52009140088
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: small
+          path: state
+          run-id: 52016055465
+          github-token: ${{ github.token }}
+      - run: trial/small.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: small-out
+          path: out
+          retention-days: 5

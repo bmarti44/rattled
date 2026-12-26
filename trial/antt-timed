@@ -1,0 +1,11 @@
+#!/bin/bash
+# Stands in for antt: notes the time and memory of each call in $USAGE, and runs some calls under perf.
+last=${*: -1}
+[ "$last" != value ] || last=${*: -2:1}
+name=$(basename "$last" .antt)
+how=()
+[ -n "${PERF:-}" ] || PERF_NAMES= PERF_EVERY=0
+if [[ $name =~ ${PERF_NAMES:-^$} ]] || { [ "${PERF_EVERY:-0}" != 0 ] && (($(cksum <<< "$name" | cut -d' ' -f1) % PERF_EVERY == 0)); }; then
+  how=("$PERF" record -q -e cpu-clock -F "${PERF_HZ:-199}" -g -o "$PERF_DIR/$1.$name.data" --)
+fi
+exec /usr/bin/time -a -o "$USAGE" -f "%e %U %S %M %x $1 $name ${how:+perf}" "${how[@]}" "$REAL_ANTT" "$@"

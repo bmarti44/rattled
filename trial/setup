@@ -1,0 +1,6 @@
+#!/bin/bash
+# What kind of machine this is, and GNU time.
+set -euo pipefail
+lscpu | grep -E 'Model name|Thread|Core|L2|L3|MHz|Hyper'
+awk '/^MemAvailable/ { print "jobs of compile_with_antt:", int($2 / 4.3e6) }' /proc/meminfo
+which time || { sudo apt-get update && sudo apt-get install -y time; } > /dev/null
