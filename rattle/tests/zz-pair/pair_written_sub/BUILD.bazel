@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+load("//tests:defs.bzl", "program_test")
+program_test(name = "pair_written_sub", srcs = ["pair_written_sub.rs"], root = "pair_written_sub.rs", crate_edition = "2024", proved = False, const_eval = True, optimize_too = True, status = 0, output = "expected.txt", deps = ["//library/std"])
