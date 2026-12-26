@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the loops of `check_markers`, and an impl with a name is used
 -- only where the name is written, and a function of `attributes` has a new name,
--- and `check_crate_type` is new.
+-- and `check_crate_type` is new, and so are the bounds that a header's types need.
 
 mod invariants {𝓁} where
 pub mod Update
@@ -243,7 +243,8 @@ pub from Rattle.resolve.crate.invariants.Resolver.Loaded {𝓁} use
     resolver-loaded-impl-Definitions-ids_beyond, resolver-loaded-impl-Definitions-load,
     resolver-loaded-impl-Definitions-load_names, resolver-loaded-impl-Definitions-loaded_writers,
     resolver-loaded-impl-Inherited-of, resolver-loaded-impl-Loaded-with_parts
-pub from Rattle.resolve.crate.invariants.Resolver.Markers {𝓁} use resolver-markers-unsettled
+pub from Rattle.resolve.crate.invariants.Resolver.Markers {𝓁} use
+    resolver-markers-impl-Resolver-s-add_needed_bounds, resolver-markers-unsettled
 pub from Rattle.resolve.crate.invariants.Resolver.Outlines {𝓁} use
     resolver-outlines-any_waits, resolver-outlines-functions_among,
     resolver-outlines-impl-Resolver-s-alternate, resolver-outlines-impl-Resolver-s-end_turns,
@@ -363,6 +364,12 @@ pub from Rattle.resolve.crate.invariants.Scope.Generics.FromTrait {𝓁} use
     scope-generics-from_trait-impl-Scope-a-take_parameters_of
 pub from Rattle.resolve.crate.invariants.Scope.Generics.Inherited {𝓁} use
     scope-generics-inherited-impl-Scope-a-inherit
+pub from Rattle.resolve.crate.invariants.Scope.Generics.Needed {𝓁} use
+    scope-generics-needed-impl-Scope-a-assume_needs,
+    scope-generics-needed-impl-Scope-a-assume_outliving,
+    scope-generics-needed-impl-Scope-a-has_outlives,
+    scope-generics-needed-needing,
+    scope-generics-needed-with_needed_bounds
 pub from Rattle.resolve.crate.invariants.Scope {𝓁} use
     scope-identity, scope-impl-Scope-a-fact_of_parameter, scope-impl-Scope-a-hide_parameters,
     scope-impl-Scope-a-note_first_name, scope-is_listed_from

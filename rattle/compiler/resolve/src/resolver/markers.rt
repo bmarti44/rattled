@@ -8,6 +8,7 @@
 //! that were inferred. A marker keeps no impls apart, so that usually changes only witnesses.
 
 ghost { from Rattle.resolve.specs.Presence use Advances, AreDefined, HaveItems, IsLocated };
+ghost { from Rattle.resolve.specs.Terms use HasItem };
 ghost { from Rattle.types.specs.Closure.Closed use HasTraits };
 
 use super::{Resolver, copies_of, of_kind};
@@ -39,11 +40,12 @@ impl<'s> Resolver<'s> {
     /// goes on until nothing changes.
     fn add_needed_bounds(&mut self, entries: &[&Declared<'s>])
         requires located { IsLocated self.old }
+        requires defined { HaveItems self.old.definitions.items entries.now }
         requires traits { HasTraits self.old.definitions.items }
         ensures { Advances self.old self.new }
     {
         let mut edited = Vec::new();
-        for _ in 0..=entries.len() {
+        for round in 0..entries.len() + 1 {
             let before = edited.len();
             for &entry in entries {
                 if self.errors.is_empty() {
@@ -53,19 +55,20 @@ impl<'s> Resolver<'s> {
             if edited.len() == before {
                 return;
             }
+            if round == entries.len() {
+                self.report_at(None, Error::Reached(Limit::ImpliedBounds));
+            }
         }
-        self.report_at(None, Error::Reached(Limit::ImpliedBounds));
     }
 
     fn add_needed_to(&mut self, entry: &Declared<'s>, edited: &mut Vec<ItemId>)
         requires located { IsLocated self.old }
+        requires defined { HasItem self.old.definitions.items entry.now.path.id }
         requires traits { HasTraits self.old.definitions.items }
         ensures { Advances self.old self.new }
     {
         let id = entry.path.id();
-        let Some(item) = self.definitions.items().find(id) else {
-            return;
-        };
+        let item = self.definitions.items().present(id);
         match with_needed_bounds(&self.definitions, item, edited) {
             Ok(Some(item)) => {
                 self.definitions.put(item);

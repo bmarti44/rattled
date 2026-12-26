@@ -222,11 +222,27 @@ impl Draft {
         self.header.generics.outlives = crate::List::from_vec(outlives);
     }
 
-    fn add_outlives(&mut self, from: &crate::inference::Inference, bound: Outlives) {
+    fn add_outlives(&mut self, from: &crate::inference::Inference, bound: Outlives)
+        requires { HasAny from.now.table (outliving bound) }
+        ensures same {
+            (self.new.header.path ≡ self.old.header.path)
+            × (self.new.header.kind ≡ self.old.header.kind)
+        }
+        ensures traits {
+            (items : _)
+            → HasItsTraits items self.old.header
+            → HasItsTraits items self.new.header
+        }
+    {
         let bound = match bound {
             Outlives::Type(ty, shorter) => {
                 let copy = match from.head(ty) {
-                    crate::Head::Parameter(index) => crate::Ty::from_index(index),
+                    // Its entry is the first that names it, as in what a signature writes.
+                    crate::Head::Parameter(index)
+                        if self.header.table.has(crate::Ty::from_index(index)) =>
+                    {
+                        crate::Ty::from_index(index)
+                    }
                     _ => from.copy_into(&mut self.header.table, ty),
                 };
                 Outlives::Type(copy, shorter)

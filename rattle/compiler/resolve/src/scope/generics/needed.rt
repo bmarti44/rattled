@@ -10,7 +10,7 @@
 ghost { from Rattle.resolve.specs.Scopes use Declares, IsOver, IsReady, items_of };
 ghost { from Rattle.resolve.specs.Terms use HasFirsts };
 ghost { from Rattle.types.specs.Closure.Closed use HasItsTraits, HasTraits };
-ghost { from Rattle.types.specs.Closure.Mentions use outliving };
+ghost { from Rattle.types.specs.Closure.Mentions use outliving, sort_of };
 ghost { from Rattle.types.specs.Table use Has, HasAny };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Results use IfOk };
@@ -32,7 +32,12 @@ pub(crate) fn with_needed_bounds(
     again: &[ItemId],
 ) -> Result<Option<Item>, Error>
     requires { HasTraits definitions.now.items × HasItsTraits definitions.now.items item.now }
-    ensures { IfOk result (λ it. IfSome it (HasItsTraits definitions.now.items)) }
+    ensures traits { IfOk result (λ it. IfSome it (HasItsTraits definitions.now.items)) }
+    ensures same {
+        IfOk result (λ it.
+          IfSome it (λ new.
+            (new.path.id ≡ item.now.path.id) × (sort_of new.kind ≡ sort_of item.now.kind)))
+    }
 {
     let needing = needing(definitions.items(), item, again);
     if needing.is_empty() {
