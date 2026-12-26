@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: an async function under a limit.
+# Changed by the Rattled project: an async function under a limit, and the start of a process in one.
 
 # The variants of this program, for ../variants.sh.
 
@@ -102,6 +102,12 @@ check_allowing() {
 
     edit $library/specs/Allows.antt '"fstat", ' ''
     fails $library 'a call that is left out' read-effects
+
+    edit $library/specs/Allows.antt '"fstat", ' '"fstat", "start_process", '
+    proves $library 'a limit that also names the start of a process'
+
+    edit $library/specs/Allows.antt '"fstat", ' '"start_process", '
+    fails $library 'the start of a process in place of a call' read-effects
 
     edit $library/specs/Allows.antt '"write"' '"wirte"'
     fails $library 'a misspelled call' are_known

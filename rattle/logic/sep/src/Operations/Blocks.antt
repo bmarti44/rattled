@@ -1,0 +1,85 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A call that starts another process. It reads a block that says what to do there. The caller keeps
+-- the block, of which any share will do.
+mod Blocks {𝓁} where
+from Prim.Native.Nat use ℕ, ◌<◌
+from Prim.Native.String use String
+from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌
+from RattleAssertions.Shares use Share
+from RattleDenotation.Operations use system_call
+from RattleDenotation.Platform use Event, Footprint
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Target use Target
+from RattleLanguage.Types use Declarations
+from RattleLanguage.Value use Pointer, Value, ptr
+from RattleSep.Operations.BufferLists {𝓁} use with_list
+from RattleSep.Operations.SystemCalls {𝓁} use
+    Callable, CanCall, HoldsList, MayGive, MayMake, Permit, asking, by_call, by_permit, call_made,
+    call_post, includes_first, nothing_sent, permit, permit_after, prompt_rule, request_made,
+    setback_bound
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepTriple {𝓁} use strengthen
+from RattleSpecs.SystemCalls use IsAnswer, size_operand, starts_process
+from RattleTriples.Fold use Allows
+from RattleTriples.Memory {𝓁} use Machine, bytes_at
+from RattleTriples.Rule {𝓁} use Claim, Logic
+from RattleTriples.Triple {𝓁} use Triple
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+abbrev pub block_operands : Target → (block : Pointer) (size : ℕ) → List Value
+block_operands target block size = [ ptr block, size_operand target size ]
+
+abbrev pub shows_nothing : Footprint
+shows_nothing = record { arguments = []; sent = []; filled = [] }
+
+mod _ ⦃R : Resources⦄ ⦃D : Declarations⦄ ⦃M : Machine⦄ {name : String}
+    (can : CanCall name starts_process) (block : Pointer) (size : ℕ) (bytes : Bytes)
+    (has_bytes : 0 < size) where
+  abbrev pub called_with_block : Callable name (block_operands D.target block size) shows_nothing
+  called_with_block =
+      let loads = can.loads block size has_bytes in
+      record {
+        row = can.row;
+        listed = can.listed;
+        kind = can.kind;
+        list = (some (record { start = block; size = size }, bytes), none);
+        has_footprint = (loads.0, (loads.1 _, loads.2 _));
+      }
+
+  -- The child's number, or an error.
+  pub start_answers : (earlier : List Event) (received : List (List ℕ)) (code : ℤ)
+      → MayGive called_with_block nothing_sent earlier received code
+      → IsAnswer starts_process (call_made called_with_block nothing_sent received code) code
+  start_answers earlier _ _ may = can.answers earlier _ may.2
+
+  pub start_rule :
+      ⦃L : Logic⦄ (q : Share) (why : Permit) (bound : Option ℕ) {c : Claim}
+      ⦃allowed : Allows c.fold (system_call name (block_operands D.target block size))⦄
+      → M.outside.may_hang (request_made called_with_block nothing_sent) ≡ false
+      → MayMake called_with_block nothing_sent why
+      → let Block = bytes_at q block size bytes in
+        Triple c
+          ((Block ∗ permit why) ∗ setback_bound bound)
+          (asking name (block_operands D.target block size))
+          (call_post called_with_block nothing_sent
+            (λ _. bytes)
+            (λ call. Block ∗ permit_after why call)
+            bound)
+  start_rule q why bound {c} prompt may =
+      let call = called_with_block in
+      let Block = bytes_at q block size bytes in
+      let is_held : HoldsList (Block ∗ permit why) call.list =
+        ((q, includes_first Block (permit why)), tt) in
+      strengthen (add_emp ⨾ mono add_emp itself) (
+        prompt_rule
+          (by_call call nothing_sent (λ _. bytes) c ⦃holds = is_held⦄
+            (with_list call nothing_sent c.thread Block
+              (by_permit call nothing_sent c.thread why may))
+            bound tt (can.accepts [] tt))
+          λ hangs. let clash = sym hangs ∙ prompt in cc only clash)

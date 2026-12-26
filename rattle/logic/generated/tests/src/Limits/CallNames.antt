@@ -6,15 +6,20 @@
 
 mod CallNames {𝓁} where
 from Prim.Native.String use String
+from RattleDenotation.Operations use system_call
 from RattleGenerated.Prelude.Allowed {𝓁} use Effects, all_but, call_named, call_on, ◌∪◌
 from RattleGenerated.Prelude.CallNames use IsKnownCall, IsKnownCallOnANumber
+from RattleLanguage.Value use Value
+from std.List use List
+from std.Path use refl
 
 no_proof_is_written : Effects
-no_proof_is_written =
-    all_but
-      (call_named "unlink" ∪ call_named "start_process" ∪ call_on "writev" 2
-        ∪ call_on "ioctl_tcgets" 0
-        ∪ call_on "openat2" 3)
+no_proof_is_written = all_but (
+    call_named "unlink"
+    ∪ call_named "start_process"
+    ∪ call_on "writev" 2
+    ∪ call_on "ioctl_tcgets" 0
+    ∪ call_on "openat2" 3)
 
 a_misspelling : ¬ (IsKnownCall "wirte")
 a_misspelling known = known
@@ -30,6 +35,12 @@ a_path_is_no_number known = known
 
 a_block_is_no_number : ¬ (IsKnownCallOnANumber "start_process")
 a_block_is_no_number known = known
+
+-- With any block, and it leaves the other calls.
+a_ban_on_starts : (operands : List Value)
+    → ¬ (all_but (call_named "start_process") (system_call "start_process" operands))
+      × all_but (call_named "start_process") (system_call "write" operands)
+a_ban_on_starts _ = (λ allowed. allowed (record { lower = refl }), λ named. cc only named.lower)
 
 a_command_is_fixed : ¬ (IsKnownCallOnANumber "keyctl_read")
 a_command_is_fixed known = known
