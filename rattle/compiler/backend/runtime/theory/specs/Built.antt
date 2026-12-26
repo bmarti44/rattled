@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `entry_of` is here, not in `runtime_theory`.
+-- Changed by the Rattled project: `entry_of` is here; a routine starts a process.
 
 -- A program that is linked with the runtime.
 
@@ -19,7 +19,7 @@ from Rattle.object.types use
     symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Object use breakpoint
 from Rattle.runtime.specs.Routines use
-    MapCode, RemapCode, ReportCode, SpawnCode, UnmapCode, WaitCode, WakeCode
+    MapCode, RemapCode, ReportCode, SpawnCode, StartProcessCode, UnmapCode, WaitCode, WakeCode
 from Rattle.runtime.specs.Vdso use CallCode
 from Rattle.runtime_theory.specs.Linux use HasClock, IsLinux
 from Rattle.x64_refinement.specs.Convention use CountsAgree, HasDescriptor, reserved_stack
@@ -104,6 +104,11 @@ pub record HasRoutines (linked : Linked) (system_call_id : String → ℕ) (rese
       → HasFragment linked
           (linked.address (Symbols.Runtime (Runtime.SystemCall (system_call_id "report"))))
           ReportCode
+  pub process :
+      has_call "start_process" ≡ true
+      → HasFragment linked
+          (linked.address (Symbols.Runtime (Runtime.SystemCall (system_call_id "start_process"))))
+          StartProcessCode
 
 -- Where the routine's call of the vDSO ends.
 abbrev pub return_point :

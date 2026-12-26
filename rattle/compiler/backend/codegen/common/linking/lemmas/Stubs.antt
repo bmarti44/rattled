@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what every target shares comes from the crate `linked`.
+-- Changed by the Rattled project: shared parts are in the crate `linked`; a routine starts a process.
 
 -- What objects hold, they still hold once the linker has given their code stubs.
 
@@ -348,6 +348,7 @@ mod _ (object : Object) where
     wake = still_provides _ _ was.wake;
     action = still_provides _ _ was.action;
     report = λ is_wanted. still_provides _ _ (was.report is_wanted);
+    process = λ is_wanted. still_provides _ _ (was.process is_wanted);
     calls = λ k default inside is_wanted. still_provides _ _ (was.calls k default inside is_wanted);
     settings =
         still_has (IsSettings was.tables) (λ _ is. (is.0, ap stubbed_contents is.1)) was.settings;

@@ -1,0 +1,34 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starting another process.
+
+ghost { from Rattle.assembler.specs.Assembler use Meets };
+ghost { use Rattle.runtime.specs.Routines as spec };
+
+use crate::linux::{self, SYS_FORK};
+use assembler::Instruction::{Alu, Ret, Ud2};
+use assembler::Register::Rax;
+use assembler::RelativeOp::JumpIf;
+use assembler::Source::Imm;
+use assembler::{AluOp, Assembler, Condition};
+use object::Code;
+
+/// `fn(block: *const u8, size: u64) -> i64`, which gives the child's number or an error. The child gets a
+/// copy of the memory, with the block at the same address, and 0 for an answer.
+pub fn start() -> Code
+    ensures { Meets result spec.StartProcessCode }
+{
+    let mut asm = Assembler::new();
+    let child = asm.new_label();
+    let to_child = child.label();
+
+    linux::call(&mut asm, SYS_FORK);
+    asm.emit(Alu(AluOp::Cmp, Rax, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_child);
+    asm.emit(Ret);
+
+    asm.bind(child);
+    asm.emit(Ud2);
+    asm.finish_short()
+}

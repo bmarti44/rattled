@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: three more calls, for what only a program with no theorem does.
+// Changed by the Rattled project: more calls, for what only a program with no theorem does,
+// and for starting a process.
 
 //! Linux's system calls on x86-64.
 
@@ -32,6 +33,8 @@ pub const SYS_MREMAP: u16 = 25;
 pub const SYS_MADVISE: u16 = 28;
 
 pub const SYS_CLONE: u16 = 56;
+
+pub const SYS_FORK: u16 = 57;
 
 pub const SYS_EXIT: u16 = 60;
 

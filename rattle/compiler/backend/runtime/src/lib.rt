@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and says what it
-// ran out of, or that generic code needed a type with no layout.
+// ran out of, or that generic code needed a type with no layout. A routine starts a process.
 
 //! What a program needs in order to run on x86-64 Linux with no libc: a way to start, and a routine
 //! for each MIR operation that calls the kernel.
@@ -18,8 +18,8 @@ ghost { from Rattle.assembler.types use Ud2 };
 ghost { from Rattle.runtime.specs.Launch use StartCode };
 ghost {
   from Rattle.runtime.specs.Object use
-    CountsReserve, HasAllowedCalls, HasReport, IsRoutineOf, IsRuntimeWith, IsSettings, breakpoint,
-    call_named as call_named_, ignore_action, routine_for, wanted_by, wants_clock
+    CountsReserve, HasAllowedCalls, HasProcess, HasReport, IsRoutineOf, IsRuntimeWith, IsSettings,
+    breakpoint, call_named as call_named_, ignore_action, routine_for, wanted_by, wants_clock
 };
 ghost { from Rattle.runtime.specs.Routines use AreFew, ClearsIfOdd, FillsTables };
 ghost { from Rattle.runtime.specs.Vdso use CallCode };
@@ -38,6 +38,7 @@ mod library;
 mod linux;
 mod overflow;
 mod pages;
+mod process;
 mod report;
 mod slots;
 mod thread;
@@ -183,13 +184,16 @@ fn with_start(
         inputs::bounds(),
     ];
     definitions.append(&mut report_if_wanted(calls));
+    definitions.append(&mut process_if_wanted(calls));
     definitions.append(&mut system_calls(calls::CALLS, calls));
     Object::new(definitions, imports(main, starter, fills))
 }
 
 /// Those that a program may make.
 pub fn system_call_names() -> Vec<String> {
-    names_of(calls::CALLS)
+    let mut names = names_of(calls::CALLS);
+    names.push(String::from("start_process"));
+    names
 }
 
 fn names_of(calls: &[(&str, u16, u8)]) -> Vec<String> {
@@ -270,6 +274,16 @@ fn report_if_wanted(wanted: &Calls) -> Vec<Definition>
         return Vec::new();
     }
     vec![routine(Runtime::SystemCall(id), "_report", report::code())]
+}
+
+fn process_if_wanted(wanted: &Calls) -> Vec<Definition>
+    ensures { HasProcess (wanted_by wanted.now) result }
+{
+    let id = ItemId::root("start_process");
+    if !wanted.has(id) {
+        return Vec::new();
+    }
+    vec![routine(Runtime::SystemCall(id), "_start_process", process::start())]
 }
 
 fn system_calls(calls: &[(&str, u16, u8)], wanted: &Calls) -> Vec<Definition>

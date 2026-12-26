@@ -1,0 +1,27 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Process {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌
+from Rattle.assembler.specs.Lemmas.Appends use with_label, ◌▸◌
+use Rattle.runtime.crate.needs {𝓁} as goal
+from Rattle.runtime.specs.Routines use StartProcessCode
+from std.Path use refl
+
+pub process-start-returns : goal.process-start-returns-goal
+process-start-returns known = known.finish_short.ensures.meets StartProcessCode (
+    rw (← known.new-asm.ensures.value) (
+      with_label _ known.label-to_child.result known.new_label-child.ensures.appends (
+        known.call.ensures.appends
+        ▸ known.emit.ensures.appends
+        ▸ known.jump.ensures.appends
+        ▸ known.emit-2.ensures.appends
+        ▸ (rw (← known.label-to_child.ensures.value) at known.bind.ensures.appends)
+        ▸ known.emit-3.ensures.appends)))
+
+pub process_if_wanted-returns : goal.process_if_wanted-returns-goal
+process_if_wanted-returns known = λ _. rw known.vec!from_array.ensures.value (0,
+    known.vec!routine.result, omega, refl,
+    rw known.root-id.ensures.value at
+      (known.vec!routine.ensures.value StartProcessCode known.vec!start.ensures.value))
