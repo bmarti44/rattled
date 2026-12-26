@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the first instruction is in the target's file.
 
 -- The code that starts the process.
 
@@ -12,6 +13,7 @@ from Rattle.assembler.types use
     Rsp, ShiftImm, Shr, Store, Sub
 from Rattle.object.types use Overflow, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Inputs use RecordsBounds
+from Rattle.runtime.specs.Kernel use KeepsFirstStack
 from Rattle.runtime.specs.Routines use
     Calls, LoadsSettings, RoundsDownToPages, RunsMain, offset_from
 from Rattle.runtime.specs.Vdso use RecordsClock
@@ -163,7 +165,7 @@ abbrev pub StartCode :
     (has_clock : Bool) (main : Symbol) (stack tables : ℕ) (reserve : ℤ) (Fills : Fragment)
     → Fragment
 StartCode has_clock main stack tables reserve Fills =
-    Is (Mov Rbx (Reg Rsp))
+    KeepsFirstStack
     ▹ FindsTop
     ▹ RecordsBounds
     ▹ RunsProgram has_clock main stack tables reserve Fills

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program with no theorem has lines of its own to say; the bounds
-// on code are the processor's.
+// on code are the processor's, and so is how text lies among it.
 
 //! Sending a panic's message, or the runtime's own, to standard error.
 
@@ -10,9 +10,9 @@ ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
-use crate::at;
-use crate::linux::{self, SYS_PWRITEV2, SYS_WRITE};
-use assembler::Instruction::{Lea, Mov, Ret, Store};
+use crate::linux::{self, SYS_EXIT_GROUP, SYS_PWRITEV2, SYS_WRITE};
+use crate::{at, kernel};
+use assembler::Instruction::{Lea, Mov, Ret, Store, Ud2};
 use assembler::Register::{R8, R9, R10, Rdi, Rdx, Rsi, Rsp};
 use assembler::RelativeOp::LoadAddress;
 use assembler::Source::Imm;
@@ -22,6 +22,9 @@ use object::Code;
 const STANDARD_ERROR: i32 = 2;
 
 const AT_CURSOR: i32 = -1;
+
+/// The status that glibc's loader has too if it can't start a program.
+const CANNOT_START: i32 = 127;
 
 /// `fn(text: *const u8, size: u64) -> i64`. It acts as `writev` of one buffer would. A program
 /// can't make this form of `pwritev2`, so a trace or a filter can tell a report from its writes.
@@ -47,7 +50,7 @@ pub fn code() -> Code
 /// Writes a line, and whatever Linux answers, goes on with `end`, which doesn't return. This uses no
 /// stack, and the theorem allows no such call.
 pub fn say(asm: &mut Assembler, line: &[u8], end: &Code)
-    requires { (length line.now ≤ 128) × (length end.now.bytes ≤ 64) }
+    requires { (length line.now ≤ 128) × (length end.now.bytes ≤ 64 * SIZE_FACTOR) }
     ensures settles { SettlesWithin asm.old asm.new (384 * SIZE_FACTOR) }
 {
     let text = asm.new_label();
@@ -60,5 +63,16 @@ pub fn say(asm: &mut Assembler, line: &[u8], end: &Code)
     asm.append(end);
 
     asm.bind(text);
-    asm.append(&Code::new(line.to_vec(), Vec::new()));
+    asm.append(&kernel::text(line));
+}
+
+/// The end of a program that can't start.
+pub fn exit() -> Code
+    ensures { length result.bytes ≤ 64 * SIZE_FACTOR }
+{
+    let mut asm = Assembler::new();
+    asm.emit(Mov(Rdi, Imm(CANNOT_START)));
+    linux::call(&mut asm, SYS_EXIT_GROUP);
+    asm.emit(Ud2);
+    asm.finish_short()
 }

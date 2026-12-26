@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a program with no theorem first checks what it needs, and one that
-// libc starts asks libc where its stack ends. The bounds on code are the processor's.
+// libc starts asks libc where its stack ends. The bounds on code and the first instruction are the target's.
 
 //! Starting the process, and starting a thread.
 //!
@@ -16,7 +16,9 @@ ghost { from Rattle.runtime.specs.Launch use RecordsSettings, RunsProgram, Start
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::linux::{self, SYS_CLONE, SYS_EXIT, SYS_EXIT_GROUP, SYS_MUNMAP, SYS_RT_SIGACTION};
-use crate::{Fills, Starter, at, checks, inputs, launch, overflow, pages, slots, vdso};
+use crate::{
+    Fills, Starter, at, checks, descriptors, inputs, kernel, launch, overflow, pages, slots, vdso,
+};
 use assembler::AluOp::{Add, And, Cmp, Sub};
 use assembler::Instruction::{Alu, CallIndirect, Cmov, Div, Lea, Mov, MovAbs, Ret, Store};
 use assembler::Register::{
@@ -65,7 +67,7 @@ pub fn start(
     }
 {
     let mut asm = Assembler::new();
-    asm.emit(Mov(Rbx, Reg(Rsp)));
+    kernel::keep_first_stack(&mut asm);
     launch::find_top(&mut asm);
     inputs::record_bounds(&mut asm);
     run_program(&mut asm, has_clock, main, stack, tables, reserve, fills);
@@ -93,12 +95,12 @@ pub fn start_unproved(
     if !is_proved {
         asm.emit(Mov(R15, Imm(overflow::NO_LIMIT)));
         checks::check_processor(&mut asm);
-        checks::open_descriptors(&mut asm);
+        descriptors::open_standard(&mut asm);
     }
 
     match starter {
         Starter::Linux => {
-            asm.emit(Mov(Rbx, Reg(Rsp)));
+            kernel::keep_first_stack(&mut asm);
             launch::find_top(&mut asm);
         }
         Starter::Libc => {

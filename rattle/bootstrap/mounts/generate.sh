@@ -159,11 +159,11 @@ done
 src=$out.new/listing/src
 mkdir -p $src
 ln -s ../../../../$here/listing/Listing.antt $src
-for module in Inputs Launch Routines Vdso; do
+for module in Inputs Kernel Launch Routines Vdso; do
   sed 's/Rattle\.assembler\.specs\.Assembler\b/RattleListing.Listing/; s/Rattle\.runtime\.specs\./RattleListing./' \
     ${folder[runtime]}/specs/$module.antt > $src/$module.antt
 done
-printf 'pub mod %s\n' Inputs Launch Listing Routines Vdso > $src/Lib.antt
+printf 'pub mod %s\n' Inputs Kernel Launch Listing Routines Vdso > $src/Lib.antt
 sed 's/Mounted_runtime/RattleListing/; /"Rattle.runtime"/d' $out.new/runtime/antt-project.json > $out.new/listing/antt-project.json
 
 replace $out{.new,}

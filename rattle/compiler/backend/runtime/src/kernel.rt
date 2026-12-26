@@ -1,0 +1,58 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How x86-64 Linux answers a program's calls, how it starts a program, and what else of the runtime's
+//! code is this processor's. Another target has a file of its own.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends };
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { use Rattle.runtime.specs.Kernel as spec };
+
+use assembler::Assembler;
+use assembler::Instruction::{Mov, Syscall};
+use assembler::Register::{Rax, Rbx, Rsp};
+use assembler::Source::{Imm, Reg};
+use object::Code;
+
+/// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
+/// `rax`, and overwrites `rcx` and `r11`.
+pub fn call(asm: &mut Assembler, number: u16)
+    ensures appends { Appends asm.old asm.new (spec.Calls number) }
+    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+{
+    asm.emit(Mov(Rax, Imm(number as i32)));
+    asm.emit(Syscall);
+}
+
+/// The same for a call of the logic's table. A name there says more than a number: which command of
+/// `fcntl`, say.
+pub fn call_by_name(asm: &mut Assembler, _name: &str, number: u16)
+    ensures appends { Appends asm.old asm.new (spec.Calls number) }
+    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+{
+    call(asm, number);
+}
+
+/// The process's first instructions. They put the stack pointer that Linux gave in `rbx`.
+pub fn keep_first_stack(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.KeepsFirstStack }
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
+{
+    asm.emit(Mov(Rbx, Reg(Rsp)));
+}
+
+/// `int3` kills the process with SIGTRAP, so an overflow can't be mistaken for a panic. A `ud2`
+/// follows it, in case a debugger goes on.
+pub fn breakpoint() -> Code
+    ensures { result ≡ spec.breakpoint }
+{
+    Code::new(vec![0xcc, 0x0f, 0x0b], Vec::new())
+}
+
+/// A line to print, which lies among the code.
+pub fn text(line: &[u8]) -> Code
+    ensures { length result.bytes ≤ length line.now + 3 }
+{
+    Code::new(line.to_vec(), Vec::new())
+}

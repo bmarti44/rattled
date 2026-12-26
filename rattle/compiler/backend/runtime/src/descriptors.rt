@@ -1,0 +1,67 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a program with no theorem does about its standard descriptors before anything else. A proved one
+//! takes them for granted.
+
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+
+use crate::linux::{self, SYS_FCNTL, SYS_OPEN};
+use crate::{kernel, report};
+use assembler::AluOp::{Add, Cmp};
+use assembler::Instruction::{Alu, Mov};
+use assembler::Register::{R10, Rax, Rdi, Rsi};
+use assembler::RelativeOp::{Jump, JumpIf, LoadAddress};
+use assembler::Source::{Imm, Reg};
+use assembler::{Assembler, Condition};
+
+const F_GETFD: i32 = 1;
+
+const EBADF: i32 = 9;
+
+const O_RDWR: i32 = 2;
+
+/// Opens `/dev/null` for each standard descriptor that is closed, as Rust does, so that no file of the
+/// program's gets its number. All lower ones are open by then, so Linux picks that one.
+///
+/// This uses no stack, and keeps `rbx` and `rdx`.
+pub fn open_standard(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
+{
+    let is_open = asm.new_label();
+    let to_is_open = is_open.label();
+    let failed = asm.new_label();
+    let to_failed = failed.label();
+    let path = asm.new_label();
+    let to_path = path.label();
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    asm.emit(Mov(Rdi, Imm(0)));
+    let next = asm.label_here();
+    asm.emit(Mov(Rsi, Imm(F_GETFD)));
+    linux::call(asm, SYS_FCNTL);
+    asm.emit(Alu(Cmp, Rax, Imm(-EBADF)));
+    asm.jump(JumpIf(Condition::NotEqual), to_is_open);
+
+    asm.emit(Mov(R10, Reg(Rdi)));
+    asm.jump(LoadAddress(Rdi), to_path);
+    asm.emit(Mov(Rsi, Imm(O_RDWR)));
+    linux::call(asm, SYS_OPEN);
+    linux::jump_if_failed(asm, to_failed);
+    asm.emit(Mov(Rdi, Reg(R10)));
+
+    asm.bind(is_open);
+    asm.emit(Alu(Add, Rdi, Imm(1)));
+    asm.emit(Alu(Cmp, Rdi, Imm(3)));
+    asm.jump(JumpIf(Condition::NotEqual), next);
+    asm.jump(Jump, to_done);
+
+    asm.bind(failed);
+    let line = b"this program can't open /dev/null in place of a closed standard descriptor\n";
+    report::say(asm, line, &report::exit());
+    asm.bind(path);
+    asm.append(&kernel::text(b"/dev/null\0"));
+    asm.bind(done);
+}

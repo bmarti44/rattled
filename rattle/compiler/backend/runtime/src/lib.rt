@@ -1,11 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and
-// says what it ran out of, or that generic code needed a type with no layout. A routine starts a
-// process; a program with no theorem checks what it needs as it starts, and says what it ran out
-// of, or that generic code needed a type with no layout. The bounds on code are the processor's.
+// Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and says what it
+// ran out of, or that generic code needed a type with no layout. A routine starts a process. What only a target
+// decides is in `kernel.rt`.
 
-//! What a program needs in order to run on x86-64 Linux with no libc: a way to start, and a routine
+//! What a program needs in order to run on Linux with no libc: a way to start, and a routine
 //! for each MIR operation that calls the kernel.
 //!
 //! A routine is called like any function. It uses at most 16 bytes of stack, or a page more to read a
@@ -33,9 +32,11 @@ ghost { from std.List use map };
 mod calls;
 mod checks;
 mod config;
+mod descriptors;
 mod fills;
 mod futex;
 mod inputs;
+mod kernel;
 mod launch;
 mod library;
 mod linux;
@@ -53,6 +54,7 @@ use base::{ItemId, Name};
 pub use checks::check_processor;
 pub use config::RuntimeConfig;
 pub use fills::{Fills, Hole};
+use kernel::breakpoint;
 pub use launch::MAX_STACK_BYTES;
 pub use library::set_up_library;
 use object::{Code, Contents, Declaration, Definition, Object, Runtime, Symbol};
@@ -244,14 +246,6 @@ fn ud2() -> Code
     asm.finish_short()
 }
 
-/// `int3` kills the process with SIGTRAP, so an overflow can't be mistaken for a panic. A `ud2`
-/// follows it, in case a debugger goes on.
-fn breakpoint() -> Code
-    ensures { result ≡ breakpoint }
-{
-    Code::new(vec![0xcc, 0x0f, 0x0b], Vec::new())
-}
-
 /// Defines [`TABLE_OVERFLOW`], which says one line first.
 pub fn table_overflow() -> Definition {
     let mut asm = Assembler::new();
@@ -321,7 +315,7 @@ fn system_call(name: &str, number: u16, narrow: u8) -> Definition
 
     // The kernel takes its fourth argument in another register than a function does.
     asm.emit(Instruction::Mov(Register::R10, Source::Reg(Register::Rcx)));
-    linux::call(&mut asm, number);
+    kernel::call_by_name(&mut asm, name, number);
     asm.emit(Instruction::Ret);
 
     let symbol = Runtime::SystemCall(ItemId::root(name));
