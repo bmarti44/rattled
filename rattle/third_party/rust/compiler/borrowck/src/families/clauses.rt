@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: it passes on that all bounds of a type count.
 
 //! Checks the lifetimes in a generic associated type's `where` clauses, in its trait and in each impl.
 
@@ -182,7 +183,7 @@ fn require_type(
     let (shape, own) = (relations.shape(scope, ty), relations.tables.own());
     let regions = relations.regions_of(scope, scope.home(), ty, &own);
     require_well_formed(relations, shape, regions);
-    require_declared_bounds(relations, scope, ty, regions);
+    require_declared_bounds(relations, scope, ty, regions, false);
 
     let instance = trait_instance(relations, scope, evidence);
     for &bound in scope.clauses(family) {
