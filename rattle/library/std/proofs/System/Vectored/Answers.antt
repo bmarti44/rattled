@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `write_vectored_with` is in `os::linux`.
 
 -- The goals that the generator leaves for `usable`, `write_vectored_with` and `decode_message`.
 from RattleGenerated.Prelude use ThisTarget
@@ -18,9 +19,9 @@ io-vectored-usable = record {
   ];
 }
 
-pub io-vectored-write_vectored_with-io-returns-then-flags-eq0 :
-    needs.io-vectored-write_vectored_with-io-returns-then-flags-eq0-goal
-io-vectored-write_vectored_with-io-returns-then-flags-eq0 known =
+pub os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0 :
+    needs.os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0-goal
+os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0 known =
     let is_plain : eqb known.args.offset 0xffff_ffff_ffff_ffff && eqb known.args.flags 0 ≡ true =
       rw (known.if-offset-eq18446744073709551615.is, known.if-flags-eq0.is) in
     let (it, is_result) = known.write_vectored.ensures.io in
@@ -37,9 +38,9 @@ io-vectored-write_vectored_with-io-returns-then-flags-eq0 known =
           is_result);
     }
 
-pub io-vectored-write_vectored_with-io-returns :
-    needs.io-vectored-write_vectored_with-io-returns-goal
-io-vectored-write_vectored_with-io-returns known =
+pub os-linux-vectored-write_vectored_with-io-returns :
+    needs.os-linux-vectored-write_vectored_with-io-returns-goal
+os-linux-vectored-write_vectored_with-io-returns known =
     let tested = known.not-then-offset-eq18446744073709551615 in
     let is_not : eqb known.args.offset 0xffff_ffff_ffff_ffff && eqb known.args.flags 0 ≡ false =
       elim tested.branch [
