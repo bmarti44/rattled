@@ -41,10 +41,11 @@ rattle_binary(
 )
 END
 cat > probe/BUILD.bazel << 'END'
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(name = "probe", crate_features = ["tested"])
+rattle_test(name = "probe_test", crate = "probe")
 END
-printf 'pub fn three() -> u8 {\n    3\n}\n' > probe/src/lib.rt
+printf 'pub fn three() -> u8 {\n    3\n}\n\n#[test]\nfn is_three() {\n    assert!(three() == 3);\n}\n' > probe/src/lib.rt
 printf '#[never_panics]\nfn main() -> u8\n    ensures { result ≡ 3 }\n{\n    half::half_of_six()\n}\n' > tool/src/main.rt
 git init -q
 git config user.name "The verdict's test"
@@ -61,11 +62,16 @@ ours=$(git -C "$work/copy" rev-parse HEAD)
 gives //tool "library, logic and rules: Rattled's, commit $ours"
 # Only what is in the program counts, and `probe` is only in its tests.
 [ "$(grep '^  --' "$work/output")" = '  --feature "tool/loud"' ]
-grep -qF "promised of each run: no undefined behavior, no input or output, no panic, and what" "$work/output"
+grep -qF "promised of each run, if the machine does what docs/THREAT_MODEL.md assumes: no undefined behavior, no input or" \
+  "$work/output"
+grep -qF " output, no panic, and what \`main\`'s contract says" "$work/output"
 status=0
 build/verdicts/tool/tool.verdict/tool || status=$?
 [ $status = 3 ]
 [ -z "$(git status --porcelain)" ]
+# The program that runs a library's tests has those in it.
+gives //probe:probe_test_harness '  --tests "probe"'
+[ "$(grep '^  --' "$work/output" | sort)" = $'  --feature "probe/tested"\n  --tests "probe"' ]
 cp build/verdicts/tool/tool.verdict/tool.verdict.claim "$work/claim"
 
 # What isn't in the commit gets in by no link and no local path, and no other Rattled judges it.

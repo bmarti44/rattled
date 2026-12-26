@@ -105,6 +105,11 @@ def _conditions(ctx):
         conditions.append(("--edition", "%s/%s" % (name, ctx.attr.crate_edition)))
     return conditions + [("--env", "%s/%s=%s" % (name, variable, value)) for variable, value in getattr(ctx.attr, "crate_env", {}).items()]
 
+def _settings(ctx):
+    """The same as a verdict lists it, and whether the crate has its tests."""
+    tests = [("--tests", crate_name(ctx))] if getattr(ctx.attr, "keeps_tests", False) else []
+    return ["%s %r" % setting for setting in tests + _conditions(ctx)]
+
 def axiom_words(ctx):
     return [word for name in ctx.attr.axioms for word in ["--axiom", name]]
 
@@ -293,7 +298,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
         passed_on = passed_on,
         layouts = depset([layouts], transitive = [layouts_below]),
         library = library,
-        settings = depset(["%s %r" % condition for condition in _conditions(ctx)], transitive = [dep.settings for dep in deps]),
+        settings = depset(_settings(ctx), transitive = [dep.settings for dep in deps]),
         theorem = theorem,
         theorems = depset([linked], transitive = [dep.theorems for dep in deps], order = "postorder"),
     )
