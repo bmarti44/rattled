@@ -146,6 +146,7 @@ pub(crate) fn mentions_lint(text: &str) -> bool {
 /// This is true of every text that has unsafe code or a contract.
 pub(crate) fn may_need_proof(text: &str) -> bool {
     text.contains("unsafe")
+        || text.contains("extern")
         || text.contains("total")
         || text.contains("never_panics")
         || syntax::may_have_antt(text)
@@ -418,8 +419,15 @@ impl Search<'_> {
                     self.report_each(span, lints);
                     None
                 }
-                // Only the block counts, and not its functions.
-                Form::Extern => None,
+                // Only the block counts, and not its functions. One of `"C"` is unsafe without the word too.
+                Form::Extern => {
+                    if let Some(abi) = node.children().get(0)
+                        && text_of(self.input, node, 0, part.span) != "\"Rust\""
+                    {
+                        self.report_unproved(moved(abi.span(), part.span), lints);
+                    }
+                    None
+                }
                 _ => continue,
             };
             if let Some(nonterminal) = skipped {
@@ -513,11 +521,14 @@ impl Search<'_> {
         }
     }
 
-    /// For each `unsafe` in what a macro is given.
+    /// For each `unsafe` in what a macro is given, and for an `extern "C"` block.
     fn report_each(&mut self, given: Span, lints: Lints) {
         if let Some(text) = self.input.part(given) {
             for found in &expansion::unsafe_code_in(text) {
                 self.report(moved(*found, given), lints);
+            }
+            if let Some(found) = expansion::extern_block_in(text) {
+                self.report_unproved(moved(found, given), lints);
             }
         }
     }

@@ -1,0 +1,19 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+ --> plain_extern.rs:6:8
+  |
+6 | extern "C" {
+  |        ^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:10:1
+   |
+10 | macro_rules! declare { ($name:ident) => { extern "C" { fn $name(number: i32) -> i32; } }; }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:16:16
+   |
+16 | same! { extern "C" { fn first(); } }
+   |                ^^^
+
+found 3 errors

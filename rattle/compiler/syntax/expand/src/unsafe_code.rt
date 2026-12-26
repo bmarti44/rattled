@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Which tokens the lints `unsafe_code` and `unproved_code` are for: each `unsafe`. A macro can take even the
-//! type `unsafe fn()` apart, and write an unsafe block with it.
+//! type `unsafe fn()` apart, and write an unsafe block with it. An `extern "C"` block with no `unsafe` needs a
+//! proof too.
 
 use crate::Macro;
 use crate::splice::has_contract;
@@ -10,7 +11,7 @@ use crate::token::Tokens;
 use base::checked::to_u32;
 use base::{ItemId, Span};
 use syntax::Input;
-use syntax::TokenKind::Unsafe;
+use syntax::TokenKind::{Extern, Quoted, Unsafe};
 
 /// Where a macro's arguments have unsafe code.
 pub fn unsafe_code_in(arguments: Input<'_>) -> Vec<Span> {
@@ -19,6 +20,28 @@ pub fn unsafe_code_in(arguments: Input<'_>) -> Vec<Span> {
         add_unsafe_code(tokens, 0, tokens.len(), &mut found);
     }
     found
+}
+
+/// Where a macro's arguments first have an `extern "C"` block, with or without its `unsafe`.
+pub fn extern_block_in(arguments: Input<'_>) -> Option<Span> {
+    let tokens = &Tokens::of(arguments).ok()?;
+    let abi = tokens.at(extern_block(tokens, 0, tokens.len())?);
+    Some(Span::new(to_u32(abi.start), to_u32(abi.end.saturating_sub(abi.start))))
+}
+
+/// The index of the block's `"C"`.
+fn extern_block(tokens: &Tokens, from: usize, to: usize) -> Option<usize> {
+    for index in from..to {
+        let abi = index.saturating_add(1);
+        if tokens.is(index, Extern)
+            && tokens.is(abi, Quoted)
+            && tokens.spelling(abi) != "\"Rust\""
+            && tokens.spelling(abi.saturating_add(1)) == "{"
+        {
+            return Some(abi);
+        }
+    }
+    None
 }
 
 fn add_unsafe_code(tokens: &Tokens, from: usize, to: usize, found: &mut Vec<Span>) {
@@ -43,7 +66,11 @@ pub fn unsafe_code_in_rules(rules: Input<'_>) -> Vec<Span> {
 /// can't write a contract.
 pub fn needs_proof(rules: Input<'_>, is_rs: bool) -> bool {
     match &Macro::new(ItemId::root(""), rules, false) {
-        Ok(it) => it.writes_unsafe_code() || !is_rs && has_contract(&it.tokens, false),
+        Ok(it) => {
+            it.writes_unsafe_code()
+                || it.writes_extern_block()
+                || !is_rs && has_contract(&it.tokens, false)
+        }
         Err(_) => false,
     }
 }
@@ -52,6 +79,15 @@ impl Macro {
     /// Whether it is of the crate that is compiled, and can write unsafe code of its own.
     pub fn writes_unsafe_code(&self) -> bool {
         self.is_local && !self.unsafe_code().is_empty()
+    }
+
+    fn writes_extern_block(&self) -> bool {
+        for rule in &self.rules {
+            if extern_block(&self.tokens, rule.body.open, rule.body.close).is_some() {
+                return self.is_local;
+            }
+        }
+        false
     }
 
     fn unsafe_code(&self) -> Vec<Span> {

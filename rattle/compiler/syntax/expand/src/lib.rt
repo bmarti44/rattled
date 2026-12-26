@@ -54,7 +54,7 @@ pub use rules::Macro;
 pub use saved::SavedMacro;
 pub use splice::{Expander, Macros, Origins, Question, Scope, names_in};
 pub use trace::{Home, Traced};
-pub use unsafe_code::{needs_proof, unsafe_code_in, unsafe_code_in_rules};
+pub use unsafe_code::{extern_block_in, needs_proof, unsafe_code_in, unsafe_code_in_rules};
 pub use writers::{Writers, taken_out};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
