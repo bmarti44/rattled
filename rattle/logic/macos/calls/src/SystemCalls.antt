@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may start a process, and only some signals can be blocked.
 
 -- macOS's functions, as MIR sees them. **This file is trusted**, as `Calls` is.
 
@@ -6,7 +7,7 @@ from Prim.Native.Nat use bit_and, eq, ℕ, ◌+◌, ◌-◌
 from Prim.Native.String use String, compare
 from RattleDenotation.Platform use SystemCall
 from RattleLanguage.Options use any
-from RattleLinux.SystemCalls use exit_group, has_flag, report, starts_with
+from RattleLinux.SystemCalls use exit_group, first_word, has_flag, report, start_process, starts_with
 from RattleLinux.Translation use call_with
 from RattleLinux.Vectored use at_cursor, at_offset, vectored
 from RattleMacos.Calls use Row, Test, rows
@@ -16,6 +17,9 @@ from native.List use drop, get_or
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌∷◌
 from std.Option use Option, none, some
+
+abbrev pub same_name : String → String → Bool
+same_name a b = elim (compare a b) [ eq ↦ true | _ ↦ false ]
 
 abbrev pub has_only_the_bits : (mask flags : ℕ) → Bool
 has_only_the_bits mask flags = eqb (bit_and flags (0xffff_ffff - bit_and mask 0xffff_ffff)) 0
@@ -55,11 +59,19 @@ passes (Test.both one other) arguments = passes one arguments && passes other ar
 abbrev pub test_for : Row → (argument : ℕ → ℕ) → Bool
 test_for row argument = passes row.test (map argument [ 0, 1, 2, 3, 4, 5 ])
 
-abbrev pub meaning : Row → SystemCall
-meaning row = call_with (λ arguments. test_for row λ index. get_or arguments index 0) row.result row.kinds
+-- Of signals 1 to 32, only SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGWINCH, SIGUSR1 and SIGUSR2, as on Linux.
+-- None of those reports a fault, or stops or continues the process.
+abbrev pub may_block : (signals : ℕ) → Bool
+may_block = has_only_the_bits 0x6800_4007
 
-abbrev pub same_name : String → String → Bool
-same_name a b = elim (compare a b) [ eq ↦ true | _ ↦ false ]
+-- A call is also undefined unless the buffers that it sends pass this. A path is one of them.
+abbrev pub may_start : (name : String) (sent : List (List ℕ)) → Bool
+may_start name sent = cond (same_name name "sigprocmask_block") (may_block (first_word sent 0)) true
+
+abbrev pub meaning : Row → SystemCall
+meaning row =
+    let it = call_with (λ arguments. test_for row λ index. get_or arguments index 0) row.result row.kinds in
+    record it { accepts = λ sent. it.accepts sent && may_start row.name sent }
 
 abbrev pub find_row : (name : String) → List Row → Option SystemCall
 find_row _ [] = none
@@ -71,26 +83,35 @@ sending_flags = has_only_the_bits 0x8_0080
 abbrev pub receiving_flags : (flags : ℕ) → Bool
 receiving_flags = has_only_the_bits 0xc2
 
--- A panic's message, which goes to the standard error as `write` would send it; those whose buffers are in a list;
--- the one that never returns; and messages on a socket. Sending takes `MSG_DONTWAIT` and `MSG_NOSIGNAL`, and
--- receiving `MSG_PEEK`, `MSG_WAITALL` and `MSG_DONTWAIT`.
+-- A panic's message, which goes to the standard error as `write` would send it; the one that starts a
+-- process; those whose buffers are in a list; the one that never returns; and messages on a socket.
+-- Sending takes `MSG_DONTWAIT` and `MSG_NOSIGNAL`, and receiving `MSG_PEEK`, `MSG_WAITALL` and `MSG_DONTWAIT`.
+--
+-- For `start_process` the runtime calls `posix_spawn`, with `POSIX_SPAWN_CLOEXEC_DEFAULT`. The child gets a new
+-- memory at once, so what Linux's comment says of a `fork` holds here too: this process keeps its memory, and
+-- nothing is claimed of the child.
 --
 -- A message's header is Linux's, which macOS's 48-byte `struct msghdr` lies in: the same fields at the same offsets.
 -- macOS's list's length and control data's size are 32 bits, with 4 bytes after each, where its flags are after
 -- the second. Linux's reads each of those as 64 bits, so it is only ever stricter: the control data's word has to
--- be 0, and a length that doesn't fit in 32 bits is more than 1024, which it refuses. It loads 56 bytes, and lets
--- `recvmsg` write the 4 after macOS's 48, which macOS reads none of and doesn't write.
+-- be 0, and a length that doesn't fit in 32 bits is more than 1024, which it refuses.
+--
+-- **For `recvmsg` the runtime gives macOS a copy of the header, on the thread's own stack.** As it ends, macOS writes
+-- the whole header back, also over what another thread wrote there while it waited. Of the header, this row
+-- lets only the control data's size, the flags and a given address's size change. So if the call succeeds, the
+-- runtime stores just those, where and as wide as Linux does.
 abbrev pub macos_calls : (name : String) → Option SystemCall
 macos_calls name =
     cond (same_name name "report") (some report) (
-    cond (same_name name "readv") (some (vectored true at_cursor))
-      (cond (same_name name "writev") (some (vectored false at_cursor))
-        (cond (same_name name "preadv") (some (vectored true at_offset))
-          (cond (same_name name "pwritev") (some (vectored false at_offset))
-            (cond (same_name name "exit") (some exit_group) (
-              cond (same_name name "sendmsg") (some (message false sending_flags)) (
-                cond (same_name name "recvmsg") (some (message true receiving_flags))
-                  (find_row name rows))))))))
+    cond (same_name name "start_process") (some start_process) (
+    cond (same_name name "readv") (some (vectored true at_cursor)) (
+    cond (same_name name "writev") (some (vectored false at_cursor)) (
+    cond (same_name name "preadv") (some (vectored true at_offset)) (
+    cond (same_name name "pwritev") (some (vectored false at_offset)) (
+    cond (same_name name "exit") (some exit_group) (
+    cond (same_name name "sendmsg") (some (message false sending_flags)) (
+    cond (same_name name "recvmsg") (some (message true receiving_flags)) (
+    find_row name rows)))))))))
 
 -- The test of the row that has this name, for `RattleMacosSignatures`.
 abbrev pub row_test : (name : String) → (argument : ℕ → ℕ) → Bool

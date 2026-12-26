@@ -1,0 +1,228 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// What `src/Calls.antt` says of macOS and Apple's headers don't. Build it on a Mac with `cc facts.c`, and run it in an
+// empty folder. It prints what is wrong, and ends with 0 if nothing is.
+//
+// Tried on arm64 with macOS 15.8.3 and 26.7.3, as was `headers.py`. macOS 15 is the oldest that GitHub offers, and so
+// the oldest that we name.
+
+#include <copyfile.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <libproc.h>
+#include <mach/mach.h>
+#include <pthread.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/event.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/ptrace.h>
+#include <sys/random.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+#include <util.h>
+
+// Older headers don't name it.
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0x80000
+#endif
+
+// macOS 26 has a newer name for `posix_spawn_file_actions_addchdir_np`, which older ones lack.
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+extern char **environ;
+static unsigned char room[8192];
+static int wrong;
+
+static void check(int holds, const char *what) {
+    if (!holds) printf("WRONG: %s\n", what), wrong = 1;
+}
+
+static void clear(void) { memset(room, 0xaa, sizeof room), errno = 0; }
+
+// How far a call has written.
+static int written(void) {
+    int end = sizeof room;
+    while (end && room[end - 1] == 0xaa) end--;
+    return end;
+}
+
+static pid_t start(char *command) {
+    pid_t child;
+    char *arguments[] = {"sh", "-c", command, 0};
+    return posix_spawn(&child, "/bin/sh", 0, 0, arguments, environ) ? -1 : child;
+}
+
+static void ignore(int signal) { (void)signal; }
+
+static void *interrupt(void *thread) {
+    usleep(100000);
+    pthread_kill(*(pthread_t *)thread, SIGUSR2);
+    return 0;
+}
+
+static void *see_mask(void *seen) {
+    sigset_t mask;
+    usleep(300000);
+    pthread_sigmask(SIG_BLOCK, 0, &mask);
+    *(int *)seen = sigismember(&mask, SIGUSR1);
+    return 0;
+}
+
+// ## How far below SP a function writes
+//
+// The proofs assume at most 16 KiB, and `compiler/backend/arm64/process/tests/frames` measures the other functions.
+
+enum { STACK = 1 << 20, DEEPEST = 16384 };
+static int files[2];
+static pid_t started;
+
+static void *spawns(void *_) {
+    char *arguments[] = {"true", 0};
+    posix_spawnattr_t attributes;
+    posix_spawn_file_actions_t actions;
+    posix_spawnattr_init(&attributes), posix_spawn_file_actions_init(&actions);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    posix_spawn_file_actions_adddup2(&actions, 1, 1), posix_spawn_file_actions_addchdir_np(&actions, "/");
+    check(posix_spawn(&started, "/usr/bin/true", &actions, &attributes, arguments, environ) == 0, "posix_spawn");
+    return _;
+}
+static void *collects(void *_) { return waitpid(started, 0, 0), _; }
+static void *kills(void *_) { return kill(started, SIGKILL), _; }
+static void *copies(void *_) { return fcopyfile(files[0], files[1], 0, COPYFILE_DATA), _; }
+
+// Runs it in a thread whose whole stack is painted first.
+static void measure(const char *name, void *(*function)(void *)) {
+    unsigned char *stack = mmap(0, STACK, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0), *deepest = stack;
+    pthread_attr_t attributes;
+    pthread_t thread;
+    memset(stack, 0xa5, STACK);
+    pthread_attr_init(&attributes), pthread_attr_setstack(&attributes, stack, STACK);
+    pthread_create(&thread, &attributes, function, 0), pthread_join(thread, 0);
+    while (*deepest == 0xa5) deepest++;
+    long used = stack + STACK - deepest;
+    printf("%s writes to at most %ld bytes of its thread's stack\n", name, used);
+    check(used <= DEEPEST, "no function writes further than 16 KiB below SP");
+    munmap(stack, STACK);
+}
+
+// ## A header that another thread changes while `recvmsg` waits
+
+static struct iovec list = {room, 8}, another = {room + 8, 8};
+static struct msghdr header = {.msg_iov = &list, .msg_iovlen = 1};
+
+static void *write_late(void *end) {
+    usleep(200000);
+    __atomic_store_n(&header.msg_iov, &another, __ATOMIC_SEQ_CST);
+    check(write(*(int *)end, "hey", 3) == 3, "a late message");
+    return 0;
+}
+
+int main(void) {
+    struct timespec soon = {0, 1000000}, late = {5, 0};
+    pthread_t self = pthread_self(), other;
+    struct sigaction action = {.sa_handler = ignore};
+    sigaction(SIGUSR2, &action, 0);
+
+    clear(), check(nanosleep(&soon, (void *)room) == 0 && written() == 0, "nanosleep that ends in time writes nothing");
+    pthread_create(&other, 0, interrupt, &self), clear();
+    check(nanosleep(&late, (void *)room) == -1 && errno == EINTR && written() == 16, "nanosleep that a signal ends gives the time left");
+    pthread_join(other, 0);
+
+    int from = open("facts-from", O_RDWR | O_CREAT | O_TRUNC, 0600), to = open("facts-to", O_RDWR | O_CREAT | O_TRUNC, 0600);
+    check(write(from, "0123456789", 10) == 10 && write(to, "ab", 2) == 2 && lseek(from, 4, SEEK_SET) == 4, "files");
+    check(fcopyfile(from, to, 0, COPYFILE_DATA) == 0, "fcopyfile copies data");
+    clear(), check(pread(to, room, 99, 0) == 6 && !memcmp(room, "ab4567", 6), "fcopyfile starts at both positions, and cuts the target");
+    clear(), check(fcntl(from, F_GETPATH, room) == 0 && written() == (int)strlen((char *)room) + 1, "F_GETPATH writes the path and its zero");
+    check(fcntl(from, F_GETPATH, 0) == -1 && errno == EFAULT, "F_GETPATH refuses a null pointer");
+
+    int one, two;
+    clear(), check(fstat(from, (void *)room) == 0 && written() == 144, "fstat writes 144 bytes");
+    clear(), check(fstatat(AT_FDCWD, "facts-from", (void *)room, 0) == 0 && written() == 144, "fstatat writes 144 bytes");
+    clear(), check(clock_gettime(CLOCK_UPTIME_RAW, (void *)room) == 0 && written() == 16, "clock_gettime writes 16 bytes");
+    check(openpty(&one, &two, 0, 0, 0) == 0, "a terminal");
+    clear(), check(ioctl(two, TIOCGETA, room) == 0 && written() == 72, "TIOCGETA writes 72 bytes");
+    clear(), check(pipe((void *)room) == 0 && written() == 8, "pipe writes 8 bytes");
+    clear(), check(socketpair(AF_UNIX, SOCK_STREAM, 0, (void *)room) == 0 && written() == 8, "socketpair writes 8 bytes");
+
+    clear(), check(proc_pidpath(0x7fffffff, room, 4096) == 0 && errno, "proc_pidpath answers 0 if it fails");
+    clear(), check(proc_pidpath(getpid(), room, 4096) > 0 && written() <= 4096, "proc_pidpath stays in its room");
+    check(getentropy(room, 256) == 0 && getentropy(room, 257) == -1, "getentropy gives up to 256 bytes");
+
+    pid_t child = start("sleep 30");
+    clear(), check(waitpid(child, (void *)room, WNOHANG) == 0 && written() == 0, "waitpid writes nothing while the child runs");
+    kill(child, SIGSTOP), usleep(100000);
+    clear(), check(waitpid(child, (void *)room, WNOHANG) == 0 && written() == 0, "waitpid doesn't tell of a stop");
+    check(kill(child, SIGKILL) == 0, "kill reaches a stopped child");
+    int status = 0;
+    check(waitpid(child, &status, 0) == child && status == SIGKILL, "waitpid tells the signal");
+    check(waitpid(child, &status, 0) == -1 && errno == ECHILD, "waitpid collects once");
+    child = start("exit 7");
+    check(waitpid(child, &status, 0) == child && status == 7 << 8, "waitpid tells the exit code");
+    if (!(child = fork())) ptrace(PT_TRACE_ME, 0, 0, 0), raise(SIGSTOP), _exit(7);
+    check(waitpid(child, &status, 0) == child && WIFSTOPPED(status), "waitpid tells of a traced child's stop");
+    check(kill(child, SIGKILL) == 0 && usleep(200000) == 0 && waitpid(child, &status, WNOHANG) == 0,
+        "SIGKILL doesn't end a traced child whose stop was told");
+    check(ptrace(PT_KILL, child, 0, 0) == 0 && waitpid(child, &status, 0) == child && status == SIGKILL, "PT_KILL does");
+
+    int events = kqueue(), blocked = 0;
+    check(fcntl(events, F_GETFD) == FD_CLOEXEC, "kqueue closes on exec");
+    struct kevent change;
+    EV_SET(&change, SIGUSR1, EVFILT_SIGNAL, EV_ADD, 0, 0, 0);
+    check(kevent(events, &change, 1, 0, 0, 0) == 0, "kevent takes a change");
+    sigset_t mask;
+    sigemptyset(&mask), sigaddset(&mask, SIGUSR1);
+    pthread_create(&other, 0, see_mask, &blocked);
+    check(sigprocmask(SIG_BLOCK, &mask, 0) == 0, "sigprocmask blocks");
+    pthread_join(other, 0), check(blocked, "sigprocmask blocks in every thread");
+    kill(getpid(), SIGUSR1);
+    clear(), check(kevent(events, 0, 0, (void *)room, 4, &late) == 1 && written() <= 32, "kevent hears of a blocked signal");
+
+    // `kevent` has no fields for a message's room, so the kernel finds each message too large.
+    mach_port_t port;
+    struct { mach_msg_header_t head; char text[64]; } letter = {0};
+    struct kevent heard = {0};
+    mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port);
+    mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND);
+    letter.head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), letter.head.msgh_size = sizeof letter;
+    letter.head.msgh_remote_port = port;
+    mach_msg(&letter.head, MACH_SEND_MSG, sizeof letter, 0, 0, 0, 0);
+    events = kqueue(), clear();
+    EV_SET(&change, port, EVFILT_MACHPORT, EV_ADD, MACH_RCV_MSG, 4096, room);
+    check(kevent(events, &change, 1, 0, 0, 0) == 0 && kevent(events, 0, 0, &heard, 1, &late) == 1, "kevent hears of a Mach message");
+    check(heard.fflags == MACH_RCV_TOO_LARGE && written() == 0, "kevent receives no Mach message");
+
+    struct stat now;
+    int (*any_mode)(int, unsigned) = (int (*)(int, unsigned))(void *)fchmod;
+    check(any_mode(from, 0xffff0000 | 0640) == 0 && fstat(from, &now) == 0 && now.st_mode == (S_IFREG | 0640), "a mode has 16 bits");
+
+    int ends[2];
+    char *pages = mmap(0, 32768, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    struct msghdr *split = (void *)(pages + 16384 - 8);
+    *split = header, mprotect(pages, 16384, PROT_READ);
+    check(socketpair(AF_UNIX, SOCK_DGRAM, 0, ends) == 0 && write(ends[1], "hey", 3) == 3, "a message");
+    check(recvmsg(ends[0], split, 0) == -1 && errno == EFAULT, "recvmsg writes the start of the header back");
+    pthread_create(&other, 0, write_late, &ends[1]);
+    check(recvmsg(ends[0], &header, 0) == 3 && pthread_join(other, 0) == 0 && header.msg_iov == &list,
+        "recvmsg undoes what another thread wrote into the header while it waited");
+
+    signal(SIGPIPE, SIG_DFL);
+    check(socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0 && close(ends[1]) == 0, "socketpair");
+    check(send(ends[0], "x", 1, MSG_NOSIGNAL) == -1 && errno == EPIPE, "MSG_NOSIGNAL keeps SIGPIPE away");
+
+    files[0] = from, files[1] = to;
+    measure("posix_spawn", spawns), measure("kill", kills), measure("waitpid", collects);
+    check(ftruncate(from, 5 << 20) == 0 && lseek(from, 0, SEEK_SET) == 0, "a longer file");
+    measure("fcopyfile", copies);
+    unlink("facts-from"), unlink("facts-to");
+    if (!wrong) puts("All facts hold.");
+    return wrong;
+}
