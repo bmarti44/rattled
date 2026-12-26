@@ -1,0 +1,20 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//tests:defs.bzl", "program_test")
+
+# `generate.py 37 60` wrote both sources. Few seeds have signatures for all of ARM64's rules. With this one, each of the
+# rules C.1, C.3, C.10, C.13 and C.14 decides where at least three signatures have a value.
+cc_library(
+    name = "signatures_c",
+    srcs = ["signatures.c"],
+)
+
+program_test(
+    name = "signatures",
+    cc_deps = [":signatures_c"],
+    interpret = False,
+    proved = False,
+    deps = ["//library/std"],
+)

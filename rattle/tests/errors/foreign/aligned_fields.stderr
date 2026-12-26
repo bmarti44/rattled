@@ -1,0 +1,25 @@
+error: a value that is passed to or from C here has a field whose layout C doesn't know, another crate's private field, or a `char`, which has to be a `u32` here (see `char::from_u32`)
+  --> aligned_fields.rt:43:1
+   |
+43 | extern "C" fn outer(_: Outer) {}
+   | ^
+
+error: a value that is passed to or from C here has a field whose layout C doesn't know, another crate's private field, or a `char`, which has to be a `u32` here (see `char::from_u32`)
+  --> aligned_fields.rt:45:1
+   |
+45 | extern "C" fn outermost(_: Outermost) {}
+   | ^
+
+error: a value that is passed to or from C here has a field whose layout C doesn't know, another crate's private field, or a `char`, which has to be a `u32` here (see `char::from_u32`)
+  --> aligned_fields.rt:47:1
+   |
+47 | extern "C" fn wrapped(_: Wrapped) {}
+   | ^
+
+error: a value that is passed to or from C here has a field whose layout C doesn't know, another crate's private field, or a `char`, which has to be a `u32` here (see `char::from_u32`)
+  --> aligned_fields.rt:49:1
+   |
+49 | extern "C" fn unset(_: Unset) {}
+   | ^
+
+found 4 errors

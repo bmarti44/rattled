@@ -77,6 +77,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiler-for-arm64
+      - name: Get C and Rust for ARM64
+        env:
+          RUST: nightly-2026-08-15
+        run: |
+          grep -qF "versions = [\"${RUST/-//}\"]" rattle/MODULE.bazel || { echo "MODULE.bazel has another Rust"; exit 1; }
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          rustup toolchain install --profile minimal --target aarch64-unknown-linux-gnu "$RUST"
+          rustup default "$RUST"
       - name: Compile the programs
         env:
           PART: ${{ matrix.part }}

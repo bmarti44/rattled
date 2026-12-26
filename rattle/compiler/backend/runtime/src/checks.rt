@@ -7,7 +7,7 @@
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 
-use crate::report;
+use crate::{Starter, report};
 use assembler::AluOp::{And, Cmp};
 use assembler::Instruction::{Alu, Mov, MovAbs};
 use assembler::Register::{R8, R9, Rax, Rbx, Rcx, Rdx};
@@ -33,7 +33,7 @@ const SAVED_VECTORS: i32 = 1 << 1 | 1 << 2;
 
 /// Ends the program unless it can run the compiler's code. This uses no stack, and keeps `rbx` and
 /// `rdx`, but not `r8` and `r9`.
-pub fn check_processor(asm: &mut Assembler)
+pub fn check_processor(asm: &mut Assembler, _starter: Starter)
     ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
 {
     let missing = asm.new_label();

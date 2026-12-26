@@ -1,0 +1,65 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//bazel:rules.bzl", "rattle_binary")
+load("//tests:defs.bzl", "program_test")
+load("//tests/ffi/taken_names:refused.bzl", "refused_join_test")
+
+# Structs with an array that has no elements. Compilers disagree on where some of them go.
+
+# On x86-64 they agree on these, where each such array starts at a multiple of 8, and the C code here is GCC's. `../signatures/generate.py 5 40 empty` wrote the second
+# one's sources. The link for ARM64 refuses both (targets/aarch64-linux/tests), since Rust has them elsewhere than C.
+[
+    program_test(
+        name = name,
+        cc_deps = [":" + c],
+        interpret = False,
+        proved = False,
+        root = "src/%s.rt" % name,
+        deps = ["//library/std"],
+    )
+    for name, c in {
+        "same": "twice",
+        "main": "signatures",
+    }.items()
+]
+
+# These don't link, so nothing builds them.
+REFUSED = {
+    "large": "twice_large",
+    "nested": "twice_nested",
+    "other": "twice_other",
+    "repeated": "twice_repeated",
+    "returned": "a_returned",
+}
+
+[
+    rattle_binary(
+        name = name,
+        cc_deps = [":twice"],
+        proved = False,
+        root = "src/%s.rt" % name,
+        tags = ["manual"],
+    )
+    for name in REFUSED
+]
+
+[
+    refused_join_test(
+        name = name + "_test",
+        size = "small",
+        crate = name + ".crate",
+        image = name + "_image",
+        message = "%s` passes a `%s::Value` by value to or from foreign code, but GCC and Clang can disagree" % (function, name),
+    )
+    for name, function in REFUSED.items()
+]
+
+[
+    cc_library(
+        name = name,
+        srcs = [name + ".c"],
+    )
+    for name in ["signatures", "twice"]
+]

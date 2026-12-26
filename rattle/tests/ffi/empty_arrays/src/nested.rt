@@ -1,0 +1,34 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The array is inside of two others and two structs.
+
+#![allow(unproved_code)]
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Empty {
+    none: [u8; 0],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Inner {
+    a: f32,
+    b: [Empty; 1],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Value {
+    inner: [Inner; 2],
+}
+
+unsafe extern "C" {
+    safe fn twice_nested(it: Value) -> Value;
+}
+
+fn main() {
+    let inner = [Inner { a: 1.5, b: [Empty { none: [] }] }; 2];
+    assert!(twice_nested(Value { inner }).inner[0].a == 3.0);
+}
