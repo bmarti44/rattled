@@ -30,7 +30,7 @@ Version 1.0 means ready for production, within a scope that `docs/READY.md` stat
 4. Each release is rebuilt from source to the same bytes and signed, and upstream's independent recheck passes with both proof kernels for each target.
 5. Every test that applies to a target passes on it.
 6. It installs with one command, and the published download has been tested.
-7. Random testing of the release candidate has gone 30 nights in a row without a new silent failure. A night counts only if it finishes the minimum number of comparisons set in Phase 2.
+7. Random testing of the release candidate has finished as many comparisons as 30 nights need, by the minimum for a night that Phase 2 set, without a new silent failure. The nights may run side by side, each with new programs, since those find mistakes and the date doesn't.
 8. Public Rattle programs work as they do with upstream's compiler, except for breaking changes that we want. For those, the way to adapt is written down and tested.
 9. When something goes wrong, users get a clear error, and the project finds, fixes and releases the repair by itself.
 
@@ -198,7 +198,7 @@ This phase adds no features. First it tries to show that the claim is wrong, whi
 
 **Then prove it**
 
-6. **Freeze one commit.** Build the release files from it twice on clean machines, to the same bytes. Run every test, every proof and upstream's independent recheck for all three targets, with nothing reused from earlier runs. Then run the random tests for 30 nights. A change to the compiler, the library or the proofs makes a new candidate, and starts this step again.
+6. **Freeze one commit.** Build the release files from it twice on clean machines, to the same bytes. Run every test, every proof and upstream's independent recheck for all three targets, with nothing reused from earlier runs. Then run 30 nights of random tests, side by side where machines are free. A change to the compiler, the library or the proofs makes a new candidate, and starts this step again.
 7. **The report.** `docs/READY.md` states the scope of the claim. Then it has a row for each condition under "What 1.0 means": the claim, whether the evidence is a proof, a test or a measurement, the result, and the command with which anyone can check it. Every limit is listed, and so is the speed compared with upstream and Rust ([`rattle-bench`](https://github.com/CS21B043/rattle-bench)). One workflow writes the report and attaches it to the release with the underlying results, and does so again for every later release.
 
 **Exit test:** every row passes on the exact files that are published as 1.0, and no gap that blocks production is open. Otherwise the version stays below 1.0 and the report says what is missing.
