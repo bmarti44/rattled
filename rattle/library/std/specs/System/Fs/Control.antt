@@ -6,7 +6,8 @@
 
 from Prim.Native.Nat use bit_or, suc, ℕ, ◌+◌
 from Rattle.std.specs.System.Chosen use
-    CLOCK_MONOTONIC, EOVERFLOW, IsCall, OPENING, O_APPEND, O_CREAT, O_EXCL, O_TRUNC, request
+    CLOCK_MONOTONIC, EOVERFLOW, IsCall, OPENING, O_APPEND, O_CREAT, O_EXCL, O_TRUNC, listing, reading_at,
+    request, syncing, syncing_data, writing_at
 -- Which more flags an open may have, and which of them need a mode.
 pub from Rattle.std.specs.System.Chosen use may_add, needs_mode
 from Rattle.std.specs.System.Fs.Clauses use IsOpenWith, Made, OpenFile
@@ -14,16 +15,15 @@ from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Bool use ltb
-from native.List use length
 from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 
 mod _ (descriptor : ℕ) where
   abbrev pub IsSync : Exchange → Type 0
-  IsSync = IsCall (request "fsync" [ descriptor ] [])
+  IsSync = IsCall (syncing descriptor)
 
   abbrev pub IsDataSync : Exchange → Type 0
-  IsDataSync = IsCall (request "fdatasync" [ descriptor ] [])
+  IsDataSync = IsCall (syncing_data descriptor)
 
   abbrev pub IsResize : (size : ℕ) → Exchange → Type 0
   IsResize size = IsCall (request "ftruncate" [ descriptor, size ] [])
@@ -33,13 +33,13 @@ mod _ (descriptor : ℕ) where
   IsSeek offset origin = IsCall (request "lseek" [ descriptor, offset, origin ] [])
 
   abbrev pub IsReadAt : (size offset : ℕ) → Exchange → Type 0
-  IsReadAt size offset = IsCall (request "pread64" [ descriptor, size, offset ] [])
+  IsReadAt size offset = IsCall (reading_at descriptor size offset)
 
   abbrev pub IsWriteAt : (bytes : List ℕ) (offset : ℕ) → Exchange → Type 0
-  IsWriteAt bytes offset = IsCall (request "pwrite64" [ descriptor, length bytes, offset ] [ bytes ])
+  IsWriteAt bytes offset = IsCall (writing_at descriptor bytes offset)
 
   abbrev pub IsListing : (size : ℕ) → Exchange → Type 0
-  IsListing size = IsCall (request "getdents64" [ descriptor, size ] [])
+  IsListing size = IsCall (listing descriptor size)
 
 -- The file made one such call, and no other.
 pub record Did (old new : OpenFile) (Is Gives : Exchange → Type 0) : Type 0 where

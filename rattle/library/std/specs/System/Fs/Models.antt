@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the system from `System.Chosen`.
 
 -- Ghost state holds models, so a call has to be written as one.
 
 from Prim.Native.Nat use suc, ℕ
 from Prim.Native.String use String
+from Rattle.std.specs.System.Chosen use session_calls
 from RattleDenotation.Platform use Exchange
 from RattleGuarantees.Calls use is_named
 from RattleIntegers.Integer use negsuc, pos, ℤ
@@ -14,17 +16,12 @@ from std.Bool use cond
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
--- The calls that a session may make.
-abbrev pub names : List String
-names = [ "openat", "read", "write", "close", "fstat", "fsync", "fdatasync", "ftruncate", "lseek",
-  "pread64", "pwrite64", "getdents64" ]
-
 abbrev pub place_among : List String → String → ℕ
 place_among [] _ = 0
 place_among (first ∷ rest) name = cond (is_named first name) 0 (suc (place_among rest name))
 
 abbrev pub IsListed : String → Type 0
-IsListed name = get_or names (place_among names name) "" ≡ name
+IsListed name = get_or session_calls (place_among session_calls name) "" ≡ name
 
 abbrev pub list_model : {A : Type 0} → (A → Model) → List A → Model
 list_model _ [] = nil
@@ -45,7 +42,7 @@ integer_in (pair n _) = negsuc (number_of n)
 abbrev pub call_model : Exchange → Model
 call_model call =
     pair
-      (pair (number (place_among names call.request.name)) (
+      (pair (number (place_among session_calls call.request.name)) (
         pair (list_model number call.request.arguments)
           (list_model (list_model number) call.request.sent)))
       (pair (list_model (list_model number) call.received) (integer_model call.result))
@@ -53,7 +50,7 @@ call_model call =
 abbrev pub call_in : Model → Exchange
 call_in model = record {
   request = record {
-    name = get_or names (number_of (left_of (left_of model))) "";
+    name = get_or session_calls (number_of (left_of (left_of model))) "";
     arguments = list_in number_of (left_of (right_of (left_of model)));
     sent = list_in (list_in number_of) (right_of (right_of (left_of model)));
   };

@@ -9,5 +9,9 @@ pub mod linux;
 pub mod raw;
 pub mod unix;
 
-/// The system that the program runs on. What every system shares calls it by this name.
-pub(crate) use linux as system;
+/// The system that the program runs on. What every system shares calls it by this name, and by the names here a call
+/// that systems name differently.
+pub(crate) mod system {
+    pub(crate) use crate::os::linux::*;
+    pub(crate) use crate::os::linux::{exit_group as exit, pread64 as pread, pwrite64 as pwrite};
+}
