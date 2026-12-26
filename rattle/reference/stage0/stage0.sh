@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step loads only the newest crate's indexes.
+# Changed by the Rattled project: a step loads only the newest crate's indexes, and does more at once.
 
 # stage0.sh --unproved CRATES OUTPUT: compiles crates to an executable, with nothing but antt.
 #
@@ -159,7 +159,7 @@ translate() {
 }
 export -f step translate
 
-echo "batch_ends ${SOURCE_BYTES:-6000} Every" | evaluate Ends 'List ℕ' Every
+echo "batch_ends ${SOURCE_BYTES:-24000} Every" | evaluate Ends 'List ℕ' Every
 cuts=(0 $(grep -oE '[0-9]+' Ends))
 echo "MIR: $((${#cuts[@]} - 1)) batches" >&2
 
