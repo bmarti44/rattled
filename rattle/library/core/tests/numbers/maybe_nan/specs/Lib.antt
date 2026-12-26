@@ -1,11 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `degrees`.
 
 from Prim.Native.Nat use ℕ
-from RattleIeee.Arithmetic use div
+from RattleIeee.Arithmetic use div, mul
+from RattleIeee.Bits use of_bits
 from RattleIeee.Convert use of_int
+pub from RattleIeee.Float use canonicalize
 from RattleIeee.Float use Float, binary64
 from RattleIntegers.Integer use pos
 
 abbrev pub share : ℕ → ℕ → Float
 share part whole = div binary64 (of_int binary64 (pos part)) (of_int binary64 (pos whole))
+
+-- 180 / π is given by the bits of the nearest float.
+abbrev pub degrees : Float → Float
+degrees angle = mul binary64 angle (of_bits binary64 0x404ca5dc1a63c1f8)
