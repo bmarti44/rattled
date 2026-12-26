@@ -20,6 +20,23 @@ pub(crate) const O_CLOEXEC: u32 = 0x8_0000;
 /// Without `O_DIRECTORY`, which Linux's own constant has too.
 pub(crate) const O_TMPFILE: u32 = 0x40_0000;
 
+/// Whether an open can't have these flags. It asks `fs::options`' own `has_flag`, as does the next one.
+macro_rules! refuses_flags {
+    ($flags:expr) => {
+        has_flag($flags, numbers::O_ASYNC) || has_flag($flags, numbers::O_DIRECT)
+    };
+}
+
+/// Whether an open with these flags takes a mode, as one that creates does.
+macro_rules! takes_mode {
+    ($creates:expr, $flags:expr) => {
+        $creates || has_flag($flags, numbers::O_CREAT) || has_flag($flags, numbers::O_TMPFILE)
+    };
+}
+
+pub(crate) use refuses_flags;
+pub(crate) use takes_mode;
+
 /// A time for `utimensat` that stays as it is.
 pub(crate) const UTIME_OMIT: u32 = 0x3fff_fffe;
 
