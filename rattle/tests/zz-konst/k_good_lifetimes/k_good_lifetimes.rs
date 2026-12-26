@@ -1,0 +1,14 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+#![allow(dead_code, unused_variables, unproved_code)]
+use std::cell::Cell;
+use std::fmt::Debug;
+use std::marker::PhantomData;
+pub type Out<'b> = Box<dyn Debug + 'b>;
+pub struct Pt<'b, M: 'b>(pub PhantomData<&'b M>);
+pub fn keep<'b, M: Debug + 'b>(m: M) -> Out<'b> { Box::new(m) }
+struct Two<'x, 'y>(PhantomData<(Cell<&'x u8>, Cell<&'y u8>)>);
+fn cut<'x: 'y, 'y>(it: &'x String) -> &'y String { it }
+impl<'x: 'y, 'y> Two<'x, 'y> { const CUT: fn(&'x String) -> &'y String = cut::<'x, 'y>; }
+fn longer<'a: 'b, 'b>(it: &'a String) -> Out<'b> { Box::new(<Two<'a, 'b>>::CUT(it)) }
+fn main() { println!("{:?}", longer(&String::from("fine"))) }
