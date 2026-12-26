@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:rules.bzl", "rattle_library")
+rattle_library(name = "i_b_rf", srcs = ["i_b_rf.rs"], root = "i_b_rf.rs", crate_edition = "2024", proved = False, const_eval = True, deps = ["//library/std"])

@@ -1,0 +1,19 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+#![allow(unproved_code)]
+use std::marker::PhantomData; use std::cell::Cell;
+pub trait It { type I; } impl<A> It for (A,) { type I = A; }
+pub struct H<M>(pub PhantomData<Cell<M>>); pub trait Da<Z> {}
+pub struct Rf<'b, M: It>(pub PhantomData<Cell<&'b M::I>>);
+pub struct Rn<'b, M: It>(pub PhantomData<Cell<(u8, M)>>, pub Option<Rf<'b, M>>);
+pub struct Pi<'b, M: It>(pub PhantomData<Cell<(M::I, &'b u8)>>) where M::I: 'b;
+pub struct Pt<'b, M>(pub PhantomData<Cell<(M, &'b u8)>>) where M: 'b;
+impl<'s, 'b> Rf<'b, (&'s u8,)> { pub fn ask_rf(x: &'s u8) -> &'b u8 { x } }
+impl<'s, 'b> Pt<'b, &'s u8> { pub fn ask_pt(x: &'s u8) -> &'b u8 { x } }
+impl<'s, 'b> Pi<'b, (&'s u8,)> { pub fn ask_pi(x: &'s u8) -> &'b u8 { x } }
+mod def_rn_call_param { use super::*; fn go<'s, 'b>(v: Option<Rn<'b, (&'s u8,)>>, x: &'s u8, _: &'b u8) -> &'b u8 { <Rf<'b, (&'s u8,)>>::ask_rf(x) } }
+mod def_rn_build_param { use super::*; fn go<'s, 'b>(v: Option<Rn<'b, (&'s u8,)>>, x: &'s u8, _: &'b u8) -> &'b u8 { let v: Option<Rf<'b, (&'s u8,)>> = Some(Rf(PhantomData)); drop(v); x } }
+mod def_rn_none_param { use super::*; fn go<'s, 'b>(v: Option<Rn<'b, (&'s u8,)>>, x: &'s u8, _: &'b u8) -> &'b u8 { let v: Option<Rf<'b, (&'s u8,)>> = None; drop(v); x } }
+mod def_rn_unsafe_param { use super::*; fn go<'s, 'b>(v: Option<Rn<'b, (&'s u8,)>>, x: &'s u8, _: &'b u8) -> &'b u8 { unsafe { &*(x as *const u8) } } }
+mod def_rn_cell_param { use super::*; fn go<'s, 'b>(v: Option<Rn<'b, (&'s u8,)>>, x: &'s u8, _: &'b u8) -> &'b u8 { let c: Cell<Option<&'b &'s u8>> = Cell::new(None); drop(c); x } }
+mod def_rn_read_param { use super::*; fn go<'s, 'b>(v: Option<Rn<'b, (&'s u8,)>>, x: &'s u8, _: &'b u8) -> &'b u8 { if let Some(Rn(_, Some(Rf(p)))) = v { drop(p) } x } }
