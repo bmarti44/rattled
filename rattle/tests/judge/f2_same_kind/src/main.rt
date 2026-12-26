@@ -7,6 +7,6 @@
 use std::marker::PhantomData;
 trait Config { type Kind; type Id; }
 struct Runtime;
-struct Id<T: Config<Kind = u8>>(T::Kind);
+struct Id<T: Config<Kind = u8>>(T::Kind, PhantomData<T>);
 impl Config for Runtime { type Id = Id<Runtime>; type Kind = u8; }
-fn main() { let id: <Runtime as Config>::Id = Id(5); let x: u8 = id.0; assert_eq!(x, 5); }
+fn main() { let id: <Runtime as Config>::Id = Id(5, PhantomData); let x: u8 = id.0; assert_eq!(x, 5); }

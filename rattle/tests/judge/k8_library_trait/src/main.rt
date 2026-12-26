@@ -1,0 +1,10 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![allow(unproved_code)]
+
+struct Runtime;
+struct Item<T: Iterator>(u8, Option<Box<T::Item>>);
+impl Iterator for Runtime { type Item = Item<Runtime>; fn next(&mut self) -> Option<Item<Runtime>> { Some(Item(1, None)) } }
+fn main() { let item = Runtime.next().unwrap(); assert_eq!(item.0, 1); assert!(item.1.is_none()); }
