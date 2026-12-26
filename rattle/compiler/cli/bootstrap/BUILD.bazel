@@ -1,8 +1,11 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: //targets/aarch64-linux/tests builds the same program.
 
 load("//bazel:rules.bzl", "rattle_binary")
 load("//tests:defs.bzl", "verdict_test")
+
+exports_files(["src/main.rt"])
 
 rattle_binary(
     name = "bootstrap",
