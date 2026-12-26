@@ -382,13 +382,13 @@ A Rust library is a `rattle_library` with `proved = False` and its `crate_editio
 patch_cmds = ["sed -i '1i #![allow(unproved_code)]' src/lib.rs"],
 ```
 
-Of the 100 most downloaded libraries, 21 compile so, if those of 2015 and 2018 are built as 2021. 8 of these are only for Windows. This is what stops the others. Each number says for how many of them it is in the way, in their own code or in a library that they need. Most meet several.
+Of the 100 most downloaded libraries, 21 compile so, if those of 2015 and 2018 are built as 2021. 8 of these are only for Windows. These are the main causes that we found for the others. Each number says for about how many of the 100 it is in the way, in their own code or in a library that they need. The numbers come from cutting out what is refused and compiling again, so one cause can hide another. Most libraries meet several, and 36 also meet errors that we didn't judge to the end, such as those about lifetimes in 19.
 
 | Of the 100 | What stops them | In its place |
 |---|---|---|
 | 46 | [A type of its own with no size](#what-has-no-size); `str`, `[T]` or a `dyn` as a trait's or a type's argument; an impl of a library's trait for one of them | A type that holds a reference or a `Box`, and an impl for that |
 | 31 | [A constant that depends on a generic parameter](#limits) | A function |
-| 29 | [A method that needs a proof](#what-still-needs-a-proof), such as an iterator's own `count` or `nth` | Leave it out, or make the impl `unsafe` if you can answer for it |
+| 29 | [A method that needs a proof](#what-still-needs-a-proof), such as an iterator's own `count` or `nth` | Leave it out. An `unsafe impl` works here if you can answer for it, but Rust itself refuses it |
 | 29 | [A raw pointer to a `[T]`](#limits), a `str` or a `dyn` | A pointer to the first element, and a length |
 | 25 | [An override of a `final` method](#limits), such as `fold` or `clone_from` | Leave it out |
 | 18 | [Procedural macros and build scripts](../../docs/REFERENCE.md#what-is-missing) | What they write, as a file |
@@ -403,8 +403,13 @@ Of the 100 most downloaded libraries, 21 compile so, if those of 2015 and 2018 a
 | 5 | [A `Drop` bound](#limits) | Leave it out |
 | 5 | [`static mut`](../../docs/REFERENCE.md#what-is-missing) | An atomic or a lock |
 | 4 | A constant parameter of an `i128`, a `u128` or an enum | One of up to 64 bits |
+| 4 | `#[allow(unsafe_code)]` on a block or a statement, where the crate denies `unsafe_code` | The same on the function |
 | 3 | [`std::process::Command`](../../docs/REFERENCE.md#what-is-missing) | |
 | 3 | `include!` | A module with a `#[path = ".."]` |
+| 3 | [`GlobalAlloc`](../../docs/REFERENCE.md#what-is-missing) | |
+| 3 | A `&'static Location` | A `Location`, which is `Copy` |
+| 3 | `as_ref_unchecked` of a raw pointer | `&*pointer` |
+| 3 | Naming `transmute` outside `unsafe`, to check two sizes | `const _: () = assert!(..)` |
 | 2 | [`read_volatile` and `write_volatile`](../../docs/REFERENCE.md#what-is-missing) | |
 | 1 | [An own `impl AsRef<Path>`](#limits) | A method that returns the path |
 
