@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: any event that shows a call and its reply is one such step.
 
 -- `getpid` and `gettid`. The model answers these itself, so a request and its reply are one step.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
 from Prim.Native.String use String
 from Rattle.linux.specs.Lemmas.Follows.Follows use Becomes
-from Rattle.linux.specs.Lemmas.Follows.Group use calm, listing
+from Rattle.linux.specs.Lemmas.Follows.Group use Mood, calm, listing
 from Rattle.linux.specs.Lemmas.Follows.Rules use
     accounts_log, all_snoc, assigned_own, own_moves, own_task, trace_snoc, wp_bind, wp_get, wp_pure,
     wp_request
@@ -22,10 +23,12 @@ from Rattle.linux.specs.Lemmas.Follows.Transfers.Phases use
     Caller, during, is_copied, knows_nothing, task_in
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Rows use Serves
 from Rattle.linux.specs.Lemmas.Follows.Waiters use awaits_reply, is_waiting
-from Rattle.linux.specs.Observe use LinuxEvent, add_event, name_of, request_of, waits_after
+from Rattle.linux.specs.Observe use
+    LinuxEvent, add_event, asks_for_thread, is_ordinary, name_of, request_of, waits_after
 from Rattle.x86_processor.specs.Instruction use Registers
 from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest, replied, requested
 from RattleIntegers.Integer use pos, ℤ
+from RattleLanguage.Bytes use Range
 from RattleLanguage.Options use is_some
 from RattleLanguage.Proofs.Value use fits-from_bits
 from RattleLanguage.Syntax use i64
@@ -36,7 +39,7 @@ from RattleLinuxDescriptors.Proofs.Steps use times_in
 from RattleLinuxDescriptors.Table use Descriptors, given
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use assigned, no_patch, seen_by
-from RattleThreads.Kernel use Transfer, filled_with, transfers
+from RattleThreads.Kernel use Transfer, filled_with, sent_from, transfers
 use RattleThreads.Machine as Middle
 from RattleThreads.Machine use
     Phase, asking, by_kernel, copying, entered, gathers, holding, other_step, replies, sends,
@@ -59,7 +62,8 @@ use X86User.Machine.KernelProg
 from X86User.Machine.KernelProg use KernelReq
 from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
 from native.Bool use eqb, ltb
-from std.Bool use cond, false, false≢true, true, ◌&&◌
+from native.List use drop
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
 from std.List use List, [], append_assoc, foldl-append, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, get_or, none, some
@@ -172,15 +176,27 @@ is_positive _ is_small = grind_qf only is_small
 
 -- ## The call
 
+-- One event shows the request, and its reply with this result.
+pub record ShowsBoth (slot : ℕ) (name : String) (result : ℤ) (event : LinuxEvent) : Type 0 where
+  pub is_listed : linux_calls name ≡ some (the_row name)
+  pub allows : (trace : List Event) → (the_row name).allows trace (the_exchange name result) ≡ true
+  pub gives_none : given (the_exchange name result) ≡ []
+  pub is_plain : is_ordinary event ≡ true
+  pub starts_no_thread : asks_for_thread event ≡ false
+  pub is_shown : (trace : List Event) → add_event trace event ≡ with_call name trace slot result
+
 mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
-  mod _ {call : Sysno} {name : String} (it : GivesAnId call name) (result : U64)
-      (is_small : toNat result < 2 ^ 31) where
+  mod _ (name : String) (result : U64) (the_event : LinuxEvent) (mood : Mood) (is_drained : Bool)
+      (it : ShowsBoth slot name (from_bits i64 (toNat result)) the_event) (read : List Range)
+      (unshown : ℕ)
+      (is_unshown : (seen : ℕ → ℕ)
+        → drop unshown (sent_from seen (record (asking_for name) { sent = read })) ≡ []) where
     abbrev caller : Caller
     caller = record {
       slot = slot;
       id = id;
       registers = registers;
-      wants = asking_for name;
+      wants = record (asking_for name) { sent = read; unshown = unshown };
       pins = [];
       duty = clear;
     }
@@ -206,59 +222,57 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
             (later now)
     takes_steps now goes_on is_own =
         let task = task_in setup caller in
-        let gathered = assigned now.process.tasks id (task (holding [])) in
+        let sent = sent_from (seen_by now.process.memory id) caller.wants in
+        let hides = is_unshown (seen_by now.process.memory id) in
+        let gathered = assigned now.process.tasks id (task (holding sent)) in
         let last = task (last_phase now) in
-        let same : assigned (assigned gathered id (task (asking []))) id last
+        let same : assigned (assigned gathered id (task (asking sent))) id last
             ≡ assigned now.process.tasks id last =
           fun_ext λ other.
             elim (eqb other id)
               as (λ is_it.
                 cond is_it last (
-                  cond is_it (task (asking []))
-                    (cond is_it (task (holding [])) (now.process.tasks other)))
+                  cond is_it (task (asking sent))
+                    (cond is_it (task (holding sent)) (now.process.tasks other)))
                 ≡ cond is_it last (now.process.tasks other)) [ true ↦ refl | false ↦ refl ] in
-        let trace = now.process.trace ++ [ requested id (the_request name) ] in
-        let is_fine =
-          ap (λ n. (the_row name).allows trace (the_exchange name n))
-            (is_positive (toNat result) is_small)
-          ∙ it.allows trace (toNat result) is_small in
+        let request : List (List ℕ) → SystemRequest =
+          λ shown. record (the_request name) { sent = shown } in
+        let trace = now.process.trace ++ [ requested id (request (drop unshown sent)) ] in
+        let exchange : List (List ℕ) → Exchange =
+          λ shown. record (the_exchange name the_result) { request = request shown } in
         subst
+          (λ shown.
+            ProcessSteps (host_of setup) now.process [ other_step, other_step, other_step ]
+              (record (later now) {
+                trace = (now.process.trace ++ [ requested id (request shown) ])
+                  ++ [ replied id (the_exchange name the_result) ];
+              }))
+          hides (subst
           (λ tasks.
             ProcessSteps (host_of setup) now.process [ other_step, other_step, other_step ]
-              (record (later now) { tasks = tasks }))
+              (record (later now) {
+                tasks = tasks;
+                trace = trace ++ [ replied id (the_exchange name the_result) ];
+              }))
           same
           (then_steps id goes_on (by_kernel is_own gathers) (
             then_steps id goes_on
-              (by_kernel (assigned_own now.process.tasks id (task (holding []))) sends)
+              (by_kernel (assigned_own now.process.tasks id (task (holding sent))) sends)
               (then_steps id goes_on
-                (by_kernel (assigned_own gathered id (task (asking []))) (
-                  replies (the_row name) [] the_result (the_exchange name the_result) refl
-                    it.is_listed is_fine (fits-from_bits i64 (toNat result) (toNat_lt result))
-                    refl))
-                stays)))
+                (by_kernel (assigned_own gathered id (task (asking sent))) (
+                  replies (the_row name) [] the_result (the_exchange name the_result)
+                    (ap exchange (sym hides))
+                    it.is_listed (it.allows trace)
+                    (fits-from_bits i64 (toNat result) (toNat_lt result)) refl))
+                stays))))
 
-    abbrev the_event : LinuxEvent
-    the_event = Interface.notice slot (Notice.answered call result)
-
-    is_shown :
-        (trace : List Event) → add_event trace the_event ≡ with_call name trace slot the_result
-    is_shown trace =
-        (λ i.
-          cond (it.has_name i)
-            (trace ++ [ requested slot (it.is_named i),
-              replied slot (record (the_exchange name the_result) { request = it.is_named i }) ])
-            trace)
-        ∙ sym (
-            append_assoc trace [ requested slot (the_request name) ]
-              [ replied slot (the_exchange name the_result) ])
-
-    is_answered : (now : Scene setup)
-        → Sees slot (during setup caller entered calm false no_patch).local now
+    pub is_answered : (now : Scene setup)
+        → Sees slot (during setup caller entered mood is_drained no_patch).local now
         → Becomes slot
-            (during setup caller entered calm false no_patch)
+            (during setup caller entered mood is_drained no_patch)
             now now.kernel
             (now.events ++ [ the_event ])
-            (during setup caller (last_phase now) calm false no_patch).local
+            (during setup caller (last_phase now) mood is_drained no_patch).local
     is_answered now sees =
         let is_own = own_task sees refl in
         let last = task_in setup caller (last_phase now) in
@@ -267,11 +281,6 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
           ap (λ who. is_waiting who now.process.trace) own_seat
           ∙ sees.waiters.each id
           ∙ ap (awaits_reply {processor = processor_of setup}) is_own in
-        let by_slot : with_call name now.process.trace slot (pos (toNat result))
-            ≡ (later now).trace =
-          λ i.
-            with_call name now.process.trace (own_seat i)
-              (sym (is_positive (toNat result) is_small) i) in
         record {
           process = later now;
           reserved = now.reserved;
@@ -281,11 +290,11 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
                 (ap (sleeps_on {processor = processor_of setup}) (sym is_own))
                 (ap (ends_with {processor = processor_of setup}) is_own)
                 (ap (is_leaving {processor = processor_of setup}) is_own)
-                (all_snoc _ now.events the_event sees.scene.ordinary (rw it.has_name))
+                (all_snoc _ now.events the_event sees.scene.ordinary it.is_plain)
                 (ap (λ who. with_call name now.process.trace who the_result) (sym own_seat)
-                  ∙ sym (is_shown now.process.trace)
+                  ∙ sym (it.is_shown now.process.trace)
                   ∙ trace_snoc now.events the_event sees.scene.trace)
-                (accounts_log sees.scene.ledger the_event refl);
+                (accounts_log sees.scene.ledger the_event it.starts_no_thread);
           knows = record {
             seat = sees.knows.seat;
             task = inl (assigned_own now.process.tasks id last);
@@ -303,22 +312,51 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
                     (λ trace.
                       IsBalanced setup.inherited now.kernel.current trace
                         (assign_duty slot clear others))
-                    by_slot
-                    (still_balances (the_exchange name (pos (toNat result))) slot others
-                      (it.gives_no_descriptor (toNat result)) is_idle was));
+                    (ap (λ who. with_call name now.process.trace who the_result) own_seat)
+                    (still_balances (the_exchange name the_result) slot others it.gives_none
+                      is_idle was));
           };
           opens = λ _ _ _ found. inl found;
           keeps_window = λ _ _ never. absurd (false≢true never);
           guards = λ _ member. elim member [ ];
         }
 
+  mod _ {call : Sysno} {name : String} (it : GivesAnId call name) (result : U64)
+      (is_small : toNat result < 2 ^ 31) where
+    shows_both :
+        ShowsBoth slot name (from_bits i64 (toNat result))
+          (Interface.notice slot (Notice.answered call result))
+    shows_both =
+        let same = sym (is_positive (toNat result) is_small) in
+        record {
+          is_listed = it.is_listed;
+          allows = λ trace.
+              subst (λ n. (the_row name).allows trace (the_exchange name n) ≡ true) same
+                (it.allows trace (toNat result) is_small);
+          gives_none =
+              subst (λ n. given (the_exchange name n) ≡ []) same
+                (it.gives_no_descriptor (toNat result));
+          is_plain = rw it.has_name refl;
+          starts_no_thread = refl;
+          is_shown = λ trace.
+              let shown = the_exchange name (from_bits i64 (toNat result)) in
+              (λ i.
+                cond (it.has_name i)
+                  (trace ++ [ requested slot (it.is_named i),
+                    replied slot (record shown { request = it.is_named i }) ])
+                  trace)
+              ∙ sym (
+                  append_assoc trace [ requested slot (the_request name) ] [ replied slot shown ]);
+        }
+
     answers : Serves setup slot id registers (transfers (asking_for name)) (answer call result)
     unfolding answer notify
     answers = wp_bind _ _ (
         wp_request (KernelReq.notify (Notice.answered call result)) λ now sees. (_,
-          is_answered now sees,
+          is_answered name result _ calm false shows_both [] 0 (λ _. refl) now sees,
           wp_pure (
-            is_copied setup caller false no_patch calm
+            is_copied setup (caller name result _ calm false shows_both [] 0 λ _. refl) false
+              no_patch calm
               (filled_with [] [] (seen_by now.process.memory id)) result (inr refl)
               λ _ never. absurd (false≢true never))))
 

@@ -1,0 +1,135 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the start of a thread and the start of a process have in common.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌
+from Rattle.linux.specs.Lemmas.Follows.Follows use Becomes, Stay, Wp
+from Rattle.linux.specs.Lemmas.Follows.Mapping.Steps use
+    changes_space, handed_over, no_change, same_pages, same_tasks, wp_allocate_or_show
+from Rattle.linux.specs.Lemmas.Follows.Mapping.Updates use not_lifted
+from Rattle.linux.specs.Lemmas.Follows.Rules use
+    accounts_allocation, wp_bind, wp_fail, wp_pure, wp_weaken
+from Rattle.linux.specs.Lemmas.Follows.Scene use Scene, Sees, Setup, allocator_of
+from Rattle.linux.specs.Observe use is_plain_allocation
+from RattleIntegers.Integer use negsuc
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleThreads.Runs use stays
+from X86.Base.Bits use toNat
+from X86.Init use eqNat
+from X86.Proofs.Unfold use all
+use X86.Std.List
+use X86.Std.Option
+from X86User.Abi.Errno use EAGAIN
+from X86User.Linux.Interface use AllocVerdict
+from X86User.Linux.Mm.Allocator use
+    AllocRequest-refusal, AllocRequest-removed, AllocResult, allocateAt, failRefused, mayStart
+from X86User.Linux.Mm.PageRange use nowhere
+from X86User.Linux.Mm.Placement use
+    AllocRequest-barred, AllocRequest-fits, AllocRequest-inRoom, AllocRequest-outcome,
+    AllocRequest-place, AllocRequest-sparesGap
+from X86User.Linux.Monad use negErrno, notify
+use X86User.Linux.State
+from X86User.Linux.State use AllocRequest, MmState, PageRange, SyscallArgs
+from X86User.Machine.Interface use U64
+from X86User.Proofs.Basics use mem_of_contains, mem_range'
+from std.Bool use Bool, false, true
+from std.List use ◌∷◌
+from std.Logic use inl
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌≡◌
+
+pub failure_result :
+    (code : ℕ) → 0 < code → code < 4096 → from_bits i64 (toNat (negErrno code)) ≡ negsuc (code - 1)
+failure_result code positive small =
+    let word : toNat (negErrno code) ≡ 2 ^ 64 - code = unfold negErrno all in omega in
+    let signed : (n : ℕ) → n ≡ 2 ^ 64 - code → from_bits i64 n ≡ negsuc (code - 1) =
+      λ _ same. grind_qf only (same, positive, small) in
+    signed _ word
+
+-- What the call fails with if the allocator gives this error, or finds no room.
+abbrev pub error_of : Option ℕ → ℕ
+error_of found = Option.getD (Option.filter (List.contains (List.range' 1 511)) found) EAGAIN
+
+pub refusal_code : (found : Option ℕ)
+    → 0 < error_of found × error_of found < 4096
+refusal_code none = (omega, omega)
+refusal_code (some code) =
+    let cases : (listed : Bool)
+        → (listed ≡ true → 0 < code × code < 4096)
+        → let it = Option.getD (Option.filter (λ (_ : ℕ). listed) (some code)) EAGAIN in
+          0 < it × it < 4096 =
+      elim [ true ↦ λ h. h refl | false ↦ λ _. (omega, omega) ] in
+    cases (List.contains (List.range' 1 511) code) λ listed.
+      let bounds = mem_range' 1 511 (mem_of_contains (List.range' 1 511) code listed) in
+      (omega bounds, omega bounds)
+
+-- ## Whether Linux allows a start at all
+
+mod _ {setup : Setup} {slot : ℕ} (cause : SyscallArgs) (flags : U64)
+    (is_plain :
+      (found : Option PageRange)
+      → is_plain_allocation (AllocRequest.thread cause flags, found) ≡ true) where
+  abbrev request : AllocRequest
+  request = AllocRequest.thread cause flags
+
+  notes_request : (stay : Stay setup) {now : Scene setup}
+      → Sees slot stay.local now
+      → (found : Option PageRange)
+      → Becomes slot stay now
+          (record now.kernel { mm = handed_over request (λ _ it. it) now.kernel.mm found })
+          now.events stay.local
+  unfolding AllocRequest-removed
+  notes_request stay {now} sees =
+      let noted = λ (found : Option PageRange) (seam : ℕ).
+        changes_space stay sees
+          (record now.kernel.mm {
+            stack.seam = seam;
+            allocHistory = (request, found) ∷ now.kernel.allocHistory;
+          })
+          (no_change now) stay.local.task stay.local.reserved stays (same_tasks stay sees)
+          sees.knows.task (refl, refl, refl) (λ _ _ _ found. inl found) (λ _ _ it. it) refl
+          (same_pages stay sees refl λ _. refl) sees.knows.reserved
+          (accounts_allocation sees.scene.ledger _ (request, found) refl (is_plain found)
+            (omega, omega, omega, omega, omega)) in
+      elim [
+        | none ↦ noted none _
+        | some part ↦ rw (not_lifted request now.kernel.mm refl) (noted (some part) _)
+      ]
+
+  -- `Refused` says what holds once a refusal has been noted, which shows for a process.
+  pub wp_may_start :
+      {stay : Stay setup} {Returns : Unit {0} → Stay setup → Type 0}
+      {Fails : ℕ → Stay setup → Type 0} (Refused : ℕ → Stay setup → Type 0)
+      → ((mm : MmState) (code : ℕ)
+          → Wp slot (λ _. Refused (error_of (some code))) Fails
+              (notify (AllocRequest-refusal mm request code)) stay)
+      → ((code : ℕ) (last : Stay setup)
+          → 0 < code
+          → code < 4096
+          → Refused code last
+          → Fails code last)
+      → Returns tt stay
+      → Wp slot Returns Fails (mayStart (allocator_of setup) cause flags) stay
+  unfolding mayStart allocateAt failRefused AllocRequest-outcome AllocRequest-place
+      AllocRequest-inRoom AllocRequest-fits AllocRequest-sparesGap AllocRequest-barred
+  wp_may_start {stay} {Returns} {Fails} Refused notes fails h =
+      let Outcome : AllocResult → Stay setup → Type 0 = elim [
+        | AllocResult.granted _ _ ↦ λ last. stay ≡ last
+        | AllocResult.refused _ code ↦ Refused (error_of code)
+      ] in
+      wp_bind _ _ (
+        wp_weaken {Fails = Fails} {Returns = Outcome}
+          (wp_allocate_or_show nowhere none (λ _. request) (λ _ it. it)
+            λ now sees. elim [
+              | AllocVerdict.allow _ ↦ (stay.local, notes_request stay sees _, refl)
+              | AllocVerdict.refuse code ↦ (stay.local, notes_request stay sees _,
+                  notes now.kernel.mm code)
+            ])
+          (elim [
+            | AllocResult.granted _ _ ↦ λ _ same. wp_pure (subst (Returns tt) same h)
+            | AllocResult.refused _ code ↦ λ last was. wp_fail _ (
+                fails _ last (refusal_code code).0 (refusal_code code).1 was)
+          ])
+          λ _ _ it. it)

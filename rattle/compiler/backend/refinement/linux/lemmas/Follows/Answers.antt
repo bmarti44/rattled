@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread may start a process that is left to the world.
 
 -- The two machines stay tied however the kernel's requests are answered.
 
@@ -752,4 +753,12 @@ mod _ {setup : Setup} {threads : List RealThread} {memory : Memory ℕ} {now : S
     by_answer inside (KernelAnswer.noReply over) next follows _ =
         by_then inside now.kernel tied.subscribed (next none)
           ((follows.1 now (seeing inside)).1 over)
+    by_answer inside (KernelAnswer.forkOutside _) next follows _ =
+        let (id, mapped, same, goes_on) = follows.1 now (seeing inside) in
+        rw same (
+          by_then inside now.kernel (hears_nothing tied.subscribed refl) (next true) goes_on)
+    by_answer _ (KernelAnswer.fork _ inside _ _) _ follows _ =
+        absurd (false≢true (sym follows.0 ∙ inside))
+    by_answer _ (KernelAnswer.noFork inside _) _ follows _ =
+        absurd (false≢true (sym follows.0 ∙ inside))
     by_answer _ _ _ never _ = absurd never

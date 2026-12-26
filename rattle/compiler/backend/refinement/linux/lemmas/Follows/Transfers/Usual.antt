@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a call that nothing cuts short is usual too.
 
 -- The requests that the model's kernel makes as it passes a call to the world.
 
@@ -260,6 +261,10 @@ mod _ (call : Sysno) (allowed : U64 → Bool) (args : List Marshalled) where
       in_turn tells λ _.
         in_turn (may_hear _ _ λ _ it. it)
           (copies _ (in_turn (picks _) λ _. in_turn (perhaps _ (changes _)) λ _. killed)))
+
+  pub never_cut_is_usual : IsUsual unsent (askUninterruptibly call allowed args)
+  unfolding askUninterruptibly
+  never_cut_is_usual = asks_or _ _ _ (_, refl) killed
 
   mod _ (slot : ℕ) (row : Signature) where
     exchanges : IsUsual unsent (sendAndReceive slot (record row { call = call }) allowed args)

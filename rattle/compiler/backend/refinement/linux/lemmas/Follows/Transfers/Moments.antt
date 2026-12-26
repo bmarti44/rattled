@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a finished copy for a child may stay in the kernel's table.
 
 -- Each of the model's operations on its table, as steps of ours, from the last back to the first.
 
@@ -11,15 +12,15 @@ from Rattle.linux.specs.Lemmas.Atomic.Due use
     Callers, Due, closes, closing_removes, removes, request_by, steps_of
 from Rattle.linux.specs.Lemmas.Atomic.Picks use Reuses
 from Rattle.linux.specs.Lemmas.Follows.Table use
-    Agrees, ContinuesAt, IsAtWork, IsBacked, IsOwn, Jobs, closers_in, closers_of, is_closing,
-    is_live, is_replacing, jobs_in, live_in, marks_in, own_in, weigh, work_of
+    Agrees, AreRested, ContinuesAt, IsAtWork, IsBacked, IsOwn, Jobs, closers_in, closers_of,
+    is_closing, is_live, is_replacing, jobs_in, live_in, marks_in, own_in, weigh, work_of
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Picking use as_mentions, unsettles
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Reuses use
     is_spared, mentions, only_if_closing, own_closes
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Slots use
-    Gains, Gave, excused, excuses, gave_jobs, has_no_marks, how_it_gave, if_closing, if_overtaken,
-    if_unused, jobs_if_overtaken, marks_left, overtakes, overtakes_once, own_call, same_closers,
-    when_installed, when_touched
+    Gains, Gave, closes_at_most, excused, excuses, gave_jobs, gives_one, has_no_marks, how_it_gave,
+    if_closing, if_overtaken, if_unused, jobs_if_overtaken, marks_left, overtakes, overtakes_once,
+    own_call, same_closers, when_installed, when_touched
 from RattleDenotation.Platform use Event, SystemRequest
 from RattleLanguage.Options use any
 from RattleLinuxDescriptors.Proofs.Steps use bit, times_in
@@ -208,24 +209,25 @@ mod _ (callers : Callers) (slot : ℕ) (rest : List Event) where
     pub before_giving : (lowest : ℕ) (shown : List ℕ) (old new : FdTable) (own : ℕ → ℕ)
         → ((n : ℕ) → own n ≤ times_in n shown)
         → AreAtWork callers (jobs_in old.calls)
+        → IsBacked old
         → FdTable-giveAll slot lowest shown old ≡ some new
         → Partway new (λ _. 0)
         → Partway old own
     unfolding FdTable-giveAll
-    before_giving _ [] old new own fewer _ same it =
+    before_giving _ [] old new own fewer _ _ same it =
         owing_the_same own
           (before_finishing old
             (subst (λ table. Partway table λ _. 0) (sym (some-injective _ new same)) it))
           λ _ n. grind_qf only (fewer n)
-    before_giving lowest (number ∷ shown) old new own fewer work same it =
+    before_giving lowest (number ∷ shown) old new own fewer work backed same it =
         by_option (FdTable-give slot lowest number old)
           (λ barred. absurd (none-ne-some new (rw barred at same)))
           λ middle found.
-            let how = how_it_gave slot lowest number old middle found in
+            let how = how_it_gave slot lowest number old middle backed.1 found in
             before_giving_one own work how (
               before_giving lowest shown middle new (λ n. own n - bit (eqb number n))
                 (λ n. omega only (fewer n)) (subst (AreAtWork callers) (sym (gave_jobs how)) work)
-                (rw found at same) it)
+                (gives_one slot old backed how) (rw found at same) it)
 
     -- Our table may be smaller than the model's.
     pub before_closing_unseen : (old : FdTable) (number : ℕ)
@@ -299,23 +301,34 @@ mod _ (callers : Callers) (slot : ℕ) (rest : List Event) where
       pub before_replacing :
           removes (request_by callers slot) number ≡ true
           → IsOwn [ FdWork.replaces number ] (work_of slot old)
+          → AreRested old.calls
           → Partway (FdTable-replace slot number old) (λ _. 0)
           → Partway old λ n. bit (eqb number n)
       unfolding FdTable-replace FdCall-lost
-      before_replacing does is_own =
+      before_replacing does is_own rested =
           by_cases (Option.any (λ it. FdCall-lost it number) (FdTable-call slot old))
             (λ is_late. rw is_late λ it.
               let marked : marks_in old.calls slot number 0 ≡ true =
                 by_option (FdTable-call slot old)
                   (λ missing. absurd (false≢true (rw missing at is_late)))
                   λ call found.
-                    let (marks, _, works) = own_call slot old found in
-                    let replaces : is_replacing call.work ≡ true = elim is_own [
-                      | inl is_idle ↦ let wrong = sym is_idle ∙ works in absurd (cc only wrong)
-                      | inr same ↦
-                          ap (λ own. is_replacing (get_or own 0 FdWork.returns)) (sym works ∙ same)
+                    let (marks, which, rests) = own_call slot old found in
+                    let was_overtaken = rw found at is_late in
+                    elim which [
+                      | inl skipped ↦
+                          absurd (
+                            grind_qf only
+                              (was_overtaken, (rests rested (grind_qf only skipped)).1 number))
+                      | inr (plain, _, works) ↦
+                          let replaces : is_replacing call.work ≡ true = elim is_own [
+                            | inl is_idle ↦
+                                let wrong = sym is_idle ∙ works in absurd (cc only wrong)
+                            | inr same ↦
+                                ap (λ own. is_replacing (get_or own 0 FdWork.returns))
+                                  (sym works ∙ same)
+                          ] in
+                          marks number 0 (grind_qf only (plain, replaces, was_overtaken))
                     ] in
-                    marks number 0 (grind_qf only (replaces, rw found at is_late)) in
               continues_anyway (before_gaining (λ _. 0) (when_touched old number) it) (λ _ is. is)
                 (λ _ _. grind_qf only tt) (λ _ _ _ is. is) λ _ _ is. grind_qf only (is, marked))
             λ is_first. rw is_first λ it.
@@ -338,7 +351,7 @@ mod _ (callers : Callers) (slot : ℕ) (rest : List Event) where
       pub before_closing : (count : ℕ) (done : Bool) (call : FdCall)
           → count ≡ 1
           → closes (request_by callers slot) number ≡ true
-          → work_of slot old ≡ [ FdWork.closes number count ]
+          → IsOwn [ FdWork.closes number count ] (work_of slot old)
           → IsBacked old
           → Partway (FdTable-close slot number count done old call) (λ _. 0)
           → Partway old λ n. bit (eqb number n)
@@ -351,12 +364,11 @@ mod _ (callers : Callers) (slot : ℕ) (rest : List Event) where
               (owed_with λ _. 0) rest =
             unfold FdTable-close in closed in
           let only_own : (n : ℕ) → spared n ≡ eqb number n && spared number = λ n.
-            let its_own =
-              own_closes slot n (jobs_in old.calls) ∙ ap (weigh (is_closing n)) is_own in
+            let its_own = closes_at_most slot n number count (jobs_in old.calls) is_own in
             let same : number ≡ n → spared number ≡ spared n = ap spared in
             grind_qf only (its_own, is_one, same,
               only_if_closing slot n (closers_of n old) (grind_qf only its_own) old.reused 0
-                (backed n)) in
+                (backed.0 n)) in
           let earlier = λ (n : ℕ). unsettles slot n old.reused [] (it.picks n) in
           let unsettled : Continues callers later marked old.reused (owed_with λ n. bit (spared n))
               rest =

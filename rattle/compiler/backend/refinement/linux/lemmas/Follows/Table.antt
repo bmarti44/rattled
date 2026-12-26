@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a finished copy for a child may stay in the kernel's table.
 
 -- How the kernel's table of descriptors relates to the trace.
 
@@ -23,7 +24,7 @@ from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- The table, and the limit on descriptors.
 abbrev pub table_in : ProcessState → Option FdTable × Option ℕ
@@ -51,8 +52,42 @@ Jobs = List (ℕ × FdWork)
 abbrev pub job_of : FdCall → ℕ × FdWork
 job_of it = (it.thread, it.work)
 
+-- A copy for a child stays in the kernel's table after its reply, until the child has started.
+abbrev pub is_copied : FdWork → Bool
+is_copied (FdWork.copied _) = true
+is_copied _ = false
+
+abbrev pub is_to_copy : FdWork → Bool
+is_to_copy FdWork.copies = true
+is_to_copy _ = false
+
+abbrev pub is_copying : FdWork → Bool
+is_copying work = is_copied work || is_to_copy work
+
 abbrev pub jobs_in : List FdCall → Jobs
-jobs_in = List.map job_of
+jobs_in [] = []
+jobs_in (first ∷ rest) =
+    cond (is_copied first.work) (jobs_in rest) (job_of first ∷ jobs_in rest)
+
+-- A copy installs nothing, so no other call can overtake it.
+abbrev pub Rests : FdCall → Type 0
+Rests it =
+    is_copying it.work ≡ true
+    → (it.holds ≡ 0) × ((number : ℕ) → Table.get it.overtaken number ≡ 0)
+
+abbrev pub AreRested : List FdCall → Type 0
+AreRested [] = Unit
+AreRested (first ∷ rest) = Rests first × AreRested rest
+
+pub record MayBegin (work : FdWork) (holds : ℕ) : Type 0 where
+  pub is_new : is_copied work ≡ false
+  pub holds_nothing : is_copying work ≡ true → holds ≡ 0
+
+pub begins_no_copy : {work : FdWork} {holds : ℕ} → is_copying work ≡ false → MayBegin work holds
+begins_no_copy {work} no_copy = record {
+  is_new = grind_qf only no_copy;
+  holds_nothing = λ never. absurd (false≢true (sym no_copy ∙ never));
+}
 
 abbrev pub own_in : (slot : ℕ) → Jobs → List FdWork
 own_in _ [] = []
@@ -94,14 +129,17 @@ mod _ (number : ℕ) where
       × AreBacked closers rest (earlier + bit (first.0 == number))
 
 abbrev pub IsBacked : FdTable → Type 0
-IsBacked table = (number : ℕ) → AreBacked number (closers_of number table) table.reused 0
+IsBacked table =
+    ((number : ℕ) → AreBacked number (closers_of number table) table.reused 0)
+    × AreRested table.calls
 
 abbrev pub live_in : FdTable → Descriptors
 live_in table number = is_live number table
 
 abbrev pub has_mark : FdWork → (overtaken depth : ℕ) → Bool
 has_mark work overtaken depth =
-    cond (eqb depth 0) (is_replacing work && 0 <ᵇ overtaken)
+    not (is_copied work)
+    && cond (eqb depth 0) (is_replacing work && 0 <ᵇ overtaken)
       (not (is_replacing work) && depth ≤ᵇ overtaken)
 
 abbrev pub marks_in : List FdCall → Marks
@@ -190,7 +228,7 @@ first_balances slots files = record {
   table = FdTable-of slots files;
   has_table = refl;
   asked = λ _. record { name = ""; arguments = []; sent = [] };
-  is_backed = λ _. tt;
+  is_backed = (λ _. tt, tt);
   at_work = λ _. tt;
   does_duty = λ _. tt;
   explains = λ _ it. it.continues.goes.runs _ (λ _ is. is) λ _ never. absurd (false≢true never);

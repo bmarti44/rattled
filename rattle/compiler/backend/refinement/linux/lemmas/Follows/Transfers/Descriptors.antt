@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a finished copy for a child may stay in the kernel's table.
 
 -- A call that is proved as if there were no table of descriptors is right with the table too.
 
@@ -12,8 +13,8 @@ from Rattle.linux.specs.Lemmas.Follows.Group use Mood, calm
 from Rattle.linux.specs.Lemmas.Follows.Rules use wp_weaken
 from Rattle.linux.specs.Lemmas.Follows.Scene use Setup
 from Rattle.linux.specs.Lemmas.Follows.Table use
-    Agrees, Does, Duties, Duty, clear, doing, is_checked, is_closing, own_duty, unchecked,
-    with_new_duty
+    Agrees, Does, Duties, Duty, MayBegin, begins_no_copy, clear, doing, is_checked, is_closing,
+    own_duty, unchecked, with_new_duty
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Ask use sent_args, with_reply
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Descriptors.Checks use checks_result
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Descriptors.Events use Begins, Ends, when_idle
@@ -198,14 +199,18 @@ mod _ (setup : Setup) (slot : ℕ) where
 
     -- ## A whole call
 
-    mod _ (Returns : SyscallReply → Stay setup → Type 0)
+    -- The first is what the call leaves without a table, and the second is that with one.
+    mod _ (Returns Ended : SyscallReply → Stay setup → Type 0)
         (at_the_end : (duty : Duty) (reply : SyscallReply) (stay : Stay setup)
           → is_checked duty ≡ true
           → IsUnchecked stay
           → Returns reply stay
-          → Returns reply (with_duty duty stay)) where
+          → Ended reply (with_duty duty stay)) where
       abbrev Runs : M SyscallReply → Stay setup → Type 0
       Runs = Folds slot Returns Never
+
+      abbrev RunsOn : M SyscallReply → Stay setup → Type 0
+      RunsOn = Folds slot Ended Never
 
       mod _ (listed : List FdWork) (ends : SyscallReply → State → Option State)
           (takes : TakesErrors ends)
@@ -250,24 +255,26 @@ mod _ (setup : Setup) (slot : ℕ) where
             → IsUsual call allowed args resending program
             → (stay : Stay setup) → IsUnchecked stay
             → Runs program stay
-            → Runs (hearing program) (with_duty (doing asked listed) stay)
+            → RunsOn (hearing program) (with_duty (doing asked listed) stay)
         unfolding KernelProg.interpret onReply request KernelProg.bind
         once_asked (returns {value}) stay is_unchecked h =
             at_the_end (doing asked listed) value stay refl is_unchecked h
         once_asked (works {next} it rest) stay is_unchecked h =
-            subst (λ program. Runs program (with_duty (doing asked listed) stay))
+            subst (λ program. RunsOn program (with_duty (doing asked listed) stay))
               (serves_silent ends it next)
               (checks_silent (doing asked listed) refl stay is_unchecked it (λ a. Runs (next a))
-                (λ a. Runs (hearing (next a))) (λ a later still _. once_asked (rest a) later still)
+                (λ a. RunsOn (hearing (next a)))
+                (λ a later still _. once_asked (rest a) later still)
                 h)
         once_asked (hears {is_cut} {admit} {is_over} {next} admits rest) stay is_unchecked h =
             with_effect (doing asked listed) stay is_cut admit is_over (λ a. Runs (next a))
-              (λ a. Runs (hearing (next a))) refl (inr refl) is_unchecked admits
+              (λ a. RunsOn (hearing (next a))) refl (inr refl) is_unchecked admits
               (λ a later still _. once_asked (rest a) later still) h
         once_asked (sends {it} {next} may rest) stay is_unchecked h = λ now view.
             let sees = sees_duty stay.local.duty view in
             checks stay (doing asked listed) (doing asked listed) (Runs (next tt))
-              (Runs (hearing (next tt))) is_unchecked sees refl refl (itself setup slot now.kernel)
+              (RunsOn (hearing (next tt))) is_unchecked sees refl refl
+              (itself setup slot now.kernel)
               (λ others before.
                 subst
                   (IsBalancedAt setup.inherited slot others (doing asked listed) now.kernel.current)
@@ -281,22 +288,22 @@ mod _ (setup : Setup) (slot : ℕ) where
             → (stay : Stay setup) → IsUnchecked stay
             → IsIdle stay
             → Runs program stay
-            → Runs (atRequest f (hearing program)) (with_duty clear stay)
+            → RunsOn (atRequest f (hearing program)) (with_duty clear stay)
         unfolding atRequest KernelProg.interpret onReply request KernelProg.bind
         until_asked _ _ (returns {value}) stay is_unchecked _ h =
             at_the_end clear value stay refl is_unchecked h
         until_asked f starts (works {next} it rest) stay is_unchecked is_idle h =
-            subst (λ program. Runs program (with_duty clear stay))
+            subst (λ program. RunsOn program (with_duty clear stay))
               (passes_silent f it (λ a. hearing (next a))
                 ∙ ap (atRequest f) (serves_silent ends it next))
               (checks_silent clear refl stay is_unchecked it (λ a. Runs (next a))
-                (λ a. Runs (atRequest f (hearing (next a))))
+                (λ a. RunsOn (atRequest f (hearing (next a))))
                 (λ a later still stays. until_asked f starts (rest a) later still (stays is_idle))
                 h)
         until_asked f starts (hears {is_cut} {admit} {is_over} {next} admits rest) stay is_unchecked
               is_idle h =
             with_effect clear stay is_cut admit is_over (λ a. Runs (next a))
-              (λ a. Runs (atRequest f (hearing (next a)))) refl (inl is_idle) is_unchecked admits
+              (λ a. RunsOn (atRequest f (hearing (next a)))) refl (inl is_idle) is_unchecked admits
               (λ a later still stays. until_asked f starts (rest a) later still (stays is_idle)) h
         until_asked f starts (sends {it} {next} is_own rest) stay is_unchecked is_idle h =
             λ now view.
@@ -312,7 +319,7 @@ mod _ (setup : Setup) (slot : ℕ) where
                     (before ++ [ requested slot asked ]))
                 ∙ ap (λ (sent : Request). add_event before (Interface.request slot sent)) same
                 ∙ with_last now.events (Interface.request slot it) in
-              checks stay clear (doing asked listed) (Runs (next tt)) (Runs (hearing (next tt)))
+              checks stay clear (doing asked listed) (Runs (next tt)) (RunsOn (hearing (next tt)))
                 is_unchecked sees refl refl (table_is_unseen (starts now.kernel))
                 (λ others balanced.
                   subst
@@ -339,7 +346,7 @@ mod _ (setup : Setup) (slot : ℕ) where
           (is_usual : IsUsual call allowed args unsent program) (stay : Stay setup)
           (is_unchecked : IsUnchecked stay) (is_idle : IsIdle stay) (h : Runs program stay) where
         abbrev IsRight : M SyscallReply → Type 0
-        IsRight it = Runs it (with_duty clear stay)
+        IsRight it = RunsOn it (with_duty clear stay)
 
         -- The reply may be checked, but it changes nothing.
         with_check : (ends : SyscallReply → State → Option State)
@@ -362,7 +369,8 @@ mod _ (setup : Setup) (slot : ℕ) where
               with_check (λ _ it. some it) never (λ _ _ _. refl)
                 λ _ old new. some-injective old new)
 
-        with_work : (work : FdWork) (holds : ℕ) (ends : SyscallReply → State → Option State)
+        pub with_work : (work : FdWork) (holds : ℕ) (ends : SyscallReply → State → Option State)
+            → MayBegin work holds
             → Agrees asked work
             → TakesErrors ends
             → ((reply : SyscallReply) (old new : State)
@@ -371,14 +379,16 @@ mod _ (setup : Setup) (slot : ℕ) where
                 → Follows [ work ] reply old new)
             → IsRight (onTable slot work holds ends program)
         unfolding onTable
-        with_work work holds ends agrees takes each =
+        with_work work holds ends may agrees takes each =
             until_asked [ work ] ends takes each _
-              (λ old. by_changing _ old _ λ table. begins_work slot asked table work holds agrees)
+              (λ old. by_changing _ old _ λ table.
+                begins_work slot asked table work holds may agrees)
               is_usual stay is_unchecked is_idle h
 
         with_numbers :
             (work : FdWork) (holds lowest : ℕ) (info : State → ℕ → FdInfo)
             (shown : SyscallReply → Option (List ℕ))
+            → MayBegin work holds
             → ((number : ℕ) → is_closing number work ≡ false)
             → Agrees asked work
             → ((reply : SyscallReply)
@@ -391,12 +401,12 @@ mod _ (setup : Setup) (slot : ℕ) where
                   ≤ times_in number (Option.getD (shown reply) []))
             → IsRight (givingFds slot work holds lowest kernel.fds info shown program)
         unfolding givingFds State-installed
-        with_numbers work holds lowest info shown never agrees if_error if_success =
+        with_numbers work holds lowest info shown may never agrees if_error if_success =
             let file = λ (old : State) (it : ℕ × ℕ).
               (State-installed old slot kernel.fds it.0
                 (info (State-since old slot kernel.fds) it.1)).1 in
             with_work work holds (λ reply old. when_shown slot lowest (file old) (shown reply) old)
-              agrees
+              may agrees
               (λ reply old failed.
                 can_show_none slot lowest (file old) (shown reply) old (if_error reply failed))
               λ reply old new fits.
@@ -416,11 +426,12 @@ mod _ (setup : Setup) (slot : ℕ) where
             with_check _ suits.1 (λ _ _ failed. rw failed)
               λ _ old new same. (was_admitted _ old new same).1
         with_table (FdUse.returns _ _ _) suits =
-            with_numbers FdWork.returns _ _ _ _ (λ _. refl)
+            with_numbers FdWork.returns _ _ _ _ (begins_no_copy refl) (λ _. refl)
               (others_agree asked FdWork.returns λ _. refl) (λ _ failed. rw failed)
               λ _ _ _ passed. rw (passed, suits) omega
         with_table (FdUse.fills index count _ _) suits =
-            with_numbers FdWork.fills _ _ _ (filledFds args index count) (λ _. refl)
+            with_numbers FdWork.fills _ _ _ (filledFds args index count) (begins_no_copy refl)
+              (λ _. refl)
               (others_agree asked FdWork.fills λ _. refl) (λ _ failed. rw failed)
               λ reply number fits passed.
                 let same = suits.2 reply ∙ in_only_room allowed args index reply suits.1 fits in
@@ -437,7 +448,9 @@ mod _ (setup : Setup) (slot : ℕ) where
         with_table (FdUse.receives index) suits =
             by_cases (controlRoom words index == 0) (λ it. rw it (plainly suits.1))
               λ has_room. rw has_room (
-                with_numbers FdWork.fills _ _ _ (receivedFds kernel args index) (λ _. refl)
+                with_numbers FdWork.fills _ _ _ (receivedFds kernel args index)
+                  (begins_no_copy refl)
+                  (λ _. refl)
                   (others_agree asked FdWork.fills λ _. refl)
                   (failure_receives_none kernel args index)
                   λ reply number _ _. omega only (ap (times_in number) (suits.1 reply)))
@@ -448,7 +461,7 @@ mod _ (setup : Setup) (slot : ℕ) where
               λ other.
                 let (may, shown) = suits.2 other in
                 rw other (
-                  with_work work _ _
+                  with_work work _ _ (begins_no_copy refl)
                     (removal_agrees asked work own may λ _ never. absurd (false≢true never))
                     (λ _ _ failed. rw failed)
                     λ reply old new is_fine same.
@@ -472,7 +485,8 @@ mod _ (setup : Setup) (slot : ℕ) where
         with_table (FdUse.marks first last _) suits =
             let own = argNat words first in
             let work = FdWork.marks own (argNat words last + 1 - own) in
-            with_work work _ _ (others_agree asked work λ _. refl) (λ _ _ _. refl)
+            with_work work _ _ (begins_no_copy refl) (others_agree asked work λ _. refl)
+              (λ _ _ _. refl)
               λ reply old new _ same.
                 let answer = with_reply reply asked in
                 let ends = λ (table : FdTable).
@@ -491,7 +505,7 @@ mod _ (setup : Setup) (slot : ℕ) where
               λ number inside.
                 let same : number ≡ own = grind_qf only (inside, ap (argNat words) suits.0) in
                 ap (is_close_of asked) same ∙ suits.1 in
-            with_work (FdWork.closes own count) _ _
+            with_work (FdWork.closes own count) _ _ (begins_no_copy refl)
               (removal_agrees asked (FdWork.closes own count) own (rw suits.1) closes)
               (λ _ _ _. refl)
               λ reply old new _ same.
@@ -500,9 +514,9 @@ mod _ (setup : Setup) (slot : ℕ) where
                     ends_closing slot (with_reply reply asked) table own count _
                       (omega only (ap (argNat words) suits.0)) suits.1)
         with_table FdUse.reads suits =
-            may_read_signals slot Returns Never _ kernel _ program _ (plainly suits.1)
+            may_read_signals slot Ended Never _ kernel _ program _ (plainly suits.1)
         with_table FdUse.scatters suits =
-            may_read_signals slot Returns Never _ kernel _ program _ (plainly suits.1)
+            may_read_signals slot Ended Never _ kernel _ program _ (plainly suits.1)
         with_table _ suits = plainly suits.1
 
 mod _ (caller : Caller) (row : Signature) (kernel : State) (words : List U64) (allowed : U64 → Bool)
@@ -564,7 +578,7 @@ mod _ (caller : Caller) (row : Signature) (kernel : State) (words : List U64) (a
           record {
             holds =
                 with_table setup caller.slot row.call allowed args is_traced
-                  (IsReplyWith setup Also)
+                  (IsReplyWith setup Also) (IsReplyWith setup Also)
                   (λ duty reply last is_fine is_unchecked it. ((it.0.0,
                       checks_result setup caller.slot duty is_fine last is_unchecked
                         caller.registers (transfers caller.wants) reply.result it.0.1),

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a call that no signal interrupts may begin while one is due.
 
 -- Asking the world for a transfer, once its buffers are pinned.
 
@@ -279,15 +280,15 @@ mod _ {setup : Setup} {caller : Caller} {number : Sysno} {allowed : U64 → Bool
                   | false ↦ λ holds. holds
                 ]
 
-  makes_request : (is_drained : Bool) (now : Scene setup)
-      → Sees caller.slot (during setup caller (holding sent) calm is_drained known).local now
+  makes_request : (mood : Mood) (is_drained : Bool) (now : Scene setup)
+      → Sees caller.slot (during setup caller (holding sent) mood is_drained known).local now
       → Becomes caller.slot
-          (during setup caller (holding sent) calm is_drained known)
+          (during setup caller (holding sent) mood is_drained known)
           now now.kernel
           (now.events
             ++ [ Interface.request caller.slot (Request.syscall number (sent_args args) false) ])
-          (during setup caller (asking sent) calm is_drained known).local
-  makes_request is_drained now sees =
+          (during setup caller (asking sent) mood is_drained known).local
+  makes_request mood is_drained now sees =
       let shown : LinuxEvent =
         Interface.request caller.slot (Request.syscall number (sent_args args) false) in
       let trace = now.process.trace ++ [ requested caller.id (request_for caller.wants sent) ] in
@@ -296,7 +297,7 @@ mod _ {setup : Setup} {caller : Caller} {number : Sysno} {allowed : U64 → Bool
           now.process.trace
           ++ [ requested (sees.scene.seating.own_seat caller.slot caller.id sees.knows.seat i)
                 (it.is_named i) ]) in
-      enters_phase setup caller (holding sent) calm is_drained known sees (asking sent) calm known
+      enters_phase setup caller (holding sent) mood is_drained known sees (asking sent) mood known
         caller.pins trace (now.events ++ [ shown ])
         (λ is_own. then_steps caller.id sees.scene.is_running (by_kernel is_own sends) stays)
         (all_snoc is_ordinary now.events shown sees.scene.ordinary (it.is_usual false))
@@ -444,24 +445,25 @@ mod _ {setup : Setup} {caller : Caller} {number : Sysno} {allowed : U64 → Bool
                     waits_no_longer is_drained))))))
 
   -- A call that no signal interrupts ends early only with its process.
-  pub is_answered_or_killed : {Returns : SyscallReply → Stay setup → Type 0} (is_drained : Bool)
-      → OnReply Returns (replyWhenKilled args) calm is_drained
+  pub is_answered_or_killed : {Returns : SyscallReply → Stay setup → Type 0} (mood : Mood)
+      (is_drained : Bool)
+      → OnReply Returns (replyWhenKilled args) mood is_drained
       → Wp caller.slot Returns Never
           (replyWhenKilled args)
           (during setup caller abandoned dying is_drained no_patch)
       → Wp caller.slot Returns Never
           (askUninterruptibly number allowed args)
-          (during setup caller (holding sent) calm is_drained known)
+          (during setup caller (holding sent) mood is_drained known)
   unfolding askUninterruptibly askWorld Feels
-  is_answered_or_killed {Returns} is_drained on_reply on_kill = wp_bind _ _ (
+  is_answered_or_killed {Returns} mood is_drained on_reply on_kill = wp_bind _ _ (
       wp_bind _ _ (
         wp_request (KernelReq.send (Request.syscall number (sent_args args) false) λ it. it)
-          λ now sees. (_, makes_request is_drained now sees,
+          λ now sees. (_, makes_request mood is_drained now sees,
             awaits_then Returns true false (wellFormedReply allowed args)
-              (λ kernel. Option.isSome kernel.groupExit) (replyWhenKilled args) calm is_drained
+              (λ kernel. Option.isSome kernel.groupExit) (replyWhenKilled args) mood is_drained
               on_reply (λ _ _. refl) (λ _ holds. holds) (λ kernel. same_test kernel.groupExit)
               λ last still is_dying. (_,
-                enters_phase setup caller (asking sent) calm is_drained known still abandoned dying
+                enters_phase setup caller (asking sent) mood is_drained known still abandoned dying
                   no_patch caller.pins last.process.trace last.events
                   (λ is_own.
                     then_steps caller.id still.scene.is_running (by_kernel is_own abandons) stays)
@@ -477,7 +479,7 @@ mod _ {setup : Setup} {caller : Caller} {number : Sysno} {allowed : U64 → Bool
           (askUninterruptibly number allowed args)
           (during setup caller (holding sent) calm is_drained known)
   is_never_cut is_drained =
-      is_answered_or_killed is_drained
+      is_answered_or_killed calm is_drained
         (λ old given knows.
           it.on_reply (replyWhenKilled args) calm is_drained old given knows (inr refl))
         (it.on_kill is_drained)
@@ -505,7 +507,7 @@ mod _ {setup : Setup} {caller : Caller} {number : Sysno} {allowed : U64 → Bool
                 λ _. wp_bind _ _ (
                   wp_bind _ _ (
                     wp_request (KernelReq.send asked λ it. it) λ later sees_later. (_,
-                      makes_request is_drained later sees_later,
+                      makes_request calm is_drained later sees_later,
                       awaits true false (wellFormedReply allowed args)
                         (λ kernel. State-signalPending kernel caller.slot)
                         (askInterrupted caller.slot number allowed args) calm is_drained

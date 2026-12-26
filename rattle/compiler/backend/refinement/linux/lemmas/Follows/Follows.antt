@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread may start a process that is left to the world.
 
 -- A weakest precondition for kernel code: each of its steps is some steps of the middle machine.
 
@@ -332,6 +333,14 @@ mod _ {setup : Setup} (slot : ℕ) where
             → WasGiven now.world it found
             → Then stay now after (now.events ++ [ Interface.reply slot it found ])
                 (Next (some found)))
+  -- The world has the child, so the thread goes on as if it were alone.
+  Asks stay (KernelReq.fork child) Next =
+      (child.inModel ≡ false)
+      × Always stay λ now.
+        (id : U64) × (mapped : Option (List ℕ))
+        × (child.notice none now.kernel ≡ Notice.forked id none mapped)
+        × Then stay now now.kernel
+            (now.events ++ [ Interface.notice slot (Notice.forked id none mapped) ]) (Next true)
   Asks _ _ _ = ⊥
 
   abbrev pub Folds :
