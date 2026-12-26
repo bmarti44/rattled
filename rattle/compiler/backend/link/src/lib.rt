@@ -35,6 +35,7 @@ mod section;
 mod stubs;
 
 use base::Name;
+pub use code::TOO_FAR;
 use layout::Layout;
 pub use locals::thread_locals;
 pub use object::Rope;
