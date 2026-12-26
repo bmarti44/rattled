@@ -134,6 +134,7 @@ names r (richer (bitwise _ _ _ _ _ d n m)) = is_one r d n m m
 names r (richer (sum_constant _ _ _ _ d n)) = is_one r d n n n
 names r (richer (Richer.sum _ _ _ _ _ d n m)) = is_one r d n m m
 names r (richer (field _ _ _ _ d n)) = is_one r d n n n
+names _ (richer (Richer.call _)) = false
 names r (richer (call_register n)) = eqb n r
 names r (richer (return n)) = eqb n r
 names r (richer (moves _ _ place t)) = eqb t r || is_in_place r place
