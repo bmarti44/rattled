@@ -55,10 +55,18 @@ OWN_NAMES = {
     "CLOCK_MONOTONIC": "CLOCK_UPTIME_RAW",
     "DIRECTORY": "S_IFDIR >> 12",
     "CREATING": "O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY | O_CLOEXEC",
+    "EXECUTABLE_BYTES": "PROC_PIDPATHINFO_MAXSIZE",
+    "FLAGS": "O_NOCTTY | O_CLOEXEC",
+    "HAS_KIND": "ATTR_CMN_OBJTYPE",
+    "HAS_NUMBER": "ATTR_CMN_FILEID",
+    "INTERRUPTED": "-EINTR",
     "IPV6_ADD_MEMBERSHIP": "IPV6_JOIN_GROUP",
     "IPV6_DROP_MEMBERSHIP": "IPV6_LEAVE_GROUP",
+    "NO_SUCH_PROCESS": "-ESRCH",
+    "ONLINE_PROCESSORS": "_SC_NPROCESSORS_ONLN",
     "OPENING": "O_NOCTTY | O_CLOEXEC",
     "REGULAR": "S_IFREG >> 12",
+    "REMOVED": "ENOENT",
     "STATUS_BYTES": "sizeof(struct stat)",
     "SUN_PATH_BYTES": "sizeof(sockaddr_un::sun_path)",
     "TCGETS": "TIOCGETA",
@@ -66,7 +74,11 @@ OWN_NAMES = {
 }
 TYPES = {"u8": "unsigned char", "i32": "int", "i64": "long", "usize": "unsigned long"}
 # These are std's own, and macOS never sees them, but for `NO_LIMIT`, which is -1.
-NOT_IN_C = {"AT_EMPTY_PATH", "NO_LIMIT", "SOCK_CLOEXEC"}
+NOT_IN_C = {
+    *("AT_EMPTY_PATH", "NO_LIMIT", "SOCK_CLOEXEC"),
+    *("AFTER_NAME", "BUFFER_BYTES", "NAME_OFFSET", "RETURNED_OFFSET", "UNKNOWN_KIND"),  # in a directory
+    *("KNOWN", "MOST"),  # how many signals std knows, and how many random bytes it asks for
+}
 # A field of 64 bits holds these, so their low 32 bits aren't enough.
 WIDE = {"UTIME_OMIT"}
 
