@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the bounds on code are the processor's.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Fills {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌*◌, ◌-◌
 from Rattle.assembler.specs.Assembler use Appends, Draft
 from Rattle.assembler.specs.Labels use SettlesWithin
+from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.runtime.crate.given {𝓁} as goal
 from Rattle.runtime.specs.Routines use FillsHoles, StartsItems
@@ -15,7 +17,7 @@ abbrev pub fills-fill_all : goal.fills-fill_all-given {0}
 fills-fill_all = record {
   loop-hole = λ now. loops.Counted now.hole-iterator-initial now.hole-iterator λ hole-index.
       record {
-        settles : SettlesWithin now.asm-initial.old now.asm.old (64 * hole-index);
+        settles : SettlesWithin now.asm-initial.old now.asm.old (64 * SIZE_FACTOR * hole-index);
         code :
             (last : Draft)
             → Appends now.asm.old last (FillsHoles (drop hole-index now.holes.now))
@@ -26,7 +28,7 @@ fills-fill_all = record {
 abbrev pub fills-start_all : goal.fills-start_all-given {0}
 fills-start_all = record {
   loop-id = λ now. loops.Counted now.id-iterator-initial now.id-iterator λ id-index. record {
-    settles : SettlesWithin now.asm-initial.old now.asm.old (64 * id-index);
+    settles : SettlesWithin now.asm-initial.old now.asm.old (64 * SIZE_FACTOR * id-index);
     code :
         (last : Draft)
         → Appends now.asm.old last (StartsItems (drop id-index now.ids.now))

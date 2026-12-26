@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the bounds on code are the processor's.
 
 //! Making tables before `main`, and putting them in the statics that hold them.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Routines as spec };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Tests use IsTrue };
@@ -14,11 +16,14 @@ use assembler::Instruction::{Mov, Store};
 use assembler::Register::{Rcx, Rdi, Rsi};
 use assembler::RelativeOp::{Call, LoadAddress};
 use assembler::Source::Mem;
-use assembler::{Assembler, Width};
+use assembler::{Assembler, SIZE_FACTOR, Width};
 use base::ItemId;
 use limits::{MAX_OFFSET, MAX_STATIC_TABLES};
 use object::{Declaration, Runtime, Symbol};
 use std::marker::Model;
+
+/// So the code that makes them isn't too long.
+const MOST: usize = MAX_STATIC_TABLES / SIZE_FACTOR;
 
 /// The table runtime's routine that runs a recipe.
 const START: u8 = 0;
@@ -68,7 +73,7 @@ impl Hole {
 
     fn fill(&self, asm: &mut Assembler)
         ensures appends { Appends asm.old asm.new (spec.FillsHole self.now) }
-        ensures settles { SettlesWithin asm.old asm.new 64 }
+        ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR) }
     {
         let (id, offset, slot) = (self.id, self.offset as i32, self.slot as i32);
         asm.refer(LoadAddress(Rsi), Symbol::Shortcut(id));
@@ -102,7 +107,7 @@ impl Fills {
     pub fn is_short(&self) -> bool
         ensures { IsTrue result → spec.AreFew self.now.ids self.now.holes }
     {
-        self.ids.len() <= MAX_STATIC_TABLES && self.holes.len() <= MAX_STATIC_TABLES
+        self.ids.len() <= MOST && self.holes.len() <= MOST
     }
 
     pub fn is_same(&self, other: &Fills) -> bool {
@@ -135,7 +140,7 @@ impl Fills {
 
 fn start_all(asm: &mut Assembler, ids: &[ItemId])
     ensures appends { Appends asm.old asm.new (spec.StartsItems ids.now) }
-    ensures settles { SettlesWithin asm.old asm.new (64 * length ids.now) }
+    ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR * length ids.now) }
 {
     for id in ids {
         start(asm, *id);
@@ -144,7 +149,7 @@ fn start_all(asm: &mut Assembler, ids: &[ItemId])
 
 fn start(asm: &mut Assembler, id: ItemId)
     ensures appends { Appends asm.old asm.new (spec.StartsItem id) }
-    ensures settles { SettlesWithin asm.old asm.new 64 }
+    ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR) }
 {
     asm.refer(LoadAddress(Rsi), Symbol::Shortcut(id));
     asm.refer(LoadAddress(Rdi), Symbol::Recipe(id));
@@ -153,7 +158,7 @@ fn start(asm: &mut Assembler, id: ItemId)
 
 fn fill_all(asm: &mut Assembler, holes: &[Hole])
     ensures appends { Appends asm.old asm.new (spec.FillsHoles holes.now) }
-    ensures settles { SettlesWithin asm.old asm.new (64 * length holes.now) }
+    ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR * length holes.now) }
 {
     for hole in holes {
         hole.fill(asm);

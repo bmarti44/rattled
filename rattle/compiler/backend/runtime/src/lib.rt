@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and says what it
-// ran out of, or that generic code needed a type with no layout. A routine starts a process.
+// Changed by the Rattled project: a program with no theorem checks what it needs as it starts, and
+// says what it ran out of, or that generic code needed a type with no layout. A routine starts a
+// process; a program with no theorem checks what it needs as it starts, and says what it ran out
+// of, or that generic code needed a type with no layout. The bounds on code are the processor's.
 
 //! What a program needs in order to run on x86-64 Linux with no libc: a way to start, and a routine
 //! for each MIR operation that calls the kernel.
@@ -14,6 +16,7 @@
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Fragment, Is, Meets };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { from Rattle.assembler.types use Ud2 };
 ghost { from Rattle.runtime.specs.Launch use StartCode };
 ghost {
@@ -327,7 +330,7 @@ fn system_call(name: &str, number: u16, narrow: u8) -> Definition
 
 fn clear_if_odd(asm: &mut Assembler, bits: u8, register: Register)
     ensures appends { Appends asm.old asm.new (ClearsIfOdd bits register) }
-    ensures settles { SettlesWithin asm.old asm.new 16 }
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
 {
     if bits % 2 == 1 {
         asm.emit(Instruction::ZeroExtend(register, Width::Bits32));

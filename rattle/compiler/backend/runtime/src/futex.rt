@@ -1,10 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the bounds on code are the processor's.
 
 //! Sleeping and waking.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::at;
@@ -61,7 +63,7 @@ pub fn wait() -> Code
 /// Points `r10` at the timeout in `rcx`, split into seconds and nanoseconds.
 fn store_timeout(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.StoresTimeout }
-    ensures settles { SettlesWithin asm.old asm.new 128 }
+    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
 {
     asm.emit(Mov(Rax, Reg(Rcx)));
     asm.emit(Mov(Rdx, Imm(0)));

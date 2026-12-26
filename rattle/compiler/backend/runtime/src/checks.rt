@@ -4,6 +4,7 @@
 //! What a program with no theorem checks before anything else. A proved one takes both for granted.
 
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 
 use crate::linux::{self, SYS_EXIT_GROUP, SYS_FCNTL, SYS_OPEN};
 use crate::report;
@@ -42,7 +43,7 @@ const SAVED_VECTORS: i32 = 1 << 1 | 1 << 2;
 /// Ends the program unless it can run the compiler's code. This uses no stack, and keeps `rbx` and
 /// `rdx`, but not `r8` and `r9`.
 pub fn check_processor(asm: &mut Assembler)
-    ensures settles { SettlesWithin asm.old asm.new 2048 }
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
 {
     let missing = asm.new_label();
     let to_missing = missing.label();
@@ -81,7 +82,7 @@ pub fn check_processor(asm: &mut Assembler)
 ///
 /// This uses no stack, and keeps `rbx` and `rdx`.
 pub fn open_descriptors(asm: &mut Assembler)
-    ensures settles { SettlesWithin asm.old asm.new 1024 }
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
 {
     let is_open = asm.new_label();
     let to_is_open = is_open.label();
@@ -123,7 +124,7 @@ pub fn open_descriptors(asm: &mut Assembler)
 /// Jumps unless the register has all of these bits. It changes the register.
 fn need(asm: &mut Assembler, register: Register, bits: i32, missing: Label)
     requires { IsMade asm.old missing }
-    ensures settles { SettlesWithin asm.old asm.new 64 }
+    ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR) }
 {
     asm.emit(Alu(And, register, Imm(bits)));
     asm.emit(Alu(Cmp, register, Imm(bits)));
@@ -132,7 +133,7 @@ fn need(asm: &mut Assembler, register: Register, bits: i32, missing: Label)
 
 /// Puts the processor's answer in `eax`, `ebx`, `ecx` and `edx`, and clears their upper halves.
 fn cpuid(asm: &mut Assembler, leaf: u64)
-    ensures settles { SettlesWithin asm.old asm.new 64 }
+    ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR) }
 {
     asm.emit(MovAbs(Rax, leaf));
     asm.emit(Mov(Rcx, Imm(0)));
@@ -141,7 +142,7 @@ fn cpuid(asm: &mut Assembler, leaf: u64)
 
 /// Puts in `eax` which registers the system saves. This changes `rcx` and `rdx` too, and needs OSXSAVE.
 fn xgetbv(asm: &mut Assembler)
-    ensures settles { SettlesWithin asm.old asm.new 64 }
+    ensures settles { SettlesWithin asm.old asm.new (64 * SIZE_FACTOR) }
 {
     asm.emit(Mov(Rcx, Imm(0)));
     asm.append(&Code::new(vec![0x0f, 0x01, 0xd0], Vec::new()));
