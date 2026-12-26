@@ -15,6 +15,9 @@ use assembler::Register::{Rax, Rbx, Rsp};
 use assembler::Source::{Imm, Reg};
 use object::Code;
 
+/// Its name, as `--version` says it.
+pub const TARGET: &str = "x86_64-linux";
+
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = true;
 

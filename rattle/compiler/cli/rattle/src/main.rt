@@ -148,7 +148,7 @@ fn version() -> String {
     {
         return text;
     }
-    String::from("rattle for x86_64-linux, a development build\n")
+    format!("rattle for {}, a development build\n", runtime::TARGET)
 }
 
 #[never_panics]
