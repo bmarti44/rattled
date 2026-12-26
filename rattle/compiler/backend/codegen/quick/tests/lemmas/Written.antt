@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- The samples' code does what their programs do.
 
@@ -24,7 +25,7 @@ from Rattle.flat_tests.specs.Samples use
     promoted, storing_forever, storing_forever_code, subtracting
 from Rattle.mid.specs.Ops use bin
 from Rattle.mid.types use BinOp
-from Rattle.o3_interface.specs.Compiled use X86
+from Rattle.o3_interface.specs.Compiled use TargetHost
 from Rattle.o3_interface.specs.Emitted use Emitted
 from Rattle.o3_interface.specs.Frame use CpuOf
 from Rattle.o3_refinement_tests.specs.Lemmas.Running use first_instruction
@@ -133,7 +134,7 @@ before_loop values index = cond (ltb index 3) (values index) none
 cut_once : (values : ℕ → Option Word) → before_loop (before_loop values) ≡ before_loop values
 cut_once values = fun_ext λ index. by_test (ltb index 3) (λ early. rw early) λ late. rw late
 
-mod _ (linked : Linked) (x86 : X86 linked) (entry : ℕ)
+mod _ (linked : Linked) (x86 : TargetHost linked) (entry : ℕ)
     (loaded : IsLoaded linked entry storing_forever_code)
     (start : CpuOf (scene x86 storing_forever entry)) where
   abbrev before : Core

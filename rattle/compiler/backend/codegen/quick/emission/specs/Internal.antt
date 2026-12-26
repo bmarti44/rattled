@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- The invariant between a program's state and the processor's.
 
@@ -15,7 +16,7 @@ from Rattle.flat_machine.specs.Internal.Shows use Setup, Shows, Waiting, depth, 
 from Rattle.flat_machine.specs.Lines use Behaves, Line, entry, here
 from Rattle.o3_bytes.specs.Behaves use IsShown
 from Rattle.o3_interface.specs.Boundary use IsAtEntry
-from Rattle.o3_interface.specs.Compiled use X86, host_of, scene_of
+from Rattle.o3_interface.specs.Compiled use TargetHost, host_of, scene_of
 from Rattle.o3_interface.specs.Emitted use Performs
 use Rattle.o3_interface.specs.Frame as Stack
 from Rattle.o3_interface.specs.Frame use
@@ -43,7 +44,7 @@ pub record Call : Type 1 where
   pub lines : List Line
   pub selected : IsSelected setup lines
   pub linked : Linked
-  pub x86 : X86 linked
+  pub x86 : TargetHost linked
   pub entry : ℕ
   pub behaves : Behaves x86 entry lines
   pub start : Cpu Registers

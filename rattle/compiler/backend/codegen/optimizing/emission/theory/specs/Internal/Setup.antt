@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- One call of a function whose code is loaded.
 
@@ -12,7 +13,7 @@ from Rattle.o3_emission.specs.Internal.Measure use steps
 from Rattle.o3_emission.specs.Rewritten use
     EachCall, IsTold, MayBeBare, Rewritten, SetsBase, position
 from Rattle.o3_emission.specs.Stances use Level, allows, base_register, is_raised
-from Rattle.o3_interface.specs.Compiled use X86, host_of, scene_of
+from Rattle.o3_interface.specs.Compiled use TargetHost, host_of, scene_of
 from Rattle.o3_interface.specs.Frame use Frame, Scene, is_spill, limit_of, space
 from Rattle.o3_interface.specs.Held use Held, memory_of
 from Rattle.o3_interface.specs.Names use Names
@@ -68,7 +69,7 @@ mod _ {places : ℕ → Places} {function : Graph} {items : List Item} {size : �
 
 pub record Setup : Type 1 where
   pub linked : Linked
-  pub x86 : X86 linked
+  pub x86 : TargetHost linked
   pub names : Names
   pub floats : Floats
   pub places : ℕ → Places

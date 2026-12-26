@@ -6,7 +6,7 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Loaded use HasText, IsLoaded, Linked
-from Rattle.o3_interface.specs.Compiled use X86
+from Rattle.o3_interface.specs.Compiled use TargetHost
 from Rattle.o3_interface.specs.Frame use AreMapped
 from Rattle.object.specs.Code use AreInside, Code, relocate
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
@@ -81,7 +81,7 @@ HasNoStubs linked base code =
 
 pub record Link (machine : Host) (program : Program) (id : FunctionId) (code : Code) : Type 1 where
   pub linked : Linked
-  pub x86 : X86 linked
+  pub x86 : TargetHost linked
   pub has_machine : x86.machine ≡ machine
   pub has_program : x86.setting.program ≡ program
   pub has_limits : x86.setting.program.declarations.limits ≡ sample_limits

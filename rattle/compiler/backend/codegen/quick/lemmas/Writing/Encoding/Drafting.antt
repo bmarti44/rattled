@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- The code grows, and each piece of it does what a line says.
 
@@ -24,7 +25,7 @@ from Rattle.flat_emission.specs.Lemmas.Encoding.Referring use
     field_fits, field_is_near, lead_of, reference_behaves
 from Rattle.flat_machine.specs.Internal.Spelling use IsSpelling, field_of, prefix_of, referent_of
 from Rattle.flat_machine.specs.Lines use Line, LineBehaves
-from Rattle.o3_interface.specs.Compiled use X86
+from Rattle.o3_interface.specs.Compiled use TargetHost
 from Rattle.object.specs.Code use AreInside, fill, relocate, width
 from Rattle.object.specs.Lemmas.Relocate use
     inside_larger, inside_with, length-relocate, relocate-append, relocate-more
@@ -56,7 +57,7 @@ mod _ {A : Type 0} {front whole : List A} where
 mod _ (labels : List Point) (bytes : List ℕ) (jumps sized : List Jump) (routes : Routes)
     (are_routed : AreRouted jumps labels (length bytes) routes 0)
     (is_sized : AreSized routes.targets routes.jumps sized (length jumps))
-    (is_small : IsShort (length bytes) (length jumps)) (linked : Linked) (x86 : X86 linked)
+    (is_small : IsShort (length bytes) (length jumps)) (linked : Linked) (x86 : TargetHost linked)
     (entry : ℕ) (detours : Detours) where
   starts : before_of sized 0 ≡ 0
   starts = is_sized.same_start ∙ are_routed.unsized 0

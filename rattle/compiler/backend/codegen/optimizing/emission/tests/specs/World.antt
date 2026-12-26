@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- A call of loaded code, in which wrong code has nowhere to hide.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.assembler.specs.Loaded use IsLoaded, Linked
 from Rattle.o3_interface.specs.Boundary use IsAtEntry, return_address
-from Rattle.o3_interface.specs.Compiled use X86, host_of, scene_of
+from Rattle.o3_interface.specs.Compiled use TargetHost, host_of, scene_of
 from Rattle.o3_interface.specs.Emitted use Emitted
 from Rattle.o3_interface.specs.Frame use AreMapped, IsSane, core
 from Rattle.o3_interface.specs.Names use Names
@@ -29,7 +30,7 @@ few_rights setting = plain (may_read setting) (in_range setting.stack)
 
 pub record World (names : Names) (f : Fun) (code : Code) : Type 1 where
   pub linked : Linked
-  pub x86 : X86 linked
+  pub x86 : TargetHost linked
   pub floats : Floats
   pub entry : ℕ
   pub is_loaded : IsLoaded linked entry code

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- What the encoder is given, and what the processor does at each line's address.
 
@@ -8,7 +9,7 @@ from Rattle.assembler.specs.Loaded use IsLoaded, Linked
 from Rattle.machine.specs.Sizes use width
 from Rattle.machine.types use Width
 from Rattle.o3_bytes.specs.Behaves use From, HasConstant, Syncs, branching, calling, jumping
-from Rattle.o3_interface.specs.Compiled use X86 as Processor
+from Rattle.o3_interface.specs.Compiled use TargetHost as Processor
 from Rattle.object.specs.Code use Code
 from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.x64.specs.Exec use exec, goto, pop, push

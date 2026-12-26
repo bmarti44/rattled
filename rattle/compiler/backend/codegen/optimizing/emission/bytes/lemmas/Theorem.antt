@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- Object code that is loaded behaves as its lines say.
 
@@ -15,7 +16,7 @@ from Rattle.o3_bytes.specs.Lemmas.Unpatched use NamesNoAddress, stays_written
 from Rattle.o3_bytes.specs.Lines use
     Line, Referent, item, item_of, place_in, pool, pool_byte, pool_header, referent_of, symbol
 from Rattle.o3_bytes.specs.Relocated use Relocated, label_address, line_address, pool_address
-from Rattle.o3_interface.specs.Compiled use X86
+from Rattle.o3_interface.specs.Compiled use TargetHost
 from Rattle.object.specs.Code use Code
 from Rattle.x64_asm.types use Item
 from native.List use get_elem?, length
@@ -25,7 +26,7 @@ from std.Option use some
 from std.Path use ap, fun_ext, refl, subst₂, subst₃, ◌∙◌, ◌≡◌
 
 mod _ {lines : List Line} {constants : List ℕ} {code : Code} (it : Relocated lines constants code)
-    (linked : Linked) (x86 : X86 linked) (entry : ℕ) (is_loaded : IsLoaded linked entry code) where
+    (linked : Linked) (x86 : TargetHost linked) (entry : ℕ) (is_loaded : IsLoaded linked entry code) where
   abbrev bytes : List ℕ
   bytes = linked_bytes linked is_loaded.detours entry code
 
@@ -131,7 +132,7 @@ mod _ {lines : List Line} {constants : List ℕ} {code : Code} (it : Relocated l
 
 pub relocated_behaves :
     {lines : List Line} {constants : List ℕ} {code : Code} (it : Relocated lines constants code)
-    (linked : Linked) (x86 : X86 linked) (entry : ℕ)
+    (linked : Linked) (x86 : TargetHost linked) (entry : ℕ)
     → IsLoaded linked entry code
     → Behaves x86.machine x86.setting.image
         (line_address it entry)

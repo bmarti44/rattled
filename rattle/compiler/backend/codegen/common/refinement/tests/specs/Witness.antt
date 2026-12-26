@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- A call that really happens, so that wrong code can be refuted.
 
@@ -10,7 +11,7 @@ from Rattle.assembler.specs.Running use the_processor
 from Rattle.assembler_theory.specs.Chip use x86_chip
 from Rattle.mir.specs.Items use function_of
 from Rattle.o3_interface.specs.Boundary use return_address
-from Rattle.o3_interface.specs.Compiled use Input, IsLinkedFor, X86, host_of
+from Rattle.o3_interface.specs.Compiled use Input, IsLinkedFor, TargetHost, host_of
 from Rattle.o3_witness.specs.Witness use HasNoStubs
 from Rattle.object.specs.Code use Code
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
@@ -34,7 +35,7 @@ from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
-mod _ {linked : Linked} (x86 : X86 linked) where
+mod _ {linked : Linked} (x86 : TargetHost linked) where
   abbrev pub Moment : Type 0
   Moment = State (the_processor (runner_of (host_of x86)))
 
@@ -74,7 +75,7 @@ pub record Call (f : Function) (arguments : List Value) (code : Code) : Type 1 w
   pub needs : Needs
   pub has_function : function_of input.function ≡ f
   pub linked : Linked
-  pub x86 : X86 linked
+  pub x86 : TargetHost linked
   pub is_linked : IsLinkedFor (host_of x86) input needs
   pub is_loaded : IsLoaded linked (linked.address (Symbol.Function input.id)) code
   pub has_no_stubs : HasNoStubs linked (linked.address (Symbol.Function input.id)) code
