@@ -41,6 +41,8 @@ A variadic function is declared once for each list of arguments. `variadic` says
 
 The number is the declaration's duty, like the types. On Linux a variadic function finds its arguments where any other does, so there a missing mark changes nothing. On macOS they are elsewhere, and without the mark it gets wrong ones.
 
+So a compiler for macOS refuses a declaration of a variadic function of libSystem without the mark, or with another number than its header has. It goes by the symbol, and knows the 81 functions that Apple's headers of SDK 26.5 declare ([the list](../../../../logic/macos/variadic.txt)). It can't know of a function that no header declares, nor of another library's. If a library of yours has a function with one of these names, such as `warn` or `panic`, the same is asked of that.
+
 ## Callbacks and exports
 
 ```rattle

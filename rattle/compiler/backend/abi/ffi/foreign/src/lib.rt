@@ -13,6 +13,7 @@
 
 mod c;
 mod crossing;
+mod libraries;
 mod rust;
 mod shims;
 
@@ -38,6 +39,8 @@ pub enum Refusal {
     Generic,
     /// The parameter stands for C's `...`.
     Variadic(usize, Read),
+    /// The system's C library declares the function with another number of arguments before its `...`.
+    Library,
 }
 
 /// What C reads from its `...` where a number of another type was passed. C's own callers widen those.
@@ -63,6 +66,10 @@ pub fn check(items: &Items, item: &Item) -> Result<(), Refusal> {
         }
         // It has its caller's generics.
         Implementation::Pointed => return c::check(items, item, function.ty(), None),
+        Implementation::C(symbol)
+            if let Some(named) = libraries::named_by_c(symbol.as_str())
+                && c::named_arguments(items, item, function) != Some(named) =>
+            return Err(Refusal::Library),
         _ if function.is_extern_c() => c::check(items, item, function.ty(), function.variadic())?,
         _ => return Ok(()),
     }
@@ -81,7 +88,7 @@ pub fn is_char(item: &Item, refused: Refusal) -> bool {
     let index = match refused {
         Refusal::Result => 0,
         Refusal::Parameter(index) => index.saturating_add(1),
-        Refusal::Generic | Refusal::Variadic(..) => return false,
+        Refusal::Generic | Refusal::Variadic(..) | Refusal::Library => return false,
     };
     match c::children_of(item, function.ty()).get(index) {
         Some(&ty) => c::head_of(item, ty) == Head::Scalar(Scalar::Char),

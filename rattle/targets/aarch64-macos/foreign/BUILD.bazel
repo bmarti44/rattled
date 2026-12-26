@@ -1,0 +1,23 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The file of `foreign` that differs for macOS: which of the system's C functions are variadic. No target chooses it yet.
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/backend/abi/ffi/foreign")
+
+sh_test(
+    name = "table_test",
+    size = "small",
+    srcs = ["table.sh"],
+    args = [
+        "$(rootpath src/libraries.rt)",
+        "$(rootpath //logic/macos:variadic.txt)",
+    ],
+    data = [
+        "src/libraries.rt",
+        "//logic/macos:variadic.txt",
+    ],
+)

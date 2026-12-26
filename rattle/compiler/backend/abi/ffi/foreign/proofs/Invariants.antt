@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has the loop of `named_arguments`.
 
 mod invariants {𝓁} where
 pub mod Shims
 pub mod Rust
 pub mod Crossing
 pub mod C
-pub from Rattle.foreign.crate.invariants.C {𝓁} use c-check
+pub from Rattle.foreign.crate.invariants.C {𝓁} use c-check, c-named_arguments
 pub from Rattle.foreign.crate.invariants.Crossing {𝓁} use crossing-impl-Crossing-new, crossing-split
 pub from Rattle.foreign.crate.invariants.Rust {𝓁} use
     rust-callback, rust-impl-Signature-new, rust-opaque

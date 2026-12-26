@@ -213,6 +213,8 @@ pub enum ForeignError {
     VariadicFloat,
     VariadicSmall,
     VariadicOther,
+    /// The system's C library is variadic here, and the declaration says nothing of it or something else.
+    VariadicLibrary,
 }
 
 /// What a path names in place of a value.
@@ -615,6 +617,8 @@ impl ForeignError {
                 "C reads a `double` where a `float` stands for its `...`, so this has to be an `f64`",
             ForeignError::VariadicSmall =>
                 "C reads an `int` where a smaller number or a `bool` stands for its `...`, so this has to be a `c_int`",
+            ForeignError::VariadicLibrary =>
+                "the system's C library declares this function with `...`, so `variadic` has to say how many parameters come before that, as its header does",
             ForeignError::VariadicOther =>
                 "what stands for C's `...` can be a whole number of 32 or 64 bits, an `f64`, a pointer, a reference or a slice",
         }

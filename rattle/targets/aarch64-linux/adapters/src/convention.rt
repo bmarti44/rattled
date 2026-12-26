@@ -20,14 +20,7 @@
 //! The rules ask for a value's *natural alignment*, which leaves out a struct's own `align`. That is the
 //! `align` of a [`Value`] only because no struct with an `align` crosses: the crate `foreign` refuses it.
 //!
-//! Apple's systems have the same rules but for
-//! [these](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms):
-//! a number on the stack takes only its own size there, and not 8 bytes; a value that is aligned to 16
-//! bytes may start in any X register, and not only in an even one; the caller extends an argument of less
-//! than 32 bits, which an adapter does anyway; a variadic function finds all that its `...` stands for on
-//! the stack, each in 8-byte slots; and X18 belongs to the system. Nothing here does the first, the second
-//! or the fourth. For an `align(16)` of the struct itself, Apple's clang aligns integers on the stack, and
-//! Linux's doesn't.
+//! macOS differs in some of this, and has a file of its own.
 
 use crate::classes::Value;
 use crate::plan::{Slot, Slots, aligned};
