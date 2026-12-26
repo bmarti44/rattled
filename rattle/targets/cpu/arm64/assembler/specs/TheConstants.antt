@@ -1,0 +1,7 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it writes ARM64's code, and is from roscopeco's port.
+
+pub from Rattle.assembler.types use
+    encode-JUMP, encode-POP, encode-PUSH, encode-X16, encode-X17, encode-XZR, fields-JUMP_SIZE as JUMP_SIZE,
+    fields-SIZE_FACTOR as SIZE_FACTOR
