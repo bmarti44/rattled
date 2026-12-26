@@ -61,7 +61,8 @@ is_known pc place (some (writes a count)) = is_within place 256 a count
 is_known pc place (some (updates a count)) = is_within place 256 a count
 
 -- What a program has to keep to so that its accesses don't trap, as the chip of the proofs asks for it: an ordered or
--- atomic access is at a multiple of its size, and SP, if it is the base, at one of 16.
+-- atomic access is at a multiple of its size, and SP, if it is the base, at one of 16. That is `IsAligned` in
+-- `../../theory/specs/Chip.antt`, so change both together.
 abbrev base_in : Place → ℕ
 base_in (ahead n _) = n
 base_in (before_moving n _) = n
