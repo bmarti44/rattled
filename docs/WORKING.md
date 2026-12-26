@@ -118,6 +118,28 @@ The prompt says:
 
 The main session re-verifies each issue before fixing it. A phase closes when its exit test passes and no verified medium, high or critical issue is open. The score is recorded, not chased.
 
+### How a release is made
+
+A release is made from one commit of `main`, and each step leads to the next only if it passed. These are the commands for version 0.1.0:
+
+1. **The compiler comes from source.** `gh workflow run compiler.yml --repo bmarti44/rattled --ref main --raw-field ref=COMMIT --raw-field start=source` builds it from AnTT's source in about five hours. Its SHA-256 has to be that of the published compiler with the same inputs.
+2. **Everything is tested.** `./dev test` has passed on that commit, or on one that differs only in documents. The last night of random programs on the same compiler found nothing new.
+3. **Other people's programs still work.** `gh workflow run projects.yml --repo bmarti44/rattled --ref main` builds [the public projects of a list](../tools/ci/projects.json) with upstream's compiler and with ours. Each difference is fixed, or is a change that we want and that [CHANGES.md](CHANGES.md) explains.
+4. **The files.** `gh workflow run release.yml --repo bmarti44/rattled --ref main --raw-field version=0.1.0 --raw-field machine=LABEL` packs them on two machines, which have to get the same bytes. It installs them, proves and runs programs without a network, reads each AnTT library twice and does upstream's recheck with both kernels. The recheck's second half waits for a machine of our own with 16 processors and 64 GB: once the job `prove` has passed, [`tools/ci/own-machine`](../tools/ci/own-machine) sets one up for that one job. `LABEL` is new and random each time.
+5. **The signature and the draft.** The workflow's last job signs the files, verifies each signature as a user would, and leaves a draft that only we can see. It runs only on `main`. A signature can't be taken back: it stays in [a public log](https://docs.sigstore.dev/logging/overview/), but it publishes no file. If that job fails, delete what it left of a draft and start only it again, with `gh run rerun RUN --failed`.
+6. **A look at the draft,** before anyone reviews it:
+   - `gh run view RUN` has every job green, `draft` too, and its commit is the one of steps 1 to 3, or differs from it only in documents.
+   - `gh release view v0.1.0 --json isDraft,targetCommitish,assets` says that it is a draft of that commit, with six files: the archive, `antt`, `antt-core`, `checked.tar.gz`, `install.sh` and `SHA256SUMS`.
+   - `gh release download v0.1.0`, then `sha256sum --check SHA256SUMS` in a new folder. `SHA256SUMS` is the one that both packing jobs kept, and the archive's sum is in `install.sh`.
+   - The README's `gh attestation verify` accepts each file, and refuses a copy with one byte more. Add `--source-digest COMMIT`.
+   - The compiler in the archive, `rattle/build/rattle`, has the SHA-256 of step 1.
+   - A bare system with only `curl` and `zstd` installs these files with `RATTLED_URL=file://FOLDER bash install.sh`, since their address doesn't exist yet. Then [the first guide](../rattle/docs/FIRST_PROGRAM.md) works there without a network, as it is written.
+7. **Its text.** The draft's text says only that it is a draft. Replace it, with `gh release edit v0.1.0 --notes-file FILE`: what the release is, how to install it, what is proved and what isn't, and that the compiler in it isn't verified.
+8. **A review.** Astra reviews the draft: what its text claims, and whether a new user gets through that guide.
+9. **Publish the draft as it is,** with `gh release edit v0.1.0 --draft=false --latest`. That also makes the tag. Then run the README's install command once, since only now its address exists. No file changes after the review. A mistake found later gets a new version, never new files under an old one.
+
+A release that turns out to be wrong stays where it is, with a line at the top of its text that says what is wrong and which version to take. So nobody's pinned hash breaks.
+
 ### Learning from agents' mistakes
 
 `./dev learn` is one script (`tools/dev/learn.py`) with one data file (`tools/dev/lessons.json`):
