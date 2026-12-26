@@ -591,9 +591,13 @@ impl<'a> BodyScope<'a> {
         let mut value = self.value(types, goals, path, Namespace::Types);
         if let Err((_, Error::UnknownMember)) = value
             && path.qualifier().is_none()
-            && let Ok(named) = self.named_by_associated_type(types, path)
         {
-            value = Ok(named);
+            match self.named_by_associated_type(types, path) {
+                // It is a type, though no struct.
+                Err((span, Error::ExpectedValue)) => value = Err((span, Error::ExpectedValue)),
+                Ok(named) => value = Ok(named),
+                Err(_) => {}
+            }
         }
         self.finish(goals);
         value
