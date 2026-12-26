@@ -1,0 +1,10 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+use std::marker::PhantomData; use std::cell::Cell;
+pub trait It { type I; } impl<A> It for (A,) { type I = A; }
+pub struct H<M>(pub PhantomData<Cell<M>>); pub trait Da<Z> {}
+pub struct Rf<'b, M: It>(pub PhantomData<Cell<&'b M::I>>);
+pub struct Rn<'b, M: It>(pub PhantomData<Cell<(u8, M)>>, pub Option<Rf<'b, M>>);
+pub struct Pi<'b, M: It>(pub PhantomData<Cell<(M::I, &'b u8)>>) where M::I: 'b;
+pub struct Pt<'b, M>(pub PhantomData<Cell<(M, &'b u8)>>) where M: 'b;
+mod def_pi_const_only { use super::*; impl<'s, 'b> Pi<'b, (&'s u8,)> { const def_pi_const_only_n: fn(&'s u8) -> &'b u8 = same; } fn same<'r>(x: &'r u8) -> &'r u8 { x } }
