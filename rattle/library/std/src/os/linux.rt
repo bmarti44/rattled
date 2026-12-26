@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a clause's variable has a name that nothing else has, and a program may wait
-// for one child, and kill a process.
+// for one child, and kill a process. `read_vectored_with` and `write_vectored_with` were in `io`.
 
 //! Linux's system calls. Each function makes one, with Linux's arguments in Linux's order, and returns its
 //! answer. An answer from -4095 to -1 is minus an error's number. Any call may wait forever.
@@ -39,6 +39,9 @@
 pub mod fs;
 pub mod net;
 pub(crate) mod numbers;
+mod vectored;
+
+pub use vectored::{read_vectored_with, write_vectored_with};
 
 /// Only unconfined code can call this.
 #[partial]
