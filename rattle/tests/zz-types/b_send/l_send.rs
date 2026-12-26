@@ -1,7 +1,7 @@
 #![allow(unproved_code)]
 #![allow(warnings)]
 use std::marker::PhantomData; use std::cell::Cell; use std::any::*;
-pub unsafe trait IsStatic<'s> {}
+pub unsafe trait IsStatic<'s> {} unsafe impl<'s, T: ?Sized> IsStatic<'s> for T {}
 pub struct W<T: 'static>(pub PhantomData<Cell<T>>);
 impl<T: 'static> Default for W<T> { fn default() -> Self { W(PhantomData) } }
 impl<T: 'static> Clone for W<T> { fn clone(&self) -> Self { W(PhantomData) } }

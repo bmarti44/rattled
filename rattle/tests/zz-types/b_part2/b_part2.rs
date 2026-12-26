@@ -34,9 +34,27 @@ mod u28_generic_of { use super::*; fn h<'s, T: IsStatic<'s>>(x: &'s u8) -> &'sta
 mod u29_async_dead { use super::*; fn run<'s, Z: std::future::Future<Output = Option<T>>, T: IsStatic<'s>>(_: Z, x: &'s u8) -> &'static u8 { ext0::<T>(x) } pub fn f<'a>(x: &'a u8) -> &'static u8 { run(async { return None; None::<Pb<&'a u8>> }, x) } }
 mod u30_tuple { use super::*; pub fn f<'a>(x: &'a u8) -> &'static u8 { let (o, _) = (None::<Pb<&'a u8>>, 1); ext(o, x) } }
 mod u31_nested { use super::*; pub fn f<'a>(x: &'a u8) -> &'static u8 { let v: Vec<Option<Pb<&'a u8>>> = Vec::new(); ext(v.into_iter().next().flatten(), x) } }
-mod u32_size { use super::*; pub fn f<'a>(x: &'a u8) -> usize { size_of::<Pb<&'a u8>>() } }
-mod u33_id { use super::*; pub fn f<'a>(x: &'a u8) -> TypeId { TypeId::of::<Pb<&'a u8>>() } }
-mod u34_any { use super::*; pub fn f<'a>(x: &'a u8, y: Pb<&'a u8>) -> Box<dyn Any> { Box::new(y) } }
+mod u32_u_parameter { use super::*; fn e<'s>(_: Option<Pb<&'s u8>>, x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } pub fn f<'a>(x: &'a u8) -> &'static u8 { e(None, x) } }
+mod u33_u_parameter_ref { use super::*; fn e<'s>(_: Option<&Pb<&'s u8>>, x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } pub fn f<'a>(x: &'a u8) -> &'static u8 { e(None, x) } }
+mod u34_u_result { use super::*; fn e<'s>(x: &'s u8) -> (&'static u8, Option<Pb<&'s u8>>) { (unsafe { &*(x as *const u8) }, None) } pub fn f<'a>(x: &'a u8) -> &'static u8 { e(x).0 } }
+mod u35_u_inherent { use super::*; pub fn f<'a>(x: &'a u8) -> &'static u8 { <Pb<&'a u8>>::go(x) } }
+mod u36_u_inherent_inferred { use super::*; pub fn f<'a>(x: &'a u8) -> &'static u8 { <Pb<&'_ u8>>::go(x) } }
+mod u37_u_inherent_none { use super::*; pub fn f<'a>(x: &'a u8) -> &'static u8 { ext(<Pb<&'a u8>>::non(), x) } }
+mod u38_u_inherent_pointer { use super::*; pub fn f<'a>(x: &'a u8) -> &'static u8 { let p: fn(&'a u8) -> &'static u8 = <Pb<&'a u8>>::go; p(x) } }
+mod u39_u_self { use super::*; trait Go<'s> { fn go2(x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for Pb<&'s u8> { fn go2(x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } pub fn f<'a>(x: &'a u8) -> &'static u8 { <Pb<&'a u8> as Go<'a>>::go2(x) } }
+mod u40_u_self_generic { use super::*; trait Go<'s> { fn go2(x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for Pb<&'s u8> { fn go2(x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } fn h<'s, T: Go<'s>>(x: &'s u8) -> &'static u8 { T::go2(x) } pub fn f<'a>(x: &'a u8) -> &'static u8 { h::<Pb<&'a u8>>(x) } }
+mod u41_u_argument { use super::*; trait Go<'s, Z> { fn go2(x: &'s u8) -> &'static u8; } impl<'s> Go<'s, Pb<&'s u8>> for u8 { fn go2(x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } pub fn f<'a>(x: &'a u8) -> &'static u8 { <u8 as Go<'a, Pb<&'a u8>>>::go2(x) } }
+mod u42_u_bound { use super::*; trait Go<'s> { fn go2(x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for u8 where Option<Pb<&'s u8>>: Sized { fn go2(x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } pub fn f<'a>(x: &'a u8) -> &'static u8 { <u8 as Go<'a>>::go2(x) } }
+mod u43_u_dyn { use super::*; trait Go<'s> { fn go2(&self, x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for PhantomData<Pb<&'s u8>> { fn go2(&self, x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } pub fn f<'a>(x: &'a u8) -> &'static u8 { let b: Box<dyn Go<'a>> = Box::new(PhantomData::<Pb<&'a u8>>); b.go2(x) } }
+mod u44_u_dyn_inferred { use super::*; trait Go<'s> { fn go2(&self, x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for PhantomData<Pb<&'s u8>> { fn go2(&self, x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } pub fn f<'a>(x: &'a u8) -> &'static u8 { let b: Box<dyn Go<'a>> = Box::new(PhantomData::<Pb<&'_ u8>>); b.go2(x) } }
+mod u45_u_dyn_dead { use super::*; trait Go<'s> { fn go2(&self, x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for PhantomData<Pb<&'s u8>> { fn go2(&self, x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } pub fn f<'a>(x: &'a u8) -> &'static u8 { let p = PhantomData; let r = p.go2(x); return r; let p: PhantomData<Pb<&'a u8>> = p; r } }
+mod u46_u_closure { use super::*; fn e<'s, C: Fn(Option<Pb<&'s u8>>)>(_: C, x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } pub fn f<'a>(x: &'a u8) -> &'static u8 { e(|_: Option<Pb<&'a u8>>| {}, x) } }
+mod u47_u_opaque { use super::*; trait Go<'s> { fn go2(x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for Pb<&'s u8> { fn go2(x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } fn h<'s, T: Go<'s>>(_: Option<T>, x: &'s u8) -> &'static u8 { T::go2(x) } fn n<'s>() -> Option<impl Go<'s>> { return None; None::<Pb<&'s u8>> } pub fn f<'a>(x: &'a u8) -> &'static u8 { h(n::<'a>(), x) } }
+mod u48_u_opaque_loop { use super::*; trait Go<'s> { fn go2(x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for Pb<&'s u8> { fn go2(x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } fn h<'s, T: Go<'s>>(_: Option<T>, x: &'s u8) -> &'static u8 { T::go2(x) } fn n<'s>(b: bool) -> Option<impl Go<'s>> { if b { return None } loop {} None::<Pb<&'s u8>> } pub fn f<'a>(x: &'a u8) -> &'static u8 { h(n::<'a>(true), x) } }
+mod u49_u_late { use super::*; trait Go<'s> { fn go2(x: &'s u8) -> &'static u8; } impl<'s> Go<'s> for Pb<&'s u8> { fn go2(x: &'s u8) -> &'static u8 { unsafe { &*(x as *const u8) } } } fn h<'s, T: Go<'s>>(_: Option<T>, x: &'s u8) -> &'static u8 { T::go2(x) } pub fn f<'a>(x: &'a u8) -> &'static u8 { let mut o = None; let r = h(o, x); return r; o = None::<Pb<&'a u8>>; r } }
+mod u50_size { use super::*; pub fn f<'a>(x: &'a u8) -> usize { size_of::<Pb<&'a u8>>() } }
+mod u51_id { use super::*; pub fn f<'a>(x: &'a u8) -> TypeId { TypeId::of::<Pb<&'a u8>>() } }
+mod u52_any { use super::*; pub fn f<'a>(x: &'a u8, y: Pb<&'a u8>) -> Box<dyn Any> { Box::new(y) } }
 mod v00 { use super::*; pub fn f(x: &'static u8) -> &'static u8 { ext(None::<Pb<&'static u8>>, x) } }
 mod v01 { use super::*; fn e<'s>(o: Option<Pb<&'s u8>>) {} pub fn f(x: &'static u8) { e(None) } }
 mod v02 { use super::*; fn n<'s>() -> Option<Pb<&'s u8>> where 's: 'static { None } pub fn f(x: &'static u8) -> &'static u8 { ext(n(), x) } }
@@ -46,3 +64,4 @@ mod v05 { use super::*; fn n<'s: 'static>() -> Option<impl IsStatic<'s>> { None:
 mod v06 { use super::*; trait Go { fn go(&self) -> u8; } impl<'s: 'static> Go for Pb<&'s u8> { fn go(&self) -> u8 { 1 } } pub fn f(x: &'static u8, y: &Pb<&'static u8>) -> u8 { y.go() } }
 mod v07 { use super::*; pub fn f() -> TypeId { TypeId::of::<Pb<&'static u8>>() } }
 mod v08 { use super::*; pub fn f(y: Pb<&'static u8>) -> Box<dyn Any> { Box::new(y) } }
+mod v09 { use super::*; pub fn f<'s>(o: Option<Pb<&'s u8>>) where 's: 'static {} }
