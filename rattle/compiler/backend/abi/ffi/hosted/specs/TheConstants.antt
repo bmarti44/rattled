@@ -1,13 +1,15 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: some are the target's, in `machine.rt`.
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.hosted.types use
-    elf-EM_X86_64, elf-ET_DYN, elf-ET_EXEC, elf-ET_REL, elf-HEADER_BYTES, elf-MAGIC, elf-MAX_COUNT,
+    elf-ET_DYN, elf-ET_EXEC, elf-ET_REL, elf-HEADER_BYTES, elf-MAGIC, elf-MAX_COUNT,
     elf-PAGE_BYTES, elf-PT_LOAD, elf-PT_PHDR, elf-SECTION_BYTES, elf-SEGMENT_BYTES, elf-SHT_NOBITS,
     elf-SHT_PROGBITS, elf-SHT_RELA, elf-SHT_STRTAB, elf-SHT_SYMTAB, elf-STB_GLOBAL,
-    elf-SYMBOL_BYTES, image-PF_R, table-CONSTRUCTORS, table-DISTANCE_ADDEND, table-EXPORT,
-    table-IMPORT, table-JUMP, table-RELOCATION_BYTES, table-R_X86_64_64, table-R_X86_64_GOTPCREL,
+    elf-SYMBOL_BYTES, image-PF_R, machine-ADDRESS_RELOCATION, machine-DISTANCE_ADDEND, machine-JUMP,
+    machine-MACHINE, machine-R_X86_64_GOTPCREL, machine-TABLE_ALIGN, table-CONSTRUCTORS,
+    table-EXPORT, table-IMPORT, table-RELOCATION_BYTES,
     table-SHF_ALLOC_EXECINSTR, table-SHF_WRITE_ALLOC, table-SHT_INIT_ARRAY, table-STRINGS,
     table-STT_FUNC, table-STT_SECTION, table-SYMBOLS, table-TABLE, table-TABLE_SYMBOL
 

@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and C's places
+// are in `convention.rt`.
 
 //! Where each convention puts each word of a call.
+//!
+//! C's column is that of x86-64 Linux.
 //!
 //! | Value | Rattle | C |
 //! | --- | --- | --- |
@@ -12,7 +15,8 @@
 //! | A result of up to 56 bytes | `rax`, `rdx`, `rcx`, `rsi`, `rdi`, `r8` and `r9` | As a larger one, past 16 bytes |
 //! | A larger result | Its address, in `r11` | Its address, as a first argument and in `rax` |
 
-use crate::classes::{Class, Value};
+use crate::classes::Value;
+use crate::convention;
 use crate::rules::{Place, Rule, rules_of};
 use foreign::{Crossing, Role};
 use layout::{Concrete, Environment, Types};
@@ -66,7 +70,7 @@ impl Plan {
         let mut checks = Vec::new();
         let is_entry = matches!(crossing.role(), Role::Entry | Role::ThreadEnd);
         let words = if returned.is_large() {
-            arguments.theirs.next_word();
+            convention::place_large_result(&mut arguments.theirs);
             (Some(Slot::Stack(0)), None)
         } else {
             results.add(returned)
@@ -202,55 +206,37 @@ impl Pieces {
             return (None, None);
         }
 
-        let on_stack = value.is_large() || !self.theirs.has_registers(value.classes);
-        if on_stack && value.align == 16 {
-            self.theirs.stack = aligned(self.theirs.stack);
+        let words = convention::place(&mut self.theirs, value);
+        self.add_word(value, words.0);
+        if value.size > 8 && !value.is_large() {
+            self.add_word(value, words.1);
         }
-
-        if value.is_large() {
-            let (ours, theirs) = (self.ours.next_word(), self.theirs.next_stack(value.size));
-            self.all.push(Piece {
-                value,
-                ours,
-                theirs,
-            });
-            return (Some(theirs), None);
-        }
-
-        let first = self.add_word(value, value.classes.0, on_stack);
-        if value.size <= 8 {
-            return (first, None);
-        }
-        (first, self.add_word(value, value.classes.1, on_stack))
+        words
     }
 
-    fn add_word(&mut self, value: Value, class: Class, on_stack: bool) -> Option<Slot> {
+    /// The word is the address of a large value. Of one that is only padding, C has nothing.
+    fn add_word(&mut self, value: Value, theirs: Option<Slot>) {
         let ours = if value.is_float {
             self.ours.next_float()
         } else {
             self.ours.next_word()
         };
-        let theirs = match class {
-            _ if on_stack => self.theirs.next_stack(8),
-            Class::Integer => self.theirs.next_word(),
-            Class::Float => self.theirs.next_float(),
-            Class::Padding => return None,
-        };
-        self.all.push(Piece {
-            value,
-            ours,
-            theirs,
-        });
-        Some(theirs)
+        if let Some(theirs) = theirs {
+            self.all.push(Piece {
+                value,
+                ours,
+                theirs,
+            });
+        }
     }
 }
 
 /// How many slots of each kind are taken.
 #[derive(Clone, Copy)]
-struct Slots {
-    words: u8,
-    floats: u8,
-    stack: u64,
+pub struct Slots {
+    pub(crate) words: u8,
+    pub(crate) floats: u8,
+    pub(crate) stack: u64,
 }
 
 impl Slots {
@@ -262,18 +248,7 @@ impl Slots {
         }
     }
 
-    fn has_registers(mut self, classes: (Class, Class)) -> bool {
-        for class in [classes.0, classes.1] {
-            match class {
-                Class::Integer => self.words = self.words.saturating_add(1),
-                Class::Float => self.floats = self.floats.saturating_add(1),
-                Class::Padding => {}
-            }
-        }
-        self.words <= WORD_REGISTERS && self.floats <= FLOAT_REGISTERS
-    }
-
-    fn next_float(&mut self) -> Slot {
+    pub fn next_float(&mut self) -> Slot {
         let index = self.floats;
         if index >= FLOAT_REGISTERS {
             return self.next_word();
@@ -282,7 +257,7 @@ impl Slots {
         Slot::Float(index)
     }
 
-    fn next_word(&mut self) -> Slot {
+    pub fn next_word(&mut self) -> Slot {
         let index = self.words;
         if index >= WORD_REGISTERS {
             return self.next_stack(8);
@@ -291,7 +266,7 @@ impl Slots {
         Slot::Word(index)
     }
 
-    fn next_stack(&mut self, size: u64) -> Slot {
+    pub fn next_stack(&mut self, size: u64) -> Slot {
         let offset = self.stack;
         self.stack = offset.saturating_add(size.saturating_add(7) & !7);
         Slot::Stack(offset)

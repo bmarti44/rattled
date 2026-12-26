@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it uses the runtime's `border`.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -14,6 +15,7 @@ rattle_library(
         "//compiler/backend/abi/ffi/foreign",
         "//compiler/backend/abi/layout",
         "//compiler/backend/object",
+        "//compiler/backend/runtime",
         "//compiler/backend/x86/assembler",
         "//compiler/base",
         "//compiler/encoding",
