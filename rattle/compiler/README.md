@@ -70,6 +70,7 @@ Most tests lie in the folder's own `tests/`. "Proof only" means that there is a 
 | `abi/` | `layout/`, the [tables](backend/abi/tables/README.md) of generic code, and [foreign calls and exports](backend/abi/ffi/README.md) | In each part, and `../tests/ffi/` |
 | `object/`, `link/`, `runtime/` | Object files, the linker, and the code that every executable has | `link/tests/`, `runtime/tests/` |
 | [`refinement/`](backend/refinement/README.md) | The theorem about the executable | Proof only |
+| [`../targets/`](../targets/BUILD.bazel) | What the shared parts have to know of the target, in one small file for each | Proof only |
 
 ### Main parts of `proving/`
 

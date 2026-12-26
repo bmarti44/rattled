@@ -1,0 +1,27 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# A compiler has one target, chosen when it is built: `--define=target=NAME`. Each target is a folder here, whose
+# `src/Target.antt` says what the shared proofs have to know of it. The link `chosen` leads to the first one, for an
+# antt that runs without Bazel. A new target adds its folder, its name to `values`, and a line to `select`.
+
+load("//bazel:choice.bzl", "choice")
+
+choice(
+    name = "target",
+    values = ["x86_64-linux"],
+)
+
+config_setting(
+    name = "x86_64_linux",
+    flag_values = {":target": "x86_64-linux"},
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "chosen",
+    actual = select({
+        ":x86_64_linux": "//targets/x86_64-linux:target",
+    }),
+    visibility = ["//visibility:public"],
+)

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the link to the chosen target is no package.
 
 """The folders that hold no package of this workspace."""
 
@@ -8,5 +9,6 @@ ignore_directories([
     "build/cargo",
     "build/seed",
     "build/stage*",
+    "targets/chosen",
     "tests/outside",
 ])
