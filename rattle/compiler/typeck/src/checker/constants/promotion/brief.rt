@@ -7,14 +7,16 @@ ghost { from Rattle.typeck.specs.Ids use Column, HasCallee, HasExpr, HasRun, Has
 
 use crate::checker::Checker;
 use crate::{Callee, Expr, ExprKind, PatternKind, Run};
+use base::ItemId;
 use std::collections::HashSet;
+use syntax::Origin;
 use types::{Head, Ty};
 
 /// A macro of the library's that writes a `match`, which first borrows all that the macro takes.
 enum Macro {
     /// `println!` and the like. Each value is shown by an impl of its own.
     Showing,
-    /// `assert_eq!` and the like. One impl compares both sides.
+    /// `assert_eq!` and the like, whose names are rooted in `std`. One impl compares both sides.
     Comparing,
 }
 
@@ -95,9 +97,8 @@ impl Checker<'_> {
         }
     }
 
-    /// Which macro wrote the `match` with these arms, by the first name in them. A name has a mark if a macro wrote it,
-    /// but that doesn't say which one. So a macro of the program's that writes these names passes for the library's,
-    /// and what it borrows may stay a temporary.
+    /// Which macro wrote the `match` with these arms, by the origin of the first name in them. No macro of the
+    /// program's can give its names one of these two origins.
     fn macro_of(&self, arms: Run) -> Option<Macro>
         requires { HasRun self.now.cx Column.arms arms }
     {
@@ -109,16 +110,10 @@ impl Checker<'_> {
         let PatternKind::Binding(variable, ..) = self.cx.pattern_kind(part) else {
             return None;
         };
-        let name = self.cx.declaration(variable).name();
-        let text = self.text_of(name);
-        if self.text.origin_at(name.start()).mark() == 0 {
-            None
-        } else if text.starts_with(b"__argument_") {
-            Some(Macro::Showing)
-        } else if text == "__left".as_bytes() {
-            Some(Macro::Comparing)
-        } else {
-            None
+        match self.text.origin_at(self.cx.declaration(variable).name().start()) {
+            Origin::Shown(_) => Some(Macro::Showing),
+            Origin::Rooted(_, root) if root == ItemId::root("std") => Some(Macro::Comparing),
+            _ => None,
         }
     }
 

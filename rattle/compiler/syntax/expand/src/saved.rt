@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a name only before the edition of 2024.
+// Changed by the Rattled project: `gen` is a name only before the edition of 2024, and an origin tells
+// the variables of `println!`.
 
 //! A macro, as an interface holds it.
 
@@ -75,7 +76,8 @@ impl SavedToken {
         };
         let (mark, krate) = match token.origin() {
             Origin::Source => (None, None),
-            Origin::Mark(mark) | Origin::Local { mark, .. } => (Some(mark), None),
+            Origin::Mark(mark) | Origin::Shown(mark) | Origin::Local { mark, .. } =>
+                (Some(mark), None),
             Origin::Rooted(mark, root) => (Some(mark), Some(root)),
             Origin::Crate(root) => (None, Some(root)),
         };

@@ -318,19 +318,32 @@ fn by_mixed_assertions(beside: *const Pair) -> [usize; 3] {
     [right, left, SEEN.load(Ordering::Relaxed)]
 }
 
-/// Only the library's own macros are known to let go of what they borrow.
+/// Only the library's own macros are known to let go of what they borrow. These two bind the same names.
+macro_rules! shown {
+    ($value:expr) => {
+        match (&$value,) {
+            (__argument_0,) => __argument_0,
+        }
+    };
+}
+
+#[macro_export(local_inner_macros)]
+macro_rules! compared {
+    ($left:expr, $right:expr) => {
+        match (&$left, &$right) {
+            (__left @ _, __right @ _) => if *__left == *__right { __left } else { __right },
+        }
+    };
+}
+
 #[inline(never)]
 fn by_a_known_name() -> *const RangeInclusive<u32> {
-    match (&(3..=4),) {
-        (__argument_0,) => __argument_0,
-    }
+    shown!(3..=4)
 }
 
 #[inline(never)]
 fn by_another_known_name() -> *const RangeInclusive<u32> {
-    match (&(4..=5), &0) {
-        (__left, _) => __left,
-    }
+    compared!(4..=5, 4..=5)
 }
 
 #[inline(never)]

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `gen` and `r#gen` name one argument, and a silent panic borrows
-// what its message names, and isn't silent in a crate with checks.
+// what its message names, and isn't silent in a crate with checks. Its variables have an origin of their own.
 
 //! `format_args!`. For `"a{}b{y:>4?}", x` it writes:
 //!
@@ -400,5 +400,5 @@ impl Writer<'_> {
 }
 
 fn push_variable(position: usize, mark: u32, out: &mut TokenBuf) -> Result<(), Error> {
-    push_one(&format!("__argument_{position}"), Origin::Mark(mark), out)
+    push_one(&format!("__argument_{position}"), Origin::Shown(mark), out)
 }

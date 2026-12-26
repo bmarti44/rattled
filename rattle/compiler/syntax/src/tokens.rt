@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a name only before the edition of 2024.
+// Changed by the Rattled project: `gen` is a name only before the edition of 2024, and an origin
+// tells the variables of `println!`.
 
 //! Tokens, which are what a macro takes and writes.
 
@@ -17,6 +18,8 @@ pub enum Origin {
     Source,
     /// Each use of a macro gives the names in its rules a new mark.
     Mark(u32),
+    /// The same for the variables of `println!` and the like, whose code the expander writes itself.
+    Shown(u32),
     /// The same for a macro that says `local_inner_macros`. Called as a macro, the name is in this root.
     Rooted(u32, ItemId),
     /// The same for a macro that is defined in a body. The name may also mean a variable or a label
@@ -35,7 +38,10 @@ impl Origin {
     #[inline]
     pub fn mark(self) -> u32 {
         match self {
-            Origin::Mark(mark) | Origin::Rooted(mark, _) | Origin::Local { mark, .. } => mark,
+            Origin::Mark(mark)
+            | Origin::Shown(mark)
+            | Origin::Rooted(mark, _)
+            | Origin::Local { mark, .. } => mark,
             Origin::Source | Origin::Crate(_) => 0,
         }
     }

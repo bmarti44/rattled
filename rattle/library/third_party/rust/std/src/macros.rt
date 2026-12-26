@@ -201,7 +201,10 @@ macro_rules! debug_assert_ne {
 }
 
 /// The `match` is a statement, so that its temporaries end here in every edition.
-#[macro_export]
+///
+/// By `local_inner_macros`, its names say that they are from `std`. So the type checker knows that no pointer to
+/// what it borrows outlives it, unless the impls that it runs are the program's.
+#[macro_export(local_inner_macros)]
 macro_rules! assert_comparison {
     ($operator:tt $text:tt, $left:expr, $right:expr, $note:expr) => {{
         match (&$left, &$right) {
