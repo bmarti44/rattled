@@ -26,7 +26,7 @@
 //! The clauses named `io` are a second contract, for a caller that says which system calls its program makes.
 //!
 //! `waitid` may write any bytes as its details, and may tell of a stop and not of an end, so test the code.
-//! `pidfd_send_signal_kill` may kill this program too, and then no contract says more.
+//! `pidfd_send_signal_kill` may kill this program too, and then no `ensures` says anything.
 //!
 //! A call that closes or replaces a descriptor is `unsafe`, since something else may own it.
 //! The one that blocks signals has no public function here. Use `signal::Signals`.
