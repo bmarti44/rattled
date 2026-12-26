@@ -6,7 +6,9 @@ load("//bazel:antt.bzl", "antt_library")
 # The backend's shared crates that have files of their own for ARM64, or whose proofs rest on those, and `expand`. Each
 # run of all tests proves them once more with `--define=target=aarch64-linux`, together with all of //targets/cpu/arm64.
 # Seven more rest on them: `mir_library`, `link_versions`, `resolve`, `typeck`, `elaborate`, `driver` and `cli`. They are
-# proved only for x86-64, since a compiler that runs on ARM64 is built without proofs.
+# proved only for x86-64, since a compiler that runs on ARM64 is built without proofs. `flat` has files of its own too,
+# but its proof needs what a build ensures of a whole process, and ARM64 has no such statement yet. The same
+# goes for `specializing`, `objects`, `beside`, `assembled`, `backend` and `rattle`: they rest on `flat` or on that.
 test_suite(
     name = "proofs",
     tests = [
@@ -20,6 +22,8 @@ test_suite(
         "//compiler/backend/codegen/common/graph:o3_graph_test",
         "//compiler/backend/codegen/common/interface:o3_interface_test",
         "//compiler/backend/codegen/common/linked:linked_test",
+        "//compiler/backend/codegen/optimizing/worker:o3_worker_test",
+        "//compiler/backend/codegen/quick/stages:flat_stages_test",
         "//compiler/backend/codegen:codegen_test",
         "//compiler/backend/link:link_test",
         "//compiler/backend/runtime:runtime_test",

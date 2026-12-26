@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it named a pass of the optimizing generator that it never uses.
 
 load("//bazel:rules.bzl", "rattle_binary")
 load("//compiler/cli:defs.bzl", "all_sources")
@@ -28,7 +29,6 @@ rattle_binary(
         "//compiler/backend/build/objects",
         "//compiler/backend/build:backend",
         "//compiler/backend/codegen",
-        "//compiler/backend/codegen/optimizing/passes/expand",
         "//compiler/backend/codegen/optimizing/worker:o3_worker",
         "//compiler/backend/fallback",
         "//compiler/backend/link",

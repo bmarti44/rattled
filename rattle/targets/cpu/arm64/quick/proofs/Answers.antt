@@ -1,0 +1,14 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Answers {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.flat.crate.needs {𝓁} as goal
+from Rattle.specializer.specs.Internal.Core use core_of
+from Rattle.specializer.specs.Lemmas.Sessions.Keeping use keeps_itself
+
+pub impl-Backend-compile_code-returns-clause-keeps :
+    goal.impl-Backend-compile_code-returns-clause-keeps-goal
+impl-Backend-compile_code-returns-clause-keeps _ = record {
+  each = λ _ ready. let (kept, owes) = keeps_itself (core_of _) in (ready, kept, owes);
+}

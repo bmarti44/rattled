@@ -1,11 +1,14 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a compiler for ARM64 has other files, which need less.
 
+load("//bazel:instead.bzl", "on_x86")
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "flat",
+    arm64 = "//targets/cpu/arm64/quick",
     proves_on_build = False,
     const_eval = True,
     large = True,
@@ -13,12 +16,21 @@ rattle_library(
     threads = 8,
     deps = [
         "//compiler/backend/abi/layout",
-        "//compiler/backend/abi/tables",
-        "//compiler/backend/abi/tables/recipes",
-        "//compiler/backend/codegen/baseline/refinement:x64_refinement",
         "//compiler/backend/codegen/baseline:x64_backend",
         "//compiler/backend/codegen/common/graph:o3_graph",
         "//compiler/backend/codegen/common/interface:o3_interface",
+        "//compiler/backend/codegen/quick/stages:flat_stages",
+        "//compiler/backend/fallback",
+        "//compiler/backend/object",
+        "//compiler/backend/passes/quick-specialize:specializer",
+        "//compiler/base",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//compiler/mir",
+        "//library/std",
+    ] + on_x86([
+        "//compiler/backend/abi/tables",
+        "//compiler/backend/abi/tables/recipes",
+        "//compiler/backend/codegen/baseline/refinement:x64_refinement",
         "//compiler/backend/codegen/common/lanes:o3_lanes",
         "//compiler/backend/codegen/common/rules:o3_rules",
         "//compiler/backend/codegen/common/tracking:o3_tracking",
@@ -34,13 +46,9 @@ rattle_library(
         "//compiler/backend/codegen/quick/ir:flat_ir",
         "//compiler/backend/codegen/quick/machine:flat_machine",
         "//compiler/backend/codegen/quick/rules:flat_rules",
-        "//compiler/backend/codegen/quick/stages:flat_stages",
         "//compiler/backend/codegen/quick/sweeping:flat_sweeping",
-        "//compiler/backend/fallback",
-        "//compiler/backend/object",
         "//compiler/backend/passes/quick-specialize/passes:specializer_passes",
         "//compiler/backend/passes/quick-specialize/rules:specializer_rules",
-        "//compiler/backend/passes/quick-specialize:specializer",
         "//compiler/backend/refinement/x86:x86_processor",
         "//compiler/backend/x86/assembler",
         "//compiler/backend/x86/assembler/theory:assembler_theory",
@@ -49,16 +57,12 @@ rattle_library(
         "//compiler/backend/x86/inst:x64",
         "//compiler/backend/x86/machine",
         "//compiler/backend/x86/theory/laws:x64_theory",
-        "//compiler/base",
         "//compiler/base/slices:base_slices",
         "//compiler/base/stack",
         "//compiler/base/walk",
-        "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/lemmas/std:std_lemmas",
         "//compiler/limits",
-        "//compiler/mir",
-        "//library/std",
-    ],
+    ]),
 )
 
 theorem_test(
