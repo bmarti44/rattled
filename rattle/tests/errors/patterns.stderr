@@ -38,13 +38,13 @@ error: a guard or an index can't change what it applies to
 37 |         it if { it = false; false } => {}
    |                      ^^^^^
 
-error: a guard can only read what a `ref mut` binding points to
+error: a guard can't use a `ref mut` binding itself, only read what it points to, as in `&*v`
   --> patterns.rt:44:33
    |
 44 |         (it, _) | (_, (it,)) if { let taken = it; return } => {}
    |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: a guard can only read what a `ref mut` binding points to
+error: a guard can't use a `ref mut` binding itself, only read what it points to, as in `&*v`
   --> patterns.rt:51:24
    |
 51 |         [rest @ ..] if { let mut write = || rest[0] = 1; write(); true } => {}

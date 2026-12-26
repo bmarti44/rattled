@@ -1,0 +1,31 @@
+error: `Meters` doesn't implement `TryFrom<f64>`, which `From` alone doesn't give here
+  --> absent_impls.rs:17:41
+   |
+17 |     let length: Result<Meters, _> = 2.5.try_into();
+   |                                         ^^^^^^^^
+
+error: `Meters` doesn't implement `TryFrom<f64>`, which `From` alone doesn't give here
+  --> absent_impls.rs:26:5
+   |
+26 |     bounded::<Meters>(2.5)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: this type or trait has no member `try_from`, which `From` alone doesn't give here
+  --> absent_impls.rs:30:13
+   |
+30 |     Meters::try_from(2.5).is_ok()
+   |             ^^^^^^^^
+
+error: a type parameter, or the `_` in `&_`, can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter
+  --> absent_impls.rs:34:20
+   |
+34 |     let part: &_ = &numbers[..];
+   |                    ^^^^^^^^^^^^
+
+error: `Deref` and `Fn` for pointers, and a shift's trait for a `&` to a number or for most types of amount, though `a >> b` itself works, aren't supported yet
+  --> absent_impls.rs:39:15
+   |
+39 |     (&number).shr(&places)
+   |               ^^^
+
+found 5 errors

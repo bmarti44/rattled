@@ -1,10 +1,10 @@
-error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter
+error: a type parameter, or the `_` in `&_`, can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter
   --> unsized_arguments.rs:42:11
    |
 42 |     stand.bars()
    |           ^^^^
 
-error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter
+error: a type parameter, or the `_` in `&_`, can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter
   --> unsized_arguments.rs:46:14
    |
 46 |     rehearse(syllables, 3)

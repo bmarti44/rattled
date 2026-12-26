@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: the errors of our own checks.
+// Changed by the Rattled project: the errors of our own checks, and clearer words for what is missing.
 
 //! Errors in words.
 
@@ -121,7 +121,7 @@ impl Error {
             Error::AddressInConstant => "an address isn't known at compile time".to_string(),
             Error::AnnotationNeeded => "this needs a type annotation".to_string(),
             Error::UnsizedArgument =>
-                "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter".to_string(),
+                "a type parameter, or the `_` in `&_`, can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter".to_string(),
             Error::OtherImpl =>
                 "a type here holds one impl, but a bound or a `dyn` leads to another; try starting the callee's bounds with the type's own, or replacing the type's bound with a parameter for each associated type".to_string(),
             Error::AmbiguousSelfCall =>
@@ -370,7 +370,7 @@ impl Feature {
             Feature::TwoWitnesses =>
                 "two routes to one impl or associated type, as through a shared supertrait,",
             Feature::MissingImpl =>
-                "`Deref` and `Fn` for pointers, and some operators' impls for numbers",
+                "`Deref` and `Fn` for pointers, and a shift's trait for a `&` to a number or for most types of amount, though `a >> b` itself works,",
             Feature::UnsizedPlace =>
                 "the address, the size and the type's name of a `?Sized` value",
             Feature::ComplexBound => "bounds this large, deep or circular",
@@ -441,11 +441,19 @@ impl Names<'_> {
                     "`{}` could have two ids: it holds an impl that comes from a bound or an `impl Trait`, or that clones a tuple or an array",
                     self.of(*subject)
                 ),
-            (Head::Bound { trait_id, .. }, [subject, arguments @ ..]) => format!(
-                "`{}` doesn't implement `{}`",
-                self.of(*subject),
-                self.write(self.applied(trait_id, arguments))
-            ),
+            (Head::Bound { trait_id, .. }, [subject, arguments @ ..]) => {
+                let rest = if self.items.lang(LangItem::TryFrom) == Some(trait_id) {
+                    ", which `From` alone doesn't give here"
+                } else {
+                    ""
+                };
+                format!(
+                    "`{}` doesn't implement `{}`{}",
+                    self.of(*subject),
+                    self.write(self.applied(trait_id, arguments)),
+                    rest
+                )
+            }
             (Head::Bound { .. }, []) => FLAW.to_string(),
             _ => "an associated type here isn't the type that is needed".to_string(),
         }

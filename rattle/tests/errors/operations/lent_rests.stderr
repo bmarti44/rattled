@@ -1,0 +1,7 @@
+error: a guard can't use a `ref mut` binding itself, only read what it points to, as in `&*v`
+ --> lent_rests.rs:8:13
+  |
+8 |         [_, rest @ ..] if format!("{:?}", &rest).len() > 1 => rest[0] = 9,
+  |             ^^^^
+
+found 1 error

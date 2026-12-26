@@ -4,7 +4,7 @@
 // definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies,
 // and an impl with a name is used only where the name is written, and errors for what it refuses,
 // and an error for an import of a macro that is defined after it, and errors for a crate that says another
-// name or type than the build, and what a name is that isn't a value.
+// name or type than the build, and what a name is that isn't a value, and a hint about `try_from`.
 
 //! Errors in names and headers.
 
@@ -495,6 +495,9 @@ impl Error {
         };
         match self {
             Error::UnknownName => format!("nothing named `{name}` is in scope"),
+            Error::UnknownMember if name == "try_from" => String::from(
+                "this type or trait has no member `try_from`, which `From` alone doesn't give here",
+            ),
             Error::UnknownMember => format!("this type or trait has no member `{name}`"),
             Error::UnknownAssociatedType =>
                 format!("no bound in scope has an associated type `{name}`"),

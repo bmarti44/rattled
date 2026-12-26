@@ -1,4 +1,4 @@
-error: `Deref` and `Fn` for pointers, and some operators' impls for numbers aren't supported yet
+error: `Deref` and `Fn` for pointers, and a shift's trait for a `&` to a number or for most types of amount, though `a >> b` itself works, aren't supported yet
   --> second_call.rs:12:5
    |
 12 |     run(it)

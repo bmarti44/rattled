@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a guard that lends the rest of an array gets an error of its own.
 
 //! An arm's guard, which runs after its pattern is tested and before it is bound.
 
@@ -532,11 +533,27 @@ impl<'a> Walk<'a> {
                     self.lend_rest_to_guard(it.place, margins, it.pattern)
                 }
                 Stage::ArrayRest(margins) => {
+                    self.check_lent_rest(it, borrowed);
                     let rest = self.lend_subarray(it, margins, frozen);
                     self.view_parts(View { place: rest, ..it }, &mut walk);
                 }
                 Stage::Leave => self.view_whole(it, borrowed, frozen),
             }
+        }
+    }
+
+    /// The guard sees the rest of an array only behind a shared reference.
+    fn check_lent_rest(&mut self, it: View, borrowed: &[Variable])
+        requires it { HasView self.old it }
+        requires known { IsReady self.old }
+        ensures { Keeps self.old self.new }
+    {
+        if let PatternKind::Binding(variable, Some(Access::Unique), _) = self.tree.pattern_kind(it.pattern)
+            && it.binds
+            && borrowed.contains(&variable)
+        {
+            let span = self.tree.pattern_span(it.pattern);
+            self.cx.report(span, Error::GuardUsesMutableBinding);
         }
     }
 

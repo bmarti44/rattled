@@ -1,4 +1,4 @@
-error: `Wrap<()>` doesn't implement `TryFrom<i32>`
+error: `Wrap<()>` doesn't implement `TryFrom<i32>`, which `From` alone doesn't give here
   --> open_types.rt:25:13
    |
 25 |     let _ = Wrap::<()>::try_from(1);

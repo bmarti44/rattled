@@ -382,7 +382,7 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
             "a guard isn't supported where two separate `|`s may each match twice",
         Error::MissingFromCore => "this needs a function that `core` lacks",
         Error::GuardUsesMutableBinding =>
-            "a guard can only read what a `ref mut` binding points to",
+            "a guard can't use a `ref mut` binding itself, only read what it points to, as in `&*v`",
 
         Error::MoveOutOfBorrowed =>
             "can't move from behind a reference or a pointer, or out of a static or an array",
