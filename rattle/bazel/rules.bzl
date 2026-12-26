@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: --output_groups=mir gives the MIR, a verdict can take whole crates, an unproved
 # program has checks and says so where it needs a proof, ../verdict.sh finds what it needs, no edition
-# before 2021 is taken, and a rattle_test takes data.
+# before 2021 is taken, a rattle_test takes data, and a crate can have other files for ARM64.
 
 """Rules for the crates that this compiler builds.
 
@@ -29,6 +29,7 @@ TODO(crate-ids): give each crate an id apart from its name.
 
 load(":dev.bzl", "dev_script")
 load(":foreign.bzl", "FOREIGN_ATTRIBUTES", "ForeignInfo", "compile_shims", "foreign_info", "image_library", "link_image")
+load(":instead.bzl", "with_files_instead")
 load(":limits.bzl", "LIMIT_ATTRIBUTES", "limit_words")
 load(":malloc.bzl", "MALLOC_TUNING")
 load(":proofs.bzl", "PROOF_ATTRIBUTES", "ProofInfo", "crate_name", "crate_words", "if_io_tests", "is_io_harness", "is_library", "prove_and_compile", "prove_crate")
@@ -513,7 +514,7 @@ def _sizes(stack_size, table_space, foreign_stack):
         "table_space": str(table_space) if table_space else None,
     }
 
-def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], **kwargs):
+def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], arm64 = None, **kwargs):
     """A crate that others can depend on, made of its package's src/, specs/, lemmas/ and proofs/.
 
     A crate with `extern` blocks gives the libraries that define their items, in `cc_deps` or `rust_deps`.
@@ -521,9 +522,11 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core 
 
     `test_deps` has the crates that only its tests name, and `unproved_tests` is like `unproved`, for modules that only tests have.
     If it is proved, NAME_verdict is an empty program that links all of it. It gets no verdict if a crate has foreign code.
+
+    `arm64` is the package with the files that differ in a compiler for that processor (instead.bzl).
     """
     _export_files(name)
-    attributes = _defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs
+    attributes = with_files_instead(_defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs, arm64)
     _add_dev(name, attributes)
     _add_verdict(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
