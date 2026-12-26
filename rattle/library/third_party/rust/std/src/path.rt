@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `Prefix`.
 
 //! Paths, as Linux has them: any bytes, with `/` between names.
 //!
@@ -9,6 +10,7 @@ mod buffer;
 mod components;
 mod cow;
 mod key;
+mod prefixes;
 mod queries;
 mod shared;
 
@@ -17,6 +19,7 @@ pub use buffer::PathBuf;
 pub use components::{Ancestors, Component, Components, Iter, PrefixComponent};
 pub use crate::ffi::os_str::Display;
 pub use crate::fs::AsPath;
+pub use prefixes::Prefix;
 pub use queries::absolute;
 pub use shared::{ArcPath, RcPath};
 
