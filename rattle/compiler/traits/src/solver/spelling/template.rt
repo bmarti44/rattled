@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a type's name leaves `r#` out, as in Rust.
 
 //! A type's name, with a hole for each argument.
 //!
@@ -46,7 +47,7 @@ impl Template {
     }
 
     fn add(&mut self, text: &str) {
-        self.text.push_str(text);
+        self.text.push_str(&text.replace("r#", ""));
     }
 
     /// For a const argument of this type, or with `None` for a type.

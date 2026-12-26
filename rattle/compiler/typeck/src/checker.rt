@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: checked code and constants use what needs a proof only in `unsafe`;
 // closures in constants, casts to a pointer with `_`, and `?Sized` parameters that are passed on; method
-// lookup can pass over some methods; and a path with an unmet bound gives one error.
+// lookup can pass over some methods; a path with an unmet bound gives one error;
+// and `gen` and `r#gen` are one name.
 
 //! The walk over a body. Each submodule has one family of forms.
 
@@ -447,18 +448,18 @@ impl<'src> Checker<'src> {
         Span::new(start, span.len())
     }
 
+    /// Of a name, it is the one that the name's spelling stands for.
     fn text_of(&self, span: Span) -> &'src [u8] {
         let start = span.start() as usize;
         let Some(text) = self
             .text
             .as_str()
-            .as_bytes()
             .get(start..start + span.len() as usize)
         else {
             self.cx.note_flaw();
             return &[];
         };
-        text
+        syntax::name_of(text).as_bytes()
     }
 
     #[inline]
@@ -564,8 +565,7 @@ impl<'src> Checker<'src> {
         requires { HasVariable self.now.cx variable }
     {
         let declared = self.cx.declaration(variable).name();
-        declared.len() == name.len()
-            && self.text_of(declared) == text
+        self.text_of(declared) == text
             && self.have_same_origin(declared, name)
     }
 

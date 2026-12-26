@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `gen` is a keyword in every file.
+// Changed by the Rattled project: `gen` is a name only before the edition of 2024.
 
 //! The words that a `.rs` file reads otherwise than a `.rt` file.
 
@@ -8,8 +8,8 @@ use expansion::rs_tokens;
 use syntax::{Kind, TokenKind};
 
 /// The text, with `<` and `>` around each token that is read otherwise.
-fn marked(text: &str) -> Option<String> {
-    let tokens = rs_tokens(text)?;
+fn marked(text: &str, has_gen_as_name: bool) -> Option<String> {
+    let tokens = rs_tokens(text, has_gen_as_name)?;
     let (mut pieces, mut out) = (tokens.input().pieces(), String::new());
     while let Some((piece, is_token)) = pieces.next() {
         if is_token {
@@ -22,7 +22,7 @@ fn marked(text: &str) -> Option<String> {
 }
 
 fn kinds(text: &str) -> Vec<TokenKind> {
-    let (tokens, mut found) = (rs_tokens(text).expect("it changes"), Vec::new());
+    let (tokens, mut found) = (rs_tokens(text, true).expect("it changes"), Vec::new());
     for (_, token) in &tokens.input().tokens().expect("it has only tokens") {
         if let Kind::Plain(kind) = token.kind() {
             found.push(kind);
@@ -33,11 +33,11 @@ fn kinds(text: &str) -> Vec<TokenKind> {
 
 /// A `W` stands for each of the words in turn, and a `<W>` for one that has to be found.
 fn check(shapes: &[&str]) {
-    for word in ["ensures", "ghost", "requires"] {
+    for word in ["ensures", "gen", "ghost", "requires"] {
         for shape in shapes {
             let expected = shape.replace("W", word);
             let text = expected.replace("<", "").replace(">", "");
-            assert_eq!(marked(&text), shape.contains("<").then_some(expected));
+            assert_eq!(marked(&text, word == "gen"), shape.contains("<").then_some(expected));
         }
     }
 }
@@ -52,7 +52,7 @@ fn each_word_is_a_name() {
         "W1 <W>",
         "a\n<W>\n",
     ]);
-    assert_eq!(kinds("ensures ghost requires"), vec![TokenKind::Identifier; 3]);
+    assert_eq!(kinds("ensures gen ghost requires"), vec![TokenKind::Identifier; 4]);
 }
 
 #[test]
@@ -84,7 +84,21 @@ fn other_texts_change_nothing() {
         "// ...",
         "\"...\"",
     ] {
-        assert_eq!(marked(text), None);
+        assert_eq!(marked(text, false), None);
+    }
+}
+
+#[test]
+fn only_the_plain_spelling_changes() {
+    assert_eq!(marked("r#gen", true), None);
+    for (text, expected) in [
+        ("gen r#gen(gen)", "<gen> r#gen(<gen>)"),
+        ("gen /* */ .r#gen", "<gen> /* */ .r#gen"),
+        ("gen // r#gen", "<gen> // r#gen"),
+        ("gen \"r#gen\"", "<gen> \"r#gen\""),
+        ("ghost r#gen gen", "<ghost> r#gen <gen>"),
+    ] {
+        assert_eq!(marked(text, true), Some(expected.to_string()));
     }
 }
 
@@ -123,5 +137,5 @@ fn a_number_before_the_dot_stays_whole() {
 
 #[test]
 fn an_invisible_character_counts_as_a_change() {
-    assert_eq!(marked("a // \u{200c}"), Some("a // \u{200c}".to_string()));
+    assert_eq!(marked("a // \u{200c}", false), Some("a // \u{200c}".to_string()));
 }

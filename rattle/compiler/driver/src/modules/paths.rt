@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: raw strings in attributes.
+// Changed by the Rattled project: raw strings in attributes, and `gen` and `r#gen` are one name.
 
 //! Where a file's submodules are. Only a `.rs` file may say so with `#[path]`.
 
@@ -164,9 +164,10 @@ fn add_uncertain(parent: &Module, outer: &Around, item: Item<'_>, children: &mut
             && last.kind() == Kind::Plain(TokenKind::Semicolon)
             && name.kind() == Kind::Plain(TokenKind::Identifier)
         {
-            let (folder, route) = outer.usual(name.spelling());
+            let name = syntax::name_of(name.spelling());
+            let (folder, route) = outer.usual(name);
             children.push(Child {
-                id: outer.id.child(name.spelling()),
+                id: outer.id.child(name),
                 folder,
                 route,
                 file: None,
