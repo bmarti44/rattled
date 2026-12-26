@@ -1,8 +1,9 @@
 # Makes a release from a commit on main, and leaves it as a draft.
 #
 # Two machines pack it and have to get the same bytes. Others install it as a user would, turn the network off, and
-# prove and run programs. One reads each AnTT library that we ship twice. Only then are the files signed and attached to
-# a draft, for the last review. Publishing the draft changes no file.
+# prove and run programs. One reads each AnTT library that we ship twice. Another machine proves the smaller compiler, and
+# a large one of our own rechecks that with both kernels. That isn't the compiler in the release, which no theorem covers.
+# Only then are the files signed and attached to a draft, for the last review. Publishing the draft changes no file.
 
 name: Release
 
@@ -11,6 +12,9 @@ on:
     inputs:
       version:
         description: Such as 0.1.0
+        required: true
+      machine:
+        description: The label of a new machine of our own (tools/ci/own-machine) with 16 processors and 64 GB, for the recheck
         required: true
 
 permissions:
@@ -72,6 +76,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: "{release,sums-*}" # and not the proofs, which take 7 GB
           path: made
 
       - name: Compare what the two machines made
@@ -142,8 +147,57 @@ jobs:
             ${{ runner.temp }}/read/**/*.tsv
             ${{ runner.temp }}/read/**/*.log
 
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: tools/ci/make-room 16
+
+      - name: Get the compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/get-compiler .
+
+      - name: Prove the smaller compiler
+        run: tools/ci/measure.py prove tools/ci/recheck prove "$RUNNER_TEMP/proofs.tar.zst"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: proofs
+          path: ${{ runner.temp }}/proofs.tar.zst
+          compression-level: 0
+          retention-days: 3
+
+  recheck:
+    needs: prove
+    runs-on: ${{ inputs.machine }}
+    timeout-minutes: 235
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proofs
+          path: ${{ runner.temp }}/made
+
+      - name: Recheck it with both kernels, and make the executable that the proofs cover
+        run: |
+          (cd antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)
+          tools/ci/measure.py recheck tools/ci/recheck check "$RUNNER_TEMP/made/proofs.tar.zst"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: recheck
+          path: rattle/build/verified
+
   draft:
-    needs: [try, read-twice]
+    needs: [try, read-twice, recheck]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

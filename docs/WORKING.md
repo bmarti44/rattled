@@ -62,6 +62,8 @@ This is what the main steps took on GitHub's free machines, which have 4 process
 | [Prove a small program](https://github.com/bmarti44/rattled/actions/runs/51229795526), `//tests/programs/cat` | 11 | 9.8 | 9.2 |
 | [Recheck its verdict with both kernels](https://github.com/bmarti44/rattled/actions/runs/51229795526) | 11 | 6.4 | 0.5 |
 | [Prove the part of the compiler that upstream's recheck builds](https://github.com/bmarti44/rattled/actions/runs/51245709532), `//compiler/cli/verified` | 108 | 14.2 | 56.3 |
+| [Write that part's MIR](https://github.com/bmarti44/rattled/actions/runs/51765588767) with a front end that only AnTT has built | 317 | 8.0 | 5.5 |
+| [Recheck that part with both kernels](https://github.com/bmarti44/rattled/actions/runs/51815571364), given its MIR | 122 | 27.0 | 3.7 |
 | [Prove the whole compiler's Rattle code](https://github.com/bmarti44/rattled/actions/runs/51278133689), down to its intermediate code, and nine smaller targets | 138 | 16.3 | 71.5 |
 | [Run AnTT's own gate](https://github.com/bmarti44/rattled/actions/runs/51789678657) on three machines | 81, 135 and 22 | 22.0 | 16.9 |
 

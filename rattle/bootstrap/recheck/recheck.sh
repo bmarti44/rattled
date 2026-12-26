@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: PROCESS_MEMORY lets it use swap, and it shows what the kernels say.
 
 # recheck.sh PROGRAM OUTPUT CACHE...: makes an executable that meets claims/PROGRAM.antt, with only antt.
 #
@@ -11,6 +12,8 @@
 #
 # With MIR and LISTING set, to the whole paths of a file of the program's MIR and of compiler/cli/listing's
 # executable, it also checks that the proof is of that MIR. With OUTPUT set to -, it only checks.
+#
+# AnTT stops at nine tenths of the machine's memory, not counting swap. PROCESS_MEMORY sets another limit, such as 60GiB.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -24,6 +27,7 @@ verdict=${caches[-1]}
 [ -z "${MIR:-}" ] || : "${LISTING:?}" "${RUN_UNDER?names what runs LISTING, and may be empty only for a faithful build}"
 export LC_ALL=C ANTT=${ANTT:-$root/build/cargo/release/antt} JOBS=${JOBS:-8}
 limits=(--step-limit 400000000000 --memory-limit 256GiB)
+[ -z "${PROCESS_MEMORY:-}" ] || limits+=(--process-memory "$PROCESS_MEMORY")
 
 if [ -z "${ANTT_CORE:-}" ]; then
   env -C "$root/../antt" CARGO_TARGET_DIR="$root/build/cargo" cargo build --release --locked --package antt-core
@@ -162,6 +166,7 @@ items() {
 diff <(items claim.listing) <(items final.listing) >&2 || { echo "error: the caches' specs differ from the source's" >&2; exit 1; }
 
 [ "$(grep -c "^-- it rests on .*; axioms: none$" final.listing)" = 2 ] || { echo "error: the proof uses an axiom" >&2; exit 1; }
+grep -E '^(kernel: |checked: |-- it rests on )' final.listing >&2
 [ "$2" != - ] || exit 0
 
 echo "the executable" >&2

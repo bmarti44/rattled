@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: what verdict.sh does already. -->
+<!-- Changed by the Rattled project: what verdict.sh does already, how each release is rechecked, and what that takes. -->
 # Rechecking a verdict
 
 An ordinary [`verdict.sh`](../../verdict.sh) verdict has passed the compiler's own check and both kernels. The kernels check the terms and show the statement. We still trust the compiler to choose the intended statement and compile the same MIR. `recheck.sh` compares the proof with a separately supplied claim and checks the MIR. With `-` as its output argument it stops there. Otherwise the small backend assembles a new executable. The recheck's executable guarantee applies only to that new file. [The two checks of `cat`](../../docs/THREAT_MODEL.md#one-program-through-both-paths) show the distinction.
@@ -28,7 +28,7 @@ MIR=$PWD/build/verified.mir LISTING=$PWD/build/listing RUN_UNDER= \
   bootstrap/recheck/recheck.sh verified build/verified $(bootstrap/recheck/caches.sh compiler/cli/verified)
 ```
 
-Each step has passed, but with other scripts in place of Bazel and `listing.sh`. These commands use no sandbox. To rule out a hostile stage, set `KERNEL=both`, set `RUN_UNDER` to a sandbox for steps 1, 4 and 5, and run step 2 in one. It has to end all of a step's processes before it returns. Even so, Cargo runs outside the sandbox on two files that stage 1 writes, `antt.shims` and `rattle.imports`. So a hostile stage 1 can have the compiler's binary include any file that you can read.
+Each step has passed. [`tools/ci/recheck`](../../../tools/ci/recheck) runs steps 2 to 5 for each release, with step 2 on another machine. These commands use no sandbox. To rule out a hostile stage, set `KERNEL=both`, set `RUN_UNDER` to a sandbox for steps 1, 4 and 5, and run step 2 in one. It has to end all of a step's processes before it returns. Even so, Cargo runs outside the sandbox on two files that stage 1 writes, `antt.shims` and `rattle.imports`. So a hostile stage 1 can have the compiler's binary include any file that you can read.
 
 | Step | What it gives | What it trusts, besides the list below |
 |---|---|---|
@@ -40,7 +40,7 @@ Each step has passed, but with other scripts in place of Bazel and `listing.sh`.
 
 So `verified`'s source is proved, with all three backends, and `build/verified` meets its claim, with no more trust than that in a binary that they built. **That doesn't cover stages 2 to 5.** They are compiled a crate at a time and linked with an image, by code that has no theorem. `rattle` also links AnTT as foreign code.
 
-Step 3 takes as long as stage 1. The last step takes about 35 minutes on 16 cores, and 33 GB. With `KERNEL=both` it needs about 41 GB.
+Step 3 takes as long as stage 1. With `KERNEL=both`, the last step takes 25 minutes on 16 processors, and 29 GB. All of steps 3 to 5 take 2 hours there, with AnTT's own build. A machine with 4 processors and 16 GB can do the last step too, in 2 hours: with `JOBS=4` it takes the same 29 GB, swap included. AnTT doesn't count swap, so set `PROCESS_MEMORY=60GiB` there.
 
 ## What is trusted
 
