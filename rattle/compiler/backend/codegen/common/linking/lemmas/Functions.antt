@@ -13,7 +13,7 @@ from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip
 from Rattle.linked.specs.Foreign use HoldsForeign
 from Rattle.linked.specs.Lemmas.Optimized.Ways use direct_code_implements
 from Rattle.linked.specs.Objects use Choices, FitsBackend, HoldsCode, HoldsFunction
-from Rattle.o3_interface.specs.Compiled use IsVersion3, X86
+from Rattle.o3_interface.specs.Compiled use IsVersion3, TargetHost
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbols
 from Rattle.runtime_theory.specs.Built use HasDescriptors
 from Rattle.runtime_theory.specs.Lemmas.Memory.File use image_has_code
@@ -190,7 +190,7 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) (space : 
             (has_tables region);
     }
 
-    abbrev x86_at : IsVersion3 host → Follows (x86_chip host) → Region → X86 (linked_of mapped)
+    abbrev x86_at : IsVersion3 host → Follows (x86_chip host) → Region → TargetHost (linked_of mapped)
     x86_at is_version_3 follows region = record {
       machine = host;
       is_version_3 = is_version_3;
@@ -207,7 +207,7 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) (space : 
 
     mod _ (is_version_3 : IsVersion3 host) (follows : Follows (x86_chip host)) (region : Region)
         (id : FunctionId) (it : HoldsFunction source.program choices (items mapped) id) where
-      abbrev x86 : X86 (linked_of mapped)
+      abbrev x86 : TargetHost (linked_of mapped)
       x86 = x86_at is_version_3 follows region
 
       has_symbols : HasOwnSymbols (host_at follows region) id it.plan.f

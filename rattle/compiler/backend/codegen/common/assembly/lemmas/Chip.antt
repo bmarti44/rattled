@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- The processor obeys the small machine, wherever the code is loaded.
 
@@ -12,7 +13,7 @@ from Rattle.assembly_theory.specs.Follows use Before, HasCode, IsVersion3
 from Rattle.assembly_theory.specs.Lemmas.Chip use x86_follows
 from Rattle.assembly_theory.specs.Lemmas.Numbers use number-lt
 from Rattle.assembly_theory.specs.Lemmas.Positions use has_instruction
-from Rattle.o3_interface.specs.Compiled use X86, host_of
+from Rattle.o3_interface.specs.Compiled use TargetHost, host_of
 from Rattle.x64_refinement.specs.Convention use float_register
 from Rattle.x64_refinement.specs.Instructions use Rax, Register
 from Rattle.x64_routines.specs.Obeys use AreBytes, HasReturn, Obeys, ours
@@ -30,7 +31,7 @@ from std.List use List, []
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-mod _ {linked : Linked} (x86 : X86 linked) where
+mod _ {linked : Linked} (x86 : TargetHost linked) where
   abbrev Real : Type 0
   Real = (host_of x86).chip.Registers
 

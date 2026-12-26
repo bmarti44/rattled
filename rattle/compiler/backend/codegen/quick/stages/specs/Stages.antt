@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- What each stage ensures: reading, the passes on operations, and writing code.
 
@@ -12,7 +13,7 @@ from Rattle.flat_ir.specs.Program use
 from Rattle.layout.specs.Types.Layouts use Layouts
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Source-Function
 from Rattle.o3_interface.specs.Compiled use
-    EachDirectCall, Input, IsEmitted, IsLowered, RunsDirectly, X86, host_of, plan_of, scene_of
+    EachDirectCall, Input, IsEmitted, IsLowered, RunsDirectly, TargetHost, host_of, plan_of, scene_of
 from Rattle.o3_interface.specs.Lowered use Lowered
 from Rattle.object.specs.Code use Code
 from Rattle.object.types use symbol-Symbol as Symbol
@@ -75,7 +76,7 @@ mod _ (declarations : Declarations) (f : Function) where
   -- What `compile_code` ensures. The code is right under any name.
   pub record IsCodeFor (code : Code) : Type 1 where
     pub has_bytes : 0 < length code.bytes
-    pub is_right : (id : FunctionId) (linked : Linked) (x86 : X86 linked)
+    pub is_right : (id : FunctionId) (linked : Linked) (x86 : TargetHost linked)
         → IsLinkedWith (host_of x86) declarations id f
         → IsLoaded linked (linked.address (Symbol.Function id)) code
         → RunsDirectly (host_of x86) id f

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- What O3 ensures of one function, and what each half of it ensures.
 
@@ -63,8 +64,8 @@ pub record IsVersion3 (machine : Processor.Host) : Type 0 where
   pub enables_avx :
       machine.config.osxsave && machine.config.xcr0.sse && machine.config.xcr0.avx ≡ true
 
--- A `Host` whose chip is x86-64-v3.
-pub record X86 (linked : Linked) : Type 1 where
+-- The `Host` of the target. For x86-64 its chip is x86-64-v3.
+pub record TargetHost (linked : Linked) : Type 1 where
   pub machine : Processor.Host
   pub is_version_3 : IsVersion3 machine
   pub follows : Follows (x86_chip machine)
@@ -82,7 +83,7 @@ pub record X86 (linked : Linked) : Type 1 where
   pub has_table_runtime :
       HasTableRuntime linked (x86_chip machine) follows linking setting is_linked.has_code
 
-abbrev pub host_of : {linked : Linked} → X86 linked → Host linked
+abbrev pub host_of : {linked : Linked} → TargetHost linked → Host linked
 host_of it = record {
   chip = x86_chip it.machine;
   follows = it.follows;
@@ -160,7 +161,7 @@ mod _ {linked : Linked} (host : Host linked) (id : FunctionId) (f : Function) wh
 
 abbrev pub IsRight : Input → Needs → Code → Type 1
 IsRight input needs code =
-    (linked : Linked) (x86 : X86 linked)
+    (linked : Linked) (x86 : TargetHost linked)
     → IsLinkedFor (host_of x86) input needs
     → IsLoaded linked (linked.address (Symbol.Function input.id)) code
     → RunsDirectly (host_of x86) input.id (function_of input.function)
@@ -219,7 +220,7 @@ mod _ (names : Names) (floats : Floats) where
   mod _ (constants : (entry : ℕ) → ℕ) (f : Fun) (code : Code) where
     abbrev pub WhereverLoaded : (Holds : Scene → Type 1) → Type 1
     WhereverLoaded Holds =
-        (linked : Linked) (x86 : X86 linked) (entry : ℕ)
+        (linked : Linked) (x86 : TargetHost linked) (entry : ℕ)
         → IsLoaded linked entry code
         → Holds (scene_of (host_of x86) names floats entry (constants entry) f)
 

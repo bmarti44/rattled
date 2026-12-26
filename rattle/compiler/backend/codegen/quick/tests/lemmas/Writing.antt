@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the record `X86` is `TargetHost`.
 
 -- Rules for code that has no frame: each move of the program against the instructions for it.
 
@@ -18,7 +19,7 @@ from Rattle.flat_ir.specs.Operators use x86_floats
 from Rattle.flat_ir.specs.Program use Placement, Program, names_of
 from Rattle.flat_tests.specs.Lemmas.Placements use hiding_all
 from Rattle.o3_interface.specs.Boundary use IsAtEntry, entry_words
-from Rattle.o3_interface.specs.Compiled use X86, host_of, scene_of
+from Rattle.o3_interface.specs.Compiled use TargetHost, host_of, scene_of
 from Rattle.o3_interface.specs.Emitted use
     Emitted, HoldsNext, Performs, Runs, arrives, assumes, executes
 from Rattle.o3_interface.specs.Frame use CpuOf, Frame, Scene, Shows, core, frame_at, space
@@ -83,7 +84,7 @@ low_bytes : (is_wide : Bool) (whole low high : ℕ)
 low_bytes true _ _ _ same = omega
 low_bytes false _ _ _ same = omega
 
-mod _ {linked : Linked} (x86 : X86 linked) (program : Program) (entry : ℕ) where
+mod _ {linked : Linked} (x86 : TargetHost linked) (program : Program) (entry : ℕ) where
   abbrev pub scene : Scene
   scene = scene_of (host_of x86) (names_of program) x86_floats entry 0 (meaning program frameless)
 
