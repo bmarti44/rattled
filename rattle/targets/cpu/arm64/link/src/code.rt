@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is a file of its own, and no code gets stubs.
+
+//! What the linker has to know about ARM64's code.
+
+ghost { from Rattle.link.specs.Code use far_code, has_whole_words };
+
+use object::{Code, Contents, Symbol};
+
+/// The processor's number in an ELF file.
+pub const MACHINE: u16 = 183;
+
+/// What the compiler says about an item that is too far from what it refers to.
+pub const TOO_FAR: &str = "is too far from what it refers to: a program for ARM64 has to take less than 2 GiB";
+
+/// Whether instructions, which are words, can fill the item. Nothing runs a recipe.
+pub fn has_whole_words(symbol: Symbol, contents: &Contents) -> bool
+    ensures { result ≡ has_whole_words symbol contents.now }
+{
+    match (symbol, contents) {
+        (Symbol::Recipe(_), _) => true,
+        (_, Contents::Code(code)) => code.bytes().len() % 4 == 0,
+        _ => true,
+    }
+}
+
+/// The code itself. The linker refuses an executable that is too large for 32-bit distances.
+#[inline]
+pub fn far_code(code: &Code) -> Code
+    ensures { result ≡ far_code code.now }
+{
+    code.clone()
+}
