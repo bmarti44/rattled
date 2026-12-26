@@ -1,0 +1,27 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- From roscopeco/rattle at 3730cd798.
+-- Changed by the Rattled project: this has only what `System.Fs.Status` lacks for macOS's `fs/status.rt`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Status {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+use Rattle.std.crate.needs {𝓁} as needs
+from native.List use get_elem?, get_or
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+is_element : (bytes : List ℕ) (index found : ℕ)
+    → get_elem? bytes index ≡ some found
+    → get_or bytes index 0 ≡ found
+is_element [] _ _ is = absurd (cc only is)
+is_element (_ ∷ _) zero _ is = cc only is
+is_element (_ ∷ rest) (suc index) found is = is_element rest index found is
+
+pub fs-status-u16_at-returns : needs.fs-status-u16_at-returns-goal
+fs-status-u16_at-returns known =
+    let bytes = known.args.bytes.now in
+    let start = known.args.start in
+    omega only (is_element bytes start _ known.element-bytes.is,
+      is_element bytes (start + 1) _ known.element-bytes-2.is)
