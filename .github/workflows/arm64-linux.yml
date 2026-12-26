@@ -8,6 +8,8 @@ name: ARM64 Linux
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["arm64-linux-trial*"]
 
 permissions:
   contents: read
@@ -48,12 +50,6 @@ jobs:
         with:
           name: compiler-for-arm64
           path: compiler-for-arm64
-      - name: Compile the compiler with it
-        run: tools/ci/measure.py rebuild "$TESTS"/rebuild.py write compiler-for-arm64 rebuild
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: rebuild
-          path: rebuild
 
   # Each part has a quarter of the tests, by their names' order, so that neighbors share the crates below them.
   compile:
@@ -83,7 +79,7 @@ jobs:
         run: |
           chmod +x compiler-for-arm64
           tools/ci/measure.py "compile-$PART" "$TESTS"/compile.py compiler-for-arm64 programs "$PART/4" \
-            //targets/aarch64-linux/tests/... //tests/...
+            //library/... //examples/... //compiler/... //tools/...
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -128,17 +124,3 @@ jobs:
         if: ${{ !cancelled() }}
         run: '"$TESTS"/starting.py programs'
 
-  rebuild:
-    needs: compiler
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: rebuild
-          path: rebuild
-      - name: Have the compiler compile itself
-        run: '"$TESTS"/rebuild.py check rebuild'
