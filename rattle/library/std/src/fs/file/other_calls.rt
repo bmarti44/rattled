@@ -6,7 +6,7 @@
 
 use crate::fs::File;
 use crate::intrinsics;
-use crate::intrinsics::calls::{list_entries, sync_data, sync_file};
+use crate::intrinsics::calls::{sync_data, sync_file};
 use crate::io::{self, Errno};
 use crate::os::system::numbers;
 
@@ -107,23 +107,6 @@ impl File {
         let len = bytes.len();
         let start: *const u8 = io::start_for(start, len);
         unsafe { intrinsics::pwrite(self.descriptor, start, len, offset) }
-    }
-
-    #[partial]
-    pub(super) fn call_read_entries(&mut self, buffer: &mut [u8], size: u32) -> isize
-        requires allowed {
-            specs.fs.MayDo File-ghosts.allows self.old.session (specs.control.IsListing self.old.descriptor size)
-        }
-        requires not_empty { 0 < size }
-        requires is_size { length buffer.old ≡ size }
-        ensures {
-            specs.control.Did self.old self.new (specs.control.IsListing self.old.descriptor size)
-              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
-        }
-        panics_only_if { ⊥ }
-    {
-        let start = buffer.as_mut_ptr();
-        unsafe { list_entries!(self.descriptor, start, size) }
     }
 }
 

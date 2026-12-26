@@ -1,0 +1,27 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: this was in `other_calls.rt`. Each system has its own.
+
+//! How a file that is a directory gets its next entries. It is proved by hand, and returns Linux's answer.
+
+use crate::fs::File;
+use crate::intrinsics;
+
+impl File {
+    #[partial]
+    pub(super) fn call_read_entries(&mut self, buffer: &mut [u8], size: u32) -> isize
+        requires allowed {
+            specs.fs.MayDo File-ghosts.allows self.old.session (specs.control.IsListing self.old.descriptor size)
+        }
+        requires not_empty { 0 < size }
+        requires is_size { length buffer.old ≡ size }
+        ensures {
+            specs.control.Did self.old self.new (specs.control.IsListing self.old.descriptor size)
+              λ call. specs.system.Gave call [ (buffer.old, buffer.new) ] result
+        }
+        panics_only_if { ⊥ }
+    {
+        let start = buffer.as_mut_ptr();
+        unsafe { intrinsics::getdents64(self.descriptor, start, size) }
+    }
+}

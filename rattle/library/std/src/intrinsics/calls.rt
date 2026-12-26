@@ -120,13 +120,6 @@ macro_rules! sync_data {
     };
 }
 
-/// Fills a buffer with a directory's next entries.
-macro_rules! list_entries {
-    ($file:expr, $start:expr, $size:expr) => {
-        intrinsics::getdents64($file, $start, $size)
-    };
-}
-
 /// Renames a file, in place of any that has the new name.
 macro_rules! rename_file {
     ($from:expr, $to:expr, $from_size:expr, $to_size:expr) => {
@@ -134,4 +127,4 @@ macro_rules! rename_file {
     };
 }
 
-pub(crate) use {list_entries, rename_file, sync_data, sync_file};
+pub(crate) use {rename_file, sync_data, sync_file};
