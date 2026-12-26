@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the processor's number is in its own file.
+-- Changed by the Rattled project: the processor's number and its jump are in its own file.
 
 pub from Rattle.link.types use
     code-MACHINE, contents-PADDING, elf-BUILD_ID_OFFSET, elf-BUILD_ID_VALUE_OFFSET,
@@ -20,7 +20,7 @@ pub from Rattle.link.types use
     elf-format-SHT_STRTAB, elf-format-SHT_SYMTAB, elf-format-STB_GLOBAL, elf-format-STT_FUNC,
     elf-format-STT_OBJECT, elf-format-SYMBOL_BYTES, elf-sections-DYNSTR_INDEX,
     elf-sections-DYNSYM_INDEX, elf-sections-SECTION_COUNT, elf-sections-SHSTRTAB_INDEX,
-    elf-sections-STRTAB_INDEX, elf-symbols-USUAL_NAME_BYTES, relink-image-JUMP_OPCODE,
+    elf-sections-STRTAB_INDEX, elf-symbols-USUAL_NAME_BYTES,
     relink-image-LOAD_ALIGNMENT, relink-image-SLOT_ALIGNMENT, relink-spare-CODE, relink-spare-DATA,
     relink-spare-FIRST_SYMBOL, relink-spare-POINTERS, relink-spare-SLOTS, relink-spare-ZEROS,
     relink-uses-FILTER_WORDS, section-MAX_FOOTPRINT, section-OVERHEAD_BYTES, section-PAGE_BYTES,

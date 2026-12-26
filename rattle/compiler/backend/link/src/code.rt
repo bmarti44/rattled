@@ -5,7 +5,7 @@
 
 ghost { from Rattle.link.specs.Code use far_code, has_whole_words };
 
-use object::{Code, Contents, Symbol};
+use object::{Code, Contents, Field, Symbol};
 
 /// The processor's number in an ELF file.
 pub const MACHINE: u16 = 62;
@@ -28,4 +28,11 @@ pub fn far_code(code: &Code) -> Code
     ensures { result ≡ far_code code.now }
 {
     code.with_stubs()
+}
+
+/// A jump at `from` to `to`, or `None` if it can't reach that far: `jmp`, with a distance of four bytes.
+pub fn jump(from: u64, to: u64) -> Option<Vec<u8>> {
+    let mut bytes = vec![0xe9];
+    bytes.extend_from_slice(&Field::Near.value(from.wrapping_add(1), to).to_le_bytes());
+    Some(bytes)
 }
