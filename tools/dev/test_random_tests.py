@@ -119,15 +119,19 @@ class Pruning(unittest.TestCase):
 
     def test_rust_is_asked_first(self):
         def refusals(seed, text):
-            """Why lines went, if Rust refuses `a();`, and Rattle that and `b();`. Both refuse `d();` and don't say where."""
+            """Why lines went, if Rust refuses `a();`, and Rattle that and `b();`.
+
+            Both refuse `d();` and don't say where. Both refuse `e();`, and only Rattle says where.
+            """
 
             def step(command, folder):
                 lines = Path(folder, "cases.rs").read_text(encoding="utf-8").split("\n")
                 names = "a" if command[0] == "rustc" else "ab"
-                refused = [line for line in lines if re.match(f"[{names}d]\\(\\);", line)]
+                refused = [line for line in lines if re.match(f"[{names}de]\\(\\);", line)]
                 if not refused or (command[0] == "rustc" and "cases" not in command):
                     return ""
-                at = lines.index(random_tests.RUN_END if refused[0] == "d();" else refused[0]) + 1
+                nowhere = ("d();", "e();") if command[0] == "rustc" else ("d();",)
+                at = lines.index(random_tests.RUN_END if refused[0] in nowhere else refused[0]) + 1
                 if command[0] != "rustc":
                     return f"error: no\n --> cases.rt:{at}:1\n"
                 span = {"file_name": "cases.rs", "line_start": at, "is_primary": True, "expansion": None}
@@ -141,6 +145,8 @@ class Pruning(unittest.TestCase):
         text = "mod case1 { pub fn run() {\na();\nb();\nc();\n} }\n"
         self.assertEqual(refusals(4, text), {"Rust: no": 1, "Only Rattle: no": 1})
         self.assertEqual(refusals(5, text), {"Rattle: no": 2})
+        text_that_rust_refused = text.replace("b();", "e();\nb();")
+        self.assertEqual(refusals(4, text_that_rust_refused), {"Rust: no": 1, "Rattle: no": 1, "Only Rattle: no": 1})
         for seed in (4, 5):
             with self.assertRaisesRegex(random_tests.Stuck, "^.'Rattle refused it"):
                 refusals(seed, text.replace("c();", "d();"))

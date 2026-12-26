@@ -317,13 +317,13 @@ def blamed_lines(program, report):
     return lines & {(Path(file).stem, line - 1) for file, line in refused_lines(report)}
 
 
-def blank_refused(program, report):
+def blank_refused(program, report, ours="Rattle"):
     if "#[allow(unproved_code)]" in report:  # Else each line with unsafe code would go, and nothing would say so.
         raise Stuck("Rattle wants a proof of a line", report)
     blamed = blamed_lines(program, report)
     if not blamed:
         raise Stuck("refused" if report.startswith("{") else "Rattle refused it and named none of its lines", report)
-    program.refusals.update(errors_said(report, "Only Rattle" if program.rust_first else "Rattle"))
+    program.refusals.update(errors_said(report, ours))
     for name, index in blamed:
         program.blank(name, index)
 
@@ -390,10 +390,12 @@ class Compilers:
             report = next(reports, "")
             if not report:
                 break
+            # Asked first, Rust took all of this text if the first report is Rattle's.
+            ours = "Only Rattle" if program.rust_first and not report.startswith("{") else "Rattle"
             if not blamed_lines(program, report):  # Another may name one. If none does, Rattle's counts, which is kept.
                 ranks = {it: (bool(blamed_lines(program, it)), not it.startswith("{")) for it in (report, *reports)}
                 report = max(ranks, key=ranks.get)
-            blank_refused(program, report)
+            blank_refused(program, report, ours)
 
         rest = [self.build(topic, way) for way in ways_to_run(topic) if way in BUILDS]
         for name, others in needs.items():
