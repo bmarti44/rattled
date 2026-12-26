@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a step loads only the newest crate's indexes.
 
 -- The steps of `stage0.sh`. Each runs in a process of its own, and prints a value for later ones.
 
@@ -82,11 +83,15 @@ pub record Part : Type 0 where
   pub modules : List (Id × List NameBinding)  -- those of the parts before, as they are now
   pub pending : List Pending
 
+-- A crate's own items, whose ids start at `count`.
+pub record Own : Type 0 where
+  pub count : ℕ
+  pub items : Delayed (Trie Item)
+
 pub record Named : Type 0 where
   pub failures : List Failure
-  pub count : ℕ
-  pub own : Delayed (Trie Item)
-  pub indexes : Delayed Items
+  pub own : Own
+  pub indexes : Delayed Items  -- of this crate and all before it
 
 abbrev Naming : Type 0
 Naming = Option Id × List Pending × Items
@@ -153,14 +158,12 @@ abbrev saved : (earlier : Items) → Result Items → Named
 saved earlier result = elim (result tt) [
   | accepted (items, _) ↦ record {
     failures = [];
-    count = earlier.count;
-    own = λ _. items.table;
+    own = record { count = earlier.count; items = λ _. items.table };
     indexes = λ _. record items { table = empty; earlier = λ _. no_item };
   }
   | refused why ↦ record {
     failures = [ why ];
-    count = 0;
-    own = λ _. empty;
+    own = record { count = 0; items = λ _. empty };
     indexes = λ _. no_items earlier.limits earlier.effort;
   }
 ]
@@ -196,15 +199,15 @@ import_crate earlier crate files parts = saved earlier (with_imports earlier cra
 abbrev pub finish_crate : Items → (imported : Named) → Named
 finish_crate earlier it = saved earlier (
     add_headers header_if_any earlier earlier.count
-      (record (it.indexes tt) { table = it.own tt; earlier = earlier.earlier }))
+      (record (it.indexes tt) { table = it.own.items tt; earlier = earlier.earlier }))
 
-abbrev pub then_named : (Id → Item) → Named → Id → Item
-then_named earlier named =
-    let own = named.own tt in
-    λ id. elim (id < named.count) [ true ↦ earlier id | false ↦ get_or (at own id) 0 no_item ]
+abbrev pub then_named : (Id → Item) → Own → Id → Item
+then_named earlier own =
+    let items = own.items tt in
+    λ id. elim (id < own.count) [ true ↦ earlier id | false ↦ get_or (at items id) 0 no_item ]
 
-abbrev pub items_of : (Id → Item) → (last : Named) → Items
-items_of every last = record (last.indexes tt) { earlier = every }
+abbrev pub items_of : (Id → Item) → (newest : Delayed Items) → Items
+items_of every newest = record (newest tt) { earlier = every }
 
 abbrev weight : Item → ℕ
 weight it = 5 * length it.generics.bounds ^ 2 + elim it.kind [

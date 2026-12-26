@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a step loads only the newest crate's indexes.
 
 # stage0.sh --unproved CRATES OUTPUT: compiles crates to an executable, with nothing but antt.
 #
@@ -111,11 +112,21 @@ export -f with_strings step bytes texts parse
 echo "syntax: $(ls Syntax*.list | wc -l) batches" >&2
 ls Syntax*.list | sed 's/\.list$//' | each parse
 
+# named NAME [MODULE...]: like `step`, for a crate's `Named`. Its indexes cover all crates before it too, so only the
+# newest are of use, and they get a module of their own.
+named() {
+  evaluate "Named_$1" Named "${@:2}"
+  tr -d '\n' < "Named_$1" |
+    sed 's/ {s = [^{}]*}//g; s/^record {failures = \[\]; own = //; s/; indexes = /\n/; s/}$//' > "Halves_$1"
+  head -n 1 "Halves_$1" | with_strings | define "Crate_$1" Own
+  tail -n 1 "Halves_$1" | define "Indexes_$1" 'Delayed Items'
+}
+
 # Names, a crate at a time.
 limits="(record { max_type_depth = ${MAX_TYPE_DEPTH:-DEFAULT_TYPE_DEPTH} })"
 effort="(record { search_depth = ${SEARCH_DEPTH:-DEFAULT_SEARCH_DEPTH};
   max_macro_depth = ${MAX_MACRO_DEPTH:-DEFAULT_MACRO_DEPTH} })"
-every='(λ _. no_item)' items="(no_items $limits $effort)" crates=()
+every='(λ _. no_item)' items="(no_items $limits $effort)" crates=() indexes=
 while read -r name root dependencies || [ "$name" ]; do
   echo "names: $name" >&2
   syntax=$(ls Syntax???_"$name".list | sed 's/\.list$//') parts=
@@ -125,22 +136,22 @@ while read -r name root dependencies || [ "$name" ]; do
   # Expanding all of a crate's own macros in one process may take too much memory.
   if grep -qs macro_rules! "pieces/$name".*; then
     for ((part = 1; ; part++)); do
-      echo "read_part 600 $crate ($(list $parts))" | step "Part${part}_$name" Part $syntax $parts "${crates[@]}"
+      echo "read_part 600 $crate ($(list $parts))" | step "Part${part}_$name" Part $syntax $parts "${crates[@]}" $indexes
       parts+=" Part${part}_$name"
       ! grep -q '^record {failures = \[\]; unread = none' "Part${part}_$name" || break
     done
   fi
   if (($(cat "pieces/$name".* | wc -c) < 400000)); then
-    echo "name_crate $crate ($(list $parts))" | step "Crate_$name" Named $syntax $parts "${crates[@]}"
+    echo "name_crate $crate ($(list $parts))" | named "$name" $syntax $parts "${crates[@]}" $indexes
   else
-    echo "import_crate $crate ($(list $parts))" | step "Imported_$name" Named $syntax $parts "${crates[@]}"
-    echo "finish_crate $items Imported_$name" | step "Crate_$name" Named "Imported_$name" "${crates[@]}"
+    echo "import_crate $crate ($(list $parts))" | step "Imported_$name" Named $syntax $parts "${crates[@]}" $indexes
+    echo "finish_crate $items Imported_$name" | named "$name" "Imported_$name" "${crates[@]}" $indexes
   fi
 
-  crates+=("Crate_$name")
-  every="(then_named $every Crate_$name)" items="(items_of $every Crate_$name)"
+  crates+=("Crate_$name") indexes=Indexes_$name
+  every="(then_named $every Crate_$name)" items="(items_of $every $indexes)"
 done < "$manifest"
-echo "$items" | define Every Items "${crates[@]}"
+echo "$items" | define Every Items "${crates[@]}" $indexes
 
 # MIR, in batches of items.
 translate() {
@@ -160,8 +171,8 @@ while read -r name root dependencies || [ "$name" ]; do
   for crate in "${crates[@]}"; do
     if [[ $wanted = *" $crate "* ]]; then every="(then_named $every $crate)" below[$name]+=" $crate"; fi
   done
-  echo "items_of $every Crate_$name" | define "Seen_$name" Items ${below[$name]}
-  starts[$(head -c 200 "Crate_$name" | sed -En '1s/^[^=]*= \[\]; count = ([0-9]+).*/\1/p')]=$name
+  echo "items_of $every Indexes_$name" | define "Seen_$name" Items ${below[$name]} "Indexes_$name"
+  starts[$(head -c 200 "Halves_$name" | sed -En 's/^record \{count = ([0-9]+).*/\1/p')]=$name
 done < "$manifest"
 
 for ((i = 1; i < ${#cuts[@]}; i++)); do
