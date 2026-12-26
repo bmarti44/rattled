@@ -36,9 +36,13 @@ pub const SYS_CLONE: u16 = 56;
 
 pub const SYS_FORK: u16 = 57;
 
+pub const SYS_EXECVE: u16 = 59;
+
 pub const SYS_EXIT: u16 = 60;
 
 pub const SYS_FCNTL: u16 = 72;
+
+pub const SYS_CHDIR: u16 = 80;
 
 pub const SYS_GETRLIMIT: u16 = 97;
 
@@ -49,6 +53,8 @@ pub const SYS_FUTEX: u16 = 202;
 pub const SYS_CLOCK_GETTIME: u16 = 228;
 
 pub const SYS_EXIT_GROUP: u16 = 231;
+
+pub const SYS_DUP3: u16 = 292;
 
 pub const SYS_PWRITEV2: u16 = 328;
 

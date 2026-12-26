@@ -30,7 +30,7 @@ use object::{Code, Marker, Runtime, Symbol};
 /// joins its thread group, so that an exit or an abort ends them all.
 const CLONE_FLAGS: i32 = 0x5_0f00;
 
-const SIGPIPE: i32 = 13;
+pub const SIGPIPE: i32 = 13;
 
 /// Room at the top of a stack for the return address of the thread's first call, with padding.
 pub const ENTRY_BYTES: i32 = 16;

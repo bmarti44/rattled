@@ -1,0 +1,141 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! PATH FOLDER COPIES PROGRAM ARGUMENT...: links a program that starts another one, and writes it to the path.
+//! COPIES is a text such as `3:1 3:2`, by which descriptors 1 and 2 become copies of 3. What it starts also gets
+//! one variable, and the folder if that isn't empty. An error goes to descriptor 4. It ends as the other program
+//! does.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use assembler::Instruction::{Alu, Lea, Mov, Ret, ShiftImm, Store, Syscall};
+use assembler::Register::{R10, Rax, Rcx, Rdi, Rdx, Rsi, Rsp};
+use assembler::RelativeOp::{Call, LoadAddress};
+use assembler::Source::{Imm, Mem, Reg};
+use assembler::{Address, AluOp, Assembler, ShiftOp, Width};
+use base::{ItemId, Name};
+use object::{Contents, Data, Declaration, Definition, Object, Pointer, Runtime, Symbol};
+use pool::Pool;
+use runtime::RuntimeConfig;
+
+const SYS_WAIT4: i32 = 61;
+
+const SYS_FCNTL: i32 = 72;
+
+const F_SETFD: i32 = 2;
+
+const FD_CLOEXEC: i32 = 1;
+
+#[unconfined]
+fn main() {
+    let arguments: Vec<String> = std::env::args().collect();
+    let copies: Vec<u8> = arguments[3].split([' ', ':']).filter_map(|it| it.parse().ok()).collect();
+    let block = block(&arguments[2], &copies, &arguments[4..]);
+    let definitions = vec![define("main", parent()), define("block", block)];
+    let objects = vec![
+        runtime::object(
+            declare("main"),
+            &runtime::Calls::all(),
+            &runtime::Fills::new(),
+            RuntimeConfig::new(4096),
+            4096
+        ),
+        Object::new(definitions, Vec::new()),
+    ];
+    let file = link::link(&objects, &Pool::new(1)).expect("the program links");
+    std::fs::write(&arguments[1], file.to_vec()).expect("there is room");
+}
+
+/// Starts the program and waits for it.
+fn parent() -> Contents {
+    let mut asm = Assembler::new();
+    let status = Address { base: Rsp, offset: -8 };
+
+    // Only the copy is to stay open in the other program.
+    asm.emit(Mov(Rdi, Imm(3)));
+    asm.emit(Mov(Rsi, Imm(F_SETFD)));
+    asm.emit(Mov(Rdx, Imm(FD_CLOEXEC)));
+    asm.emit(Mov(Rax, Imm(SYS_FCNTL)));
+    asm.emit(Syscall);
+
+    asm.refer(LoadAddress(Rdi), symbol("block"));
+    asm.emit(Mov(Rsi, Imm(1)));
+    asm.refer(Call, Symbol::Runtime(Runtime::SystemCall(ItemId::root("start_process"))));
+
+    // This stays if there is no child to wait for.
+    asm.emit(Mov(Rcx, Imm(99)));
+    asm.emit(Store(Width::Bits64, status, Rcx));
+    asm.emit(Mov(Rdi, Reg(Rax)));
+    asm.emit(Lea(Rsi, status));
+    asm.emit(Mov(Rdx, Imm(0)));
+    asm.emit(Mov(R10, Imm(0)));
+    asm.emit(Mov(Rax, Imm(SYS_WAIT4)));
+    asm.emit(Syscall);
+
+    // Either the signal that ended the child or, 8 bits higher, its status is 0.
+    asm.emit(Mov(Rax, Mem(status)));
+    asm.emit(Mov(Rcx, Reg(Rax)));
+    asm.emit(ShiftImm(ShiftOp::Shr, Rcx, 8));
+    asm.emit(Alu(AluOp::Add, Rax, Reg(Rcx)));
+    asm.emit(Ret);
+    Contents::Code(asm.finish_short())
+}
+
+/// What `start_process` gets: the words that `process.rt` explains, the pairs, the two lists, and the strings.
+/// Two of the copies' numbers make a pair.
+fn block(folder: &str, copies: &[u8], arguments: &[String]) -> Contents {
+    let pairs = 88;
+    let list = pairs + 8 * copies.len();
+    let environment = list + 8 * (arguments.len() + 1);
+    let strings = environment + 16;
+
+    let mut text = Vec::new();
+    let mut pointers = vec![
+        inside(0, strings + add(&mut text, &arguments[0])),
+        inside(8, list),
+        inside(16, environment),
+    ];
+    if !folder.is_empty() {
+        pointers.push(inside(24, strings + add(&mut text, folder)));
+    }
+    pointers.push(inside(32, pairs));
+    for (index, argument) in arguments.iter().enumerate() {
+        pointers.push(inside(list + 8 * index, strings + add(&mut text, argument)));
+    }
+    pointers.push(inside(environment, strings + add(&mut text, "COLOR=blue")));
+
+    let mut bytes = vec![0; strings];
+    bytes[40] = (copies.len() / 2) as u8;
+    bytes[48] = 4;
+    for (index, copy) in copies.iter().enumerate() {
+        bytes[pairs + 8 * index] = *copy;
+    }
+    bytes.append(&mut text);
+    Contents::Constant(Data::new(bytes, pointers, 8))
+}
+
+/// Adds a string with a zero byte at its end, and gives where it starts.
+fn add(text: &mut Vec<u8>, string: &str) -> usize {
+    let start = text.len();
+    text.extend_from_slice(string.as_bytes());
+    text.push(0);
+    start
+}
+
+/// The block's word at `offset` is the address of its byte at `target`.
+fn inside(offset: usize, target: usize) -> Pointer {
+    Pointer::new(offset as u64, symbol("block"), target as u64)
+}
+
+fn symbol(name: &str) -> Symbol {
+    Symbol::Static(ItemId::root(name))
+}
+
+fn declare(name: &str) -> Declaration {
+    Declaration::new(symbol(name), Name::new(name), Vec::new())
+}
+
+fn define(name: &str, contents: Contents) -> Definition {
+    Definition::new(declare(name), contents)
+}

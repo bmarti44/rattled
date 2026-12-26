@@ -12,7 +12,7 @@ from Rattle.assembler.specs.Assembler use
 from Rattle.assembler.types use
     Above, Add, Alu, Below, BelowOrEqual, Bits32, Bits64, Bits8, Call, CallIndirect, Cmov, Cmp,
     CompareSwap, Div, Equal, Imm, Jump, JumpIf, Lea, Less, LoadAddress, Locked, Mem, Mov, MovAbs,
-    NotEqual, R10, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Ret, Rsi, Rsp,
+    NotEqual, R10, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Reg, Ret, Rsi, Rsp,
     ShiftImm, Shl, Shr, Store, Sub, Swap, Syscall, Ud2, ZeroExtend, instruction-Address as Address,
     instruction-Register as Register
 from Rattle.object.types use
@@ -183,9 +183,73 @@ ReportCode =
 
 -- ## Processes
 
--- The theorem says nothing of what the child does.
-abbrev pub ChildCode : Fragment
-ChildCode = Is Ud2
+-- The theorem says nothing of what the child does. `rbx` has the block's address.
+abbrev pub LoadsWord : Register → (offset : ℤ) → Fragment
+LoadsWord register offset = Is (Mov register (Mem (offset_from Rbx offset)))
+
+abbrev pub ResetsSignals : Fragment
+ResetsSignals =
+    Is (Mov Rdi (Imm (pos 2)))
+    ▹ Is (Lea Rsi (offset_from Rbx (pos 56)))
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ Is (Mov R10 (Imm (pos 8)))
+    ▹ Calls 14
+    ▹ Is (Mov Rdi (Imm (pos 13)))
+    ▹ Calls 13
+
+abbrev pub CopiesDescriptor : (failed : Label) → Fragment
+CopiesDescriptor failed =
+    Is (Mov Rdi (Mem (offset_from R12 (pos 0))))
+    ▹ Is (Mov Rsi (Mem (offset_from R12 (pos 8))))
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ Calls 292
+    ▹ JumpsIfFailed failed
+
+abbrev pub CopiesDescriptors : (failed : Label) → Fragment
+CopiesDescriptors failed = WithLabel λ next. WithLabel λ done.
+    LoadsWord R12 (pos 32)
+    ▹ LoadsWord R13 (pos 40)
+    ▹ Binds next
+    ▹ Is (Alu Cmp R13 (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ CopiesDescriptor failed
+    ▹ Is (Alu Add R12 (Imm (pos 16)))
+    ▹ Is (Alu Sub R13 (Imm (pos 1)))
+    ▹ RefersToLabel Jump next
+    ▹ Binds done
+
+abbrev pub EntersFolder : (failed : Label) → Fragment
+EntersFolder failed = WithLabel λ done.
+    LoadsWord Rdi (pos 24)
+    ▹ Is (Alu Cmp Rdi (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ Calls 80
+    ▹ JumpsIfFailed failed
+    ▹ Binds done
+
+abbrev pub ReportsError : Fragment
+ReportsError =
+    Is (Store Bits64 (offset_from Rsp (negsuc 7)) Rax)
+    ▹ LoadsWord Rdi (pos 48)
+    ▹ Is (Lea Rsi (offset_from Rsp (negsuc 7)))
+    ▹ Is (Mov Rdx (Imm (pos 8)))
+    ▹ Calls 1
+    ▹ Is (Mov Rdi (Imm (pos 127)))
+    ▹ Calls 231
+    ▹ Is Ud2
+
+abbrev pub BecomesProgram : Fragment
+BecomesProgram = WithLabel λ failed.
+    Is (Mov Rbx (Reg Rdi))
+    ▹ ResetsSignals
+    ▹ CopiesDescriptors failed
+    ▹ EntersFolder failed
+    ▹ LoadsWord Rdi (pos 0)
+    ▹ LoadsWord Rsi (pos 8)
+    ▹ LoadsWord Rdx (pos 16)
+    ▹ Calls 59
+    ▹ Binds failed
+    ▹ ReportsError
 
 abbrev pub LeavesChild : Label → Fragment
 LeavesChild child =
@@ -193,7 +257,7 @@ LeavesChild child =
     ▹ RefersToLabel (JumpIf Equal) child
     ▹ Is Ret
     ▹ Binds child
-    ▹ ChildCode
+    ▹ BecomesProgram
 
 abbrev pub StartProcessCode : Fragment
 StartProcessCode = WithLabel λ child. Calls 57 ▹ LeavesChild child
