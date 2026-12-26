@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 //! Linking parts.
 
@@ -12,7 +13,7 @@ ghost { use Rattle.specializing.specs.Internal.Files as spec };
 ghost {
   from Rattle.specializing.specs.Internal.Parts use AreJoined, IsLinked, IsLinkedBeside, IsPart
 };
-ghost { from Rattle.x64_linking.specs.Foreign use HoldsForeign };
+ghost { from Rattle.linked.specs.Foreign use HoldsForeign };
 ghost { from RattleLemmas.Results use IfOk };
 ghost { from RattleMirOptimizer.Foreign use Foreign, IsTame };
 

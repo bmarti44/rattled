@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- From what compiling a function ensures, to what the linked program needs of it.
 
@@ -28,6 +29,8 @@ from Rattle.codegen.specs.Lemmas.Parts.Scoping use are_listed, holds_scope, scop
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.layout.specs.Layouts use IsFor
 from Rattle.layout.specs.Types.Layouts use Layouts
+from Rattle.linked.specs.Objects use
+    Defines, DefinesCode, DefinesLabel, HasOwnTables, system_call_id
 from Rattle.mir.specs.Items use function_of, generics_of, written_function_of
 from Rattle.mir.specs.Meaning use ty_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
@@ -49,8 +52,6 @@ from Rattle.x64_backend.specs.Inputs use signature_for
 from Rattle.x64_backend.specs.Lemmas.Functions use is_plan_for, keeps_header
 from Rattle.x64_backend.specs.Thunks use AreCovered, IsThunkFor
 from Rattle.x64_backend.types use function-Compiled as Compiled, signature-Signatures as Signatures
-from Rattle.x64_linking.specs.Objects use
-    Defines, DefinesCode, DefinesLabel, HasOwnTables, system_call_id
 use Rattle.x64_refinement.specs.Convention
 from Rattle.x64_refinement.specs.Internal.Frame use Nest, Plan
 from Rattle.x64_refinement.specs.Internal.Layouts use shapes_of

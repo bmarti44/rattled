@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 //! The definitions of a program's `asm fn`s, for the link. `specs/Assembly.antt` has the premise.
 
@@ -8,7 +9,7 @@
 #![never_panics]
 
 ghost { from Rattle.x64_assembly.specs.Assembly use IsAssembled, IsDefinitionOf };
-ghost { from Rattle.x64_linking.specs.Foreign use HoldsForeign };
+ghost { from Rattle.linked.specs.Foreign use HoldsForeign };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleRoutines.Verified use trees_of };
 

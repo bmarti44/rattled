@@ -1,17 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: part of the crate `linked`, which came out of `x64_linking`.
 
 -- All that the driver has to show of the objects that it links.
 
 from Prim.Native.Nat use ℕ
 from Rattle.link.specs.Link use definitions_of, local_ids
+from Rattle.linked.specs.Fills use HoldsFills, holes_of
+from Rattle.linked.specs.Foreign use HoldsForeign
+from Rattle.linked.specs.Objects use Choices, FitsBackend, HoldsCode, system_call_id
+from Rattle.linked.specs.Statics use HoldsStatics
 from Rattle.object.specs.Object use Object
+from Rattle.object.specs.Symbol use entry_of
 from Rattle.runtime.specs.Object use IsRuntime
-from Rattle.runtime_theory.specs.Built use entry_of
-from Rattle.x64_linking.specs.Fills use HoldsFills, holes_of
-from Rattle.x64_linking.specs.Foreign use HoldsForeign
-from Rattle.x64_linking.specs.Objects use Choices, FitsBackend, HoldsCode, system_call_id
-from Rattle.x64_linking.specs.Statics use HoldsStatics
 from Rattle.x64_refinement.specs.Convention use reserved_stack
 use RattleBehavior.Behavior
 from RattleDenotation.Operations use call

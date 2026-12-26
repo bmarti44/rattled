@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- What a build of some crates ensures of the functions that it changed. It can't see the rest.
 
@@ -10,13 +11,13 @@ from Rattle.codegen.specs.Internal.Index use Every, IsDeclaredBy
 from Rattle.codegen.specs.Internal.Scopes use mentions_in
 from Rattle.codegen.types use unit-Named as Named
 from Rattle.folded.specs.Listed use AreAmong
+from Rattle.linked.specs.Objects use Choices, DefinesDescriptor, HoldsFunction
 from Rattle.mir.specs.Items use function_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Written-Function
 from Rattle.object.specs.Object use Definition
 from Rattle.specializer_passes.specs.Uses use ShowsUses
 use Rattle.table_linking.specs.Objects as Tables
-from Rattle.x64_linking.specs.Objects use Choices, DefinesDescriptor, HoldsFunction
 from RattleDenotation.Program use Program
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Syntax use Function, FunctionId, FunctionRef, GenericArg

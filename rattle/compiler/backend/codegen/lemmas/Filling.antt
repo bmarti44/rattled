@@ -1,16 +1,17 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- The holes of a program's definitions.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.codegen.specs.Internal.Fills use AreHolders, HasAdded
 from Rattle.codegen.specs.Lemmas.Lists use in_back, in_either, in_front, seen_next
+from Rattle.linked.specs.Fills use hole_for, holes_among, holes_of
 from Rattle.object.specs.Object use Definition
 from Rattle.object.types use
     contents-Pointer as Pointer, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Routines use Hole
-from Rattle.x64_linking.specs.Fills use hole_for, holes_among, holes_of
 from Rattle.x64_refinement.specs.Internal.StaticDefinitions use with_pointers
 from Rattle.x64_refinement.specs.Internal.Statics use Reference, is_table, tables_among
 from RattleLemmas.Lists use flat_map

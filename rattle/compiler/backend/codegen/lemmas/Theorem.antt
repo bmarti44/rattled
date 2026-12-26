@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- The definitions of a program's items, linked with the runtime, are an executable of that program.
 
@@ -37,6 +38,9 @@ from Rattle.link.specs.Link use CanLink, definitions_of, local_ids
 from Rattle.link.specs.Loading use IsStaticPie, WhenLoaded, file_of
 from Rattle.link.specs.Memory use HasProgram
 from Rattle.link.specs.Stubs use as_linked
+from Rattle.linked.specs.Foreign use HoldsForeign
+from Rattle.linked.specs.Lemmas.Foreign use holds_among_more, holds_no_foreign
+from Rattle.linked.specs.Objects use DefinesRoutine
 from Rattle.linux.specs.Executable use IsCompiledFrom, IsExecutableOf
 use Rattle.linux.specs.Internal.Executable as Backend
 from Rattle.linux.specs.Lemmas.Claim use executable_meets_claim
@@ -44,13 +48,10 @@ from Rattle.linux.specs.Lemmas.Instances use with_no_instances
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.object.specs.Object use Definition, Object
+from Rattle.object.specs.Symbol use entry_of
 from Rattle.object.types use
     symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
-from Rattle.runtime_theory.specs.Built use entry_of
-from Rattle.x64_linking.specs.Foreign use HoldsForeign
-from Rattle.x64_linking.specs.Lemmas.Foreign use holds_among_more, holds_no_foreign
 from Rattle.x64_linking.specs.Lemmas.Theorem use objects_run_with_copies
-from Rattle.x64_linking.specs.Objects use DefinesRoutine
 use Rattle.x64_refinement.specs.Internal.Frame
 from RattleBehavior.Behavior use Source
 from RattleBehavior.Budget use RuntimeConfig

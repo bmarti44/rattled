@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`.
 
 -- Code from a backend that the caller supplies is the code of its function.
 
@@ -8,6 +9,7 @@ from Rattle.codegen.specs.Internal.Backend use IsOptimized
 from Rattle.codegen.specs.Internal.Code use IsCode, IsCodeWith, Known
 from Rattle.codegen.specs.Internal.Reprs use CoversSignature, EachHasRepr
 from Rattle.layout.specs.Types.Layouts use Layouts
+from Rattle.linked.specs.Lemmas.Optimized.Compiling use right_code_runs
 from Rattle.mir.specs.Items use function_of, generics_of, written_function_of
 from Rattle.mir.specs.Meaning use ty_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Written-Function
@@ -19,7 +21,6 @@ from Rattle.x64_backend.specs.Inputs use AreFrom
 from Rattle.x64_backend.specs.Lemmas.Functions use keeps_header
 from Rattle.x64_backend.specs.Thunks use AreCovered
 from Rattle.x64_backend.types use function-Compiled as Compiled, signature-Signatures as Signatures
-from Rattle.x64_linking.specs.Lemmas.Optimized.Compiling use right_code_runs
 from Rattle.x64_refinement.specs.Internal.Frame use Plan
 from Rattle.x64_refinement.specs.Internal.Layouts use shapes_of
 from Rattle.x64_refinement.specs.Internal.Thunk use HaveReprs

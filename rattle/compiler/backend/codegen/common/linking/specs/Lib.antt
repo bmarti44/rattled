@@ -1,9 +1,5 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what every target shares is in the crate `linked`.
 
-pub mod Objects
-pub mod Foreign
-pub mod Program
-pub mod Statics
-pub mod Fills
 pub mod Lemmas
