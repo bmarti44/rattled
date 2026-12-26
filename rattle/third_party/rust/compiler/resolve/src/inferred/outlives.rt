@@ -32,7 +32,7 @@ use types::{
 };
 use walk::{Distinct, Preorder};
 
-/// Gives a function, and the items that come with it, the bounds that its signature implies. It has its impl's.
+/// Gives a function, and the items that come with it, the bounds that its signature and its impl imply.
 pub(crate) fn with_implied_lifetimes(
     definitions: &Definitions,
     function: Item,
@@ -48,7 +48,7 @@ pub(crate) fn with_implied_lifetimes(
           × HaveTheirTraits definitions.now.items it.1)
     }
 {
-    let mut inherited = Vec::new();
+    let mut inherited = only_implied_by_impl(definitions, &function)?;
     add_static_parameters(definitions.items(), &function, &mut inherited);
     let (own, others) = with_signatures(definitions, function, unwritten)?;
     let own = with_needed_bounds(definitions, &own, &[])?.unwrap_or(own);
@@ -77,6 +77,39 @@ fn each_with_all(list: &[Item], bounds: &[Outlives]) -> Vec<Item>
     all
 }
 
+/// What an inherent impl's type implies, and the signature doesn't. Callers then have to show it.
+fn only_implied_by_impl(
+    definitions: &Definitions,
+    function: &Item,
+) -> Result<Vec<Outlives>, Error> {
+    if let ItemKind::Function(signature) = function.kind()
+        && signature.receiver().is_none()
+        && let Owner::Impl(id) = signature.owner()
+        && let Some(owner) = definitions.items().find(id)
+        && !owner.generics().lifetimes().is_empty()
+    {
+        let mut missing = implied_by_impl(definitions, owner)?;
+        let shown = implied_by(definitions, function, false)?;
+        let count = owner.generics().parameters().len();
+        missing.retain(|bound| is_among(*bound, count) && !shown.contains(bound));
+        return Ok(missing);
+    }
+    Ok(Vec::new())
+}
+
+fn implied_by_impl(definitions: &Definitions, owner: &Item) -> Result<Vec<Outlives>, Error> {
+    check_arities(definitions, owner)?;
+    let _table = owner.own_table();
+    match owner.kind() {
+        ItemKind::Impl(it) if it.implements().is_none() => Ok(required_by(
+            definitions.items(),
+            owner,
+            &[it.self_ty()],
+        )),
+        _ => Ok(Vec::new()),
+    }
+}
+
 /// With `struct S<T: 'static>`, taking or returning an `S<U>` implies `U: 'static`. The proof that drops
 /// one needs that bound in the contract.
 fn add_static_parameters(items: &Items, function: &Item, found: &mut Vec<Outlives>) {
@@ -85,6 +118,13 @@ fn add_static_parameters(items: &Items, function: &Item, found: &mut Vec<Outlive
         && stands_alone(items, signature.owner())
     {
         add_static_in(items, function.own_table(), signature.ty(), found);
+        if signature.receiver().is_none()
+            && let Owner::Impl(id) = signature.owner()
+            && let Some(owner) = items.find(id)
+            && let ItemKind::Impl(it) = owner.kind()
+        {
+            add_static_in(items, owner.own_table(), it.self_ty(), found);
+        }
     }
 }
 

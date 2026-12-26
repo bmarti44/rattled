@@ -11,7 +11,7 @@ from Rattle.resolve.crate.given {𝓁} use
     scope-generics-needed-impl-Scope-a-assume_outliving-given,
     scope-generics-needed-impl-Scope-a-has_outlives-given,
     scope-generics-needed-needing-given,
-    scope-generics-needed-with_needed_bounds-given
+    scope-generics-needed-impl-Scope-a-assume_all_needs-given
 from Rattle.resolve.specs.Scopes use Declares, IsOver, items_of
 from Rattle.resolve.specs.Terms use HasFirsts
 from Rattle.types.specs.Ranges use HasAll
@@ -55,11 +55,12 @@ scope-generics-needed-needing = record {
   loop-walk = λ now. HasFirsts now.item.now.table now.walk × HasFirsts now.item.now.table now.found;
 }
 
-abbrev pub scope-generics-needed-with_needed_bounds :
-    scope-generics-needed-with_needed_bounds-given {0}
-scope-generics-needed-with_needed_bounds = record {
+abbrev pub scope-generics-needed-impl-Scope-a-assume_all_needs :
+    scope-generics-needed-impl-Scope-a-assume_all_needs-given {0}
+scope-generics-needed-impl-Scope-a-assume_all_needs = record {
   loop-ty = λ now.
-      Declares now.scope-initial now.scope now.types-initial now.types
-      × HasAll now.types.table now.own.terms
-      × HasFirsts now.item.now.table now.ty-iterator;
+      Declares now.self-initial.old now.self.old now.types-initial.old now.types.old
+      × IsScope now.self.old
+      × HasAll now.types.old.table now.own.now.terms
+      × HasFirsts now.from.now.table now.ty-iterator;
 }

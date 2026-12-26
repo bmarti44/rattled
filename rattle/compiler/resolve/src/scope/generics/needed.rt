@@ -11,6 +11,7 @@ ghost { from Rattle.resolve.specs.Scopes use Declares, IsOver, IsReady, items_of
 ghost { from Rattle.resolve.specs.Terms use HasFirsts };
 ghost { from Rattle.types.specs.Closure.Closed use HasItsTraits, HasTraits };
 ghost { from Rattle.types.specs.Closure.Mentions use outliving, sort_of };
+ghost { from Rattle.types.specs.Ranges use HasAll };
 ghost { from Rattle.types.specs.Table use Has, HasAny };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Results use IfOk };
@@ -21,7 +22,7 @@ use crate::terms::{Arguments, names_outer_binder, trait_of};
 use crate::{Definitions, Error};
 use base::ItemId;
 use types::proved::Inference;
-use types::{Head, Item, ItemKind, Items, Lifetime, Outlives, Table, Ty};
+use types::{Head, Item, ItemKind, Items, Lifetime, Outlives, Owner, Table, Ty};
 use walk::Preorder;
 
 /// The item with these bounds too, or `None` if it has them. Of the types in `again` it takes all bounds, since
@@ -39,8 +40,13 @@ pub(crate) fn with_needed_bounds(
             (new.path.id ≡ item.now.path.id) × (sort_of new.kind ≡ sort_of item.now.kind)))
     }
 {
-    let needing = needing(definitions.items(), item, again);
-    if needing.is_empty() {
+    let items = definitions.items();
+    let of_item = needing(items, item, again, false);
+    let (outer, of_outer) = match unseen_impl(items, item) {
+        Some(outer) => (outer, needing(items, outer, &[], true)),
+        None => (item, Vec::new()),
+    };
+    if of_item.is_empty() && of_outer.is_empty() {
         return Ok(None);
     }
 
@@ -53,10 +59,8 @@ pub(crate) fn with_needed_bounds(
         generics.levels().len(),
         generics.parameters().len(),
     );
-    for (ty, is_all) in needing {
-        let whole = own.apply(&mut types, item.own_table(), ty);
-        scope.assume_needs(&mut types, whole, is_all);
-    }
+    scope.assume_all_needs(&mut types, &own, item, of_item);
+    scope.assume_all_needs(&mut types, &own, outer, of_outer);
 
     if types.take_flaw() {
         return Err(Error::Internal);
@@ -68,8 +72,23 @@ pub(crate) fn with_needed_bounds(
     Ok(Some(item.with_more_outlives(&types, &scope.outlives[known..])))
 }
 
-/// The types in its header that need more, each with whether all of its bounds count. Most items have none.
-fn needing(items: &Items, item: &Item, again: &[ItemId]) -> Vec<(Ty, bool)>
+/// The inherent impl of a constant or a function without a receiver, whose own header needn't name its type.
+fn unseen_impl<'a>(items: &'a Items, item: &Item) -> Option<&'a Item> {
+    let owner = match item.kind() {
+        ItemKind::Function(it) if it.receiver().is_none() => it.owner(),
+        ItemKind::Const(_) => item.constant()?.0,
+        _ => return None,
+    };
+    let Owner::Impl(id) = owner else {
+        return None;
+    };
+    let outer = items.find(id)?;
+    matches!(outer.kind(), ItemKind::Impl(it) if it.implements().is_none()).then_some(outer)
+}
+
+/// The types in its header that need more, each with whether all of its bounds count, as those of a `whole` one
+/// do. Most items have none.
+fn needing(items: &Items, item: &Item, again: &[ItemId], whole: bool) -> Vec<(Ty, bool)>
     ensures { HasFirsts item.now.table result }
 {
     let (table, mut found, mut walk) = (item.own_table(), Vec::new(), Preorder::empty());
@@ -77,7 +96,7 @@ fn needing(items: &Items, item: &Item, again: &[ItemId]) -> Vec<(Ty, bool)>
     match item.kind() {
         ItemKind::Function(it) => walk.enter_with(table.children_at(it.ty()), false),
         ItemKind::Impl(it) => match it.implements() {
-            None => walk.push((it.self_ty(), true)),
+            None => walk.push((it.self_ty(), whole)),
             Some(bound) if has_members(items, table.head_at(bound)) => walk.push((bound, false)),
             Some(_) => {}
         },
@@ -93,7 +112,7 @@ fn needing(items: &Items, item: &Item, again: &[ItemId]) -> Vec<(Ty, bool)>
         let head = table.head_at(ty);
         let is_all = from_all || matches!(head, Head::Named(id) if again.contains(&id));
         let needs_more = match head {
-            Head::Reference(_) => is_all,
+            Head::Reference(_) => whole,
             Head::Named(id) => items.find(id).is_some_and(|it| has_more(it, is_all)),
             _ => false,
         };
@@ -134,6 +153,24 @@ fn is_witness(head: Head) -> bool {
 }
 
 impl<'a> Scope<'a> {
+    fn assume_all_needs(
+        &mut self,
+        types: &mut Inference,
+        own: &Arguments,
+        from: &Item,
+        needing: Vec<(Ty, bool)>,
+    )
+        requires ready { IsReady self.old types.old }
+        requires own { HasAll types.old.table own.now.terms }
+        requires has { HasFirsts from.now.table needing }
+        ensures { Declares self.old self.new types.old types.new }
+    {
+        for (ty, is_all) in needing {
+            let whole = own.apply(types, from.own_table(), ty);
+            self.assume_needs(types, whole, is_all);
+        }
+    }
+
     fn assume_needs(&mut self, types: &mut Inference, whole: Ty, is_all: bool)
         requires ready { IsReady self.old types.old }
         requires has { Has types.old.table whole }
