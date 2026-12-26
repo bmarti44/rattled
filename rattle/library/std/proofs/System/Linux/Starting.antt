@@ -18,14 +18,13 @@ use Rattle.std.crate.goals {𝓁} as goals
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.System.Io.Steps {𝓁} use
     is_false, may_rest, shared_bytes, the_len, the_len_use, the_ptr, the_ptr_use
-from Rattle.std.crate.proofs.System.Linux.Attributes {𝓁} use holding
 from Rattle.std.crate.proofs.System.Linux.Rule {𝓁} use
-    all_shared, close_shared, lending_with, lent, open_shared, replied, sent_bytes, shifted, span
+    all_shared, close_shared, holding, lending_with, lent, open_shared, replied, sent_bytes, shifted, span
 from Rattle.std.crate.proofs.System.Linux.Steps {𝓁} use
     as_slice, each_after, measured, nth_lent, outlives_nth, plainly, slice_is
 use Rattle.std.crate.src
+from Rattle.std.specs.System.Chosen use IsCall, named, request
 from Rattle.std.specs.System.Io use Exchange
-from Rattle.std.specs.System.Linux use IsCall, request
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, ◌∗◌, ◌⊢◌
 from RattleContracts.Steps use implementing
 from RattleContracts.Steps {𝓁, 𝓁} use leaving
@@ -38,7 +37,6 @@ from RattleLanguage.Syntax use u8
 from RattleLanguage.Target use Target
 from RattleLanguage.Types use to_args
 from RattleLanguage.Value use Value
-from RattleLinuxSignatures.Signatures use named
 from RattleOwnership.Alive {𝓁} use alive
 from RattleOwnership.Builtin {𝓁} use HasBuiltins
 from RattleOwnership.Lifetime use Lifetime, ◌⊑◌

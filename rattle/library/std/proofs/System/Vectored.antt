@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what only Linux has is in `System.Linux.Vectored`.
 
 -- Reading and writing a list of buffers.
 
@@ -15,7 +16,6 @@ pub mod Methods
 pub mod Slices
 pub mod Transfers
 pub mod Offsets
-pub mod Flags
 pub mod Header
 pub mod Peers
 pub mod Sending
