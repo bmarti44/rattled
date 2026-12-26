@@ -1,0 +1,13 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a build for ARM64 says of its file.
+
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.base.specs.Text use Bytes
+from RattleBehavior.Behavior use Source
+from RattleInstances.Program use Instances
+
+-- It has code for the source, where descriptors may lead to these instances. That is less than on x86-64 Linux.
+abbrev pub RunsAs : Source → Instances → Bytes → Type 1
+RunsAs = HasCodeOf
