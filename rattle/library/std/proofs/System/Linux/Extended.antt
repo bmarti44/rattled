@@ -1,0 +1,12 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this was in `System.ByRules`.
+
+-- `statx`, which only Linux has.
+from RattleGenerated.Prelude use ThisTarget
+mod Extended {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.std.crate.needs {𝓁} as needs
+
+pub fs-extended-status-of_extended-requires : needs.fs-extended-status-of_extended-requires-goal
+fs-extended-status-of_extended-requires known = grind auto
