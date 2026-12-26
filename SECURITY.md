@@ -25,4 +25,4 @@ Record a new, undisclosed problem in the private report before starting work. Ke
 
 ## Supported versions
 
-Only the newest release gets fixes. There is no release yet, so for now that is the newest commit on `main`.
+Only the newest release gets fixes.

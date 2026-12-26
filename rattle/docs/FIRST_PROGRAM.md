@@ -10,7 +10,7 @@ You know Rust, and want to see what Rattle adds. This page takes one small funct
 
 You can stop after any of them. The first two need nothing that is new to you, and only the third needs a contract.
 
-You need `rattle-run`, which comes with a release, on x86-64 Linux. In a checkout, [its first lines](../rattle-run) say what it needs. Make a folder `midpoint` with an empty folder `src` in it, and run each command from the folder that holds `midpoint`.
+You need `rattle-run` on x86-64 Linux. [Installing a release](../../README.md#install) brings it. In a checkout, [its first lines](../rattle-run) say what it needs. Make a folder `midpoint` with an empty folder `src` in it, and run each command from the folder that holds `midpoint`.
 
 ## 1. It runs safely
 

@@ -1,7 +1,7 @@
-<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, verdict.sh, other tools, versions, and how long the bootstrap is silent. -->
+<!-- Changed by the Rattled project: the memory that the bootstrap takes, the processor, a program without proofs has checks, verdict.sh, other tools, releases, versions, and how long the bootstrap is silent. -->
 # Rattle
 
-This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
+This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, [install a release](../README.md#install) and then read [the guide](docs/GUIDE.md).
 
 ## How it works
 
@@ -40,7 +40,9 @@ Rattle is for programs whose machine code has to be what the proof is about. It 
 
 [A first program, in three stages](docs/FIRST_PROGRAM.md) goes from code that runs to code that is proved, with one small example.
 
-You will need Linux on an x86-64-v3 processor, 16 GiB of memory, about 10 GB of disk, network access, gcc, and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. [Build the compiler from source](#building-from-source), which takes four to six hours and also needs rustup, and then run the following from this folder.
+A release has `rattle-run`, which proves and runs a program of one crate without Bazel. A program with several crates goes into [a Bazel module of its own](tests/outside), which uses the installed release, and the release's folder stays as it is.
+
+To work in this folder, take a checkout. It needs Linux on x86-64-v3 (with AVX2, which the system has to allow), 16 GiB of memory, about 10 GB of disk, network access, gcc, and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. First [build the compiler from source](#building-from-source), which takes four to six hours and also needs rustup. Then run the following from this folder.
 
 ```sh
 echo hello | bazel run //tests/programs/cat   # prove a program that copies its input, and run it

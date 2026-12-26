@@ -40,10 +40,10 @@ A new public problem gets a row before anyone works on it. **For a security prob
 | "Proved" doesn't mean that the contract asks for the right thing | The most common technical criticism. No tool can tell, but each verdict says what it promises, [`--explain`](WORKING.md#seeing-what-the-code-does) shows what a clause means, and a `requires` that contradicts itself is refused where the prover finds it | `V8`, `V14`–`V17` | 3, 4 |
 | The guarantees are hard to find | [Summary and review guide](../rattle/docs/THREAT_MODEL.md), with a statement for each verdict | `M11` | 4 |
 | Nobody has read it all | About 13 million lines. Upstream's own record says that no person has read its new proof kernel (`antt/docs/soundness-record.md`) | `K1`, `K3`, `K5` | 1, 11 |
-| Upstream has no maintenance plan | Rattled has fixes, [private reporting](../SECURITY.md) and `--version`. Published releases and a maintenance record are still ahead | `M1`–`M5`, `M7`, `P9` | 1, 4, 11 |
+| Upstream has no maintenance plan | Rattled has fixes, [private reporting](../SECURITY.md) and signed releases. A record of maintenance is still ahead | `M1`–`M5`, `M7`, `P9` | 1, 4, 11 |
 | It ties users to Anthropic | It is Apache-2.0 and never calls home, but proofs are hard to write without an AI | `M12`, `V18`–`V20` | 4, 5 |
 | **Use** | | | |
-| It takes hours to build | A [development compiler](../rattle/docs/THREAT_MODEL.md#distribution-and-installation) is available. No user release yet | `D1`, `M3` | 1, 4 |
+| It takes hours to build | [A release](../README.md#install) installs in minutes, and only building the compiler yourself takes hours | `D1`, `M3` | 1, 4 |
 | It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
 | Real programs hit walls | Most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L2`, `L6`, `V18` | 5 |
 | It is hard to debug | No line numbers in debuggers, callers only with [a script for gdb](../rattle/docs/REFERENCE.md#why-did-it-stop-hang-or-take-so-long), and a proved program prints nothing when its stack overflows | `D9`, `R7`, `R13` | - |

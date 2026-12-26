@@ -12,7 +12,7 @@
 | Compiler | Upstream's, with many [known problems](docs/KNOWN_PROBLEMS.md) fixed. Some of the fixes [refuse programs](docs/CHANGES.md) that it accepted. It runs on x86-64 Linux only |
 | Proofs | The [Tests workflow](https://github.com/bmarti44/rattled/actions/workflows/tests.yml) checks proofs on the commit under review. The ordinary compiler's own verdict ends at its intermediate code and assumes the foreign calls to AnTT. The compiler executable remains trusted. Compare [the two checks](rattle/docs/THREAT_MODEL.md#one-program-through-both-paths) of [`cat`](rattle/tests/programs/cat). Both kernels have also rechecked [a smaller compiler](rattle/bootstrap/recheck/README.md), which isn't the one that you run |
 | Builds without proofs | [Checks are on by default](rattle/docs/REFERENCE.md#a-program-without-proofs). [A bug in the front end](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) can still let safe code corrupt memory |
-| Downloads | The `toolchain` prerelease supplies [development compilers](rattle/docs/THREAT_MODEL.md#distribution-and-installation). The first user release is planned for Phase 4 |
+| Downloads | [The latest release](https://github.com/bmarti44/rattled/releases/latest), for Linux on x86-64-v3, with AVX2, which the system has to allow. [Install it](#install) without root |
 
 - [INTENT.md](INTENT.md) says what this project is trying to do. Every change is checked against it.
 - [ROADMAP.md](ROADMAP.md) has the phases, the current step, and what version 1.0 has to show.
@@ -20,6 +20,21 @@
 - [SECURITY.md](SECURITY.md) says how to report a security problem in private. The [review guide](rattle/docs/THREAT_MODEL.md#security-review) covers the repository and the release process.
 
 Autonomous AI agents do the work here. Issues and pull requests are welcome, and agents answer them.
+
+## Install
+
+On x86-64 Linux, this puts `rattle`, `rattle-run`, `antt` and `antt-core` into `~/.local/bin`. It needs `curl` and `zstd`, but no root. It downloads about 350 MB and takes 3 GB on the disk:
+
+```sh
+curl -fLO https://github.com/bmarti44/rattled/releases/latest/download/install.sh &&
+gh attestation verify install.sh --repo bmarti44/rattled --source-ref refs/heads/main \
+  --signer-workflow bmarti44/rattled/.github/workflows/release.yml &&
+bash install.sh
+```
+
+The second command shows that our release workflow made the file, from `main`, and nothing is installed if it fails. It needs a recent version of GitHub's `gh` that is logged in. Without `gh`, leave it out. The installer holds the SHA-256 of what it downloads, so nothing else has to be checked.
+
+Then write [a first program](rattle/docs/FIRST_PROGRAM.md). Its three stages need no network. [Going back to an earlier release](rattle/README.md#versions) is one command.
 
 # About Rattle
 
@@ -80,7 +95,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 ## Getting Started
 
 - To see what Rattle adds to Rust, follow [a first program](rattle/docs/FIRST_PROGRAM.md) through three stages: it runs safely, its safety is proved, and it does what its contract says.
-- To write Rattle programs, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
+- To write Rattle programs, [install a release](#install) or [build the compiler](rattle/README.md#building-from-source), and read [the guide](rattle/docs/GUIDE.md).
 - To learn AnTT, read [the primer](antt/docs/primer.md).
 - To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
 - To run binaries on the x86 processor model, follow [its build instructions](x86-model/README.md#building) and look at [the demo applications](x86-model/x86-examples/README.md).
