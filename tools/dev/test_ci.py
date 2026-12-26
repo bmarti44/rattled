@@ -211,6 +211,15 @@ esac
                     tests.main(1, 1, *named)
                 self.assertEqual("--//bazel:antt=//:build/antt" in run.call_args.args[0], bool(named))
 
+    def test_a_job_takes_what_the_parts_leave_to_other_targets(self):
+        jobs = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        with mock.patch.object(tests, "query", return_value=[]) as query:
+            tests.all_targets([])
+            tests.all_targets(["//a:a_test"])
+        self.assertEqual([tests.OTHER_TARGETS in call.args[0] for call in query.call_args_list], [True, False])
+        self.assertIn(tests.OTHER_TARGETS, jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0])
+        self.assertRegex(jobs.partition("\n  all-tests:\n")[2], r"\n    needs: \[.*\barm64\b.*\]")
+
     def test_another_recipe_makes_another_compiler(self):
         hashes = set()
         with tempfile.TemporaryDirectory() as folder:
