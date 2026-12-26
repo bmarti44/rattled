@@ -1,0 +1,89 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a program with no theorem checks of its machine before anything else. A proved one will take that
+//! for granted.
+
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+
+use crate::{at, report};
+use assembler::AluOp::{And, Cmp};
+use assembler::Instruction::{Alu, Cmov, Lea, Mov};
+use assembler::Register::{R8, R9, Rax, Rcx, Rdi};
+use assembler::RelativeOp::{Jump, JumpIf};
+use assembler::Source::{Imm, Mem};
+use assembler::{Assembler, Condition};
+use object::Code;
+
+const AT_PAGESZ: i32 = 6;
+
+const AT_HWCAP: i32 = 16;
+
+/// `HWCAP_ATOMICS`, for `CAS`, `SWP` and `LDADD`, and `HWCAP_FLAGM`, for `CFINV`.
+const NEEDED: i32 = 1 << 8 | 1 << 27;
+
+const PAGE_SIZE: i32 = 4096;
+
+/// Ends the program unless it can run the compiler's code. Linux says what the processor has and how
+/// large a page is after the environment, above the stack pointer that it gave. This uses no stack, and
+/// changes `rax`, `rcx`, `rdi`, `r8` and `r9`.
+pub fn check_processor(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
+{
+    let found = asm.new_label();
+    let to_found = found.label();
+    let missing = asm.new_label();
+    let to_missing = missing.label();
+    let other_pages = asm.new_label();
+    let to_other_pages = other_pages.label();
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    // `mov x7, sp`: the stack pointer of the small machine isn't set yet.
+    asm.append(&Code::new(vec![0xe7, 0x03, 0x00, 0x91], Vec::new()));
+    asm.emit(Mov(R8, Imm(0)));
+    asm.emit(Mov(R9, Imm(0)));
+    asm.emit(Lea(Rdi, at(Rdi, 8)));
+    skip_list(asm);
+    skip_list(asm);
+
+    let next = asm.label_here();
+    asm.emit(Mov(Rax, Mem(at(Rdi, 0))));
+    asm.emit(Mov(Rcx, Mem(at(Rdi, 8))));
+    asm.emit(Lea(Rdi, at(Rdi, 16)));
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_found);
+    asm.emit(Alu(Cmp, Rax, Imm(AT_HWCAP)));
+    asm.emit(Cmov(Condition::Equal, R8, Rcx));
+    asm.emit(Alu(Cmp, Rax, Imm(AT_PAGESZ)));
+    asm.emit(Cmov(Condition::Equal, R9, Rcx));
+    asm.jump(Jump, next);
+
+    asm.bind(found);
+    asm.emit(Alu(And, R8, Imm(NEEDED)));
+    asm.emit(Alu(Cmp, R8, Imm(NEEDED)));
+    asm.jump(JumpIf(Condition::NotEqual), to_missing);
+    asm.emit(Alu(Cmp, R9, Imm(PAGE_SIZE)));
+    asm.jump(JumpIf(Condition::Equal), to_done);
+    asm.jump(Jump, to_other_pages);
+
+    asm.bind(missing);
+    let line = b"this program needs a processor with ARM64's atomic instructions (LSE) and flag instructions (FlagM)\n";
+    report::say(asm, line, &report::exit());
+    asm.bind(other_pages);
+    let line = b"this program needs a system whose pages have 4 KiB\n";
+    report::say(asm, line, &report::exit());
+    asm.bind(done);
+}
+
+/// Moves `rdi` past the next null.
+fn skip_list(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+{
+    let next = asm.label_here();
+    asm.emit(Mov(Rax, Mem(at(Rdi, 0))));
+    asm.emit(Lea(Rdi, at(Rdi, 8)));
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.jump(JumpIf(Condition::NotEqual), next);
+}

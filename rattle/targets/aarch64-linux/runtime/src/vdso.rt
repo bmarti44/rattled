@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reading a clock on ARM64 Linux is a system call. The kernel's library for it is C code, which keeps
+//! other registers than ours, and uses the processor's own stack pointer.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends };
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { use Rattle.runtime.specs.Vdso as spec };
+
+use assembler::Assembler;
+
+pub fn try_clock(_asm: &mut Assembler)
+    ensures appends { Appends _asm.old _asm.new spec.TriesClock }
+    ensures settles { SettlesWithin _asm.old _asm.new 0 }
+{
+}
+
+pub fn record_clock(_asm: &mut Assembler)
+    ensures appends { Appends _asm.old _asm.new spec.RecordsClock }
+    ensures settles { SettlesWithin _asm.old _asm.new 0 }
+{
+}
