@@ -1,0 +1,14 @@
+copied 0, the same: true
+copied 1, the same: true
+copied 4097, the same: true
+copied 3000001, the same: true
+to no regular file: 3000001
+from no regular file: Err(InvalidInput)
+from no file: Err(NotFound)
+the target is as it was: true
+written to no one: Err(BrokenPipe)
+written to no one: Err(BrokenPipe)
+in parts: Err(BrokenPipe)
+no one yet: Err(WouldBlock)
+nothing to read: true, waited: true
+hello

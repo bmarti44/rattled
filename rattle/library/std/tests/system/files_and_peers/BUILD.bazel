@@ -1,0 +1,12 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# The output was written by hand, and is the same on every system. The interpreter has no sockets.
+program_test(
+    name = "files_and_peers",
+    interpret = False,
+    output = "expected.txt",
+    deps = ["//library/std"],
+)
