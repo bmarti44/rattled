@@ -1,0 +1,59 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that std's contracts name and that another system names or asks in another way, as Linux has them.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.std.specs.System.Linux use request
+from Rattle.std.specs.System.LinuxNumbers use AT_FDCWD
+from RattleDenotation.Platform use SystemRequest
+from native.List use length
+from std.List use List, [], ◌∷◌
+
+-- ---- On a file's descriptor
+
+mod _ (descriptor : ℕ) where
+  abbrev pub syncing : SystemRequest
+  syncing = request "fsync" [ descriptor ] []
+
+  -- The data, and what reading it needs.
+  abbrev pub syncing_data : SystemRequest
+  syncing_data = request "fdatasync" [ descriptor ] []
+
+  abbrev pub reading_at : (size offset : ℕ) → SystemRequest
+  reading_at size offset = request "pread64" [ descriptor, size, offset ] []
+
+  abbrev pub writing_at : (bytes : List ℕ) (offset : ℕ) → SystemRequest
+  writing_at bytes offset = request "pwrite64" [ descriptor, length bytes, offset ] [ bytes ]
+
+  -- It asks for a directory's next entries.
+  abbrev pub listing : (size : ℕ) → SystemRequest
+  listing size = request "getdents64" [ descriptor, size ] []
+
+-- ---- By path
+
+-- It replaces whatever has the new name.
+abbrev pub renaming : (from to : List ℕ) → SystemRequest
+renaming from to = request "renameat2" [ AT_FDCWD, AT_FDCWD, 0 ] [ from, to ]
+
+-- It follows symbolic links.
+abbrev pub telling_status : (path : List ℕ) → SystemRequest
+telling_status path = request "newfstatat" [ AT_FDCWD, 0 ] [ path ]
+
+-- ---- How a call says which file it means
+
+abbrev pub by_descriptor_calls : List String
+by_descriptor_calls = [ "read", "write", "close", "fstat", "fsync", "fdatasync", "ftruncate", "lseek",
+  "pread64", "pwrite64", "getdents64" ]
+
+abbrev pub by_path_calls : List String
+by_path_calls = [ "renameat2", "unlinkat", "newfstatat", "mkdirat" ]
+
+abbrev pub no_file_calls : List String
+no_file_calls = [ "clock_gettime", "clock_getres", "nanosleep", "clock_nanosleep", "getrandom" ]
+
+-- Those that a `File` makes. A proof's log keeps a call as its place here.
+abbrev pub session_calls : List String
+session_calls = [ "openat", "read", "write", "close", "fstat", "fsync", "fdatasync", "ftruncate", "lseek",
+  "pread64", "pwrite64", "getdents64" ]

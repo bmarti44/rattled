@@ -87,7 +87,7 @@ impl File {
         let start = buffer.as_mut_ptr();
         let len = buffer.len();
         let start: *mut u8 = io::start_for(start, len);
-        unsafe { intrinsics::pread64(self.descriptor, start, len, offset) }
+        unsafe { intrinsics::pread(self.descriptor, start, len, offset) }
     }
 
     #[partial]
@@ -105,7 +105,7 @@ impl File {
         let start = bytes.as_ptr();
         let len = bytes.len();
         let start: *const u8 = io::start_for(start, len);
-        unsafe { intrinsics::pwrite64(self.descriptor, start, len, offset) }
+        unsafe { intrinsics::pwrite(self.descriptor, start, len, offset) }
     }
 
     #[partial]

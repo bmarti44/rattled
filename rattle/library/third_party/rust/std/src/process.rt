@@ -27,7 +27,7 @@ pub fn exit(code: i32) -> !
     panics_only_if { ⊥ }
 {
     OUTPUT.stop_buffering();
-    system::exit_group((code.cast_unsigned() % 256) as u8)
+    system::exit((code.cast_unsigned() % 256) as u8)
 }
 
 #[partial]
