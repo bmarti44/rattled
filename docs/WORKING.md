@@ -6,7 +6,7 @@
 
 - **Everything goes through it before work starts:** issues, pull requests, tasks, agents' own ideas and review findings. If the owner asks for something that doesn't fit, say so and let them decide.
 - **Whoever judges a change is not whoever wrote it.** The reviewer reads the real change against the `INTENT.md` on `main` and records one line, such as `Intent: yes, goal 2` or `Intent: no, question 3, the stack checker already does this`.
-- **Before handling outside material**, decide [what stays private and where it may run](../rattle/docs/THREAT_MODEL.md#security-review). For an undisclosed problem, keep the record and judgment in the [private report](../SECURITY.md#handling-a-report). Hold public replies, pushes, CI and commit comments until the relevant details are cleared for disclosure.
+- **Before handling outside material**, decide [what stays private and where it may run](../rattle/docs/THREAT_MODEL.md#security-review). For a problem that has to stay private, keep the record and judgment in the [private report](../SECURITY.md#handling-a-report). Hold public replies, pushes, CI and commit comments until the relevant details are cleared for disclosure.
 - **Public issues and pull requests** get that line in a short, polite reply. A clear no is closed. A pull request that fits is rebased onto a branch of ours, with its author's name kept, and goes in from there. If it touches `.github/` or `tools/`, someone judges it before the push, because a branch of ours runs its workflows with our rights. An unclear one is labelled `for-owner` and waits, without blocking anything.
 
 ## A repository made for agents
