@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a target may have no optimizing generator.
 
 //! What the command line asks of the backend.
 
@@ -45,6 +46,18 @@ pub fn workers(
     let Generator::Optimizing = config.generator() else {
         return Ok(Vec::new());
     };
+    if !o3_worker::COMPILES {
+        if arguments.refuses_fallback || arguments.profile.is_some() {
+            return Err(String::from(
+                "error: this target has no optimizing generator yet, so `-O3` takes no `--no-fallback` \
+                 and no `--profile`",
+            ));
+        }
+        disk::note(
+            "this target has no optimizing generator yet, so `-O3` optimizes only the intermediate code",
+        )?;
+        return Ok(Vec::new());
+    }
 
     let count = pool.threads();
     let mut workers = Worker::several(count);

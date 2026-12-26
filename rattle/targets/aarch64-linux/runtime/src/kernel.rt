@@ -309,6 +309,9 @@ pub const HAS_FOREIGN_CODE: bool = false;
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = false;
 
+/// Whether the machine code of an `asm fn`, which is x86-64's, runs here.
+pub const HAS_ASM_FN: bool = false;
+
 /// How Linux gives a call: its number, what puts the arguments in place, and what changes the answer.
 #[derive(Drop)]
 struct Answer {
