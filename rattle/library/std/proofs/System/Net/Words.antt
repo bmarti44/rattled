@@ -1,29 +1,19 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- Arrays of octets, and the numbers that they spell.
 
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.std.specs.System.Net use of_octets
 from native.Bits use
     bit_and-two-pow-sub-one, mul-two-pow-bit_or, mul-two-pow-lt-two-pow, two-pow-le-two-pow
-from native.List use drop, drop_of_length-le, get_elem?, length, set, take
+from native.List use drop_of_length-le, get_elem?, length, set, take
 from native.Nat use mul-le-mul_right, pow-add, zero-add, zero-mul
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ap, refl, ◌≡◌
-
-pub drop_none : (list : List ℕ) → drop 0 list ≡ list
-unfolding drop
-drop_none _ = refl
-
-pub drop_at : (list : List ℕ) (index n : ℕ)
-    → get_elem? list index ≡ some n
-    → drop index list ≡ n ∷ drop (index + 1) list
-unfolding drop get_elem?
-drop_at [] _ _ e = absurd (grind only e)
-drop_at (_ ∷ _) zero _ e = grind only e
-drop_at (_ ∷ rest) (suc index) n e = grind only (drop_at rest index n e)
 
 pub take_set : (list : List ℕ) (index n : ℕ)
     → index < length list
@@ -41,8 +31,8 @@ pub four : (list : List ℕ) (a b c d : ℕ)
     → get_elem? list 3 ≡ some d
     → list ≡ [ a, b, c, d ]
 four list _ _ _ _ all at_a at_b at_c at_d = cc only (
-    drop_none list, drop_of_length-le list {i = 4} (omega only all),
-    drop_at list 0 _ at_a, drop_at list 1 _ at_b, drop_at list 2 _ at_c, drop_at list 3 _ at_d)
+    drop_of_length-le list {i = 4} (omega only all),
+    drop_next list 0 at_a, drop_next list 1 at_b, drop_next list 2 at_c, drop_next list 3 at_d)
 
 pub eight : (list : List ℕ) (a b c d e f g h : ℕ)
     → length list ≡ 8
@@ -56,9 +46,9 @@ pub eight : (list : List ℕ) (a b c d e f g h : ℕ)
     → get_elem? list 7 ≡ some h
     → list ≡ [ a, b, c, d, e, f, g, h ]
 eight list _ _ _ _ _ _ _ _ all at_a at_b at_c at_d at_e at_f at_g at_h = cc only (
-    drop_none list, drop_of_length-le list {i = 8} (omega only all),
-    drop_at list 0 _ at_a, drop_at list 1 _ at_b, drop_at list 2 _ at_c, drop_at list 3 _ at_d,
-    drop_at list 4 _ at_e, drop_at list 5 _ at_f, drop_at list 6 _ at_g, drop_at list 7 _ at_h)
+    drop_of_length-le list {i = 8} (omega only all),
+    drop_next list 0 at_a, drop_next list 1 at_b, drop_next list 2 at_c, drop_next list 3 at_d,
+    drop_next list 4 at_e, drop_next list 5 at_f, drop_next list 6 at_g, drop_next list 7 at_h)
 
 pub sixteen : (list : List ℕ) (a b c d e f g h i j k l m n o p : ℕ)
     → length list ≡ 16
@@ -81,11 +71,11 @@ pub sixteen : (list : List ℕ) (a b c d e f g h i j k l m n o p : ℕ)
     → list ≡ [ a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p ]
 sixteen list _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ all at_a at_b at_c at_d at_e at_f at_g at_h
     at_i at_j at_k at_l at_m at_n at_o at_p = cc only (
-    drop_none list, drop_of_length-le list {i = 16} (omega only all),
-    drop_at list 0 _ at_a, drop_at list 1 _ at_b, drop_at list 2 _ at_c, drop_at list 3 _ at_d,
-    drop_at list 4 _ at_e, drop_at list 5 _ at_f, drop_at list 6 _ at_g, drop_at list 7 _ at_h,
-    drop_at list 8 _ at_i, drop_at list 9 _ at_j, drop_at list 10 _ at_k, drop_at list 11 _ at_l,
-    drop_at list 12 _ at_m, drop_at list 13 _ at_n, drop_at list 14 _ at_o, drop_at list 15 _ at_p)
+    drop_of_length-le list {i = 16} (omega only all),
+    drop_next list 0 at_a, drop_next list 1 at_b, drop_next list 2 at_c, drop_next list 3 at_d,
+    drop_next list 4 at_e, drop_next list 5 at_f, drop_next list 6 at_g, drop_next list 7 at_h,
+    drop_next list 8 at_i, drop_next list 9 at_j, drop_next list 10 at_k, drop_next list 11 at_l,
+    drop_next list 12 at_m, drop_next list 13 at_n, drop_next list 14 at_o, drop_next list 15 at_p)
 
 pub low_octet : (n : ℕ) → bit_and n 0xff ≡ n % 2 ^ 8
 low_octet = bit_and-two-pow-sub-one 8

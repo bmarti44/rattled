@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- Parsing integers.
 from RattleGenerated.Prelude use ThisTarget
 mod Parse {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 use Rattle.core.crate.needs {𝓁} as needs
-from Rattle.core.crate.proofs.Values.Text.Str {𝓁} use drop_at
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.core.specs.Text.Char use digit_value
 from Rattle.core.specs.Numbers.Decimal use IsNumeral, IsSigned, ReadsAs, minus
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -27,24 +28,24 @@ leading_grows radix earlier (byte ∷ rest) positive =
 pub str-parse-parse_digits-returns-then-digit-gt9-clause-parses :
     needs.str-parse-parse_digits-returns-then-digit-gt9-clause-parses-goal
 str-parse-parse_digits-returns-then-digit-gt9-clause-parses it =
-    grind (drop_at it.args.digits.now _ _ it.element-digits.is)
+    grind (drop_next it.args.digits.now _ it.element-digits.is)
 
 pub str-parse-parse_digits-returns-then-digit-gt5-clause-parses :
     needs.str-parse-parse_digits-returns-then-digit-gt5-clause-parses-goal
 str-parse-parse_digits-returns-then-digit-gt5-clause-parses it =
-    grind (drop_at it.args.digits.now _ _ it.element-digits.is,
+    grind (drop_next it.args.digits.now _ it.element-digits.is,
       value_grows (it.loop-index.value * 10 + (it.element-digits.value - 48))
         (drop (it.loop-index.index + 1) it.args.digits.now))
 
 pub str-parse-parse_digits-returns-then-digit-gt9-clause-kind :
     needs.str-parse-parse_digits-returns-then-digit-gt9-clause-kind-goal
 str-parse-parse_digits-returns-then-digit-gt9-clause-kind it =
-    grind (drop_at it.args.digits.now _ _ it.element-digits.is)
+    grind (drop_next it.args.digits.now _ it.element-digits.is)
 
 pub str-parse-parse_digits-returns-then-digit-gt5-clause-kind :
     needs.str-parse-parse_digits-returns-then-digit-gt5-clause-kind-goal
 str-parse-parse_digits-returns-then-digit-gt5-clause-kind it =
-    grind (drop_at it.args.digits.now _ _ it.element-digits.is,
+    grind (drop_next it.args.digits.now _ it.element-digits.is,
       leading_grows 10 (it.loop-index.value * 10 + digit_value it.element-digits.value)
         (drop (it.loop-index.index + 1) it.args.digits.now))
 
@@ -56,7 +57,7 @@ str-parse-parse_digits-returns-then-value-most-clause-kind it =
 pub str-parse-parse_digits-loop-index-preserved :
     needs.str-parse-parse_digits-loop-index-preserved-goal
 str-parse-parse_digits-loop-index-preserved it =
-    grind (drop_at it.args.digits.now _ _ it.element-digits.is)
+    grind (drop_next it.args.digits.now _ it.element-digits.is)
 
 pub str-parse-parse_digits-returns-then-value-most-clause-parses :
     needs.str-parse-parse_digits-returns-then-value-most-clause-parses-goal
@@ -77,7 +78,7 @@ after_minus : (text : List ℕ) (n : ℕ)
     → get_elem? text 0 ≡ some minus
     → ¬ (ReadsAs text n) × (IsSigned minus text n ↔ IsNumeral (drop 1 text) n)
 after_minus text _ e =
-    let is = drop_at text 0 minus e in
+    let is = drop_next text 0 e in
     (λ reads. grind only (is, reads), (λ signed. grind only (is, signed),
       λ numeral. (drop 1 text, is, numeral)))
 
