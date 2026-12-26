@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- What is shown.
 from RattleGenerated.Prelude use ThisTarget
@@ -7,11 +8,12 @@ mod Showing {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Numbers.Decimal use last_digit
 from Rattle.core.specs.Lemmas.Text.Str use test_append, test_ascii, test_out
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.core.specs.Numbers.Decimal use of_natural
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.System.Net.Digits use one_digit, three_digits, two_digits
 from Rattle.std.crate.proofs.System.Net.Ipv4 use from_octets
-from Rattle.std.crate.proofs.System.Net.Words use drop_at, drop_none, four, take_set
+from Rattle.std.crate.proofs.System.Net.Words use four, take_set
 from Rattle.std.specs.System.Lemmas.Net use zeros_inside
 from Rattle.std.specs.System.Net use ipv4_text, ipv6_text, segment_text, shortened
 from native.List use drop_of_length-le, length, lengths, take
@@ -23,14 +25,14 @@ pub net-show-longest_zeros-loop-index-init : needs.net-show-longest_zeros-loop-i
 net-show-longest_zeros-loop-index-init it = grind (drop_of_length-le it.args.segments.now {i = it.len.result})
 
 pub net-show-longest_zeros-loop-index-preserved : needs.net-show-longest_zeros-loop-index-preserved-goal
-net-show-longest_zeros-loop-index-preserved it = grind (drop_at it.args.segments.now _ _ it.element-segments.is)
+net-show-longest_zeros-loop-index-preserved it = grind (drop_next it.args.segments.now _ it.element-segments.is)
 
 pub net-show-longest_zeros-returns-clause-finds : needs.net-show-longest_zeros-returns-clause-finds-goal
-net-show-longest_zeros-returns-clause-finds it = grind (drop_none it.args.segments.now)
+net-show-longest_zeros-returns-clause-finds it = grind
 
 pub net-show-longest_zeros-returns-clause-fits : needs.net-show-longest_zeros-returns-clause-fits-goal
 net-show-longest_zeros-returns-clause-fits it =
-    grind (drop_none it.args.segments.now, (zeros_inside it.args.segments.now).0)
+    grind ((zeros_inside it.args.segments.now).0)
 
 pub net-show-impl-Text-as_str-from_utf8_unchecked-requires :
     needs.net-show-impl-Text-as_str-from_utf8_unchecked-requires-goal
@@ -77,12 +79,12 @@ unfolding segment_text
 net-show-impl-Text-push_segment-returns-clause-writes it = grind (append_assoc, append-nil)
 
 pub net-show-impl-Text-push_segments-loop-index-init : needs.net-show-impl-Text-push_segments-loop-index-init-goal
-net-show-impl-Text-push_segments-loop-index-init it = grind (drop_none it.args.segments.now)
+net-show-impl-Text-push_segments-loop-index-init it = grind
 
 pub net-show-impl-Text-push_segments-loop-index-preserved :
     needs.net-show-impl-Text-push_segments-loop-index-preserved-goal
 net-show-impl-Text-push_segments-loop-index-preserved it =
-    grind (append_assoc, lengths, drop_at it.args.segments.now _ _ it.element-segments.is)
+    grind (append_assoc, lengths, drop_next it.args.segments.now _ it.element-segments.is)
 
 pub net-show-impl-Text-push_segments-returns-clause-writes :
     needs.net-show-impl-Text-push_segments-returns-clause-writes-goal

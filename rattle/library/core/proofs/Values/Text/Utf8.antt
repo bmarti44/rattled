@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: without an unused import.
 
 -- Checking and decoding UTF-8.
 from RattleGenerated.Prelude use ThisTarget
@@ -7,7 +8,6 @@ mod Utf8 {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.core.crate.needs {𝓁} as needs
 from Rattle.core.crate.proofs.Sequences.Slice.Comparing {𝓁} use next_of
-from Rattle.core.crate.proofs.Values.Text.Str {𝓁} use drop_at
 from Rattle.core.crate.proofs.Values.Text.Utf8Error use
     after_valid, error_len, len_of, longest, one_longer, unpadded, wrong_fourth, wrong_second,
     wrong_third

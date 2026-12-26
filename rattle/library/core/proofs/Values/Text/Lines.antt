@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- The goals of `str::lines`, and of the search for an ASCII character.
 from RattleGenerated.Prelude use ThisTarget
 mod Lines {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
 use Rattle.core.crate.needs {𝓁} as needs
-from Rattle.core.crate.proofs.Values.Text.Str {𝓁} use drop_at
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.core.specs.Lemmas.Text.Str use test_append, test_ascii, test_cut
 from Rattle.core.specs.Text.Str use is_utf8
 from Rattle.core.specs.Text.Str.Lines use EndsIn, IsLine
@@ -70,7 +71,7 @@ around : (text : List ℕ) (i byte : ℕ)
     → (is_utf8 (take i text) ≡ true) × (is_utf8 (drop 1 (drop i text)) ≡ true) × (drop i text ≡ byte ∷ drop (i + 1) text)
 around text i byte h e ascii =
     let parts = test_cut i text h (omega only (inside text i byte e), λ b _ f. grind_qf only (e, f, ascii)) in
-    let here = drop_at text i byte e in
+    let here = drop_next text i e in
     (parts.0, rw here (sym (test_ascii byte _ ascii) ∙ rw here at parts.1), here)
 
 -- ---- An ASCII character
@@ -105,7 +106,7 @@ str-search-impl-RefStr-a-first_of_ascii-returns-clause-finds it =
     let i = it.in_ok-position.field-0 in
     let found : IsFirstPlace text it.args.byte it.args.skipped (some i) =
       rw it.in_ok-position.is at it.first_place-position.ensures.value in
-    let here = drop_at text i _ found.1 in
+    let here = drop_next text i found.1 in
     let long : length (take i text) ≡ i = omega only (length-take i text, inside text i _ found.1) in
     let parts = it.split.ensures in
     rw (it.fields_of-self.is, parts.before, parts.inside, parts.after, long, here)

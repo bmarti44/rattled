@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- Each character has one byte that isn't a continuation.
 from RattleGenerated.Prelude use ThisTarget
@@ -8,9 +9,8 @@ from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌
 use Rattle.core.crate.needs {𝓁} as needs
 from Rattle.core.crate.proofs.Numbers.Operators.Arithmetic use word_width
 from Rattle.core.crate.proofs.Sequences.Slice.ByWords.Lanes use marked, marks, marks_counted
-from Rattle.core.crate.proofs.Values.Text.Str {𝓁} use drop_at
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
 from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with, test_bit-bitmask
 from Rattle.core.specs.Numbers.Simd use bitmask, bools
 from Rattle.core.specs.Text.Starts use starts_in
@@ -106,7 +106,7 @@ str-chars-starts_before-returns-clause-counts it =
 
 pub str-chars-start_after-loop-at-preserved : needs.str-chars-start_after-loop-at-preserved-goal
 str-chars-start_after-loop-at-preserved it =
-    grind (drop_at _ it.loop-at.at it.element-bytes.value it.element-bytes.is)
+    grind (drop_next _ it.loop-at.at it.element-bytes.is)
 
 pub str-chars-start_after-returns-clause-cuts : needs.str-chars-start_after-returns-clause-cuts-goal
 str-chars-start_after-returns-clause-cuts it =
@@ -120,7 +120,7 @@ str-chars-start_after-returns-clause-passes it =
 pub str-chars-impl-Chars-count-loop-index-preserved :
     needs.str-chars-impl-Chars-count-loop-index-preserved-goal
 str-chars-impl-Chars-count-loop-index-preserved it =
-    (grind, grind (drop_at _ it.loop-index.index it.element-bytes.value it.element-bytes.is))
+    (grind, grind (drop_next _ it.loop-index.index it.element-bytes.is))
 
 pub str-chars-impl-Chars-count-returns : needs.str-chars-impl-Chars-count-returns-goal
 str-chars-impl-Chars-count-returns it characters each same = grind (

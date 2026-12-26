@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- The goals of `natural` and `tie`.
 from RattleGenerated.Prelude use ThisTarget
@@ -17,7 +18,7 @@ from Rattle.core.crate.proofs.Numbers.Floats.Limbs use
     value_below_less, value_below_same, value_below_zeros, limb_weight-suc, zeros
 from Rattle.core.crate.proofs.Numbers.Floats.Rounding use nearest_above, nearest_below, nearest_tie
 from Rattle.core.crate.proofs.Numbers.Floats.Tens use ten_to_pos, tens_eq
-from Rattle.core.crate.proofs.Values.Text.Str {𝓁} use drop_at
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.core.specs.Lemmas.Numbers.Integers.Bits use one_shifted
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, nat_cmp
 from Rattle.core.specs.Numbers.Decimal use AreDigits, value_after
@@ -487,7 +488,7 @@ pub str-parse_float-tie-are_zeros-returns-then-digits-ne48 :
     needs.str-parse_float-tie-are_zeros-returns-then-digits-ne48-goal
 str-parse_float-tie-are_zeros-returns-then-digits-ne48 it =
     let now = it.loop-index in
-    let here = drop_at it.args.digits.now _ _ it.element-digits.is in
+    let here = drop_next it.args.digits.now _ it.element-digits.is in
     let digit = digit_at _ _ _ it.requires it.element-digits.is in
     let grows = value_grows (0 * 10 + (it.element-digits.value - 48)) (drop (now.index + 1) it.args.digits.now) in
     let value = rw here at now.invariant.1 in
@@ -496,7 +497,7 @@ str-parse_float-tie-are_zeros-returns-then-digits-ne48 it =
 pub str-parse_float-tie-are_zeros-loop-index-preserved :
     needs.str-parse_float-tie-are_zeros-loop-index-preserved-goal
 str-parse_float-tie-are_zeros-loop-index-preserved it =
-    let here = drop_at it.args.digits.now _ _ it.element-digits.is in
+    let here = drop_next it.args.digits.now _ it.element-digits.is in
     rw it.index.is (digits_drop _ _ it.requires, rw (here, it.if-digits-ne48.is) at it.loop-index.invariant.1)
 
 pub str-parse_float-tie-are_zeros-returns :

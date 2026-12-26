@@ -1,26 +1,20 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `drop_next` in place of a copy of it.
 
 -- What the tactic of `str.rt` leaves.
 from RattleGenerated.Prelude use ThisTarget
 mod Str {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Prim.Native.Nat use suc, zero, ℕ
 use Rattle.core.crate.needs {𝓁} as needs
 from Rattle.core.specs.Lemmas.Text.Str use
     after_first, before_last, between, boundary_in_front, test_cut, test_in, test_out
 from Rattle.core.specs.Lemmas.Text.Utf8 use takes_first
-from native.List use drop, get_elem?, get_elem?-eq-none, length-eq-zero_iff, set, take
+from native.List use get_elem?, get_elem?-eq-none, length-eq-zero_iff, set, take
 from std.List use List, [], append-nil, append_assoc, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ◌≡◌
-
-pub drop_at : (bytes : List ℕ) (index byte : ℕ)
-    → get_elem? bytes index ≡ some byte
-    → drop index bytes ≡ byte ∷ drop (index + 1) bytes
-drop_at [] _ _ e = absurd (grind only e)
-drop_at (_ ∷ _) zero _ e = grind only e
-drop_at (_ ∷ rest) (suc index) byte e = grind only (drop_at rest index byte e)
 
 pub str-from_utf8_unchecked-invariant_of-result :
     needs.str-from_utf8_unchecked-invariant_of-result-goal

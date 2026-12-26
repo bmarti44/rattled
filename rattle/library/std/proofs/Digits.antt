@@ -5,9 +5,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Digits {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.core.specs.Numbers.Hex use before, byte_of, digit_value, read, written
 from Rattle.std.crate.proofs.Integer {𝓁} use nothing_after
-from Rattle.std.crate.proofs.System.Net.Words use drop_at, drop_none
 from Rattle.std.crate.invariants.Digits {𝓁} use after
 use Rattle.std.crate.needs {𝓁} as needs
 from native.List use drop, drop_of_length-le, get_elem?, length, lengths
@@ -46,7 +46,7 @@ odd_is_none (high ∷ low ∷ rest) odd =
 mod _ (text done : List ℕ) (index high low : ℕ)
     (first : get_elem? text index ≡ some high) (second : get_elem? text (index + 1) ≡ some low) where
   pair : drop index text ≡ high ∷ low ∷ drop (index + 2) text
-  pair = grind only (drop_at text index high first, drop_at text (index + 1) low second)
+  pair = grind only (drop_next text index first, drop_next text (index + 1) second)
 
   reads_pair : (byte : Option ℕ) → byte ≡ byte_of (digit_value high) (digit_value low)
       → after done (read (drop index text)) ≡ after done (before byte (read (drop (index + 2) text)))
@@ -55,7 +55,7 @@ mod _ (text done : List ℕ) (index high low : ℕ)
       ∙ ap (λ it. after done (before it (read (drop (index + 2) text)))) (sym is)
 
 pub digits-read_hex-loop-index-init : needs.digits-read_hex-loop-index-init-goal
-digits-read_hex-loop-index-init it = grind (drop_none it.args.text.now, after_nothing (read it.args.text.now))
+digits-read_hex-loop-index-init it = grind (after_nothing (read it.args.text.now))
 
 pub digits-read_hex-returns-then-odd-ne0 : needs.digits-read_hex-returns-then-odd-ne0-goal
 digits-read_hex-returns-then-odd-ne0 it = grind (odd_is_none it.args.text.now grind)
