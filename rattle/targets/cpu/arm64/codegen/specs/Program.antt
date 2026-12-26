@@ -1,0 +1,31 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is for ARM64, from roscopeco's port, and about a target with no modelled system.
+
+-- What a proved build for ARM64 ensures: `IsBuiltFrom`. `runtime_config` makes the `RuntimeConfig`, and its
+-- contract says what the overhead is.
+
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_loading.specs.Runs use HasCodeOf
+use Rattle.codegen.specs.Closed
+pub from Rattle.codegen.specs.Merged use
+    as_impl, as_static, as_thread_local, as_type, code_of, function_entry, program_of,
+    selected, with_entry, without_id
+from RattleBehavior.Budget use RuntimeConfig
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use main_call
+from RattleInstances.Program use no_instances
+from RattleLanguage.Limits use CompilationConfig
+from std.List use List
+
+-- On x86-64 Linux this says what the process does, and so that `main`'s contract holds of it. For ARM64 it only says
+-- what each function's code does. It says nothing of a process, nothing of `main`'s contract, and not that the start
+-- code leaves memory as the functions need it. `HasCodeOf` has the details.
+pub record IsBuiltFrom (limits : CompilationConfig) (config : RuntimeConfig)
+    (crates : List CrateCode) (main : ℕ) (bytes : List ℕ) : Type 1 where
+  -- If the program is closed, as every verified one is, each function's code does only what its MIR allows.
+  pub is_compiled :
+      Closed.IsClosed (program_of limits crates)
+      → HasCodeOf
+          (record { program = program_of limits crates; main = main_call main; config = config })
+          no_instances bytes

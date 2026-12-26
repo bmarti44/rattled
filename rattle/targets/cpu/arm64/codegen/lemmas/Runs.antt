@@ -1,0 +1,81 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Linked objects have code for ARM64. The steps are those of `lemmas/Theorem.antt` in roscopeco's port.
+
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_linking.specs.Objects use FitsBackend
+from Rattle.arm64_loading.specs.Lemmas.Lists use at_index
+from Rattle.arm64_loading.specs.Lemmas.Loaded use can_run
+from Rattle.arm64_loading.specs.Lemmas.Theorem use image_implements
+from Rattle.arm64_loading.specs.Started use CanStart
+use Rattle.codegen.specs.Closed
+from Rattle.codegen.specs.Internal.Runs use RunsAs
+from Rattle.codegen.specs.Lemmas.Lists use in_joined
+from Rattle.codegen.specs.Lemmas.Parts.Items.Functions use IsMain
+from Rattle.codegen.specs.Program use IsBuiltFrom, program_of
+from Rattle.link.specs.Lemmas.Code use linked_as_they_are
+from Rattle.link.specs.Link use CanLink
+from Rattle.link.specs.Loading use IsStaticPie, WhenLoaded
+from Rattle.link.specs.Memory use HasProgram
+from Rattle.link.specs.Stubs use as_linked
+from Rattle.linked.specs.Program use HoldsProgram
+from Rattle.object.specs.Object use Object
+from RattleBehavior.Behavior use Source
+from RattleBehavior.Budget use RuntimeConfig
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use main_call
+from RattleInstances.Program use no_instances
+from RattleLanguage.Limits use CompilationConfig
+use RattleLanguage.Syntax as Mir
+from RattleTables.Table use IsIn
+from std.List use List
+from std.Option use some
+from std.Path use refl, subst, ◌≡◌
+
+pub objects_run :
+    (source : Source) (objects : List Object) (bytes : List ℕ) (holds : HoldsProgram source objects)
+    → CanLink (as_linked objects)
+    → IsStaticPie bytes
+    → WhenLoaded bytes (HasProgram (as_linked objects))
+    → RunsAs source holds.choices.tables.copies bytes
+objects_run source objects bytes holds can_link _ loads =
+    let same = linked_as_they_are objects in
+    let (object, listed, runtime) = holds.has_runtime in
+    let (index, settings, inside, is_there, is_settings) = runtime.settings in
+    let can : CanStart objects = record {
+      can_link = subst CanLink same can_link;
+      tables = runtime.tables;
+      has_room = runtime.has_page;
+      settings = settings;
+      has_settings =
+          (in_joined (λ (it : Object). it.definitions) object settings objects listed
+              (subst (λ it. IsIn it object.definitions) is_there
+                (at_index object.definitions index settings inside)),
+            is_settings.0, is_settings.1);
+    } in
+    let fits : FitsBackend source =
+      record { is_for_x86 = holds.fits.is_for_x86; depth_fits = holds.fits.depth_fits } in
+    let is_in_file = subst (λ all. WhenLoaded bytes (HasProgram all)) same loads in
+    record {
+      objects = objects;
+      choices = holds.choices;
+      holds = holds.code;
+      fits = fits;
+      has_copies = refl;
+      can_start = can;
+      is_in_file = is_in_file;
+      can_run = can_run can is_in_file;
+      implements = λ region.
+          image_implements source holds.choices holds.code fits holds.foreign can region;
+    }
+
+mod _ {config : RuntimeConfig} (limits : CompilationConfig) (crates : List CrateCode) (main : ℕ)
+    (bytes : List ℕ)
+    (_ : (f : Mir.Function) → (program_of limits crates).functions main ≡ some f → IsMain f)
+    (runs : Closed.IsClosed (program_of limits crates)
+      → RunsAs
+          (record { program = program_of limits crates; main = main_call main; config = config })
+          no_instances bytes) where
+  pub is_built : IsBuiltFrom limits config crates main bytes
+  is_built = record { is_compiled = runs }
