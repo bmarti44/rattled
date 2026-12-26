@@ -30,7 +30,7 @@ Assume a modelled x86-64-v3 processor, any extra features required by the verdic
 
 A program can start another process. A verdict covers that it asked for one, and the answer that it got. The process begins as a copy, with the same memory and open files. We prove nothing of what it does, which program it runs, or whether it gets to run one, and assume that it doesn't harm this one.
 
-For ARM64 each function's machine code is proved, but nothing is proved of the finished file, of how it is loaded or of how it starts: tests on real machines check that. So [`verdict.sh`](../verdict.sh) gives no verdict there.
+For ARM64 each function's machine code is proved, but nothing is proved of the finished file, of how it is loaded or of how it starts: tests on real machines check that. So [`verdict.sh`](../verdict.sh) gives no verdict there. A program's contracts speak of x86-64 Linux's system calls, and [the target's own file](../targets/aarch64-linux/runtime/src/kernel.rt) says how ARM64 Linux gives each. See also [what the machine needs](THREAT_MODEL_DETAILS.md#arm64).
 
 ## With foreign code
 
