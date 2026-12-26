@@ -11,6 +11,7 @@ from Rattle.resolve.crate.needs {𝓁} use
 from Rattle.resolve.specs.Presence use Advances
 from Rattle.resolve.specs.Types.Resolver use Resolver
 from std.List use ◌∷◌
+from std.Logic use inl, inr
 from std.Path use ◌≡◌
 
 advances_on : {first second third : Resolver}
@@ -36,7 +37,7 @@ resolver-markers-impl-Resolver-s-add_needed_bounds-add_needed_to-requires-clause
     let entry-item =
       loops.counted_item entry-loop entry-same entry-steps known.in-Some.field-0.now in
     let was = known.requires.defined entry-loop.index known.in-Some.field-0.now entry-test in
-    let (sorts, _) = (advances_on known.loop-round.invariant.holds entry-loop.holds).0 in
+    let (sorts, _, _, _) = (advances_on known.loop-round.invariant.holds entry-loop.holds).0 in
     first_of (grind only (was, entry-item, sorts), grind usual)
 
 pub resolver-markers-impl-Resolver-s-add_needed_bounds-loop-entry-preserved :

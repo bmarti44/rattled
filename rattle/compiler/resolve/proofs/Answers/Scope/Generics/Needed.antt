@@ -24,6 +24,7 @@ from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil, All-push, All-tail_o
 from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 from std.Bool use Bool
 from std.List use [], ◌∷◌
+from std.Logic use inl, inr
 from std.Path use ◌≡◌
 
 pub scope-generics-needed-with_needed_bounds-with_more_outlives-requires :
