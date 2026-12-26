@@ -1,0 +1,37 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+ --> plain_extern.rs:6:1
+  |
+6 | extern "C" {
+  | ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:10:1
+   |
+10 | macro_rules! declare { ($name:ident) => { extern "C" { fn $name(number: i32) -> i32; } }; }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:19:1
+   |
+19 | macro_rules! by_abi { ($abi:literal) => { extern $abi { fn by_abi(); } }; }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:23:1
+   |
+23 | macro_rules! by_body { ($body:tt) => { extern "C" $body }; }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:16:9
+   |
+16 | same! { extern "C" { fn first(); } }
+   |         ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> plain_extern.rs:29:10
+   |
+29 | by_word!(extern);
+   |          ^^^^^^
+
+found 6 errors

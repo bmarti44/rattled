@@ -1,0 +1,7 @@
+error: this needs an `unsafe` block
+  --> plain_extern_call.rs:11:5
+   |
+11 |     abs(-1)
+   |     ^^^^^^^
+
+found 1 error

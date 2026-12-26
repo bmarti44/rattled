@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: raw strings in attributes, and a block can allow `unsafe_code`.
+// Changed by the Rattled project: raw strings in attributes, a block can allow `unsafe_code`, and one of `"C"` needs no
+// `unsafe` before the edition of 2024.
 
 //! The items of an `extern` block, which belong to the module around it.
 
@@ -36,7 +37,10 @@ struct Block<'s> {
     /// Only an `extern "Rust"` block has one.
     rust_path: Option<&'s str>,
     is_linked: bool,
+    /// Whether calling what it declares is unsafe, unless that is marked `safe`.
     is_unsafe: bool,
+    /// Whether its members can be marked `safe` or `unsafe`.
+    may_mark: bool,
 }
 
 impl<'a, 's> Collector<'a, 's> {
@@ -47,7 +51,7 @@ impl<'a, 's> Collector<'a, 's> {
         abi: LiteralToken<'s>,
         members: &[syntax::ItemIn<'s>],
     ) -> Outcome<()> {
-        let block = Block::new(item, abi)?;
+        let block = Block::new(item, abi, self.has_plain_extern)?;
         for index in 0..members.len() {
             if let Err((span, error)) = self.collect_foreign(module, block, members[index]) {
                 let file = self.file;
@@ -139,7 +143,8 @@ impl<'a, 's> Collector<'a, 's> {
 }
 
 impl<'s> Block<'s> {
-    fn new(item: Item<'s>, abi: LiteralToken<'s>) -> Outcome<Self> {
+    /// `has_plain_extern` says whether an `extern "C"` block may leave out its `unsafe`.
+    fn new(item: Item<'s>, abi: LiteralToken<'s>, has_plain_extern: bool) -> Outcome<Self> {
         let span = abi.span();
         if has_other_modifier(item)
             || item.is_safe()
@@ -148,11 +153,12 @@ impl<'s> Block<'s> {
             return Err((span, Error::MisplacedModifier));
         }
 
-        let (attributes, is_unsafe) = (item.attributes(), item.is_unsafe());
+        let (attributes, may_mark) = (item.attributes(), item.is_unsafe());
         let abi = string_text(abi);
         let is_linked = matches!(abi, Some("Rattle"));
         let rust_path = match abi {
-            Some("C" | "Rattle") if is_unsafe => None,
+            Some("C" | "Rattle") if may_mark => None,
+            Some("C") if has_plain_extern => None,
             Some("C" | "Rattle") => {
                 return Err((span, Error::Foreign(ForeignError::SafeExtern)));
             }
@@ -166,7 +172,8 @@ impl<'s> Block<'s> {
         Ok(Block {
             rust_path,
             is_linked,
-            is_unsafe,
+            is_unsafe: may_mark || rust_path.is_none(),
+            may_mark,
         })
     }
 
@@ -175,7 +182,7 @@ impl<'s> Block<'s> {
         let is_marked = item.is_safe() || item.is_unsafe();
         if has_other_modifier(item)
             || (item.is_safe() && item.is_unsafe())
-            || (is_marked && !self.is_unsafe)
+            || (is_marked && !self.may_mark)
         {
             return Err((name.span(), Error::MisplacedModifier));
         }

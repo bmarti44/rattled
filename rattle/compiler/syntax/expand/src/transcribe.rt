@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an `unsafe` and a `=>` that a macro writes are marked as the macro's.
+// Changed by the Rattled project: an `unsafe`, an `extern` and a `=>` that a macro writes are marked as the macro's.
 
 //! Writes out a rule's body.
 
@@ -17,8 +17,8 @@ use crate::trace::{Stamp, Traces};
 use crate::{Error, Fuel};
 use base::Name;
 use syntax::TokenKind::{
-    Crate, Ensures, FatArrow, Ghost, Identifier, Lifetime, OpenParen, Quoted, Requires, SelfValue,
-    Unsafe,
+    Crate, Ensures, Extern, FatArrow, Ghost, Identifier, Lifetime, OpenParen, Quoted, Requires,
+    SelfValue, Unsafe,
 };
 use syntax::{Fragment, Input, Kind, Origin, Token};
 
@@ -233,8 +233,8 @@ fn keeps_spacing(token: &Token) -> bool {
     token.kind() == Kind::Close || matches!(token.spelling(), "{" | "}" | ")")
 }
 
-/// A format string may have names in it, and so may a clause. An `unsafe` is only the crate's own if the
-/// crate wrote it, and a `=>` shows that the macro wrote its arm.
+/// A format string may have names in it, and so may a clause. An `unsafe` or an `extern` is only the
+/// crate's own if the crate wrote it, and a `=>` shows that the macro wrote its arm.
 pub(crate) fn takes_mark(kind: Kind) -> bool {
     matches!(
         kind,
@@ -248,6 +248,7 @@ pub(crate) fn takes_mark(kind: Kind) -> bool {
                 | Ghost
                 | Requires
                 | Unsafe
+                | Extern
         )
     )
 }
