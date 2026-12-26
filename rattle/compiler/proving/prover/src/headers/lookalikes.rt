@@ -9,7 +9,7 @@
 //! | In a clause | What happens |
 //! |---|---|
 //! | `Shape`, as the prelude's | It is withheld, as `Declared` does with a parameter's name. |
-//! | `types.Shape`, `types.window-Shape` | It is refused. |
+//! | `types.Shape`, `types.window-Shape` | It is refused, unless that item is a trait, which is no type or value. |
 //! | `T-Shape`, `dyn-Shape`, `result-Shape`, `Shape-ghosts` | It is refused. |
 //!
 //! Where a header has two `dyn Shape`s that differ, two such function pointers or types with ghost parameters, or
@@ -367,11 +367,11 @@ impl<'h> Around<'h> {
         }
         let whole = name.replace("-", "::");
         for scope in &self.scopes {
-            // `window-LIMIT-stage` may be about `window::LIMIT`, but no function has such parts.
+            // `window-LIMIT-stage` may be about `window::LIMIT`.
             let mut path = whole.as_str();
             loop {
                 let mut found = self.meanings_in(*scope, path);
-                found.retain(|it| path == whole.as_str() || !self.is_function(*it));
+                found.retain(|it| self.may_be_meant(*it, path == whole.as_str()));
                 if let Some(other) = self.other_than_type(name, &found) {
                     return Some(format!(
                         "`types.{name}` isn't what the code here calls `{path}`, which is {}; {}",
@@ -388,9 +388,18 @@ impl<'h> Around<'h> {
         None
     }
 
+    /// Whether `types.NAME`, or else a longer name, could seem to be about this. A trait is no type or value, so only a
+    /// part such as `Shape-id` could be one's. A function might seem to be called, but has no parts.
     #[never_panics]
-    fn is_function(&self, meaning: Meaning) -> bool {
-        self.item(meaning).is_some_and(|it| matches!(it.kind(), ItemKind::Function(_)) && it.constant().is_none())
+    fn may_be_meant(&self, meaning: Meaning, is_whole: bool) -> bool {
+        let Some(item) = self.item(meaning) else {
+            return true;
+        };
+        match item.kind() {
+            ItemKind::Trait(_) => !is_whole,
+            ItemKind::Function(_) => is_whole || item.constant().is_some(),
+            _ => true,
+        }
     }
 
     /// Which of what the code calls so `types.NAME` isn't about. A type and a function may share a name, but a clause

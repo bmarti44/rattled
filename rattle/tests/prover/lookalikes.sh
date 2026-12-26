@@ -198,6 +198,27 @@ accepted 'pub const LIMIT: u8 = 1; mod window { pub const LIMIT: u8 = 2; pub fn 
 accepted 'pub struct Size(u8); mod window { use crate::Size; pub fn f() requires { (x : types.Size) → x ≡ x } {} }'
 accepted 'pub const LIMIT: u8 = 1; mod user { use crate::LIMIT; pub fn f(n: u8) requires { n ≡ types.LIMIT } {} }'
 
+# A trait is no type or value, so `types.NAME` can't be about one. Only a longer name could be, such as `types.Shape-id`.
+body='pub enum Body { Absent, Sized(u64), Shape(u64) }'
+sized='pub fn f(body: &crate::Body) requires { body.now ≡ types.Sized 1 } {}'
+shape='pub fn f(body: &crate::Body) requires { body.now ≡ types.Shape 1 } {}'
+accepted "$body $sized"
+accepted "$body pub trait Shape {} $shape"
+accepted "$body mod a { pub trait Round {} } mod user { use crate::a::Round as Shape; $shape }"
+accepted "$body pub mod Sized {} $sized"
+accepted "$body macro_rules! Sized { () => {} } $sized"
+accepted "$body mod window { pub const Sized: u8 = 2; $sized }"
+accepted 'pub const Sized: u8 = 1; mod window { pub fn f(n: u8) requires { n ≡ types.Sized } {} }'
+accepted 'pub struct Shape(u8); mod window { pub trait Shape {} pub fn f() requires { (x : types.Shape) → x ≡ x } {} }'
+refused "\`types.Sized\` isn't what the code here calls \`Sized\`, which is \`app::Sized\`" "$body pub fn Sized() {} $sized"
+refused "\`types.Shape\` isn't what the code here calls \`Shape\`, which is \`app::Shape\`" \
+  "$body pub trait Shape {} pub fn Shape() {} $shape"
+refused 'write `types.window-item-2-Shape`' \
+  'pub const Shape: u8 = 1; mod window { pub trait Shape {} pub const Shape: u8 = 2; pub fn f(n: u8) requires { n ≡ types.Shape } {} }'
+refused 'write `types.window-Shape`' "$body mod window { pub struct Shape(u8); $shape }"
+refused "\`types.Shape-SIDES\` isn't what the code here calls \`Shape\`, which is \`app::window::Shape\`" \
+  'pub mod Shape { pub const SIDES: u8 = 1; } mod window { pub trait Shape { const SIDES: u8; } pub fn f(n: u8) requires { n ≡ types.Shape-SIDES } {} }'
+
 # A module's path in types.
 nearer='pub mod window { pub const LIMIT: bool = true; pub struct Size(u8); }'
 other='pub mod b { pub mod window { pub const LIMIT: u8 = 2; pub struct Size(u8); }'
