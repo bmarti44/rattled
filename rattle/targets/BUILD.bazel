@@ -5,6 +5,7 @@
 # `src/Target.antt` says what the shared proofs have to know of it. The link `chosen` leads to the first one, for an
 # antt that runs without Bazel. A new target adds its folder, its name to `values`, and a line to `select`.
 
+load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//bazel:choice.bzl", "choice")
 
 choice(
@@ -21,17 +22,33 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
-# What only the processor decides (../bazel/instead.bzl).
 config_setting(
-    name = "arm64",
+    name = "arm64_linux",
     flag_values = {":target": "aarch64-linux"},
+    visibility = ["//visibility:public"],
+)
+
+# What only the system decides (../bazel/instead.bzl). It has no folder here yet, so nothing can choose it.
+config_setting(
+    name = "macos",
+    flag_values = {":target": "aarch64-macos"},
+    visibility = ["//visibility:public"],
+)
+
+# What only the processor decides.
+selects.config_setting_group(
+    name = "arm64",
+    match_any = [
+        ":arm64_linux",
+        ":macos",
+    ],
     visibility = ["//visibility:public"],
 )
 
 alias(
     name = "chosen",
     actual = select({
-        ":arm64": "//targets/aarch64-linux:target",
+        ":arm64_linux": "//targets/aarch64-linux:target",
         ":x86_64_linux": "//targets/x86_64-linux:target",
     }),
     visibility = ["//visibility:public"],
