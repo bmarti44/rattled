@@ -1,0 +1,13 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# The interpreter starts no programs. A leak of one descriptor for each start would meet the limit.
+program_test(
+    name = "commands_many",
+    interpret = False,
+    output = "expected.txt",
+    ulimits = ["-n 64"],
+    deps = ["//library/std"],
+)

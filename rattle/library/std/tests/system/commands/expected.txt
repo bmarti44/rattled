@@ -1,0 +1,35 @@
+all: exit status: 0, ",b c,a longer argument than all others,last\none,\n/usr\n", "\n"
+nothing: exit status: 0, "\n", ""
+only its environment: exit status: 0, "A=1\nB==2\n", ""
+no environment: exit status: 0, "", ""
+again: exit status: 0, ",b c,a longer argument than all others,last\none,\n/usr\n", "\n"
+PATH set: exit status: 0, "found\n", ""
+PATH set to none that has it: Some(2)
+cleared: exit status: 0, "found\n", ""
+PATH removed: exit status: 0, "found\n", ""
+a relative PATH: exit status: 0, "found\n", ""
+a relative program: exit status: 0, "found\n", ""
+denied: Some(13)
+missing: Some(2)
+an empty name: Some(2)
+a missing folder: Some(2)
+Some(Some(7)) Some(false)
+Some((None, Some(15), false))
+runs: Some(None)
+killed: Some(())
+ended: Some(ExitStatus(unix_wait_status(9)))
+again: Some(()) Some(Some(ExitStatus(unix_wait_status(9)))) Some(ExitStatus(unix_wait_status(9)))
+written: Some(())
+cat: exit status: 0, "through a pipe", ""
+both: Some((300005, 200000))
+null: exit status: 0, "", ""
+descriptors: exit status: 0, "0\n1\n2\n3\n", ""
+a zero in the program: None
+a zero in an argument: None
+a zero in a name: None
+a zero in a value: None
+a zero in the folder: None
+a zero that was replaced: exit status: 0, "", ""
+made: true
+refused, then found: exit status: 0, "found\n", ""
+SIGCHLD ignored: exit status: 0, "missing: 10000\nit runs\nruns: Some(10)\nfound\nrefused, then found: Some(10)\n", ""

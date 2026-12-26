@@ -1,0 +1,95 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starts many programs, beside busy threads, and from a parent that has closed some of its standard streams.
+
+use std::io::Write;
+use std::os::linux;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
+#[unconfined]
+fn main() -> u8 {
+    // What this program inherits itself isn't its children's.
+    let _ = linux::close_range_cloexec(3, u32::MAX, 4);
+    if let Some(Ok(closed)) = std::env::args().nth(2).map(|it| it.parse::<u32>()) {
+        return with_closed(closed);
+    }
+
+    let before = open_files();
+    println!("ended well: {}", (0..1000).filter(|_| ends_well()).count());
+    println!("missing: {}", (0..100).filter(|_| Command::new("/no/such/program").spawn().is_err()).count());
+    println!("no descriptor is left: {}", before.is_some() && open_files() == before);
+    println!("zombies: {:?}", printed("ps --ppid $PPID -o stat= | grep -c Z"));
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let stop = stop.clone();
+            thread::spawn(move || {
+                let mut rounds = 0_u64;
+                while !stop.load(Ordering::Relaxed) {
+                    rounds = rounds.wrapping_add(vec![rounds; 100].len() as u64);
+                }
+                rounds > 0
+            })
+        })
+        .collect();
+    println!("beside threads: {}", (0..200).filter(|_| ends_well()).count());
+    stop.store(true, Ordering::Relaxed);
+    println!("threads: {}", threads.into_iter().map(|it| it.join()).filter(|it| *it).count());
+
+    // Each bit is one of the three streams.
+    for closed in 0..8 {
+        let status = Command::new("/proc/self/exe").arg("closed").arg(closed.to_string()).status();
+        println!("closed {closed}: {:?}", status.ok().map(|it| it.code()));
+    }
+    0
+}
+
+#[unconfined]
+fn ends_well() -> bool {
+    Command::new("/bin/true").status().is_ok_and(|it| it.success())
+}
+
+#[unconfined]
+fn printed(script: &str) -> Option<String> {
+    let output = Command::new("/bin/sh").arg("-c").arg(script).output().ok()?;
+    String::from_utf8(output.stdout).ok()
+}
+
+#[unconfined]
+fn open_files() -> Option<usize> {
+    Some(std::fs::read_dir("/proc/self/fd").ok()?.count())
+}
+
+/// 0 if a child still gets each of its three streams right.
+#[unconfined]
+fn with_closed(closed: u32) -> u8 {
+    for stream in 0..3 {
+        if closed >> stream & 1 == 1 {
+            // SAFETY: nothing here uses the standard streams after this.
+            unsafe { linux::close(stream) };
+        }
+    }
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg("cat; echo out; echo err >&2; ls /proc/self/fd | wc -l");
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Ok(mut child) = command.spawn() else {
+        return 1;
+    };
+    let Some(mut input) = child.stdin.take() else {
+        return 2;
+    };
+    if input.write_all(b"in,").is_err() {
+        return 3;
+    }
+    drop(input);
+    match child.wait_with_output() {
+        Ok(it) if it.stdout == b"in,out\n4\n" && it.stderr == b"err\n" => 0,
+        Ok(_) => 4,
+        Err(_) => 5,
+    }
+}
