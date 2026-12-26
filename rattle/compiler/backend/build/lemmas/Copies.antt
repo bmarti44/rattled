@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The link reads a description as the optimizer does.
 
@@ -20,11 +21,11 @@ from RattleInstances.Program use Instances
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Options use bind, traverse
 from RattleLanguage.Syntax use Function, function, known
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations, lookup
 from RattleLanguage.Value use Callee
 from RattleMirOptimizer.Renaming use known_callee
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.List use get_elem?
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr
@@ -38,7 +39,7 @@ reads_terms _ [] = refl
 reads_terms context (_ ∷ rest) = rw (reads_terms context rest)
 
 describes : {program : Declarations} {callee named : Callee} {f : Function}
-    → program.target ≡ x86_64
+    → program.target ≡ the_target
     → CallsLast f callee
     → {other : Declarations} → Describes other f named
     → Describes program f callee

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 //! The fields and sizes of closed types.
 
@@ -23,10 +24,10 @@ ghost { from Rattle.mir_optimizer.types use terms-node-Head as Head };
 ghost { from RattleDenotation.Context use Context, concrete, type_layout };
 ghost { from RattleLanguage.Options use is_some };
 ghost { from RattleLanguage.Syntax use TypeDefinition as Definition, generic };
-ghost { from RattleLanguage.Target use x86_64 };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Tests use IsTrue };
 ghost { from RattleMirOptimizer.Propagate use IsPlainStruct, StartsWith };
+ghost { from RattleTarget.Target use the_target };
 ghost { from std.List use List as Items, map };
 ghost { from std.Option use some };
 
@@ -427,7 +428,7 @@ pub fn load_size<'a>(
 ) -> Option<Size>
     ensures {
         (c : Context)
-        → c.declarations.target ≡ x86_64
+        → c.declarations.target ≡ the_target
         → Includes c.declarations items.now
         → IsRightIn layouts.old c.declarations
         → IsRightIn layouts.new c.declarations

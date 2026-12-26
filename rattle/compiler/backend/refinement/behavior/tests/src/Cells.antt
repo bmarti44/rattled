@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- Programs whose memory is three static `u32`s, wherever the machine puts them.
 
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌-◌, ◌<◌
@@ -11,7 +13,7 @@ from RattleLanguage.MemoryOp use find_static
 from RattleLanguage.Options use all, bind
 from RattleLanguage.Proofs.Bytes use overwrite_inside
 from RattleLanguage.Syntax use FunctionId, Static, Ty, scalar_constant, u32
-from RattleLanguage.Target use address_space, x86_64
+from RattleLanguage.Target use address_space
 from RattleLanguage.Value use BlockId, Pointer, uninit
 from RattleMachine.History use empty_history
 use RattleMachine.Machine
@@ -23,6 +25,7 @@ from RattleMemory.Memory use
     pointer_into, static, store_bytes, write_block
 from RattleMemory.Result use Result, done, require, ◌>>=◌
 from RattleMemory.ThreadLocals use cleanup
+from RattleTarget.Target use the_target
 from native.Bool use eqb, ltb
 from native.List use get_elem?
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -49,7 +52,7 @@ abbrev pub with_cells :
 with_cells initial platform trees = record {
   program = record {
     declarations = record {
-      target = x86_64;
+      target = the_target;
       limits = record { max_type_depth = 0 };
       types = λ _. none;
       impls = λ _. none;
@@ -149,7 +152,7 @@ mod _ (places : Places) where
       (cell : Cell)
       → Then (pointer_of cell, record world { memory = memory_of contents })
       → Holds Then (
-          perform_plain x86_64 me
+          perform_plain the_target me
             (find_static (id_of cell))
             tt
             (record world { memory = memory_of contents }))
@@ -178,11 +181,11 @@ allocates : (new : Block) (memory : Memory)
     → Holds
         (λ (result : Pointer × Memory).
           (memory ++ [ new ] ≡ result.1) × (eqb (new.addresses.start % 4) 0 ≡ true))
-        (allocate x86_64 new 4 memory)
+        (allocate the_target new 4 memory)
 allocates new memory =
     holds_then _ (if_possible (ltb 0 new.addresses.start && eqb (new.addresses.start % 4) 0))
       λ _ aligned.
-        holds_then _ (if_possible (ltb (end_of new.addresses) (address_space x86_64))) λ _ _.
+        holds_then _ (if_possible (ltb (end_of new.addresses) (address_space the_target))) λ _ _.
           holds_then _ (if_possible (all (is_clear_of new.addresses) memory))
             λ _ _. is_done (refl, grind_qf only aligned)
 
@@ -193,7 +196,7 @@ mod _ (address : Cell → ℕ) (bytes : Bytes) where
         (overwrite (range (address cell) 4) bytes λ _. uninit)
 
   abbrev place_new : Cell → Memory → Result Memory
-  place_new cell memory = allocate x86_64 (block_for cell) 4 memory >>= λ result. done result.1
+  place_new cell memory = allocate the_target (block_for cell) 4 memory >>= λ result. done result.1
 
   abbrev place : Cell → Memory → Result Memory
   place cell memory = require (all (λ old. not (holds_static (id_of cell) old)) memory) >>= λ _.

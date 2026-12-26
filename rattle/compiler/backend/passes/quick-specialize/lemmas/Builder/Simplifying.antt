@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The value of a row is at hand.
 
@@ -39,7 +40,6 @@ from Rattle.specializer_rules.specs.Lemmas.Scoping use appends_nothing
 from Rattle.specializer_rules.specs.Moves use IsVariantOf
 from Rattle.specializer_rules.specs.Open use row as row_at
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, concrete_type, scalar
 from RattleLists.Cases use same_found
 from RattleLists.Elements use is_below, mapped_at, or_is
@@ -49,6 +49,7 @@ use RattleSpecializer.Code as Theory
 from RattleSpecializer.Code use blank, constant_at
 from RattleSpecializer.Proofs.Spans use in_slice
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.Bits use bit_and-two-pow-sub-one
 from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
 from std.Bool use false
@@ -286,13 +287,13 @@ mod _ (b : Builder) (row : Instruction) where
     -- The result has a scalar type.
     of_scalar : (declarations : Declarations) (kind : Scalar)
         → IsSound declarations b
-        → IsScalar (concrete_type x86_64 [] (ty_of ty)) kind
+        → IsScalar (concrete_type the_target [] (ty_of ty)) kind
           × ((index : ℕ) → ¬ (ty ≡ Ty.Term index))
         → ((scope : Scope) (scene : Scene)
               (sees : Sees declarations scope scene (record b { store = store }))
             → Expects scene.world (state_of b)
             → (constant_at scene.world.frame.store value ≡ some (constant_of (plain term bits)))
-              × (scene.world.frame.reading.value term ≡ concrete_type x86_64 [] (ty_of ty))
+              × (scene.world.frame.reading.value term ≡ concrete_type the_target [] (ty_of ty))
             → IsFolded scene sees.is_world
                 (state_of b)
                 (tables_of store)
@@ -302,7 +303,7 @@ mod _ (b : Builder) (row : Instruction) where
     of_scalar declarations kind sound (is, named) folded =
         let found = own_scalar ty term has_term named in
         let other : ¬ (term ≡ 0) =
-          λ p. no_unit _ kind is (ap (concrete_type x86_64 []) (same_found (rw p at found) refl)) in
+          λ p. no_unit _ kind is (ap (concrete_type the_target []) (same_found (rw p at found) refl)) in
         let stocks = stocks_plain adds other in
         let (later, advances, gains) =
           stays_sound b store value _ stocks declarations sound

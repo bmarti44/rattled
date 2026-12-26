@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A field that is read out of a variable kept whole, and what can't be.
 
@@ -7,12 +8,12 @@ from Prim.Native.Nat use ◌≤◌
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use
     Body, Local, Place, Ty, assign, copy, default_repr, extract, field_of, operand, skip, u8, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, instance_of, maybe_uninit_of, no_args, scalar
 from RattleMirOptimizer.Promote use
     Known, Names, Promotion, Sees, Steps, after_store, after_test, its_field, the_whole
 from RattleMirOptimizer.Promote.Parts use
     HasType, blank_value, can_split, field_type, is_enum, variant_count, whole
+from RattleTarget.Target use the_target
 from std.Bool use false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
@@ -66,7 +67,7 @@ mod _ (it : Promotion) (pointers : List Local) (pointer : Local) where
 
 abbrev declarations : Declarations
 declarations = record {
-  target = x86_64;
+  target = the_target;
   limits = record { max_type_depth = 128 };
   types = λ _. some (record {
     generics = record { parameter_count = 0; terms = [] };

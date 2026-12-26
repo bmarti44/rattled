@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Mapping and unmapping pages, for MIR or for a thread yet to start.
 
@@ -12,7 +13,7 @@ from RattleIeee.Float use low
 from RattleLanguage.Bytes use Range, end_of, in_range, overlap, range
 from RattleLanguage.MemoryOp use map_pages, unmap_pages
 from RattleLanguage.Options use all, any, bind, is_some
-from RattleLanguage.Target use address_space, x86_64
+from RattleLanguage.Target use address_space
 from RattleLanguage.Value use BlockId, Pointer, byte, no_provenance
 from RattleMachine.History use Access, History, record_access
 from RattleMachine.World use World, access_at
@@ -20,6 +21,7 @@ from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, allocate, block_id, deallocate, has_address, is_clear_of,
     is_stack, is_thread_local, new_block, pages, perform_memory, pointer_into, stack
 from RattleMemory.Result use Result, assume, done, impossible, ◌>>=◌
+from RattleTarget.Target use the_target
 from RattleThreads.Buffers use Buffered, Store, assigned
 from RattleThreads.Build use ArePages, Build, Region, pages_under, setting_of
 from RattleThreads.Kernel use whole_pages
@@ -167,7 +169,7 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
       → ((block : BlockId) (address : ℕ)
           → in_range new.addresses address ≡ true
           → ¬ (has_byte address (block_at g.memory block) ≡ true))
-      → allocate x86_64 new align g.memory
+      → allocate the_target new align g.memory
         ≡ done (pointer_into (length g.memory) new.addresses.start, g.memory ++ [ new ])
   allocate_succeeds new align positive aligned low clear =
       let test = is_clear_of new.addresses in
@@ -180,7 +182,7 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
           λ block _ found. sym (ap test (block_found_at g.memory block found)) ∙ each block in
       let placed : ltb 0 new.addresses.start && eqb (new.addresses.start % align) 0 ≡ true =
         rw aligned (grind_qf only positive) in
-      let in_space : ltb (end_of new.addresses) (address_space x86_64) ≡ true = grind_qf only low in
+      let in_space : ltb (end_of new.addresses) (address_space the_target) ≡ true = grind_qf only low in
       λ i. assume (placed i) >>= λ _. assume (in_space i) >>= λ _. assume (apart i) >>= λ _.
       done (pointer_into (length g.memory) new.addresses.start, g.memory ++ [ new ])
 
@@ -270,7 +272,7 @@ mod _ {processor : Processor} (build : Build processor) (g : Global processor)
             (in_mapping address inside))
 
     pub mapping_succeeds :
-        perform_memory x86_64 (map_pages size) (some start) g.memory
+        perform_memory the_target (map_pages size) (some start) g.memory
         ≡ done (some (pointer_into (length g.memory) start), g.memory ++ [ new_pages ])
     mapping_succeeds =
         ap

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The program with atomics never faults.
 
@@ -21,7 +22,7 @@ from RattleLanguage.Options use bind, is_some
 from RattleLanguage.Proofs.Options use bind_found
 from RattleLanguage.Syntax use
     Body, add, copy, return, seq_cst, skip, store, u8, with_storage, wrapping, ◌⨾◌
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Value use Byte, Pointer, Value, byte, int, no_provenance, ptr, uninit
 from RattleMachine.World use RequestChoice, World, atomic_answer, may_write, needs_a_number, written
 from RattleMachineTests.Run use ScriptCaller, ScriptThread
@@ -40,6 +41,7 @@ from RattleOneThreadTests.Programs use
 from RattlePruningTests.Exploring use
     AfterRequest, ExploredFrom, Explores, Then, by_silence, by_step, first_world, safe_by_exploring
 from RattlePruningTests.Programs use byte_type, linked, usual
+from RattleTarget.Target use the_target
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
@@ -53,7 +55,7 @@ by_test true on_true _ = on_true refl
 by_test false _ on_false = on_false refl
 
 then_simple : {A : Type 0} (P : A × World → Type 0) (r s : Result (A × World))
-    → Either x86_64 r s
+    → Either the_target r s
     → Then s (λ it. (world : World) → Like world it.1 → P (it.0, world))
     → Then r P
 then_simple P _ _ (inl (both_done a _ (same, like))) next =
@@ -67,13 +69,13 @@ alone :
     (request : Request) (world bare : World) (answer : RequestAnswer request) (later : World)
     (P : RequestAnswer request × World → Type 0)
     → Like world bare
-    → ((choice : RequestChoice request) → simple x86_64 request choice bare ≡ done (answer, later))
+    → ((choice : RequestChoice request) → simple the_target request choice bare ≡ done (answer, later))
     → (choice : RequestChoice request) → ((next : World) → Like next later → P (answer, next))
     → AfterRequest request choice world P
 alone request world _ _ _ P like does choice next = record {
-  holds = then_simple P _ _ (any_is_simple x86_64 request choice world like.1) (
+  holds = then_simple P _ _ (any_is_simple the_target request choice world like.1) (
       subst (λ it. Then it λ own. (other : World) → Like other own.1 → P (own.0, other))
-        (sym (ap (simple x86_64 request choice) like.0 ∙ does choice)) next);
+        (sym (ap (simple the_target request choice) like.0 ∙ does choice)) next);
 }
 
 awake : (world bare : World) → Like world bare → world.sleepers ≡ bare.sleepers
@@ -90,7 +92,7 @@ bytes_of n = number_bytes little_endian 1 n no_provenance
 
 abbrev adding : Bytes → Bytes
 adding old =
-    let layout = int_layout x86_64 u8 in
+    let layout = int_layout the_target u8 in
     elim (bind (bind (layout.decode old) λ it. fetched context (add wrapping) it (int u8 (pos 4)))
       (layout.encode 0)) [ some new ↦ new | none ↦ λ _. uninit ]
 
@@ -148,19 +150,19 @@ mod _ (a : ℕ) where
       rw (aligned, from, to) (ap (λ it. done [ new_block stack (range a 1) it ]) same)
 
   storing : (held : Byte) (bytes : Bytes)
-      → simple x86_64 (plain (store at 1 1 bytes)) tt (cell held) ≡ done (tt, cell (bytes 0))
+      → simple the_target (plain (store at 1 1 bytes)) tt (cell held) ≡ done (tt, cell (bytes 0))
   storing held bytes = rw (stores held bytes)
 
   loading :
-      simple x86_64 (plain (load at 1 1)) tt (cell (number 7))
+      simple the_target (plain (load at 1 1)) tt (cell (number 7))
       ≡ done (one (number 7), cell (number 7))
   loading = rw (loads (number 7))
 
-  freeing : simple x86_64 (plain (free_stack at 1)) tt (cell (number 7)) ≡ done (tt, freed)
+  freeing : simple the_target (plain (free_stack at 1)) tt (cell (number 7)) ≡ done (tt, freed)
   freeing = rw (from, to)
 
   failing :
-      simple x86_64
+      simple the_target
         (atomically seq_cst
           (compare_exchange 9 (number_bytes little_endian 1 0 no_provenance))
           at 1)
@@ -172,7 +174,7 @@ mod _ (a : ℕ) where
   updating : (n : ℕ) (o : AtomicOp) (result : Byte)
       → may_write o ≡ true
       → bind (written little_endian o 1 (one (number n))) (λ new. some (new 0)) ≡ some result
-      → simple x86_64 (atomically seq_cst o at 1) 0 (cell (number n))
+      → simple the_target (atomically seq_cst o at 1) 0 (cell (number n))
         ≡ done (atomic_answer o (one (number n)), cell result)
   updating n o result writes changes =
       let (new, is_new, same) =
@@ -329,7 +331,7 @@ enters : (body : Body)
 enters _ inner = by_step atomic 0 96 λ a. record {
   holds =
       then_simple _ _ _
-        (any_is_simple x86_64 (plain (allocate_stack 1 1)) a (first_world [])
+        (any_is_simple the_target (plain (allocate_stack 1 1)) a (first_world [])
           (starts_alone []).solo)
         (by_test (ltb 0 a && eqb (a % 1) 0)
           (λ placed.

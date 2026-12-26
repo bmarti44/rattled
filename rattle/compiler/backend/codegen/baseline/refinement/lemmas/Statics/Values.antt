@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What is written for a constant encodes its value.
 
@@ -42,7 +43,6 @@ from RattleLanguage.Syntax use
     Constant, Constants, FunctionId, Static, StaticId, TermIndex, Ty, aggregate_constant,
     function_constant, next_constant, no_constants, repeat_constant, static_constant,
     table_constant, u64
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Environment, lookup
 from RattleLanguage.Value use
     BlockId, Callee, Pointer, Provenance, Value, Values, aggregate, next_value, no_values, ptr,
@@ -54,6 +54,7 @@ from RattleTables.Proofs.Among use among_back, among_front
 from RattleTables.Proofs.Lists use value_in
 from RattleTables.Requests use callee_request, vtable_request
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.Bool use ltb
 from native.List use get_elem?
 from std.Bool use cond, false, true
@@ -119,7 +120,7 @@ mod _ (filler : Filler) (program : Program)
           ((placement.of_function item.id callee).0 + 1 ≡ filler.word addend)
           × Describes (to_function (filler.word addend) callee)
 
-  mod _ (is_for_x86 : program.declarations.target ≡ x86_64) (HasShape : ShapeId → Concrete → Type 0)
+  mod _ (is_for_x86 : program.declarations.target ≡ the_target) (HasShape : ShapeId → Concrete → Type 0)
       (sound : AreSound shapes static_context HasShape) (right : ReferencesAreRight)
       (memory : Memory)
       (are_real : (id : StaticId) (position : BlockId)

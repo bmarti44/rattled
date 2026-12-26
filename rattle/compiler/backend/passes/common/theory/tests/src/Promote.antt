@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- An `Option<u8>` that is promoted, and what can't be.
 
@@ -9,7 +10,6 @@ from RattleLanguage.Syntax use
     Arms, Body, Function, Local, Place, Rvalue, Ty, arm, assign, constant, copy, default_repr,
     deref, extract, field_of, load, local_types, named, non_null, operand, otherwise, return, skip,
     store, switch, u32, u8, unreachable, variant_at, variant_of, with_storage, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, instance_of, no_args, scalar
 from RattleMirOptimizer.Operands use with_body
 from RattleMirOptimizer.Promote use
@@ -20,6 +20,7 @@ from RattleMirOptimizer.Promote use
 from RattleMirOptimizer.Promote.Parts use
     Fits, ForEach, HasNoPlace, HasType, InStructs, Part, Scatters, Uses, arm_for, can_split,
     field_type, field_types, no_part, split, whole
+from RattleTarget.Target use the_target
 from native.Bool use eqb
 from native.List use get_elem?
 from std.Bool use cond, false, false≢true
@@ -30,7 +31,7 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev declarations : Declarations
 declarations = record {
-  target = x86_64;
+  target = the_target;
   limits = record { max_type_depth = 128 };
   types = λ id. some (record {
     generics = record { parameter_count = 0; terms = [] };

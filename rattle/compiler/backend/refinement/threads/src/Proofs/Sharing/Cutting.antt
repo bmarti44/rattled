@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What a successful `unmap` has found.
 
@@ -8,10 +9,10 @@ from RattleDenotation.Coroutine use inside
 from RattleLanguage.Bytes use end_of, is_inside, overlap, range
 from RattleLanguage.MemoryOp use unmap_pages
 from RattleLanguage.Options use any
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use BlockId, Pointer
 from RattleMemory.Memory use Memory, block_id, pages, perform_memory
 from RattleMemory.Result use done, impossible
+from RattleTarget.Target use the_target
 from RattleThreads.Proofs.Sharing.Blocks use Replaces, block_at, block_cases, set_replaces
 from native.Bool use ltb
 from native.List use set
@@ -42,11 +43,11 @@ pub record Cutting (memory : Memory) (pointer : Pointer) (size : ℕ) (after : M
 
 mod _ (memory : Memory) (pointer : Pointer) (size : ℕ) where
   pub cutting_is_possible :
-      ¬ (perform_memory x86_64 (unmap_pages pointer size) tt memory ≡ impossible)
+      ¬ (perform_memory the_target (unmap_pages pointer size) tt memory ≡ impossible)
   cutting_is_possible never = grind_qf only never
 
   pub cutting_found : (after : Memory)
-      → perform_memory x86_64 (unmap_pages pointer size) tt memory ≡ done (tt, after)
+      → perform_memory the_target (unmap_pages pointer size) tt memory ≡ done (tt, after)
       → Cutting memory pointer size after
   cutting_found after went =
       let named : (block : BlockId) × (block_id pointer ≡ some block) = grind_qf only went in

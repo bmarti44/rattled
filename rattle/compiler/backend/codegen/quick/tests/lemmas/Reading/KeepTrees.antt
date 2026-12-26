@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What `keep`'s tree comes to.
 
@@ -21,11 +22,11 @@ use RattleLanguage.MemoryOp
 from RattleLanguage.Options use bind, only_if
 from RattleLanguage.Syntax use
     Body, Place, Ty, assign, copy, deref, load, local_types, return, skip, store, u64, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations
 from RattleLanguage.Value use
     Pointer, Value, fits, from_bits, int, no_provenance, ptr, to_bits, unit
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use the_target
 from RattleTrees.Node use fault, op, ◌⊕◌
 from RattleTrees.Proofs.Tree use bind_assoc, fault-bind, node-bind, pure-bind
 from RattleTrees.Tree use Tree, node, pure, ◌>>=◌
@@ -75,7 +76,7 @@ mod _ (declarations : Declarations) (a : ℤ) where
   allocated pointer = scope (ptr pointer) >>= finally
 
   pub allocates :
-      declarations.target ≡ x86_64
+      declarations.target ≡ the_target
       → whole_body (plain declarations) keep outer
         ≡ node (op (inl (on_memory (MemoryOp.allocate_stack 8 8))) allocated)
   allocates is_for_x86 =
@@ -108,7 +109,7 @@ mod _ (declarations : Declarations) (a : ℤ) where
     decoded bytes = or_fault (decode bytes) >>= assigned
 
     pub stores_first :
-        declarations.target ≡ x86_64
+        declarations.target ≡ the_target
         → fits u64 a ≡ true
         → (0 < pointer.address) × (pointer.address < 2 ^ 64)
         → allocated pointer
@@ -130,7 +131,7 @@ mod _ (declarations : Declarations) (a : ℤ) where
             (λ flow. and_then (run loading) flow >>= after) refl acts
 
     pub loads :
-        declarations.target ≡ x86_64
+        declarations.target ≡ the_target
         → stored_then ≡ node (op (inl (on_memory (MemoryOp.load pointer 8 8))) decoded)
     loads is_for_x86 =
         let context = plain declarations in

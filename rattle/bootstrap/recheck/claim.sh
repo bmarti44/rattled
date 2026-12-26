@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it finds the library of the chosen target.
 
 # claim.sh PROGRAM FOLDER: lays out the claim, and the crates that it cites under the names that the prover uses.
 
@@ -10,7 +11,7 @@ shopt -s inherit_errexit
 here=$(dirname "$(realpath "$0")") root=$(realpath "$here/../..") out=$(realpath "$2")
 export LC_ALL=C
 
-libraries=$(find -L "$root"/{logic,compiler,antt/lib,antt/port} -name antt-project.json -not -path '*/tests/*' |
+libraries=$(find -L "$root"/{logic,compiler,targets/chosen,antt/lib,antt/port} -name antt-project.json -not -path '*/tests/*' |
   while read -r file; do
     printf '"%s": "%s",\n' "$(grep -om1 '"name": *"[^"]*' "$file" | sed 's/.*"//')" "${file%/*}"
   done)

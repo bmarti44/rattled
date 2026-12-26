@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The program that needs its static never faults.
 
@@ -7,7 +8,6 @@ from Prim.Native.Nat use max, suc, zero, ℕ, ◌-◌, ◌^◌
 from RattleBehavior.Behavior use IsSafe
 from RattleLanguage.Bytes use Bytes, from_list, in_range, range
 from RattleLanguage.Options use bind, repeat
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use byte, no_provenance, uninit
 from RattleMachine.Statics use Placement
 from RattleMemory.Memory use Block, Memory, new_block, pages
@@ -17,6 +17,7 @@ from RattlePruningTests.Exploring use ExploredFrom, by_step, first_world, safe_b
 from RattlePruningTests.Placing use
     Fits, block_for, first_contents, has_no_place, no_contents, then_initial, then_next, then_static
 from RattlePruningTests.Programs use linked, two_pages, usual, with_static
+from RattleTarget.Target use the_target
 from native.List use get_elem?
 from std.Bool use Bool, false, true, ◌&&◌
 from std.List use [], ◌∷◌
@@ -31,7 +32,7 @@ first_clear false never = never
 if_refused : (memory : Memory)
     → ((address : ℕ)
         → ¬ (
-            Fits x86_64
+            Fits the_target
               (new_block pages (range address (2 ^ 64 - 8192)) λ _. byte 0 no_provenance)
               4096 memory))
     → ((id : ℕ) → bind (get_elem? memory id) (cleanup 0 id) ≡ none)
@@ -41,15 +42,15 @@ if_refused memory never no_locals = by_step with_static 5 14 (elim [
   | some address ↦ has_no_place (2 ^ 64 - 8192) address (first_world memory) _ (never address)
 ])
 
-mod _ (placement : Placement x86_64) (bytes : Bytes) where
+mod _ (placement : Placement the_target) (bytes : Bytes) where
   abbrev block : Block
   block = block_for (linked with_static) placement two_pages 8192 bytes
 
   in_the_way :
-      Fits x86_64 block 1 []
+      Fits the_target block 1 []
       → (address : ℕ)
       → ¬ (
-          Fits x86_64
+          Fits the_target
             (new_block pages (range address (2 ^ 64 - 8192)) λ _. byte 0 no_provenance)
             4096
             [ block ])
@@ -63,7 +64,7 @@ mod _ (placement : Placement x86_64) (bytes : Bytes) where
       let within : in_range (range start 8192) shared ≡ true = grind_qf only fits.not_null in
       grind_qf only (apart, within)
 
-  is_refused : Fits x86_64 block 1 [] → ExploredFrom with_static 20 [ block ]
+  is_refused : Fits the_target block 1 [] → ExploredFrom with_static 20 [ block ]
   is_refused fits = if_refused [ block ] (in_the_way fits) (elim [ zero ↦ refl | suc _ ↦ refl ])
 
 pub with_static_is_safe : IsSafe (usual with_static)

@@ -6,6 +6,7 @@
     "RattleIntegers": "../../../../../logic/semantics/integers",
     "RattleLanguage": "../../../../../logic/semantics/language",
     "RattleTables": "../model",
+    "RattleTarget": "../../../../../targets/chosen",
     "RattleTrees": "../../../../../logic/semantics/trees",
     "RattleUsable": "../../layout/usable",
     "native": "../../../../../antt/lib/native",

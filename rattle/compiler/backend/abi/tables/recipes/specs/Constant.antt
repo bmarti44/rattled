@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The table of a type that has no parameters.
 
@@ -20,10 +21,10 @@ from RattleLanguage.Layout.Rules use Extent
 from RattleLanguage.Layout.Scalars use Niche
 from RattleLanguage.Options use bind, is_some
 from RattleLanguage.Syntax use Generics, TypeDefinition, named_term
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations, instance_of, no_args
 from RattleTables.Metadata use HasLayout, IsWidth, digit_of, extended, first_field
 from RattleTables.Table use slot_at
+from RattleTarget.Target use the_target
 from RattleUsable.Conditions use is_valid_repr
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
@@ -46,7 +47,7 @@ AreBelow word table words =
 pub record AreConstantWords (layouts : Layouts) (it : TypeDefinition) (words : List ℕ)
     : Type 0 where
   pub has_layout : (declarations : Declarations) (id : ℕ) (word : ℕ → Option ℕ) (table : ℕ)
-      → declarations.target ≡ x86_64
+      → declarations.target ≡ the_target
       → declarations.types id ≡ some it
       → is_valid_repr it.repr (map length it.variants) ≡ true
       → IsFor layouts declarations (own_generics id)

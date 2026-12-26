@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Runs that meet the statement, and runs that don't.
 
@@ -17,7 +18,6 @@ from RattleGuarantees.Guarantee use main_call
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use
     Function, assign, constant, function, loop, operand, return, skip, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations
 from RattleLanguage.Value use Callee
 from RattleMachineTests.Script use no_scripts
@@ -40,6 +40,7 @@ from RattleMirOptimizerTests.Returning use
     never_spins, nothing_hangs, on_linux, seven_is_safe, showing, some_config, usual_limits
 from RattleMirOptimizerTests.Settling use IsSeven, exits_no_other_way, settles_by_script
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.Bool use eqb
 from std.Bool use cond, false, true, true≢false
 from std.List use List, [], ◌∷◌
@@ -56,9 +57,9 @@ inlined = main_with 1 [] (assign 0 (operand (constant byte_type 7)) ⨾ skip)
 -- ## Inlining, in any program that has the two functions
 
 abbrev for_x86 : Declarations → Declarations
-for_x86 declarations = record declarations { target = x86_64 }
+for_x86 declarations = record declarations { target = the_target }
 
-mod _ (source : Program) (is_for_x86 : source.declarations.target ≡ x86_64)
+mod _ (source : Program) (is_for_x86 : source.declarations.target ≡ the_target)
     (has_helper : source.functions 1 ≡ some helper) where
   starts : (f : Function)
       → Starts (for_x86 source.declarations) f [] []

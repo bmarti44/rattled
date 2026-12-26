@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Shorthand for the examples' trees. Each example is function 0 at address 0, and may call `helper`.
 
@@ -22,12 +23,12 @@ from RattleLanguage.Bytes use digits, range, read_digits
 from RattleLanguage.MemoryOp use free_stack, load, store
 from RattleLanguage.Options use bind
 from RattleLanguage.Syntax use IntTy, Ty
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, scalar
 from RattleLanguage.Value use BlockId, Callee, Pointer, Value, int, no_provenance
 use RattleMachine.History
 from RattleMachine.Thread use Caller, Computation, at_node
 from RattleMemory.Memory use Block, Memory
+from RattleTarget.Target use the_target
 from RattleTrees.Node use fault, op
 from RattleTrees.Tree use node, pure
 from native.List use get_elem?
@@ -48,7 +49,7 @@ abbrev pub setting_for : List (ℕ × (List Value → Computation)) → Setting
 setting_for functions = record {
   program = record {
     declarations = record {
-      target = x86_64;
+      target = the_target;
       limits = record { max_type_depth = 0 };
       types = λ _. none;
       impls = λ _. none;

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A direct call passes the arguments as the reader receives them.
 
@@ -42,7 +43,6 @@ from RattleFunction.Function use CallSite, routine_of
 from RattleLanguage.Options use is_some
 from RattleLanguage.Proofs.Options use bind_found, only_if_found
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Environment, add_terms, instantiate, part_of
 from RattleLanguage.Value use Value
 from RattleLists.Cases use same_some
@@ -50,6 +50,7 @@ from RattleLists.Elements use at_back, is_below, mapped_at, mapped_from, still_a
 from RattleLists.Members use at_in
 from RattleTables.Requests use Needs
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.Bool use eqb
 from native.List use get_elem?, length, length-append, length-take, take
 from std.Bool use true
@@ -224,7 +225,7 @@ mod _ {linked : Linked} {host : Host linked} {r : Reader} {input : Input} {needs
         Typed.same_program host input needs f site typed r.layouts.now it.is_linked
           (it.is_function, it.inputs.1) is_plain is_first_way has_started
 
-    pub is_for_x86 : typed.context.declarations.target ≡ x86_64
+    pub is_for_x86 : typed.context.declarations.target ≡ the_target
     is_for_x86 =
         Typed.is_for_x86 host input needs f site typed r.layouts.now it.is_linked
           (it.is_function, it.inputs.1) is_plain is_first_way has_started

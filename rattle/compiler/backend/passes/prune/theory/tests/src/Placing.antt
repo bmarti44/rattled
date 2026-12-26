@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What a proof may assume of where blocks go.
 
@@ -12,7 +13,7 @@ from RattleLanguage.Layout use Layout
 from RattleLanguage.MemoryOp use map_pages
 from RattleLanguage.Options use all, bind
 from RattleLanguage.Syntax use Static
-from RattleLanguage.Target use Target, address_space, x86_64
+from RattleLanguage.Target use Target, address_space
 from RattleLanguage.Types use Environment, instantiate
 from RattleLanguage.Value use Pointer, byte, no_provenance, uninit
 from RattleMachine.Statics use Placement, add_static, add_statics, initial_memory, value_of_constant
@@ -23,6 +24,7 @@ from RattleMemory.Result use
     Result, assume, done, impossible, require, required, undefined, ◌>>=◌, ◌>>◌
 from RattlePruning.Pruned use context_in, static_terms
 from RattlePruningTests.Exploring use AfterRequest, Then
+from RattleTarget.Target use the_target
 from native.Bool use eqb, ltb
 from native.List use length
 from std.Bool use Bool, false, not, true, ◌&&◌
@@ -102,12 +104,12 @@ cannot_map target size address world never =
 
 pub has_no_place : (size address : ℕ) (world : World) (P : Option Pointer × World → Type 0)
     → ¬ (
-        Fits x86_64
+        Fits the_target
           (new_block pages (range address size) λ _. byte 0 no_provenance)
           4096 world.memory)
     → AfterRequest (plain (map_pages size)) (some address) world P
 has_no_place size address world P never = record {
-  holds = if_impossible P _ (cannot_map x86_64 size address world never);
+  holds = if_impossible P _ (cannot_map the_target size address world never);
 }
 
 mod _ (program : Program) (placement : Placement program.declarations.target) where

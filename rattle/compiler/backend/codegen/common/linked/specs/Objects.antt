@@ -39,12 +39,12 @@ from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use
     Function, FunctionId, FunctionRef, Local, Static, StaticId, ThreadLocal, assign,
     function_pointer
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations
 from RattleLemmas.Text use codes
 from RattleLinux.SystemCalls use linux_calls
 from RattleTables.Requests use Needs
 from RattleTables.Table use IsIn, function_item, scope_item, startup_item
+from RattleTarget.Target use the_target
 from native.List use length
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
@@ -189,6 +189,6 @@ mod _ (program : Program) (choices : Choices) (definitions : List Definition) wh
 
 -- What the backend asks of the program.
 pub record FitsBackend (source : Behavior.Source) : Type 0 where
-  pub is_for_x86 : source.program.declarations.target ≡ x86_64
+  pub is_for_x86 : source.program.declarations.target ≡ the_target
   pub depth_fits : source.program.declarations.limits.max_type_depth < 2 ^ 32
   pub has_calls : source.program.system_calls ≡ linux_calls

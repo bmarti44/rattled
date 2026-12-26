@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Storage is an object, in the frame's area or hidden.
 
@@ -70,12 +71,12 @@ from RattleLanguage.Layout use Layout
 from RattleLanguage.Layout.Scalars use pointer_layout
 from RattleLanguage.Options use any
 from RattleLanguage.Syntax use Body, Local, Ty, raw_pointer, with_storage
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use BlockId, Pointer, ptr, to_block, uninit
 from RattleMachine.Thread use Thread
 from RattleMemory.Memory use Block, new_block, pointer_into, stack
 from RattleTables.Proofs.View use same_view
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.Bool use all_below_of_forall, eqb, leb, ltb
 from native.List use get_elem?
 from std.Bool use false, true, ◌&&◌, ◌||◌
@@ -199,7 +200,7 @@ mod _ (it : Run) where
         has_image =
             let fits : leb 0 start && ltb start (256 ^ 8) ≡ true = grind_qf only is_word.0 in
             record {
-              layout = pointer_layout x86_64 0;
+              layout = pointer_layout the_target 0;
               nans = 0;
               has_layout = on_x86 it.context.declarations (is_for_x86 (reader_of it)) raw_pointer;
               encodes = rw fits;

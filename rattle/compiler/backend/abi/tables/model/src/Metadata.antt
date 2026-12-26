@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The words that hold a type's layout.
 
@@ -11,7 +12,7 @@ from RattleLanguage.Layout.Scalars use Layout, Niche
 from RattleLanguage.Layout.Shapes use Field, Shape, tag_of_variant, variant_of_tag
 from RattleLanguage.Options use bind, is_some, only_if
 from RattleLanguage.Syntax use Repr, TypeDefinition
-from RattleLanguage.Target use max_type_size, x86_64
+from RattleLanguage.Target use max_type_size
 from RattleLanguage.Types use Concrete, Declarations, instance_of, scalar
 from RattleLanguage.Value use is_signed, width
 from RattleTables.Format use
@@ -19,6 +20,7 @@ from RattleTables.Format use
     niche_start_at, scalar_flag, signed_flag, size_at, uninhabited_flag
 from RattleTables.Table use slot_at
 from RattleTables.View use Settles
+from RattleTarget.Target use the_target
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -152,7 +154,7 @@ mod _ (declarations : Declarations) (word : (address : ℕ) → Option ℕ) (tab
     pub info : ℕ
     pub has_layout : layout_of declarations ty ≡ some layout
     pub words : Has size_at layout.size × Has info_at info
-    pub is_small : layout.size ≤ max_type_size x86_64 × layout.align ≤ max_type_size x86_64
+    pub is_small : layout.size ≤ max_type_size the_target × layout.align ≤ max_type_size the_target
     pub align : 2 ^ digit_of info 0 8 ≡ layout.align
     pub flags :
         (has_flag info scalar_flag ≡ is_scalar_type ty)

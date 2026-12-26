@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- A program that starts one thread, and returns 1 if that is refused.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌^◌
@@ -13,7 +15,6 @@ from RattleDenotation.Program use Program
 from RattleIntegers.Integer use pos
 from RattleLanguage.Options use all, bind
 from RattleLanguage.Syntax use Ty, u8, user_abort
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use scalar
 from RattleLanguage.Value use Value, int
 from RattleMachine.Fairness use Run, access_count, missed_writes
@@ -25,6 +26,7 @@ from RattleMachine.Thread use Computation, Thread, at_node, calls, new_thread, r
 from RattleMachine.World use World
 from RattleMemory.Memory use ThreadId
 from RattleMemory.ThreadLocals use cleanup
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Node, op, ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use node, pure, root
@@ -72,7 +74,7 @@ mod _ (size : ℕ) where
   abbrev one_thread : Program
   one_thread = record {
     declarations = record {
-      target = x86_64;
+      target = the_target;
       limits = record { max_type_depth = 0 };
       types = λ _. none;
       impls = λ _. none;

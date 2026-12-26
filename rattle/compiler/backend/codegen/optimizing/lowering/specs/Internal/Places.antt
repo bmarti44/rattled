@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What the code for a place computes.
 
@@ -31,10 +32,10 @@ from RattleDenotation.Context use Context
 from RattleDenotation.Expressions use Locals, read
 from RattleLanguage.Options use is_some
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use Value
 from RattleLemmas.Widths use bytes as Widths-bytes
+from RattleTarget.Target use the_target
 from native.Bool use eqb, leb
 from std.Bool use Bool, false, true, ◌||◌
 from std.List use List, [], ◌∷◌
@@ -135,7 +136,7 @@ mod _ (layouts : Layouts) where
 
   abbrev pub Trusts : Context → Type 0
   Trusts context =
-      (context.declarations.target ≡ x86_64)
+      (context.declarations.target ≡ the_target)
       × AreSound (answers_of layouts) context.declarations context.environment
           (StandsFor layouts context.declarations)
 
