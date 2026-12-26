@@ -8,6 +8,14 @@ set -euo pipefail
 script=$PWD/$1 failed=0
 shift
 
+# As if a function that has nothing to do with it had a frame of 512 MiB. `callers` can't hold each address in that.
+enormous=(
+    -ex 'python Machine.largest_frame = lambda machine: 1 << 29'
+    -ex run
+    -ex 'python import resource; resource.setrlimit(resource.RLIMIT_DATA, (1 << 30, 1 << 30))'
+    -ex callers
+)
+
 list() {
     gdb -nx -batch -x "$script" "$@" 2>&1 | tee "$TEST_TMPDIR/shown" | sed -nE 's/^#[0-9]+ +([a-z]+(\.[a-z0-9]+)?::)?//p' > "$TEST_TMPDIR/names" ||
         fail "$program: gdb ended with an error"
@@ -54,6 +62,8 @@ for program in "$@"; do
         has "level deeper level deeper level "
         [[ $(tail -n 1 "$TEST_TMPDIR/names") == _spawn ]] || fail "$program: the list doesn't end where the thread starts"
         ! grep finished "$TEST_TMPDIR/shown" || fail "$program: a call that has ended is in the list"
+        list "${enormous[@]}" "$program"  # it could be any caller now, but the thread's start is sure
+        has "_spawn "
         ;;
     deep*)
         ulimit -s 8192
@@ -64,6 +74,8 @@ for program in "$@"; do
         *) has "further_down down further_down down main _start " ;;
         esac
         grep -q '^     and [0-9]* more$' "$TEST_TMPDIR/shown" || fail "$program: the list isn't shortened"
+        list "${enormous[@]}" "$program"
+        has "down further_down down further_down down further_down "
         ;;
     foreign*)
         list -ex run -ex callers "$program"

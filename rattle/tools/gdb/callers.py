@@ -15,6 +15,7 @@ Linux may let `-p` attach only to gdb's own children. `sudo sysctl kernel.yama.p
 start, for every program of yours. Without it, start the program in gdb and interrupt it.
 """
 
+import heapq
 import re
 from collections import deque
 from typing import NamedTuple
@@ -381,10 +382,13 @@ def trapped(machine, trap, rsp, rbp):
     if int(gdb.newest_frame().read_register("r15")) == NO_LIMIT:
         raise Unclear("it failed before the stack had a limit, or as foreign code called")
     first, known, common, is_same = None, {}, 0, True
-    for at in sorted({rbp + 8, *range(rsp, rsp + machine.largest_frame(), 8)}):
+    near = range(rsp, rsp + machine.largest_frame(), 8)
+    for at in heapq.merge([] if rbp + 8 in near else [rbp + 8], near):
         try:
             tries = list(jumped(machine, trap, at, rsp, rbp))
         except NoMemory:
+            if at in near:  # a stack has no gaps, so it ends below this
+                break
             continue
         for unknown, start in tries:
             found, why, meets = [(unknown, None)] if unknown else [], None, None
@@ -405,6 +409,8 @@ def trapped(machine, trap, rsp, rbp):
                 known = {(rest[0], rest[1][:2], rest[2]): number for number, (_, rest) in enumerate(found) if rest}
             else:
                 common = max(common, len(first[0]) if meets is None else meets)
+        if any(start[0].name == "_spawn" and start[1].kind == "moved" for _, start in tries):
+            break  # a thread's first call, at its stack's top
     if first is None:
         raise Unclear("nothing near the stack's end tells which function jumped there")
     names, why = first
