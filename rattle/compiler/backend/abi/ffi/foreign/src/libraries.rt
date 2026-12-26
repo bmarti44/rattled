@@ -1,0 +1,11 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The variadic functions of the system's own C libraries, on a system where a call of one differs from
+//! other calls. A target for such a system has a file of its own. On Linux it doesn't differ.
+
+/// How many arguments C names before its `...`.
+#[total]
+pub(crate) fn named_by_c(_symbol: &str) -> Option<u32> {
+    None
+}

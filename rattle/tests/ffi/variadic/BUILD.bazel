@@ -1,0 +1,21 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//tests:defs.bzl", "program_test")
+
+# `../signatures/generate.py 5 40 macos` wrote both sources. 22 of its functions take C's `...`. Each kind of argument
+# that may stand for that does so at least four times where registers are left, and four times where the named ones fill
+# those for floats or the others.
+cc_library(
+    name = "variadic_c",
+    srcs = ["signatures.c"],
+)
+
+program_test(
+    name = "variadic",
+    cc_deps = [":variadic_c"],
+    interpret = False,
+    proved = False,
+    deps = ["//library/std"],
+)

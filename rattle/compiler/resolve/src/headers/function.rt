@@ -250,6 +250,7 @@ fn check_foreign(items: &Items, item: &Item, written: Function<'_>) -> Outcome<(
                 foreign::Refusal::Variadic(_, Read::Double) => ForeignError::VariadicFloat,
                 foreign::Refusal::Variadic(_, Read::Int) => ForeignError::VariadicSmall,
                 foreign::Refusal::Variadic(_, Read::Nothing) => ForeignError::VariadicOther,
+                foreign::Refusal::Library => ForeignError::VariadicLibrary,
                 _ if foreign::is_char(item, refusal) => ForeignError::CharCannotCross,
                 _ => ForeignError::CannotCross,
             }),
@@ -509,6 +510,7 @@ fn refused_type(written: Function<'_>, refusal: foreign::Refusal) -> Option<Span
             syntax::Parameter::Pattern { ty, .. } => Some(ty?.span()),
             _ => None,
         },
+        foreign::Refusal::Library => None,
         _ => Some(written.result()?.span()),
     }
 }

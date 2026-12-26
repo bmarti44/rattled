@@ -9,7 +9,7 @@ use base::ItemId;
 use limits::Limit;
 use std::collections::HashSet;
 use types::{
-    Access, Definition, FloatTy, Head, IntTy, Item, ItemKind, Items, LangItem, Scalar, Ty,
+    Access, Definition, FloatTy, Head, IntTy, Item, ItemKind, Items, LangItem, Scalar, Signature, Ty,
 };
 
 /// A type in an item's table.
@@ -68,6 +68,20 @@ pub(crate) fn check(
         _ if can_cross(items, returned) => Ok(()),
         _ => Err(Refusal::Result),
     }
+}
+
+/// How many of C's arguments come before its `...`, if the declaration says so. A slice is two of them.
+pub(crate) fn named_arguments(items: &Items, item: &Item, function: &Signature) -> Option<u32> {
+    let named = function.variadic()?;
+    let (parts, mut count) = (Type::new(item, function.ty()).children(), named);
+    for index in 1..parts.len() {
+        if index <= named as usize
+            && matches!(Type::new(item, parts[index]).form(items), Form::Slice)
+        {
+            count = count.saturating_add(1);
+        }
+    }
+    Some(count)
 }
 
 /// What C reads for its `...` in place of such a value, if not the value itself.
