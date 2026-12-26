@@ -168,6 +168,8 @@ Macros don't record their edition, so what one writes follows its caller's. But 
 
 `cfg_select!` reads its arms only up to the one that it takes. So it says nothing of a wrong condition after that, or of code that doesn't parse in an arm that it leaves out, and Rust refuses both. One of 150 arms needs a higher `--max-macro-depth`.
 
+An `include_bytes!` of a few million bytes can need a higher `--max-macro-steps`.
+
 `stringify!` spaces a few tokens in its own way, and breaks no long line. Rust promises nothing about either.
 
 ## What still needs a proof
