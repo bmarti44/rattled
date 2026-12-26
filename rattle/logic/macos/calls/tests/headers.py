@@ -53,15 +53,20 @@ VALUES = {"timeo": "struct timeval", "ipv6_\\w+_membership": "struct ipv6_mreq",
 # What C calls the constants of std that have a name of their own.
 OWN_NAMES = {
     "CLOCK_MONOTONIC": "CLOCK_UPTIME_RAW",
+    "DIRECTORY": "S_IFDIR >> 12",
     "CREATING": "O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY | O_CLOEXEC",
     "IPV6_ADD_MEMBERSHIP": "IPV6_JOIN_GROUP",
     "IPV6_DROP_MEMBERSHIP": "IPV6_LEAVE_GROUP",
     "OPENING": "O_NOCTTY | O_CLOEXEC",
+    "REGULAR": "S_IFREG >> 12",
+    "STATUS_BYTES": "sizeof(struct stat)",
     "SUN_PATH_BYTES": "sizeof(sockaddr_un::sun_path)",
     "TCGETS": "TIOCGETA",
     "TERMIOS_BYTES": "sizeof(struct termios)",
 }
 TYPES = {"u8": "unsigned char", "i32": "int", "i64": "long", "usize": "unsigned long"}
+# These are std's own, and macOS never sees them, but for `NO_LIMIT`, which is -1.
+NOT_IN_C = {"AT_EMPTY_PATH", "NO_LIMIT", "SOCK_CLOEXEC"}
 # A field of 64 bits holds these, so their low 32 bits aren't enough.
 WIDE = {"UTIME_OMIT"}
 
@@ -197,7 +202,7 @@ def checks_of_std(folder):
         text, where = file.read_text(encoding="utf-8"), file.relative_to(folder)
         numbers = re.findall(r"\bconst ([A-Z]\w*): (\w+) = (-?\d\w*);", text)
         numbers += [(name, "u32", value) for name, value in re.findall(r"^([A-Z][A-Z\d_]+) = (\d\w*)$", text, re.MULTILINE)]
-        for name, width, value in numbers:
+        for name, width, value in (it for it in numbers if it[0] not in NOT_IN_C):
             it = TYPES.get(width, "unsigned")
             holds = f"({it})({OWN_NAMES.get(name, name)}) == ({it}){value.replace('_', '')}"
             found.append((holds if name not in WIDE or width == "i64" else "false", f"{where}: {name}"))

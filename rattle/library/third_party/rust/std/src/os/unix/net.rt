@@ -1,5 +1,6 @@
 // Modified by Anthropic, 2026-12-14
-// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust,
+// and it says that an accepted socket waits.
 
 //! Sockets between processes on one machine, which are named by paths.
 
@@ -334,6 +335,7 @@ impl UnixListener {
         Ok(UnixListener(self.0.try_clone()?))
     }
 
+    /// A socket that it accepts waits nonetheless, on every system.
     #[partial]
     #[never_panics]
     #[unconfined]

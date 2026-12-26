@@ -25,6 +25,10 @@
 //! Nothing here protects a `File`'s descriptor, or 0 to 2. A claim whose `always io` includes `AreFiles` allows no
 //! raw `close`.
 
+pub mod fs;
+pub(crate) mod named;
+pub(crate) mod numbers;
+
 /// Ends the process with this status, and runs nothing first, as `_exit` does in C.
 /// Only unconfined code can call this.
 #[partial]

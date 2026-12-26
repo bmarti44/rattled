@@ -1,0 +1,20 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: this is `library/std/src/os.rt` for macOS.
+
+//! What is particular to an operating system.
+
+pub mod fd;
+pub mod macos;
+pub mod raw;
+pub mod unix;
+
+/// The system that the program runs on. What every system shares calls it by this name. `named` has the functions that
+/// macOS lacks, or whose answers differ from Linux's.
+pub(crate) mod system {
+    pub(crate) use crate::os::macos::*;
+    pub(crate) use crate::os::macos::named::{
+        accept4, bind, chmod, chown, connect, copy_file_range, fdatasync, fsync, getpeername, getsockname, ioctl_tcgets,
+        lchown, lstat, mkdir, pipe2, readlink, recvfrom, recvfrom_no_address, rmdir, sendto, socket, socketpair, symlink,
+    };
+}
