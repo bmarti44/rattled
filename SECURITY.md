@@ -17,7 +17,7 @@ Say what you did, what happened, and which version or commit you used. A small p
 
 ## Handling a report
 
-**Until the first release, a problem that we find ourselves is public.** Nobody should rely on Rattled yet, so it gets its row, fix and tests in the open, like any other. Two kinds are handled as below all the same: what we find by way of somebody's report, and a way into our repository, accounts or machines. From the first release on, all are. Credentials and personal data are never public.
+**Until version 1.0, a problem that we find ourselves is public.** No earlier release claims to be ready for production, so it gets its row, fix and tests in the open, like any other. A way into our repository, accounts or machines is closed first, and public after that. What we find by way of somebody's report is handled as below all the same. From 1.0 on, everything is. Credentials and personal data are never public.
 
 Record a new, undisclosed problem in the private report before starting work. Keep the report, reproducer, fixes, branch names, logs, review notes, CI results and artifacts restricted to authorized participants. Don't put them in the public inventory, push them to a public branch, or send them to a public runner. If a report appears in public, avoid repeating it and move further discussion to the private channel.
 
