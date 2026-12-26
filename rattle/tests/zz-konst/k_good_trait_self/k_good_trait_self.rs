@@ -1,0 +1,13 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+#![allow(dead_code, unused_variables, unproved_code)]
+use std::cell::Cell;
+use std::fmt::Debug;
+use std::marker::PhantomData;
+pub type Out<'b> = Box<dyn Debug + 'b>;
+pub struct Pt<'b, M: 'b>(pub PhantomData<&'b M>);
+pub fn keep<'b, M: Debug + 'b>(m: M) -> Out<'b> { Box::new(m) }
+trait Keep<'b>: Debug + Sized + 'b { const KEEP: fn(Self) -> Out<'b> = keep::<'b, Self>; }
+impl<'b, M: Debug + 'b> Keep<'b> for M {}
+fn longer<'a: 'b, 'b>(it: &'a String) -> Out<'b> { <&'a String as Keep<'b>>::KEEP(it) }
+fn main() { println!("{:?}", longer(&String::from("fine"))) }
