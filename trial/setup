@@ -1,0 +1,12 @@
+#!/bin/bash
+# Gets perf and time, and lets anyone use perf.
+set -euo pipefail
+grep -m1 'model name' /proc/cpuinfo
+lscpu | grep -E 'Thread|Core|L2|L3|MHz|Hyper' || true
+which time || sudo apt-get install -y time > /dev/null
+sudo apt-get update > /dev/null 2>&1 || true
+sudo apt-get install -y "linux-tools-$(uname -r)" > /dev/null 2>&1 || sudo apt-get install -y linux-tools-azure > /dev/null 2>&1 || true
+perf=$({ ls -d /usr/lib/linux-tools/*/perf /usr/lib/linux-azure*-tools-*/perf /usr/bin/perf 2> /dev/null || true; } | head -n 1)
+sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.perf_event_max_stack=512 || true
+[ -n "$perf" ] && "$perf" --version || { echo "no perf"; perf=; }
+echo "PERF=$perf" >> "$GITHUB_ENV"
