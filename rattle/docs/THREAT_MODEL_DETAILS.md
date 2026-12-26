@@ -264,6 +264,8 @@ Such a program checks the first two as it starts, unless `rattle verdict --image
 
 With foreign code, C or Rust may also call the program on several threads, and nothing can see that as the program is built. The same holds for those. No theorem covers how such a program calls C and is called. [Tests on a real machine](../tests/ffi/signatures) compare that with C.
 
+Its compiler has only the baseline generator, so `-O3` optimizes only the intermediate code there, and takes no `--no-fallback` and no `--profile`. As on x86-64, each function is first offered to the faster generators, and for ARM64 these decline every one. That each function then gets the baseline generator's code is tested there and not proved. The machine code of an `asm fn` is x86-64's, so a verdict on a program with one is refused. A build without a verdict runs the function's own body on every target.
+
 ## What isn't claimed
 
 - **That the program gets anything done.** One that always runs out of stack or memory meets any contract. So does one whose types nest beyond the build's `--max-type-depth`. The verdict names the limit when it isn't the default.
