@@ -68,6 +68,6 @@ fn shows(it: Twice<u8>) { shown_by_its_caller(it) }
 trait Has { type Item; }
 impl<A> Has for (A,) { type Item = A; }
 struct Kept<M: Has>(Option<M::Item>) where M::Item: 'static;
-struct Wraps<M: Has>(Kept<M>);
-fn bad_wraps<'a>(_: &'a u8) { named::<Wraps<(&'a u8,)>>() }
-fn wraps() { named::<Wraps<(&'static u8,)>>() }
+struct Wraps<'a>(Kept<(&'a u8,)>);
+fn bad_wraps<'a>(_: &'a u8) { named::<Wraps<'a>>() }
+fn wraps() { named::<Wraps<'static>>() }

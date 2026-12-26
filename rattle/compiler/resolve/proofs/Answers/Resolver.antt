@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Markers` is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Resolver {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -11,6 +12,7 @@ pub mod Stages
 pub mod Rings
 pub mod Privacy
 pub mod Outlines
+pub mod Markers
 pub mod Loaded
 pub mod Interfaces
 pub mod Forms

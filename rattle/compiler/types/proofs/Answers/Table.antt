@@ -26,7 +26,7 @@ from RattleLemmas.Lists use slice
 from RattleLemmas.Proofs.Quantifiers use All-take
 from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 from native.List use
-    drop, drop-take, drop_of_length-le, length, map-take, map-take as take-map, take
+    drop, drop-take, drop_of_length-le, length, length-map, map-take, map-take as take-map, take
 from std.List use [], map, ◌++◌, ◌∷◌
 from std.Path use refl, sym, ◌≡◌
 
