@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: atomic loads and release stores have instructions of their own.
 
 //! Two slots, in which a thread that ends may leave its region for the next spawn.
 //!
@@ -13,7 +14,7 @@ use crate::at;
 use crate::linux::{self, SYS_MUNMAP};
 use crate::thread::{self, SETTINGS_BYTES};
 use assembler::AluOp::{Add, Cmp, Sub};
-use assembler::Instruction::{Alu, Locked, Mov, Store};
+use assembler::Instruction::{Alu, Locked, Mov, StoreRelease};
 use assembler::Register::{R8, R9, R10, Rax, Rbx, Rcx, Rdi, Rsi};
 use assembler::RelativeOp::JumpIf;
 use assembler::Source::{Imm, Reg};
@@ -71,7 +72,9 @@ pub fn clear_locals(asm: &mut Assembler)
     asm.emit(Mov(Rax, Imm(0)));
 
     let next = asm.label_here();
-    asm.emit(Store(Width::Bits64, at(Rdi, 0), Rax));
+    // The region isn't this thread's own, so each store is atomic. It needs no order of its own,
+    // between the swap that took the region and the system call that starts a thread on it.
+    asm.emit(StoreRelease(Width::Bits64, at(Rdi, 0), Rax));
     asm.emit(Alu(Add, Rdi, Imm(8)));
     asm.emit(Alu(Cmp, Rdi, Reg(R9)));
     asm.jump(JumpIf(Condition::NotEqual), next);

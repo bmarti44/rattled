@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it tests the instructions for atomic accesses.
 
 ghost { from Rattle.assembler.specs.Assembler use AddsAtMost, empty };
 ghost { from Rattle.assembler.specs.Labels use IsComplete };
 
 use assembler::Instruction::{
-    Alu, ClearHighHalves, LeaWide, LoadWide, Locked, Mov, Ret, SpreadWide, StoreWide,
+    Alu, ClearHighHalves, LeaWide, Load, LoadAcquire, LoadWide, Locked, Mov, Ret, SpreadWide, Store,
+    StoreRelease, StoreWide,
 };
 use assembler::Register::{R12, Rax, Rbp, Rcx, Rsp};
 use assembler::Source::{Imm, Mem};
@@ -59,6 +61,24 @@ fn picks_the_shortest_form() {
         0xC3, // ret
     ];
     assert_eq!(asm.finish_short().bytes(), expected);
+}
+
+#[test]
+fn atomic_accesses_are_plain_moves() {
+    let word = Address {
+        base: R12,
+        offset: 8,
+    };
+    for width in [Width::Bits8, Width::Bits16, Width::Bits32, Width::Bits64] {
+        let mut atomic = Assembler::new();
+        atomic.emit(LoadAcquire(Rcx, width, word));
+        atomic.emit(StoreRelease(width, word, Rcx));
+
+        let mut plain = Assembler::new();
+        plain.emit(Load(Rcx, width, word));
+        plain.emit(Store(width, word, Rcx));
+        assert_eq!(atomic.finish_short().bytes(), plain.finish_short().bytes());
+    }
 }
 
 #[test]

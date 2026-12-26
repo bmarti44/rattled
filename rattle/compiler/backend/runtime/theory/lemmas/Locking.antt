@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
 
 -- The instructions on slots and spare regions, as the theorem about threads asks for them.
 
@@ -13,7 +14,7 @@ from Rattle.assembler.specs.Machine use
     Core, MayGive, access_of, compute, destination, effective, exchanged, execute, load, set_flags,
     set_register, stored
 from Rattle.assembler.types use
-    Bits64, CompareSwap, Equal, JumpIf, Locked, Rax, Relative, Store, Swap
+    Bits64, CompareSwap, Equal, JumpIf, Locked, Rax, Relative, StoreRelease, Swap
 from Rattle.runtime_theory.specs.Built use IsBuilt, settings_address
 from Rattle.runtime_theory.specs.Lemmas.Asking use asks_reading, gets, leaves, on_result
 from Rattle.runtime_theory.specs.Lemmas.Bridge use AreBytes, At, load_is_long, stored_byte
@@ -246,8 +247,8 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     clears (suc count) from fits _ _ runs = gets built _ runs λ pc s it registers shows has_image.
         let (may_run, steps) =
           built.follows.executes build.host.image it.at (atomic (writes (range from 8)))
-            (Store Bits64 it.place it.register) pc it.next registers s it.has_code it.is shows
-            has_image.0 built.has_bytes tt (rw it.is_at (refl, fits.0, omega only fits.1)) tt in
+            (StoreRelease Bits64 it.place it.register) pc it.next registers s it.has_code it.is
+            shows has_image.0 built.has_bytes tt (rw it.is_at (refl, fits.0, omega only fits.1)) tt in
         (may_run,
           λ after step.
             let (_, _, shows_next, same_bytes) = steps after step in

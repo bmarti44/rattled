@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: atomic loads and release stores have instructions of their own.
 
 //! Finds and reads tables. `compiler/backend/abi/tables` has their format, and the routines that build them.
 
@@ -39,7 +40,7 @@ use assembler::Instruction::*;
 use assembler::Register::*;
 use assembler::RelativeOp::{Call, JumpIf, LoadAddress};
 use assembler::Source::{Imm, Mem, Reg};
-use assembler::{Address, AluOp, Assembler, Condition, Label, Register, ShiftOp};
+use assembler::{Address, AluOp, Assembler, Condition, Label, Register, ShiftOp, Width};
 use base::ItemId;
 use limits::MAX_OFFSET;
 use mir::{FunctionRef, GenericArg, List, Local, TermIndex};
@@ -106,7 +107,7 @@ fn start_unless_ready(asm: &mut Assembler, id: ItemId, ready: Address)
 {
     let done = asm.new_label();
     let to_done = done.label();
-    asm.emit(Mov(Rsi, Mem(ready)));
+    asm.emit(LoadAcquire(Rsi, Width::Bits64, ready));
     jump_if_filled(asm, Rsi, to_done);
 
     asm.emit(Mov(Rsi, Reg(Rax)));
@@ -294,7 +295,7 @@ impl<'a> Codegen<'a> {
             GenericArg::FromTable(vtable) => self.load_scalar(Rax, vtable)?,
             GenericArg::TablePart(vtable, index) => {
                 self.load_scalar(Rax, vtable)?;
-                self.emit(Mov(Rax, Mem(part_word(index)?)));
+                self.emit(LoadAcquire(Rax, Width::Bits64, part_word(index)?));
                 self.overflow_if(Rax, 0);
             }
         }

@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an atomic load has an instruction of its own.
 
 -- The examples meet `IsEmitted`.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Encoding use
-    based, direct, encode, head, immediate, indirect, memory, opcode_bytes, relative_opcode,
+    based, direct, encode, head, immediate, indirect, load, memory, opcode_bytes, relative_opcode,
     rex_prefix
 from Rattle.assembler.specs.Loaded use displace, sign_extend
 from Rattle.o3_interface.specs.Compiled use IsEmitted, host_of, scene_of
@@ -23,8 +24,8 @@ from Rattle.object.types use
     symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols-Symbol
 from Rattle.wide_run.specs.Run use Floats
 from Rattle.x64_refinement.specs.Instructions use
-    Alu, Cmp, Equal, Imm, Jump, JumpIf, Lea, Less, Mem, Mov, R15, Rax, Rdi, Reg, Relative, Ret, Rsi,
-    Rsp, Sub
+    Alu, Bits64, Cmp, Equal, Imm, Jump, JumpIf, Lea, Less, LoadAcquire, Mem, Mov, R15, Rax, Rdi,
+    Reg, Relative, Ret, Rsi, Rsp, Sub
 from Rattle.x64_refinement.specs.Internal.Frame use above, below
 from RattleIntegers.Integer use pos
 from RattleLanguage.Syntax use FunctionId
@@ -51,13 +52,13 @@ goes_back _ is_low = grind_qf only is_low
 
 pub relay_is_emitted : (other : FunctionId) (floats : Floats)
     → IsEmitted (Relay.names other) floats (λ _. 0) Relay.relaying (Relay.code other)
-unfolding encode direct indirect memory based immediate head rex_prefix opcode_bytes relative_opcode
-    little_endian
+unfolding encode load direct indirect memory based immediate head rex_prefix opcode_bytes
+    relative_opcode little_endian
 relay_is_emitted other floats linked x86 entry loaded start =
     let a =
       are_listed (placed linked) entry [ does (Lea Rax (below Rsp 16)),
           does (Alu Cmp Rax (Reg R15)), names (JumpIf Less) (Symbol.Runtime Runtime.Overflow),
-          does (Mov Rax (Mem (above Rdi 0))), does (Alu Cmp Rax (Imm (pos 0))),
+          does (LoadAcquire Rax Bits64 (above Rdi 0)), does (Alu Cmp Rax (Imm (pos 0))),
           does (Relative (JumpIf Equal) 0xfffffff3), does (Mov Rdi (Mem (above Rdi 0))),
           names Jump (Symbol.Function other) ]
         (omega only) loaded in

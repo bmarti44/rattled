@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says what order an atomic load and store have.
 
 //! The flat backend's language: operations on words.
 
@@ -470,8 +471,10 @@ pub const FOR_GOOD: u8 = 3;
 /// A barrier that tells the processor that the thread is spinning.
 pub const PAUSES: u32 = 1;
 
+/// Before every later access of this thread. On x86-64 any load is.
 pub const ATOMIC_LOAD: u8 = 0;
 
+/// After every earlier access of this thread. On x86-64 any store is.
 pub const ATOMIC_STORE: u8 = 1;
 
 pub const SWAP: u8 = 2;

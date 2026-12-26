@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: an atomic load has an instruction of its own.
 
 -- The code for `relay` does what `relaying` does.
 
@@ -26,8 +27,8 @@ use Rattle.wide_run.specs.Run
 from Rattle.wide_run.specs.Run use Act, Bytes, go, perm_of, stuck
 from Rattle.x64_refinement.specs.Convention use callee_saved
 from Rattle.x64_refinement.specs.Instructions use
-    Alu, Cmp, Equal, Imm, Jump, JumpIf, Lea, Less, Mem as InMemory, Mov, R15, Rax, Rdi, Reg,
-    Register, Rsp
+    Alu, Bits64, Cmp, Equal, Imm, Jump, JumpIf, Lea, Less, LoadAcquire, Mem as InMemory, Mov, R15,
+    Rax, Rdi, Reg, Register, Rsp
 from Rattle.x64_refinement.specs.Internal.Frame use above, below
 use RattleFunction.Processor
 from RattleIntegers.Integer use pos
@@ -59,7 +60,7 @@ pub record HasCode (own : Scene) (other : FunctionId) : Type 0 where
         (Symbol.Runtime Runtime.Overflow)
         (placed own.linked)
         checks again
-  pub acquire : Is (Mov Rax (InMemory (above Rdi 0))) (placed own.linked) again tests
+  pub acquire : Is (LoadAcquire Rax Bits64 (above Rdi 0)) (placed own.linked) again tests
   pub test : Is (Alu Cmp Rax (Imm (pos 0))) (placed own.linked) tests branches
   pub branch : RefersTo (JumpIf Equal) again (placed own.linked) branches loads
   pub load : Is (Mov Rdi (InMemory (above Rdi 0))) (placed own.linked) loads jumps
@@ -211,7 +212,7 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
                   (cpu_with scene cpu.registers seen)
                   after
               → ShowsCore own.host.chip after.registers code.tests
-                  (execute (Mov Rax (InMemory (above Rdi 0))) code.tests 0 before)
+                  (execute (LoadAcquire Rax Bits64 (above Rdi 0)) code.tests 0 before)
                 × (after.bytes ≡ seen))
       acquires =
           let address : ((core scene cpu).register Rdi + 0) % 2 ^ 64 ≡ pointer =

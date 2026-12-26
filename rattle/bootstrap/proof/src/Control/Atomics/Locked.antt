@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
 
 -- One instruction makes each atomic operation.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Follows use Allows, Suits, range_of
 from Rattle.assembler.specs.Instructions use
-    Bits8, Instruction, Load, Locked, LockedOp, Rax, Rcx, Rdx, Register, Width
+    Bits8, Instruction, LoadAcquire, Locked, LockedOp, Rax, Rcx, Rdx, Register, Width
 from Rattle.assembler.specs.Lemmas.Bytes use load-lt, stored_writes
 from Rattle.assembler.specs.Lemmas.Running use From, Goal, same_address
 from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
@@ -65,7 +66,7 @@ was_required true _ = refl
 was_required false gives = absurd (cc only gives)
 
 abbrev pub atomic_instruction : AtomicOp → Width → Instruction
-atomic_instruction atomic_load w = Load Rax w (above Rcx 0)
+atomic_instruction atomic_load w = LoadAcquire Rax w (above Rcx 0)
 atomic_instruction (AtomicOp.update _) w = Locked LockedOp.Add w (above Rcx 0) Rax
 atomic_instruction (compare_exchange _ _) w = Locked LockedOp.CompareSwap w (above Rcx 0) Rdx
 atomic_instruction _ w = Locked LockedOp.Swap w (above Rcx 0) Rax
