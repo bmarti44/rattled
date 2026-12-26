@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# In place of the optimizing generator, which has no code for ARM64 yet: a worker that declines every function.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/codegen/optimizing/worker:o3_worker",
+    only = [],
+)
