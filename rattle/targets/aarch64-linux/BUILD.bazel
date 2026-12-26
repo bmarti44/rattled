@@ -3,6 +3,31 @@
 
 load("//bazel:antt.bzl", "antt_library")
 
+# The backend's shared crates that have files of their own for ARM64, or whose proofs rest on those, and `expand`. Each
+# run of all tests proves them once more with `--define=target=aarch64-linux`, together with all of //targets/cpu/arm64.
+# Seven more rest on them: `mir_library`, `link_versions`, `resolve`, `typeck`, `elaborate`, `driver` and `cli`. They are
+# proved only for x86-64, since a compiler that runs on ARM64 is built without proofs.
+test_suite(
+    name = "proofs",
+    tests = [
+        "//compiler/backend/abi/ffi/adapters:adapters_test",
+        "//compiler/backend/abi/ffi/hosted:hosted_test",
+        "//compiler/backend/abi/tables/linking:table_linking_test",
+        "//compiler/backend/abi/tables/recipes:recipes_test",
+        "//compiler/backend/abi/tables:tables_test",
+        "//compiler/backend/codegen/baseline/refinement:x64_refinement_test",
+        "//compiler/backend/codegen/baseline:x64_backend_test",
+        "//compiler/backend/codegen/common/graph:o3_graph_test",
+        "//compiler/backend/codegen/common/interface:o3_interface_test",
+        "//compiler/backend/codegen/common/linked:linked_test",
+        "//compiler/backend/codegen:codegen_test",
+        "//compiler/backend/link:link_test",
+        "//compiler/backend/runtime:runtime_test",
+        "//compiler/backend/x86/assembler:assembler_test",
+        "//compiler/syntax/expand:expansion_test",
+    ],
+)
+
 antt_library(
     name = "target",
     # Every target's library is laid out here, so what mounts it needn't know which one was chosen.
