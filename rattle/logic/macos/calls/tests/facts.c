@@ -241,6 +241,15 @@ int main(void) {
     clear(), check(proc_pidpath(0x7fffffff, room, 4096) == 0 && errno, "proc_pidpath answers 0 if it fails");
     clear(), check(proc_pidpath(getpid(), room, 4096) > 0 && written() <= 4096, "proc_pidpath stays in its room");
     check(getentropy(room, 256) == 0 && getentropy(room, 257) == -1, "getentropy gives up to 256 bytes");
+    int changed[256] = {0}, all = 0;
+    for (int again = 0; again < 64; again++) {
+        clear();
+        char before[256];
+        memcpy(before, room, 256), check(getentropy(room, 256) == 0 && written() <= 256, "getentropy stays in its room");
+        for (int i = 0; i < 256; i++) changed[i] |= room[i] != before[i];
+    }
+    for (int i = 0; i < 256; i++) all += changed[i];
+    check(all == 256, "getentropy fills each of its 256 bytes");
 
     pid_t child = start("sleep 30");
     clear(), check(waitpid(child, (void *)room, WNOHANG) == 0 && written() == 0, "waitpid writes nothing while the child runs");
