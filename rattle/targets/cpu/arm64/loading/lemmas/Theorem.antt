@@ -1,0 +1,70 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is about any image, and says that one can have a valid state.
+
+-- Whoever loads what the linker lays out, and starts it, it runs as its MIR says.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.arm64_linking.specs.Lemmas.Serving use growth_for, serves_tables
+from Rattle.arm64_linking.specs.Lemmas.Tables use linking_for, setting_at
+from Rattle.arm64_linking.specs.Lemmas.Theorem use arm64_implements
+from Rattle.arm64_linking.specs.Lemmas.Valid use HasRoom, first_bytes, input_memory, is_valid
+from Rattle.arm64_linking.specs.Mapped use Mapped
+from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode, HoldsForeign
+from Rattle.arm64_loading.specs.Image use Image
+from Rattle.arm64_loading.specs.Lemmas.Mapping use mapped
+from Rattle.arm64_loading.specs.Runs use AllImplement
+from Rattle.arm64_loading.specs.Started use CanStart, Started
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.link.specs.Link use definitions_of
+from Rattle.object.specs.Object use Object
+from Rattle.x64_refinement.specs.Linking use Growth, abi_of
+use RattleBehavior.Behavior
+from RattleFunction.Simulation use IsValid, State
+from RattleLanguage.Bytes use range
+from RattleLanguage.Value use Byte
+from RattleThreads.Build use Region
+from std.Bool use Bool
+from std.List use List
+from std.Path use refl
+
+mod _ (source : Behavior.Source) (choices : Choices) {objects : List Object}
+    (holds : HoldsCode source.program choices (definitions_of objects)) (fits : FitsBackend source)
+    {uses_avx512 : Bool}
+    (foreign : HoldsForeign uses_avx512 source.program.foreign (definitions_of objects))
+    (can : CanStart objects) (region : Region) where
+  pub image_implements :
+      (image : Image objects) → AllImplement source choices holds fits can region image
+  image_implements image ram started =
+      arm64_implements source choices (mapped can image ram started choices.tables.copies) holds fits
+        refl region foreign
+
+  -- What `AllImplement` assumes of a state can be true. Its conditions are on the places that the system chose for the
+  -- inputs, so this fails if `address_in` puts them anywhere else.
+  mod _ (image : Image objects) (ram : ℕ → ℕ) (started : Started can image ram) where
+    abbrev at : Mapped
+    at = mapped can image ram started choices.tables.copies
+
+    abbrev growth : Growth
+    growth = growth_for source choices at fits holds refl
+
+    pub has_valid_state :
+        (strings_size lists_size : ℕ) (strings lists : (address : ℕ) → Byte) (others : (address : ℕ) → ℕ)
+        → HasRoom at.layout region.stack (range image.inputs.strings strings_size)
+            (range image.inputs.lists lists_size)
+        → ((address : ℕ) → others address < 256)
+        → (now : State (processor_of arm64_chip (abi_of arm64_chip (linking_for source choices at growth))))
+        → let serves = serves_tables source choices at fits holds refl in
+          IsValid _ (setting_at source choices at region)
+            (record now {
+              memory =
+                  input_memory source choices at growth serves region strings_size lists_size strings
+                    lists others;
+              cpu.bytes =
+                  first_bytes source choices at growth serves region strings_size lists_size strings
+                    lists others;
+              tables = growth.first;
+            })
+    has_valid_state strings_size lists_size strings lists others room are_bytes =
+        is_valid source choices at growth (serves_tables source choices at fits holds refl) region
+          strings_size lists_size strings lists others room are_bytes
