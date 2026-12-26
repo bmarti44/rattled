@@ -1,0 +1,103 @@
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:24:29
+   |
+24 | fn bad_one<'a>(_: &'a u8) { named::<One<'a>>() }
+   |                             ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:25:29
+   |
+25 | fn bad_two<'a>(_: &'a u8) { named::<Two<'a>>() }
+   |                             ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:26:35
+   |
+26 | fn bad_reference<'a>(_: &'a u8) { named::<Reference<'a>>() }
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:27:36
+   |
+27 | fn bad_either<'a>(_: &'a u8) { let _none: Option<Either<'a>> = None; }
+   |                                    ^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:28:30
+   |
+28 | fn bad_list<'a>(_: &'a u8) { named::<List<'a>>() }
+   |                              ^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:29:28
+   |
+29 | fn bad_of<'a>(_: &'a u8) { named::<Of<&'a u8>>() }
+   |                            ^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:30:31
+   |
+30 | fn bad_twice<'a>(_: &'a u8) { named::<Twice<&'a u8>>() }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:31:30
+   |
+31 | fn bad_lent<'a>(_: &'a u8) { named::<Lent<&'a u8>>() }
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a generic type may not live long enough
+  --> fields_need_static.rt:32:27
+   |
+32 | fn bad_generic<T>(_: T) { named::<Twice<T>>() }
+   |                           ^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:33:37
+   |
+33 | fn bad_other_crate<'a>(_: &'a u8) { named::<Inside<'a>>() }
+   |                                     ^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:38:34
+   |
+38 | fn bad_argument<'a>(x: &'a u8) { takes(None, x) }
+   |                                  ^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:40:33
+   |
+40 | fn bad_written<'a>(x: &'a u8) { takes_written(None, x) }
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:42:32
+   |
+42 | fn bad_result<'a>(x: &'a u8) { gives(x); }
+   |                                ^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:45:34
+   |
+45 | fn bad_inherent<'a>(x: &'a u8) { One::<'a>::make(x) }
+   |                                  ^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:47:42
+   |
+47 | fn bad_written_inherent<'a>(x: &'a u8) { Written::<'a>::make(x) }
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:51:30
+   |
+51 | fn bad_impl<'a>(x: &'a u8) { <Two<'a> as Takes<&'a u8>>::take(x) }
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> fields_need_static.rt:56:31
+   |
+56 | fn bad_where<'a>(x: &'a u8) { <u8 as Takes<&'a u8>>::take(x) }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 17 errors

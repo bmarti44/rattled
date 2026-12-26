@@ -267,7 +267,7 @@ impl<'a> Compound<'a> {
             next: 0,
         };
         if compound.is_opened() {
-            relations.note_lifetime_bounds(scope, head, lifetimes);
+            relations.note_lifetime_bounds(scope, head, lifetimes, instance.is_header);
         }
         compound
     }

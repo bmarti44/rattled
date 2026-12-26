@@ -55,9 +55,11 @@ It is strict about these:
 And it is lenient about these:
 
 - Nothing unwinds, so no value is dropped on the way out of a call.
-- Types in unreachable code aren't checked, nor are the bounds of a function that is named but never called or coerced.
+- Types in unreachable code aren't checked, though an impl for such a type is still asked for all that its header needs, nor are the bounds of a function that is named but never called or coerced.
 - In `<T as Trait>::name`, the lifetimes that `T` and `Trait` write are inferred afresh, as are those in the types of `value.method::<..>()`, and a method's own in a call through a `dyn`. A constant that is a number isn't checked at all.
-- A type infers the `'static` bounds that its fields need, as it does their other bounds on lifetimes.
+- A type infers a bound such as `'a: 'static` or `T: 'static` if a field has a reference that needs it, or a type whose own bound asks that of a lifetime or a type parameter, at any depth. So it does with the other bounds on lifetimes. Rust wants the bound written.
+- It infers none from the impl that a field's `<X as Trait<'a>>::Name` comes from, from a generic associated type's `where`, from its own `where Kept<&'a u8>: Bound`, or from a field whose own bound is on an associated type, as in `where I::Item: 'static`. Rust refuses each such type without the bound. Unsafe code, such as an `unsafe impl` for the type, mustn't rely on it, so write the bound on the type (FE118).
+- A type's own bound on an associated type, as in `struct Items<I: Iterator>(..) where I::Item: 'static`, isn't asked for where a function only takes or returns the type, or by a function without a receiver in an inherent impl. Rust asks for it there. Until that is mended, unsafe code mustn't rely on it: write the bound on the function too (FE119).
 - A signature may name a generic associated type without its `where` clause, which each call then has to show.
 - An impl may give `type A = Kept<T>` with no `T: 'static`, which each use of the impl then has to show.
 - `for<'a> T::Item<'a>: Bound` doesn't force `T: 'static`, since it ranges only over the lifetimes that `Item` allows.
