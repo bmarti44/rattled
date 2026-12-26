@@ -1,0 +1,19 @@
+error: expected a value
+  --> literal_of_output.rs:18:9
+   |
+18 |         Self::Output {}
+   |         ^^^^^^^^^^^^
+
+error: expected a value
+  --> literal_of_output.rs:26:9
+   |
+26 |         Self::Output { value: 1 }
+   |         ^^^^^^^^^^^^
+
+error: this type or trait has no member `Missing`
+  --> literal_of_output.rs:34:15
+   |
+34 |         Self::Missing { value: 1 }
+   |               ^^^^^^^
+
+found 3 errors
