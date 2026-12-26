@@ -1,0 +1,19 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load(":time.bzl", "timed")
+
+timed(
+    name = "timed",
+    crates = [
+        "//library/alloc",
+        "//library/std",
+        "//compiler/base",
+        "//compiler/body",
+        "//compiler/borrowck",
+        "//compiler/resolve",
+        "//compiler/syntax",
+        "//compiler/traits",
+        "//compiler/types",
+    ],
+)
