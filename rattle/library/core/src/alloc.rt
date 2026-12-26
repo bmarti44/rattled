@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `LayoutErr`.
 
 //! What an allocator is. The default one is in `heap`.
 
@@ -9,4 +10,7 @@ mod zeros;
 
 pub use allocator::{AllocError, Allocator};
 pub use layout::{Layout, LayoutError};
+
+/// Rust's older name.
+pub type LayoutErr = LayoutError;
 pub use zeros::write_zeros;

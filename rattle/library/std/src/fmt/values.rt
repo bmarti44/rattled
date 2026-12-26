@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a `MaybeUninit` can be shown.
 
 //! Showing `core`'s markers and wrappers, and what shows only its name.
 
@@ -10,7 +11,7 @@ use core::hash::{BuildHasher, DefaultHasher, Hash};
 use core::iter::{Empty, FromFn, RepeatWith};
 use core::iter_parts as parts;
 use core::marker::{PhantomData, PhantomPinned};
-use core::mem::{Discriminant, ManuallyDrop};
+use core::mem::{Discriminant, ManuallyDrop, MaybeUninit};
 use core::ops::{ControlFlow, RangeBounds};
 use core::task::{Context, Poll, Waker};
 use core::{ascii, char, slice, str};
@@ -120,6 +121,7 @@ by_name! {
     [] Context<'_>: "Context",
     [] DefaultHasher: "DefaultHasher",
     [] Waker: "Waker",
+    [T] MaybeUninit<T>: "MaybeUninit",
     [T] UnsafeCell<T>: "UnsafeCell",
     [F] RepeatWith<F>: "RepeatWith",
 

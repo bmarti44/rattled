@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: `ONCE_INIT`.
 
 use core::marker::Unconditional;
 use core::sync::atomic::AtomicU32;
@@ -19,6 +20,9 @@ const COMPLETED: u32 = 3;
 pub struct Once {
     state: AtomicU32,
 }
+
+/// Rust's older name for a new one.
+pub const ONCE_INIT: Once = Once::new();
 
 impl Once {
     #[inline]
