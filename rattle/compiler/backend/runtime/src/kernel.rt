@@ -18,6 +18,9 @@ use object::Code;
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = true;
 
+/// Whether the machine code of an `asm fn`, which is x86-64's, runs here.
+pub const HAS_ASM_FN: bool = true;
+
 /// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
 /// `rax`, and overwrites `rcx` and `r11`.
 pub fn call(asm: &mut Assembler, number: u16)
