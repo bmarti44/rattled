@@ -1,0 +1,7 @@
+error: this expands to a `compile_error!`
+ --> unselected.rs:6:18
+  |
+6 | const HOST: u8 = cfg_select! { windows => 1, target_os = "macos" => { 2 } };
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 1 error
