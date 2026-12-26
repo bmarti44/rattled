@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine knows which answers its call allows.
 
 -- What the linker's own code owes. It has a stub for each routine, and for a thread's start and end.
 --
@@ -10,7 +11,7 @@ from Prim.Native.String use String
 from RattleBehavior.Behavior use exited, overflowed, panicked
 from RattleDenotation.Intrinsics use null
 from RattleDenotation.Operations use Builtin, Invocation, Request, call, on_world
-from RattleDenotation.Platform use Buffer, Footprint, SystemCall
+from RattleDenotation.Platform use Buffer, Event, Exchange, Footprint, SystemCall
 from RattleDenotation.Sha256 use word
 from RattleFunction.Agreement use Encodes, IsPublic, is_private
 from RattleFunction.Cache use Updates
@@ -87,6 +88,13 @@ HasBuilt built contents bytes =
 abbrev pub IsStored : Encoding → (actual : ℕ → ℕ) → Buffer → (contents : Bytes) → Type 0
 IsStored Stands actual it contents =
     (i : ℕ) → i < it.size → Stands (contents i) (actual (it.start.address + i))
+
+-- The kernel gives only answers that the call allows at some time.
+abbrev pub MayAnswer : SystemCall → (result : ℤ) → Type 0
+MayAnswer row result =
+    (fits i64 result ≡ true)
+    × (trace : List Event) × (it : Exchange)
+    × (it.result ≡ result) × (row.allows trace it ≡ true)
 
 abbrev pub AllShared : Memory → List Buffer → Type 0
 AllShared memory buffers =
@@ -415,7 +423,7 @@ mod _ {processor : Processor} (build : Build processor) (region : Region) (known
             HasBuilt built contents cpu.bytes
             × HasReturn lent cpu.bytes
             × ((result : ℤ)
-                → fits i64 result ≡ true
+                → MayAnswer row result
                 → OnResult build (λ address. not (in_lent lent address) && scratch_of address)
                     result (ReturnsValue (int i64 result)) cpu))
           start

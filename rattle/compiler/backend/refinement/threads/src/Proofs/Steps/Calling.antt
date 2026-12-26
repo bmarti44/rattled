@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread keeps what the call allows as its answer.
 
 -- MIR's two steps in a system call. After each, the thread holds the buffers that it has used.
 
@@ -506,9 +507,11 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {scen
         received = received;
         result = result;
       } in
-      let is_fine : fits i64 result && row.allows ghost.world.trace it ≡ true = ap₂ ◌&&◌ is_small (
+      let is_allowed : row.allows ghost.world.trace it ≡ true =
         (λ i. (some-injective row found (sym is_row ∙ is_found) i).allows ghost.world.trace it)
-        ∙ allowed) in
+        ∙ allowed in
+      let is_fine : fits i64 result && row.allows ghost.world.trace it ≡ true =
+        ap₂ ◌&&◌ is_small is_allowed in
       let finish : Result World → Bool → Result (ℤ × World) = λ filled test.
         filled >>= λ (last : World). assume test >>= λ _.
         done (result, record last { trace = ghost.world.trace ++ [ replied id it ] }) in
@@ -569,7 +572,8 @@ mod _ {processor : Processor} (given : Premises processor) (id : ThreadId) {scen
           goes_on = λ last later same synced.
               let before = λ (address : ℕ).
                 cond (in_lent lent address) (last address) (now.cpu.bytes address) in
-              goes_on before result later (λ _ is_left. rw is_left) is_small
+              goes_on before result later (λ _ is_left. rw is_left)
+                (is_small, ghost.world.trace, it, refl, is_allowed)
                 (synchronizes_too setting (with_bytes moved before) held.memory held.touched last
                   (may_become_with setting held.may_become before last λ address private.
                     grind_qf only

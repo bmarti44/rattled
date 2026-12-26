@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a thread keeps what the call allows as its answer.
 
 -- What a whole thread does, stubs included, one move at a time.
 --
@@ -47,7 +48,7 @@ from RattleThreads.Kernel use
 from RattleThreads.Machine use HasReturn
 from RattleThreads.Proofs.Forward use IsAccessible
 from RattleThreads.Proofs.Lending use MayLend, MayShow, SameBeside
-from RattleThreads.Stubs use Loads, loads_of, transfer_of, with_built, with_found
+from RattleThreads.Stubs use Loads, MayAnswer, loads_of, transfer_of, with_built, with_found
 from RattleTrees.Node use ret
 from native.Bool use eqb
 from native.List use get_elem?
@@ -226,7 +227,7 @@ mod _ {processor : Processor} (build : Build processor) (id : ThreadId) (region 
         → MayShow (setting_of build region) now.memory lent built
         → ((bytes : ℕ → ℕ) (result : ℤ)
             → SameBeside lent now.cpu.bytes bytes
-            → fits i64 result ≡ true
+            → MayAnswer row result
             → Continues build id region sequel spare
                 (record now { cpu.bytes = bytes })
                 result spare

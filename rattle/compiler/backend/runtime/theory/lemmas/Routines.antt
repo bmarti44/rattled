@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a routine may use what its call allows as an answer.
 
 -- Each routine does what its MIR operation needs.
 
@@ -64,7 +65,7 @@ from RattleLanguage.Syntax use Ty, i64, u32, u64
 from RattleLanguage.Types use scalar
 from RattleLanguage.Value use
     Callee, Pointer, Value, bool, fits, from_bits, int, ptr, to_function, unit
-from RattleLinux.Proofs use Row, all_rows, call_of, indirect_row, kinds_of, rows
+from RattleLinux.Proofs use Row, all_rows, call_of, indirect_call, indirect_row, kinds_of, rows
 from RattleLinux.Row use narrow_bits
 from RattleLinux.SystemCalls use exit_group, same_name
 from RattleThreads.Build use Build, IsRegion, Region, region_in, setting_of, source_in
@@ -72,7 +73,8 @@ from RattleThreads.Kernel use IsEnough, Service, Transfer, finds_transfer, wakes
 use RattleThreads.Stubs
 from RattleThreads.Stubs use
     Does, DoesCall, DoesExit, DoesMap, DoesRemap, DoesSpawn, DoesUnmap, DoesWait, HasBuilt,
-    HasImage, IsCalled, Knowledge, Requests, RequestsOnly, ReturnsOn, ReturnsValue, encoding_in
+    HasImage, IsCalled, Knowledge, MayAnswer, Requests, RequestsOnly, ReturnsOn, ReturnsValue,
+    encoding_in
 from X86.Proofs.Basics use by_cases
 from X86.Std.List use ◌∈◌
 from native.Bool use eqb, leb, ltb
@@ -327,7 +329,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         write_i64 (Described after) after.memory _ built.is_for_x86 result word is_word is_i64
           is_result)
 
-  asks_to_transfer : {row : Row} {service : Service} (values : List Value)
+  asks_to_transfer : {row : Row} {service : Service} (call : SystemCall) (values : List Value)
       → row ∈ all_rows
       → built.routines.has_call row.name ≡ true
       → IsCalledAs (Routine.system_call row.name) values
@@ -341,10 +343,10 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
             HasBuilt [] (λ _. 0) cpu.bytes
             × Unit {0}
             × ((result : ℤ)
-                → fits i64 result ≡ true
+                → MayAnswer call result
                 → ReturnsOn build region known routine values start result (int i64 result) cpu))
           start
-  asks_to_transfer {row} values member has (is_at, passed) if_clock means =
+  asks_to_transfer {row} _ values member has (is_at, passed) if_clock means =
       let routine = Routine.system_call row.name in
       let code = built.routines.calls member has in
       let readable = λ (address : ℕ).
@@ -367,9 +369,9 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
             code.meets))
         means
         (λ _ waiting. (λ _ never. cc only never, tt,
-          λ result is_i64.
+          λ result may.
             on_result built result _ waiting
-              λ word pc s. gives_word row.name values result word pc s is_i64))
+              λ word pc s. gives_word row.name values result word pc s may.0))
         start.registers (shows_itself built.follows start)
 
   does_clock : (operands values : List Value)
@@ -403,11 +405,12 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                 ap (λ (id : ℕ). some (record wanted { arguments = [ id ] })) is_narrow
                 ∙ ap (λ (own : Transfer). some (record own { lent = wanted.lent }))
                     (finds_clock_transfer word bytes _ (named.2 bytes accepted)),
-              reads_clock built start (λ result. fits i64 result ≡ true)
+              reads_clock built start (MayAnswer (call_of clock_row))
                 (IsAnswered "clock_gettime" values) frame has
                 (some-injective _ _ (sym (built.entry routine refl) ∙ is_at)) is_entry.1
                 (is_entry.0, is_usual_clock word (omega only) named.0, omega only has_room)
-                (gives_word "clock_gettime" values))))
+                (λ result word pc s may.
+                  gives_word "clock_gettime" values result word pc s may.0))))
 
   does_exit : {operands : List Value} {footprint : Footprint}
       → built.routines.has_call "exit_group" ≡ true
@@ -461,10 +464,11 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
             let named = it.is_named known.memory word (it.stays_held known.memory held holds) in
             inr (refl, named.1.0, named.1.1, none, λ _ never. cc only never, [], λ _. 0,
               λ _ never. absurd (cc only never), find, λ bytes _ _ _. named.2 bytes,
-              asks_to_transfer {row = row} values (in_front rows _ member) has called if_clock (
-                to_transfer member (
-                  same ∙ λ i.
-                  only_if (is_cleared held member i && named.0 i) (finds_transfer find))))))
+              asks_to_transfer {row = row} (call_of row) values (in_front rows _ member) has called
+                if_clock (
+                  to_transfer member (
+                    same ∙ λ i.
+                    only_if (is_cleared held member i && named.0 i) (finds_transfer find))))))
 
   abbrev has_clock : Bool
   has_clock = eqb built.clock_address 0 || built.clock.is_entry built.clock_address
@@ -513,8 +517,9 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
               inr (never_exits it, shared.0, shared.1, none, λ _ never. cc only never, [], λ _. 0,
                 λ _ never. absurd (cc only never), find_indirect it held,
                 λ bytes _ a b. (named bytes a b).2,
-                asks_to_transfer {row = indirect_row it} values (at_back rows it) has called
-                  (λ never. cc only (never, is_not_clock it)) (uses_list held it has_flags))))
+                asks_to_transfer {row = indirect_row it} (indirect_call it) values (at_back rows it)
+                  has called (λ never. cc only (never, is_not_clock it))
+                  (uses_list held it has_flags))))
   does_call operands values is_the_report (has, _) passes called =
       does_report built region known start values operands held (refl, refl)
         (holds_operands "report" operands values (same_six operands values passes) called) has
