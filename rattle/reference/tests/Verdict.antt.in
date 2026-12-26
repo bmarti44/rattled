@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: stage 0 keeps the library's indexes in a module of their own.
 
 -- run.sh adds a case's source to this, and evaluates it beside stage 0's own modules.
 
-from Build.Crate_declared use value as last_library
 from Build.Every use value as every
+from Build.Indexes_declared use value as indexes
 from Prim.Native.String use ◌++◌
 from RattleReference.Names.Crates use Crate, add_crate
 from RattleReference.Names.Items use since
@@ -15,7 +16,7 @@ from RattleStage0 use items_of
 
 abbrev verdict : (source : Text) → String
 verdict source =
-    let library = items_of every.earlier last_library in
+    let library = items_of every.earlier indexes in
     let crate : Crate = record {
       name = text "app";
       dependencies = [ text "std", text "declared" ];
