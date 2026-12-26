@@ -56,7 +56,7 @@ pub use checks::check_processor;
 pub use config::RuntimeConfig;
 pub use fills::{Fills, Hole};
 use kernel::breakpoint;
-pub use kernel::{HAS_ASM_FN, HAS_AVX512};
+pub use kernel::{HAS_ASM_FN, HAS_AVX512, TARGET, text};
 pub use launch::MAX_STACK_BYTES;
 pub use library::set_up_library;
 use object::{Code, Contents, Declaration, Definition, Object, Runtime, Symbol};
