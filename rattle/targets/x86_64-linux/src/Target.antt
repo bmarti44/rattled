@@ -1,0 +1,14 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The target of this compiler: x86-64 Linux.
+
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Target use Target, x86_64
+
+abbrev pub the_target : Target
+the_target = x86_64
+
+-- In bytes.
+abbrev pub page_size : ℕ
+page_size = the_target.page_size
