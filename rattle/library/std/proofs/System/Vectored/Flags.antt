@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the two functions are in `os::linux`.
 
 -- The proofs of `read_vectored_with` and `write_with_options`.
 from RattleGenerated.Prelude use ThisTarget
@@ -77,18 +78,18 @@ from std.Option use none
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  pub io-vectored-write_with_options-by_hand : goals.io-vectored-write_with_options
-  io-vectored-write_with_options-by_hand G B x uses _ granted =
-      let has = use_among G B.callees goals.io-vectored-write_with_options-uses uses in
-      let fact = fact_among G B.callees goals.io-vectored-write_with_options-uses uses in
-      let K = known_by G B.callees goals.io-vectored-write_with_options-uses uses in
+  pub os-linux-vectored-write_with_options-by_hand : goals.os-linux-vectored-write_with_options
+  os-linux-vectored-write_with_options-by_hand G B x uses _ granted =
+      let has = use_among G B.callees goals.os-linux-vectored-write_with_options-uses uses in
+      let fact = fact_among G B.callees goals.os-linux-vectored-write_with_options-uses uses in
+      let K = known_by G B.callees goals.os-linux-vectored-write_with_options-uses uses in
       let instance builtins = G.runtime.builtins in
       let instance slices =
-        slices_used G B.callees goals.io-vectored-write_with_options-uses uses refl in
+        slices_used G B.callees goals.os-linux-vectored-write_with_options-uses uses refl in
       let instance calls = host_calls (fact (of_the_host 6 SupportsSystemCalls) refl) in
       let can = fact (makes_system_call "pwritev2" (takes_buffers false with_flags)) refl in
-      implementing_plain src.io-vectored-write_with_options []
-        private_contracts.io-vectored-write_with_options-contract none B x K refl refl
+      implementing_plain src.os-linux-vectored-write_with_options []
+        private_contracts.os-linux-vectored-write_with_options-contract none B x K refl refl
         λ no_limit (a, _) τ t lasts suits. do
           let instance unlimited = no_limit
           let instance calm = entered B t suits
@@ -181,18 +182,19 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           returning refl
           leaving [ "result" ] refl (choosing _ result (with_clause λ _. few))
 
-  pub io-vectored-write_with_options-io-by_hand : goals.io-vectored-write_with_options-io
-  io-vectored-write_with_options-io-by_hand G B x uses _ _ =
-      let has = use_among G B.callees goals.io-vectored-write_with_options-uses uses in
-      let fact = fact_among G B.callees goals.io-vectored-write_with_options-uses uses in
-      let K = known_by G B.callees goals.io-vectored-write_with_options-uses uses in
+  pub os-linux-vectored-write_with_options-io-by_hand :
+      goals.os-linux-vectored-write_with_options-io
+  os-linux-vectored-write_with_options-io-by_hand G B x uses _ _ =
+      let has = use_among G B.callees goals.os-linux-vectored-write_with_options-uses uses in
+      let fact = fact_among G B.callees goals.os-linux-vectored-write_with_options-uses uses in
+      let K = known_by G B.callees goals.os-linux-vectored-write_with_options-uses uses in
       let instance builtins = G.runtime.builtins in
       let instance slices =
-        slices_used G B.callees goals.io-vectored-write_with_options-uses uses refl in
+        slices_used G B.callees goals.os-linux-vectored-write_with_options-uses uses refl in
       let instance calls = host_calls (fact (of_the_host 6 SupportsSystemCalls) refl) in
       let can = fact (makes_system_call "pwritev2" (takes_buffers false with_flags)) refl in
-      implementing_plain src.io-vectored-write_with_options []
-        private_contracts.io-vectored-write_with_options-io-contract none B x K refl refl
+      implementing_plain src.os-linux-vectored-write_with_options []
+        private_contracts.os-linux-vectored-write_with_options-io-contract none B x K refl refl
         λ no_limit (a, _) τ t lasts suits. do
           let instance unlimited = no_limit
           let instance calm = entered B t suits
@@ -299,18 +301,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                           };
                         })))))
 
-  pub io-vectored-read_vectored_with-by_hand : goals.io-vectored-read_vectored_with
-  io-vectored-read_vectored_with-by_hand G B x uses _ granted =
-      let has = use_among G B.callees goals.io-vectored-read_vectored_with-uses uses in
-      let fact = fact_among G B.callees goals.io-vectored-read_vectored_with-uses uses in
-      let K = known_by G B.callees goals.io-vectored-read_vectored_with-uses uses in
+  pub os-linux-vectored-read_vectored_with-by_hand : goals.os-linux-vectored-read_vectored_with
+  os-linux-vectored-read_vectored_with-by_hand G B x uses _ granted =
+      let has = use_among G B.callees goals.os-linux-vectored-read_vectored_with-uses uses in
+      let fact = fact_among G B.callees goals.os-linux-vectored-read_vectored_with-uses uses in
+      let K = known_by G B.callees goals.os-linux-vectored-read_vectored_with-uses uses in
       let instance builtins = G.runtime.builtins in
       let instance slices =
-        slices_used G B.callees goals.io-vectored-read_vectored_with-uses uses refl in
+        slices_used G B.callees goals.os-linux-vectored-read_vectored_with-uses uses refl in
       let instance calls = host_calls (fact (of_the_host 6 SupportsSystemCalls) refl) in
       let can = fact (makes_system_call "preadv2" (takes_buffers true with_flags)) refl in
-      implementing_plain src.io-vectored-read_vectored_with []
-        contracts.io-vectored-read_vectored_with-contract none B x K refl refl
+      implementing_plain src.os-linux-vectored-read_vectored_with []
+        contracts.os-linux-vectored-read_vectored_with-contract none B x K refl refl
         λ no_limit (a, _) τ t lasts suits. do
           let instance unlimited = no_limit
           let instance calm = entered B t suits
@@ -420,18 +422,19 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                     };
                   }))
 
-  pub io-vectored-read_vectored_with-io-by_hand : goals.io-vectored-read_vectored_with-io
-  io-vectored-read_vectored_with-io-by_hand G B x uses _ _ =
-      let has = use_among G B.callees goals.io-vectored-read_vectored_with-uses uses in
-      let fact = fact_among G B.callees goals.io-vectored-read_vectored_with-uses uses in
-      let K = known_by G B.callees goals.io-vectored-read_vectored_with-uses uses in
+  pub os-linux-vectored-read_vectored_with-io-by_hand :
+      goals.os-linux-vectored-read_vectored_with-io
+  os-linux-vectored-read_vectored_with-io-by_hand G B x uses _ _ =
+      let has = use_among G B.callees goals.os-linux-vectored-read_vectored_with-uses uses in
+      let fact = fact_among G B.callees goals.os-linux-vectored-read_vectored_with-uses uses in
+      let K = known_by G B.callees goals.os-linux-vectored-read_vectored_with-uses uses in
       let instance builtins = G.runtime.builtins in
       let instance slices =
-        slices_used G B.callees goals.io-vectored-read_vectored_with-uses uses refl in
+        slices_used G B.callees goals.os-linux-vectored-read_vectored_with-uses uses refl in
       let instance calls = host_calls (fact (of_the_host 6 SupportsSystemCalls) refl) in
       let can = fact (makes_system_call "preadv2" (takes_buffers true with_flags)) refl in
-      implementing_plain src.io-vectored-read_vectored_with []
-        contracts.io-vectored-read_vectored_with-io-contract none B x K refl refl
+      implementing_plain src.os-linux-vectored-read_vectored_with []
+        contracts.os-linux-vectored-read_vectored_with-io-contract none B x K refl refl
         λ no_limit (a, _) τ t lasts suits. do
           let instance unlimited = no_limit
           let instance calm = entered B t suits

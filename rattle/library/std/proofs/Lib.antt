@@ -671,11 +671,11 @@ pub from Rattle.std.crate.proofs.Shared.Weak {𝓁} use
     sync-arc-counts-impl-Drop-for-Observer-T-drop-by_hand,
     sync-arc-counts-impl-Observer-T-release-by_hand
 pub from Rattle.std.crate.proofs.System.Vectored.Answers {𝓁} use
-    io-messages-decode_message, io-vectored-usable, io-vectored-write_vectored_with-io-returns,
-    io-vectored-write_vectored_with-io-returns-then-flags-eq0
+    io-messages-decode_message, io-vectored-usable, os-linux-vectored-write_vectored_with-io-returns,
+    os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0
 pub from Rattle.std.crate.proofs.System.Vectored.Flags {𝓁} use
-    io-vectored-read_vectored_with-by_hand, io-vectored-read_vectored_with-io-by_hand,
-    io-vectored-write_with_options-by_hand, io-vectored-write_with_options-io-by_hand
+    os-linux-vectored-read_vectored_with-by_hand, os-linux-vectored-read_vectored_with-io-by_hand,
+    os-linux-vectored-write_with_options-by_hand, os-linux-vectored-write_with_options-io-by_hand
 pub from Rattle.std.crate.proofs.System.Vectored.Methods {𝓁} use
     io-vectored-impl-Drop-for-IoSliceMut-a-drop-by_hand, io-vectored-impl-IoSlice-a-new-by_hand,
     io-vectored-impl-IoSliceMut-a-new-by_hand

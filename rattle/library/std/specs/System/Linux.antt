@@ -1,17 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `WritesWith` was in `System.Io`.
 
 -- What the wrappers in `os::linux` say of a system call. The table of signatures says what it may answer.
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Prim.Native.String use String
-from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Io use Exchange, Gathers
 from RattleDenotation.Platform use SystemRequest
 from RattleIntegers.Integer use ℤ
 from RattleLinuxSignatures.Signatures use named, start_of
 from RattleSpecs.SystemCalls use CallSignature, IsAnswer, passes
-from native.Bool use leb
+from native.Bool use eqb, leb
 from native.List use drop, get_or, length, take
-from std.Bool use Bool, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -79,3 +80,10 @@ Gave call buffers result = (result ≡ call.result) × AreFilled buffers call.re
 -- For a caller that keeps no log.
 abbrev pub Made : SystemRequest → (buffers : List (List ℕ × List ℕ)) (result : ℤ) → Type 0
 Made asked buffers result = (call : Exchange) × IsCall asked call × Gave call buffers result
+
+-- What `os::linux::write_vectored_with` asks.
+abbrev pub WritesWith :
+    (file offset flags : ℕ) (buffers : List (List ℕ)) (before after : List Exchange) → Type 0
+WritesWith file offset flags =
+    let is_plain = eqb offset 0xffff_ffff_ffff_ffff && eqb flags 0 in
+    Gathers (cond is_plain "writev" "pwritev2") file (cond is_plain [] [ offset, 0, flags ])
