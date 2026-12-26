@@ -8,11 +8,14 @@
 //! The stack arguments that it was given are at `r10`, and it saves the registers in the red zone below
 //! them. From `rsp` up, its frame has the callee's stack arguments, the result, and a red zone's room.
 //!
+//! If C has a stack pointer of its own, both are otherwise. What C has in registers is in a block then,
+//! which its stack arguments follow: at `rsp` when C is to be called, and at `r10` when C calls.
+//!
 //! What foreign code gave is checked once it is saved, so the registers are free then.
 
 use crate::classes::Value;
 use crate::convention;
-use crate::plan::{Check, Piece, Plan, Slot, WORD_REGISTERS, aligned};
+use crate::plan::{Check, Piece, Pieces, Plan, Slot, WORD_REGISTERS, aligned};
 use crate::rules::Place;
 use assembler::AluOp::{Add, And, Cmp};
 use assembler::Instruction::{
@@ -20,7 +23,7 @@ use assembler::Instruction::{
     ToXmm, ZeroExtend,
 };
 use assembler::Register::{R8, R9, R10, R11, R15, Rax, Rbp, Rcx, Rdi, Rdx, Rsi, Rsp};
-use assembler::RelativeOp::{Call, JumpIf};
+use assembler::RelativeOp::{Call, JumpIf, LoadAddress};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::Width::{Bits8, Bits16, Bits32, Bits64};
 use assembler::{
@@ -29,7 +32,7 @@ use assembler::{
 use base::ItemId;
 use limits::MAX_TYPE_BYTES;
 use object::{Code, Runtime, Symbol};
-use runtime::border;
+use runtime::border::{self, HAS_BLOCK};
 
 /// Where the caller wants a large result.
 const RESULT_ADDRESS: Address = Address {
@@ -56,11 +59,16 @@ pub fn call(plan: &Plan, name: &str, callee: Option<ItemId>) -> Option<Code> {
     adapter.open_frame()?;
     adapter.pass_arguments();
 
-    if let Some(id) = callee {
-        adapter.refer(Call, Symbol::Function(id));
-    } else {
-        adapter.read(R11, Slot::Word(0));
-        adapter.steps.push(Step::CallPointer);
+    match callee {
+        Some(id) if !HAS_BLOCK => adapter.refer(Call, Symbol::Function(id)),
+        Some(id) => {
+            adapter.refer(LoadAddress(R11), Symbol::Function(id));
+            adapter.steps.push(Step::CallPointer);
+        }
+        None => {
+            adapter.read(R11, Slot::Word(0));
+            adapter.steps.push(Step::CallPointer);
+        }
     }
     adapter.finish()
 }
@@ -68,10 +76,13 @@ pub fn call(plan: &Plan, name: &str, callee: Option<ItemId>) -> Option<Code> {
 /// C calls this, and it calls a Rattle function.
 pub fn entry(plan: &Plan, name: &str, function: ItemId) -> Option<Code> {
     let mut adapter = Adapter::new(plan, name, Direction::FromC);
-    adapter.save_arguments();
+    if !HAS_BLOCK {
+        adapter.save_arguments();
+    }
     adapter.steps.push(Step::Enter);
 
     adapter.open_frame()?;
+    adapter.gather(R10, &plan.arguments);
     adapter.check_values()?;
     adapter.pass_arguments();
     adapter.refer(Call, Symbol::Function(function));
@@ -93,11 +104,11 @@ impl Direction {
         }
     }
 
-    /// The same, for the address of a large result.
-    fn result_addresses(self) -> (Register, Register) {
+    /// Where the caller's address for a large result is, once C's is in `rdi`.
+    fn result_address(self) -> Register {
         match self {
-            Direction::ToC => (R11, Rdi),
-            Direction::FromC => (Rdi, R11),
+            Direction::ToC => R11,
+            Direction::FromC => Rdi,
         }
     }
 }
@@ -131,10 +142,18 @@ impl<'a> Adapter<'a> {
     /// Where the frame holds a large result. Each side may need more of a result's place than the
     /// other gives: C its alignment, and Rattle its padding.
     fn result_offset(&self) -> u64 {
-        let (ours, theirs) = self.plan.arguments.stack_bytes();
+        let (ours, _) = self.plan.arguments.stack_bytes();
         match self.direction {
-            Direction::ToC => aligned(theirs),
+            Direction::ToC => self.plan.arguments.copies().1,
             Direction::FromC => aligned(ours),
+        }
+    }
+
+    /// Where the callee leaves a large result.
+    fn callee_result_offset(&self) -> u64 {
+        match (self.direction, self.plan.returned_at) {
+            (Direction::ToC, Some(offset)) => offset,
+            _ => self.result_offset(),
         }
     }
 
@@ -197,8 +216,8 @@ impl<'a> Adapter<'a> {
             }
         }
 
-        let size = u32::try_from(self.message.len()).ok()?;
-        self.emit(MovAbs(Rdx, size as u64));
+        let size = u32::try_from(runtime::text(&self.message).bytes().len()).ok()?;
+        self.emit(MovAbs(Rdx, self.message.len() as u64));
         self.emit(Alu(Cmp, R8, Imm(0)));
         self.emit(Relative(JumpIf(Condition::NotEqual), border::CALL_BYTES.checked_add(size)?));
         self.refer(Call, crate::refuse().symbol());
@@ -224,8 +243,19 @@ impl<'a> Adapter<'a> {
 
     /// Where this byte lies of a value that C gave. This may set `rcx`.
     fn given(&mut self, words: (Option<Slot>, Option<Slot>), offset: u64) -> Option<Address> {
-        if let Some(Slot::Stack(start)) = words.0 {
-            return Some(self.past(R10, start.checked_add(offset)?, Rcx));
+        match words.0 {
+            Some(Slot::Stack(start) | Slot::Singles(start, _)) => {
+                // C may have a slice's address in the block's last register, and its length on the stack.
+                if offset >= 8 && let Some(Slot::Stack(second)) = words.1 {
+                    return Some(self.past(R10, second.checked_add(offset - 8)?, Rcx));
+                }
+                return Some(self.past(R10, start.checked_add(offset)?, Rcx));
+            }
+            Some(Slot::Behind(..)) => {
+                let start = self.home(words.0?, Rcx);
+                return Some(at(start.base, i32::try_from(offset).ok()?));
+            }
+            _ => {}
         }
         let (slot, rest) = if offset < 8 {
             (words.0?, offset)
@@ -238,10 +268,15 @@ impl<'a> Adapter<'a> {
     }
 
     fn pass_arguments(&mut self) {
-        let (plan, (given, wanted)) = (self.plan, self.direction.result_addresses());
+        let plan = self.plan;
         if plan.returned.is_large() {
-            self.read(Rdi, convention::RESULT_ADDRESS);
-            self.emit(Store(Bits64, RESULT_ADDRESS, given));
+            match (self.direction, plan.returned_at) {
+                (Direction::FromC, Some(offset)) => self.point(Rdi, R10, offset),
+                _ => self.read(Rdi, convention::RESULT_ADDRESS),
+            }
+            self.emit(Store(Bits64, RESULT_ADDRESS, self.direction.result_address()));
+        } else if HAS_BLOCK && matches!(self.direction, Direction::FromC) {
+            self.emit(Store(Bits64, RESULT_ADDRESS, R10));
         }
 
         // A copy takes argument registers, so these come before any is filled.
@@ -252,20 +287,74 @@ impl<'a> Adapter<'a> {
             self.pass(piece);
         }
 
+        if let Direction::ToC = self.direction {
+            self.spread(Rsp, &plan.arguments);
+        }
+
         if plan.returned.is_large() {
-            self.point(wanted, Rsp, self.result_offset());
+            let offset = self.result_offset();
+            match self.direction {
+                Direction::ToC => self.deliver_address(convention::RESULT_ADDRESS, offset),
+                Direction::FromC => self.point(R11, Rsp, offset),
+            }
         }
     }
 
     fn copy_if_large(&mut self, piece: Piece) {
-        if let (Direction::ToC, Slot::Stack(offset)) = (self.direction, piece.theirs)
-            && piece.value.is_large()
-        {
-            self.read(Rsi, piece.ours);
-            self.point(Rdi, Rsp, offset);
-            self.copy(piece.value.size);
-            self.emit(Lea(R10, at(Rbp, 16)));
+        if !matches!(self.direction, Direction::ToC) || !piece.value.is_large() {
+            return;
         }
+        let offset = match piece.theirs {
+            Slot::Stack(offset) => offset,
+            Slot::Behind(_, copy) => self.plan.arguments.copies().0.saturating_add(copy),
+            _ => return,
+        };
+        self.read(Rsi, piece.ours);
+        self.point(Rdi, Rsp, offset);
+        self.copy(piece.value.size);
+        self.emit(Lea(R10, at(Rbp, 16)));
+        if let Slot::Behind(..) = piece.theirs {
+            self.deliver_address(piece.theirs, offset);
+        }
+    }
+
+    /// Gives C an address in our frame.
+    fn deliver_address(&mut self, slot: Slot, offset: u64) {
+        let carrier = argument_register(slot);
+        self.point(carrier, Rsp, offset);
+        self.deliver(slot, carrier, Rsp);
+    }
+
+    /// Moves the parts of each struct of `f32`s apart, as C has them in registers. The last one goes first,
+    /// since each lands on later ones. This overwrites `rax`.
+    fn spread(&mut self, block: Register, pieces: &Pieces) {
+        'spread: for &piece in pieces.as_slice() {
+            if let Slot::Singles(start, count) = piece.theirs {
+                'apart: for index in 1..count {
+                    let part = count.saturating_sub(index);
+                    self.move_single(block, start, 4, 8, part);
+                }
+            }
+        }
+    }
+
+    /// The other way, from C's registers.
+    fn gather(&mut self, block: Register, pieces: &Pieces) {
+        'gather: for &piece in pieces.as_slice() {
+            if let Slot::Singles(start, count) = piece.theirs {
+                'together: for part in 1..count {
+                    self.move_single(block, start, 8, 4, part);
+                }
+            }
+        }
+    }
+
+    /// Moves one, given how far apart they are and are to be.
+    fn move_single(&mut self, block: Register, start: u64, old: u64, new: u64, part: u64) {
+        let from = self.past(block, start.saturating_add(part.saturating_mul(old)), Rax);
+        self.emit(Load(Rax, Bits32, from));
+        let to = self.past(block, start.saturating_add(part.saturating_mul(new)), Rcx);
+        self.emit(Store(Bits32, to, Rax));
     }
 
     fn pass(&mut self, piece: Piece) {
@@ -284,7 +373,7 @@ impl<'a> Adapter<'a> {
             self.emit(Alu(Cmp, carrier, Imm(0)));
             self.emit(Cmov(Condition::Equal, carrier, R11));
         }
-        self.deliver(to, carrier);
+        self.deliver(to, carrier, Rsp);
     }
 
     fn finish(mut self) -> Option<Code> {
@@ -302,7 +391,7 @@ impl<'a> Adapter<'a> {
 
     fn return_in_memory(&mut self) -> Option<()> {
         if let Direction::ToC = self.direction {
-            self.point(R10, Rsp, self.result_offset());
+            self.point(R10, Rsp, self.callee_result_offset());
             self.check_values()?;
         }
         if self.plan.returned.size <= MAX_RETURNED {
@@ -320,7 +409,7 @@ impl<'a> Adapter<'a> {
 
     /// Between the frame, where C has the result, and the registers, where Rattle has it.
     fn move_wide_result(&mut self) {
-        self.point(R11, Rsp, self.result_offset());
+        self.point(R11, Rsp, self.callee_result_offset());
         for index in 0..7 {
             let (register, word) = (WIDE_RESULT[index], at(R11, 8 * index as i32));
             match self.direction {
@@ -333,7 +422,13 @@ impl<'a> Adapter<'a> {
 
     fn return_in_registers(&mut self) -> Option<()> {
         let plan = self.plan;
-        self.emit(Lea(R10, at(Rbp, 16)));
+        match self.direction {
+            Direction::ToC if HAS_BLOCK => self.emit(Lea(R10, at(Rsp, 0))),
+            _ => self.emit(Lea(R10, at(Rbp, 16))),
+        }
+        if let Direction::ToC = self.direction {
+            self.gather(R10, &plan.results);
+        }
         'save: for &piece in plan.results.as_slice() {
             let (_, from) = self.direction.slots(piece);
             self.save(from, result_register(from));
@@ -341,10 +436,18 @@ impl<'a> Adapter<'a> {
         if let Direction::ToC = self.direction {
             self.check_values()?;
         }
+        let mut block = Rsp;
+        if HAS_BLOCK && matches!(self.direction, Direction::FromC) {
+            block = R11;
+            self.emit(Mov(block, Mem(RESULT_ADDRESS)));
+        }
         'give: for &piece in plan.results.as_slice() {
             let (to, from) = self.direction.slots(piece);
             self.load(result_register(to), from, piece.value);
-            self.deliver(to, result_register(to));
+            self.deliver(to, result_register(to), block);
+        }
+        if let Direction::FromC = self.direction {
+            self.spread(block, &plan.results);
         }
         Some(())
     }
@@ -356,7 +459,7 @@ impl<'a> Adapter<'a> {
                 self.emit(FromXmm(Precision::Double, carrier, xmm(index)));
                 self.emit(Store(Bits64, saved_float(index), carrier));
             }
-            Slot::Stack(_) => {}
+            Slot::Stack(_) | Slot::Singles(..) | Slot::Behind(..) => {}
         }
     }
 
@@ -365,7 +468,12 @@ impl<'a> Adapter<'a> {
         match slot {
             Slot::Word(index) => saved_word(index),
             Slot::Float(index) => saved_float(index),
-            Slot::Stack(offset) => self.past(R10, offset, scratch),
+            Slot::Stack(offset) | Slot::Singles(offset, _) => self.past(R10, offset, scratch),
+            Slot::Behind(offset, _) => {
+                let word = self.past(R10, offset, scratch);
+                self.emit(Mov(scratch, Mem(word)));
+                at(scratch, 0)
+            }
         }
     }
 
@@ -391,12 +499,13 @@ impl<'a> Adapter<'a> {
         });
     }
 
-    fn deliver(&mut self, slot: Slot, carrier: Register) {
+    /// `block` has what goes on the stack.
+    fn deliver(&mut self, slot: Slot, carrier: Register, block: Register) {
         match slot {
             Slot::Word(_) => {}
             Slot::Float(index) => self.emit(ToXmm(xmm(index), carrier)),
-            Slot::Stack(offset) => {
-                let word = self.past(Rsp, offset, R11);
+            Slot::Stack(offset) | Slot::Singles(offset, _) | Slot::Behind(offset, _) => {
+                let word = self.past(block, offset, R11);
                 self.emit(Store(Bits64, word, carrier));
             }
         }
@@ -452,7 +561,7 @@ fn message_for(name: &str) -> Vec<u8> {
 }
 
 fn assemble(steps: &[Step], message: &[u8]) -> Option<Code> {
-    let (mut asm, message) = (Assembler::new(), Code::checked(message, Vec::new())?);
+    let (mut asm, message) = (Assembler::new(), runtime::text(message));
     for &step in steps {
         match step {
             Step::Emit(instruction) => asm.emit(instruction),
@@ -482,7 +591,7 @@ fn argument_register(slot: Slot) -> Register {
         Slot::Word(3) => Rcx,
         Slot::Word(4) => R8,
         Slot::Word(_) => R9,
-        Slot::Float(_) | Slot::Stack(_) => Rax,
+        _ => Rax,
     }
 }
 
@@ -490,7 +599,7 @@ fn result_register(slot: Slot) -> Register {
     match slot {
         Slot::Word(0) => Rax,
         Slot::Word(_) => Rdx,
-        Slot::Float(_) | Slot::Stack(_) => Rcx,
+        _ => Rcx,
     }
 }
 

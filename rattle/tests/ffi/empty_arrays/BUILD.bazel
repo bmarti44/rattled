@@ -1,0 +1,32 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//tests:defs.bzl", "program_test")
+
+# Structs of floats with an array that has no elements. x86-64 passes over that, and the link for ARM64 refuses each of
+# these programs (targets/aarch64-linux/tests). `../signatures/generate.py 5 40 empty` wrote the last one's sources.
+[
+    program_test(
+        name = name,
+        cc_deps = [":" + c],
+        interpret = False,
+        proved = False,
+        root = "src/%s.rt" % name,
+        deps = ["//library/std"],
+    )
+    for name, c in {
+        "nested": "twice",
+        "other": "twice",
+        "same": "twice",
+        "main": "signatures",
+    }.items()
+]
+
+[
+    cc_library(
+        name = name,
+        srcs = [name + ".c"],
+    )
+    for name in ["signatures", "twice"]
+]

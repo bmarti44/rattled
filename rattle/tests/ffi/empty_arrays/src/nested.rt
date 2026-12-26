@@ -1,0 +1,32 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![allow(unproved_code)]
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Empty {
+    none: [u8; 0],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Inner {
+    a: f32,
+    b: [Empty; 1],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Value {
+    inner: [Inner; 2],
+}
+
+unsafe extern "C" {
+    safe fn twice_nested(it: Value) -> Value;
+}
+
+fn main() {
+    let it = twice_nested(Value { inner: [Inner { a: 1.5, b: [Empty { none: [] }] }; 2] });
+    assert!(it.inner[0].a == 3.0 && it.inner[1].a == 1.5);
+}

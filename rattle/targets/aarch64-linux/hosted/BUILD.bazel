@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The hosted runtime's file that differs for ARM64 Linux: what an import table and an ELF file say of the processor.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/backend/abi/ffi/hosted")

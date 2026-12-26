@@ -5,7 +5,7 @@
 
 //! What the two calling conventions ask about a type.
 
-use crate::convention::{Classes, MAX_CLASSIFIED};
+use crate::convention::{self, Classes, MAX_CLASSIFIED};
 use layout::{Concrete, Layout, Shape, Types, View};
 use mir::{Declaration, Ty};
 
@@ -70,6 +70,12 @@ impl Value {
         self.size > MAX_IN_REGISTERS
     }
 
+    /// Whether C's compilers disagree on where it goes.
+    #[partial]
+    pub fn is_disputed(self, types: &mut Types<'_>) -> bool {
+        convention::depends_on_empty_arrays(self) && has_empty_array(types, self.ty)
+    }
+
     /// An enum is a union of its variants, each of which starts with the tag.
     #[partial]
     fn classify(&mut self, types: &mut Types<'_>, whole: Concrete) -> Option<()> {
@@ -97,6 +103,30 @@ impl Value {
         }
         Some(())
     }
+}
+
+/// Whether an array without elements is in it, at any depth.
+#[partial]
+fn has_empty_array(types: &mut Types<'_>, whole: Concrete) -> bool {
+    let (mut pending, mut seen) = (vec![(0u64, whole)], Vec::new());
+    while let Some((_, ty)) = pending.pop() {
+        if seen.contains(&ty) || layout_of(types, ty).is_none() {
+            continue;
+        }
+        seen.push(ty);
+
+        match types.try_view(ty) {
+            Some(View::Array(_, 0)) => return true,
+            Some(View::Array(inner, _) | View::MaybeUninit(inner)) => pending.push((0, inner)),
+            Some(View::Instance(_)) => {
+                if let Some(shape) = types.try_shape(ty) {
+                    add_fields(shape, 0, &mut pending);
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 #[partial]

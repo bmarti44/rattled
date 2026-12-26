@@ -124,10 +124,16 @@ pub fn needs_image(function: &str) -> String {
 }
 
 pub fn adapter_error(error: &adapters::Error) -> String {
-    format!(
-        "a value that `{}` passes to or from foreign code is too large, or has over 1,024 enums, `bool`s and references",
-        error.0.as_str()
-    )
+    match error {
+        adapters::Error::TooMuch(name) => format!(
+            "a value that `{}` passes to or from foreign code is too large, or has over 1,024 enums, `bool`s and references",
+            name.as_str()
+        ),
+        adapters::Error::EmptyArray(name) => format!(
+            "`{}` passes a struct of floats to or from foreign code that has a field with an empty array, and C's compilers for ARM64 disagree on where that goes; pass a pointer to the struct, or leave the empty array out",
+            name.as_str()
+        ),
+    }
 }
 
 pub fn export_error(error: &hosted::ExportError) -> String {
@@ -210,9 +216,6 @@ pub fn build_error(error: &BuildError, main: &str) -> String {
         ),
         BuildError::UnansweredCall(name) => format!(
             "the program makes the system call `{name}`, which Rattled can't make on this target yet",
-        ),
-        BuildError::NoForeignCode => String::from(
-            "the program has foreign code, which Rattled doesn't support on this target yet",
         ),
         BuildError::StaleRewrite(id) => format!(
             "the optimizer read another version of the item {:016x}",

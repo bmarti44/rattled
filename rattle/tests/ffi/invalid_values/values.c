@@ -43,6 +43,39 @@ void pass_on_stack(void (*to)(int, int, int, int, int, int, uint64_t, uint64_t),
   to(1, 2, 3, 4, 5, 6, first, second);
 }
 
+// ARM64 has the address in x7 and the length on the stack, and `x8` in its register for a large result's address.
+void pass_after_seven(void (*to)(int, int, int, int, int, int, int, uint64_t, uint64_t), uint64_t first, uint64_t second,
+                      uint64_t x8) {
+#ifdef __aarch64__
+  register uint64_t r0 __asm__("x0") = 1;
+  register uint64_t r1 __asm__("x1") = 2;
+  register uint64_t r2 __asm__("x2") = 3;
+  register uint64_t r3 __asm__("x3") = 4;
+  register uint64_t r4 __asm__("x4") = 5;
+  register uint64_t r5 __asm__("x5") = 6;
+  register uint64_t r6 __asm__("x6") = 7;
+  register uint64_t r7 __asm__("x7") = first;
+  register uint64_t r8 __asm__("x8") = x8;
+  register uint64_t r9 __asm__("x9") = second;
+  register uint64_t r10 __asm__("x10") = (uint64_t)to;
+  __asm__ volatile("str x9, [sp, #-16]!\n blr x10\n add sp, sp, #16"
+                   : "+r"(r0), "+r"(r1), "+r"(r2), "+r"(r3), "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r9),
+                     "+r"(r10)
+                   :
+                   : "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x30", "v0", "v1", "v2", "v3", "v4", "v5",
+                     "v6", "v7", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+                     "v29", "v30", "v31", "cc", "memory");
+#else
+  (void)x8;
+  to(1, 2, 3, 4, 5, 6, 7, first, second);
+#endif
+}
+
+void pass_after_eight(void (*to)(int, int, int, int, int, int, int, int, uint64_t, uint64_t), uint64_t first,
+                      uint64_t second) {
+  to(1, 2, 3, 4, 5, 6, 7, 8, first, second);
+}
+
 void pass_large(void (*to)(Large), uint8_t byte, int32_t index, uint8_t other) { to(filled(byte, index, other)); }
 
 // Whether this ends the process by SIGILL, after a message with this text.

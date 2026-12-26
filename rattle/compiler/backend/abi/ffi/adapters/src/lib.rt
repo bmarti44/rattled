@@ -29,10 +29,15 @@ use object::{Contents, Declaration, Definition, Object, Symbol, foreign_id};
 use plan::Plan;
 use std::collections::HashSet;
 
-/// This function's values take more than `MAX_TYPE_BYTES` together, or C can't pass one, or an adapter
-/// can't check one.
+/// Why this function can't have an adapter.
 #[derive(Debug, Drop)]
-pub struct Error(pub Name);
+pub enum Error {
+    /// Its values take more than `MAX_TYPE_BYTES` together, or C can't pass one, or an adapter can't check
+    /// one.
+    TooMuch(Name),
+    /// C's compilers pass one of its structs in different ways, because of an array without elements.
+    EmptyArray(Name),
+}
 
 /// The routine that readies a thread for Rattle code. It leaves the red zone alone, and calls `r11`
 /// with `r10` at C's stack arguments.
@@ -133,7 +138,11 @@ fn declare_functions(objects: &[Object], crossings: &[Crossing]) -> Vec<Declarat
 
 #[partial]
 pub fn define(types: &mut Types<'_>, crossing: &Crossing) -> Result<Definition, Error> {
-    adapter(types, crossing).ok_or(Error(crossing.name().clone()))
+    let name = crossing.name();
+    if plan::is_disputed(types, crossing) {
+        return Err(Error::EmptyArray(name.clone()));
+    }
+    adapter(types, crossing).ok_or(Error::TooMuch(name.clone()))
 }
 
 #[partial]

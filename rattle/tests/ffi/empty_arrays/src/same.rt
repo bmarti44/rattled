@@ -1,0 +1,21 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![allow(unproved_code)]
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Value {
+    a: [f64; 0],
+    b: f64,
+    c: f64,
+}
+
+unsafe extern "C" {
+    safe fn twice_same(it: Value) -> Value;
+}
+
+fn main() {
+    let it = twice_same(Value { a: [], b: 1.5, c: 2.5 });
+    assert!(it.b == 3.0 && it.c == 2.5);
+}
