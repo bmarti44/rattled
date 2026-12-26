@@ -7,8 +7,9 @@ from Arm64.Decode use Instr, casal, decode, ldaddal, swpal, ubfm
 use Arm64.Execute
 from Arm64.Execute use access_of, byte_count, execute, holds, invert, is_predictable, total, with_flags, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
+from Arm64.Traps use base_of, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, base_of, cpu_of, is_ordered, machine_of, takes_any_address
+from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, cpu_of, is_ordered, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Arithmetic use has_flags
 from Rattle.arm64_theory.specs.Lemmas.Vectors use at_end
 from Rattle.arm64_theory.specs.Lemmas.Decoding use

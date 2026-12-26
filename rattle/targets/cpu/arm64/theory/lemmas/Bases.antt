@@ -1,14 +1,14 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
--- What `Chip.antt` could leave out by mistake.
+-- What `Traps.antt` could leave out by mistake.
 
 from Arm64.Decode use
     Instr, casal, ldaddal, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
 from Arm64.Execute use access_of
 from Arm64.Richer use load_acquire, moves, moves_vector, store_release
 from Arm64.State use Registers
-from Rattle.arm64_theory.specs.Chip use base_of
+from Arm64.Traps use base_of
 from RattleLanguage.Options use is_some
 from std.Bool use Bool, false, true, ◌||◌
 from std.Path use refl, ◌≡◌
