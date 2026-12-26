@@ -69,6 +69,9 @@ jobs:
 
       - run: tools/ci/make-room 16
 
+      - name: Give huge pages without being asked, which makes stage 1 faster
+        run: echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+
       - name: Build stage 1 from source, by rattle/bootstrap.sh up to its stage 2
         run: |
           (cd src/antt && rustup toolchain install && rustup target add x86_64-unknown-linux-musl)

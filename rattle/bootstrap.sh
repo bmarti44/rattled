@@ -14,7 +14,7 @@
 # Given a compiler, as in `./bootstrap.sh build/rattle`, it has that build stage 1, which is much faster.
 # That compiler is then trusted, and no stage has a theorem.
 # Changed by the Rattled project: a wrong argument is refused before the old build is removed,
-# and build/rattle stays until the new one is complete.
+# build/rattle stays until the new one is complete, and antt may take huge pages.
 
 set -euo pipefail
 
@@ -35,6 +35,8 @@ mkdir -p build/stage{1..5}
 
 # antt trusts its cache, and two builds that share one overwrite each other's modules.
 export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
+# Each of its thousands of processes fills fresh memory, which is faster in huge pages, where the system gives them unasked.
+export ANTT_HUGE_PAGES=1
 
 echo "Stage 0"
 # With a compiler given, antt has little to do, so it isn't worth optimizing fully.
