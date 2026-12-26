@@ -68,7 +68,7 @@ both() {
 mkdir -p build/one
 for file in build/library-new/std/tests/system/{commands,dns,ls,refused_flags,path_parts,processors,shared_files,signals,whole_writes}/{src/main,server,messages}.rt \
   build/library-new/std/tests/threads/*/src/main.rt tests/library/io/{copying,extensions,pipes,standard,threads,unknown_codes,whole_reads}.rt \
-  tests/programs/linux/{options,others,signals,sockets,tcp}/src/main.rt; do
+  tests/files/directories/src/main.rt tests/programs/linux/{options,others,signals,sockets,tcp}/src/main.rt; do
   [ -e "$file" ] || continue
   program=${file%/src/main.rt}; program=$(basename "${program%.rt}")
   [ ! -e "build/one/$program" ] || program=${program}_2
