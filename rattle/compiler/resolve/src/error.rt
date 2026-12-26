@@ -3,7 +3,8 @@
 // Changed by the Rattled project: errors of the lints, and for a foreign `char`, and a
 // definition may have `#[partial]`, and an error for a marker that the trait of a `dyn` implies,
 // and an impl with a name is used only where the name is written, and errors for what it refuses,
-// and an error for an import of a macro that is defined after it.
+// and an error for an import of a macro that is defined after it, and errors for a crate that says another
+// name or type than the build.
 
 //! Errors in names and headers.
 
@@ -128,6 +129,8 @@ pub enum Error {
     InvalidIntrinsic,
 
     OnlyOnCrate,
+    OtherCrateName,
+    OtherCrateType,
     OnlyInModule,
     TacticAttribute,
     RepeatedAttribute,
@@ -416,6 +419,9 @@ impl Error {
             Error::LocationParameter =>
                 "a function's last parameter can't be a `Location`; use `#[track_caller]`",
             Error::OnlyOnCrate => "this attribute goes on a crate, as `#![..]` in its root",
+            Error::OtherCrateName => "the build gives this crate another name",
+            Error::OtherCrateType =>
+                "the build makes a program of a crate whose root has a `main`, and of any other a `lib`",
             Error::PrivateInPublic =>
                 "this associated type mentions an item that is more private than its impl",
             Error::PrivateInInterface =>
