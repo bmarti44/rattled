@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it names no targets, as our compiler has one.
+
+//! A program that meets all that `arm64_linking` assumes, so that its theorem isn't about nothing.
+
+#![total]
