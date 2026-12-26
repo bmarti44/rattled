@@ -4,9 +4,9 @@
 -- Lists of crates, and of their items.
 
 from Rattle.codegen.specs.Crate use Crate
-from Rattle.folded.specs.Folded use statics_of
-from Rattle.folded.specs.Lemmas.Listed use are_selected
-from Rattle.folded.specs.Listed use AreAmong
+from Rattle.statics_listed.specs.Replaced use statics_of
+from Rattle.statics_listed.specs.Lemmas.Listed use are_selected
+from Rattle.statics_listed.specs.Listed use AreAmong
 from RattleLemmas.Quantifiers use AllZip
 from RattleMirOptimizer.Operands use EachBy, both_empty, both_next
 from RattleMirOptimizer.Proofs.Lists use in_left, in_right

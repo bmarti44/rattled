@@ -4,7 +4,7 @@
 -- The part of a specializer that its proofs rely on.
 
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
-from Rattle.folded.specs.Listed use IsAmong
+from Rattle.statics_listed.specs.Listed use IsAmong
 from Rattle.mir.specs.Items use function_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Written-Function

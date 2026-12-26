@@ -3,8 +3,8 @@
 
 //! The pass over a whole program.
 
-ghost { from Rattle.folded.specs.Folded use AreFolded, IsReplaced };
-ghost { from Rattle.folded.specs.Listed use IsAmong };
+ghost { from Rattle.statics_listed.specs.Replaced use AreFolded, IsReplaced };
+ghost { from Rattle.statics_listed.specs.Listed use IsAmong };
 ghost {
   from Rattle.static_loads.specs.Scalars use AreReplacedWith, IsFunctionFoldedWith, IsReplacedWith
 };

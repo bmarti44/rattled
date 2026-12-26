@@ -12,7 +12,7 @@ rattle_library(
     threads = 4,
     deps = [
         "//compiler/backend/codegen",
-        "//compiler/backend/passes/statics/executable:folded",
+        "//compiler/backend/passes/statics/listed:statics_listed",
         "//compiler/base",
         "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/lemmas/std:std_lemmas",

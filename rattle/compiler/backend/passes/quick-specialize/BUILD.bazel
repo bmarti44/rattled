@@ -20,7 +20,7 @@ rattle_library(
         "//compiler/backend/passes/common/resume",
         "//compiler/backend/passes/quick-specialize/passes:specializer_passes",
         "//compiler/backend/passes/quick-specialize/rules:specializer_rules",
-        "//compiler/backend/passes/statics/executable:folded",
+        "//compiler/backend/passes/statics/listed:statics_listed",
         "//compiler/backend/passes/statics/pass:static_loads",
         "//compiler/base",
         "//compiler/base/slices:base_slices",

@@ -7,7 +7,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.codegen.specs.Lemmas.Lists use map_both
 from Rattle.codegen.specs.Program use as_static
-from Rattle.folded.specs.Listed use IsAmong
+from Rattle.statics_listed.specs.Listed use IsAmong
 use Rattle.mir.specs.Items
 from Rattle.mir.specs.Meaning use ty_of
 from Rattle.mir.specs.Types.Items.ItemDeclaration use Declaration

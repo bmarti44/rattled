@@ -1,0 +1,4 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the pass of static reads ensures of each crate, without a word about an executable.

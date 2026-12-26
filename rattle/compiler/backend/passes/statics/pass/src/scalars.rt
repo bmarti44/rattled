@@ -3,8 +3,8 @@
 
 //! The statics that are read-only, and the scalars among them.
 
-ghost { from Rattle.folded.specs.Folded use statics_of };
-ghost { from Rattle.folded.specs.Listed use AreAmong, IsAmong };
+ghost { from Rattle.statics_listed.specs.Replaced use statics_of };
+ghost { from Rattle.statics_listed.specs.Listed use AreAmong, IsAmong };
 ghost { from Rattle.mir.specs.Items use static_of };
 ghost { from Rattle.mir.specs.Meaning use ty_of };
 ghost { from Rattle.static_loads.specs.Scalars use AreListed };

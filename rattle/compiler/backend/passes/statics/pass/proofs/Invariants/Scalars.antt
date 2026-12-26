@@ -4,8 +4,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Scalars {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
-from Rattle.folded.specs.Folded use statics_of
-from Rattle.folded.specs.Listed use AreAmong, IsAmong
+from Rattle.statics_listed.specs.Replaced use statics_of
+from Rattle.statics_listed.specs.Listed use AreAmong, IsAmong
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.static_loads.crate.given {𝓁} as goal
 from Rattle.static_loads.specs.Scalars use AreListed

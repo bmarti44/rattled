@@ -1,0 +1,25 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_library(
+    name = "statics_listed",
+    proves_on_build = False,
+    const_eval = True,
+    logic = "//compiler:logic",
+    threads = 8,
+    deps = [
+        "//compiler/backend/codegen",
+        "//compiler/mir",
+        "//library/std",
+    ],
+)
+
+theorem_test(
+    name = "statics_listed_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":statics_listed",
+)

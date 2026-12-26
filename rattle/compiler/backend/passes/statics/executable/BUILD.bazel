@@ -16,6 +16,7 @@ rattle_library(
         "//compiler/backend/link",
         "//compiler/backend/object",
         "//compiler/backend/passes/recursion/executable:recurred",
+        "//compiler/backend/passes/statics/listed:statics_listed",
         "//compiler/backend/refinement/linux",
         "//compiler/mir",
         "//library/std",

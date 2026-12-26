@@ -4,7 +4,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Program {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
-from Rattle.folded.specs.Folded use IsPassedOver, statics_of
+from Rattle.statics_listed.specs.Replaced use IsPassedOver, statics_of
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.static_loads.crate.given {𝓁} as goal
 from Rattle.static_loads.specs.Scalars use AreReplacedWith
