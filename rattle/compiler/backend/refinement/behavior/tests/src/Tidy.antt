@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- A program with no statics starts with only its inputs in memory, so it has nothing to clean up.
 
 from Prim.Native.Nat use suc, zero, ℕ
@@ -7,7 +9,6 @@ from RattleDenotation.Operations use Invocation
 from RattleDenotation.Platform use Event
 from RattleDenotation.Program use Program
 from RattleLanguage.Options use all, bind, is_some
-from RattleLanguage.Target use x86_64
 from RattleLinuxInputs.Inputs use Inputs
 from RattleMachine.History use empty_history
 from RattleMachine.Machine use Starts, State, running
@@ -15,6 +16,7 @@ from RattleMachine.Thread use new_thread
 from RattleMachine.World use World
 from RattleMemory.Memory use Block, Memory
 from RattleMemory.ThreadLocals use cleanup
+from RattleTarget.Target use the_target
 from native.List use get_elem?
 from std.Bool use Bool, false, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -59,7 +61,7 @@ inputs_if false = none
 
 abbrev pub as_tested : Program → (is_launched : Bool) → Program
 as_tested program is_launched = record program {
-  declarations.target = x86_64;
+  declarations.target = the_target;
   declarations.limits = record { max_type_depth = 128 };
   statics = all_statics (inputs_if is_launched) [];
 }

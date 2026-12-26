@@ -33,9 +33,10 @@ ghost { from RattleLanguage.Layout.Rules use Case, cases_from, has_no_values };
 ghost { use RattleLanguage.Layout.Scalars };
 ghost { from RattleLanguage.Layout.Scalars use no_niche };
 ghost { from RattleLanguage.Options use all, bind };
-ghost { from RattleLanguage.Target use max_type_size, x86_64 };
+ghost { from RattleLanguage.Target use max_type_size };
 ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Results use IfOk, MatchResult };
+ghost { from RattleTarget.Target use the_target };
 ghost { from RattleUsable.Conditions use Each, In, IsProper, is_supported_repr };
 ghost { from std.List use map };
 ghost { from std.Option use none };
@@ -116,7 +117,7 @@ fn make_plan(
         MatchResult result
           (λ plan.
             IsPlanFor (repr_of repr.now) variants.old variants.new plan
-            × (plan.size ≤ max_type_size x86_64))
+            × (plan.size ≤ max_type_size the_target))
           (λ error. IsDefinite error → IsTooLarge (repr_of repr.now) (extents_in variants.old))
     }
 {
@@ -167,7 +168,7 @@ fn prepare_all(repr: &Repr<'_>, variants: &mut IdVec<Variant, Variant>) -> Resul
         MatchResult result
           (λ _. AreArranged (Tagging_variants_.Absent None) cases variants.old variants.new)
           (λ error.
-            IsDefinite error → (case : Case) × In case cases × (max_type_size x86_64 < case.size))
+            IsDefinite error → (case : Case) × In case cases × (max_type_size the_target < case.size))
     }
 {
     let mut orders = repr.orders.copy();
@@ -199,7 +200,7 @@ fn prepare(
             (field_extents variant.old.fields) in
         MatchResult result
           (λ _. IsPreparedAs case variant.old variant.new)
-          (λ error. IsDefinite error → max_type_size x86_64 < case.size)
+          (λ error. IsDefinite error → max_type_size the_target < case.size)
     }
 {
     if !is_order(variant.fields.len(), order.as_slice()) {

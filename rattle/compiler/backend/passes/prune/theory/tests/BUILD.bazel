@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it finds the library of the chosen target.
 
 load("//bazel:antt.bzl", "antt_library")
 
@@ -22,5 +23,6 @@ antt_library(
         "//logic/semantics/machine/tests",
         "//logic/semantics/memory",
         "//logic/semantics/trees",
+        "//targets:chosen",
     ],
 )

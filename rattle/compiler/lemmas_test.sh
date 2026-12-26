@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: shared parts may not name the target.
 
 # Fails if a clause or a spec names a module of some crate's lemmas/, which a reader of specs may skip.
 # A path also names each module on the way, since those decide what it means.
@@ -53,3 +54,8 @@ found=$(printf '%s\n' "$lists" "$paths" | sort | uniq -d)
 named=$(echo "$paths" | awk -F. '{ path = $1; for (i = 2; i <= NF; i++) print path = path "." $i }' | sort -u)
 found=$(printf '%s\n' "$lemmas" "$named" | sort | uniq -d)
 [ -z "$found" ] || { echo "Move these to specs/Lemmas/, with what they import:"$'\n'"$found"; exit 1; }
+
+# The shared parts take the target from its own file. Only what is about x86-64 or Linux alone may name it.
+named=$(find -L compiler/backend \( -name '*.antt' -o -name '*.rt' \) -print0 | xargs -0 grep -lE '^[^"-]*\bx86_64\b' |
+  grep -vE '^compiler/backend/(x86|refinement/(x86|linux)|runtime/theory)/' || true)
+[ -z "$named" ] || { echo "Write \`the_target\` of RattleTarget.Target for \`x86_64\` in these:"$'\n'"$named"; exit 1; }

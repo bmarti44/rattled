@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What a whole thread does, stubs included, one move at a time.
 --
@@ -29,13 +30,13 @@ from RattleLanguage.Bytes use Bytes, Range, end_of, in_range, range
 from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp, map_pages, unmap_pages
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use i64, stack_overflow, table_overflow, u8
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use BlockId, Callee, Pointer, Provenance, Value, fits, int
 from RattleMachine.Machine use runs_out
 from RattleMachine.Thread use Caller, Computation, Thread, at_node, new_thread
 from RattleMachine.World use World, plain_access, start_call
 from RattleMemory.Memory use Memory, MemoryChoice, ThreadId, load_bytes, pointer_into
 from RattleMemory.Result use done, impossible
+from RattleTarget.Target use the_target
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegionSize, IsSlotValue, Region, kept_at, locals_in, pages_under, region_in,
@@ -267,7 +268,7 @@ mod _ {processor : Processor} (build : Build processor) (id : ThreadId) (region 
         → (it : OpenCall) → it.row.exits ≡ true
         → it.request.arguments ≡ [ code ]
         → ((world : World)
-            → start_call x86_64 id
+            → start_call the_target id
                 (build.source.program.system_calls name)
                 name operands
                 (λ _. 0)

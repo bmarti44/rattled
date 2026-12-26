@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 //! Specializes generic functions and inlines small ones, at little more than the cost of copying
 //! them.
@@ -20,9 +21,9 @@ ghost {
 };
 ghost { from Rattle.specializer.specs.Session use IsNumberOf };
 ghost { from RattleDenotation.Program use Program };
-ghost { from RattleLanguage.Target use x86_64 };
 ghost { from RattleLanguage.Types use Concrete };
 ghost { from RattleLemmas.Options use IfSome };
+ghost { from RattleTarget.Target use the_target };
 ghost { from std.Option use some };
 
 mod builder;
@@ -81,7 +82,7 @@ impl<'a> Specializer<'a> {
         logic l
         ensures ready {
             (program : Program)
-            → program.declarations.target ≡ x86_64
+            → program.declarations.target ≡ the_target
             → program.declarations.limits ≡ limits
             → IsReady result program
         }

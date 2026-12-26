@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- Each of the machine's operations on a cell is one that the explorer tries.
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -12,7 +14,7 @@ from RattleDenotation.Platform use Event
 from RattleLanguage.Bytes use Bytes, digits, overwrite, range, read_number
 from RattleLanguage.Options use all, is_some, only_if, without
 from RattleLanguage.Syntax use acquire_release
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Value use no_provenance
 from RattleMachine.History use
     Access, History, Location, Message, View, after_wake, collide, conflict, insert_message, join,
@@ -20,6 +22,7 @@ from RattleMachine.History use
 from RattleMachine.World use Sleeper, World, perform, skips_nothing_fenced
 from RattleMemory.Memory use ThreadId
 from RattleMemory.Result use Result, assumed, done, impossible, require, required, undefined, ◌>>◌
+from RattleTarget.Target use the_target
 from native.Bool use eqb, of_all_below
 from native.List use get_elem?, get_elem?-eq-none, length, take
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
@@ -201,7 +204,7 @@ mod _ (places : Places) where
               (λ (result : Bytes × World).
                 (n : ℕ) × (read_number little_endian 4 result.0 ≡ some n)
                 × Passes (test n) result.1)
-              (perform x86_64 me
+              (perform the_target me
                 (atomic acquire_release atomic_load (pointer_of places cell) 4)
                 age
                 (world_of scene))
@@ -247,7 +250,7 @@ mod _ (places : Places) where
             ≡ true
           → Holds
               (λ (result : Unit {0} × World). Passes test result.1)
-              (perform x86_64 me
+              (perform the_target me
                 (atomic acquire_release
                   (atomic_store (digits 1 no_provenance))
                   (pointer_of places cell)
@@ -314,7 +317,7 @@ mod _ (places : Places) where
             ≡ true
           → Holds
               (λ (result : Unit {0} × World). Passes test result.1)
-              (perform x86_64 me (wait (pointer_of places first_cell) 0 false) age (world_of scene))
+              (perform the_target me (wait (pointer_of places first_cell) 0 false) age (world_of scene))
     after_wait test age all_awake holds =
         let now = sketch_of scene in
         let after = λ (n : ℕ). record (accessing me now) { sleeper = only_if (eqb n 0) me } in
@@ -349,7 +352,7 @@ mod _ (places : Places) where
           test (record now { woken = join (now.views me) now.woken; sleeper = none }) ≡ true
           → Holds
               (λ (result : Unit {0} × World). Passes test result.1)
-              (perform x86_64 me (wake (places.address first_cell) none) pick (world_of scene))
+              (perform the_target me (wake (places.address first_cell) none) pick (world_of scene))
     after_waking test _ holds =
         let now = sketch_of scene in
         let later = record scene {

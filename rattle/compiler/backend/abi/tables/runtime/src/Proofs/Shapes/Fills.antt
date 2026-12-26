@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Filling the words that every type has, from its draft.
 
@@ -11,7 +12,7 @@ from RattleLanguage.Layout.Scalars use Layout
 from RattleLanguage.Layout.Shapes use Field, Shape, variant_of_tag
 from RattleLanguage.Options use bind, is_some
 from RattleLanguage.Syntax use TypeDefinition
-from RattleLanguage.Target use max_type_size, x86_64
+from RattleLanguage.Target use max_type_size
 from RattleLanguage.Types use Concrete, Declarations, instance_of
 from RattleTableRuntime.Contents use depth_limit
 from RattleTableRuntime.Language use exponent_of, fill, fill_layout, niche_word
@@ -36,6 +37,7 @@ from RattleTables.Proofs.View use same_view, ◌then◌
 from RattleTables.Stored use Tables
 from RattleTables.Table use slot_at
 from RattleTables.View use Extends, Settles, View
+from RattleTarget.Target use the_target
 from native.Bool use eqb, ltb
 from native.Decide use dec_lt
 from native.List use get_elem?
@@ -52,7 +54,7 @@ pub record IsDrafted (words : Words) (it : Extent) (tag : Range) : Type 0 where
       × (words uninhabited_slot ≡ cond it.inhabited 0 1)
       × (words niche_count_slot ≡ it.niche.numbers.size)
   pub is_small :
-      it.size ≤ max_type_size x86_64 × it.align ≤ max_type_size x86_64 × words niche_size_slot < 256
+      it.size ≤ max_type_size the_target × it.align ≤ max_type_size the_target × words niche_size_slot < 256
   pub if_niche :
       0 < it.niche.numbers.size
       → (words niche_offset_slot ≡ it.niche.bytes.start)

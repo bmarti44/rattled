@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: it finds the library of the chosen target.
 
 # generate.sh: writes build/mounts, which lets plain antt load the crates' specs that the backend and its proof use.
 
@@ -83,7 +84,7 @@ while read -r file; do
   name=$(grep -om1 '"name": *"[^"]*' "$file" | sed 's/.*"//')
   [ -z "${library[$name]:-}" ] || { echo "${file%/*} and ${library[$name]} are both named $name" >&2; exit 1; }
   library[$name]=${file%/*}
-done < <(find -L logic compiler antt/lib antt/port -name antt-project.json -not -path '*/tests/*')
+done < <(find -L logic compiler targets/chosen antt/lib antt/port -name antt-project.json -not -path '*/tests/*')
 
 # locate CRATE PATH: the file of a module of specs/, if there is one.
 locate() {

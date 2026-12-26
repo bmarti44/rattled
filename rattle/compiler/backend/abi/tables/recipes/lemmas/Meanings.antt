@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A graph's values are what MIR says that its terms are.
 
@@ -21,7 +22,6 @@ from Rattle.recipes.types use
     form-Shape as Shape, graph-Operation as Operation, graph-Value as Value
 from RattleLanguage.Options use all, bind, is_some, traverse
 from RattleLanguage.Syntax use Ty
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use
     Concrete, Environment, a_const, concrete_type, instance_of, lookup, maybe_uninit_of, no_args,
     scalar
@@ -31,6 +31,7 @@ from RattleLists.Tests use among
 from RattleTables.Requests use FieldPath
 from RattleTables.Steps use Found, a_value
 from RattleTables.Table use IsIn, value_table
+from RattleTarget.Target use the_target
 from native.List use get_elem?
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -85,7 +86,7 @@ mod _ (world : World) where
 
     pub type_gives : (ty : mir_ty-Ty) (it : Value)
         → value_for graph ty ≡ some it
-        → Gives world results it (lifted (concrete_type x86_64 environment (ty_of ty)))
+        → Gives world results it (lifted (concrete_type the_target environment (ty_of ty)))
     type_gives (mir_ty-Ty.Term index) it found = term_gives index it found
     type_gives mir_ty-Ty.Unit _ found = as_found found (is_scalar_table (refl, refl))
     type_gives mir_ty-Ty.Bool _ found = as_found found (is_scalar_table (refl, refl))
@@ -347,7 +348,7 @@ mod _ (world : World) where
 
   mod _ (environment : Environment) (it : Formula) where
     abbrev pub subject_in : Option Concrete
-    subject_in = concrete_type x86_64 environment (ty_of it.subject)
+    subject_in = concrete_type the_target environment (ty_of it.subject)
 
     abbrev pub meaning_in : Option Found
     meaning_in =

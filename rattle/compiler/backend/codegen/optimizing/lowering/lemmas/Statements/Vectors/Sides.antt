@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- An operand's lanes have numbers, and the code finds them where the operand is kept.
 
@@ -53,10 +54,10 @@ from RattleDenotation.Context use Context, has_type
 from RattleDenotation.Expressions use Locals, read
 from RattleFunction.Agreement use IsWellFormed
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations
 from RattleLanguage.Value use Value, aggregate, byte, from_values, no_provenance
 from RattleLists.Elements use at_below
+from RattleTarget.Target use the_target
 from native.List use get_elem?
 from std.Bool use true
 from std.List use List
@@ -121,7 +122,7 @@ fits_width _ w _ first small other second =
     let same : w ≡ other = cc only (first, second) in rw (← same) small
 
 size_of_kind : (program : Declarations) (kind : Scalar) (w : Width) (value : Value)
-    → program.target ≡ x86_64
+    → program.target ≡ the_target
     → width_of kind ≡ Some w
     → IsOfKind kind value
     → (value_size program value ≡ bytes_in w) × (has_word value ≡ true)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- MIR's loop of tries, beside code that loops as it does.
 
@@ -38,10 +39,11 @@ from RattleInstances.Thread use chooses
 from RattleLanguage.Bytes use Bytes, read_number
 from RattleLanguage.Layout use Layout
 from RattleLanguage.Syntax use BinaryOp, Ordering, can_fetch
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use Pointer, Value, ptr
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use the_target
 from RattleTrees.Node use choose, fin, op, ◌⊕◌
 from RattleTrees.Proofs.Tree use
     again, bind_assoc, iterate_unfold, pure-bind, root-node, step-bind, trigger-bind
@@ -285,7 +287,7 @@ mod _ (it : Reader) (scope : Scope) (known : Known) (first : MirState) (order : 
                       (rw differs (repeats bytes other later found)))))
 
     pub retries :
-        At it points (by_tries x86_64 order change pointer size >>= answering) first from First
+        At it points (by_tries the_target order change pointer size >>= answering) first from First
     retries =
         let after = λ (guess : Bytes). iterate turn guess >>= answering in
         as_tree (bind_assoc _ _ answering ∙ trigger-bind _ after) (

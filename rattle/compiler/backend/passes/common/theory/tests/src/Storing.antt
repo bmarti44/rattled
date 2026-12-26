@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- `let x = 7; *&x` is safe, wherever the machine puts `x`.
 
@@ -12,7 +13,7 @@ from RattleLanguage.Bytes use Bytes, from_offset, number_bytes, overwrite, range
 from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp, allocate_stack, free_stack, load, store
 from RattleLanguage.Syntax use
     Body, Function, Ty, assign, constant, copy, deref, load, return, skip, store, with_storage, ◌⨾◌
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Value use Byte, Pointer, Value, byte, no_provenance, uninit
 from RattleMachine.History use Access, History, collide, empty_history, learn
 from RattleMachine.Thread use at_node, new_thread
@@ -25,6 +26,7 @@ from RattleMirOptimizerTests.Examples use byte_type, function_of
 from RattleMirOptimizerTests.Returning use on_linux, untouched
 use RattleMirOptimizerTests.Settling
 from RattleMirOptimizerTests.Settling use HasNoThreadLocals, IfDone, IsSeven, Settles
+from RattleTarget.Target use the_target
 from RattleTrees.Proofs.Tree use node-bind, pure-bind
 from RattleTrees.Tree use node, op, pure, root
 from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
@@ -95,20 +97,20 @@ mod _ (a : ℕ) where
 
   allocates : (P : Pointer × World → Type 0)
       → (a < 2 ^ 64 → P (here, world (λ _. uninit) true (then true empty_history)))
-      → IfDone P (perform_plain x86_64 0 (allocate_stack 1 1) a untouched)
+      → IfDone P (perform_plain the_target 0 (allocate_stack 1 1) a untouched)
   allocates P holds = by_tests (ltb 0 a) (ltb (a + 1) (2 ^ 64)) refl refl
     where
       by_tests : (first second : Bool)
           → ltb 0 a ≡ first
           → ltb (a + 1) (2 ^ 64) ≡ second
-          → IfDone P (perform_plain x86_64 0 (allocate_stack 1 1) a untouched)
+          → IfDone P (perform_plain the_target 0 (allocate_stack 1 1) a untouched)
       by_tests false _ p _ = rw p tt
       by_tests true false p q = rw (p, aligned, q) tt
       by_tests true true p q =
           rw (p, aligned, q) (holds (omega ((ltb-eq-true_iff (a + 1) (2 ^ 64)).0 q)))
 
   stores :
-      perform_plain x86_64 0
+      perform_plain the_target 0
         (store here 1 1 (number_bytes little_endian 1 7 no_provenance))
         tt
         (world (λ _. uninit) true (then true empty_history))
@@ -116,7 +118,7 @@ mod _ (a : ℕ) where
   stores = rw (aligned, at_least a a omega, at_least (a + 1) (a + 1) omega, meets)
 
   loads :
-      perform_plain x86_64 0
+      perform_plain the_target 0
         (load here 1 1)
         tt
         (world written true (then true (then true empty_history)))
@@ -124,7 +126,7 @@ mod _ (a : ℕ) where
   loads = rw (aligned, at_least a a omega, at_least (a + 1) (a + 1) omega, meets)
 
   frees :
-      perform_plain x86_64 0
+      perform_plain the_target 0
         (free_stack here 1)
         tt
         (world written true (then false (then true (then true empty_history))))
@@ -156,7 +158,7 @@ reserves {steps} _ _ {now} it = at_node_of (suc steps) _ now it.out
 accesses :
     {steps : ℕ} (o : MemoryOp) (next : MemoryAnswer o → Code Value) {now : World}
     {answer : MemoryAnswer o} {after : World}
-    → ((choice : MemoryChoice o) → perform_plain x86_64 0 o choice now ≡ done (answer, after))
+    → ((choice : MemoryChoice o) → perform_plain the_target 0 o choice now ≡ done (answer, after))
     → after.sleepers ≡ []
     → At steps (next answer) after
     → At (suc steps) (node (op (inl (on_memory o)) next)) now

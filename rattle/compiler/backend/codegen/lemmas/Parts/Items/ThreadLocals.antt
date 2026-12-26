@@ -30,9 +30,9 @@ from RattleLanguage.Layout use Layout, layout_of
 from RattleLanguage.Layout.Rules use Extent
 from RattleLanguage.Options use bind, is_some
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Environment, concrete_type, instantiate
 from RattleTables.Proofs.Lists use value_in
+from RattleTarget.Target use the_target
 from std.Bool use true
 from std.List use List, []
 from std.Option use some
@@ -48,7 +48,7 @@ mod _ (program : Program) (whole : List Definition) where
         × Defines whole (Symbols.ThreadLocal id) (Forms.ThreadLocal layout.size layout.align)
 
   pub has_room : {found : Mir.ThreadLocal}
-      → program.declarations.target ≡ x86_64
+      → program.declarations.target ≡ the_target
       → (id : ℕ) (layouts : Layouts) (it : Declaration) → as_thread_local it ≡ some found
       → IsFor layouts program.declarations (generics_of (laid_out_terms id it))
       → DefinesDeclaration id layouts it whole

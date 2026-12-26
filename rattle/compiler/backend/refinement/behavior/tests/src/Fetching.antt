@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- If A's `or` is one step, the program in `Contended.antt` is safe and has to end. That takes both
 -- kinds of fairness: A gets its turns, and B can't pass over A's store forever.
 
@@ -28,7 +30,7 @@ from RattleDenotation.Platform use Event, calls_in, spawn_refused
 from RattleLanguage.Bytes use Bytes, digits, read_number
 from RattleLanguage.Options use all, is_some
 from RattleLanguage.Syntax use FunctionId, acquire_release
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Value use no_provenance
 from RattleMachine.Fairness use IsFair, Run, access_count, in_calls, is_runnable, missed_writes
 from RattleMachine.History use AccessId, Message, View, insert_message, learn, message_at_age
@@ -39,6 +41,7 @@ from RattleMachine.Thread use Thread
 from RattleMachine.World use World, latest_writes, perform
 from RattleMemory.Memory use ThreadId
 from RattleMemory.Result use assumed, done, require
+from RattleTarget.Target use the_target
 from native.Bool use eqb, leb
 from native.List use drop, get_elem?, length, set, take
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
@@ -140,7 +143,7 @@ mod _ (places : Places) where
       → Tidy flags world
       → Holds
           (λ (result : Bytes × World). Tidy flags result.1)
-          (perform x86_64 me
+          (perform the_target me
             (atomic acquire_release (fetching change) (pointer_of places first_cell) 4)
             age world)
   after_fetch {flags} me change age
@@ -191,7 +194,7 @@ mod _ (places : Places) where
             Tidy flags result.1
             × (found : Message) × (get_elem? flags age ≡ some found)
             × (found.bytes ≡ result.0))
-          (perform x86_64 0
+          (perform the_target 0
             (atomic acquire_release atomic_load (pointer_of places second_cell) 4)
             age world)
   after_poll {flags} age (tidy {trace} (has scene same_firsts same_flags) numbers) =
@@ -228,7 +231,7 @@ mod _ (places : Places) where
       → Tidy [ first_message ] world
       → Holds
           (λ (result : Unit {0} × World). IsRaised result.1)
-          (perform x86_64 1
+          (perform the_target 1
             (atomic acquire_release
               (atomic_store (digits 1 no_provenance))
               (pointer_of places second_cell)

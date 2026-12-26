@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- How the compiled items relate to the rest of the program.
 
@@ -29,10 +30,10 @@ use Rattle.x64_refinement.specs.Convention
 from Rattle.x64_refinement.specs.Internal.Layouts use shapes_of
 from RattleLanguage.Limits use CompilationConfig
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations
 from RattleLemmas.Lists use flat_map
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, true
@@ -103,14 +104,14 @@ StaysRight old new = (program : Declarations) → IsRightIn old program → IsRi
 
 pub record AreRightFor (assumed : Assumed) (layouts : Layouts) : Type 0 where
   pub within : (program : Declarations)
-      → program.target ≡ x86_64
+      → program.target ≡ the_target
       → IsAssumed program assumed
       → IsRightIn layouts program
 
 pub record AreLayoutsOf (assumed : Assumed) (generics : Mir.Generics) (layouts : Layouts)
     : Type 0 where
   pub within : (program : Declarations)
-      → program.target ≡ x86_64
+      → program.target ≡ the_target
       → IsAssumed program assumed
       → IsFor layouts program generics
 

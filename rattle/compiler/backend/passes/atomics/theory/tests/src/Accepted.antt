@@ -1,12 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The plain program meets the relation, and both may return 7.
 
 from Prim.Native.Nat use ℕ
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use Function, seq_cst
-from RattleLanguage.Target use x86_64
 from RattleMachine.Machine use returned
 from RattleMirOptimizer.Foreign use no_code_is_tame
 from RattleMirOptimizerTests.Returning use seven
@@ -19,13 +19,14 @@ from RattleOneThreadTests.Programs use
     old_types, plain, plainly
 from RattlePruningTests.Accepted use MayReturnSeven, may_end
 from RattlePruningTests.Programs use byte_type, linked
+from RattleTarget.Target use the_target
 from native.Bool use eqb
 from std.Bool use false, true
 from std.List use [], ◌++◌
 from std.Option use Option, none
 from std.Path use refl
 
-pub x86_64_aligns : AlignsIntegers x86_64
+pub x86_64_aligns : AlignsIntegers the_target
 x86_64_aligns Mir.u8 _ it = it
 x86_64_aligns _ _ it = it
 

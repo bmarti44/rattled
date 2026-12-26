@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Waiting and waking.
 --
@@ -15,11 +16,11 @@ from RattleFunction.Proofs.Blocks use by_equality, by_test
 from RattleIntegers.Integer use pos, ℤ
 from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Options use any, is_some, without
-from RattleLanguage.Target use x86_64
 from RattleMachine.History use after_wake
 from RattleMachine.World use Sleeper, World, left_asleep, perform
 from RattleMemory.Memory use ThreadId
 from RattleMemory.Result use done
+from RattleTarget.Target use the_target
 from RattleThreads.Build use setting_of
 from RattleThreads.Kernel use IsEnough, Service, kernel_reads, waits, wakes, yields
 from RattleThreads.Machine use
@@ -110,7 +111,7 @@ mod _ (address : ℕ) where
       ++ without (λ (it : Sleeper). eqb it.address address) sleepers
 
   performs_wake : (id : ThreadId) (count : Option ℕ) (pick : ℕ → ℕ) (world : World)
-      → perform x86_64 id (wake address count) pick world
+      → perform the_target id (wake address count) pick world
         ≡ done (tt,
             record world {
               history = after_wake id address world.history;

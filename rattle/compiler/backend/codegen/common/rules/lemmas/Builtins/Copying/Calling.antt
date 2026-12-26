@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A call of a routine on bytes. Mid may be behind MIR here, so this says nothing of `Agrees`.
 
@@ -40,9 +41,9 @@ from RattleIeee.Float use Format
 from RattleLanguage.Bytes use in_range, range
 from RattleLanguage.Options use any
 from RattleLanguage.Proofs.Layout use both_true
-from RattleLanguage.Target use x86_64
 from RattleLemmas.Memory use can_read, can_write
 from RattleMemory.Memory use Block
+from RattleTarget.Target use the_target
 from native.Bool use eqb, leb
 from native.List use drop, get_or, length, take
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
@@ -60,7 +61,7 @@ readable_is_low this now address valid can = omega only (
         (λ is_constant.
           let (id, it, is_at, has_it) = any_found _ now.memory is_constant in
           grind_qf only
-            (any_at (has_byte address) now.memory id it is_at (both_true x86_64 _ _ has_it).0))
+            (any_at (has_byte address) now.memory id it is_at (both_true the_target _ _ has_it).0))
         λ is_not. grind_qf only (is_not, can)))
 
 mod _ (this : Activation) (points : Points this.mid) (mir : Bool) (now : MirState) (bytes : Bytes)

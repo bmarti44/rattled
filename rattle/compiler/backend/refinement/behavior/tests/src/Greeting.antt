@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- A program that writes four bytes from memory. It allows no other bytes, even in a write that
 -- never returns, and no second write.
 
@@ -20,7 +22,7 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use Bytes, number_bytes
 from RattleLanguage.MemoryOp use find_static
 from RattleLanguage.Syntax use i64, u64
-from RattleLanguage.Target use little_endian, x86_64
+from RattleLanguage.Target use little_endian
 from RattleLanguage.Value use Pointer, Value, fits, int, no_provenance, ptr
 from RattleMachine.History use History
 from RattleMachine.Machine use
@@ -30,6 +32,7 @@ from RattleMachine.Thread use Computation, Thread, at_node, new_thread
 from RattleMachine.World use World, send_buffers, sent_numbers
 from RattleMemory.Memory use Memory, ThreadId
 from RattleMemory.Result use Result, done, ◌>>=◌
+from RattleTarget.Target use the_target
 from RattleTrees.Node use Node, op, ret, ◌⊕◌
 from RattleTrees.Tree use node, pure, root
 from native.Bool use eqb
@@ -134,7 +137,7 @@ mod _ (places : Places) where
           (λ (result : List (List ℕ) × World).
             (history : History) × (result ≡ ([ [ b'h', b'i', b'!', 10 ] ],
                 record at_first { history = history })))
-          (send_buffers x86_64 0 junk
+          (send_buffers the_target 0 junk
             [ record { start = pointer_of places first_cell; size = 4 } ]
             at_first)
   sends_text junk =

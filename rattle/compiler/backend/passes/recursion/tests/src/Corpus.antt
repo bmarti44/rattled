@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- Functions whose calls the pass has to turn. Each is function 0.
 
@@ -9,13 +10,13 @@ from RattleLanguage.Syntax use
     eq, exit, field_of, from_table, function, generic, known, load, loop, lt, method, mul,
     named_term, non_null, operand, otherwise, rem, return, skip, store, strict, sub, switch, unit,
     unreachable, with_storage, with_witness, wrapping, ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Value
 from RattleMachine.Machine use returned
 from RattleMachineTests.Build use
     Ends, at, copy_of, fn, generic_fn, long, number, over, program, runs, ◌≔◌
 from RattleRecursion.Turning use calls_in_body
 from RattleRecursionTests.Reference use reference
+from RattleTarget.Target use the_target
 from std.Bool use true
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
@@ -29,8 +30,8 @@ Leaves calls f = calls_in_body (looped f).body ≡ calls
 -- Both versions may return this number.
 abbrev pub BothGive : Function → List Value → ℕ → Type 0
 BothGive f arguments n =
-    Ends (program x86_64 [] [ f ]) arguments (returned (number n))
-    × Ends (program x86_64 [] [ looped f ]) arguments (returned (number n))
+    Ends (program the_target [] [ f ]) arguments (returned (number n))
+    × Ends (program the_target [] [ looped f ]) arguments (returned (number n))
 
 abbrev pub if_zero : (local : ℕ) (then : Statement) → Statement
 if_zero local then = switch (copy local) (arm [ 0 ] (then ⨾ skip) (otherwise skip))
@@ -264,7 +265,7 @@ either = fn [ long ] bool [ bool, long, bool, bool ] λ n done fewer inner out.
 
 either_fires :
     Leaves 0 either
-    × Ends (program x86_64 [] [ looped either ]) [ number 3 ] (returned (Value.bool true))
+    × Ends (program the_target [] [ looped either ]) [ number 3 ] (returned (Value.bool true))
 either_fires = (refl, runs refl)
 
 -- It calls through a table and opens a `dyn` in each round.

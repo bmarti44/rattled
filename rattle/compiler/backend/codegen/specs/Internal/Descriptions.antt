@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What a copy's description says.
 
@@ -11,10 +12,10 @@ from Rattle.table_linking.specs.Written use Use
 from RattleLanguage.Options use all, is_some, traverse
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use ◌⨾◌
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, Environment, instantiate, lookup
 from RattleLanguage.Value use Callee
 from RattleTables.Table use IsIn
+from RattleTarget.Target use the_target
 from std.Bool use true
 from std.List use List, [], map
 from std.Option use Option, none, some
@@ -24,7 +25,7 @@ from std.Path use ◌≡◌
 pub record AlwaysEvaluate (generics : Mir.Generics) : Type 0 where
   pub environment : Environment
   pub are_these : (declarations : Declarations)
-      → declarations.target ≡ x86_64
+      → declarations.target ≡ the_target
       → instantiate declarations generics [] ≡ some environment
   pub lack_none : all is_some environment ≡ true
 
@@ -54,7 +55,7 @@ pub record Stands (generics : Mir.Generics) (it : Use) (description : Named Func
   pub terms : List ℕ
   pub describes : Describes description it.callee terms
   pub same : (declarations : Declarations) (environment : Environment) (values : List Concrete)
-      → declarations.target ≡ x86_64
+      → declarations.target ≡ the_target
       → instantiate declarations generics [] ≡ some environment
       → traverse (lookup environment) it.terms ≡ some values
       → values ≡ describes.arguments

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The interface of code that has tables, and what it assumes of the executable around it.
 
@@ -18,7 +19,6 @@ from RattleFunction.Processor use Routine, Setting
 from RattleLanguage.Layout use Layout
 from RattleLanguage.Options use bind, only_if
 from RattleLanguage.Syntax use FunctionId, StaticId, ThreadLocal
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Environment, instantiate
 from RattleLanguage.Value use Callee, Provenance, Value, to_c_function
 from RattleTables.Executable use Executable, code_for
@@ -26,6 +26,7 @@ from RattleTables.Prepared use Describes
 from RattleTables.Proofs.Growing use still_describes
 from RattleTables.Stored use Tables
 from RattleTables.View use Extends
+from RattleTarget.Target use the_target
 from std.Bool use Bool, true
 from std.List use List, []
 from std.Logic use ◌↔◌
@@ -131,4 +132,4 @@ pub record IsLinked (linking : Linking) (linked : Linked) (setting : Setting) : 
   pub has_instances :
       (callee : Callee) → setting.image.instance callee ≡ linking.executable.copies callee
   pub is_not_null : 0 < linked.start
-  pub is_for_x86 : setting.program.declarations.target ≡ x86_64
+  pub is_for_x86 : setting.program.declarations.target ≡ the_target

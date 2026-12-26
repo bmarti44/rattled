@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 //! The MIR that the specializer may look into. It borrows that, and writes each coroutine again.
 
@@ -308,14 +309,14 @@ impl<'s> Lent<'s> {
     ghost { from Rattle.layout.specs.Internal.Memos use Has };
     ghost { from Rattle.specializer.specs.Library use Lends };
     ghost { from RattleLemmas.Options use IfSome };
-    ghost { from RattleLanguage.Target use x86_64 };
     ghost { from RattleLanguage.Types use Declarations };
+    ghost { from RattleTarget.Target use the_target };
 
     #[never_panics]
     pub(crate) fn new(limits: CompilationConfig) -> Self
         ensures {
             (declarations : Declarations)
-            → declarations.target ≡ x86_64
+            → declarations.target ≡ the_target
             → declarations.limits ≡ limits
             → Lends result declarations
         }

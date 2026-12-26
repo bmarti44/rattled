@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- The refutations' premises can be met, for any input that the compiler could be given.
 
@@ -36,10 +37,10 @@ from RattleFunction.Operations use number
 from RattleFunction.Simulation use the_cache
 from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Syntax use FunctionId, u64
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Value use Pointer, Provenance, ptr
 from RattleMemory.Memory use Memory, pointer_into, store_bytes
 from RattleMemory.Result use done
+from RattleTarget.Target use the_target
 from std.List use [], ◌∷◌
 from std.Option use none
 from std.Path use ap, refl, ◌≡◌
@@ -68,7 +69,7 @@ mod _ {program : Program} {id : FunctionId} {loaded : Code}
       → ArePassed link begun [ ptr (pointer_into 0 word_address) ]
   passes_pointer begun =
       rw link.x86.is_linked.is_for_x86
-        ((holds_of_represents (record link.x86.setting.program.declarations { target = x86_64 })
+        ((holds_of_represents (record link.x86.setting.program.declarations { target = the_target })
               refl Describes one_word _ (ptr (pointer_into 0 word_address))
               (omega only begun.has_first, begun.has_first, refl),
             tt),

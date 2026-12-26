@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- A constant table's words are its type's layout.
 
@@ -27,7 +28,6 @@ from RattleLanguage.Layout.Scalars use Layout
 use RattleLanguage.Layout.Shapes as shapes
 from RattleLanguage.Options use bind, is_some
 from RattleLanguage.Syntax use Ty, TypeDefinition
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Concrete, Declarations, instance_of, no_args
 from RattleLemmas.Options use MatchOption
 from RattleLemmas.Results use IfOk
@@ -39,6 +39,7 @@ from RattleTables.Metadata use
     has_flag
 from RattleTables.Table use slot_at
 from RattleTables.View use Settles
+from RattleTarget.Target use the_target
 from RattleUsable.Conditions use is_valid_repr
 from RattleUsable.Proofs.Deeper use is_found_deeper
 from RattleUsable.Proofs.Theorems use layout_is_proper
@@ -234,7 +235,7 @@ mod _ (declarations : Declarations) (word : ℕ → Option ℕ) (table : ℕ) (i
 
   has_layout_of : (id : ℕ) (shape : shapes.Shape)
       → let ty = instance_of id no_args in
-        declarations.target ≡ x86_64
+        declarations.target ≡ the_target
         → declarations.types id ≡ some it
         → is_valid_repr it.repr (map length it.variants) ≡ true
         → layout_of declarations ty ≡ some layout

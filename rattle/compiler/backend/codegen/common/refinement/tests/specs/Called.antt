@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
 
 -- What it is for the refutations' premise to be met.
 
@@ -13,16 +14,16 @@ from Rattle.o3_refinement_tests.specs.Witness use Call
 from Rattle.object.specs.Code use Code
 from RattleFunction.Operations use number
 from RattleLanguage.Syntax use Function, FunctionId, u64
-from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use Declarations
 from RattleLanguage.Value use Value
+from RattleTarget.Target use the_target
 from std.List use List, [], ◌∷◌
 from std.Option use none
 from std.Path use ◌≡◌
 
 abbrev pub no_declarations : Declarations
 no_declarations = record {
-  target = x86_64;
+  target = the_target;
   limits = record { max_type_depth = 128 };
   types = λ _. none;
   impls = λ _. none;

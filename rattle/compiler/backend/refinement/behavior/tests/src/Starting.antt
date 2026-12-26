@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+
 -- How a program with no statics of its own starts, for any inputs.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -13,7 +15,7 @@ from RattleLanguage.Layout.Shapes use elements, encode_fields
 from RattleLanguage.Options use all, bind, is_some, only_if
 from RattleLanguage.Proofs.Bytes use same_type_iff
 from RattleLanguage.Syntax use Constant, Static, StaticId, Ty, scalar_constant, static_constant, u8
-from RattleLanguage.Target use max_type_size, x86_64
+from RattleLanguage.Target use max_type_size
 from RattleLanguage.Types use array_of, scalar
 from RattleLanguage.Value use
     Pointer, Value, Values, fits, next_value, no_provenance, no_values, ptr, to_bits, to_values,
@@ -32,6 +34,7 @@ from RattleMemory.Memory use
     Block, BlockKind, Memory, allocate, holds_static, is_clear_of, new_block, pointer_into, static
 from RattleMemory.Result use Result, assume, done, impossible, require, required, ◌>>=◌
 from RattleMemory.ThreadLocals use cleanup
+from RattleTarget.Target use the_target
 from native.Bool use eqb, leb, ltb
 from native.List use drop, get_elem?, length, length-append, length-map
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -51,7 +54,7 @@ IsFresh world =
 abbrev pub IsFirst : Invocation → State → Type 0
 IsFirst main state = (world : World) × (running [ new_thread main ] world ≡ state) × IsFresh world
 
-abbrev pub apart : Placement x86_64
+abbrev pub apart : Placement the_target
 apart = record {
   of_static = λ id. 64 * id;
   of_nans = λ _. 0;
@@ -121,7 +124,7 @@ places : (kind : BlockKind) (addresses : Range) (align : ℕ) (memory : Memory) 
           (bytes : Bytes) × (memory ++ [ block_for kind addresses bytes ] ≡ it)
           × ((0 < addresses.start) × (end_of addresses < 2 ^ 64)))
         (required found >>= λ bytes.
-          allocate x86_64 (block_for kind addresses bytes) align memory
+          allocate the_target (block_for kind addresses bytes) align memory
           >>= λ (it : Pointer × Memory). done it.1)
 places _ _ _ _ none never = cc only never
 places kind addresses align memory (some bytes) _ =
@@ -141,11 +144,11 @@ no_inputs = record { arguments = []; environment = [] }
 abbrev pub as_usual : Program → Inputs → Program
 as_usual it inputs = record it {
   statics = input_statics inputs;
-  declarations.target = x86_64;
+  declarations.target = the_target;
   declarations.limits.max_type_depth = 128;
 }
 
-mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
+mod _ (any_program : Program) (inputs : Inputs) (placement : Placement the_target)
     (is_possible : are_possible inputs ≡ true) where
   abbrev program : Program
   program = as_usual any_program inputs
@@ -203,12 +206,12 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
     Fills contents constants =
         is_some (
           contents (read_only_array id element constants) context
-            (array_layout x86_64 element one (length constants)))
+            (array_layout the_target element one (length constants)))
         ≡ true
 
     adds : (contents : Filling) (constants : List Constant) (memory : Memory)
         → concrete context element ≡ some (scalar element)
-        → scalar_layout x86_64 element ≡ some one
+        → scalar_layout the_target element ≡ some one
         → all (λ old. not (holds_static id old)) memory ≡ true
         → length constants * one.size < 2 ^ 40
         → Fills contents constants
@@ -222,12 +225,12 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
             (add_static program placement contents (read_only_array id element constants) memory)
     adds contents constants memory is_scalar has_one is_new is_short fills =
         let item = read_only_array id element constants in
-        let whole = array_layout x86_64 element one (length constants) in
+        let whole = array_layout the_target element one (length constants) in
         let filling = λ (layout : Layout). required (contents item context layout) >>= λ bytes.
-        allocate x86_64 (block_for (static id) (range (placement.of_static id) layout.size) bytes)
+        allocate the_target (block_for (static id) (range (placement.of_static id) layout.size) bytes)
           layout.align memory
         >>= λ (it : Pointer × Memory). Result.done it.1 in
-        let is_small : leb (length constants * one.size) (max_type_size x86_64) ≡ true =
+        let is_small : leb (length constants * one.size) (max_type_size the_target) ≡ true =
           grind_qf only is_short in
         let has_layout : type_layout context item.type ≡ some whole =
           (λ i.
@@ -284,7 +287,7 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
           bind
             (bind (bind (is_scalar i) λ it. some (array_of it (length constants)))
               λ own. bind (has_values i) λ fields. some (Value.aggregate own 0 fields))
-            ((array_layout x86_64 element one (length constants)).encode nans)))
+            ((array_layout the_target element one (length constants)).encode nans)))
         ∙ λ i.
             is_some {A = Bytes}
               (cond ((same_type_iff type type).1 refl i) (bind (has_bytes i) some) none)
@@ -293,7 +296,7 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
       → all is_byte numbers ≡ true
       → AllEncode input_bytes_id
           (Ty.int u8)
-          (int_layout x86_64 u8)
+          (int_layout the_target u8)
           (map (scalar_constant (Ty.int u8)) numbers)
   bytes_encode [] _ = tt
   bytes_encode (n ∷ rest) each =
@@ -309,7 +312,7 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
   points : (id : StaticId) (element : Ty) (least : ℕ) (into : StaticId) (block offset : ℕ)
       → position_of into program.statics ≡ some block
       → (least ≤ 1) × IsLow into offset
-      → Encodes id element (pointer_layout x86_64 least) (static_constant into offset)
+      → Encodes id element (pointer_layout the_target least) (static_constant into offset)
   points _ _ least into block offset found is_low =
       let it = pointer_into block (placement.of_static into + offset) in
       let passes : leb least it.address && ltb it.address (256 ^ 8) ≡ true = grind_qf only is_low in
@@ -320,7 +323,7 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
   pointers_encode : (offset : ℕ) (strings : List (List ℕ))
       → IsLow input_bytes_id (offset + length (terminated strings))
       → AllEncode input_pointers_id Ty.raw_pointer
-          (pointer_layout x86_64 0)
+          (pointer_layout the_target 0)
           (pointers_to offset strings)
   pointers_encode _ [] _ = ((ptr (record { address = 0; provenance = no_provenance }),
         digits 0 no_provenance, refl, λ _. refl),
@@ -334,7 +337,7 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
   AreLow =
       IsLow input_bytes_id (length text * 1) × IsLow input_pointers_id (length (argv ++ envp) * 8)
 
-  bounds_encode : AreLow → AllEncode input_bounds_id Ty.non_null (pointer_layout x86_64 1) bounds
+  bounds_encode : AreLow → AllEncode input_bounds_id Ty.non_null (pointer_layout the_target 1) bounds
   bounds_encode low =
       let to = points input_bounds_id Ty.non_null 1 in
       (to input_bytes_id 0 0 refl (omega only (low, sizes)),
@@ -348,32 +351,32 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
   Fresh memory = IsFresh (world_from memory)
 
   one_pass : (contents : Filling)
-      → Fills input_bytes_id (Ty.int u8) (int_layout x86_64 u8) contents text
+      → Fills input_bytes_id (Ty.int u8) (int_layout the_target u8) contents text
       → (IsLow input_bytes_id (length text * 1)
           → Fills input_pointers_id Ty.raw_pointer
-              (pointer_layout x86_64 0)
+              (pointer_layout the_target 0)
               contents
               (argv ++ envp))
-      → (AreLow → Fills input_bounds_id Ty.non_null (pointer_layout x86_64 1) contents bounds)
+      → (AreLow → Fills input_bounds_id Ty.non_null (pointer_layout the_target 1) contents bounds)
       → IsSound Fresh (add_statics program placement contents program.statics [])
   one_pass contents has_text has_pointers has_bounds =
       let after =
         λ (added : ℕ). add_statics program placement contents (drop added program.statics) in
       let block = λ (id size : ℕ). block_for (static id) (range (placement.of_static id) size) in
       and_then (after 1)
-        (adds input_bytes_id (Ty.int u8) (int_layout x86_64 u8) contents text [] refl refl refl
+        (adds input_bytes_id (Ty.int u8) (int_layout the_target u8) contents text [] refl refl refl
           (omega only sizes) has_text)
         λ _ (a, is_first, low).
           let first = block input_bytes_id (length text * 1) a in
           subst (λ it. IsSound Fresh (after 1 it)) is_first
             (and_then (after 2)
-              (adds input_pointers_id Ty.raw_pointer (pointer_layout x86_64 0) contents
+              (adds input_pointers_id Ty.raw_pointer (pointer_layout the_target 0) contents
                 (argv ++ envp) [ first ] refl refl refl (omega only sizes) (has_pointers low))
               λ _ (b, is_second, also_low).
                 let second = block input_pointers_id (length (argv ++ envp) * 8) b in
                 subst (λ it. IsSound Fresh (after 2 it)) is_second
                   (and_then done
-                    (adds input_bounds_id Ty.non_null (pointer_layout x86_64 1) contents bounds
+                    (adds input_bounds_id Ty.non_null (pointer_layout the_target 1) contents bounds
                       [ first, second ] refl refl refl (omega only) (has_bounds (low, also_low)))
                     λ _ (_, is_last, _). gives (
                       subst Fresh is_last (refl,
@@ -390,15 +393,15 @@ mod _ (any_program : Program) (inputs : Inputs) (placement : Placement x86_64)
         (one_pass (λ _ _ _. some λ _. uninit) refl (λ _. refl) λ _. refl)
         λ _ _.
           one_pass initial_bytes
-            (fills input_bytes_id (Ty.int u8) (int_layout x86_64 u8) text refl
+            (fills input_bytes_id (Ty.int u8) (int_layout the_target u8) text refl
               (bytes_encode (input_bytes inputs) (are_bytes inputs (grind_qf only is_possible))))
             (λ low.
-              fills input_pointers_id Ty.raw_pointer (pointer_layout x86_64 0) (argv ++ envp) refl (
-                both_encode input_pointers_id Ty.raw_pointer (pointer_layout x86_64 0) argv envp
+              fills input_pointers_id Ty.raw_pointer (pointer_layout the_target 0) (argv ++ envp) refl (
+                both_encode input_pointers_id Ty.raw_pointer (pointer_layout the_target 0) argv envp
                   (pointers_encode 0 inputs.arguments (omega only (low, sizes)))
                   (pointers_encode middle inputs.environment (omega only (low, sizes)))))
             λ low.
-              fills input_bounds_id Ty.non_null (pointer_layout x86_64 1) bounds refl
+              fills input_bounds_id Ty.non_null (pointer_layout the_target 1) bounds refl
                 (bounds_encode low)
 
 pub starts_fresh : (program : Program) (inputs : Inputs)
