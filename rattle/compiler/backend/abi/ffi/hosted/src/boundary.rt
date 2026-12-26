@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the runtime also calls `getauxval`.
 
 //! The names that a program and its image know each other by.
 
@@ -8,8 +9,9 @@ use object::{Batch, Declaration, Object, Symbol};
 use std::collections::BTreeSet;
 
 /// What the hosted runtime calls.
-pub const LIBC: [&str; 8] = [
+pub const LIBC: [&str; 9] = [
     "exit",
+    "getauxval",
     "mprotect",
     "pthread_create",
     "pthread_detach",

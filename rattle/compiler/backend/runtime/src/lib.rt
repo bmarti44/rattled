@@ -98,7 +98,7 @@ pub fn object(
         reserve as i32,
         fills,
     );
-    with_start(main, calls, fills, start, breakpoint(), tables, reserve)
+    with_start(main, Starter::Linux, calls, fills, start, breakpoint(), tables, reserve)
 }
 
 /// The same for a link with no theorem, whose program libc may start. Unless it was proved before
@@ -132,7 +132,7 @@ pub fn unproved_object(
     } else {
         overflow::code(reserve as i32)
     };
-    with_start(main, calls, fills, start, overflow, tables, reserve)
+    with_start(main, starter, calls, fills, start, overflow, tables, reserve)
 }
 
 /// At least a page. The linker refuses a size that is too large.
@@ -144,6 +144,7 @@ fn table_bytes(asked: u64) -> u64
 
 fn with_start(
     main: Declaration,
+    starter: Starter,
     calls: &Calls,
     fills: &Fills,
     start: Code,
@@ -183,7 +184,7 @@ fn with_start(
     ];
     definitions.append(&mut report_if_wanted(calls));
     definitions.append(&mut system_calls(calls::CALLS, calls));
-    Object::new(definitions, imports(main, fills))
+    Object::new(definitions, imports(main, starter, fills))
 }
 
 /// Those that a program may make.
@@ -199,8 +200,11 @@ fn names_of(calls: &[(&str, u16, u8)]) -> Vec<String> {
     names
 }
 
-fn imports(main: Declaration, fills: &Fills) -> Vec<Declaration> {
+fn imports(main: Declaration, starter: Starter, fills: &Fills) -> Vec<Declaration> {
     let mut all = fills.imports.clone();
+    if matches!(starter, Starter::Libc) {
+        all.push(Declaration::foreign(launch::GETAUXVAL));
+    }
     all.push(main);
     all
 }

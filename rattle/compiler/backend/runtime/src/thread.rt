@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program with no theorem first checks what it needs.
+// Changed by the Rattled project: a program with no theorem first checks what it needs, and one that
+// libc starts asks libc where its stack ends.
 
 //! Starting the process, and starting a thread.
 //!
@@ -102,7 +103,7 @@ pub fn start_unproved(
         Starter::Libc => {
             asm.emit(Alu(And, Rsp, Imm(-16)));
             asm.emit(Mov(R13, Reg(Rdx)));
-            launch::find_top(&mut asm);
+            launch::ask_for_top(&mut asm);
             inputs::copy_strings(&mut asm);
         }
     }
