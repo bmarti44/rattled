@@ -252,6 +252,16 @@ No debugger or other tracer is attached, and no other process changes the proces
 
 Descriptors 0, 1 and 2 are open when the process starts. A proved program doesn't check that. If one is closed, a file that the program opens can take its number, so a print or a panic's message can land in that file, and a read of standard input can come from it. A standalone program without proofs [tries to open `/dev/null` there first](REFERENCE.md#a-program-without-proofs). A filter can interfere with the check.
 
+#### ARM64
+
+A program for ARM64 Linux needs:
+
+- **A processor with FEAT_LSE and FEAT_FlagM,** the atomic and the flag instructions. Armv8.4 requires both. Apple's have them from the M1 on, and so do Neoverse V1, V2 and N2, as in AWS Graviton3 and 4 and Azure Cobalt 100. Neoverse N1 (Graviton2, Ampere Altra) and Cortex-A76 (Raspberry Pi 5) lack FlagM.
+- **A kernel with pages of 4 KiB.** Some distributions choose 16 or 64 KiB.
+- **FPCR at 0,** which is rounding to nearest, with subnormal numbers and with NaNs passed on. Linux clears the whole floating-point state as it starts a program (`fpsimd_flush_thread` in 6.18), and nothing in ours changes that register.
+
+A program without proofs checks the first two as it starts. If one is missing, it says which and ends with status 127. A proved one doesn't check: without the first it may die by `SIGILL` or go on with wrong results, and with larger pages it may not start, or fail later. No theorem is about a whole process on ARM64 Linux yet. What is proved of single functions covers only [addresses below 2⁴⁷](../targets/cpu/arm64/loading/specs/Runs.antt). That leaves out the usual layout with 48-bit addresses, where the stack always lies above that, and the program usually does. A program for ARM64 can't have foreign code yet, and has to take less than 2 GiB in memory, or the link fails with a message. It may start threads. Every atomic access is compiled to an ordered instruction (`LDAR`, `STLR`, or an update that acquires and releases), also a `Relaxed` one, and `fence(SeqCst)` is a swap, which ARM orders fully as it always writes. Plain loads and stores aren't ordered, though x86-64 keeps them in order. A program without data races can't tell the difference. No theorem says that yet: the proof for programs with threads is x86-64's. A compare-exchange that fails is a full fence on x86-64 and not on ARM64. We read what the library and the runtime do after each that can fail, and found none that relies on it. That was by reading, not by proof. It names the system calls of x86-64 Linux, with their flags and structures. [The runtime's file for the target](../targets/aarch64-linux/runtime/src/kernel.rt) gives each in ARM64's way, and the compiler refuses any that nobody has compared yet. No theorem covers that file. [Tests on a real machine](../targets/aarch64-linux/tests/calls) compare the answers.
+
 ## What isn't claimed
 
 - **That the program gets anything done.** One that always runs out of stack or memory meets any contract. So does one whose types nest beyond the build's `--max-type-depth`. The verdict names the limit when it isn't the default.

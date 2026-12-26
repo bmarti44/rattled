@@ -1,0 +1,23 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# The smallest compiler (../../../compiler/cli/bootstrap): it has no optimizer and no prover. With
+# `--define=target=aarch64-linux` it runs on x86-64 and writes programs for ARM64. No theorem covers it.
+rattle_binary(
+    name = "compiler",
+    srcs = ["//compiler/cli/bootstrap:src/main.rt"],
+    const_eval = True,
+    logic = "//compiler:backend_logic",
+    proved = False,
+    root = "//compiler/cli/bootstrap:src/main.rt",
+    tags = ["manual"],
+    unchecked = True,
+    deps = [
+        "//compiler/cli",
+        "//compiler/lemmas/goals:goal_lemmas",
+        "//compiler/pool",
+        "//library/std",
+    ],
+)
