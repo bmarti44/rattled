@@ -81,7 +81,7 @@ impl Model for Metadata {
 }
 
 impl Metadata {
-    pub(super) fn of(bytes: &[u8]) -> Metadata
+    pub(crate) fn of(bytes: &[u8]) -> Metadata
         requires { length bytes.now ≡ 144 }
         ensures { result ≡ specs.status.status_of bytes.now }
     {

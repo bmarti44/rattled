@@ -185,6 +185,17 @@ pub(crate) fn ioctl_tcgets(file: u32, _: u32, settings: &mut [u8; TERMIOS_BYTES]
     macos::ioctl_tiocgeta(file, 0x4048_7413, settings)
 }
 
+/// macOS takes the command as a `long`.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn ioctl_fionbio(file: u32, command: u32, is_on: Option<&[u8]>) -> isize
+    requires { elim is_on [ Some it ↦ length it.now ≡ 4 | None ↦ ⊤ ] }
+    requires { specs.system.may_pass "ioctl_fionbio" [ file, command, specs.system.flag is_on ] ≡ true }
+{
+    macos::ioctl_fionbio(file, command as usize, is_on)
+}
+
 /// The only flag is Linux's `O_CLOEXEC`, which both ends always get.
 #[partial]
 #[never_panics]
@@ -267,7 +278,7 @@ pub(crate) fn accept4(socket: u32, address: &mut [u8; 128], size: &mut [u8; 4], 
     let Ok(accepted) = OwnedFd::from_answer(answer) else { return answer };
     let mut done = close_on_exec(accepted.descriptor);
     if done == 0 {
-        done = macos::ioctl_fionbio(accepted.descriptor, FIONBIO as usize, Some(&[0; 4]));
+        done = ioctl_fionbio(accepted.descriptor, FIONBIO, Some(&[0; 4]));
     }
     if done < 0 {
         return done;

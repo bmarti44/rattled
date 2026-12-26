@@ -29,6 +29,7 @@ allowances = [
   ("os::macos::named::fsync", calls_named [ "fcntl_fullfsync" ]),
   ("os::macos::named::getpeername", calls_named [ "getpeername" ]),
   ("os::macos::named::getsockname", calls_named [ "getsockname" ]),
+  ("os::macos::named::ioctl_fionbio", calls_named [ "ioctl_fionbio" ]),
   ("os::macos::named::ioctl_tcgets", calls_named [ "ioctl_tiocgeta" ]),
   ("os::macos::named::is_regular", calls_named [ "fstat" ]),
   ("os::macos::named::lchown", calls_named [ "fchownat" ]),

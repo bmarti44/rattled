@@ -11,6 +11,9 @@ use crate::io::{IoSlice, IoSliceMut};
 /// and number.
 pub(crate) const LISTING: [u8; 24] = [5, 0, 0, 0, 9, 0, 0, 0x82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+#[system_call = "start_process"]
+pub unsafe fn start_process(block: *const u8, size: usize) -> isize;
+
 #[system_call = "read"]
 pub unsafe fn read(file: u32, buffer: *mut u8, size: usize) -> isize;
 

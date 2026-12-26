@@ -14,7 +14,8 @@ pub mod unix;
 pub(crate) mod system {
     pub(crate) use crate::os::macos::*;
     pub(crate) use crate::os::macos::named::{
-        accept4, bind, chmod, chown, connect, copy_file_range, fdatasync, fsync, getpeername, getsockname, ioctl_tcgets,
-        lchown, lstat, mkdir, pipe2, readlink, recvfrom, recvfrom_no_address, rmdir, sendto, socket, socketpair, symlink,
+        accept4, bind, chmod, chown, connect, copy_file_range, fdatasync, fsync, getpeername, getsockname,
+        ioctl_fionbio, ioctl_tcgets, lchown, lstat, mkdir, pipe2, readlink, recvfrom, recvfrom_no_address, rmdir, sendto,
+        socket, socketpair, symlink,
     };
 }
