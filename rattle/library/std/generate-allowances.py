@@ -51,8 +51,15 @@ INSTEAD = {
     "waitid": ["waitpid"],
 }
 
-# Functions that work otherwise there.
-OWN = {"fs::working::current_exe": ["getpid", "proc_pidpath"]}
+# Functions that work otherwise there. Those with `None` aren't there, or call nothing.
+OWN = {
+    "fs::working::current_exe": ["getpid", "proc_pidpath"],
+    "process::child::impl-Child::kill": ["kill_sigkill", "waitpid"],
+    "process::child::impl-Child::of": None,
+    "process::starting::start_child": None,
+    "process::starting::try_path": ["start_process"],
+    "process::starting::search": ["fstatat", "start_process"],
+}
 
 
 def main():
@@ -64,13 +71,16 @@ def main():
     def entry(found):
         path, names = found[1], re.findall(r'"(\w+)"', found[2])
         calls = OWN.get(path) or {call for name in names for call in INSTEAD.get(name, [name])}
+        if path in OWN and not OWN[path]:
+            return ""
         assert known.issuperset(calls), (path, set(calls) - known)
         listed = ", ".join(f'"{call}"' for call in sorted(calls))
-        return f'("{path}", calls_named [ {listed} ])'
+        return f'  ("{path}", calls_named [ {listed} ]),\n'
 
     text = (STD / "specs/Allows.antt").read_text()
-    text, count = re.subn(r'\("([^"]+)", calls_named \[([^\]]*)\]\)', entry, text)
-    assert count == text.count("calls_named [")
+    entries = text.count("calls_named [")
+    text, count = re.subn(r'  \("([^"]+)", calls_named \[([^\]]*)\]\),\n', entry, text)
+    assert count == entries
     text = re.sub(r'  \("os::linux::.*\n', "", text)
     text = text.replace(
         "\n\n",

@@ -1,0 +1,256 @@
+// By the Rattled project: this is `library/std/src/process/child.rt` for macOS.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A program that was started, and waiting for it.
+
+use crate::io::{self, Error, PipeReader, PipeWriter, Read, message};
+use crate::os::fd::{AsRawFd, checked};
+use crate::os::macos;
+use crate::process::command::Output;
+use crate::process::status::{Ending, ExitStatus};
+use crate::vec::Vec;
+
+const WNOHANG: u32 = 1;
+
+const SIGKILL: u32 = 9;
+
+const POLLIN: u8 = 1;
+const NO_LIMIT: u32 = 0xffff_ffff;
+
+const INTERRUPTED: isize = -4;
+const NO_SUCH_PROCESS: isize = -3;
+const ECHILD: i32 = 10;
+
+pub type ChildStdin = PipeWriter;
+pub type ChildStdout = PipeReader;
+pub type ChildStderr = PipeReader;
+
+/// A drop closes what is left of the pipes. As in Rust, it neither waits for the program nor kills it, so without a
+/// `wait` a child that ended stays in macOS's table until this program ends.
+pub struct Child {
+    pub stdin: Option<ChildStdin>,
+    pub stdout: Option<ChildStdout>,
+    pub stderr: Option<ChildStderr>,
+    number: u32,
+    /// Known once something has waited for it. From then on, nothing may wait for it or signal it again.
+    ended: Option<ExitStatus>,
+    /// The same, if `kill` found that the child had ended. The next wait takes it from here.
+    found: Option<ExitStatus>,
+}
+
+impl Drop for Child {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self);
+}
+
+impl Child {
+    pub(super) fn of(number: u32) -> Child {
+        Child { stdin: None, stdout: None, stderr: None, number, ended: None, found: None }
+    }
+
+    /// The child's process number. macOS keeps it for the child until a wait has told how it ended. If this program
+    /// ignores SIGCHLD, macOS may give it to another process as soon as the child has ended.
+    pub fn id(&self) -> u32 {
+        self.number
+    }
+
+    /// Waits until the program ends. It first closes the program's input, if `stdin` still has it.
+    ///
+    /// A child that asked to be traced (`ptrace`) also ends a wait when it stops. That is an error here, and a further
+    /// wait goes on.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait(&mut self) -> io::Result<ExitStatus>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok status }
+        ensures kept { (status : _) → result ≡ Ok status → self.new.ended ≡ Some status }
+    {
+        self.stdin = None;
+        match self.collect(0)? {
+            Some(status) => Ok(status),
+            None => Err(Error::with_message(message!(InvalidData, "macOS didn't say how the child ended"))),
+        }
+    }
+
+    /// `None` if the program still runs.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok (Some status) }
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        self.collect(WNOHANG)
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn collect(&mut self, options: u32) -> io::Result<Option<ExitStatus>>
+        requires { (options ≡ 0) ⊎ (options ≡ 1) }
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok (Some status) }
+        ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
+    {
+        if let Some(status) = self.ended {
+            return Ok(Some(status));
+        }
+        if self.found.is_none() {
+            self.found = wait_once(self.number, options)?;
+        }
+        self.ended = self.found;
+        Ok(self.ended)
+    }
+
+    /// Ends the program at once with SIGKILL, and doesn't wait for that. It does nothing if the program has ended.
+    ///
+    /// A child that asked to be traced (`ptrace`) and has stopped isn't ended by it, so a `wait` after that may never
+    /// return.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn kill(&mut self) -> io::Result<()>
+        ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok tt }
+        ensures same { self.new.ended ≡ self.old.ended }
+    {
+        if self.ended.is_some() {
+            return Ok(());
+        }
+        if self.found.is_some() {
+            return Ok(());
+        }
+        // Only a child of ours that nothing has collected surely still has its number.
+        match wait_once(self.number, WNOHANG) {
+            Ok(None) => {}
+            Ok(Some(status)) => {
+                self.found = Some(status);
+                return Ok(());
+            }
+            Err(error) => {
+                return if error.raw_os_error() == Some(ECHILD) { Ok(()) } else { Err(error) };
+            }
+        }
+        let answer = macos::kill_sigkill(self.number, SIGKILL);
+        if answer != NO_SUCH_PROCESS {
+            checked(answer)?;
+        }
+        Ok(())
+    }
+
+    /// Reads all that the program writes to its pipes, and waits for its end.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn wait_with_output(self) -> io::Result<Output> {
+        let mut child = self;
+        child.stdin = None;
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        match (child.stdout.take(), child.stderr.take()) {
+            (Some(first), Some(second)) => read_both(first, &mut stdout, second, &mut stderr)?,
+            (Some(only), None) => read_rest(only, &mut stdout)?,
+            (None, Some(only)) => read_rest(only, &mut stderr)?,
+            (None, None) => {}
+        }
+        let status = child.wait()?;
+        Ok(Output { status, stdout, stderr })
+    }
+}
+
+/// `None` if the child still runs, which it can only with `WNOHANG`, or if it has stopped.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn wait_once(number: u32, options: u32) -> io::Result<Option<ExitStatus>>
+    requires { (options ≡ 0) ⊎ (options ≡ 1) }
+{
+    if number == 0 || number > 0x7fff_ffff {
+        return Err(Error::with_message(message!(InvalidData, "macOS gave a number that no process has")));
+    }
+    let mut status = [0; 4];
+    loop {
+        let answer = unsafe { macos::waitpid(number, Some(&mut status), options) };
+        if answer != INTERRUPTED {
+            let is_told = checked(answer)? > 0;
+            return Ok(if is_told { ending(status) } else { None });
+        }
+    }
+}
+
+/// What `waitpid` writes has the signal in the low 7 bits, and whether it dumped in the next one. The exit code is in
+/// the next 8 bits, if there was no signal. The signal 0x7f stands for a stop.
+fn ending(status: [u8; 4]) -> Option<ExitStatus> {
+    let signal = status[0] & 0x7f;
+    match signal {
+        0 => Some(ExitStatus(Ending::Exited(status[1]))),
+        0x7f => None,
+        _ => Some(ExitStatus(Ending::Killed { signal, dumped: status[0] >= 0x80 })),
+    }
+}
+
+// ---- Reading what it writes
+
+/// Reads from whichever has something, so that the program never waits for room in the other.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_both(
+    first: PipeReader,
+    first_bytes: &mut Vec<u8>,
+    second: PipeReader,
+    second_bytes: &mut Vec<u8>
+) -> io::Result<()> {
+    loop {
+        let (first_ready, second_ready) = wait_for_either(&first, &second)?;
+        if first_ready && !read_some(&first, first_bytes)? {
+            return read_rest(second, second_bytes);
+        }
+        if second_ready && !read_some(&second, second_bytes)? {
+            return read_rest(first, first_bytes);
+        }
+    }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_rest(pipe: PipeReader, bytes: &mut Vec<u8>) -> io::Result<()> {
+    let mut pipe = pipe;
+    pipe.read_to_end(bytes)?;
+    Ok(())
+}
+
+/// Reads what is there. `false` means that nothing will come any more.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn read_some(pipe: &PipeReader, bytes: &mut Vec<u8>) -> io::Result<bool> {
+    let mut buffer = [0; 4096];
+    let mut pipe = pipe;
+    match pipe.read(&mut buffer) {
+        Ok(count) => {
+            bytes.extend_from_bytes(buffer.split_at(count).0);
+            Ok(count > 0)
+        }
+        Err(error) => {
+            error.unless_interrupted()?;
+            Ok(true)
+        }
+    }
+}
+
+/// Which of the two has bytes or has ended. Neither, if a signal cut the wait.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn wait_for_either(first: &PipeReader, second: &PipeReader) -> io::Result<(bool, bool)> {
+    let [a, b, c, d] = first.as_raw_fd().to_le_bytes();
+    let [e, f, g, h] = second.as_raw_fd().to_le_bytes();
+    let mut entries = [a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0];
+    let answer = macos::poll(&mut entries, 2, NO_LIMIT);
+    if answer == INTERRUPTED {
+        return Ok((false, false));
+    }
+    checked(answer)?;
+    Ok((entries[6] != 0, entries[14] != 0))
+}
