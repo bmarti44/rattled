@@ -1,0 +1,13 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Vdso {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.assembler.specs.Lemmas.Appends use appends_nothing
+use Rattle.runtime.crate.needs {𝓁} as goal
+
+pub vdso-record_clock-returns-clause-appends : goal.vdso-record_clock-returns-clause-appends-goal
+vdso-record_clock-returns-clause-appends known = rw known.end-_asm appends_nothing
+
+pub vdso-try_clock-returns-clause-appends : goal.vdso-try_clock-returns-clause-appends-goal
+vdso-try_clock-returns-clause-appends known = rw known.end-_asm appends_nothing
