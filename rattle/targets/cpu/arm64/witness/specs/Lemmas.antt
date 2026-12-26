@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Entry` is new.
 
 pub mod Listing
 pub mod Routines
