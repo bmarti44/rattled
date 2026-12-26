@@ -96,7 +96,7 @@ The less a machine can check, the higher the effort. Each sub-agent call sets `m
 - Work that fails twice moves up one level, with notes on what was tried.
 - Sub-agents may write proofs, but not change what is being proved. A wrong proof is rejected. A wrong statement gets proved, and nobody notices.
 - Each sub-agent has its own files and its own worktree, started from the phase's current commit (`worktree.baseRef: head`). Four at a time at most, because builds are the bottleneck.
-- Phase 1 and the design steps of Phases 6 to 9 are not split up, since each step there depends on the last.
+- Phase 1 and the design of the interfaces in Phases 6 to 9 are not split up, since each step there depends on the last. What lies behind a settled interface is.
 
 ### Review at the end of each phase
 

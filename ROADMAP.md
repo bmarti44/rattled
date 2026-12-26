@@ -14,7 +14,7 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 - [x] 6. No contract that says less than it seems to
 - [x] 7. The library's locks, in many orders of their threads
 
-**Next step:** those two fixes, then the exit test, a full night of random programs that finds nothing new, and Astra's review until no medium, high or critical issue is open. Then Phase 4, whose parts are mostly tried: a release that two machines built to the same bytes, its installer on two systems, and upstream's independent recheck with both kernels. Parts of Phase 5 that stand alone are being built meanwhile.
+**Next step:** those two fixes, then the exit test, a full night of random programs that finds nothing new, and Astra's review until no medium, high or critical issue is open. Then Phase 4, whose parts are mostly tried: a release that two machines built to the same bytes, its installer on two systems, and upstream's independent recheck with both kernels. Parts of Phase 5 that stand alone are being built meanwhile, and Phase 6 has begun, since ARM64 is the longest way to 1.0.
 
 [Phase 2](#phase-2-fast-answers-that-agents-can-trust) waits for a week of random tests. A night needs 300,000 comparisons, and seven nights have to show that this number is right. Then Astra reviews it a last time. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
 
@@ -127,7 +127,7 @@ A phase is a series of small changes, and `main` moves to each one only once it 
 
 ### Phase 5: What real programs still need. Release 0.2
 
-This comes before the adapters, because starting a program adds a service that every system then has to provide.
+Phase 6 has begun beside this. But starting a program adds a service that every system has to provide, so step 1 comes before the interface for systems is final.
 
 1. **Start other programs,** with pipes, an exit status, a time limit and a way to stop them. Follow [the proposal](https://github.com/anthropics/rattle/issues/224) of a single operation, while `fork` and `execve` stay refused (`rattle/logic/linux/calls/src/Calls.antt`). The proof covers the parent. The started program stays outside it, which the verdict says, so tests check that the right one ran.
 2. **Contracts for the library.** A count over 237 public projects gives the order: reads that come back short and random bytes, then numbers to and from bytes, which 110 of them wrote themselves, then small gaps beside functions that are exact already, then comparisons in the Rust dialect, and whole files last. The functions of iterators and maps that projects call most say what they return already, except for the dialect's maps. Test each new contract by planting small bugs in its function with `rattle-mutate`. Prove what is cheap in the 12 library modules that rule out a verdict today, and state the rest in one place.
@@ -149,24 +149,23 @@ This comes before the adapters, because starting a program adds a service that e
 
 **Exit test:** no shared file changes when a target is added or removed, and x86-64 output is unchanged. The proof for each function passes on ARM64. Every portable test gives the same output on real x86-64, ARM Linux and Mac machines, and each system's own tests pass there. So do Phase 3's memory safety tests. ARM64 is labelled "tested; each function proved, whole programs not yet".
 
-### Phase 7: Programs proved on ARM64 Linux. Release 0.4
+### Phase 7: Programs proved on Apple Silicon. Release 0.4
 
-Linux comes first because its system calls are a stable public interface, and Apple's are not. Threads come later, so a program that needs them gets no verdict on ARM64 yet.
+This comes before ARM64 Linux because the port that Phase 6 brings in is further along here. By what its documents list as done, it has most of the proof for a macOS program with one thread, and none yet for ARM64 Linux. We haven't checked any of that ourselves. Building and testing on ARM64 Linux without that proof is part of Phase 6. Threads come later, so a program that needs them gets no verdict on ARM64 yet.
 
 1. Test the ARM model harder, since every ARM proof trusts it. Run random instructions through it, and compare with a Mac's processor, GitHub's ARM machines and [Arm's own specification in Sail](https://github.com/rems-project/sail-arm).
-2. Prove what the ARM theorem still assumes: start-up code, loading an ARM64 Linux file, Linux's system calls on ARM64, and the step from single functions to a whole process (`rattle/compiler/backend/runtime/theory`, where five modules still assume x86).
-3. Make upstream's independent recheck work for ARM64. Its script assumes x86-64 and Linux.
+2. Bring in the port's model and proofs of a macOS process, in which a program calls Apple's library directly, by a table of those calls. Finish what is missing. If its proofs of loading, relocation and start-up fall short, take them from [`eugenebokhan/rattle`](https://github.com/anthropics/rattle/pull/3), where they were made for the small bootstrap compiler and with an ARM model of their own.
+3. Prove that our file writer, start-up code and calls to Apple's library provide the services that programs can see. Whatever isn't covered is refused.
+4. Make upstream's independent recheck work for ARM64. Its script assumes x86-64 and Linux.
+5. Say in every macOS verdict that Apple's loader and library are assumed to behave as described. No proof can remove that assumption, because Apple publishes no stable interface below them.
 
-**Exit test:** a proved build on ARM64 Linux gives the same theorem as on x86-64 Linux for upstream's proved single-threaded programs, with no hole and no unlisted axiom. Flipping one bit in the encoder or the file makes it fail. The recheck passes for this target and names the executable that it covers.
+**Exit test:** a proved build for Apple Silicon gives the same theorem as on x86-64 Linux for upstream's proved single-threaded programs, with no hole and no unlisted axiom. Flipping one bit in the encoder or the file makes it fail. The recheck passes for this target and names the executable that it covers. This is also the real test of the system adapter.
 
-### Phase 8: Programs proved on Apple Silicon. Release 0.5
+### Phase 8: Programs proved on ARM64 Linux. Release 0.5
 
-1. Replace the ARM port's trusted launcher, which answers a program's Linux calls with macOS's library, by wrappers that call macOS directly. `roscopeco/rattle` has a table of those calls and already writes macOS executables, but neither is proved.
-2. Reuse the model and the proofs of loading, relocation and start-up from [`eugenebokhan/rattle`](https://github.com/anthropics/rattle/pull/3). They were made for the small bootstrap compiler and with an ARM model of their own, so they have to be moved to ours.
-3. Prove that our file writer, start-up code and wrappers provide the services and the calls that programs can see. Whatever isn't covered is refused.
-4. Say in every macOS verdict that Apple's loader and library are assumed to behave as described. No proof can remove that assumption, because Apple publishes no stable interface below them.
+Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 Linux file, Linux's system calls on ARM64, and the step from single functions to a whole process (`rattle/compiler/backend/runtime/theory`, where five modules still assume x86).
 
-**Exit test:** as in Phase 7, on macOS. This is also the real test of the system adapter.
+**Exit test:** as in Phase 7, on ARM64 Linux.
 
 ### Phase 9: Threads proved on ARM64. Release 0.6
 
