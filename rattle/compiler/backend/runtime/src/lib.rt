@@ -55,6 +55,7 @@ pub use checks::check_processor;
 pub use config::RuntimeConfig;
 pub use fills::{Fills, Hole};
 use kernel::breakpoint;
+pub use kernel::{HAS_AVX512, HAS_FOREIGN_CODE};
 pub use launch::MAX_STACK_BYTES;
 pub use library::set_up_library;
 use object::{Code, Contents, Declaration, Definition, Object, Runtime, Symbol};
@@ -199,6 +200,16 @@ pub fn system_call_names() -> Vec<String> {
     let mut names = names_of(calls::CALLS);
     names.push(String::from("start_process"));
     names
+}
+
+/// A call that the program wants and this target has no answer for. It has to be refused.
+pub fn find_unanswered(wanted: &Calls) -> Option<&'static str> {
+    for call in calls::CALLS {
+        if !kernel::has_call(call.0) && wanted.names(ItemId::root(call.0)) {
+            return Some(call.0);
+        }
+    }
+    None
 }
 
 fn names_of(calls: &[(&str, u16, u8)]) -> Vec<String> {

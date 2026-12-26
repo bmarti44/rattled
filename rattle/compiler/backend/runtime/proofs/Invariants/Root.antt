@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `find_unanswered` is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Root {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,6 +9,11 @@ use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.runtime.crate.given {𝓁} as goal
 from Rattle.runtime.specs.Lemmas.Lists use AllBefore
 from Rattle.runtime.specs.Object use HasIfWanted, wanted_by
+
+abbrev pub find_unanswered : goal.find_unanswered-given {0}
+find_unanswered = record {
+  loop-call = λ now. loops.Counted now.call-iterator-initial now.call-iterator λ call-index. Unit;
+}
 
 abbrev pub names_of : goal.names_of-given {0}
 names_of = record {

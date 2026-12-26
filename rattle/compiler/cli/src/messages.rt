@@ -211,6 +211,12 @@ pub fn build_error(error: &BuildError, main: &str) -> String {
         BuildError::UnprovedLocal => String::from(
             "the linked program has a thread local or a static that no theorem covers",
         ),
+        BuildError::UnansweredCall(name) => format!(
+            "the program makes the system call `{name}`, which Rattled can't make on this target yet",
+        ),
+        BuildError::NoForeignCode => String::from(
+            "the program has foreign code, which Rattled doesn't support on this target yet",
+        ),
         BuildError::StaleRewrite(id) => format!(
             "the optimizer read another version of the item {:016x}",
             id.to_bits()

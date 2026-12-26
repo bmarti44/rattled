@@ -101,6 +101,7 @@ pub(crate) fn link_filled(
 {
     let reserve = tables::stack_reserve();
     let calls = system_calls::in_objects(&objects, pool);
+    system_calls::check(&calls)?;
     objects.append(&mut unproved_runtime(
         main,
         Starter::Linux,
@@ -150,6 +151,9 @@ pub(crate) fn link_with_libc(
 ) -> Result<Rope, BuildError>
     requires { AreFew fills.now.ids fills.now.holes }
 {
+    if !runtime::HAS_FOREIGN_CODE {
+        return Err(BuildError::NoForeignCode);
+    }
     let reserve = hosted_reserve(foreign_stack)?;
     let (entry, calls) = (hosted::entry(), Calls::all());
     let standalone = unproved_runtime(

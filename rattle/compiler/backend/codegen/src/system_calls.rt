@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a target may have no answer for some calls.
 
 //! Finds the system calls that a program's code makes, so that only those get a routine.
 
@@ -12,8 +13,8 @@ ghost { from Rattle.mir.specs.Bodies use body_of, statement_of };
 ghost { from Rattle.mir.specs.Meaning use name_of };
 ghost { from Rattle.runtime.specs.Object use wanted_by };
 
-use crate::Named;
 use crate::files::Origin;
+use crate::{BuildError, Named};
 use base::ItemId;
 use mir::{AllStatements, Body, Intrinsic, PackedFunction, Rvalue, Statement};
 use object::{Batch, Object, Runtime, Symbol};
@@ -35,6 +36,15 @@ pub(crate) fn in_origins(origins: &[Origin], pool: &Pool) -> Calls
         calls.add_all(more);
     }
     calls
+}
+
+/// Refuses a program with a call that the target has no answer for.
+#[never_panics]
+pub(crate) fn check(calls: &Calls) -> Result<(), BuildError> {
+    match runtime::find_unanswered(calls) {
+        Some(name) => Err(BuildError::UnansweredCall(name)),
+        None => Ok(()),
+    }
 }
 
 #[never_panics]
