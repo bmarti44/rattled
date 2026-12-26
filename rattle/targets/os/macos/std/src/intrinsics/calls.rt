@@ -97,13 +97,6 @@ macro_rules! sync_data {
     };
 }
 
-/// Fills a buffer with a directory's next entries, each with the attributes that `LISTING` asks for.
-macro_rules! list_entries {
-    ($file:expr, $start:expr, $size:expr) => {
-        intrinsics::getattrlistbulk($file, crate::intrinsics::calls::LISTING.as_ptr(), $start, $size as usize, 0)
-    };
-}
-
 /// Renames a file, in place of any that has the new name.
 macro_rules! rename_file {
     ($from:expr, $to:expr, $from_size:expr, $to_size:expr) => {
@@ -111,4 +104,4 @@ macro_rules! rename_file {
     };
 }
 
-pub(crate) use {list_entries, rename_file, sync_data, sync_file};
+pub(crate) use {rename_file, sync_data, sync_file};

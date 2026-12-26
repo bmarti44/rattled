@@ -34,7 +34,7 @@ mod _ (descriptor : ℕ) where
 
   -- It asks for a directory's next entries.
   abbrev pub listing : (size : ℕ) → SystemRequest
-  listing size = request "getattrlistbulk" [ descriptor, 1, size, 0 ] [ listed_attributes ]
+  listing size = request "getattrlistbulk" [ descriptor, 1, 1, size, 0 ] [ listed_attributes ]
 
 -- ---- By path
 
