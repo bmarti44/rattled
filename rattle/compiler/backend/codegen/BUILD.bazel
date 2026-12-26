@@ -1,12 +1,14 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: what every target shares comes from the crate `linked`.
+# Changed by the Rattled project: what every target shares comes from the crate `linked`, and some files differ for ARM64.
 
+load("//bazel:instead.bzl", "on_arm64", "on_x86")
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
     name = "codegen",
+    arm64 = "//targets/cpu/arm64/codegen",
     proves_on_build = False,
     const_eval = True,
     large = True,
@@ -23,12 +25,9 @@ rattle_library(
         "//compiler/backend/codegen/baseline:x64_backend",
         "//compiler/backend/codegen/common/graph:o3_graph",
         "//compiler/backend/codegen/common/interface:o3_interface",
-        "//compiler/backend/codegen/common/linking:x64_linking",
         "//compiler/backend/link",
         "//compiler/backend/object",
-        "//compiler/backend/refinement/linux",
         "//compiler/backend/runtime",
-        "//compiler/backend/runtime/theory:runtime_theory",
         "//compiler/backend/x86/assembler",
         "//compiler/base",
         "//compiler/encoding",
@@ -39,7 +38,11 @@ rattle_library(
         "//compiler/pool",
         "//compiler/pool/parallel",
         "//library/std",
-    ],
+    ] + on_x86([
+        "//compiler/backend/codegen/common/linking:x64_linking",
+        "//compiler/backend/refinement/linux",
+        "//compiler/backend/runtime/theory:runtime_theory",
+    ]) + on_arm64(["//targets/cpu/arm64/linking:arm64_linking", "//targets/cpu/arm64/loading:arm64_loading"]),
 )
 
 theorem_test(
