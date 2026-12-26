@@ -1,0 +1,38 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: this is `library/std/src/fs/extended.rt` for macOS.
+
+//! The status of a file by its path. macOS's `struct stat` also says when a file was created, so `fstatat` does.
+
+use crate::fs::Metadata;
+use crate::fs::status::STATUS_BYTES;
+use crate::io::{self, Errno, Error};
+use crate::os::macos;
+
+/// It asks for the status of the descriptor itself. No path has this flag, and macOS never sees it.
+pub(super) const AT_EMPTY_PATH: u32 = 0x1000;
+pub(super) const AT_SYMLINK_NOFOLLOW: u32 = 0x20;
+
+/// `None` with `AT_EMPTY_PATH`, which macOS lacks. The caller then asks `fstat`.
+#[partial]
+#[unconfined]
+pub(super) fn status(directory: u32, path: &[u8], flags: u32) -> Option<Result<Metadata, Errno>>
+    requires { specs.system.is_string path.now ≡ true }
+    panics_only_if { ⊥ }
+{
+    if flags == AT_EMPTY_PATH {
+        return None;
+    }
+    let mut status = [0; STATUS_BYTES];
+    match io::decode(macos::fstatat(directory, path, &mut status, flags)) {
+        Ok(_) => Some(Ok(Metadata::of(&status))),
+        Err(errno) => Some(Err(errno)),
+    }
+}
+
+pub(super) fn described(answer: Result<Metadata, Errno>) -> io::Result<Metadata> {
+    match answer {
+        Ok(status) => Ok(status),
+        Err(errno) => Err(Error::from_errno(errno)),
+    }
+}
