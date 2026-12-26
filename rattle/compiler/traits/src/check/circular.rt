@@ -591,13 +591,7 @@ impl<'a> Walk<'a> {
         let mut list = 0usize;
         for &it in &arguments {
             let next = self.lists.len().saturating_add(1);
-            list = match self.lists.get(&(list, it)) {
-                Some(&known) => known,
-                None => {
-                    self.lists.insert((list, it), next);
-                    next
-                }
-            };
+            list = *self.lists.entry((list, it)).or_insert(next);
         }
         if let Some(&place) = self.places.get(&(by, list)) {
             return Some(place);
