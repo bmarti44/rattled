@@ -25,7 +25,7 @@ compared() {
   for file in "build/bytes/old/$1"/*; do
     name=$(basename "$file")
     if cmp -s "$file" "build/bytes/new/$1/$name"; then same=$((same + 1))
-    elif [[ $name == *.object || $name != *.* ]]; then
+    elif [[ $name != *.* ]]; then # only finished programs count, since an object also holds names and numbers of items
       differ+=("$name")
       mkdir -p ../difference/{old,new}/"$1"
       cp "$file" "../difference/old/$1/"; cp "build/bytes/new/$1/$name" "../difference/new/$1/"
