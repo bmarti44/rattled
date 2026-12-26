@@ -1,0 +1,54 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: this is `Host.antt` of the generators' interface, for ARM64. The port
+-- by roscopeco has the same record in its `Compiled.antt`.
+
+-- The processor that a compiled program runs on.
+
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.assembler.specs.Assembler use HasFragment
+from Rattle.assembler.specs.Follows use Follows
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
+from Rattle.x64_refinement.specs.Host use Host
+from Rattle.x64_refinement.specs.Internal.Memory.Routines use
+    CompareRoutine, CopyRoutine, FillRoutine, RemainderRoutine
+from Rattle.x64_refinement.specs.Internal.TableRuntime use HasTableRuntime
+from Rattle.x64_refinement.specs.Linking use IsLinked, Linking
+from RattleFunction.Processor use Setting
+from std.Bool use Bool
+
+-- The `Host` of the target, whose chip is ARM64's.
+pub record TargetHost (linked : Linked) : Type 1 where
+  pub follows : Follows arm64_chip
+  pub linking : Linking
+  pub setting : Setting
+  pub is_linked : IsLinked linking linked setting
+  pub has_copy_routine :
+      HasFragment linked (linked.address (Symbol.Runtime Runtime.Copy)) CopyRoutine
+  pub has_fill_routine :
+      HasFragment linked (linked.address (Symbol.Runtime Runtime.Fill)) FillRoutine
+  pub has_compare_routine :
+      HasFragment linked (linked.address (Symbol.Runtime Runtime.Compare)) CompareRoutine
+  pub has_remainder_routine :
+      HasFragment linked (linked.address (Symbol.Runtime Runtime.Remainder)) RemainderRoutine
+  pub has_table_runtime :
+      HasTableRuntime linked arm64_chip follows linking setting is_linked.has_code
+
+abbrev pub host_of : {linked : Linked} → TargetHost linked → Host linked
+host_of it = record {
+  chip = arm64_chip;
+  follows = it.follows;
+  linking = it.linking;
+  setting = it.setting;
+  is_linked = it.is_linked;
+  has_copy_routine = it.has_copy_routine;
+  has_fill_routine = it.has_fill_routine;
+  has_compare_routine = it.has_compare_routine;
+  has_remainder_routine = it.has_remainder_routine;
+  has_table_runtime = it.has_table_runtime;
+}
+
+-- ARM64's code uses no vector registers of x86-64, so that setting of the compiler asks nothing of the processor.
+abbrev pub SuitsVectors : {linked : Linked} → TargetHost linked → (uses_avx512 : Bool) → Type 0
+SuitsVectors _ _ = Unit

@@ -72,3 +72,12 @@ def with_files_instead(attributes, arm64):
         "specs": select({on_arm64: [label.same_package_label("specs")], "//conditions:default": attributes["specs"]}),
         "srcs": select({on_arm64: [label.same_package_label("src")], "//conditions:default": attributes["srcs"]}),
     }
+
+# ../bootstrap/steps.sh reads a crate's `deps` as text, for x86-64: each line that begins with a label is one. So what
+# only ARM64 has stays on the line of its `on_arm64(`.
+
+def on_x86(deps):
+    return select({Label("//targets:arm64"): [], "//conditions:default": deps})
+
+def on_arm64(deps):
+    return select({Label("//targets:arm64"): deps, "//conditions:default": []})
