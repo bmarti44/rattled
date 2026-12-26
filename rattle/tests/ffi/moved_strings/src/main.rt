@@ -1,0 +1,24 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! It goes as deep as C says, of a stack of 8 MiB. If that is too deep, it has to notice by itself.
+
+#![allow(unproved_code)]
+
+unsafe extern "C" {
+    safe fn depth() -> usize;
+}
+
+/// Each call lends its frame to the next, so it stays a call at every level.
+fn descend(top: usize, above: &u8) -> u8 {
+    let here = above.wrapping_add(1);
+    if top - std::ptr::from_ref(&here).addr() >= depth() {
+        return 0;
+    }
+    descend(top, &here) & *above
+}
+
+fn main() -> u8 {
+    let first = 0;
+    descend(std::ptr::from_ref(&first).addr(), &first)
+}

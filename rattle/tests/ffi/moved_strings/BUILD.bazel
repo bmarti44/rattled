@@ -1,0 +1,38 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//tests:defs.bzl", "OVERFLOWED", "program_test")
+
+# Before `main`, C changes what Linux put at the end of the stack or where the lists lead, and the program still
+# finds that end.
+ENDS = {
+    "copied": OVERFLOWED,
+    "emptied": 0,
+    "guarded": 0,
+    "unknown": OVERFLOWED,
+}
+
+[
+    cc_library(
+        name = name + "_early",
+        srcs = [name + ".c"],
+        alwayslink = True,
+    )
+    for name in ENDS
+]
+
+[
+    program_test(
+        name = name,
+        cc_deps = [":%s_early" % name],
+        interpret = False,
+        proved = False,
+        said = "//tests:stack_ran_out.txt",
+        status = status,
+        # Linux puts this near the end, and it is longer than what the runtime adds to be sure.
+        variables = {"LONG": "x" * 20000},
+        deps = ["//library/std"],
+    )
+    for name, status in ENDS.items()
+]
