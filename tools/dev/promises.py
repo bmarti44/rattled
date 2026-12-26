@@ -96,8 +96,8 @@ def targets(text):
     return found
 
 
-def taken_back(file, old, new, cited=()):
-    """What a file that was there before no longer promises. `new` is empty if the file is gone, and `cited` has the constants
+def taken_back(file, old, new, cited=set):
+    """What a file that was there before no longer promises. `new` is empty if the file is gone, and `cited` gives the constants
     that contracts name: they say something else once such a constant changes."""
     if FIXED.match(home(file)):
         yield file
@@ -111,8 +111,9 @@ def taken_back(file, old, new, cited=()):
             gains = GAINS if name else (*GAINS, "ghost", "spec")
             if was - now or any(not part.startswith(gains) for part in now - was):
                 yield f"{f'the contract of {name}' if name else 'a mark or a ghost declaration'} in {file}"
-        sets, cited = constants(old), set(cited)
+        sets = constants(old)
+        changed = {name for name, _ in sets - constants(new)}
+        cited = set(cited()) if changed else set()  # it has to read every file
         while more := {word for name, rest in sets if name in cited for word in re.findall(r"\b[A-Z][A-Z0-9_]+\b", rest)} - cited:
             cited |= more  # a constant may be made from others
-        changed = {name for name, _ in sets - constants(new)}
         yield from (f"the contracts that rest on {name} in {file}" for name in sorted(changed & cited))

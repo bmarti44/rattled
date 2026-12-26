@@ -136,6 +136,14 @@ class PlantedFaults(unittest.TestCase):
         self.commit('Add x\n\nOwner: "please\nadd x"', "--amend")
         self.assertRegex(self.check(), "^PASS")
 
+    def test_intent_that_a_later_commit_restores(self):
+        before = (self.copy / "INTENT.md").read_text(encoding="utf-8")
+        self.append("INTENT.md", "x\n")
+        self.commit("Add x", "--all")
+        (self.copy / "INTENT.md").write_text(before, encoding="utf-8")
+        self.commit("Take x back", "--all")
+        self.assertEqual(self.check(), "FAIL owner")
+
     def test_intent_that_moved(self):
         git(self.copy, "mv", "INTENT.md", "docs/INTENT.md")
         self.assertIn("owner", self.check())

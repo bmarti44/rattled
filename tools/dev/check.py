@@ -170,9 +170,11 @@ def notices(tree):
 
 def owner(tree):
     """Only the owner changes INTENT.md. If they ask an agent to, its commit quotes them."""
-    if "INTENT.md" not in tree.changed or not tree.lines("ls-tree", "--name-only", tree.base, "INTENT.md"):
+    if not tree.lines("ls-tree", "--name-only", tree.base, "INTENT.md"):
         return []
-    commits = [text for text in tree.git("log", "-z", "--format=%B", f"{tree.base}..HEAD", "--", "INTENT.md").split("\0") if text]
+    # Each commit goes in, so each counts, even if a later one takes back what it does.
+    log = tree.git("log", "-z", "--full-history", "--format=%B", f"{tree.base}..HEAD", "--", "INTENT.md")
+    commits = [text for text in log.split("\0") if text]
     asked = all(re.search(r'^Owner: "[^"]*\w[^"]*"', message, re.MULTILINE) for message in commits)
     if asked and not tree.lines("status", "--porcelain", "--", "INTENT.md"):
         return []

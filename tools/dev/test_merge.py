@@ -246,6 +246,16 @@ class MovingMain(unittest.TestCase):
             self.assertEqual("Judge" in said, bool(found), said)
             self.assertIn(found and f"the contracts that rest on {found} in a.rt", said)
 
+    def test_a_constant_that_an_earlier_commit_brings(self):
+        code = "const LIMIT: u8 = 9;\nfn f() -> u8\n    ensures { result ≡ types.LIMIT }\n{ LIMIT }\n"
+        main = self.git("rev-parse", "HEAD").strip()
+        for text in (code, code.replace("9", "8")):
+            (self.clone / "a.rt").write_text(text)
+            self.git("add", ".")
+            tip = self.commit("another")
+        self.git("reset", "--quiet", "--hard", main)
+        self.assertIn("the contracts that rest on LIMIT in a.rt", self.judge(tip)[0])
+
     def test_newer_work_on_the_branch_stays(self):
         self.git("push", "--quiet", "origin", f"{self.third}:refs/heads/work")
         with self.assertRaises(SystemExit):

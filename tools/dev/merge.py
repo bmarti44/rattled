@@ -11,6 +11,7 @@ Someone other than its author reads the change against INTENT.md, and comments o
 The last such line counts, so a later no stops it.
 """
 
+import functools
 import json
 import re
 import subprocess
@@ -64,6 +65,7 @@ def content(commit, file):
     return subprocess.run(command, cwd=pinned.ROOT, check=True, **asked).stdout.partition("\n")[2]
 
 
+@functools.cache
 def cited(commit):
     """The constants of the code that contracts and specifications name."""
     # Only the matches, with no file's name, each a whole word.
@@ -108,11 +110,12 @@ def judge(commit, change):
     compares only with that, since another fetch can move origin/main at any time."""
     main = run("git", "rev-parse", "HEAD").strip()
     contains_main = not subprocess.run(["git", "merge-base", "--is-ancestor", main, commit], cwd=pinned.ROOT).returncode
-    files, taken_back, named = set(), [], cited(main)
+    files, taken_back = set(), []
     # Each commit goes in, so each is compared with its parent, even if a later one takes back what it does.
     for line in run("git", "rev-list", "--reverse", "--parents", f"{main}..{commit}").splitlines():
         after, *parents = line.split()
         for before in parents:
+            named = functools.partial(cited, before)
             changed = run("git", "diff", "-z", "--name-status", "--no-renames", before, after).split("\0")
             for how, file in zip(changed[::2], changed[1::2]):
                 files.add(file)
