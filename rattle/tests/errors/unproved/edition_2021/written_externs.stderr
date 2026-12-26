@@ -1,0 +1,13 @@
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> written_externs.rs:12:17
+   |
+12 | make!(called () extern "C" { fn first(); });
+   |                 ^^^^^^
+
+error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
+  --> written_externs.rs:13:19
+   |
+13 | make!(uncalled () extern "C" { fn second(); });
+   |                   ^^^^^^
+
+found 2 errors

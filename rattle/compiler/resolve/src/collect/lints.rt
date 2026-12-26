@@ -412,6 +412,9 @@ impl Search<'_> {
                         for found in &expansion::unsafe_code_in_rules(text) {
                             self.report(moved(*found, moved(rules.span(), part.span)), lints);
                         }
+                        for found in &expansion::extern_blocks_in_rules(text) {
+                            self.report_unproved(moved(*found, moved(rules.span(), part.span)), lints);
+                        }
                     }
                     None
                 }
@@ -526,8 +529,8 @@ impl Search<'_> {
             for found in &expansion::unsafe_code_in(text) {
                 self.report(moved(*found, given), lints);
             }
-            if let Some(found) = expansion::extern_block_in(text) {
-                self.report_unproved(moved(found, given), lints);
+            for found in &expansion::extern_blocks_in(text) {
+                self.report_unproved(moved(*found, given), lints);
             }
         }
     }
