@@ -6,10 +6,10 @@
 -- What the tactic leaves of `signal`, on macOS. The set is Linux's, but for the numbers of two signals.
 from RattleGenerated.Prelude use ThisTarget
 mod Signals {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use bit_or, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.specs.System.Io use Exchange, count_of, decode, described
-from Rattle.std.specs.System.Chosen use Appends, Gave
+from Rattle.std.specs.System.Chosen use Appends, Gave, may_start
 from Rattle.std.specs.System.Signals use
     Answers, Gives, IsWaiting, Skipped, Tells, Waits, as_bytes, backed_out, bits, has_added, has_asked,
     has_backed_out, no_wait_yet, not_opened, number, once_more
@@ -17,15 +17,32 @@ from Rattle.std.types use io-Errno, signal-Signal as Signal
 from RattleDenotation.Platform use SystemRequest
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleMacosSignatures.Signatures use has_only_the_bits
 from RattleStatements.Proofs.OwnCalls use own_steps
-from native.Bits use bit_or-zero, bit_or_assoc, zero-bit_or
+from native.Bits use bit_and-bit_or_distrib_right, bit_or-zero, bit_or_assoc, zero-bit_or
+from native.Bool use eqb
 from native.List use drop, get_elem?, get_or, length, take
+from std.Bool use true
 from std.List use List, [], ◌∷◌
 from std.Option use some
 from std.Logic use inl, inr
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- The set
+
+is_listed : (signal : Signal) → bit_and (2 ^ (number signal - 1)) 0x97ff_bff8 ≡ 0
+is_listed Signal.Hangup = refl
+is_listed Signal.Interrupt = refl
+is_listed Signal.Quit = refl
+is_listed Signal.User1 = refl
+is_listed Signal.User2 = refl
+is_listed Signal.Terminate = refl
+is_listed Signal.WindowChange = refl
+
+are_listed : (signals : List Signal) → bit_and (bits signals) 0x97ff_bff8 ≡ 0
+are_listed [] = refl
+are_listed (first ∷ rest) = bit_and-bit_or_distrib_right _ (bits rest) 0x97ff_bff8 ∙ λ i.
+    bit_or (is_listed first i) (are_listed rest i)
 
 fits : (signal : Signal) → 1 * 2 ^ (number signal - 1) % 2 ^ 32 ≡ 2 ^ (number signal - 1)
 fits Signal.Hangup = refl
@@ -35,6 +52,15 @@ fits Signal.User1 = refl
 fits Signal.User2 = refl
 fits Signal.Terminate = refl
 fits Signal.WindowChange = refl
+
+may_block : (set : ℕ) (signals : List Signal)
+    → set ≡ bits signals
+    → may_start "sigprocmask_block" [ as_bytes set ] ≡ true
+may_block set signals is =
+    let high = set / 0x1_0000 % 256 + 256 * (set / 0x100_0000) in
+    let is_word : set % 256 + 256 * (set / 0x100 % 256 + 256 * high) ≡ set = omega in
+    ap (has_only_the_bits 0x6800_4007) (is_word ∙ is)
+    ∙ ap (λ others. eqb others 0) (are_listed signals)
 
 pub signal-set_of-loop-signal-init : needs.signal-set_of-loop-signal-init-goal
 signal-set_of-loop-signal-init it = zero-bit_or _ ∙ ap bits it.into_iter.ensures.value
@@ -61,6 +87,10 @@ all_added set is_empty so_far =
 
 pub signal-set_of-returns : needs.signal-set_of-returns-goal
 signal-set_of-returns it = ap as_bytes (all_added it.loop-signal.set grind it.loop-signal.invariant)
+
+pub signal-set_of-returns-clause-allowed : needs.signal-set_of-returns-clause-allowed-goal
+signal-set_of-returns-clause-allowed it =
+    may_block _ it.args.signals.now (all_added it.loop-signal.set grind it.loop-signal.invariant)
 
 -- ---- The calls
 

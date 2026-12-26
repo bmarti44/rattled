@@ -397,6 +397,7 @@ pub(crate) fn sendto(socket: u32, bytes: &[u8], flags: u32, address: Option<&[u8
     requires { elim address [ Some it ↦ (length it.now ≡ size) × 0 < size × size ≤ 128 | None ↦ size ≡ 0 ] }
     requires { specs.system.may_pass "sendto" [ socket, length bytes.now, flags, 1, size ] ≡ true }
     requires { specs.system.may_pass "sendto" [ socket, length bytes.now, flags, 0, size ] ≡ true }
+    ensures { specs.system.CountsAtMost (length bytes.now) result }
 {
     match address {
         Some(address) => macos::sendto(socket, bytes, flags, Some(sent(address).split_at(address.len()).0), size),
@@ -432,10 +433,10 @@ fn received(address: &mut [u8; 128], size: &mut [u8; 4]) {
     address[0] = address[1];
     address[1] = 0;
     if address[0] == AF_UNIX {
-        let mut end: usize = 2;
-        while end < 128 && end < given as usize && address[end] != 0 {
+        let mut end: u32 = 2;
+        while end < 128 && end < given && address[end as usize] != 0 {
             end += 1;
         }
-        *size = (end as u32).to_le_bytes();
+        *size = end.to_le_bytes();
     }
 }

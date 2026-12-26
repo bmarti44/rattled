@@ -6,8 +6,8 @@ pub from Rattle.std.specs.System.Calls use
     Appends, AppendsWithin, AreFilled, AreUnanswered, Gave, IsCall, Made, as_parts,
     ends_at_first_zero, flag, if_any, in_parts, is_string, may_pass, may_start, request
 pub from Rattle.std.specs.System.OwnCalls use
-    by_descriptor_calls, by_path_calls, listed_attributes, listing, no_file_calls, reading_at, renaming,
-    session_calls, syncing, syncing_data, telling_status, writing_at
+    CountsAtMost, by_descriptor_calls, by_path_calls, listed_attributes, listing, no_file_calls, reading_at,
+    renaming, session_calls, syncing, syncing_data, telling_status, writing_at
 pub from Rattle.std.specs.System.OwnNumbers use
     AT_FDCWD, AT_REMOVEDIR, AreChoices, CLOCK_MONOTONIC, CREATING, EOVERFLOW, OPENING, O_APPEND, O_CREAT,
     O_EXCL, O_TRUNC, PATH_MAX, may_add, needs_mode

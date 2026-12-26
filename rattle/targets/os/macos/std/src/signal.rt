@@ -192,6 +192,7 @@ impl AsRawFd for Signals {
 #[never_panics]
 fn set_of(signals: &[Signal]) -> ([u8; 4], u32)
     ensures value { result.0 ≡ specs.signals.as_bytes (specs.signals.bits signals.now) }
+    ensures allowed { specs.system.may_start "sigprocmask_block" [ result.0 ] ≡ true }
 {
     let mut set: u32 = 0;
     for signal in signals {

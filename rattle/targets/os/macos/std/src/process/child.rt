@@ -163,6 +163,7 @@ impl Child {
 #[unconfined]
 fn wait_once(number: u32, options: u32) -> io::Result<Option<ExitStatus>>
     requires { (options ≡ 0) ⊎ (options ≡ 1) }
+    ensures is_one { (status : _) → result ≡ Ok status → 0 < number × number ≤ 0x7fff_ffff }
 {
     if number == 0 || number > 0x7fff_ffff {
         return Err(Error::with_message(message!(InvalidData, "macOS gave a number that no process has")));

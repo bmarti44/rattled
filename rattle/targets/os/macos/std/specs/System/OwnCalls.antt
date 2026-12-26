@@ -3,13 +3,19 @@
 
 -- The calls that std's contracts name and that another system names or asks in another way, as macOS has them.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.std.specs.System.Calls use request
 from Rattle.std.specs.System.OwnNumbers use AT_FDCWD
 from RattleDenotation.Platform use SystemRequest
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.List use length
 from std.List use List, [], ◌∷◌
+
+-- What a function of `os::macos::named` answers that counts bytes: at most so many, or an error's number.
+abbrev pub CountsAtMost : (most : ℕ) (answer : ℤ) → Type 0
+CountsAtMost most (pos count) = count ≤ most
+CountsAtMost _ (negsuc error) = error < 4095
 
 -- ---- On a file's descriptor
 

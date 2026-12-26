@@ -11,4 +11,5 @@ pub mod Status
 pub mod Steps
 pub mod Wrappers
 pub mod Sockets
+pub mod Named
 pub mod Starting

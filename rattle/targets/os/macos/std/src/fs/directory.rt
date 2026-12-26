@@ -92,9 +92,8 @@ impl ReadDir {
     {
         loop {
             if self.left == 0 {
-                let attributes = LISTING;
                 let answer = macos::getattrlistbulk(
-                    self.directory.descriptor, Some(&attributes), Some(self.buffer.as_mut_slice()), BUFFER_BYTES, 0,
+                    self.directory.descriptor, Some(&LISTING), Some(self.buffer.as_mut_slice()), BUFFER_BYTES, 0,
                 );
                 self.left = match checked(answer) {
                     Err(error) if matches!(error.raw_os_error(), Some(REMOVED)) => return Ok(None),
