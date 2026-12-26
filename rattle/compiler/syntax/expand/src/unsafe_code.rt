@@ -29,7 +29,11 @@ pub fn extern_block_in(arguments: Input<'_>) -> Option<Span> {
     Some(Span::new(to_u32(word.start), to_u32(word.end.saturating_sub(word.start))))
 }
 
-/// The index of the first `extern` that isn't surely a crate's, a function's or that of an `extern "Rust"`.
+/// The index of the first `extern` that doesn't stand before what a crate, a function or an `extern "Rust"` has.
+///
+/// If one macro passes such an `extern` on to a second one of the crate, which keeps only that word and writes
+/// `"C" { .. }` after it, this misses the block, but a call of what it declares still needs an `unsafe` that
+/// is reported.
 fn extern_block(tokens: &Tokens, from: usize, to: usize) -> Option<usize> {
     for index in from..to {
         let next = index.saturating_add(1);
