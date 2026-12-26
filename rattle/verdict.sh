@@ -131,11 +131,6 @@ case $kind in
     ;;
   *) refuse "it is a ${kind% rule *}, and not a rattle_binary or a rattle_library" ;;
 esac
-# What a crate's rule can choose that changes what its source means. No option can, since this command takes none.
-settings=$("${bazel[@]}" query "${common[@]}" --noimplicit_deps --output=build "deps(//$package:$program)" | awk '
-  /^  name = / { split($0, parts, "\""); name = parts[2]; sub(/\.tests$/, "", name) }
-  /^  (crate_edition|crate_env|crate_features|debug_assertions) = / { sub(/,$/, ""); print "  " name ":" substr($0, 2) }
-' | sort -u) || refuse "Bazel doesn't say which settings the crates have"
 
 # Bazel takes a module or a repository with a local path as it is there, and the lock file has no hash of it. It has
 # loaded those of the crates by now, and the build may load more. Bazel's own tools and Java are the machine's.
@@ -155,6 +150,8 @@ root=$("${bazel[@]}" info "${options[@]}" execution_root)
 made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/$package/$program
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
 mapfile -t rests_on < "$made.verdict.rests_on"
+# What the rules of the program and of the crates in it chose. No option can, since this command takes none.
+settings=$(sed 's/^/  /' "$made.verdict.settings") || refuse "the rules don't say which settings the crates have"
 [ "$module" = "$here" ] || [[ ${rests_on[0]} == */external/rattle+/rattle ]] || refuse "its rules are of another Rattled"
 
 # If a step needs another attempt, AnTT checks what that accepts once more in a folder run-N inside the step's own, and
@@ -277,7 +274,7 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
   fi
   echo "proof: accepted by the compiler with its copy of AnTT, and then by both kernels of antt-core, with all"
   echo "  $(sed -n 's/^checked: //p' "$work/checked") of the files that it rests on. That it says what the source does is the compiler's word."
-  echo "settings: x86-64 Linux, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
+  echo "settings: Linux on x86-64-v3, and the default features, edition, debug assertions and \`env!\` values${settings:+, but for}"
   [ -z "$settings" ] || echo "$settings"
   axioms=$({ cat "$listed.names"; [ -z "$foreign" ] || echo "$foreign"; } | paste -sd' ')
   echo "axioms: ${axioms:-none}"

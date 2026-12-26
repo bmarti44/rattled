@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
-# on, and what `unproved` may name, and antt-facade hears which files are from lemmas/.
+# on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -28,6 +28,7 @@ ProofInfo = provider(
         "layouts": "A depset of what else its dependents' type checks read, which shows private fields.",
         "library": "The standard library's crates at or below it, by name, each with its contracts and passed_on.",
         "passed_on": "The File beside its contracts, of what its interface reaches in the crates below it.",
+        "settings": "A depset of the options, one in a line, that its rule and those of all the crates below it chose for what their sources mean.",
         "theorem": "The File of its theorem, or for a sliced crate one that says that its types check.",
         "theorems": "A depset of what a verdict reads of it and of all the crates below it, in link order.",
     },
@@ -91,15 +92,18 @@ def crate_words(ctx, library_below = []):
     name = crate_name(ctx)
     library = library_below + ([name] if is_library(ctx) else [])
     words = ["--crate-name", name] + (["--library-crates", ",".join(library)] if library else [])
-    for feature in getattr(ctx.attr, "crate_features", []):
-        words += ["--feature", "%s/%s" % (name, feature)]
-    if not getattr(ctx.attr, "debug_assertions", True):
-        words += ["--no-debug-assertions", name]
-    if getattr(ctx.attr, "crate_edition", ""):
-        words += ["--edition", "%s/%s" % (name, ctx.attr.crate_edition)]
-    for variable, value in getattr(ctx.attr, "crate_env", {}).items():
-        words += ["--env", "%s/%s=%s" % (name, variable, value)]
+    words += [word for condition in _conditions(ctx) for word in condition]
     return words + (["--tests"] if getattr(ctx.attr, "keeps_tests", False) else [])
+
+def _conditions(ctx):
+    """What the crate's rule chooses that changes what its source means, each as an option and its value."""
+    name = crate_name(ctx)
+    conditions = [("--feature", "%s/%s" % (name, feature)) for feature in getattr(ctx.attr, "crate_features", [])]
+    if not getattr(ctx.attr, "debug_assertions", True):
+        conditions.append(("--no-debug-assertions", name))
+    if getattr(ctx.attr, "crate_edition", ""):
+        conditions.append(("--edition", "%s/%s" % (name, ctx.attr.crate_edition)))
+    return conditions + [("--env", "%s/%s=%s" % (name, variable, value)) for variable, value in getattr(ctx.attr, "crate_env", {}).items()]
 
 def axiom_words(ctx):
     return [word for name in ctx.attr.axioms for word in ["--axiom", name]]
@@ -289,6 +293,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
         passed_on = passed_on,
         layouts = depset([layouts], transitive = [layouts_below]),
         library = library,
+        settings = depset(["%s %r" % condition for condition in _conditions(ctx)], transitive = [dep.settings for dep in deps]),
         theorem = theorem,
         theorems = depset([linked], transitive = [dep.theorems for dep in deps], order = "postorder"),
     )
@@ -296,8 +301,9 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
 def prove_and_compile(ctx, proof, options, bodies, other_inputs = [], other_outputs = []):
     """Checks `main`'s contract of the whole program, and compiles the proved MIR. `bodies` only guide the optimizer.
 
-    Returns the executable's File, and the depset that `NAME.verdict.rests_on` and ../verdict.sh need: that file, which
-    names the compiler and then each folder of checked files that the proof rests on, and all that it names.
+    Returns the executable's File, and the depset that ../verdict.sh needs: `NAME.verdict.settings`, and
+    `NAME.verdict.rests_on`, which names the compiler and then each folder of checked files that the proof rests on, and
+    all that it names.
     """
     theorems = proof.theorems.to_list()
     hints = [word for file in bodies for word in ["--bodies", file.path]]
@@ -309,7 +315,10 @@ def prove_and_compile(ctx, proof, options, bodies, other_inputs = [], other_outp
     rests_on = ctx.actions.declare_file(ctx.label.name + ".verdict.rests_on")
     lines = ctx.actions.args().add(ctx.executable._rattle).add_all(caches, expand_directories = False).set_param_file_format("multiline")
     ctx.actions.write(rests_on, lines)
-    return executable, depset([rests_on, ctx.executable._rattle], transitive = [caches])
+    settings = ctx.actions.declare_file(ctx.label.name + ".verdict.settings")
+    chosen = proof.settings.to_list() + (["--processor %r" % ctx.attr.processor] if ctx.attr.processor else [])
+    ctx.actions.write(settings, "".join([line + "\n" for line in sorted(chosen)]))
+    return executable, depset([rests_on, settings, ctx.executable._rattle], transitive = [caches])
 
 PROOF_ATTRIBUTES = CHECKED_ATTRIBUTES | {
     "axioms": attr.string_list(doc = "The axioms that its specs and proofs may use: `Prim.Axiom.lem`, `Prim.Axiom.ac` or those of its logic's libraries. It needs all that its dependencies list."),

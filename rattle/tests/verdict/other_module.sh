@@ -10,9 +10,7 @@ set -euo pipefail
 source "$(dirname "$(realpath "$0")")/common.sh"
 
 # A program in another module, whose MODULE.bazel names some other Rattled, and somebody's library by its hash.
-mkdir -p "$work"/library/half/{src,proofs} "$work"/own/tool/{src,proofs}
-tactic='pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic'
-tee "$work/library/half/proofs/Lib.antt" <<< "$tactic" > "$work/own/tool/proofs/Lib.antt"
+mkdir -p "$work"/library/half/src "$work"/own/{tool,probe}/src
 cd "$work/library"
 printf 'module(name = "half")\nbazel_dep(name = "rattle")\n' > MODULE.bazel
 cat > half/BUILD.bazel << 'END'
@@ -35,8 +33,18 @@ archive_override(
 END
 cat > tool/BUILD.bazel << 'END'
 load("@rattle//bazel:rules.bzl", "rattle_binary")
-rattle_binary(name = "tool", crate_features = ["loud"], deps = ["@half//half", "@rattle//library/std"])
+rattle_binary(
+    name = "tool",
+    crate_features = ["loud"],
+    deps = ["@half//half", "@rattle//library/std"],
+    test_deps = ["//probe"],
+)
 END
+cat > probe/BUILD.bazel << 'END'
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(name = "probe", crate_features = ["tested"])
+END
+printf 'pub fn three() -> u8 {\n    3\n}\n' > probe/src/lib.rt
 printf '#[never_panics]\nfn main() -> u8\n    ensures { result ≡ 3 }\n{\n    half::half_of_six()\n}\n' > tool/src/main.rt
 git init -q
 git config user.name "The verdict's test"
@@ -51,7 +59,8 @@ git add -A
 git commit -qm "Its lock"
 ours=$(git -C "$work/copy" rev-parse HEAD)
 gives //tool "library, logic and rules: Rattled's, commit $ours"
-grep -qxF '  tool: crate_features = ["loud"]' "$work/output"
+# Only what is in the program counts, and `probe` is only in its tests.
+[ "$(grep '^  --' "$work/output")" = '  --feature "tool/loud"' ]
 grep -qF "promised of each run: no undefined behavior, no input or output, no panic, and what" "$work/output"
 status=0
 build/verdicts/tool/tool.verdict/tool || status=$?
