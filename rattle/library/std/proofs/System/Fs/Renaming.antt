@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the names of the calls from the chosen system.
 
 -- Renaming a file, with a claim or with none.
+use Rattle.std.specs.System.Chosen as Signatures
 from RattleGenerated.Prelude use ThisTarget
 mod Renaming {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ
@@ -39,7 +41,6 @@ from RattleLanguage.Syntax use Ty, u8
 from RattleLanguage.Target use signed_word
 from RattleLanguage.Types use instance_of, to_args
 from RattleLanguage.Value use Pointer, fits, ptr, uninit
-use RattleLinuxSignatures.Signatures
 from RattleOwnership.Lifetime use ◌⊑◌
 from RattleOwnership.Meaning {𝓁} use own
 from RattleOwnership.Model use left_of, number_of, right_of
@@ -110,7 +111,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   spelled_at p it = bytes_at it.share p (length it.numbers) it.bytes
 
   renaming_rule {κ} : {c : Claim} (why : Right {κ})
-      → CanCall "renameat2" Signatures.renameat2
+      → CanCall "renameat2" Signatures.renames
       → (F : Assertion) → F ⊢ rests_in_call c
       → (p q : Pointer) (old new : Sent)
         ⦃allowed : Allows c.fold (
@@ -151,7 +152,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           λ answer. for_each λ z.
             let call = a_rename old.numbers new.numbers z.0 answer in
             choosing _ (z.0, ((z.2).1,
-                is_an_answer (Signature.parameters_of Signatures.renameat2)
+                is_an_answer (Signature.parameters_of Signatures.renames)
                   (λ argument. leb (argument 2) 2) call answer (can.answers z.1 call (z.2).2)))
               (mono (first _ ⨾ mono itself (first _)) (first _) ⨾ assoc _ _ _)).beside
         F λ _. second _ ⨾ rests
@@ -250,7 +251,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           have [ "old", "new", "token" ] [ "ready" ] itself
           answer ← performing [ "ready", "thread" ] "after" refl (by_intrinsic refl) (
               renaming_rule why
-                (fact (makes_system_call "renameat2" Signatures.renameat2) refl) (on_thread t)
+                (fact (makes_system_call "renameat2" Signatures.renames) refl) (on_thread t)
                 (may_rest B t suits (z.1).1) old_name_start new_name_start
                 (record { share = xs.0; bytes = xs.1; numbers = old_name })
                 (record { share = ys.0; bytes = ys.1; numbers = new_name }) ⦃allowed = may_make_call B.wanted permitted "renameat2" _ refl⦄ asked.0 asked.1 xs.2
@@ -374,7 +375,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           have [ "old", "new", "token" ] [ "ready" ] itself
           answer ← performing [ "ready", "thread" ] "after" refl (by_intrinsic refl) (
               renaming_rule why
-                (fact (makes_system_call "renameat2" Signatures.renameat2) refl) (on_thread t)
+                (fact (makes_system_call "renameat2" Signatures.renames) refl) (on_thread t)
                 (may_rest B t suits (z.1).1) old_name_start new_name_start
                 (record { share = xs.0; bytes = xs.1; numbers = old_name })
                 (record { share = ys.0; bytes = ys.1; numbers = new_name }) ⦃allowed = may_make_call B.wanted permitted "renameat2" _ refl⦄ asked.0 asked.1 xs.2

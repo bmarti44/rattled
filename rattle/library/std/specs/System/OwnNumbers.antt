@@ -4,7 +4,7 @@
 -- The numbers that std's contracts name and that another system has other ones for, as Linux on x86-64 has them.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌
-from RattleLinuxSignatures.Signatures use has_flag
+from Rattle.std.specs.System.Names use has_flag
 from std.Bool use Bool, not, ◌&&◌, ◌||◌
 
 -- The working directory, for a path that starts from there.

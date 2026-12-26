@@ -1,8 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: `Random`, `WholeFiles` and `Processes` are new; `Chosen` is the
--- system that the program runs on, with `OwnCalls` and `OwnNumbers` for what another system has
--- otherwise.
+-- system that the program runs on, with `Names`, `OwnCalls` and `OwnNumbers` for what another
+-- system has otherwise.
 
 -- What the operating system and foreign code take.
 pub mod CPointers
@@ -20,6 +20,8 @@ pub mod Files
 pub mod Fs
 pub mod WholeFiles
 pub mod Linux
+pub mod Calls
+pub mod Names
 pub mod OwnCalls
 pub mod OwnNumbers
 pub mod Chosen
