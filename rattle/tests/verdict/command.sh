@@ -18,6 +18,7 @@ passes() {
   status=0
   "build/verdicts/$package/classical.verdict/classical" || status=$?
   [ $status = 10 ]
+  if grep "^other programs: " "$work/output"; then exit 1; fi
 }
 
 # edited FILE EDIT COMMAND...: runs the command while the last commit has sed's edit of the file.
@@ -91,6 +92,7 @@ gives //tests/prover/axioms/digits "executable: none"
 grep -qF "Only rely on them from a program with its own verdict." "$work/output"
 # A piece of its largest module has the theorem.
 gives //examples/exprc/cli "axioms: none"
+gives //library/std/tests/system/commands "other programs: it may start some, unless"
 gives //tests/programs/assuming "nothing is proved of the executable"
 grep -qF "promised of each run of its intermediate code (MIR), if the foreign code does what its contracts say: no undefined" \
   "$work/output"

@@ -277,6 +277,11 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
     echo "promised of each run$of: $promised, and what \`main\`'s contract says"
     echo "  $kept/$program.verdict.claim is the formal claim, with shared definitions as hashes and without the program's code."
     echo "  What it leaves open can happen, such as $open or a full stack."
+    # Each start is a system call. The code can't tell, as an optimized program has the routines of all calls.
+    [ -n "$io" ] || {
+      echo "other programs: it may start some, unless \`main\`'s contract rules that out. Nothing is promised of those, and we"
+      echo "  assume that they don't harm this one."
+    }
   else
     echo "executable: none, since the proof is of an empty program that links all of the library"
     echo "  Some of its contracts may be false for some callers. Only rely on them from a program with its own verdict."
