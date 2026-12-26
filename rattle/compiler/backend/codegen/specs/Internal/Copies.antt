@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what every target shares comes from the crate `linked`.
+-- Changed by the Rattled project: what every target shares comes from the crate `linked`, and what a file does from `Runs`.
 
 -- An executable whose descriptors may lead to copies of generic functions.
 
@@ -16,13 +16,12 @@ pub from Rattle.codegen.specs.Internal.Descriptions use
 from Rattle.codegen.specs.Internal.Index use Every, functions_of
 from Rattle.codegen.specs.Internal.Names use NamesOnly
 from Rattle.codegen.specs.Internal.Pointed use pointed_in
+from Rattle.codegen.specs.Internal.Runs use RunsAs
 from Rattle.codegen.specs.Internal.Sides use HasSame, IsNew, IsPointee, IsThere, function_in
 from Rattle.codegen.specs.Program use code_of, program_of
 from Rattle.codegen.specs.Types.CompareSides use Sides
 from Rattle.codegen.types use unit-Named as Named
-from Rattle.link.specs.Loading use file_of
 from Rattle.linked.specs.Objects use AreAdjacent
-use Rattle.linux.specs.Internal.Executable as Backend
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Items use function_of
 from Rattle.mir.specs.Meaning use generic_arg_of, term_of
@@ -41,7 +40,6 @@ from Rattle.x64_refinement.specs.Internal.Startup use StartupCode
 from RattleBehavior.Budget use RuntimeConfig
 from RattleDenotation.Program use Program, no_foreign_code
 from RattleGuarantees.Guarantee use main_call
-from RattleInstances.Declaring use declaring
 from RattleInstances.Program use Instances
 from RattleInstances.Proofs.Calls.Trees use Foreign
 from RattleLanguage.Limits use CompilationConfig
@@ -75,11 +73,9 @@ pub record IsBuiltBeside (foreign : Foreign) (limits : CompilationConfig) (confi
   pub if_closed :
       let program = with_foreign (program_of limits (map code_of crates)) foreign in
       IsClosed program
-      → Backend.IsExecutableOf
-          (declaring
-            (record { program = program; main = main_call main; config = config })
-            instances)
-          (file_of bytes)
+      → RunsAs
+          (record { program = program; main = main_call main; config = config })
+          instances bytes
 
 abbrev pub IsBuiltWith :
     CompilationConfig
