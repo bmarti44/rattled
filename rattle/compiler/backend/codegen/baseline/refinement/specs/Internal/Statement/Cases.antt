@@ -1,11 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the processor says how long a jump is.
 
 -- The code that `src/statement/cases.rt` emits. The value is in `rax`, or if long in `rdx:rax`.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use
     Binds, ForEach, Fragment, Given, Is, Label, Nothing, RefersToLabel, When, WithLabel, ◌▹◌
+from Rattle.assembler.specs.TheConstants use JUMP_SIZE
 from Rattle.x64_refinement.specs.Instructions use
     AboveOrEqual, Add, Alu, Cmp, Condition, Equal, Imul, Jump, JumpIf, JumpIndirect, LoadAddress,
     Mov, NotEqual, Rax, Rcx, Rdx, Reg, Rsi, Sbb, Sub
@@ -74,7 +76,7 @@ Subtract first =
 abbrev pub JumpToEntry : Fragment
 JumpToEntry = WithLabel λ table.
     RefersToLabel (LoadAddress Rcx) table
-    ▹ Is (Imul Rax (small 5))
+    ▹ Is (Imul Rax (small JUMP_SIZE))
     ▹ Is (Alu Add Rax (Reg Rcx))
     ▹ Is (JumpIndirect Rax)
     ▹ Binds table

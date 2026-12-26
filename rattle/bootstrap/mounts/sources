@@ -1,5 +1,7 @@
+# Changed by the Rattled project: the constants of the assembler are new.
 assembler folder compiler/backend/x86/assembler
 assembler types src/instruction.rt .*
+assembler constants src/fields.rt
 assembler_theory folder compiler/backend/x86/assembler/theory
 base folder compiler/base
 layout folder compiler/backend/abi/layout

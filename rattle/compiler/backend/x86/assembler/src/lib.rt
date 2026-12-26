@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: users can ask how long code may be.
 
 //! Turns x86-64 instructions and labels into code.
 
@@ -12,6 +13,7 @@ mod fields;
 mod instruction;
 
 pub use assembler::{Assembler, Label, TooLarge, Unbound};
+pub use fields::{JUMP_SIZE, SIZE_FACTOR};
 pub use instruction::{
     Address, AluOp, BitsOp, Condition, FloatOp, Instruction, LockedOp, Precision, Register,
     RelativeOp, Rounding, ShiftOp, Source, Width, Xmm,

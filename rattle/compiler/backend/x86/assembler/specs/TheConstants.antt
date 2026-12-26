@@ -1,4 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it has the sizes of code.
 
-pub from Rattle.assembler.types use fields-NO_REX, fields-REX, fields-REX_W
+pub from Rattle.assembler.types use
+    fields-JUMP_SIZE as JUMP_SIZE, fields-NO_REX, fields-REX, fields-REX_W, fields-SIZE_FACTOR as SIZE_FACTOR

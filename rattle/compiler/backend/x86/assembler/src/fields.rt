@@ -1,11 +1,18 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says how long code may be.
 
 //! The numbers that go in an instruction's fields.
 
 ghost { use Rattle.assembler.specs.Encoding as spec };
 
 use crate::instruction::{AluOp, Condition, Precision, Register, Rounding, ShiftOp, Xmm};
+
+/// How many bytes a jump has.
+pub const JUMP_SIZE: u32 = 5;
+
+/// Code for this processor may have so many times the bytes that it has for x86-64.
+pub const SIZE_FACTOR: usize = 1;
 
 /// No REX prefix, unless a register needs one.
 pub const NO_REX: u8 = 0;
