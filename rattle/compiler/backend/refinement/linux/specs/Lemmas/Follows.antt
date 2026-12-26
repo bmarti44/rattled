@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may start a process.
 
 -- The middle machine of `threads` follows the model of x86-64 and Linux, step by step.
 --
@@ -8,6 +9,7 @@
 pub mod Vdso
 pub mod Mapping
 pub mod Futex
+pub mod Fork
 pub mod Signals
 pub mod Transfers
 pub mod InSubset

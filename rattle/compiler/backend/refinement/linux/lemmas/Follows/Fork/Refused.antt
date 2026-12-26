@@ -1,0 +1,117 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A `fork` that Linux refuses before it asks the world. One event shows the call and its answer.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.linux.specs.Lemmas.Follows.Follows use Stay, Wp
+from Rattle.linux.specs.Lemmas.Follows.Fork.Asking use starting
+from Rattle.linux.specs.Lemmas.Follows.Group use Mood
+from Rattle.linux.specs.Lemmas.Follows.Ids use ShowsBoth, is_answered
+from Rattle.linux.specs.Lemmas.Follows.Rules use wp_request
+from Rattle.linux.specs.Lemmas.Follows.Scene use Setup, allocator_of
+from Rattle.linux.specs.Lemmas.Follows.Signals.Starts use
+    error_of, failure_result, refusal_code, wp_may_start
+from Rattle.linux.specs.Lemmas.Follows.Table use clear
+from Rattle.linux.specs.Lemmas.Services use register
+from Rattle.linux.specs.Observe use is_plain_allocation, start_request
+from Rattle.x86_processor.specs.Instruction use Registers
+from RattleDenotation.Platform use replied, requested
+from RattleIntegers.Integer use negsuc, ℤ
+from RattleLanguage.Bytes use range
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Phase, copying, entered
+from RattleX86Words.Proofs.Lists use contains-range'
+from X86.Base.Bits use toNat
+from X86.Base.Prelude use compareNat
+from X86.Init use eqBits, eqNat, ◌#◌
+from X86.State.Regs use rdi, rsi
+use X86.Std.List
+use X86.Std.Option
+from X86User.Abi.Errno use EAGAIN
+use X86User.Abi.Sysno
+from X86User.Abi.Sysno use Sysno
+from X86User.Linux.Mm.Allocator use AllocRequest-purpose, AllocRequest-refusal, mayStart
+from X86User.Linux.Monad use negErrno, notify
+from X86User.Linux.State use AllocRequest, MmState, PageRange, SyscallArgs
+use X86User.Machine.Interface
+from X86User.Machine.Interface use U64
+from X86User.Machine.KernelProg use KernelReq
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, append_assoc, [], ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+same_error : (code : ℕ) → error_of (some code) ≡ cond (ltb 0 code && ltb code 512) code EAGAIN
+same_error code =
+    let chosen : (listed : Bool)
+        → Option.getD (Option.filter (λ (_ : ℕ). listed) (some code)) EAGAIN
+          ≡ cond listed code EAGAIN =
+      elim [ true ↦ refl | false ↦ refl ] in
+    let same : List.contains (List.range' 1 511) code ≡ ltb 0 code && ltb code 512 =
+      contains-range' 1 511 code ∙ grind_qf in
+    chosen (List.contains (List.range' 1 511) code) ∙ ap (λ listed. cond listed code EAGAIN) same
+
+abbrev pub cause_of : (args : List U64) → SyscallArgs
+cause_of args = record { call = Sysno.fork; args = args }
+
+abbrev asks_for : (args : List U64) → AllocRequest
+asks_for args = AllocRequest.thread (cause_of args) (0 # 64)
+
+shows_refusal : (slot : ℕ) (mm : MmState) (args : List U64) (code : ℕ)
+    → ShowsBoth slot start_request.name
+        (from_bits i64 (toNat (negErrno (error_of (some code)))))
+        (Interface.notice slot (AllocRequest-refusal mm (asks_for args) code))
+unfolding AllocRequest-refusal AllocRequest-purpose
+shows_refusal slot _ _ code =
+    let (positive, small) = refusal_code (some code) in
+    let same = failure_result (error_of (some code)) positive small in
+    record {
+      is_listed = refl;
+      allows = λ _. rw same (grind_qf only (positive, small));
+      gives_none = rw same refl;
+      is_plain = refl;
+      starts_no_thread = refl;
+      is_shown = λ trace.
+          ap
+            (λ (result : ℤ).
+              trace
+              ++ [ requested slot start_request,
+                replied slot (record { request = start_request; received = []; result = result }) ])
+            (ap (λ error. negsuc (error - 1)) (sym (same_error code)) ∙ sym same)
+          ∙ sym (append_assoc trace [ requested slot start_request ] [ replied slot _ ]);
+    }
+
+is_plain : (args : List U64) (found : Option PageRange)
+    → is_plain_allocation (asks_for args, found) ≡ true
+is_plain _ _ = refl
+
+mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
+  abbrev at_phase : Mood → Phase → Stay setup
+  at_phase mood phase = starting setup slot id registers clear phase mood false
+
+  pub wp_may_fork : {Returns : Unit {0} → Stay setup → Type 0} {Fails : ℕ → Stay setup → Type 0}
+      (args : List U64) (mood : Mood)
+      → ((wanted : ℕ → ℕ) (code : ℕ)
+          → Fails code (at_phase mood (copying wanted (from_bits i64 (toNat (negErrno code))))))
+      → Returns tt (at_phase mood entered)
+      → Wp slot Returns Fails
+          (mayStart (allocator_of setup) (cause_of args) (0 # 64))
+          (at_phase mood entered)
+  unfolding notify AllocRequest-refusal
+  wp_may_fork {Fails} args mood fails =
+      wp_may_start (cause_of args) (0 # 64) (is_plain args)
+        (λ code last.
+          (wanted : ℕ → ℕ)
+          × (at_phase mood (copying wanted (from_bits i64 (toNat (negErrno code)))) ≡ last))
+        (λ mm code.
+          wp_request (KernelReq.notify (AllocRequest-refusal mm (asks_for args) code))
+            λ now sees. (_,
+              is_answered setup slot id registers start_request.name
+                (negErrno (error_of (some code))) _ mood false (shows_refusal slot mm args code)
+                [ range (register registers rdi) (register registers rsi) ] 1 (λ _. refl) now sees,
+              (_, refl)))
+        λ code _ _ _ it. subst (Fails code) it.1 (fails it.0 code)

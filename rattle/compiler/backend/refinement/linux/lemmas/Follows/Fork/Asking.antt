@@ -1,0 +1,309 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How a `fork` asks the world for a child. The trace shows it as `start_process`.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.linux.specs.Lemmas.Follows.Calls use Never
+from Rattle.linux.specs.Lemmas.Follows.Follows use Stay, Wp
+from Rattle.linux.specs.Lemmas.Follows.Group use Mood, dying, is_quiet
+from Rattle.linux.specs.Lemmas.Follows.Rules use wp_bind, wp_chance, wp_get, wp_pure, wp_when
+from Rattle.linux.specs.Lemmas.Follows.Scene use Setup
+from Rattle.linux.specs.Lemmas.Follows.Table use Duty, clear, is_checked, unchecked
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Ask use
+    IsMarshaled, is_answered_or_killed, sent_args, with_reply
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Descriptors use with_work
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Descriptors.Events use Ends
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Grants use
+    Updates, by_changing, by_trying, ends_copying, ends_giving, given_is_shown, others_agree,
+    shown_by
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Perform use is_unshared
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Phases use Caller, during, is_copied
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Scatter use is_killed
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Usual use never_cut_is_usual
+from Rattle.linux.specs.Lemmas.Services use start_by
+from Rattle.linux.specs.Observe use is_ordinary_request, request_of, sizes_stack, start_request
+from Rattle.x86_processor.specs.Instruction use Registers
+from RattleDenotation.Platform use Exchange
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleLinux.SystemCalls use start_process
+from RattleLinuxDescriptors.Proofs.Steps use times_in
+from RattleLinuxDescriptors.Table use given
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use no_patch
+from RattleThreads.Machine use Phase, abandoned, copying, holding
+from X86.Base.Bits use toNat
+from X86.Base.Prelude use compareNat, ◌<ᵇ◌
+from X86.Init use eqBits, eqNat, if◌then◌else◌, !◌, ◌!=◌, ◌#◌, ◌==◌
+from X86.Proofs.Basics use by_cases, by_option
+use X86.Std.BitVec
+from X86.Std.BitVec use toNat_lt
+use X86.Std.List
+use X86.Std.Option
+from X86User.Abi.Errno use EINTR
+from X86User.Abi.Flags use has, isTaskId
+from X86User.Abi.Signal use SIGCHLD
+use X86User.Abi.Sysno
+from X86User.Abi.Sysno use Sysno
+from X86User.Linux.Children use State-childrenSince
+from X86User.Linux.Descriptors use
+    FdTable-call, FdTable-copy, FdTable-finish, FdTable-giveAll, fdsIn, giveFds, onFds, tryOnFds
+from X86User.Linux.External.Marshal use
+    Marshalled, Marshalled-value, askUninterruptibly, outputs, replyWhenKilled, unmarshal,
+    wellFormedReply
+from X86User.Linux.Fork use askClone, clone
+from X86User.Linux.Interface use Request, SyscallReply
+from X86User.Linux.Monad use forM, havocAll, isErrno, negErrno
+use X86User.Linux.State
+from X86User.Linux.State use FdInfo-unknown, FdWork, State
+from X86User.Machine.Interface use U64
+from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
+from native.Bool use ltb
+from std.Bool use Bool, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, map, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub fork_flags : U64
+fork_flags = SIGCHLD # 64
+
+abbrev pub start_args : List Marshalled
+start_args = [ Marshalled-value fork_flags, Marshalled-value (0 # 64) ]
+
+abbrev pub may_return : U64 → Bool
+may_return word = isErrno word || isTaskId word
+
+abbrev ends_as : (slot : ℕ) → SyscallReply → State → Option State
+ends_as slot a x =
+    let pidfd = fdsIn (List.headD a.outputs []) in
+    let fits =
+      List.all pidfd (λ n. n <ᵇ 2 ^ 31)
+      && (List.length x.tasks != 1
+          || Option.isSome (giveFds slot 0 (List.map (λ n. (n, FdInfo-unknown)) pidfd) x))
+      && not (List.contains [ 1 # 64, x.pid, (State.task x slot).tid ] a.result)
+      && (List.length x.tasks != 1
+          || not (List.any (State-childrenSince x slot x) λ c. c.pid == a.result)) in
+    if isErrno a.result then some (onFds (FdTable-finish slot) x)
+    else if fits then tryOnFds
+        (λ t. Option.map (FdTable-copy slot t) (FdTable-call slot t)) x
+    else none
+
+error_range : (word : U64)
+    → isErrno word ≡ true
+    → 2 ^ 64 - 4095 ≤ toNat word × (from_bits i64 (toNat word) ≡ negsuc (2 ^ 64 - 1 - toNat word))
+unfolding isErrno
+error_range word failed =
+    let low : 2 ^ 64 - 4095 ≤ toNat word = grind_qf only failed in
+    let below : toNat word < 2 ^ 64 = toNat_lt word in
+    (low, grind_qf only (low, below))
+
+id_range : (word : U64)
+    → isTaskId word ≡ true
+    → 0 < toNat word × toNat word < 2 ^ 31 × (from_bits i64 (toNat word) ≡ pos (toNat word))
+unfolding isTaskId
+id_range word is_id =
+    let positive : 0 < toNat word = grind_qf only is_id in
+    let small : toNat word < 2 ^ 31 = grind_qf only is_id in
+    (positive, small, grind_qf only small)
+
+answer_is_allowed : (word : U64)
+    → may_return word ≡ true
+    → elim (from_bits i64 (toNat word)) as (λ _. Bool) [
+        | pos child ↦ ltb 0 child && ltb child 0x8000_0000
+        | negsuc error ↦ ltb error 4095
+      ]
+      ≡ true
+answer_is_allowed word may =
+    by_cases (isErrno word)
+      (λ failed.
+        let (low, same) = error_range word failed in
+        rw same (grind_qf only (low, toNat_lt word)))
+      λ passed.
+        let (positive, small, same) = id_range word (rw passed at may) in
+        rw same (grind_qf only (positive, small))
+
+no_outputs : (reply : SyscallReply)
+    → wellFormedReply may_return start_args reply ≡ true
+    → (reply.outputs ≡ []) × (may_return reply.result ≡ true)
+unfolding wellFormedReply
+no_outputs record { result = _; outputs = []; signal = _ } fits = (refl, grind_qf only fits)
+no_outputs record { result = _; outputs = _ ∷ _; signal = _ } fits =
+    absurd (false≢true (grind_qf only fits))
+
+start_facts :
+    (request_of Sysno.clone (sent_args start_args) ≡ start_request)
+    × (sizes_stack Sysno.clone (sent_args start_args) ≡ false)
+    × ((is_cut : Bool)
+      → is_ordinary_request (Request.syscall Sysno.clone (sent_args start_args) is_cut) ≡ true)
+unfolding x86_user-specs-Proofs-Unfold-all BitVec.toNat BitVec.ofNat
+start_facts = (refl, refl, λ _. refl)
+
+never_shown : (reply : SyscallReply) (asked : _)
+    → asked ≡ start_request
+    → shown_by reply asked ≡ []
+never_shown reply _ same = subst (λ it. shown_by reply it ≡ []) (sym same) refl
+
+abbrev pub starter : (slot : ℕ) → ThreadId → Registers → Duty → Caller
+starter slot id registers duty = record {
+  slot = slot;
+  id = id;
+  registers = registers;
+  wants = start_by registers;
+  pins = [];
+  duty = duty;
+}
+
+mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
+  abbrev caller : Duty → Caller
+  caller = starter slot id registers
+
+  abbrev pub starting : Duty → Phase → Mood → (is_drained : Bool) → Stay setup
+  starting duty phase mood is_drained = during setup (caller duty) phase mood is_drained no_patch
+
+  -- ## The request
+
+  -- How the call may have ended, once its reply has come or the process dies.
+  abbrev pub HasCome : SyscallReply → Duty → Stay setup → Type 0
+  HasCome reply duty last =
+      (wanted : ℕ → ℕ) × (mood : Mood) × (is_drained : Bool)
+      × (is_quiet mood ≡ true)
+      × (reply.outputs ≡ [])
+      × (starting duty (copying wanted (from_bits i64 (toNat reply.result))) mood is_drained ≡ last)
+
+  abbrev pub HasDied : SyscallReply → Duty → Stay setup → Type 0
+  HasDied reply duty last =
+      (is_drained : Bool) × (reply.result ≡ negErrno EINTR)
+      × (starting duty abandoned dying is_drained ≡ last)
+
+  abbrev Returned : (IsFine : Duty → Type 0) → SyscallReply → Stay setup → Type 0
+  Returned IsFine reply last =
+      (duty : Duty) × IsFine duty × (HasCome reply duty last ⊎ HasDied reply duty last)
+
+  abbrev pub ReturnedToo : SyscallReply → Stay setup → Type 0
+  ReturnedToo = Returned λ duty. is_checked duty ≡ true
+
+  abbrev ReturnedFirst : SyscallReply → Stay setup → Type 0
+  ReturnedFirst = Returned λ _. Unit
+
+  with_other_duty : (new : Duty) (reply : SyscallReply) (last : Stay setup)
+      → is_checked new ≡ true
+      → ReturnedFirst reply last
+      → ReturnedToo reply (record last { local.duty = new })
+  with_other_duty new _ _ is_fine (_, _, inl (wanted, mood, is_drained, quiet, none_shown, same)) =
+      (new, is_fine,
+        inl (wanted, mood, is_drained, quiet, none_shown,
+          λ i. record (same i) { local.duty = new }))
+  with_other_duty new _ _ is_fine (_, _, inr (is_drained, is_cut, same)) =
+      (new, is_fine, inr (is_drained, is_cut, λ i. record (same i) { local.duty = new }))
+
+  marshaled : (block : List ℕ)
+      → IsMarshaled setup (caller unchecked) Sysno.clone may_return start_args [ block ] no_patch
+  unfolding outputs unmarshal forM
+  marshaled _ = record {
+    is_named = start_facts.0;
+    shown = λ it. it;
+    is_received = refl;
+    is_unchecked = false≢true;
+    is_usual = start_facts.2;
+    is_traced = start_facts.1;
+    row = start_process;
+    has_row = refl;
+    allows = λ _ reply fits.
+        let (none_shown, may) = no_outputs reply fits in
+        rw none_shown (answer_is_allowed reply.result may, refl);
+    on_reply = λ _ mood is_drained _ reply _ is_usual _ is_silent.
+        wp_bind _ _ (
+          wp_pure (
+            wp_pure (is_silent,
+              is_copied setup (caller unchecked) is_drained no_patch mood _ reply.result is_usual
+                λ _ never. absurd (false≢true never))));
+    on_kill = λ is_drained.
+        is_killed setup (caller unchecked) (λ _ never. absurd (false≢true never)) start_args
+          is_drained tt;
+  }
+
+  dies : (is_drained : Bool)
+      → Wp slot ReturnedFirst Never
+          (replyWhenKilled start_args)
+          (starting unchecked abandoned dying is_drained)
+  unfolding replyWhenKilled havocAll outputs forM
+  dies is_drained = wp_bind _ _ (
+      wp_get λ _ sees. wp_bind _ _ (
+        wp_when _ _ (λ never. absurd (false≢true (sym (is_unshared sees) ∙ never)))
+          λ _. wp_bind _ _ (
+            wp_chance _ λ does_write. wp_bind _ _ (
+              wp_when does_write _ (λ _. wp_pure (wp_pure (_, tt, inr (is_drained, refl, refl))))
+                λ _. wp_pure (_, tt, inr (is_drained, refl, refl))))))
+
+  asks_once : (block : List ℕ) (mood : Mood) (is_drained : Bool)
+      → is_quiet mood ≡ true
+      → Wp slot ReturnedFirst Never
+          (askUninterruptibly Sysno.clone may_return start_args)
+          (starting unchecked (holding [ block ]) mood is_drained)
+  unfolding unmarshal forM marshaled
+  asks_once block mood is_drained quiet =
+      is_answered_or_killed (marshaled block) mood is_drained
+        (λ _ reply _ fits _.
+          wp_bind _ _ (
+            wp_pure (
+              wp_pure (_, tt,
+                inl (_, mood, is_drained, quiet, (no_outputs reply fits).0, refl)))))
+        (dies is_drained)
+
+  mod _ (reply : SyscallReply) where
+    abbrev answer : Exchange
+    answer = with_reply reply (request_of Sysno.clone (sent_args start_args))
+
+    gives_none : (number : ℕ) → times_in number (given answer) ≤ times_in number []
+    gives_none number =
+        let asked = request_of Sysno.clone (sent_args start_args) in
+        omega only (given_is_shown reply asked number,
+          ap (times_in number) (never_shown reply asked start_facts.0))
+
+    was_tried : {new : State} (test : Bool) (it : Option State)
+        → (if test then it else none) ≡ some new
+        → it ≡ some new
+    was_tried true _ same = same
+    was_tried {new} false _ never = absurd (none-ne-some new never)
+
+    ends_well : (old new : State)
+        → ends_as slot reply old ≡ some new
+        → Updates (Ends slot [ FdWork.copies ] answer) old new
+    unfolding FdTable-giveAll
+    ends_well old new same =
+        by_cases (isErrno reply.result)
+          (λ failed.
+            subst (Updates (Ends slot [ FdWork.copies ] answer) old)
+              (some-injective _ new (rw failed at same))
+              (by_changing _ old (FdTable-finish slot) λ table.
+                ends_giving slot answer table FdWork.copies 0 [] _ (λ _. refl) gives_none refl))
+          λ passed.
+            by_trying _ old _ new (was_tried _ _ (rw passed at same)) λ table next found.
+              by_option (FdTable-call slot table)
+                (λ missing. absurd (none-ne-some next (rw missing at found)))
+                λ own is_own.
+                  subst (Ends slot [ FdWork.copies ] answer table)
+                    (some-injective _ next (rw is_own at found))
+                    (ends_copying slot answer table own is_own gives_none)
+
+  pub asks_on_table : (block : List ℕ) (kernel : State) (mood : Mood) (is_drained : Bool)
+      → is_quiet mood ≡ true
+      → Wp slot ReturnedToo Never
+          (askClone slot 0 start_args)
+          (starting clear (holding [ block ]) mood is_drained)
+  unfolding askClone
+  asks_on_table block kernel mood is_drained quiet = record {
+    holds =
+        with_work setup slot Sysno.clone may_return start_args start_facts.1 ReturnedFirst
+          ReturnedToo (λ duty reply last is_fine _ it. with_other_duty duty reply last is_fine it)
+          kernel [] (never_cut_is_usual Sysno.clone may_return start_args)
+          (starting unchecked (holding [ block ]) mood is_drained) refl refl
+          (asks_once block mood is_drained quiet).holds
+          FdWork.copies 0 (ends_as slot) (record { is_new = refl; holds_nothing = λ _. refl })
+          (others_agree (request_of Sysno.clone (sent_args start_args)) FdWork.copies λ _. refl)
+          (λ _ _ failed. rw failed refl)
+          λ reply old new _ same. ends_well reply old new same;
+  }

@@ -1,0 +1,500 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A `fork`, from its entry to its answer. The child is left to the world.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌
+from Rattle.linux.specs.Lemmas.Follows.Calls use HasResult
+from Rattle.linux.specs.Lemmas.Follows.Follows use Becomes, Stay, Wp
+from Rattle.linux.specs.Lemmas.Follows.Fork.Asking use
+    ReturnedToo, asks_on_table, fork_flags, starter, starting
+from Rattle.linux.specs.Lemmas.Follows.Fork.Refused use cause_of, wp_may_fork
+from Rattle.linux.specs.Lemmas.Follows.Group use Mood, calm, dying, hurried, is_doomed, is_quiet
+from Rattle.linux.specs.Lemmas.Follows.Rules use
+    logs, only_events, own_task, unchanged, wp_attempt, wp_bind, wp_demand, wp_fail, wp_fail_if,
+    wp_get, wp_get_modify, wp_if, wp_modify, wp_pure, wp_request, wp_same, wp_weaken, wp_when
+from Rattle.linux.specs.Lemmas.Follows.Scene use Scene, Sees, Setup, allocator_of, processor_of
+from Rattle.linux.specs.Lemmas.Follows.Signals.Quiet use
+    exposes, exposes_hurried, quiet_unpicked, wp_may_be_interrupted
+from Rattle.linux.specs.Lemmas.Follows.Table use Balances, Duty, assign_duty, clear, is_checked
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Descriptors.Events use leaves_table
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Phases use Caller, is_copied, moves_on
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Rows use Serves
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Unseen use alike, ignores, is_unseen
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Words use negated_twice
+from Rattle.linux.specs.Lemmas.Follows.Waiters use awaits_reply, is_waiting
+from Rattle.linux.specs.Lemmas.Services use register, start_by
+from Rattle.linux.specs.Observe use is_ordinary
+from Rattle.x86_processor.specs.Instruction use Registers
+from Rattle.x86_processor.specs.Lemmas.User.Thread use IsContext
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use no_patch, seen_by
+from RattleThreads.Kernel use bytes_in, transfers
+from RattleThreads.Machine use Phase, abandoned, copying, entered, gathers, holding
+use X86.Base.Bits
+from X86.Base.Bits use Bits, Byte, toNat
+from X86.Base.Prelude use compareNat, ◌<ᵇ◌
+use X86.Base.Table
+from X86.Init use eqBits, eqNat, if◌then◌else◌, !◌, ◌#◌, ◌==◌, ◌|||◌
+from X86.State.Regs use UserRegs, eqGpr, rax, rdi, rsi, rsp
+use X86.State.Tiles
+use X86.Std.BitVec
+use X86.Std.List
+use X86.Std.Option
+from X86User.Abi.Commands use FileKind, O_RDWR
+from X86User.Abi.Errno use EINTR
+from X86User.Abi.Flags use
+    CLONE_FILES, CLONE_INTO_CGROUP, CLONE_NEWPID, CLONE_PARENT_SETTID, CLONE_PIDFD, CLONE_SETTLS,
+    CLONE_THREAD, CLONE_VM, has
+from X86User.Abi.Limits use taskSize
+from X86User.Abi.Signal use SIGCHLD
+use X86User.Abi.Sysno
+from X86User.Abi.Sysno use Sysno
+from X86User.Linux.Children use addChild, countBirth, forgetChildren, forgetIfDeclined, onChildren
+from X86User.Linux.Descriptors use
+    FdTable-finish, FdTable-forChild, FdTable-giveAll, FdTable-note, FdTable-touch, State-fdInfo,
+    State-fdTop, State-since, fdsIn, giveFds, loseFiles, onFds, ownFds, tryOnFds
+from X86User.Linux.External.Marshal use
+    Marshalled-value, Param-nullable, expose, marshalArg, outputs
+from X86User.Linux.External.Signature use Param
+from X86User.Linux.Fork use
+    CloneArgs, CloneArgs-has, childGroup, childSignals, clone, cloneLike, cloneProcess,
+    demandReached, forkCopy, forkShare, isForkClone, startChild
+from X86User.Linux.Interface use Notice, SyscallReply
+from X86User.Linux.Mm.Allocator use mayStart
+from X86User.Linux.Monad use
+    M, copyOut, demand, drain, fail, forM, isErrno, modifyState, negErrno, notify, ofWord, onFail,
+    syscallArgs, when
+from X86User.Linux.State use
+    FdFiles-of, FdInfo, FdInfo-unknown, FdTable, FdTable-of, NewFds, ProcessState, Scope-alone,
+    State
+from X86User.Linux.Syscalls use doSyscall
+from X86User.Machine.Interface use U64
+from X86User.Machine.KernelOps use get
+from X86User.Machine.KernelProg use KernelReq, pure, ◌>>=◌, ◌>>◌
+from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, map, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev last_change : (slot : ℕ) (id : U64) → State → State
+last_change slot id kernel = countBirth id (loseFiles (onFds (FdTable-finish slot) kernel))
+
+keeps_all : {A : Type 0} (held : Option A) → held ≡ Option.filter (λ _. true) held
+keeps_all none = refl
+keeps_all (some _) = refl
+
+flag_facts :
+    (has fork_flags CLONE_SETTLS ≡ false)
+    × (has fork_flags CLONE_THREAD ≡ false)
+    × (has fork_flags CLONE_PARENT_SETTID ≡ false)
+    × (has fork_flags CLONE_PIDFD ≡ false)
+    × (has fork_flags CLONE_INTO_CGROUP ≡ false)
+    × (has fork_flags CLONE_FILES ≡ false)
+    × (has fork_flags CLONE_VM ≡ false)
+    × (isForkClone fork_flags ≡ true)
+    × ((0 # 64 == 0 # 64) ≡ true)
+    × (toNat (0 # 64) <ᵇ taskSize ≡ true)
+    × ((0 # 64) ||| Bits.ofNat 64 SIGCHLD ≡ fork_flags)
+unfolding x86_user-specs-Proofs-Unfold-all
+flag_facts = (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+abbrev child_of : UserRegs → UserRegs
+child_of context = record context {
+  gpr = Table.set (Table.set context.gpr rax (0 # 64)) rsp (Table.get context.gpr rsp);
+  tiles = Tiles.withConfig Tiles.initial (Tiles.config context.tiles);
+}
+
+is_an_error : isErrno (negErrno EINTR) ≡ true
+unfolding x86_user-specs-Proofs-Unfold-all
+is_an_error = refl
+
+room_is_null :
+    marshalArg [] (Param.outEvenOnError 4, 0 # 64) ≡ pure (Marshalled-value (0 # 64))
+unfolding marshalArg Param-nullable
+room_is_null = rw flag_facts.8 refl
+
+no_numbers : (shown : List (List Byte)) → shown ≡ [] → fdsIn (List.headD shown []) ≡ []
+unfolding fdsIn
+no_numbers _ same = rw same refl
+
+-- The last thing that the parent does. It has asked for no descriptor for the child.
+abbrev after_giving : (slot : ℕ) (number : U64) (pidfd : NewFds) → State → State
+after_giving slot number pidfd kernel = countBirth number (
+    loseFiles (
+      Option.getD (giveFds slot 0 pidfd kernel) (
+        onFds
+          (λ table.
+            FdTable-finish slot (
+              List.foldr (λ own rest. FdTable-touch own.0 (FdTable-note own rest)) table pidfd))
+          kernel)))
+
+same_end : (slot : ℕ) (number : U64) (pidfd : NewFds)
+    → pidfd ≡ []
+    → (kernel : State) → after_giving slot number pidfd kernel ≡ last_change slot number kernel
+unfolding giveFds tryOnFds onFds FdTable-giveAll
+same_end slot number _ is_empty kernel = rw is_empty (of_table kernel.fds)
+  where
+    of_table : (held : Option FdTable)
+        → let old = record kernel { fds = held } in
+          countBirth number (
+            loseFiles (
+              Option.getD (giveFds slot 0 [] old) (
+                onFds (λ table. FdTable-finish slot table) old)))
+          ≡ last_change slot number old
+    of_table none = refl
+    of_table (some _) = refl
+
+-- What `cloneProcess` does once it has its reply, word for word.
+unfoldable rest_of_clone :
+    (slot : ℕ) (regs : UserRegs) (c : CloneArgs) (old : State) (a : SyscallReply) → M U64
+rest_of_clone slot regs c old a = do
+  let table = old.fds
+  let alone = List.length old.tasks == 1
+  id ← ofWord a.result
+  modifyState
+      λ x. record (loseFiles x) { fds = Option.filter (λ _. ! CloneArgs-has c CLONE_FILES) x.fds }
+  let apart = has (c.flags ||| (← get).unshared) CLONE_NEWPID
+  demand (! (apart && (CloneArgs-has c CLONE_VM || Scope-alone.children regs)))
+  demandReached (CloneArgs-has c CLONE_PARENT_SETTID) c.parentTid
+  when (CloneArgs-has c CLONE_PARENT_SETTID)
+      (copyOut c.parentTid (Bits.toBytes (Bits.slice id 0 32)))
+  let signals = childSignals c.flags (← get).actions
+  let fds : State → Option FdTable = λ x.
+      let files =
+        FdFiles-of (Table.ofFn (State-fdInfo (State-since x slot table))) (State-fdTop x) in
+      if CloneArgs-has c CLONE_FILES
+      then none
+      else (ownFds (onFds (λ t. FdTable-of (FdTable-forChild slot t) files) x)).fds
+  let child : ℕ → State → ProcessState = λ j x. record {
+    signals = signals j x.signals;
+    group = record (childGroup slot id c j x) { fds = fds x };
+  }
+  let file : FdInfo =
+      if alone
+      then record { kind = some FileKind.pidfd; access = some O_RDWR; cloexec = some true }
+      else FdInfo-unknown
+  let pidfd : NewFds = List.map (λ n. (n, file)) (fdsIn (List.headD a.outputs []))
+  if CloneArgs-has c CLONE_VM
+      then forkShare slot c.flags id pidfd child regs
+      else forkCopy slot c.flags id pidfd child regs (Scope-alone.children regs)
+  pure id
+
+abbrev fork_args : CloneArgs
+fork_args = record {
+  flags = fork_flags;
+  stack = 0 # 64;
+  parentTid = 0 # 64;
+  childTid = 0 # 64;
+  tls = 0 # 64;
+  pidfd = 0 # 64;
+  cgroup = 0 # 64;
+}
+
+mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
+  abbrev at_phase : Duty → Phase → Mood → (is_drained : Bool) → Stay setup
+  at_phase = starting setup slot id registers
+
+  abbrev caller : Duty → Caller
+  caller = starter slot id registers
+
+  abbrev Good : U64 → Stay setup → Type 0
+  Good = HasResult slot registers (transfers (start_by registers))
+
+  abbrev Failing : ℕ → Stay setup → Type 0
+  Failing code =
+      Wp slot Good (λ it. Good (negErrno it))
+        (do notify (Notice.refused Sysno.fork); fail code)
+
+  mod _ (duty : Duty) (mood : Mood) (is_drained : Bool) where
+    mod _ (quiet : is_quiet mood ≡ true) where
+      is_doomed_or_calm : (is_doomed mood ≡ true) ⊎ (mood ≡ calm)
+      is_doomed_or_calm = by_mood mood quiet
+        where
+          by_mood : (it : Mood) → is_quiet it ≡ true → (is_doomed it ≡ true) ⊎ (it ≡ calm)
+          by_mood calm _ = inr refl
+          by_mood hurried _ = inl refl
+          by_mood _ never = absurd (false≢true never)
+
+      has_reply : (wanted : ℕ → ℕ) (word : U64)
+          → Good word
+              (at_phase duty (copying wanted (from_bits i64 (toNat word))) mood is_drained)
+      has_reply wanted word =
+          is_copied setup (caller duty) is_drained no_patch mood wanted word is_doomed_or_calm
+            λ _ never. absurd (false≢true never)
+
+      -- The trace has the start and its answer by now.
+      fails_late : (wanted : ℕ → ℕ) (word : U64) (code : ℕ)
+          → negErrno code ≡ word
+          → Failing code
+              (at_phase duty (copying wanted (from_bits i64 (toNat word))) mood is_drained)
+      unfolding notify
+      fails_late wanted word code same = wp_bind _ _ (
+          wp_request (KernelReq.notify (Notice.refused Sysno.fork)) λ _ sees. (_,
+            logs sees _ refl refl refl,
+            wp_fail code
+              (subst
+                (λ it.
+                  Good it
+                    (at_phase duty (copying wanted (from_bits i64 (toNat word))) mood is_drained))
+                (sym same) (has_reply wanted word))))
+
+  fails_killed : (duty : Duty) (is_drained : Bool) (code : ℕ)
+      → Failing code (at_phase duty abandoned dying is_drained)
+  unfolding notify
+  fails_killed _ _ code = wp_bind _ _ (
+      wp_request (KernelReq.notify (Notice.refused Sysno.fork)) λ _ sees. (_,
+        logs sees _ refl refl refl,
+        wp_fail code (refl, inl refl)))
+
+  -- ## Once it has a number
+
+  mod _ (duty : Duty) (wanted : ℕ → ℕ) (result : ℤ) (mood : Mood) (is_drained : Bool)
+      {now : Scene setup} where
+    abbrev replying : Stay setup
+    replying = at_phase duty (copying wanted result) mood is_drained
+
+    forgets_files : Sees slot replying.local now
+        → Becomes slot replying now
+            (record (loseFiles now.kernel) { fds = Option.filter (λ _. true) now.kernel.fds })
+            now.events replying.local
+    unfolding loseFiles
+    forgets_files sees =
+        ignores
+          (alike {old = now.kernel} refl λ i. (keeps_all now.kernel.fds i, now.kernel.fdLimit))
+          (unchanged {stay = replying} sees)
+
+    has_child : (flags number : U64)
+        → Sees slot replying.local now
+        → Becomes slot replying now
+            (addChild flags number false now.kernel)
+            now.events replying.local
+    unfolding addChild forgetIfDeclined forgetChildren onChildren
+    has_child _ _ sees =
+        ignores (alike {old = now.kernel} refl refl) (unchanged {stay = replying} sees)
+
+    -- The entry of the call leaves the table, long after the reply.
+    finishes_copy : (number : U64)
+        → is_checked duty ≡ true
+        → Sees slot replying.local now
+        → Becomes slot replying now (last_change slot number now.kernel) now.events replying.local
+    unfolding countBirth loseFiles onFds
+    finishes_copy number is_fine sees =
+        let new = last_change slot number now.kernel in
+        let unseen = is_unseen setup slot now.kernel new refl in
+        let is_idle : is_waiting slot now.process.trace ≡ false =
+          ap (λ who. is_waiting who now.process.trace)
+            (sees.scene.seating.own_seat slot id sees.knows.seat)
+          ∙ sees.waiters.each id
+          ∙ ap (awaits_reply {processor = processor_of setup}) (own_task sees refl) in
+        record {
+          process = now.process;
+          reserved = now.reserved;
+          moves =
+              unseen.moves now (
+                only_events sees now.events sees.scene.ordinary sees.scene.trace sees.scene.ledger);
+          knows = unseen.knows now sees.knows;
+          same_count = refl;
+          table = record {
+            if_unchecked = λ never. absurd (false≢true (sym never ∙ is_fine));
+            if_checked = λ _. (is_fine,
+                λ others it.
+                  subst
+                    (λ held.
+                      Balances setup.inherited held now.process.trace
+                        (assign_duty slot duty others))
+                    (λ i.
+                      (Option.map (FdTable-finish slot) (sym it.has_table i).0,
+                        (sym it.has_table i).1))
+                    (leaves_table it slot is_idle));
+          };
+          opens = λ _ _ _ found. inl found;
+          keeps_window = λ _ _ it. it;
+          guards = λ _ _ it. it;
+        }
+
+    gives_copy : (number : U64) (pidfd : NewFds)
+        → pidfd ≡ []
+        → is_checked duty ≡ true
+        → Sees slot replying.local now
+        → Becomes slot replying now
+            (after_giving slot number pidfd now.kernel)
+            now.events replying.local
+    gives_copy number pidfd is_empty is_fine sees =
+        subst (λ kernel. Becomes slot replying now kernel now.events replying.local)
+          (sym (same_end slot number pidfd is_empty now.kernel)) (finishes_copy number is_fine sees)
+
+  exposes_quiet :
+      (duty : Duty) (phase : Phase) (mood : Mood) (is_drained : Bool) {now : Scene setup}
+      → is_quiet mood ≡ true
+      → Sees slot (at_phase duty phase mood is_drained).local now
+      → Becomes slot
+          (at_phase duty phase mood is_drained)
+          now (expose slot now.kernel) now.events
+          (at_phase duty phase mood is_drained).local
+  exposes_quiet duty phase calm is_drained _ sees =
+      exposes (at_phase duty phase calm is_drained) sees refl
+  exposes_quiet duty phase hurried is_drained _ sees =
+      exposes_hurried (at_phase duty phase hurried is_drained) sees refl
+  exposes_quiet _ _ _ _ never _ = absurd (false≢true never)
+
+  -- ## The whole call
+
+  -- After the reply, whatever else has happened in the process since the call began.
+  gets_child :
+      (duty : Duty) (wanted : ℕ → ℕ) (mood : Mood) (is_drained : Bool) (reply : SyscallReply)
+      → is_checked duty ≡ true
+      → is_quiet mood ≡ true
+      → reply.outputs ≡ []
+      → (regs : UserRegs) (c : CloneArgs) → c.flags ≡ fork_flags
+      → (old : State)
+      → Wp slot Good Failing
+          (rest_of_clone slot regs c old reply)
+          (at_phase duty (copying wanted (from_bits i64 (toNat reply.result))) mood is_drained)
+  unfolding rest_of_clone demandReached forkCopy startChild drain notify ofWord Scope-alone
+  gets_child duty wanted mood is_drained reply is_fine quiet none_shown regs c same_flags old =
+      let result = from_bits i64 (toNat reply.result) in
+      let has_it = has_reply duty mood true quiet wanted reply.result in
+      let F = flag_facts in
+      simp (rest_of_clone, same_flags, F.0, F.1, F.2, F.3, F.4, F.5, F.6, F.7) (
+        wp_bind _ _ (
+          wp_if (isErrno reply.result) _ _
+            (λ _. wp_fail _
+              (fails_late duty mood is_drained quiet wanted reply.result _
+                (negated_twice reply.result)))
+            λ _. wp_pure (wp_bind _ _ (
+              wp_modify _ λ _ sees. (_, forgets_files duty wanted result mood is_drained sees,
+                wp_bind _ _ (
+                  wp_get λ _ _. wp_bind _ _ (
+                    wp_demand _ (grind_qf only tt) (wp_bind _ _ (
+                      wp_when _ _ (λ never. absurd (false≢true never)) λ _. wp_bind _ _ (
+                        wp_when _ _ (λ never. absurd (false≢true never)) λ _. wp_bind _ _ (
+                          wp_get λ _ _. wp_bind _ _ (
+                            wp_bind _ _ (
+                              wp_get λ _ _. wp_bind _ _ (
+                                wp_request KernelReq.drain (
+                                  wp_bind _ _ (
+                                    wp_request (KernelReq.fork _) (refl,
+                                      λ _ sees. (_, _, refl, (_, logs sees _ refl refl refl,
+                                        wp_bind _ _ (
+                                          wp_when _ _ (λ never. absurd (false≢true never)) λ _.
+                                            wp_bind _ _ (
+                                              wp_modify _ λ _ sees. (_,
+                                                has_child duty wanted result mood true _ _ sees,
+                                                wp_bind _ _ (
+                                                  wp_request (KernelReq.notify _) λ _ sees. (_,
+                                                    logs sees _ refl refl refl,
+                                                    wp_bind _ _ (
+                                                      wp_when _ _
+                                                        (λ never. absurd (false≢true never))
+                                                        λ _.
+                                                          wp_modify _ λ now sees. (_,
+                                                            gives_copy duty wanted result mood true
+                                                              reply.result _
+                                                              (ap (List.map _)
+                                                                (no_numbers _ none_shown))
+                                                              is_fine sees,
+                                                            wp_pure has_it))))))))))))))))))))))))))
+
+  after_reply : (regs : UserRegs) (c : CloneArgs)
+      → c.flags ≡ fork_flags
+      → (old : State) (reply : SyscallReply) (last : Stay setup)
+      → ReturnedToo setup slot id registers reply last
+      → Wp slot Good Failing (rest_of_clone slot regs c old reply) last
+  unfolding rest_of_clone ofWord
+  after_reply regs c same_flags old reply _ (duty, is_fine, inl it) =
+      let (wanted, mood, is_drained, quiet, none_shown, same) = it in
+      subst (Wp slot Good Failing (rest_of_clone slot regs c old reply)) same
+        (gets_child duty wanted mood is_drained reply is_fine quiet none_shown regs c same_flags
+          old)
+  after_reply regs c _ old reply _ (duty, _, inr (is_drained, is_cut, same)) =
+      subst (Wp slot Good Failing (rest_of_clone slot regs c old reply)) same (
+        wp_bind _ _ (
+          wp_if (isErrno reply.result) _ _ (λ _. wp_fail _ (fails_killed duty is_drained _))
+            λ passed.
+              absurd (false≢true (sym passed ∙ ap isErrno is_cut ∙ is_an_error))))
+
+  starts : (context : UserRegs)
+      → toNat context.fs.base <ᵇ taskSize ≡ true
+      → (mood : Mood) → is_quiet mood ≡ true
+      → Wp slot Good Failing
+          (clone Scope-alone slot context fork_args)
+          (at_phase clear entered mood false)
+  unfolding clone cloneProcess rest_of_clone demandReached get drain outputs forM has BitVec.toNat
+      BitVec.◌&&&◌ BitVec.ofNat
+  starts context is_low mood quiet =
+      let F = flag_facts in
+      simp (cloneProcess, F.0, F.1, F.2, F.3, F.4, F.5, F.6, F.7, F.8) (
+        wp_bind _ _ (
+          wp_when _ _ (λ high. absurd (false≢true (rw is_low at high))) λ _. wp_bind _ _ (
+            wp_fail_if _ _ (λ never. absurd (false≢true never)) λ _. wp_bind _ _ (
+              wp_get_modify (λ it. it) λ now sees.
+                let block =
+                  bytes_in (seen_by now.process.memory id) (register registers rdi)
+                    (register registers rsi) in
+                (_,
+                moves_on setup (caller clear) false no_patch entered (holding [ block ]) mood [] now
+                  sees gathers λ _ member. elim member [ ],
+                wp_bind _ _ (
+                  wp_demand _ refl (wp_bind _ _ (
+                    wp_when _ _ (λ never. absurd (false≢true never)) λ _. wp_bind _ _ (
+                      wp_same _ room_is_null (
+                        wp_pure (wp_bind _ _ (
+                          wp_pure (wp_bind _ _ (
+                            wp_get_modify (expose slot) λ old sees. (_,
+                              exposes_quiet clear (holding [ block ]) mood false quiet sees,
+                              wp_bind _ _ (
+                                wp_request KernelReq.drain (
+                                  wp_bind _ _ (
+                                    wp_weaken
+                                      (asks_on_table setup slot id registers block old.kernel
+                                        mood true quiet)
+                                      (after_reply (child_of context) fork_args refl old.kernel)
+                                      λ _ _ never. absurd never))))))))))))))))))
+
+  tries : (context : UserRegs)
+      → toNat context.fs.base <ᵇ taskSize ≡ true
+      → (args : List U64) (mood : Mood)
+      → is_quiet mood ≡ true
+      → Wp slot Good (λ code. Good (negErrno code))
+          (onFail
+            (do
+              mayStart (allocator_of setup) (cause_of args) (0 # 64)
+              clone Scope-alone slot context fork_args)
+            λ _. notify (Notice.refused Sysno.fork))
+          (at_phase clear entered mood false)
+  unfolding onFail
+  tries context is_low args mood quiet = wp_bind _ _ (
+      wp_attempt _ (
+        wp_bind _ _ (
+          wp_may_fork setup slot id registers args mood
+            (λ wanted code. fails_late clear mood false quiet wanted (negErrno code) code refl)
+            (wp_weaken (starts context is_low mood quiet) (λ _ _ it. wp_pure it) λ _ _ it. it))))
+
+-- Linux grants it, refuses it by itself, or the world refuses it. The first scene is any that the
+-- thread may find, and so is the scene at each later step.
+pub serves_fork : (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers)
+    (context : UserRegs)
+    → IsContext registers context
+    → Serves setup slot id registers
+        (transfers (start_by registers))
+        (doSyscall (allocator_of setup) Scope-alone slot context Sysno.fork)
+unfolding doSyscall syscallArgs
+serves_fork setup slot id registers context is_context =
+    let is_low : toNat context.fs.base <ᵇ taskSize ≡ true =
+      rw is_context.is_ordinary.has_no_thread_segment flag_facts.9 in
+    let args = syscallArgs context in
+    let program : U64 → M U64 = λ flags.
+      cloneLike (allocator_of setup) (cause_of args) slot (0 # 64) (
+        clone Scope-alone slot context (record fork_args { flags = flags })) in
+    let each = tries setup slot id registers context is_low args in
+    wp_same (program fork_flags) (ap program flag_facts.10)
+      unfold cloneLike in
+        wp_bind _ _ (
+          wp_may_be_interrupted _ _ (λ _ sees. quiet_unpicked sees refl) refl (each calm refl)
+            (each hurried refl) (refl, inl refl))
