@@ -1,0 +1,43 @@
+name: Variadic difference
+on:
+  push:
+    branches: ["foreign-for-macos-differ"]
+permissions:
+  contents: read
+concurrency:
+  group: variadic-difference
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  BASE: 162baf470
+jobs:
+  differ:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tools/ci/make-room 32
+      - run: |
+          git worktree add ../base "$BASE"
+          for tree in . ../base; do (cd $tree && tools/ci/get-compiler .); done
+      - run: |
+          here=$PWD; mkdir -p $here/out
+          for tree in base head again; do
+            if [ $tree = base ]; then cd "$here/../base/rattle"; else cd "$here/rattle"; fi
+            [ $tree = again ] && bazelisk clean 2> /dev/null
+            for it in arrays/cloned:cloned.o3 arrays/cloned:cloned unproved/arguments:arguments language/type_ids:type_ids.o3; do
+              bazelisk build --noshow_progress --norun_validations "//tests/$it"
+              name=${it##*:}; cp -L "bazel-bin/tests/${it/://}" "$here/out/$name.$tree"; chmod u+w "$here/out/$name.$tree"
+              objdump -d -M intel --no-show-raw-insn "$here/out/$name.$tree" > "$here/out/$name.$tree.asm" || true
+            done
+          done
+          cd $here/out; sha256sum *
+          for it in cloned.o3 cloned arguments type_ids.o3; do echo "== $it"; ls -l $it.base $it.head; cmp -l $it.base $it.head | wc -l; diff $it.base.asm $it.head.asm | head -60; done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: differ, path: out }
