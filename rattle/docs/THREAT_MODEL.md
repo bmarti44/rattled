@@ -22,7 +22,7 @@ For the named executable without foreign code, under [the assumptions below](#wh
 
 ## What is trusted
 
-We trust the front end to read source and contracts, the statements of the theorems, MIR semantics, [AnTT](../../antt/docs/overview.md) and its interface, and the processor and Linux models. AnTT checks generated proof terms. The driver, [bootstrapped compiler](../bootstrap/README.md), linked libraries, build rules, dependencies, hashes and machine still have to deliver the right proof and bytes. Checking twice doesn't verify the compiler binary.
+We trust the front end to read source and contracts, the statements of the theorems, MIR semantics, [AnTT](../../antt/docs/overview.md) and its interface, and the processor and Linux models. AnTT checks the generated proof terms, so a proved build doesn't trust the borrow checker or the generator of proofs. The driver, [bootstrapped compiler](../bootstrap/README.md), linked libraries, build rules, dependencies, hashes and machine still have to deliver the right proof and bytes. Checking twice doesn't verify the compiler binary.
 
 ### The machine
 
@@ -42,7 +42,7 @@ AnTT has accepted stale files. An inferred axiom or [misleading contract](THREAT
 
 ## Known bugs in the front end
 
-A [wrong translation](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can survive a proof of the resulting MIR. Without proofs even [checked safe code can corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build). The [public inventory](../../docs/KNOWN_PROBLEMS.md) tracks the open lifetime and sharing cases as `F24` and `F25`.
+A [wrong translation](THREAT_MODEL_DETAILS.md#known-bugs-in-the-front-end) can survive a proof of the resulting MIR. Without proofs even [checked safe code can corrupt memory](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build). The [public inventory](../../docs/KNOWN_PROBLEMS.md) states what is left as the limits `F24` and `F29`: `unsafe` code that relies on a safe trait's bound, or on one of `Send` or `Sync`.
 
 ## Testing
 
@@ -95,8 +95,9 @@ private report | restricted review and repair → authorized disclosure → publ
 reviewed branch | exact commit + judgment + CI → merge on main
 main | Compiler → development toolchain → builds and tests
 main | Release ┬→ two builds → compare manifests → try first package ─┐
-               └→ read library sources twice ─────────────────────────┘
-     | draft job after both → attestations + draft | publication → downloads
+               ├→ read library sources twice ─────────────────────────┤
+               └→ prove a smaller compiler → recheck with both kernels┘
+     | draft job after all three → attestations + draft | publication → downloads
 user | verify provenance and bytes → run installer → select local version
 ```
 
@@ -158,7 +159,7 @@ In `build/verdicts/PACKAGE/NAME.verdict/` the file prefix is `NAME` for a progra
 
 [`antt-core --show`](../../antt/docs/core-checker.md#what-exit-status-0-says) can omit a large sealed body no check opened. The theorem then holds for any such body. Oversized content can also appear as hashes. The script recognizes the specific status-3 diagnostic that checking succeeded but printing was too large. Never interpret a general limit failure as success. Obtain the referenced definitions before deciding that the promise is unchanged.
 
-**Compare the meaning, then the bytes.** The [verdict command test](../tests/verdict/command.sh) gets a verdict for `//tool` promising `result ≡ 3`. Changing that to `result ≡ result` still passes. The diff in `.claim` must be nonempty and confined to `Rattle-tool-contracts.main-` entries. Restoring the promise and changing the body leaves that claim unchanged. An equal claim doesn't identify a binary. A green proof can be a regression if the promised result disappeared.
+**Compare the meaning, then the bytes.** The [test of a program in another module](../tests/verdict/other_module.sh) gets a verdict for `//tool` promising `result ≡ 3`. Changing that to `result ≡ result` still passes. The diff in `.claim` must be nonempty and confined to `Rattle-tool-contracts.main-` entries. Restoring the promise and changing the body leaves that claim unchanged. An equal claim doesn't identify a binary. A green proof can be a regression if the promised result disappeared.
 
 ### Independent recheck
 
@@ -287,7 +288,7 @@ For Cargo, Bazel and Lake compare manifests, locks, tool versions and resolved s
 |---|---|
 | [Formatter](../tools/format/README.md), AnTT editor tools and [translators](../../antt/tools/) | Compare parsed meaning, clauses, comments and generated names before accepting rewrites. Check the selected files and imports. A successful round trip alone can preserve a shared mistake. |
 | [Interpreter](../compiler/interpreter/README.md), [stack depth](../tools/stack-depth/README.md), [float tables](../tools/float-constants/README.md) | Compare constant evaluation with execution. Match stack estimates to baseline objects, supplied recursion bounds and thread reserves. Compare generated coefficients to their specifications. None gives a general resource bound for an optimized executable. |
-| [Tracer](../tools/tracer/README.md), [frames](../tools/frames/README.md), [profile](../tools/profile/README.md) | Identify instrumented copies and training inputs. Restrict access to traces and check the file hash again. A modified copy or counting compiler can't inherit a verdict by name. |
+| [Tracer](../tools/tracer/README.md), [frames](../tools/frames/README.md), [profile](../tools/profile/README.md), [callers in gdb](REFERENCE.md#why-did-it-stop-hang-or-take-so-long) | Identify instrumented copies and training inputs. A debugger sees all of a program's memory, and the theorem assumes that none is attached. Restrict access to traces and check the file hash again. A modified copy or counting compiler can't inherit a verdict by name. |
 | [`x86-run`](../../x86-model/x86-run/README.md), [demo](../../x86-model/x86-demo/README.md) and [examples](../../x86-model/x86-examples/README.md) | Inspect the host calls, files and network permissions. The runner's confinement is best effort. A reached state doesn't certify host replies or guest safety. The demo's theorem is in Lean. |
 | [Rattle examples](../examples/) and [AnTT benchmarks](../../antt/bench/README.md) | Identify the exact variant, workload, proof target and command. For example, compare zlib output with a separate decoder. Record versions, CPU, optimization, sample size and what the timer excludes. Correctness of a particular claim implies no speedup. |
 
@@ -297,7 +298,7 @@ Start from the old requirement and the test that observes it. For a repair, conf
 
 Check [which proofs a build requests](../bazel/proofs.bzl). With `proves_on_build = False` a library may compile without its theorem. Look for a `theorem_test` on the actual crate, as in [`compiler/base`](../compiler/base/BUILD.bazel), or a verdict that uses it. The program's verdict omits its own tests. Check [`NAME.tests`](../compiler/base/memo/tests/BUILD.bazel) separately and read any `unproved_tests` exclusions.
 
-Exercise [`//tests/verdict:command_test`](../tests/verdict/BUILD.bazel) in authorized CI. The [test script](../tests/verdict/command.sh) uses a disposable clone and a cache for repeated checks. Read the assertions as well as the run result.
+Exercise [`//tests/verdict:command_test` and `//tests/verdict:other_module_test`](../tests/verdict/BUILD.bazel) in authorized CI. The [first](../tests/verdict/command.sh) has the cases below except the last, which the [second](../tests/verdict/other_module.sh) has. Each uses a disposable clone and a cache for repeated checks. Read the assertions as well as the run result.
 
 | Case | Required reading |
 |---|---|
@@ -317,12 +318,12 @@ Follow the triggering event, workflow revision, checkout SHA, action pins, token
 | Workflow | Evidence and authority to check |
 |---|---|
 | [Check](../../.github/workflows/check.yml) | Pull requests and pushes run setup and repository rules. Check tool cache scope, pinned actions and the conditions for tests of the tools. A read-only job can still execute input. Check the actual cache and credential scope before assuming isolation. |
-| [Tests](../../.github/workflows/tests.yml) | One compiler artifact goes to the parts. Compare its SHA-256 and [per-target results](../../tools/ci/tests.py). Full runs add the model and reference, conditionally run AnTT's gate and collect remaining processor-specific tests in `all tests`. A named run can't supply that result. |
+| [Tests](../../.github/workflows/tests.yml) | One compiler artifact goes to the parts. Compare its SHA-256 and [per-target results](../../tools/ci/tests.py). Full runs add the model and reference, conditionally run AnTT's gate and collect remaining processor-specific tests in `all tests`. A named run can't supply that result. With the input `machine` the jobs run on a [machine of our own](../../docs/WORKING.md#fast), and Release's recheck always does. Check that it was new for the run and holds no secrets, and that no job from outside could have reached it. |
 | [Diff](../../.github/workflows/diff.yml) | Compare both checkouts and their compiler inputs for the selected target. This records MIR differences only. |
 | [Proofs](../../.github/workflows/proofs.yml) | Check the requested ref against the checkout, [targets actually proved](../../tools/ci/prove), last target, optional cache transfer to a fresh job, kernel selection and new file hash. The `prove` job builds the targets. It runs neither `verdict.sh` nor the separate `recheck` job. |
 | [Random tests](../../.github/workflows/random-tests.yml) | Distinguish a seeded replay from scheduled comparisons, the methods check and the summary. Read counts and retained cases before accepting a quiet run. |
 | [Compiler](../../.github/workflows/compiler.yml) | Identify the starting stage. The publishing job has contents write permission. Check its main ref and ancestry check, expected digest when supplied and the artifacts published under `toolchain`. |
-| [Release](../../.github/workflows/release.yml) | Trace packages to both builders and tests. The main-only draft job has contents, identity-token and attestation write permissions. Review its inputs independently of its ability to sign. |
+| [Release](../../.github/workflows/release.yml) | Trace packages to both builders and tests, and the recheck to its claim. It covers [`verified`](#independent-recheck), which isn't the compiler in the package. The main-only draft job has contents, identity-token and attestation write permissions. Review its inputs independently of its ability to sign. |
 | [Advisories](../../.github/workflows/advisories.yml) | Check the pinned audit tool and the `antt/Cargo.lock` revision on scheduled, relevant push or manual runs. Other dependencies need separate review. |
 
 [`./dev merge BRANCH`](../../tools/dev/merge.py) uses `main`'s rules and requires the latest `main`, owner-account commit comments, GitHub checks and, for the [specified paths](../../docs/WORKING.md#hard-to-fool), full tests on that commit. Review the entire branch and the [promise checks](../../tools/dev/promises.py). Keep changes to a contract, check or expected result on their own branch for independent judgment. For outside changes to `.github/` or `tools/`, [get judgment before pushing](../../docs/WORKING.md#checking-work-against-the-intent). Never weaken one to obtain a pass. An account label alone can't establish that a different agent judged the change. Check the reasoning and the actual revision reviewed. A changed tip needs fresh evidence.
@@ -347,7 +348,7 @@ Check each handoff separately. [SLSA's artifact verification guidance](https://s
 | Published release | Confirm authorization, version, tag and source commit. Download what users receive and match the complete file set, hashes and attestations to the reviewed draft. A trial or a draft alone doesn't establish publication. |
 | Local installation | Verify the downloadable `install.sh` before running it. Packing fills in the [template](../../tools/ci/install.sh) with the version and archive digest. A fresh install checks that digest and tries the compiler. It doesn't verify attestations. Both a repeat install and `--use VERSION` trust an existing version directory without downloading or hashing it again. Check `current`, command links, `rattle --version` and a small program after install, update, failure and rollback. |
 
-For example, [the release trial at `ebb952e6d`](https://github.com/bmarti44/rattled/actions/runs/51784421834) passed both package builds, manifest comparisons, installation, version switching and offline tests. That trial omitted the second reading job and skipped the draft job. It supplies no signed draft or published release. Check [Phase 4's release requirements](../../ROADMAP.md#phase-4-release-01-proved-on-x86-64-linux) separately, including the two-kernel recheck, draft review and `gh attestation verify`.
+For example, [the release trial at `ebb952e6d`](https://github.com/bmarti44/rattled/actions/runs/51784421834) passed both package builds, manifest comparisons, installation, version switching and offline tests. That trial had neither the second reading nor the recheck, and skipped the draft job. It supplies no signed draft or published release. Check [Phase 4's release requirements](../../ROADMAP.md#phase-4-release-01-proved-on-x86-64-linux) separately, including the two-kernel recheck, draft review and `gh attestation verify`.
 
 ## Security maintenance
 
