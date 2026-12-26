@@ -1,0 +1,31 @@
+# Throwaway: the quick steps of AnTT's gate for one commit. Not for main.
+name: AnTT trial
+on:
+  push:
+    branches: ["source-antt-**"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 16
+      - working-directory: antt
+        run: |
+          PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
+          rustup toolchain install > /dev/null 2>&1
+          cargo fmt --all --check
+          sed -n '/^python3 .*--c\(heck\|ases\)/p; /^python3 .*--self-test/p; /^python3 tools\/test_tools.py/p' devloop.sh | grep -v OURS > early.sh
+          cat early.sh
+          bash -euo pipefail early.sh
+      - working-directory: antt
+        run: cargo clippy --locked -p antt-cli -p antt --all-targets -- -D warnings
+      - working-directory: antt
+        run: cargo test --locked -p antt-cli -p antt
