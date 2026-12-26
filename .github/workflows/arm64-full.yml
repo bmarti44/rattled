@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["some-scripts 1/1", "some-programs 1/1", "large 1/1", "largest 1/1"]
+        part: ["some-scripts 1/1", "some-programs 1/1", "large 1/1", "4_gib 1/1", "large_code 1/1", "large_data 1/1"]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 340
     steps:
@@ -93,7 +93,7 @@ jobs:
           sudo mkswap /mnt/more-swap > /dev/null && sudo swapon /mnt/more-swap
           mkdir -p rattle/build && cp whole/rattle rattle/build/rattle && chmod +x rattle/build/rattle
           sha256sum rattle/build/rattle
-      - run: trial/native.py ${{ matrix.part }}
+      - run: tools/ci/measure.py native trial/native.py ${{ matrix.part }}
       - if: ${{ !cancelled() }}
         run: echo "NAME=results-$(echo '${{ matrix.part }}' | tr ' /' '--')" >> "$GITHUB_ENV"
       - if: ${{ !cancelled() }}

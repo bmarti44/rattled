@@ -84,16 +84,16 @@ def group(name, it):
         return "proofs"
     if it["kind"] == "logic_test":
         return "scripts"
-    if name.startswith(("//tests/config:large_code", "//tests/config:large_data")):
-        return "largest"
-    return "large" if LARGE.search(name) else "programs"
+    if not LARGE.search(name):
+        return "programs"
+    return next((group for group in ("4_gib", "large_code", "large_data") if group in name), "large")
 
 
 def test(wanted, part):
     if wanted not in ("scripts", "proofs", "some-scripts"):
         without_proofs()
     validations = [] if wanted == "proofs" else ["--norun_validations"]
-    if wanted.startswith("large"):
+    if wanted.startswith(("large", "4_gib")):
         validations.append("--local_test_jobs=1")
     number, parts = map(int, part.split("/"))
     names = sorted(name for name, it in found().items() if group(name, it) == wanted or name in SOME.get(wanted, ()))
