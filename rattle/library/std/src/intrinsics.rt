@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `start_process` is new.
 
 //! The operations of MIR that this crate uses. As in `core`, a call becomes the operation, in place.
 
@@ -128,6 +129,9 @@ pub fn wake_all(word: *const u32);
 pub fn wake(word: *const u32, count: u32);
 
 // ---- System calls
+
+#[system_call = "start_process"]
+pub unsafe fn start_process(block: *const u8, size: usize) -> isize;
 
 #[system_call = "read"]
 pub unsafe fn read(file: u32, buffer: *mut u8, size: usize) -> isize;

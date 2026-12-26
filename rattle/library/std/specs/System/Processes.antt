@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `Command` was told, and how a child ended. Nothing here says which program a child became.
+from Prim.Native.Nat use zero, suc, ℕ
+from Rattle.std.types use
+    process-child-Child as Child, process-command-Command as Command,
+    process-status-Ending as Ending, process-status-ExitStatus as ExitStatus
+pub from Rattle.std.types use process-command-Joined as Joined
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use ℤ, pos
+from std.Bool use Bool, false, true
+from std.List use List, []
+from std.Path use ◌≡◌
+
+-- ---- Its end
+
+abbrev pub is_success : ExitStatus → Bool
+is_success status = elim status.field-0 [
+  | Ending.Exited zero ↦ true
+  | Ending.Exited (suc _) ↦ false
+  | Ending.Killed _ _ ↦ false
+]
+
+abbrev pub code : ExitStatus → Option ℤ
+code status = elim status.field-0 [ Ending.Exited it ↦ Some (pos it) | Ending.Killed _ _ ↦ None ]
+
+abbrev pub signal : ExitStatus → Option ℤ
+signal status = elim status.field-0 [ Ending.Exited _ ↦ None | Ending.Killed it _ ↦ Some (pos it) ]
+
+-- ---- What it was told
+
+abbrev pub plain : (program : List ℕ) → Command
+plain program = record {
+  program = program;
+  arguments = [];
+  changes = [];
+  clear = false;
+  directory = None;
+  input = None;
+  output = None;
+  errors = None;
+}
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some (Some _) = true
+is_some None = false
+
+abbrev pub is_piped : Joined → Bool
+is_piped Joined.Piped = true
+is_piped _ = false
+
+abbrev pub or_else : Option Joined → Joined → Joined
+or_else (Some it) _ = it
+or_else None other = other
+
+-- The parent has an end of each pipe that was asked for, and of no other. `input` and `others`
+-- stand for the streams that weren't set.
+abbrev pub HasPipesOr : (input others : Joined) → Command → Child → Type 0
+HasPipesOr input others command child =
+    (is_some child.stdin ≡ is_piped (or_else command.input input))
+    × (is_some child.stdout ≡ is_piped (or_else command.output others))
+    × (is_some child.stderr ≡ is_piped (or_else command.errors others))
+
+abbrev pub HasPipes : Command → Child → Type 0
+HasPipes = HasPipesOr Joined.Inherit Joined.Inherit

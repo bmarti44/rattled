@@ -45,7 +45,7 @@ A new public problem gets a row before anyone works on it. **For a security prob
 | **Use** | | | |
 | It takes hours to build | A [development compiler](../rattle/docs/THREAT_MODEL.md#distribution-and-installation) is available. No user release yet | `D1`, `M3` | 1, 4 |
 | It runs only on x86-64 Linux | | `S19`, `K25` | 6–9 |
-| Real programs hit walls | A program can't start another one, most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L2`, `L6`, `V18` | 5 |
+| Real programs hit walls | Most of the library has no contract that says what it returns, and some safe code gets no automatic proof | `L2`, `L6`, `V18` | 5 |
 | It is hard to debug | No line numbers in debuggers, callers only with [a script for gdb](../rattle/docs/REFERENCE.md#why-did-it-stop-hang-or-take-so-long), and a proved program prints nothing when its stack overflows | `D9`, `R7`, `R13` | - |
 | Slow spots | The compiler and some of its code. [What stays slow](../rattle/docs/REFERENCE.md#what-stays-slow) is stated, such as overflow checks that make a loop 10 to 27 times slower | `P2`–`P4` | 5 |
 | It is hard to use other people's code | No package manager, and only 21 of the 100 most downloaded Rust libraries [compile](../rattle/tests/dialect/README.md#rust-libraries) | `M8`, `M9`, `L27`, `L30` | 4, 5 |

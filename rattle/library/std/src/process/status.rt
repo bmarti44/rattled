@@ -1,0 +1,135 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a status is an exit code or a signal, and not the word of Linux's `wait4`.
+
+//! How a child ended.
+
+use crate::fmt::{self, Debug, Display, Formatter};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ExitStatus(pub(super) Ending);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Ending {
+    Exited(u8),
+    /// By a signal, which may have left a dump of the memory.
+    Killed { signal: u8, dumped: bool },
+}
+
+impl ExitStatus {
+    /// Whether the child exited with 0.
+    pub fn success(&self) -> bool
+        ensures { result ≡ specs.processes.is_success self.now }
+    {
+        match self.0 {
+            Ending::Exited(code) => code == 0,
+            Ending::Killed { .. } => false,
+        }
+    }
+
+    /// What the child gave to `exit`, or `None` if a signal ended it.
+    pub fn code(&self) -> Option<i32>
+        ensures { result ≡ specs.processes.code self.now }
+    {
+        match self.0 {
+            Ending::Exited(code) => Some(code as i32),
+            Ending::Killed { .. } => None,
+        }
+    }
+
+    pub(crate) fn ended_by(&self) -> Option<i32>
+        ensures { result ≡ specs.processes.signal self.now }
+    {
+        match self.0 {
+            Ending::Exited(_) => None,
+            Ending::Killed { signal, .. } => Some(signal as i32),
+        }
+    }
+
+    pub(crate) fn left_a_dump(&self) -> bool {
+        match self.0 {
+            Ending::Exited(_) => false,
+            Ending::Killed { dumped, .. } => dumped,
+        }
+    }
+}
+
+impl Default for ExitStatus {
+    fn default() -> ExitStatus {
+        ExitStatus(Ending::Exited(0))
+    }
+}
+
+/// Rust shows the word that `wait4` gives.
+impl Debug for ExitStatus {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let word = match self.0 {
+            Ending::Exited(code) => code as i32 * 256,
+            Ending::Killed { signal, dumped } => signal as i32 + if dumped { 128 } else { 0 },
+        };
+        f.debug_tuple("ExitStatus").field(&Word(word)).finish()
+    }
+}
+
+#[derive(Drop)]
+struct Word(i32);
+
+impl Debug for Word {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("unix_wait_status").field(&self.0).finish()
+    }
+}
+
+impl Display for ExitStatus {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Ending::Exited(code) => crate::write!(f, "exit status: {code}"),
+            Ending::Killed { signal, dumped } => {
+                let name = signal_name(signal);
+                if dumped {
+                    crate::write!(f, "signal: {signal}{name} (core dumped)")
+                } else {
+                    crate::write!(f, "signal: {signal}{name}")
+                }
+            }
+        }
+    }
+}
+
+/// The name of one of Linux's signals on x86-64, with a space before it, or nothing for a number that has none.
+fn signal_name(signal: u8) -> &'static str {
+    match signal {
+        1 => " (SIGHUP)",
+        2 => " (SIGINT)",
+        3 => " (SIGQUIT)",
+        4 => " (SIGILL)",
+        5 => " (SIGTRAP)",
+        6 => " (SIGABRT)",
+        7 => " (SIGBUS)",
+        8 => " (SIGFPE)",
+        9 => " (SIGKILL)",
+        10 => " (SIGUSR1)",
+        11 => " (SIGSEGV)",
+        12 => " (SIGUSR2)",
+        13 => " (SIGPIPE)",
+        14 => " (SIGALRM)",
+        15 => " (SIGTERM)",
+        16 => " (SIGSTKFLT)",
+        17 => " (SIGCHLD)",
+        18 => " (SIGCONT)",
+        19 => " (SIGSTOP)",
+        20 => " (SIGTSTP)",
+        21 => " (SIGTTIN)",
+        22 => " (SIGTTOU)",
+        23 => " (SIGURG)",
+        24 => " (SIGXCPU)",
+        25 => " (SIGXFSZ)",
+        26 => " (SIGVTALRM)",
+        27 => " (SIGPROF)",
+        28 => " (SIGWINCH)",
+        29 => " (SIGIO)",
+        30 => " (SIGPWR)",
+        31 => " (SIGSYS)",
+        _ => "",
+    }
+}

@@ -1,0 +1,314 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starting the program of a `Command`: its environment, its streams, the search for it, and the call.
+
+use crate::env;
+use crate::fs;
+use crate::intrinsics;
+use crate::io::{self, Error, PipeReader, PipeWriter, message, pipe};
+use crate::os::fd::{AsRawFd, OwnedFd, checked};
+use crate::os::linux;
+use crate::path::RefPath;
+use crate::process::block::{Orders, block};
+use crate::process::child::Child;
+use crate::process::command::{Command, Joined};
+use crate::slice::ToVec;
+use crate::sync::Mutex;
+use crate::vec::Vec;
+
+const AT_FDCWD: u32 = 0xffff_ff9c;
+const O_WRONLY: u32 = 1;
+/// `O_CLOEXEC | O_NOCTTY`
+const FLAGS: u32 = 0x8_0100;
+
+/// The step that `process.rt` of the runtime calls `STARTING`. If an earlier one fails, no other path would help.
+const STARTING: i32 = 3;
+
+const ENOENT: i32 = 2;
+const EACCES: i32 = 13;
+const ENODEV: i32 = 19;
+const ENOTDIR: i32 = 20;
+const ETIMEDOUT: i32 = 110;
+const ESTALE: i32 = 116;
+
+/// Held from a start until the child has a descriptor. If SIGCHLD is ignored, a child's number is free as soon as it
+/// ends, and another start could get it.
+static ONE_START: Mutex<()> = Mutex::new(());
+
+/// Starts the program, with `input` and `others` for the streams that weren't set.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(super) fn start(command: &Command, input: Joined, others: Joined) -> io::Result<Child>
+    ensures {
+        elim result [ Ok child ↦ specs.processes.HasPipesOr input others command.now child | Err _ ↦ ⊤ ]
+    }
+{
+    command.check()?;
+    let (stdin, childs_input) = for_reading(command.input.unwrap_or(input))?;
+    let (stdout, childs_output) = for_writing(command.output.unwrap_or(others))?;
+    let (stderr, childs_errors) = for_writing(command.errors.unwrap_or(others))?;
+    let mut pairs = Vec::new();
+    add_pair(&mut pairs, &childs_input, 0);
+    add_pair(&mut pairs, &childs_output, 1);
+    add_pair(&mut pairs, &childs_errors, 2);
+
+    let mut child = search(command, pairs.as_slice())?;
+    child.stdin = stdin;
+    child.stdout = stdout;
+    child.stderr = stderr;
+    Ok(child)
+}
+
+// ---- The streams
+
+/// The parent's end, if it gets one, and what the child reads from, if that isn't what the parent reads from.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn for_reading(joined: Joined) -> io::Result<(Option<PipeWriter>, Option<OwnedFd>)>
+    ensures { elim result [ Ok ends ↦ specs.processes.is_some ends.0 ≡ specs.processes.is_piped joined | Err _ ↦ ⊤ ] }
+{
+    match joined {
+        Joined::Inherit => Ok((None, None)),
+        Joined::Null => Ok((None, Some(open_null(FLAGS)?))),
+        Joined::Piped => {
+            let (reader, writer) = high_pipe()?;
+            Ok((Some(writer), Some(OwnedFd::from(reader))))
+        }
+    }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn for_writing(joined: Joined) -> io::Result<(Option<PipeReader>, Option<OwnedFd>)>
+    ensures { elim result [ Ok ends ↦ specs.processes.is_some ends.0 ≡ specs.processes.is_piped joined | Err _ ↦ ⊤ ] }
+{
+    match joined {
+        Joined::Inherit => Ok((None, None)),
+        Joined::Null => Ok((None, Some(open_null(FLAGS | O_WRONLY)?))),
+        Joined::Piped => {
+            let (reader, writer) = high_pipe()?;
+            Ok((Some(reader), Some(OwnedFd::from(writer))))
+        }
+    }
+}
+
+/// Neither end is 0, 1 or 2, even if the parent has closed those. So no copy for the child replaces another, and
+/// nothing that the parent prints lands in a pipe.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn high_pipe() -> io::Result<(PipeReader, PipeWriter)> {
+    let (reader, writer) = pipe()?;
+    let reader = if reader.as_raw_fd() > 2 { reader } else { reader.try_clone()? };
+    let writer = if writer.as_raw_fd() > 2 { writer } else { writer.try_clone()? };
+    Ok((reader, writer))
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn open_null(flags: u32) -> io::Result<OwnedFd>
+    requires { (flags ≡ 0x8_0100) ⊎ (flags ≡ 0x8_0101) }
+{
+    let null = OwnedFd::from_answer(linux::openat(AT_FDCWD, b"/dev/null\0", flags, 0))?;
+    if null.as_raw_fd() > 2 { Ok(null) } else { null.try_clone() }
+}
+
+fn add_pair(pairs: &mut Vec<(u32, u32)>, from: &Option<OwnedFd>, to: u32) {
+    if let Some(from) = from {
+        pairs.push((from.descriptor, to));
+    }
+}
+
+// ---- The environment
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn environment(command: &Command) -> Vec<Vec<u8>> {
+    let mut variables = Vec::new();
+    if !command.clear {
+        let mut inherited = env::environment();
+        while let Some(entry) = inherited.next_bytes() {
+            if !is_changed(command, entry) {
+                variables.push(entry.to_vec());
+            }
+        }
+    }
+    for change in command.changes.iter() {
+        if let Some(value) = &change.value {
+            let mut variable = change.name.as_slice().to_vec();
+            variable.push(b'=');
+            variable.extend_from_bytes(value.as_slice());
+            variables.push(variable);
+        }
+    }
+    variables
+}
+
+fn is_changed(command: &Command, entry: &'static [u8]) -> bool {
+    for change in command.changes.iter() {
+        if env::value_in(change.name.as_slice(), entry).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The value of the child's `PATH`, or the folders that glibc takes if it has none.
+fn folders(environment: &[Vec<u8>]) -> &[u8] {
+    for variable in environment {
+        if let Some(value) = variable.as_slice().strip_prefix(b"PATH=") {
+            return value;
+        }
+    }
+    b"/bin:/usr/bin"
+}
+
+// ---- The search
+
+/// Tries one path after the other, as glibc's `execvp` does, but it doesn't give a text without `#!` to a shell.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn search(command: &Command, pairs: &[(u32, u32)]) -> io::Result<Child> {
+    let program = command.program.as_slice();
+    let environment = environment(command);
+    let mut arguments = Vec::new();
+    arguments.push(program.to_vec());
+    for argument in command.arguments.iter() {
+        arguments.push(argument.as_slice().to_vec());
+    }
+    let orders = Orders {
+        path: program,
+        arguments: arguments.as_slice(),
+        environment: environment.as_slice(),
+        folder: match &command.directory {
+            Some(folder) => Some(folder.as_slice()),
+            None => None,
+        },
+        pairs,
+        errors: 0,
+    };
+    if program.is_empty() || program.contains(&b'/') {
+        return try_path(orders).map_err(|failure| failure.error);
+    }
+
+    let mut last = Error::from_raw_os_error(ENOENT);
+    let mut was_denied = false;
+    for folder in folders(environment.as_slice()).split(|byte| *byte == b':') {
+        let mut path = folder.to_vec();
+        if !folder.is_empty() {
+            path.push(b'/');
+        }
+        path.extend_from_bytes(program);
+        if is_missing(path.as_slice()) {
+            continue;
+        }
+
+        match try_path(Orders { path: path.as_slice(), ..orders }) {
+            Ok(child) => return Ok(child),
+            Err(failure) => {
+                if !failure.may_go_on {
+                    return Err(failure.error);
+                }
+                was_denied = was_denied || failure.error.raw_os_error() == Some(EACCES);
+                last = failure.error;
+            }
+        }
+    }
+    Err(if was_denied { Error::from_raw_os_error(EACCES) } else { last })
+}
+
+/// This saves a child for most folders. A relative path means the child's folder, so only the child can tell.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn is_missing(path: &[u8]) -> bool {
+    if path.first() != Some(&b'/') {
+        return false;
+    }
+    match fs::metadata(RefPath::of(path)) {
+        Ok(_) => false,
+        Err(error) => matches!(error.raw_os_error(), Some(ENOENT | ENOTDIR)),
+    }
+}
+
+// ---- The call
+
+#[derive(Drop)]
+struct Failure {
+    error: Error,
+    /// Whether another folder of `PATH` may still have the program.
+    may_go_on: bool,
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Failure {
+        Failure { error, may_go_on: false }
+    }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn try_path(orders: Orders<'_>) -> Result<Child, Failure> {
+    let (reader, writer) = high_pipe()?;
+    let errors = writer.as_raw_fd().cast_unsigned();
+    let Some(block) = block(&Orders { errors, ..orders }) else {
+        return Err(Failure::from(Error::with_message(message!(Other, "the block for a new process moved"))));
+    };
+    let child = start_child(block.as_slice())?;
+    drop(writer);
+
+    let mut report = [0; 8];
+    loop {
+        match io::read(reader.as_raw_fd().cast_unsigned(), &mut report) {
+            Ok(0) => return child.map_err(Failure::from),
+            Ok(8) => break,
+            Ok(_) => return Err(Failure::from(Error::with_message(message!(InvalidData, "a child's report is cut")))),
+            Err(errno) => Error::from_errno(errno).unless_interrupted()?,
+        }
+    }
+    if let Ok(mut child) = child {
+        // The report says what went wrong. If SIGCHLD is ignored, this gives `ECHILD`.
+        let _ = child.wait();
+    }
+    let [a, b, c, d, e, f, g, h] = report;
+    let code = i32::from_le_bytes([a, b, c, d]).wrapping_neg();
+    let step = i32::from_le_bytes([e, f, g, h]);
+    Err(Failure {
+        error: Error::from_raw_os_error(code),
+        may_go_on: step == STARTING && matches!(code, ENOENT | EACCES | ENODEV | ENOTDIR | ETIMEDOUT | ESTALE),
+    })
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn start_child(block: &[u8]) -> io::Result<io::Result<Child>> {
+    let _one = ONE_START.lock();
+    if block.is_empty() {
+        return Err(Error::with_message(message!(Other, "the block for a new process is empty")));
+    }
+    Ok(Child::of(checked(start_process(block))? as u32))
+}
+
+/// The child gets a copy of the memory, and reads there what to do. Any bytes keep this process safe, but only those
+/// of `block` start a program.
+#[partial]
+#[unconfined]
+fn start_process(block: &[u8]) -> isize
+    requires { 0 < length block.now }
+    ensures { specs.linux.Made (specs.linux.request "start_process" [] []) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _. call_named "start_process") this-clauses run }
+{
+    let start = block.as_ptr();
+    let size = block.len();
+    unsafe { intrinsics::start_process(start, size) }
+}

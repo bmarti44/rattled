@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a clause's variable has a name that nothing else has.
+# Changed by the Rattled project: a clause's variable has a name that nothing else has, and `waitid` is `unsafe`.
 
 # Writes src/os/linux.rt and its proofs from the table of signatures. It needs antt on the PATH.
 set -euo pipefail
@@ -302,7 +302,7 @@ add_parameter() {
 
 # ---- The text
 
-unsafety() { case $call in close | close_range | dup2 | dup3) printf 'unsafe ' ;; esac; }
+unsafety() { case $call in close | close_range | dup2 | dup3 | waitid) printf 'unsafe ' ;; esac; }
 
 # Only Signals::new blocks signals, since it knows that no thread has started.
 if_private() { [ $call != rt_sigprocmask_block ] || printf "$1"; }

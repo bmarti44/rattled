@@ -28,7 +28,8 @@
 //! `waitid` may write any bytes as its details, and may tell of a stop and not of an end, so test the code.
 //! `pidfd_send_signal_kill` may kill this program too, and then no `ensures` says anything.
 //!
-//! A call that closes or replaces a descriptor is `unsafe`, since something else may own it.
+//! A call that closes or replaces a descriptor is `unsafe`, since something else may own it. So is `waitid`: it could
+//! collect a child that a `process::Child` owns, whose number Linux may then give to another process.
 //! The one that blocks signals has no public function here. Use `signal::Signals`.
 //!
 //! Nothing here protects a `File`'s descriptor, or 0 to 2. If a call closes or replaces one, later calls on it may
@@ -5501,7 +5502,7 @@ pub fn clock_nanosleep(number_1: u32, number_2: u32, bytes_3: Option<&[u8]>, buf
 
 #[partial]
 #[unconfined]
-pub fn waitid(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>, number_4: u32, buffer_5: Option<&mut [u8]>) -> isize
+pub unsafe fn waitid(number_1: u32, number_2: u32, buffer_3: Option<&mut [u8]>, number_4: u32, buffer_5: Option<&mut [u8]>) -> isize
     requires buffer_3 { elim buffer_3 [ Some it ↦ length it.old ≡ 28 | None ↦ ⊤ ] }
     requires buffer_5 { elim buffer_5 [ Some it ↦ length it.old ≡ 144 | None ↦ ⊤ ] }
     requires may_pass { specs.linux.may_pass "waitid" [ number_1, number_2, specs.linux.flag buffer_3, number_4, specs.linux.flag buffer_5 ] ≡ true }

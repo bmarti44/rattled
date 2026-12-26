@@ -1,0 +1,282 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: contracts, the start itself, and no getters yet.
+
+//! A program to run, built up as Rust's `Command` is.
+
+use crate::ffi::AsOsStr;
+use crate::fs::AsPath;
+use crate::io::{self, Error, message};
+use crate::process::child::Child;
+use crate::process::starting;
+use crate::process::status::ExitStatus;
+use crate::slice::ToVec;
+use crate::vec::Vec;
+
+/// What a child's standard stream is joined to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Joined {
+    /// The parent's own stream.
+    Inherit,
+    /// `/dev/null`.
+    Null,
+    /// A pipe, of which the parent keeps the other end.
+    Piped,
+}
+
+/// How to set up one of a child's standard streams.
+#[derive(Drop)]
+pub struct Stdio(pub(crate) Joined);
+
+impl Stdio {
+    /// The parent gets one end of a new pipe.
+    pub fn piped() -> Stdio
+        ensures { result.field-0 ≡ specs.processes.Joined.Piped }
+    {
+        Stdio(Joined::Piped)
+    }
+
+    /// The child uses the parent's stream.
+    pub fn inherit() -> Stdio
+        ensures { result.field-0 ≡ specs.processes.Joined.Inherit }
+    {
+        Stdio(Joined::Inherit)
+    }
+
+    /// The child reads nothing from this, or its writes go nowhere.
+    pub fn null() -> Stdio
+        ensures { result.field-0 ≡ specs.processes.Joined.Null }
+    {
+        Stdio(Joined::Null)
+    }
+}
+
+/// What a finished program wrote, and how it ended.
+#[derive(Clone, PartialEq, Eq, Drop)]
+pub struct Output {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// A change to the environment that the child gets.
+#[derive(Drop)]
+pub(super) struct Change {
+    pub(super) name: Vec<u8>,
+    /// `None` takes the variable away.
+    pub(super) value: Option<Vec<u8>>,
+}
+
+/// A program, its arguments, its environment, its folder and its standard streams.
+///
+/// A program without a `/` is looked for in the folders that `PATH` names in the child's environment, or in `/bin`
+/// and `/usr/bin` if that has none. It isn't given to a shell, even if it is a text without `#!`.
+///
+/// No contract says which program runs. While one starts, no other thread may be reading or writing by a direct
+/// transfer. A file has those if it was opened with `O_DIRECT`, or if its file system doesn't cache, as 9p by default.
+#[derive(Drop)]
+pub struct Command {
+    pub(super) program: Vec<u8>,
+    pub(super) arguments: Vec<Vec<u8>>,
+    /// Each name is there once.
+    pub(super) changes: Vec<Change>,
+    /// Whether the parent's environment is left out.
+    pub(super) clear: bool,
+    pub(super) directory: Option<Vec<u8>>,
+    pub(super) input: Option<Joined>,
+    pub(super) output: Option<Joined>,
+    pub(super) errors: Option<Joined>,
+}
+
+impl Command {
+    #[partial]
+    pub fn new<S: AsOsStr + Drop>(program: S) -> Command
+        ensures {
+            (bytes : List ℕ) × S-AsOsStr.as_ref_gives program bytes × (result ≡ specs.processes.plain bytes)
+        }
+    {
+        Command {
+            program: program.as_ref().bytes.to_vec(),
+            arguments: Vec::new(),
+            changes: Vec::new(),
+            clear: false,
+            directory: None,
+            input: None,
+            output: None,
+            errors: None,
+        }
+    }
+
+    #[partial]
+    pub fn arg<S: AsOsStr + Drop>(&mut self, argument: S) -> &mut Command
+        ensures {
+            (bytes : List ℕ) × S-AsOsStr.as_ref_gives argument bytes
+            × (result.old ≡ record self.old { arguments = self.old.arguments ++ [ bytes ] })
+            × (self.new ≡ result.new)
+        }
+    {
+        self.arguments.push(argument.as_ref().bytes.to_vec());
+        self
+    }
+
+    #[partial]
+    pub fn args<I, S>(&mut self, arguments: I) -> &mut Command
+    where
+        I: IntoIterator<Item = S> + Drop,
+        I::IntoIter: Drop,
+        S: AsOsStr + Drop,
+    {
+        for argument in arguments {
+            self.arg(argument);
+        }
+        self
+    }
+
+    /// Sets a variable, or replaces what an earlier call set.
+    #[partial]
+    pub fn env<K: AsOsStr + Drop, V: AsOsStr + Drop>(&mut self, name: K, value: V) -> &mut Command
+        ensures { (result.old ≡ record self.old { changes = result.old.changes }) × (self.new ≡ result.new) }
+    {
+        let value = value.as_ref().bytes.to_vec();
+        self.change(name.as_ref().bytes, Some(value));
+        self
+    }
+
+    #[partial]
+    pub fn envs<I, K, V>(&mut self, variables: I) -> &mut Command
+    where
+        I: IntoIterator<Item = (K, V)> + Drop,
+        I::IntoIter: Drop,
+        K: AsOsStr + Drop,
+        V: AsOsStr + Drop,
+    {
+        for (name, value) in variables {
+            self.env(name, value);
+        }
+        self
+    }
+
+    /// The child doesn't get this variable, even if the parent has it.
+    #[partial]
+    pub fn env_remove<K: AsOsStr + Drop>(&mut self, name: K) -> &mut Command
+        ensures { (result.old ≡ record self.old { changes = result.old.changes }) × (self.new ≡ result.new) }
+    {
+        self.change(name.as_ref().bytes, None);
+        self
+    }
+
+    /// The child gets only the variables that `env` sets after this.
+    pub fn env_clear(&mut self) -> &mut Command
+        ensures { (result.old ≡ record self.old { changes = []; clear = true }) × (self.new ≡ result.new) }
+    {
+        self.changes = Vec::new();
+        self.clear = true;
+        self
+    }
+
+    #[partial]
+    fn change(&mut self, name: &[u8], value: Option<Vec<u8>>)
+        ensures { self.new ≡ record self.old { changes = self.new.changes } }
+    {
+        for change in self.changes.iter_mut() {
+            if change.name.as_slice() == name {
+                change.value = value;
+                return;
+            }
+        }
+        self.changes.push(Change { name: name.to_vec(), value });
+    }
+
+    /// The folder that the child starts in. A program or a folder of `PATH` that is a relative path is looked for
+    /// from there.
+    #[partial]
+    pub fn current_dir<P: AsPath + Drop>(&mut self, directory: P) -> &mut Command
+        ensures {
+            (result.old ≡ record self.old { directory = Some (P-AsPath.text directory) }) × (self.new ≡ result.new)
+        }
+    {
+        self.directory = Some(directory.to_path());
+        self
+    }
+
+    pub fn stdin(&mut self, stream: Stdio) -> &mut Command
+        ensures { (result.old ≡ record self.old { input = Some stream.field-0 }) × (self.new ≡ result.new) }
+    {
+        self.input = Some(stream.0);
+        self
+    }
+
+    pub fn stdout(&mut self, stream: Stdio) -> &mut Command
+        ensures { (result.old ≡ record self.old { output = Some stream.field-0 }) × (self.new ≡ result.new) }
+    {
+        self.output = Some(stream.0);
+        self
+    }
+
+    pub fn stderr(&mut self, stream: Stdio) -> &mut Command
+        ensures { (result.old ≡ record self.old { errors = Some stream.field-0 }) × (self.new ≡ result.new) }
+    {
+        self.errors = Some(stream.0);
+        self
+    }
+
+    /// Starts the program. A stream that wasn't set is the parent's.
+    ///
+    /// `Ok` only says that a child was made and reported no error. A signal may have ended it before it became
+    /// the program, and `Child::wait` then tells which.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn spawn(&mut self) -> io::Result<Child>
+        ensures same { self.new ≡ self.old }
+        ensures pipes { elim result [ Ok child ↦ specs.processes.HasPipes self.old child | Err _ ↦ ⊤ ] }
+    {
+        starting::start(self, Joined::Inherit, Joined::Inherit)
+    }
+
+    /// Runs the program to its end, and gives what it wrote to its standard output and error. If they weren't set,
+    /// those two are pipes, and the input is `/dev/null`.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn output(&mut self) -> io::Result<Output>
+        ensures { self.new ≡ self.old }
+    {
+        starting::start(self, Joined::Null, Joined::Piped)?.wait_with_output()
+    }
+
+    /// Runs the program to its end. A stream that wasn't set is the parent's.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn status(&mut self) -> io::Result<ExitStatus>
+        ensures { self.new ≡ self.old }
+    {
+        starting::start(self, Joined::Inherit, Joined::Inherit)?.wait()
+    }
+
+    /// Linux takes a string up to its first zero, so with a zero inside it another program could start.
+    pub(super) fn check(&self) -> io::Result<()> {
+        let mut bad = has_zero(self.program.as_slice());
+        for argument in self.arguments.iter() {
+            bad = bad || has_zero(argument.as_slice());
+        }
+        for change in self.changes.iter() {
+            bad = bad || has_zero(change.name.as_slice());
+            if let Some(value) = &change.value {
+                bad = bad || has_zero(value.as_slice());
+            }
+        }
+        if let Some(directory) = &self.directory {
+            bad = bad || has_zero(directory.as_slice());
+        }
+        if bad {
+            return Err(Error::with_message(message!(InvalidInput, "nul byte found in provided data")));
+        }
+        Ok(())
+    }
+}
+
+fn has_zero(bytes: &[u8]) -> bool {
+    bytes.contains(&0)
+}

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Starting` uses the steps for sent slices, so they are public.
 
 -- One rule for every wrapper: a system call on any number of borrowed slices.
 from RattleGenerated.Prelude use ThisTarget
@@ -277,7 +278,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ ⦃slic
       AllSpelled (map (as_passed sent_bytes) these) sent
       × (all_sent (map (as_passed sent_bytes) these) sent ≡ map sent_bytes these)
 
-  open_shared : (τ : Token) (these : List Lent)
+  pub open_shared : (τ : Token) (these : List Lent)
       → AllOutlive τ.lifetime these
       → all_shared these ∗ alive τ
         ⇛ exists λ (z : (sent : ℕ → Sent) × AreSent these sent).
@@ -300,7 +301,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ ⦃slic
     finish [ "bytes", "opened", "others" ]
         (choosing _ (pushed one z.0, ((refl, xs.2, z.1.0), ap (sent_bytes it ∷◌) z.1.1)) itself)
 
-  close_shared : (τ : Token) (these : List Lent) (sent : ℕ → Sent)
+  pub close_shared : (τ : Token) (these : List Lent) (sent : ℕ → Sent)
       → outgoing (map (as_passed sent_bytes) these) sent ∗ opened_shared τ these sent ⇛ alive τ
   close_shared _ [] _ = entailed (second _)
   close_shared τ (it ∷ rest) sent = by do
@@ -509,7 +510,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ ⦃slic
 
   -- ---- The call
 
-  shifted : {P Q : Assertion} → P ⇛ Q → P ⊢ shift Q
+  pub shifted : {P Q : Assertion} → P ⇛ Q → P ⊢ shift Q
   shifted step = shifts _ _ λ _ _. in_left _ (in_left _ step)
 
   record Opened (these : List (Role × Lent)) (parameters : List Parameter) : Type 0 where
