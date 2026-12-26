@@ -1,0 +1,265 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How ARM64 Linux goes from Rattle's code to C's and back.
+//!
+//! Rattle's stack pointer is X4, and C's is SP. Both use one stack, so each side starts below what the
+//! other has there. While Rattle's code runs, SP lies far below X4, since Linux puts a signal handler's
+//! frame below SP, and that code doesn't move it.
+//!
+//! [C keeps X19 to X29](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst#general-purpose-registers),
+//! SP and the lower halves of V8 to V15. Rattle's code uses none of these but X19 to X27, and only as
+//! it calls Linux or C. So a function that C calls saves X19 to X30, and a call of C keeps there what
+//! Rattle's callers want back: `rbx`, `rsp`, `rbp` and `r12` to `r15`, which are X3, X4, X5 and X12 to
+//! X15.
+//!
+//! What C has in registers and on the stack crosses the border in a *block*, from its lowest address:
+//!
+//! | Bytes | What they have |
+//! | --- | --- |
+//! | 0 to 64 | X0 to X7, for arguments and a result |
+//! | 64 to 72 | X8, the address for a large result |
+//! | 80 to 144 | D0 to D7, for arguments and a result |
+//! | 144 to 240 | X19 to X30, if C is the caller |
+//! | from 240 | C's arguments on the stack |
+
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+
+use crate::kernel;
+use assembler::Assembler;
+use assembler::Instruction::{JumpIndirect, Ret};
+use assembler::Register::R11;
+use assembler::RelativeOp::{Call, LoadAddress};
+use object::Symbol;
+
+/// How many bytes a call of a symbol takes.
+pub const CALL_BYTES: u32 = 24;
+
+/// Whether an adapter puts C's arguments in a block, and finds them in one.
+pub const HAS_BLOCK: bool = true;
+
+/// How much of a block comes before C's arguments on the stack. It is a multiple of 16, as SP has to be.
+pub const BLOCK_BYTES: u64 = 240;
+
+/// Where a block has X8, and D0.
+pub const RESULT_ADDRESS: u64 = 64;
+
+pub const FLOATS: u64 = 80;
+
+/// Keeps `rbx`, `rbp`, `r12` to `r15`, `rsp` and SP, and takes the function's address from `r11`.
+const KEEP: &[u32] = &[
+    0xAA03_03F3, // mov x19, x3
+    0xAA05_03F4, // mov x20, x5
+    0xAA0C_03F5, // mov x21, x12
+    0xAA0D_03F6, // mov x22, x13
+    0xAA0E_03F7, // mov x23, x14
+    0xAA0F_03F8, // mov x24, x15
+    0xAA04_03F9, // mov x25, x4
+    0x9100_03FA, // mov x26, sp
+    0xAA0B_03F0, // mov x16, x11
+];
+
+/// Calls it with `rdi`, `rsi`, `rdx` and `rcx`, just below our stack.
+const CALL_WITH_FOUR: &[u32] = &[
+    0xAA01_03E3, // mov x3, x1
+    0xAA06_03E1, // mov x1, x6
+    0xAA07_03E0, // mov x0, x7
+    0x927C_EC9F, // and sp, x4, #-16
+    0xD63F_0200, // blr x16
+];
+
+/// Calls it with the block at `rsp`. SP moves last, since a signal may overwrite what is below it.
+const CALL_WITH_BLOCK: &[u32] = &[
+    0xAA04_03F1, // mov x17, x4
+    0x6D45_0620, // ldp d0, d1, [x17, #80]
+    0x6D46_0E22, // ldp d2, d3, [x17, #96]
+    0x6D47_1624, // ldp d4, d5, [x17, #112]
+    0x6D48_1E26, // ldp d6, d7, [x17, #128]
+    0xF940_2228, // ldr x8, [x17, #64]
+    0xA943_1E26, // ldp x6, x7, [x17, #48]
+    0xA942_1624, // ldp x4, x5, [x17, #32]
+    0xA941_0E22, // ldp x2, x3, [x17, #16]
+    0xA940_0620, // ldp x0, x1, [x17]
+    0x9103_C23F, // add sp, x17, #240
+    0xD63F_0200, // blr x16
+];
+
+/// Undoes `KEEP`, SP first.
+const RESTORE: &[u32] = &[
+    0x9100_035F, // mov sp, x26
+    0xAA19_03E4, // mov x4, x25
+    0xAA13_03E3, // mov x3, x19
+    0xAA14_03E5, // mov x5, x20
+    0xAA15_03EC, // mov x12, x21
+    0xAA16_03ED, // mov x13, x22
+    0xAA17_03EE, // mov x14, x23
+    0xAA18_03EF, // mov x15, x24
+];
+
+/// Puts C's result in the block at `rsp`. No result has more than four floats.
+const SAVE_RESULT: &[u32] = &[
+    0xA900_0480, // stp x0, x1, [x4]
+    0x6D05_0480, // stp d0, d1, [x4, #80]
+    0x6D06_0C82, // stp d2, d3, [x4, #96]
+];
+
+/// Makes the block of a function that C calls, and puts `rsp` there. C's first two arguments go in `rdi`
+/// and `rsi` too.
+const OPEN_BLOCK: &[u32] = &[
+    0xD103_C3FF, // sub sp, sp, #240
+    0xA900_07E0, // stp x0, x1, [sp]
+    0xA901_0FE2, // stp x2, x3, [sp, #16]
+    0xA902_17E4, // stp x4, x5, [sp, #32]
+    0xA903_1FE6, // stp x6, x7, [sp, #48]
+    0xF900_23E8, // str x8, [sp, #64]
+    0x6D05_07E0, // stp d0, d1, [sp, #80]
+    0x6D06_0FE2, // stp d2, d3, [sp, #96]
+    0x6D07_17E4, // stp d4, d5, [sp, #112]
+    0x6D08_1FE6, // stp d6, d7, [sp, #128]
+    0xA909_53F3, // stp x19, x20, [sp, #144]
+    0xA90A_5BF5, // stp x21, x22, [sp, #160]
+    0xA90B_63F7, // stp x23, x24, [sp, #176]
+    0xA90C_6BF9, // stp x25, x26, [sp, #192]
+    0xA90D_73FB, // stp x27, x28, [sp, #208]
+    0xA90E_7BFD, // stp x29, x30, [sp, #224]
+    0x9103_83FD, // add x29, sp, #224      a frame's record, for debuggers
+    0xAA00_03E7, // mov x7, x0
+    0xAA01_03E6, // mov x6, x1
+    0x9100_03E4, // mov x4, sp
+    0xD110_03FF, // sub sp, sp, #1024
+];
+
+/// Puts `rax` in the block at `rsp`.
+const SAVE_WORD: &[u32] = &[0xF900_0080]; // str x0, [x4]
+
+/// Returns to C with the result that the block at `rsp` has.
+const CLOSE_BLOCK: &[u32] = &[
+    0x9100_009F, // mov sp, x4
+    0xA940_07E0, // ldp x0, x1, [sp]
+    0x6D45_07E0, // ldp d0, d1, [sp, #80]
+    0x6D46_0FE2, // ldp d2, d3, [sp, #96]
+    0xA949_53F3, // ldp x19, x20, [sp, #144]
+    0xA94A_5BF5, // ldp x21, x22, [sp, #160]
+    0xA94B_63F7, // ldp x23, x24, [sp, #176]
+    0xA94C_6BF9, // ldp x25, x26, [sp, #192]
+    0xA94D_73FB, // ldp x27, x28, [sp, #208]
+    0xA94E_7BFD, // ldp x29, x30, [sp, #224]
+    0x9103_C3FF, // add sp, sp, #240
+    0xD65F_03C0, // ret
+];
+
+const RETURN_TO_C: &[u32] = &[0xD65F_03C0]; // ret
+
+/// The routines that have no frame use at most 16 bytes below the limit, and the red zone 128.
+const BELOW_LIMIT: &[u32] = &[
+    0xD110_01F0, // sub x16, x15, #1024
+    0x927C_EE1F, // and sp, x16, #-16
+];
+
+const BELOW_STACK: &[u32] = &[
+    0xD110_0090, // sub x16, x4, #1024
+    0x927C_EE1F, // and sp, x16, #-16
+];
+
+/// Calls a C function with up to four arguments, in `rdi`, `rsi`, `rdx` and `rcx`. Its result is in
+/// `rax`. This keeps `rbx`, `rsp`, `rbp` and `r12` to `r15`.
+pub fn call_c(asm: &mut Assembler, function: Symbol)
+    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+{
+    asm.refer(LoadAddress(R11), function);
+    append(asm, KEEP);
+    append(asm, CALL_WITH_FOUR);
+    append(asm, RESTORE);
+}
+
+/// Goes on in a C function with such arguments, which returns to our caller.
+pub fn jump_to_c(asm: &mut Assembler, function: Symbol)
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
+{
+    call_c(asm, function);
+    asm.emit(Ret);
+}
+
+/// Calls the C function at `r11`. An adapter has put its arguments in a block at `rsp`, and finds the
+/// result there.
+pub fn call_pointer(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (256 * SIZE_FACTOR) }
+{
+    append(asm, KEEP);
+    append(asm, CALL_WITH_BLOCK);
+    append(asm, RESTORE);
+    append(asm, SAVE_RESULT);
+}
+
+/// Goes on in the C function at `r11`, with the arguments that C's code gave.
+pub fn jump_to_pointer(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+{
+    asm.emit(JumpIndirect(R11));
+}
+
+/// The start of a function that C calls. `routine` readies the thread, and calls what follows this with
+/// `r10` at the block, where that leaves the result.
+pub fn enter(asm: &mut Assembler, routine: Symbol)
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    let body = asm.new_label();
+
+    append(asm, OPEN_BLOCK);
+    asm.jump(LoadAddress(R11), body.label());
+    asm.refer(Call, routine);
+    append(asm, CLOSE_BLOCK);
+    asm.bind(body);
+}
+
+/// The start of a routine that C calls with up to two arguments. What follows this is called as Rattle's
+/// code is, with those in `rdi` and `rsi`, and returns a word in `rax`.
+pub fn from_c(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    let body = asm.new_label();
+
+    append(asm, OPEN_BLOCK);
+    asm.jump(Call, body.label());
+    append(asm, SAVE_WORD);
+    append(asm, CLOSE_BLOCK);
+    asm.bind(body);
+}
+
+/// The whole of a C function that does nothing.
+pub fn return_to_c(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+{
+    append(asm, RETURN_TO_C);
+}
+
+/// Has signals handled below all of the stack whose limit is in `r15`, in the room that foreign code can
+/// count on.
+pub fn leave_stack_to_us(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
+{
+    append(asm, BELOW_LIMIT);
+}
+
+/// The same where the limit isn't known. We may use 1024 bytes below `rsp` until that changes.
+pub fn leave_some_to_us(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
+{
+    append(asm, BELOW_STACK);
+}
+
+/// Calls Linux with all arguments in place.
+pub fn call_linux(asm: &mut Assembler, number: u16)
+    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
+{
+    kernel::call(asm, number);
+}
+
+/// All rows above are shorter than 32 words.
+fn append(asm: &mut Assembler, words: &[u32])
+    requires { length words.now < 32 }
+    ensures settles { SettlesWithin asm.old asm.new (4 * length words.now) }
+{
+    asm.append(&kernel::code(words));
+}

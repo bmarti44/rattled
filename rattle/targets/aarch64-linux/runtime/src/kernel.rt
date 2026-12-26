@@ -303,9 +303,6 @@ const TIMEOUT: &[u32] = &[
 const COPY_PROCESS: &[u32] =
     &[0xD280_0220, 0xD280_0001, 0xD280_0002, 0xD280_0003, 0xD280_0004];
 
-/// No program may have foreign code yet, whose calling convention is another here.
-pub const HAS_FOREIGN_CODE: bool = false;
-
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = false;
 
@@ -450,7 +447,7 @@ fn code_for(answer: Answer) -> Code
     code(words.as_slice())
 }
 
-fn code(words: &[u32]) -> Code
+pub fn code(words: &[u32]) -> Code
     ensures { length result.bytes ≡ 4 * length words.now }
 {
     let mut bytes = Vec::with_capacity(words.len());

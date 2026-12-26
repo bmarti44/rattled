@@ -9,7 +9,7 @@ ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 
 use assembler::Assembler;
-use assembler::Instruction::{CallIndirect, JumpIndirect, Mov, Relative, Syscall};
+use assembler::Instruction::{CallIndirect, JumpIndirect, Mov, Relative, Ret, Syscall};
 use assembler::Register::{R11, Rax};
 use assembler::RelativeOp::{Call, Jump, LoadAddress};
 use assembler::Source::Imm;
@@ -17,6 +17,12 @@ use object::Symbol;
 
 /// How many bytes a call of a symbol takes.
 pub const CALL_BYTES: u32 = 5;
+
+/// Whether an adapter puts C's arguments in a block, and finds them in one. Here they go to their places.
+pub const HAS_BLOCK: bool = false;
+
+/// How much of a block comes before C's arguments on the stack.
+pub const BLOCK_BYTES: u64 = 0;
 
 /// A jump takes as many.
 const JUMP_BYTES: u32 = 5;
@@ -69,6 +75,33 @@ pub fn enter(asm: &mut Assembler, routine: Symbol)
 {
     asm.emit(Relative(LoadAddress(R11), JUMP_BYTES));
     asm.refer(Jump, routine);
+}
+
+/// The start of a routine that C calls with up to two arguments. What follows this is called as Rattle's
+/// code is, with those in `rdi` and `rsi`, and returns a word in `rax`.
+pub fn from_c(_asm: &mut Assembler)
+    ensures settles { SettlesWithin _asm.old _asm.new 0 }
+{
+}
+
+/// The whole of a C function that does nothing.
+pub fn return_to_c(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+{
+    asm.emit(Ret);
+}
+
+/// Has signals handled below all of the stack whose limit is in `r15`. Here that is below `rsp`, and so
+/// below all that we have on the stack.
+pub fn leave_stack_to_us(_asm: &mut Assembler)
+    ensures settles { SettlesWithin _asm.old _asm.new 0 }
+{
+}
+
+/// The same where the limit isn't known.
+pub fn leave_some_to_us(_asm: &mut Assembler)
+    ensures settles { SettlesWithin _asm.old _asm.new 0 }
+{
 }
 
 /// Calls Linux with everything in place, the number in `rax` too.
