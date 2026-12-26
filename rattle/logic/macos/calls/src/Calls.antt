@@ -1,10 +1,17 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what `nanosleep` and `fcntl_getpath` leave, a child's end and its kill, and no flags by `fcntl`.
 
 -- The functions of macOS's library, libSystem, that a program may call. Apple keeps these the same
 -- from one macOS to the next, and not the kernel's own numbers.
 --
 -- **This file is trusted.** It says what macOS does with a program's memory, and what it may answer.
--- `tests/headers.py` compares each row with Apple's headers.
+-- `tests/headers.py` compares each row with Apple's headers for arm64, also how many arguments come
+-- before C's `...`, and `tests/facts.c` tries what the headers don't say.
+--
+-- A function answers -1 and sets `errno` if it fails. The runtime makes minus that number of it.
+--
+-- They run on the thread's own stack, at SP, and not on the program's. So a program whose stack is nearly full can
+-- still call them. The theorem assumes that none uses more than 16 KiB there, as Apple promises nothing.
 
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
@@ -69,6 +76,7 @@ fills size = Kind.output (bytes_by size) true
 abbrev takes : (size : ℕ) → Kind
 takes size = Kind.input (bytes_by size) false
 
+-- It may leave some of these bytes as they were, also if it succeeds.
 abbrev gives : (size : ℕ) → Kind
 gives size = Kind.output (bytes_by size) false
 
@@ -78,11 +86,19 @@ takes_struct size = Kind.input (Extent.fixed size) false
 abbrev gives_struct : (size : ℕ) → Kind
 gives_struct size = Kind.output (Extent.fixed size) true
 
+-- The same for a fixed size. The pointer may be null.
+abbrev gives_part : (size : ℕ) → Kind
+gives_part size = Kind.output (Extent.fixed size) false
+
 abbrev address_room : Kind
 address_room = Kind.output (Extent.fixed socket_room) false
 
 abbrev address_size : Kind
 address_size = Kind.updated (Extent.fixed 4) (size_of_room socket_room)
+
+-- One process, by its number. 0 and the negative ones, which wrap here, name groups, or every process.
+abbrev one_process : Test
+one_process = Test.both (Test.at_least 0 1) (Test.at_most 0 0x7fff_ffff)
 
 abbrev is : String → Result → List Kind → Test → Row
 is name result kinds test = record {
@@ -133,6 +149,7 @@ rows = [
   simple "fsync" Result.zero [ int ],
   simple "ftruncate" Result.zero [ int, long ],
   is "flock" Result.zero [ int, int ] (Test.has_only_bits 1 15),
+  -- A mode has 16 bits, and macOS ignores the rest.
   simple "fchmod" Result.zero [ int, int ],
   simple "fchmodat" Result.zero [ int, path, int, int ],
   simple "fchown" Result.zero [ int, int, int ],
@@ -156,18 +173,22 @@ rows = [
   control "fcntl_getfd" 1 Result.small [],
   control "fcntl_setfd" 2 Result.zero [ int ],
   control "fcntl_getfl" 3 Result.small [],
-  control "fcntl_setfl" 4 Result.zero [ int ],
-  control "fcntl_getpath" 50 Result.zero [ gives_struct 1024 ],
+  -- `F_SETFL` isn't here, since its `O_ASYNC` asks a terminal for signals.
+  -- It writes the path and its zero, and nothing after that.
+  control "fcntl_getpath" 50 Result.zero [ gives_part 1024 ],
   control "fcntl_fullfsync" 51 Result.zero [],
   control "fcntl_dupfd_cloexec" 67 Result.small [ int ],
   device "ioctl_tiocgeta" 0x4048_7413 Result.zero [ gives_struct 72 ],
   device "ioctl_fionbio" 0x8004_667e Result.zero [ takes_struct 4 ],
   simple "pipe" Result.zero [ gives_struct 8 ],
-  -- `COPYFILE_DATA` with no state, which copies the data from the first file's position on.
+  -- `COPYFILE_DATA` with no state. It copies the data from the first file's position on to the second's
+  -- position, and then cuts the second file to as many bytes as it copied, wherever they lie. So both
+  -- positions have to be 0 for a true copy.
   record (is "fcopyfile_data" Result.zero [ int, int, long, int ] (Test.has_command 2 [ 0, 8 ])) {
     symbol = "fcopyfile";
   },
   is "poll" Result.small [ Kind.updated (Extent.items 1 8) poll_entries, int, int ] (Test.at_most 0 1024),
+  -- A filter for a Mach port can't receive a message here, which would write to memory.
   simple "kqueue" Result.small [],
   simple "kevent" Result.small [ int, Kind.input (Extent.items 2 32) false, int,
       Kind.output (Extent.items 4 32) true, int, takes_struct 16 ],
@@ -214,13 +235,25 @@ rows = [
   -- The system
   is "getentropy" Result.zero [ gives 1, long ] (Test.at_most 1 256),
   is "clock_gettime" Result.zero [ int, gives_struct 16 ] (Test.at_most 0 16),
-  is "nanosleep" Result.zero [ takes_struct 16, gives_struct 16 ] (Test.at_least 0 1),
+  -- It gives the time that was left only if a signal ended it.
+  is "nanosleep" Result.zero [ takes_struct 16, gives_part 16 ] (Test.at_least 0 1),
   simple "getpid" Result.small [],
   simple "getuid" Result.unsigned [],
   is "sysconf" Result.wide [ int ] (Test.has_command 0 [ 58 ]),
-  -- The path of a process's executable. It answers 0 if it fails.
+  -- The path of a process's executable. It answers 0 if it fails, and not -1.
   simple "proc_pidpath" Result.small [ int, fills 2, int ],
-  -- `SIG_BLOCK`, with no old set. macOS's `sigset_t` is 32 bits.
+  -- It waits for the end of one child, and then collects it. With `WNOHANG`, the only option here, it
+  -- answers 0 and writes nothing if the child still runs. If the child has asked to be traced, it also
+  -- tells of a stop, and doesn't collect it. `waitid` would tell of every stop.
+  is "waitpid" Result.small [ int, gives_part 4, int ]
+      (Test.both one_process (Test.both (Test.at_least 1 1) (Test.has_only_bits 2 1))),
+  -- `SIGKILL` and nothing else. If the process is the program itself, the signal is like one from
+  -- outside, which may come at any time.
+  record (is "kill_sigkill" Result.zero [ int, int ] (Test.both (Test.has_command 1 [ 9 ]) one_process)) {
+    symbol = "kill";
+  },
+  -- `SIG_BLOCK`, with no old set. macOS's `sigset_t` is 32 bits. It blocks them in every thread.
+  -- `SystemCalls.may_start` says which signals.
   record (is "sigprocmask_block" Result.zero [ int, takes_struct 4, long ] (
       Test.both (Test.has_command 0 [ 1 ]) (Test.at_most 2 0))) { symbol = "sigprocmask" },
 ]
@@ -237,6 +270,7 @@ listing = [
   simple "recvmsg" Result.wide [ int, Kind.output (Extent.fixed 48) false, int ],
 ]
 
--- Every function that a program may call, but `report` and `exit`, which the runtime makes itself.
+-- Every function that a program may call, but `report`, `exit` and `start_process`, which the runtime
+-- makes itself.
 abbrev pub every_row : List Row
 every_row = rows ++ listing
