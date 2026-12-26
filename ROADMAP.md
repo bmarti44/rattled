@@ -7,14 +7,14 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 **Phase 3: no silent failures, and memory safe by default.**
 
 - [x] 1. The community's fixes for what blocks 1.0
-- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, need `unsafe` where only a proof can tell, and say so when stack or memory runs out. Unsafe code and contracts need a proof, or a line that says there is none. Left: two ways past the compiler's own checks in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) (`F24`, `F25`)
+- [x] 2. Builds without proofs: they check indexes, overflow, division and casts, need `unsafe` where only a proof can tell, and say so when stack or memory runs out. Unsafe code and contracts need a proof, or a line that says there is none. Two limits of that are stated under [what `unsafe` code may rely on](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) (`F24`, `F29`)
 - [x] 3. Safe defaults
-- [ ] 4. The other rows that are open and silent
-- [ ] 5. No verdict that says too much
-- [ ] 6. No contract that says less than it seems to
+- [ ] 4. The other rows that were open and silent. None of them is left in [the known problems](docs/KNOWN_PROBLEMS.md), but two later findings are being fixed: the library's file functions drop a path that they were given before Linux has read it, and nobody refuses a type whose fields need `'static` and don't get it
+- [x] 5. No verdict that says too much
+- [x] 6. No contract that says less than it seems to
 - [x] 7. The library's locks, in many orders of their threads
 
-**Next step:** a fourth batch, on the 26 rows that [the known problems](docs/KNOWN_PROBLEMS.md) still list as open and silent: those two, ten differences in how the compiler guesses types, and fourteen texts that AnTT can read in two ways. Then the exit test, and Astra's review. Phase 4 is being prepared meanwhile.
+**Next step:** those two fixes, then the exit test, a full night of random programs that finds nothing new, and Astra's review until no medium, high or critical issue is open. Then Phase 4, whose parts are mostly tried: a release that two machines built to the same bytes, its installer on two systems, and upstream's independent recheck with both kernels. Parts of Phase 5 that stand alone are being built meanwhile.
 
 [Phase 2](#phase-2-fast-answers-that-agents-can-trust) waits for a week of random tests. A night needs 300,000 comparisons, and seven nights have to show that this number is right. Then Astra reviews it a last time. The exit test has passed. Planted compiler bugs ([1](https://github.com/bmarti44/rattled/actions/runs/51262603006), [2](https://github.com/bmarti44/rattled/actions/runs/51262602717)) and a [false contract](https://github.com/bmarti44/rattled/actions/runs/51262603432) failed the tests, `./dev merge` refused that contract until a judge had said why, and `tools/ci/get-compiler` refuses a compiler that isn't the one published for the commit. Three fresh agents each found their bug within two minutes and fixed it without a wrong attempt, two of them with upstream's own line. After that they waited for GitHub: 4 to 14 minutes for the tests that they named, and 27 and 36 where the proof of a whole compiler crate was among them. So one answer missed the aim of 30 minutes, beside a full run of ours.
 
