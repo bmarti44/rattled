@@ -545,6 +545,24 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ ⦃slic
     finish [ "ready", "sent", "filled" ] (
         choosing _ (record { shared = ins.0; old = outs.0; are_sent = ins.1; arrays = outs.1; apart = apart }) itself)
 
+  -- The same right, beside something that the call leaves alone.
+  abbrev pub holding {ℓ} : Assertion → Right {ℓ} → Right {ℓ}
+  holding H why = record {
+    before = why.before ∗ H;
+    after = λ call. why.after call ∗ H;
+    MayHear = why.MayHear;
+    asks = λ thread asked events. by do
+        begin [ "state", "right", "held" ]
+        update [ "state", "right" ] [ "state", "right" ] (why.asks thread asked events)
+        finish [ "state", "right", "held" ] itself
+    ;
+    hears = λ thread call events may. by do
+        begin [ "state", "right", "held" ]
+        update [ "state", "right" ] [ "state", "right" ] (why.hears thread call events may)
+        finish [ "state", "right", "held" ] itself
+    ;
+  }
+
   pub lending_with {ℓ} : {c : Claim} {name : String} {F : Assertion}
       (can : CanCall name (named name)) (τ : Token) (why : Right {ℓ}) (operands : List Value)
       ⦃allowed : Allows c.fold (system_call name operands)⦄ (numbers : List ℕ)
