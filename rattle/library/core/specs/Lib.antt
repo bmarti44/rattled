@@ -57,6 +57,7 @@ pub use Rattle.core.specs.Unsafe.Cell as cell
 pub use Rattle.core.specs.Text.Char as char
 pub use Rattle.core.specs.Traits.Clone as clone
 pub use Rattle.core.specs.Traits.Cmp as cmp
+pub use Rattle.core.specs.Traits.Loose as loose
 pub use Rattle.core.specs.Numbers.Decimal as decimal
 pub use Rattle.core.specs.Objects.DynGuard as dyn_guard
 pub use Rattle.core.specs.Numbers.Elementary as elementary

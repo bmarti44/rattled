@@ -161,6 +161,8 @@ impl<T: LooseHash> LooseHash for Reverse<T> {
 // ---- Slices
 
 impl<'b, T: LoosePartialEq<U>, U> LoosePartialEq<&'b [U]> for &[T] {
+    ghost eq = { specs.loose.of_slices T-LoosePartialEq.eq };
+
     fn eq(&self, other: &&'b [U]) -> bool {
         are_equal(*self, *other)
     }
@@ -212,7 +214,9 @@ impl<T: LooseHash> LooseHash for &[T] {
 }
 
 #[inline(always)]
-pub(super) fn are_equal<T: LoosePartialEq<U>, U>(left: &[T], right: &[U]) -> bool {
+pub(super) fn are_equal<T: LoosePartialEq<U>, U>(left: &[T], right: &[U]) -> bool
+    ensures { specs.loose.IfKnown T-LoosePartialEq.eq λ same. result ≡ specs.cmp.list_eq same left.now right.now }
+{
     if let Ok(answer) = T::eq_in_bulk(left, right) {
         return answer;
     }

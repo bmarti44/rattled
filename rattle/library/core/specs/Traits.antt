@@ -8,4 +8,5 @@ pub mod Hash
 pub mod SipHash
 pub mod Calls
 pub mod Clone
+pub mod Loose
 pub mod Iterator

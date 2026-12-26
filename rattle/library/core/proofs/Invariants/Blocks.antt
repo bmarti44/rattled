@@ -9,6 +9,7 @@ use Rattle.core.crate.given {𝓁} as asked_for
 from Rattle.core.specs.Traits.Cmp use is_le, list_eq, list_partial_cmp
 from Rattle.core.specs.Lemmas.Traits.CmpLoops use RestDecides
 from Rattle.core.specs.Sequences.Search use AllNeighbors, HasAny
+from Rattle.core.specs.Traits.Loose use IfKnown
 from Rattle.core.specs.Sequences.Slice.Runs use Agree, Differ, NoneBetween
 from std.Path use ◌≡◌
 
@@ -107,11 +108,12 @@ cmp-blocks-any_descends g = record {
   loop-index-measure = λ it. it.last - it.index;
 }
 
--- The loose ones only have to stay in bounds and end.
+-- The other loose ones only have to stay in bounds and end.
 
 abbrev pub lang-rust-blocks-contains : (g : _) → asked_for.lang-rust-blocks-contains-given g
-lang-rust-blocks-contains _ = record {
-  loop-index = λ _. Unit {0};
+lang-rust-blocks-contains g = record {
+  loop-index = λ it.
+      IfKnown g.T-LoosePartialEq.eq λ eq. NoneBetween (λ x. eq x it.item.now) it.items.now 0 it.index;
   loop-index-measure = λ it. it.len - it.index;
 }
 

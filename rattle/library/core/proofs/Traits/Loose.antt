@@ -1,0 +1,29 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The proofs of the dialect's comparisons, whose answers are known where `eq` is.
+from RattleGenerated.Prelude use ThisTarget
+mod Loose {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.core.specs.Traits.Loose use IfKnown
+from std.Option use Option, none, some
+
+mod _ {F : Type 0} where
+  pub always : (known : Option F) {Claim : F → Type 0} → ((it : F) → Claim it) → IfKnown known Claim
+  always none _ = tt
+  always (some it) holds = holds it
+
+  pub from_known : (known : Option F) {First Claim : F → Type 0}
+      → ((it : F) → First it → Claim it)
+      → IfKnown known First
+      → IfKnown known Claim
+  from_known none _ _ = tt
+  from_known (some it) follows first = follows it first
+
+  pub from_both : (known : Option F) {First Second Claim : F → Type 0}
+      → ((it : F) → First it → Second it → Claim it)
+      → IfKnown known First
+      → IfKnown known Second
+      → IfKnown known Claim
+  from_both none _ _ _ = tt
+  from_both (some it) follows first second = follows it first second

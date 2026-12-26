@@ -5,21 +5,40 @@ use crate::hash::{BuildHasher, FoldHasher, Hash, Hasher};
 use crate::process::abort;
 
 #[lang = "loose_partial_eq"]
+#[default_in_dyn]
 pub trait LoosePartialEq<Other = Self> {
-    fn eq(&self, other: &Other) -> bool;
+    /// What `eq` gives, if the impl says it.
+    ghost eq: { specs.loose.Equality Self Other } = { None };
+
+    fn eq(&self, other: &Other) -> bool
+        ensures { specs.loose.IfKnown eq λ same. result ≡ same self.now other.now };
 
     /// See the lawful trait's.
     #[inline]
-    fn eq_in_bulk(_left: &[Self], _right: &[Other]) -> Result<bool, bool> {
+    fn eq_in_bulk(_left: &[Self], _right: &[Other]) -> Result<bool, bool>
+        ensures value {
+            (it : Bool)
+              → result ≡ Ok it
+              → specs.loose.IfKnown eq λ same. it ≡ specs.cmp.list_eq same _left.now _right.now
+        }
+    {
         Err(false)
     }
 
     #[inline]
-    fn contains_in_bulk(_items: &[Self], _item: &Other) -> Option<bool> {
+    fn contains_in_bulk(_items: &[Self], _item: &Other) -> Option<bool>
+        ensures value {
+            (it : Bool)
+              → result ≡ Some it
+              → specs.loose.IfKnown eq λ same. (it ≡ true) ↔ specs.search.HasAny (λ x. same x _item.now) _items.now
+        }
+    {
         None
     }
 
-    final fn ne(&self, other: &Other) -> bool {
+    final fn ne(&self, other: &Other) -> bool
+        ensures { specs.loose.IfKnown Self-LoosePartialEq.eq λ same. result ≡ not (same self.now other.now) }
+    {
         !self.eq(other)
     }
 }
@@ -154,6 +173,8 @@ pub fn max<T: LooseOrd + Drop>(first: T, second: T) -> T {
 
 #[lang = "loose_by_partial_eq"]
 impl<T: PartialEq> LoosePartialEq for T {
+    ghost eq = { Some T-PartialEq.eq };
+
     #[inline]
     fn eq(&self, other: &T) -> bool {
         PartialEq::eq(self, other)

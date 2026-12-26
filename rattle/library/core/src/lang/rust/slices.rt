@@ -18,6 +18,10 @@ impl<'a, T> RefSlice<'a, T> {
     pub fn contains(self, item: &T) -> bool
     where
         T: LoosePartialEq,
+        ensures {
+            specs.loose.IfKnown T-LoosePartialEq.eq λ same.
+              (result ≡ true) ↔ specs.search.HasAny (λ x. same x item.now) self.now
+        }
     {
         let len = self.len();
         let (mut index, near) = (0, if len < LEAST { len } else { NEAR });

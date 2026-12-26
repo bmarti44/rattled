@@ -11,6 +11,10 @@ use crate::cmp::blocks::{block_len, has_scalar_partial_order, is_word};
 #[inline(never)]
 pub(super) fn contains<T: LoosePartialEq>(items: &[T], item: &T) -> bool
     requires { 16 ≤ length items.now }
+    ensures {
+        specs.loose.IfKnown T-LoosePartialEq.eq λ same.
+          (result ≡ true) ↔ specs.search.HasAny (λ x. same x item.now) items.now
+    }
 {
     if let Some(found) = T::contains_in_bulk(items, item) {
         return found;

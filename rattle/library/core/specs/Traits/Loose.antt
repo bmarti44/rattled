@@ -1,0 +1,21 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What is known of the dialect's comparisons, whose impls needn't say anything.
+from Rattle.core.specs.Traits.Cmp use list_eq
+pub from Rattle.core.specs.Traits.Clone use given
+from RattleOwnership.References use RefValue
+from std.Bool use Bool
+from std.List use List
+from std.Option use Option, none, some
+
+-- A claim that rests on a function which an impl may give, such as its `eq`.
+abbrev pub IfKnown : {F : Type 0} → Option F → (Claim : F → Type 0) → Type 0
+IfKnown none _ = Unit
+IfKnown (some it) Claim = Claim it
+
+abbrev pub Equality : (A B : Type 0) → Type 0
+Equality A B = Option (A → B → Bool)
+
+abbrev pub of_slices : {A B : Type 0} → Equality A B → Equality (RefValue (List A)) (RefValue (List B))
+of_slices known = given known λ eq x y. list_eq eq x.now y.now

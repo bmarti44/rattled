@@ -80,8 +80,8 @@ cmp-impl-usize-max = record {
 
 -- ---- The loops over two slices
 
-mod _ {A : Type 0} (eq : A → A → Bool) where
-  unequal_at : (left right : List A) (i : ℕ) {x y : A}
+mod _ {A B : Type 0} (eq : A → B → Bool) where
+  pub unequal_at : (left : List A) (right : List B) (i : ℕ) {x : A} {y : B}
       → get_elem? left i ≡ some x
       → get_elem? right i ≡ some y
       → eq x y ≡ false
@@ -92,6 +92,7 @@ mod _ {A : Type 0} (eq : A → A → Bool) where
   unequal_at (_ ∷ left) (_ ∷ right) (suc i) ours theirs differ =
       grind only (unequal_at left right i ours theirs differ)
 
+mod _ {A : Type 0} (eq : A → A → Bool) where
   mod _ {R : Type 0} (compare : List A → List A → R)
       (passes : (x y : A) (xs ys : List A) → eq x y ≡ true → compare (x ∷ xs) (y ∷ ys) ≡ compare xs ys)
       (left right : List A) where

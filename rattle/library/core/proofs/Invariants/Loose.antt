@@ -4,13 +4,21 @@
 -- The loops of `lang/`, which only have to end.
 from RattleGenerated.Prelude use ThisTarget
 mod Loose {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌-◌, ◌<◌
+from Prim.Native.Nat use ◌-◌, ◌<◌, ◌≤◌
 use Rattle.core.crate.given {𝓁} as asked_for
+from Rattle.core.specs.Lemmas.Traits.CmpLoops use RestDecides
+from Rattle.core.specs.Sequences.Search use AllBefore
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Traits.Loose use IfKnown
+from std.Bool use false
+from std.Path use ◌≡◌
 
 abbrev pub lang-rust-impls-are_equal :
     (g : _) → asked_for.lang-rust-impls-are_equal-given g
-lang-rust-impls-are_equal _ = record {
-  loop-index = λ _. Unit {0};
+lang-rust-impls-are_equal g = record {
+  loop-index = λ it.
+      it.index ≤ it.len
+      × IfKnown g.T-LoosePartialEq.eq λ eq. RestDecides (list_eq eq) it.left.now it.right.now it.index;
   loop-index-measure = λ it. it.len - it.index;
 }
 
@@ -41,7 +49,9 @@ lang-rust-slices-impl-RefSlice-a-T-is_sorted _ = record { loop-index = λ it. 0 
 
 abbrev pub lang-rust-slices-impl-RefSlice-a-T-contains :
     (g : _) → asked_for.lang-rust-slices-impl-RefSlice-a-T-contains-given g
-lang-rust-slices-impl-RefSlice-a-T-contains _ = record {
-  loop-index = λ _. Unit {0};
+lang-rust-slices-impl-RefSlice-a-T-contains g = record {
+  loop-index = λ it.
+      it.index ≤ it.near
+      × IfKnown g.T-LoosePartialEq.eq λ eq. AllBefore it.self.now it.index λ x. eq x it.item.now ≡ false;
   loop-index-measure = λ it. it.near - it.index;
 }
