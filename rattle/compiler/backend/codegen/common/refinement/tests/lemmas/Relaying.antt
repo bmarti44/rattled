@@ -227,7 +227,7 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
                 wide = refl;
                 flags = own.host.follows.has_unknown_flags _;
               })
-              are_bytes (image_has_bytes scene cpu.bytes sane) tt
+              are_bytes (image_has_bytes scene cpu.bytes sane) (omega only (address, is_aligned))
               (ap (λ it. Processor.reads (range it 8)) address, omega only (address, is_aligned),
                 omega only (address, is_low))
               tt in

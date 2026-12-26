@@ -239,9 +239,14 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
                       it.part index value
                         (ap (λ own. part_in own witness) (same_declarations this) ∙ found) in
                     let t = set_register Rax word s in
+                    let is_there : h.shared.tables.view.word (word + (32 + 8 * index)) ≡ some n =
+                      ap h.shared.tables.view.word (omega only) ∙ is_filled in
+                    let is_low = (cache.word _ n is_there).0 in
+                    let is_vtable = cache.are_tables.tables word _ it.own.is_vtable in
                     run_acquire_known t n code.rest.first
-                      (reads_above t cache Rax (32 + 8 * index) n
-                        (ap h.shared.tables.view.word (omega only) ∙ is_filled))
+                      (omega only (effective-above Rax (32 + 8 * index) t (omega only is_low),
+                        is_vtable.2.is_aligned))
+                      (reads_above t cache Rax (32 + 8 * index) n is_there)
                       (run_overflow_if at to (set_register Rax n t) Rax 0 code.rest.rest omega
                         (λ is_zero.
                           absurd (omega only (is_zero, part_is_not_null cache n value is_it)))

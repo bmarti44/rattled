@@ -107,7 +107,7 @@ keeps_saved _ _ _ _ _ _ _ = refl
 
 mod _ (setting : Setting) (order : Ordering) (o : AtomicOp) (w : Width) (to : ℕ) (s : Core) where
   record Does (address : ℕ) : Type 0 where
-    pub can_execute : CanExecute (atomic_instruction o w) to s
+    pub can_execute : address % byte_count w ≡ 0 → CanExecute (atomic_instruction o w) to s
     pub suits :
         Suits
           (Rights.atomic (atomic_access setting order o true (range address (byte_count w))))
@@ -141,7 +141,7 @@ mod _ (setting : Setting) (order : Ordering) (o : AtomicOp) (w : Width) (to : �
 does : (setting : Setting) (order : Ordering) (o : AtomicOp) (w : Width) (to : ℕ) (s : Core)
     → Does setting order o w to s (effective (above Rcx 0) s)
 does _ acquire_release atomic_load w to s = record {
-  can_execute = tt;
+  can_execute = λ aligned. aligned;
   suits = tt;
   access = refl;
   has_range = refl;
@@ -151,7 +151,7 @@ does _ acquire_release atomic_load w to s = record {
   answer = λ _ _ _. inl refl;
 }
 does _ seq_cst atomic_load w to s = record {
-  can_execute = tt;
+  can_execute = λ aligned. aligned;
   suits = tt;
   access = refl;
   has_range = refl;
@@ -161,7 +161,7 @@ does _ seq_cst atomic_load w to s = record {
   answer = λ _ _ _. inl refl;
 }
 does _ _ o w to s = record {
-  can_execute = tt;
+  can_execute = λ _. tt;
   suits = tt;
   access = refl;
   has_range = refl;
@@ -400,7 +400,7 @@ mod _ {linked : Linked} {this : Activation linked} {goal : Goal (runner_of this.
                   pair.0 pair.1)
               (from_done _ _ ends)
               (record {
-                can_execute = it.can_execute;
+                can_execute = it.can_execute is_aligned;
                 is_allowed =
                     subst⁻¹
                       (Allows (Rights.atomic (

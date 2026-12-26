@@ -443,6 +443,9 @@ CanExecute (Relative Call offset) next s =
 CanExecute (CallIndirect r) _ s = IsUserAddress (s.register r) × (8 ≤ s.register Rsp)
 CanExecute (JumpIndirect r) _ s = IsUserAddress (s.register r)
 CanExecute Ret _ s = IsUserAddress (load 8 (s.register Rsp) s.bytes)
+-- x86-64 takes any address here, but other processors fault on one that isn't aligned.
+CanExecute (LoadAcquire _ w a) _ s = effective a s % byte_count w ≡ 0
+CanExecute (StoreRelease w a _) _ s = effective a s % byte_count w ≡ 0
 CanExecute Ud2 _ _ = ⊥
 CanExecute Syscall _ _ = ⊥
 CanExecute _ _ _ = Unit

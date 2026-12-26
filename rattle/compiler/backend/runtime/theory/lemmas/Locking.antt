@@ -248,7 +248,8 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         let (may_run, steps) =
           built.follows.executes build.host.image it.at (atomic (writes (range from 8)))
             (StoreRelease Bits64 it.place it.register) pc it.next registers s it.has_code it.is
-            shows has_image.0 built.has_bytes tt (rw it.is_at (refl, fits.0, omega only fits.1)) tt in
+            shows has_image.0 built.has_bytes (rw it.is_at fits.0)
+            (rw it.is_at (refl, fits.0, omega only fits.1)) tt in
         (may_run,
           λ after step.
             let (_, _, shows_next, same_bytes) = steps after step in
