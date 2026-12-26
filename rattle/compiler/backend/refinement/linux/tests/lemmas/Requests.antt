@@ -1,9 +1,12 @@
+-- Changed by the Rattled project: also has the start of a process.
+
 -- Whichever events Linux makes of a system call, it shows as one request and at most one reply.
 
-from Prim.Native.Nat use ℕ
-from Rattle.linux.specs.Observe use LinuxEvent, add_event, is_ordinary, is_ordinary_request
+from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌
+from Rattle.linux.specs.Observe use
+    LinuxEvent, add_event, is_ordinary, is_ordinary_request, start_request
 from RattleDenotation.Platform use Event, SystemRequest, replied, requested
-from RattleIntegers.Integer use pos
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLinux.Proofs use call_table
 from X86.Base.Bits use ofNat
 from X86User.Abi.Sysno use Sysno
@@ -93,6 +96,36 @@ other_limits_are_not_ordinary :
     (is_ordinary_request (get_limit 3) ≡ true) × (is_ordinary_request (get_limit 7) ≡ false)
 unfolding x86_user-specs-Proofs-Unfold-all call_table
 other_limits_are_not_ordinary = (refl, refl)
+
+-- ## The start of a process
+
+abbrev fork_as_asked : Request
+fork_as_asked =
+    Request.syscall Sysno.clone [ Arg.value (ofNat 64 17), Arg.value (ofNat 64 0) ] false
+
+abbrev world_answers : (result : ℕ) → LinuxEvent
+world_answers result =
+    reply 0 fork_as_asked (record { result = ofNat 64 result; outputs = []; signal = none })
+
+abbrev one_start : (result : ℤ) → List Event
+one_start result = [ requested 0 start_request,
+  replied 0 (record { request = start_request; received = []; result = result }) ]
+
+a_child_shows_as_one_call :
+    ShowsAs
+      [ request 0 fork_as_asked, world_answers 7, notice 0 (Notice.forked (ofNat 64 7) none none),
+        notice 0 (Notice.childVisible (ofNat 64 7)) ]
+      (one_start (pos 7))
+unfolding x86_user-specs-Proofs-Unfold-all call_table
+a_child_shows_as_one_call = refl
+
+-- The world's answer is EAGAIN.
+no_child_shows_as_one_call :
+    ShowsAs
+      [ request 0 fork_as_asked, world_answers (2 ^ 64 - 11), notice 0 (Notice.refused Sysno.fork) ]
+      (one_start (negsuc 10))
+unfolding x86_user-specs-Proofs-Unfold-all call_table
+no_child_shows_as_one_call = refl
 
 -- ## Calls that the model answers itself
 

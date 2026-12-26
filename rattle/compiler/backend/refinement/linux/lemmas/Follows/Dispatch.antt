@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a call knows that its buffers lie low.
+-- Changed by the Rattled project: a call knows that its buffers lie low, and `fork` is one more.
 
 -- Every way into the kernel follows the middle machine.
 
@@ -10,6 +10,7 @@ from Rattle.linux.specs.Lemmas.Clock use is_not_at_clock
 from Rattle.linux.specs.Lemmas.Follows.Calls use
     KernelFollows, Never, Provides, Resumed, asked_for, entering, third_word
 from Rattle.linux.specs.Lemmas.Follows.Follows use Wp
+from Rattle.linux.specs.Lemmas.Follows.Fork.Call use serves_fork
 from Rattle.linux.specs.Lemmas.Follows.Futex.Call use provides_futex
 from Rattle.linux.specs.Lemmas.Follows.Futex.Yield use provides_yield
 from Rattle.linux.specs.Lemmas.Follows.Group use Feels, cornered
@@ -51,7 +52,8 @@ from Rattle.linux.specs.Lemmas.Operands use
     is_apart, is_clear, is_transfer_of, itself, may_ask, service_for, was_addressed, was_asked
 from Rattle.linux.specs.Lemmas.Services use
     IsCallOf, advice_is_its_call, argument_register, has_settings, is_probe, list_services,
-    own_services, probe_service, register, row_service, service_at, service_of_call, services
+    own_services, probe_service, register, row_service, service_at, service_of_call, services,
+    start_by
 from Rattle.x86_processor.specs.Instruction use Registers
 from Rattle.x86_processor.specs.Lemmas.User.Thread use IsContext
 from RattleLanguage.Options use bind, find, only_if
@@ -161,14 +163,14 @@ in_either test f (_ ∷ own) among = grind_qf only (in_either test f own among)
 
 own_numbers : (test : ℕ → Bool) (value : _ → ℕ)
     → (List.any [ 25, 9, 11, 56, 202, 60, 231, 13, 97, 99, 24, 28 ] test
-        || List.any indirect_calls λ it. test (indirect_row it).number)
+        || (test 57 || List.any indirect_calls λ it. test (indirect_row it).number))
       ≡ List.any (own_services value ++ list_services value) λ it. test it.0
 own_numbers _ _ = grind_qf
 
 names_a_call : (registers : Registers) (number : ℕ) (service : Service)
     → service_numbered registers number ≡ some service
     → (List.any used_calls (λ it. eqb (Sysno.number it) number)
-          || (List.any indirect_calls λ it. eqb (indirect_row it).number number)
+          || (eqb 57 number || List.any indirect_calls λ it. eqb (indirect_row it).number number)
         ≡ true)
       ⊎ (List.any rows (λ it. eqb it.number number) ≡ true)
 names_a_call registers number service found =
@@ -178,7 +180,8 @@ names_a_call registers number service found =
     either_true _ is_listed (
       ap
         (λ numbers.
-          (List.any numbers test || List.any indirect_calls λ it. test (indirect_row it).number)
+          (List.any numbers test
+              || (test 57 || List.any indirect_calls λ it. test (indirect_row it).number))
           || is_listed)
         used_numbers
       ∙ ap (◌|| is_listed) (own_numbers test value)
@@ -663,6 +666,40 @@ list_is_served call setup =
                   (asks ∙ ap some (sym is_its))));
     }
 
+-- ## The start of a process
+
+fork_facts : (args : List U64) (registers : Registers)
+    → IsRouted Sysno.fork
+      × IsCallOf args (transfers (start_by registers)) Sysno.fork
+      × (service_numbered registers (Sysno.number Sysno.fork)
+        ≡ some (finds_transfer λ _. some (start_by registers)))
+      × (57 ≡ Sysno.number Sysno.fork)
+unfolding x86_user-specs-Proofs-Unfold-all call_table
+fork_facts _ _ = ((refl, refl, refl), (refl, refl), refl, refl)
+
+fork_is_served : (setup : Setup) → Registers → IsServed setup Sysno.fork
+fork_is_served setup any =
+    let is_its =
+      λ (registers : Registers) (service : Service)
+          (found : service_numbered registers (Sysno.number Sysno.fork) ≡ some service).
+        some-injective _ service (sym (fork_facts [] registers).2 ∙ found) in
+    record {
+      routed = (fork_facts [] any).0;
+      dispatched = is_dispatched Sysno.fork refl;
+      usual = λ _ _ _ _ _. refl;
+      own = λ registers context service seen _ found _.
+          let args = syscallArgs context in
+          subst (λ it. IsCallOf args (found_in seen it) Sysno.fork) (is_its registers service found)
+            (fork_facts args registers).1;
+      provides = λ slot id registers context service seen is_context is_number found _ _ _.
+          subst
+            (λ it.
+              ServesAndReturns setup slot id registers (found_in seen it)
+                (doSyscall (allocator_of setup) Scope-alone slot context Sysno.fork))
+            (is_its registers service (ap (service_numbered registers) (sym is_number) ∙ found))
+            (then_returns (serves_fork setup slot id registers context is_context));
+    }
+
 -- ## Every call
 
 is_served : (setup : Setup) (registers : Registers) (number : ℕ) (service : Service)
@@ -671,14 +708,20 @@ is_served : (setup : Setup) (registers : Registers) (number : ℕ) (service : Se
 is_served setup registers number service found =
     elim (names_a_call registers number service found) [
       | inl is_fixed ↦
-          elim (either_true _ (List.any indirect_calls λ it. eqb (indirect_row it).number number)
-            is_fixed) [
-              | inr has_list ↦
-                  let (call, _, same) =
-                    mem_of_any (λ it. eqb (indirect_row it).number number) indirect_calls
-                      has_list in
-                  (list_call call, list_is_served call setup,
-                    grind_qf only (same, (is_list_call call).number))
+          let has_list = List.any indirect_calls λ it. eqb (indirect_row it).number number in
+          elim (either_true _ (eqb 57 number || has_list) is_fixed) [
+              | inr is_other ↦
+                  elim (either_true _ has_list is_other) [
+                    | inl is_start ↦
+                        (Sysno.fork, fork_is_served setup registers,
+                          grind_qf only (is_start, (fork_facts [] registers).3))
+                    | inr is_there ↦
+                        let (call, _, same) =
+                          mem_of_any (λ it. eqb (indirect_row it).number number) indirect_calls
+                            is_there in
+                        (list_call call, list_is_served call setup,
+                          grind_qf only (same, (is_list_call call).number))
+                  ]
               | inl is_used ↦
                   let (call, member, same) =
                     mem_of_any (λ it. eqb (Sysno.number it) number) used_calls is_used in

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a `fork` starts a process.
 
 -- The services that the runtime's routines ask of Linux, by the registers that name them.
 
@@ -8,7 +9,7 @@ from Rattle.linux.specs.Executable use are_clear, name_or_report
 from Rattle.linux.specs.Lemmas.Listed use list_service
 from Rattle.linux.specs.Lemmas.Operands use
     arguments_of, for_rows, is_apart, itself, may_ask, operands_of, service_by
-from Rattle.linux.specs.Observe use are_map_flags, is_page_advice
+from Rattle.linux.specs.Observe use are_map_flags, is_page_advice, start_request
 pub from Rattle.linux.specs.Observe use thread_flags
 from Rattle.x86_processor.specs.Instruction use Registers, has_byte, is_kernel_entry
 from Rattle.x86_processor.specs.Lemmas.SameCode use same_byte
@@ -24,9 +25,9 @@ from RattleLinux.Proofs use Row, indirect_calls, indirect_row, rows
 from RattleLinux.SystemCalls use has_command, kinds_named, padded, passes_test
 from RattleLists.Cases use both_true, both_true as and_right
 from RattleThreads.Kernel use
-    Service, advises, claims_stack, discards, ends_process, ends_thread, finds_transfer, maps,
-    memory_size, reads_size, remaps, sets_up, stack_limit, starts_thread, transfers, unmaps, waits,
-    wakes, yields
+    Service, Transfer, advises, claims_stack, discards, ends_process, ends_thread, finds_transfer,
+    maps, memory_size, reads_size, remaps, sets_up, stack_limit, starts_thread, transfers, unmaps,
+    waits, wakes, yields
 from RattleThreads.Machine use code_bytes
 from X86.Base.Bits use toNat
 use X86.Base.Table
@@ -88,7 +89,21 @@ which_advice value service found = by (eqb (value rdx) 4) refl
         inl (grind_qf only is, fit, same)
     by false is = inr (only_if_found (may_advise value) _ (rw is at found))
 
--- The calls that the runtime makes for its own purposes.
+-- A `fork` takes no arguments, so its request shows none. The child reads the block.
+abbrev pub process_start : (block size : ℕ) → Transfer
+process_start block size = record {
+  name = start_request.name;
+  arguments = [];
+  sent = [ range block size ];
+  unshown = 1;
+  filled = [];
+  lent = none;
+}
+
+abbrev pub start_by : Registers → Transfer
+start_by registers = process_start (register registers rdi) (register registers rsi)
+
+-- The calls that the runtime makes for its own purposes, and the one that starts a process.
 abbrev pub own_services : (value : Gpr → ℕ) → List (ℕ × Option Service)
 own_services value = [
   -- mmap, anywhere, of private zeros that can be read and written
@@ -119,6 +134,7 @@ own_services value = [
   -- madvise, with MADV_DONTNEED, or with MADV_HUGEPAGE or MADV_NOHUGEPAGE
   (28, advice_service value),
   (56, only_if (eqb (value rdi) thread_flags && ltb 0 (value rsi)) starts_thread),
+  (57, some (finds_transfer λ _. some (process_start (value rdi) (value rsi)))),
   (60, some ends_thread),
   -- getrlimit, for RLIMIT_STACK
   (97, only_if (eqb (value rdi) 3 && ltb 0 (value rsi)) (reads_size stack_limit (value rsi))),
