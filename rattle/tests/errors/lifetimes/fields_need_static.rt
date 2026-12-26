@@ -25,7 +25,6 @@ fn bad_one<'a>(_: &'a u8) { named::<One<'a>>() }
 fn bad_two<'a>(_: &'a u8) { named::<Two<'a>>() }
 fn bad_reference<'a>(_: &'a u8) { named::<Reference<'a>>() }
 fn bad_either<'a>(_: &'a u8) { let _none: Option<Either<'a>> = None; }
-fn bad_unit<'a>(_: &'a u8) -> Either<'a> { Either::Neither }
 fn bad_list<'a>(_: &'a u8) { named::<List<'a>>() }
 fn bad_of<'a>(_: &'a u8) { named::<Of<&'a u8>>() }
 fn bad_twice<'a>(_: &'a u8) { named::<Twice<&'a u8>>() }
@@ -39,6 +38,8 @@ fn takes<'a>(_: Option<One<'a>>, _: &'a u8) {}
 fn bad_argument<'a>(x: &'a u8) { takes(None, x) }
 fn takes_written<'a>(_: Option<Written<'a>>, _: &'a u8) {}
 fn bad_written<'a>(x: &'a u8) { takes_written(None, x) }
+fn gives<'a>(_: &'a u8) -> Either<'a> { Either::Neither }
+fn bad_result<'a>(x: &'a u8) { gives(x); }
 
 impl<'a> One<'a> { fn make(_: &'a u8) {} }
 fn bad_inherent<'a>(x: &'a u8) { One::<'a>::make(x) }
@@ -59,5 +60,5 @@ fn bad_where<'a>(x: &'a u8) { <u8 as Takes<&'a u8>>::take(x) }
 fn lasting() { named::<(One<'static>, Two<'static>, Reference<'static>, Either<'static>, List<'static>, Inside<'static>)>() }
 fn generic<T: 'static>(_: T) { named::<(Of<T>, Twice<T>, Lent<T>)>() }
 fn shown_by_its_caller<T>(_: Twice<T>) { needs::<T>() }
-fn passes(x: &'static u8) { takes(None, x); One::make(x); <Two<'static> as Takes<&u8>>::take(x) }
+fn passes(x: &'static u8) { takes(None, x); gives(x); One::make(x); <Two<'static> as Takes<&u8>>::take(x) }
 fn shows(it: Twice<u8>) { shown_by_its_caller(it) }
