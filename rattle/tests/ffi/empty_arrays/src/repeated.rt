@@ -1,0 +1,30 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! GCC has all of it in words, since it takes the first element of `e` for both, and `b` shares its eight
+//! bytes with `x`.
+
+#![allow(unproved_code)]
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Inner {
+    b: [u8; 0],
+    a: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Value {
+    x: i32,
+    e: [Inner; 2],
+}
+
+unsafe extern "C" {
+    safe fn twice_repeated(it: Value) -> Value;
+}
+
+fn main() {
+    let e = [Inner { b: [], a: 1.5 }; 2];
+    assert!(twice_repeated(Value { x: 2, e }).x == 4);
+}

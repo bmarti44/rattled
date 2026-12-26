@@ -151,9 +151,7 @@ pub(crate) fn link_with_libc(
 ) -> Result<Rope, BuildError>
     requires { AreFew fills.now.ids fills.now.holes }
 {
-    if !runtime::HAS_FOREIGN_CODE {
-        return Err(BuildError::NoForeignCode);
-    }
+    system_calls::check(&system_calls::in_objects(&objects, pool))?;
     let reserve = hosted_reserve(foreign_stack)?;
     let (entry, calls) = (hosted::entry(), Calls::all());
     let standalone = unproved_runtime(

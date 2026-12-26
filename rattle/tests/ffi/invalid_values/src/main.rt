@@ -102,6 +102,17 @@ unsafe extern "C" {
         address: u64,
         len: u64,
     );
+    safe fn pass_after_seven(
+        to: extern "C" fn(i32, i32, i32, i32, i32, i32, i32, &[u8]),
+        address: u64,
+        len: u64,
+        x8: u64,
+    );
+    safe fn pass_after_eight(
+        to: extern "C" fn(i32, i32, i32, i32, i32, i32, i32, i32, &[u8]),
+        address: u64,
+        len: u64,
+    );
     safe fn pass_large(to: extern "C" fn(Large), byte: u8, index: i32, other: u8);
 
     fn is_refused(attempt: extern "C" fn(), text: *const c_char) -> bool;
@@ -149,6 +160,33 @@ extern "C" fn take_split(_: i32, _: i32, _: i32, _: i32, fifth: i32, it: &[u8]) 
 
 extern "C" fn take_on_stack(_: i32, _: i32, _: i32, _: i32, _: i32, sixth: i32, it: &mut [u8]) {
     assert!(sixth == 6 && it.is_empty());
+}
+
+extern "C" fn take_after_seven(
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    seventh: i32,
+    it: &[u8],
+) {
+    assert!(seventh == 7 && it.is_empty());
+}
+
+extern "C" fn take_after_eight(
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    eighth: i32,
+    it: &[u8],
+) {
+    assert!(eighth == 8 && it.is_empty());
 }
 
 extern "C" fn take_large(it: Large) {
@@ -224,6 +262,18 @@ extern "C" fn null_slice_on_stack() {
     pass_on_stack(take_on_stack, 0, 1);
 }
 
+extern "C" fn null_slice_after_seven() {
+    pass_after_seven(take_after_seven, 0, 5, 0);
+}
+
+extern "C" fn null_slice_with_x8() {
+    pass_after_seven(take_after_seven, 0, 5, 1);
+}
+
+extern "C" fn null_slice_after_eight() {
+    pass_after_eight(take_after_eight, 0, 5);
+}
+
 extern "C" fn through_pointer() {
     find_color()(8);
 }
@@ -278,6 +328,10 @@ fn main() {
     pass_split(take_split, 0, 0);
     pass_on_stack(take_on_stack, 0, 0);
     pass_slice(take_slice, 8, 0);
+    pass_after_seven(take_after_seven, 0, 0, 0);
+    pass_after_seven(take_after_seven, 0, 0, 1);
+    pass_after_seven(take_after_seven, 8, 0, 1);
+    pass_after_eight(take_after_eight, 0, 0);
 
     expect_refusal(unknown_color, "foreign code gave `invalid_values::color` a null reference, a null slice that isn't empty, or an enum\0");
     expect_refusal(zero_color, "`invalid_values::color`\0");
@@ -296,6 +350,9 @@ fn main() {
     expect_refusal(null_slice, "`invalid_values::take_slice`\0");
     expect_refusal(null_split_slice, "`invalid_values::take_split`\0");
     expect_refusal(null_slice_on_stack, "`invalid_values::take_on_stack`\0");
+    expect_refusal(null_slice_after_seven, "`invalid_values::take_after_seven`\0");
+    expect_refusal(null_slice_with_x8, "`invalid_values::take_after_seven`\0");
+    expect_refusal(null_slice_after_eight, "`invalid_values::take_after_eight`\0");
     expect_refusal(through_pointer, "an enum or a `bool` that is no value\0");
     expect_refusal(argument, "`invalid_values::take_color`\0");
     expect_refusal(argument_struct, "`invalid_values::take_painted`\0");

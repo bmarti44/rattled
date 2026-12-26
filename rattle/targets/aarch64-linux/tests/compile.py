@@ -12,6 +12,8 @@ generator, so of a program's twins this takes the one that Bazel builds with tha
 compiled and what the test does. FOLDER gets the programs, the tests' scripts and their files, tests.json, which also
 says what couldn't be compiled, and errors.txt.
 
+A program with foreign code needs gcc-aarch64-linux-gnu, and a rustc that has aarch64-unknown-linux-gnu.
+
 missing.txt names each test that may be left out, except a twin of one that isn't. It is an error if another one is, or
 if one of those compiles now.
 """
@@ -28,6 +30,8 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from graphlib import TopologicalSorter
 from pathlib import Path
 
+from foreign import TOOLS, Foreign, file_of
+
 RATTLE = Path(__file__).resolve().parents[3]
 BUILT = "build/arm64-tests/"
 # What the compiler for x86-64 writes. Only that one can list a crate's tests, and it reads only its own interfaces.
@@ -36,6 +40,8 @@ TARGET = "--define=target=aarch64-linux"
 SIZES = ("foreign_stack", "stack_size", "table_space")
 TWIN = "the baseline generator's twin of it is taken"
 ONLY_O3 = "only the optimizer builds it"
+PROGRAMS = ("_binary", "_hosted_binary", "cc_binary")
+ONLY_X86 = ("//tests/starting:processor_test",)  # it changes what `cpuid` says
 
 
 def bazel(command, expression, *options):
@@ -60,11 +66,6 @@ def rules(expression):
         if rule:
             found[rule["name"]] = {"kind": rule["ruleClass"]} | {it["name"]: value(it) for it in rule["attribute"]}
     return found
-
-
-def file_of(label):
-    """The path of a target below its workspace."""
-    return label.removeprefix("//").replace(":", "/").lstrip("/")
 
 
 def actions(expression):
@@ -113,21 +114,49 @@ def programs_of(test):
     return None
 
 
+def twin_of(name):
+    """What the baseline generator's twin of a program is called."""
+    return re.sub(r"\.o3(_crates)?$", "", name) + ".baseline"
+
+
 def choose(tests, programs):
     """The tests to compile, and why not each other one."""
     chosen, refused = {}, {}
     at_o3 = {name for name, it in tests.items() if it["kind"] == "_crate_test" and programs[it["harness"]].get("o3")}
     crates = {it["crate"] for name, it in tests.items() if it["kind"] == "_crate_test" and name not in at_o3}
+    hosted = [it for it in programs.values() if it["kind"] == "_hosted_binary"]
+    joined = {(it["crate"], it["image"]) for it in hosted if it.get("baseline")}
+
+    def has_twin(label):
+        program = programs[label]
+        return twin_of(label) in programs or (program.get("crate"), program.get("image")) in joined
+
+    def stands_alone(label):
+        """Whether it has foreign code and no twin. Most such tests are about the linker."""
+        program = programs[label]
+        is_o3 = program.get("o3") or ".o3" in label
+        return program["kind"] == "_hosted_binary" and not is_o3 and not has_twin(label)
+
     for name, test in tests.items():
         own = [programs[label] for label in programs_of(test) if label in programs]
-        if any(program["kind"] != "_binary" for program in own):
-            refused[name] = "it has foreign code"
+        if name in ONLY_X86:
+            refused[name] = "it is about x86-64"
+        elif any(program["kind"] == "_conditional_binary" for program in own):
+            refused[name] = "its foreign code has axioms, so only a proof builds it"
+        elif any(program["kind"] not in PROGRAMS for program in own):
+            refused[name] = "it needs a file that Bazel generates"
         elif "needs_processor" in (test["tags"] or []):
             refused[name] = "it needs AVX-512"
         elif "manual" in (test["tags"] or []) and "needs_loopback" not in test["tags"]:
             refused[name] = "it runs only when named, since it takes too much memory or disk"
         elif test.get("errors") == "//tests:silent.txt":
             refused[name] = "it tests that a proved program says nothing, and here none is proved"
+        elif test["kind"] == "sh_test" and any(
+            programs[label].get("o3") and twin_of(label) not in programs_of(test)
+            for label in programs_of(test)
+            if label in programs
+        ):
+            refused[name] = ONLY_O3
         elif test["kind"] == "sh_test" or own[0].get("baseline"):
             chosen[name] = test
         elif test["kind"] == "_crate_test":
@@ -135,9 +164,10 @@ def choose(tests, programs):
                 chosen[name] = test
             else:
                 refused[name] = TWIN if test["crate"] in crates else ONLY_O3
+        elif stands_alone(test["program"]):
+            chosen[name] = test
         else:
-            twin = re.sub(r"\.o3(_crates)?$", "", test["program"]) + ".baseline"
-            refused[name] = TWIN if twin in programs else ONLY_O3
+            refused[name] = TWIN if has_twin(test["program"]) else ONLY_O3
     return chosen, refused
 
 
@@ -152,9 +182,14 @@ def shell_script(name, test):
     return "#!/bin/sh\nexec bash " + " ".join(shlex.quote(word) for word in [file_of(test["srcs"][0]), *words]) + "\n"
 
 
-def lay_out(roots):
+def write(path, text):
+    (RATTLE / path).parent.mkdir(parents=True, exist_ok=True)
+    (RATTLE / path).write_text(text, encoding="utf-8")
+
+
+def lay_out(roots, every):
     """Copies the sources of the crates that have other files for ARM64. Bazel makes a folder of links for each."""
-    labels = [name for name in rules('kind("_laid_out rule", //targets/...)') if file_of(name) + "/lib.rt" in roots]
+    labels = [name for name, it in every.items() if it["kind"] == "_laid_out" and file_of(name) + "/lib.rt" in roots]
     if labels:
         subprocess.run(["bazelisk", "build", "--noshow_progress", TARGET, *labels], cwd=RATTLE, check=True)
     for folder in map(file_of, labels):
@@ -162,12 +197,13 @@ def lay_out(roots):
             shutil.copytree(RATTLE / "bazel-bin" / folder, RATTLE / built / folder)
 
 
-def plan(chosen, programs):
-    """The jobs by the path that each writes, and for each test its script, its files, and the jobs of others."""
+def plan(chosen, programs, every):
+    """For each test its script, its files, and the jobs of others. The jobs by the path that each writes, and what a
+    job needs beyond what its words name. `every` has the rules of the programs and of all below them."""
     jobs = {}
     scripts = {}
     roots = set()
-    kinds = 'mnemonic("^(RattleInterface|RattleObject|RattleTestList|FileWrite)$", deps(set({})))'
+    kinds = 'mnemonic("^(RattleInterface|RattleObject|RattleShims|RattleTestList|FileWrite)$", deps(set({})))'
     for written, action in actions(kinds.format(" ".join(chosen))).items():
         words = action.get("arguments", [])[1:]
         kind = action["mnemonic"]
@@ -176,12 +212,12 @@ def plan(chosen, programs):
             continue
         roots.update(below_bin(word) for word in words if word.startswith("bazel-out/") and word.endswith("/lib.rt"))
         output = below_bin(after(words, "--output")[0])  # Bazel lists it by each file that it writes
-        if kind == "RattleInterface" or (kind == "RattleObject" and "--baseline" in words):
+        if kind in ("RattleInterface", "RattleShims") or (kind == "RattleObject" and "--baseline" in words):
             jobs[BUILT + output] = moved(words, BUILT)
         if kind in ("RattleInterface", "RattleTestList"):
             jobs[LISTED + output] = moved(words, LISTED)
 
-    lay_out(roots)
+    lay_out(roots, every)
 
     def object_of(interface):
         stem = interface.removesuffix(".rti")
@@ -194,18 +230,26 @@ def plan(chosen, programs):
                 below(jobs[interface], found)
         return found
 
-    def link(label):
+    def crate(label):
+        """The words that name a crate and its conditions, and the objects of it and of all below it."""
         own = BUILT + file_of(label) + ".rto"
-        linked = BUILT + file_of(label) + ".linked"
         words = jobs[own]
-        names = words[1 : words.index("--threads")]  # the crate's name, its conditions and whether it has checks
-        sizes = [
-            word
-            for size in SIZES
-            if programs[label].get(size)
-            for word in ("--" + size.replace("_", "-"), str(programs[label][size]))
-        ]
-        jobs[linked] = ["link", *names, "--unproved", *sizes, "--output", linked, *below(words, {}).values(), own]
+        return words[1 : words.index("--threads")], [*below(words, {}).values(), own]
+
+    foreign = Foreign(every, scripts, BUILT, write, jobs, crate)
+
+    def link(label):
+        # A test of the shell names the optimizer's twin too, and gets the other one in its place.
+        source = twin_of(label) if every[label].get("o3") else label
+        program = every[source]
+        if program["kind"] == "cc_binary":
+            return foreign.image(source)
+        is_hosted = program["kind"] == "_hosted_binary"
+        image = ["--image", foreign.image(program["image"])] if is_hosted else []
+        names, objects = crate(program["crate"] if is_hosted else source)
+        linked = BUILT + file_of(source) + ".linked"
+        sizes = [word for size in SIZES if program.get(size) for word in ("--" + size.replace("_", "-"), str(program[size]))]
+        jobs[linked] = ["link", *names, "--unproved", *sizes, "--output", linked, *image, *objects]
         return linked
 
     planned = {}
@@ -231,7 +275,7 @@ def plan(chosen, programs):
             "files": files,
             "programs": executables,
         }
-    return planned, jobs
+    return planned, jobs, foreign.waits
 
 
 def reason(errors):
@@ -240,14 +284,21 @@ def reason(errors):
     return re.sub(r"`[^`]*`", "`..`", line)
 
 
-def run_all(compiler, jobs, wanted):
+def paths_in(words):
+    """What a job's words name of other jobs, as in `values=build/arm64-tests/libvalues.rlib`."""
+    named = (word.rsplit("=", 1)[-1] for word in words if not word.startswith("-L"))
+    return [path for path in named if path.startswith((BUILT, LISTED))]
+
+
+def run_all(compiler, jobs, wanted, waits=None):
     """Runs the jobs that these need. Returns what went wrong, by job."""
+    waits = waits or {}
     needs = {}
     writer = {file: job for job, words in jobs.items() for file in [job, *after(words, "--codegen-output")]}
 
     def visit(job):
         if job not in needs:
-            needs[job] = {writer[word] for word in jobs[job] if word in writer} - {job}
+            needs[job] = {writer[path] for path in paths_in(jobs[job]) + waits.get(job, []) if path in writer} - {job}
             for other in needs[job]:
                 visit(other)
 
@@ -255,19 +306,23 @@ def run_all(compiler, jobs, wanted):
         visit(job)
     failed = {}
 
+    def command(job):
+        if jobs[job][0] in TOOLS:
+            return jobs[job]
+        return [RATTLE / "build/rattle" if job.startswith(LISTED) else compiler, *jobs[job]]
+
     def run(job):
         for other in needs[job]:
             if other in failed:
                 failed[job] = failed[other]
                 return
-        sources = [word for word in jobs[job] if word.startswith((BUILT, LISTED)) and word not in writer]
-        if not all((RATTLE / file).exists() for file in sources):
+        if any(path not in writer and not (RATTLE / path).exists() for path in paths_in(jobs[job])):
             failed[job] = "error: a source that Bazel generates"
             return
         (RATTLE / job).parent.mkdir(parents=True, exist_ok=True)
         try:
             done = subprocess.run(
-                [RATTLE / "build/rattle" if job.startswith(LISTED) else compiler, *jobs[job]],
+                command(job),
                 cwd=RATTLE,
                 capture_output=True,
                 text=True,
@@ -326,7 +381,9 @@ def main(compiler, folder, part, *targets):
     every = rules(f'kind("_test rule$", set({" ".join(targets)}))')
     tests = {name: test for name, test in every.items() if programs_of(test) is not None}
     others = {name: test["kind"] for name, test in every.items() if name not in tests}
-    programs = rules(f"set({' '.join({label for test in tests.values() for label in programs_of(test)})})")
+    labels = {label for test in tests.values() for label in programs_of(test)}
+    below = rules(f"deps(set({' '.join(labels)})) intersect //...")
+    programs = {label: below[label] for label in labels if label in below}
     chosen, refused = choose(tests, programs)
     print(f"{len(every)} tests, of which {len(tests)} run programs, and {len(chosen)} of those are compiled here")
     count(refused)
@@ -338,9 +395,9 @@ def main(compiler, folder, part, *targets):
     number, parts = map(int, part.split("/"))
     names = sorted(chosen)
     names = names[len(names) * (number - 1) // parts : len(names) * number // parts]
-    planned, jobs = plan({name: chosen[name] for name in names}, programs)
+    planned, jobs, waits = plan({name: chosen[name] for name in names}, programs, below)
     wanted = {job for it in planned.values() for job in it["made"].values()}
-    failed = run_all(str(Path(compiler).resolve()), jobs, wanted)
+    failed = run_all(str(Path(compiler).resolve()), jobs, wanted, waits)
 
     ready = {}
     errors = {}

@@ -21,6 +21,7 @@ mod rules;
 
 use base::{ItemId, Name};
 pub use code::RED_ZONE_BYTES;
+pub use convention::WHO_DISAGREES;
 use foreign::{Crossing, Role};
 use layout::{ItemMap, Types};
 use limits::CompilationConfig;
@@ -29,10 +30,15 @@ use object::{Contents, Declaration, Definition, Object, Symbol, foreign_id};
 use plan::Plan;
 use std::collections::HashSet;
 
-/// This function's values take more than `MAX_TYPE_BYTES` together, or C can't pass one, or an adapter
-/// can't check one.
+/// Why this function can't have an adapter.
 #[derive(Debug, Drop)]
-pub struct Error(pub Name);
+pub enum Error {
+    /// Its values take more than `MAX_TYPE_BYTES` together, or C can't pass one, or an adapter can't check
+    /// one.
+    TooMuch(Name),
+    /// Compilers may pass this struct of its in different ways, because of an array without elements.
+    EmptyArray(Name, Name),
+}
 
 /// The routine that readies a thread for Rattle code. It leaves the red zone alone, and calls `r11`
 /// with `r10` at C's stack arguments.
@@ -93,12 +99,13 @@ pub fn needs_image(objects: &[Object]) -> Option<Name> {
 /// Adds an object of adapters, and makes each `extern "C" fn` pointer point to code.
 #[partial]
 pub fn add(objects: Vec<Object>, limits: CompilationConfig) -> Result<Vec<Object>, Error> {
-    let (all, items) = (crossings(&objects), declared_items(&objects, limits));
+    let all = crossings(&objects);
+    let (items, names) = declared_items(&objects, limits);
     let mut types = Types::new(&items);
 
     let (mut adapters, mut imports) = (Vec::new(), vec![enter(), refuse()]);
     for crossing in &all {
-        adapters.push(define(&mut types, crossing)?);
+        adapters.push(define(&mut types, &names, crossing)?);
         if let Some(name) = imported_name(crossing) {
             imports.push(Declaration::foreign(name.as_str()));
         }
@@ -131,9 +138,24 @@ fn declare_functions(objects: &[Object], crossings: &[Crossing]) -> Vec<Declarat
     found
 }
 
+/// `names` has the name of each type that `types` knows.
 #[partial]
-pub fn define(types: &mut Types<'_>, crossing: &Crossing) -> Result<Definition, Error> {
-    adapter(types, crossing).ok_or(Error(crossing.name().clone()))
+pub fn define(
+    types: &mut Types<'_>,
+    names: &[(ItemId, Name)],
+    crossing: &Crossing,
+) -> Result<Definition, Error> {
+    let name = crossing.name();
+    if let Some(disputed) = plan::find_disputed(types, crossing) {
+        let mut found = Name::new("_");
+        for (id, it) in names {
+            if *id == disputed {
+                found = it.clone();
+            }
+        }
+        return Err(Error::EmptyArray(name.clone(), found));
+    }
+    adapter(types, crossing).ok_or(Error::TooMuch(name.clone()))
 }
 
 #[partial]
@@ -178,17 +200,21 @@ fn crossings(objects: &[Object]) -> Vec<Crossing> {
 }
 
 /// A type's or an impl's declaration is the interface of its recipe.
-fn declared_items(objects: &[Object], limits: CompilationConfig) -> ItemMap {
-    let mut items = ItemMap::new(limits);
+fn declared_items(
+    objects: &[Object],
+    limits: CompilationConfig,
+) -> (ItemMap, Vec<(ItemId, Name)>) {
+    let (mut items, mut names) = (ItemMap::new(limits), Vec::new());
     for definition in definitions(objects) {
         let interface = definition.declaration().interface();
         if let Symbol::Recipe(id) = definition.symbol()
             && let Ok(packed) = encoding::from_bytes::<PackedDeclaration>(interface)
         {
             items.insert(id, &packed.get());
+            names.push((id, definition.declaration().name().clone()));
         }
     }
-    items
+    (items, names)
 }
 
 fn definitions(objects: &[Object]) -> Vec<&Definition> {

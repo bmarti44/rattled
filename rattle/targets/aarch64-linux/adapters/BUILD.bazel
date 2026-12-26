@@ -1,0 +1,11 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The adapters' file that differs for ARM64 Linux: where C has each value.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/abi/ffi/adapters",
+    without = ["proofs/Invariants/Convention.antt"],
+)
