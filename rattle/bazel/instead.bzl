@@ -1,11 +1,12 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""A processor's own files for a crate that others share.
+"""A processor's or a system's own files for a crate that others share.
 
-The crate stays one, with one name and one folder. A processor that needs some files to differ has a package for them,
-laid out as the crate is, with `files_instead`. The crate's rule names that package, as in
-`arm64 = "//targets/cpu/arm64/assembler"`, and takes its files when the compiler is built for that processor.
+The crate stays one, with one name and one folder. A processor or a system that needs some files to differ has a
+package for them, laid out as the crate is, with `files_instead`. The crate's rule names that package, as in
+`arm64 = "//targets/cpu/arm64/assembler"` or `macos = "//targets/os/macos/std"`, and takes its files when the compiler is
+built for that.
 """
 
 def _path(file):
@@ -47,7 +48,7 @@ def files_instead(crate, without = []):
 
     Args:
       crate: the label of the crate.
-      without: the paths in the crate's folder that this processor has no use for.
+      without: the paths in the crate's folder that this processor or system has no use for.
     """
     label = native.package_relative_label(crate)
     for name, folders in {"proofs": ["proofs/"], "specs": ["specs/", "lemmas/"], "src": ["src/"]}.items():
@@ -61,23 +62,43 @@ def files_instead(crate, without = []):
         )
     _root(name = "root", srcs = ":src", visibility = ["//visibility:public"])
 
-def with_files_instead(attributes, arm64):
-    """The crate's attributes, which take the files of that package when the compiler is built for ARM64."""
-    if not arm64:
+def with_files_instead(attributes, arm64, macos):
+    """The crate's attributes, which take the files of one of those packages when the compiler is built for that.
+
+    A Mac's processor is an ARM64 one too, so a crate that names both takes only the files of `macos` there.
+    """
+    chosen = {}
+    if macos:
+        chosen[Label("//targets:macos")] = native.package_relative_label(macos)
+    if arm64:
+        chosen[Label("//targets:arm64_linux" if macos else "//targets:arm64")] = native.package_relative_label(arm64)
+    if not chosen:
         return attributes
-    label, on_arm64 = native.package_relative_label(arm64), Label("//targets:arm64")
+
+    def choose(attribute, own, wrapped):
+        found = {setting: package.same_package_label(own) for setting, package in chosen.items()}
+        if wrapped:
+            found = {setting: [label] for setting, label in found.items()}
+        return select(found | {"//conditions:default": attributes[attribute]})
+
     return attributes | {
-        "proofs": select({on_arm64: [label.same_package_label("proofs")], "//conditions:default": attributes["proofs"]}),
-        "root": select({on_arm64: label.same_package_label("root"), "//conditions:default": attributes["root"]}),
-        "specs": select({on_arm64: [label.same_package_label("specs")], "//conditions:default": attributes["specs"]}),
-        "srcs": select({on_arm64: [label.same_package_label("src")], "//conditions:default": attributes["srcs"]}),
+        "proofs": choose("proofs", "proofs", True),
+        "root": choose("root", "root", False),
+        "specs": choose("specs", "specs", True),
+        "srcs": choose("srcs", "src", True),
     }
 
-# ../bootstrap/steps.sh reads a crate's `deps` as text, for x86-64: each line that begins with a label is one. So what
-# only ARM64 has stays on the line of its `on_arm64(`.
+# ../bootstrap/steps.sh reads a crate's `deps` as text, for x86-64 Linux: each line that begins with a label is one. So
+# what only another target has stays on the line of its `on_arm64(` or `on_macos(`.
 
 def on_x86(deps):
     return select({Label("//targets:arm64"): [], "//conditions:default": deps})
 
 def on_arm64(deps):
     return select({Label("//targets:arm64"): deps, "//conditions:default": []})
+
+def on_linux(deps):
+    return select({Label("//targets:macos"): [], "//conditions:default": deps})
+
+def on_macos(deps):
+    return select({Label("//targets:macos"): deps, "//conditions:default": []})
