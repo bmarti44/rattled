@@ -32,16 +32,18 @@ It is strict about these:
 - An associated type in a signature that is left as written, though an impl gives its value, is invariant in that value's lifetimes.
 - A signature implies no bound on the other arguments of a returned `impl Trait + 'a`, as a caller may meet that by `'a`.
 - A closure or an `async` block may become a `dyn` that outlives its result, as in `Box<dyn Fn() -> T>`, since the `dyn` names that. Another type with the closure in it may only if the `dyn` has the same lifetime or parameter.
-- A `&'a [I::Item]` parameter doesn't give `I::Item: 'a` to the impls of a returned `impl Trait`, nor does a `Vec<&'a I::Item>` field to a derived `Clone` or `Default`. Write that bound on the function or on the struct.
+- A `&'a [I::Item]` parameter doesn't give `I::Item: 'a` to the impls of a returned `impl Trait`, nor does a `Vec<&'a I::Item>` field to a derived `Clone`, `Copy` or `Default`. Write that bound on the function or on the struct (FE121).
 - If a returned `impl Trait` could hide either of two unrelated lifetimes, it takes the first that is declared, unless it has its own `+ 'a`.
 - An associated type that a returned `impl Trait` leaves open isn't known to be `'static`, even if its trait says so. If that is by `Any`, write `impl Trait<Item = impl Any>`.
 - Under `T: Trait<A = <T as Trait>::B>`, `T: 'a` doesn't give `T::B: 'a`.
 - Each use of an impl has to show that its header is well formed, which its methods then assume. An `async fn` has to show that of its own output.
 - A `Kept<I::Item>`, for `struct Kept<T: 'static>`, doesn't imply `I::Item: 'static` from a header in a closure, nor for a generic associated type in a trait's impl. So write that bound.
 - A struct or an enum with a `&'a I::Item` or a `&'a mut I::Item` inside a `dyn`, a cell or a function pointer can't drop that field, and gets "a generic type may not live long enough" at its first word. Write `where I::Item: 'a` on it.
+- If a struct has a `&'b M::I` in it, and an impl of a trait is for that struct with its arguments given, as in `impl Show for R<'_, (&u8,)>`, a value of it can't become a `&dyn Show`. It gets an "internal error". Make the impl generic, or put the value into a struct of its own that has the impl (FE120).
 - An impl has to show the lifetime bounds of each trait that bounds one of its associated types, even if that trait's impl did.
 - A derived impl, or that of a returned `impl Trait`, has to meet its supertraits and its trait's other bounds as a written one does.
 - A closure that needs `I::Item` to outlive one of its lifetimes tries only one way: a lifetime that it knows to bound `I::Item`, or else `I`. It doesn't know what a reference or a parameter's own bound in its function's signature implies of `I::Item`.
+- A value whose lifetime became shorter after it was made still has to show the bounds of its type and its impls at each later use, and at its drop. rustc 1.100 forgets that in some forms, which is Rust's issue 164250: an assignment to a field before a drop or a `&dyn`, two values in an array or from two branches, and an `impl Drop` that relates three lifetimes. Here these are refused.
 - A guard can't change or move its subject, or a pointer to it, even on its way out, as in `Some(_) if c || return o`.
 - An arm that is never chosen has to move a value that can't be dropped, even if a guard above it always has. Remove the arm.
 - A generic associated type's arguments imply no bounds, and only its first lifetime bound counts. A closure can't use its function's `where T::Item<'a>: 'b`.

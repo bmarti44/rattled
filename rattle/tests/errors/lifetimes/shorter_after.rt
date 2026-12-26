@@ -1,0 +1,49 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+// A value's lifetime may become shorter after it was made: by an assignment to a field, or beside another
+// value in an array or a branch. Each later use still has to show what its type or impl asks, and so does
+// its drop. The functions without `bad` are fine.
+
+use std::fmt::Debug;
+
+fn keep<T: Debug + 'static>(_: T) {}
+
+struct Dropped<M: Copy + Debug>(M) where (M, u8): 'static;
+impl<M: Copy + Debug> Drop for Dropped<M> { fn drop(&mut self) { keep(self.0) } }
+fn bad_drop<'a>(x: &'a str) { let mut it = Dropped("s"); it.0 = x; }
+fn drop_static(x: &'static str) { let mut it = Dropped("s"); it.0 = x; }
+
+fn returned<'a>(x: &'a str) -> Dropped<&'a str> { let mut it = Dropped("s"); it.0 = x; it }
+fn bad_returned<'a>(x: &'a str) { let _it = returned(x); }
+fn returned_static(x: &'static str) { let _it = returned(x); }
+
+trait Shows { fn show(&self); }
+struct Shown<M: Copy + Debug>(M) where (M, u8): 'static;
+impl<M: Copy + Debug> Shows for Shown<M> { fn show(&self) { keep(self.0) } }
+fn bad_dyn<'a>(x: &'a str) { let mut it = Shown("s"); it.0 = x; let it: &dyn Shows = &it; it.show() }
+fn dyn_static(x: &'static str) { let mut it = Shown("s"); it.0 = x; let it: &dyn Shows = &it; it.show() }
+
+struct Tells<M: Copy, F: Fn(M)>(M, F);
+impl<M: Copy, F: Fn(M)> Drop for Tells<M, F> { fn drop(&mut self) { (self.1)(self.0) } }
+fn long(x: &'static str) { keep(x) }
+fn any(_: &str) {}
+fn bad_array<'a>(x: &'a str) {
+    let _both = [Tells("s", long as fn(&'static str)), Tells(x, any as fn(&'a str))];
+}
+fn array_static(x: &'static str) {
+    let _both = [Tells("s", long as fn(&'static str)), Tells(x, any as fn(&'static str))];
+}
+fn bad_branch<'a>(x: &'a str) {
+    let _one = if x.is_empty() { Tells("s", long as fn(&'static str)) } else { Tells(x, any as fn(&'a str)) };
+}
+fn branch_static(x: &'static str) {
+    let _one = if x.is_empty() { Tells("s", long as fn(&'static str)) } else { Tells(x, any as fn(&'static str)) };
+}
+
+struct Puts<'a: 'c, 'b: 'a, 'c>(&'c mut &'a str, &'b str);
+impl<'a: 'c, 'b: 'a, 'c> Drop for Puts<'a, 'b, 'c> { fn drop(&mut self) { *self.0 = self.1 } }
+fn bad_puts<'a, 'b>(out: &mut &'a str, x: &'b str) { let mut it = Puts(out, ""); it.1 = x; }
+fn puts<'a, 'b: 'a>(out: &mut &'a str, x: &'b str) { let mut it = Puts(out, ""); it.1 = x; }
