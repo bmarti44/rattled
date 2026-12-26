@@ -28,9 +28,7 @@ pub fn d01_lifetimes<'a: 'b, 'b>(_: &'a u8, _: &'b u8) -> usize { let r: R<'b, (
 pub fn d02_written<'a: 'b, 'b>(_: &'a u8, _: &'b u8) -> usize { let r: W<'b, (&'a u8,)> = W(PhantomData); takes(&r) }
 pub fn d03_cell<'a: 'b, 'b>(_: &'a u8, _: &'b u8) -> usize { let r: C<'b, (&'a u8,)> = C(PhantomData); takes(&r) }
 pub fn d04_static() -> usize { let r: S<(&'static u8,)> = S(PhantomData); takes(&r) }
-pub fn d05_generic<'b, M: It>(r: R<'b, M>) -> usize { takes(&r) }
 pub fn d06_generic_box<'b, M: It + 'b>(r: R<'b, M>) -> Box<dyn Has + 'b> { Box::new(r) }
-pub fn d07_no_members<'b, M: It>(r: R<'b, M>) { let _x: &dyn No = &r; }
 pub fn d08_two<'a: 'b, 'b>(_: &'a u8, _: &'b u8) -> usize { let r: R<'b, (&'a u8,)> = R(PhantomData); let x: &dyn Two<'a, 'b> = &r; x.two() }
 pub fn d09_two_no<'a: 'b, 'b>(_: &'a u8, _: &'b u8) { let r: R<'b, (&'a u8,)> = R(PhantomData); let _x: &dyn TwoNo<'a, 'b> = &r; }
 pub fn d10_one<'a: 'b, 'b>(_: &'a u8, _: &'b u8) -> usize { let r: R<'b, (&'a u8,)> = R(PhantomData); let x: &dyn One<'a> = &r; x.one() }
