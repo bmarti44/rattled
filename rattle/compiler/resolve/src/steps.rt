@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a constant has the bounds that its impl's type needs.
 
 //! What each parallel step does for a few declared items. These only read the definitions.
 
@@ -28,6 +29,7 @@ use crate::error::{Outcome, at};
 use crate::headers::WrittenType;
 use crate::inferred::{Facts, on_parameters, subject_of, with_answers, with_implied_lifetimes};
 use crate::resolver::Place;
+use crate::scope::generics::needed::with_needed_bounds;
 use crate::scope::{Scope, identity};
 use crate::steps::derive::{derive, derive_marker};
 use crate::steps::made::Made;
@@ -734,7 +736,8 @@ fn push_value<'s>(
         }
         _ => {
             let item = headers::constant(definitions, cleared(&mut batch.types), entry)?;
-            batch.push(entry, item);
+            let more = at(entry.item.span(), with_needed_bounds(definitions, &item, &[]))?;
+            batch.push(entry, more.unwrap_or(item));
         }
     }
     Ok(())

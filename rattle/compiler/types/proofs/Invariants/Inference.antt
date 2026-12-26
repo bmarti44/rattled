@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `copy_into` keeps the bounds of a table.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Inference {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -12,6 +13,7 @@ pub mod Answers
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.types.crate.given {𝓁} as goal
+from Rattle.types.specs.Closure.Closed use KeepsTraits
 from Rattle.types.specs.Known use AddsFrom, AddsNothing
 from Rattle.types.specs.Ranges use AddsGoals, HasAll, HasPairs, count
 from Rattle.types.specs.Table use Has, entries_needed, node_at
@@ -43,7 +45,8 @@ inference-impl-Inference-copy_into = record {
       × HasAll now.table.old now.walk.values
       × LeavesEnough (λ it. length (node_at now.self.now.table it).children) now.walk.schedule
           (length now.walk.values)
-      × (now.copies ≤ count now.table.old);
+      × (now.copies ≤ count now.table.old)
+      × KeepsTraits now.args.table.old now.table.old;
 }
 
 abbrev pub inference-impl-Inference-fresh_arguments :

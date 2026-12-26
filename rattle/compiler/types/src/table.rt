@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a new type leaves the bounds that a table has.
 
 //! Types, stored flat.
 
@@ -15,7 +16,7 @@ mod binder;
 pub mod copies;
 pub mod parts;
 
-ghost { from Rattle.types.specs.Closure.Closed use Knows };
+ghost { from Rattle.types.specs.Closure.Closed use KeepsTraits, Knows };
 ghost { from Rattle.types.specs.Internal.Levels use are_intact };
 ghost { from Rattle.types.specs.Known use AddsNode, IsCopiedWith, Mentions, MentionsWith };
 ghost { from Rattle.types.specs.Ranges use count, head_needs, slots_needed };
@@ -314,6 +315,7 @@ impl Table {
         ensures count { count self.new ≡ count self.old + 1 }
         ensures known { AddsNode self.old self.new head (length children.now) }
         ensures slots { slots_needed self.new ≡ max (slots_needed self.old) (head_needs head) }
+        ensures traits { KeepsTraits self.old self.new }
     {
         self.levels.add(self.len(), levels);
         self.push(head, lifetimes, children)
