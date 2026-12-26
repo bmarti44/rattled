@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: `prefixes`.
 
 load("//tests:defs.bzl", "program_test")
 
@@ -137,5 +138,12 @@ program_test(
     srcs = ["hashes.rs"],
     output = "hashes.stdout",
     root = "hashes.rs",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "prefixes",
+    srcs = ["prefixes.rs"],
+    root = "prefixes.rs",
     deps = ["//library/std"],
 )
