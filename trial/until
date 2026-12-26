@@ -1,0 +1,4 @@
+#!/bin/bash
+# until LOG WORDS: waits until the log has a line with these words, or the end.
+until grep -qE "$2|THE END" "$1" 2> /dev/null; do sleep 10; done
+tail -n 3 "$1"

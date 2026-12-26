@@ -1,0 +1,114 @@
+# Throwaway: measures where the build from source spends its time. Not for main.
+name: Source trial
+on:
+  push:
+    branches: ["source-trial-**"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 16
+      - run: trial/setup
+      - run: trial/core.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: core
+          path: out
+          retention-days: 5
+
+  whole:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 16
+      - run: trial/setup
+      - run: trial/whole-0.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stage0
+          path: out/stage0
+          retention-days: 5
+          compression-level: 0
+      - name: Start stage 1
+        run: |
+          mkdir -p out
+          nohup trial/whole-1.sh 2>&1 < /dev/null | trial/stamp > out/log.txt &
+          sleep 5; cat out/log.txt
+
+      - run: trial/until out/log.txt 'MIR. [0-9]+ batches'
+      - run: trial/keep names '*Mir*'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: report-names
+          path: report-names
+          retention-days: 5
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: names
+          path: kept/names
+          retention-days: 5
+          compression-level: 0
+
+      - run: trial/until out/log.txt 'translate. 600 of'
+      - run: rm -rf kept; trial/keep mir600 '*' > /dev/null || true; cat report-mir600/usage.md
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: report-mir600
+          path: report-mir600
+          retention-days: 5
+
+      - run: trial/until out/log.txt 'survey. [0-9]{4,} items'
+      - run: rm -rf kept; trial/keep mir
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: report-mir
+          path: report-mir
+          retention-days: 5
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mir
+          path: kept/mir
+          retention-days: 5
+          compression-level: 0
+
+      - run: trial/until out/log.txt 'code. [0-9]+ pieces'
+      - run: rm -rf kept; trial/keep survey
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: report-survey
+          path: report-survey
+          retention-days: 5
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: survey
+          path: kept/survey
+          retention-days: 5
+          compression-level: 0
+
+      - run: trial/until out/log.txt 'THE END'
+      - run: rm -rf kept; trial/keep pieces; cat out/log.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: report-pieces
+          path: report-pieces
+          retention-days: 5
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stage1
+          path: rattle/build/stage1/bootstrap
+          retention-days: 5
+      - if: always()
+        run: cat out/log.txt

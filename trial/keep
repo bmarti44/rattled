@@ -1,0 +1,20 @@
+#!/bin/bash
+# keep NAME PATTERN: packs stage 1's folder as it is now, and says where the time went so far.
+set -euo pipefail
+mkdir -p "kept/$1"
+tar -C rattle --exclude="${2:-nothing}" --warning=no-file-changed -c build/stage1 build/mounts build/compiler 2> /dev/null | zstd -q -3 -T1 > "kept/$1/state.tar.zst" || true
+mkdir -p "report-$1"
+cp out/usage.txt out/log.txt "report-$1/"
+python3 -I trial/usage.py out/usage.txt | tee "report-$1/usage.md"
+(
+  cd out/perf
+  mkdir -p "../perf-done/$1"
+  for kind in check nf.StepSyntax nf.StepPart nf.StepImported nf.StepCrate nf.StepEnds nf.StepMir nf.StepSurvey nf.StepPiece nf; do
+    # (perf may still write the newest)
+    find . -maxdepth 1 -name "$kind*.data" -mmin +1 | sort > ../list
+    [ -s ../list ] || continue
+    xargs -a ../list python3 -I ../../trial/profile.py "$PERF" > "../../report-$1/profile-$kind.txt" 2>&1 || true
+    xargs -a ../list mv -t "../perf-done/$1/"
+  done
+)
+ls -l "kept/$1" "report-$1"
