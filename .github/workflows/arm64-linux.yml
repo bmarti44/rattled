@@ -124,8 +124,9 @@ jobs:
       - name: Run each test with threads 200 times
         if: ${{ !cancelled() }}
         run: '"$TESTS"/run.py threaded programs 200'
+      # The first part has the program for this.
       - name: Start one on a lesser machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         run: '"$TESTS"/starting.py programs'
 
   rebuild:
