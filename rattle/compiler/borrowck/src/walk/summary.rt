@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it notes which types have a bound on more than a parameter.
 
 //! Which of a body's types the checker has to look into. Most have no lifetime, and it skips them.
 
@@ -11,7 +12,7 @@ ghost { from RattleLemmas.Quantifiers use All };
 use crate::context::Scope;
 use crate::regions::shapes::finding::is_value_of_impl;
 use std::marker::Model;
-use types::{Head, Item, ItemKind, Items, Lifetime, Parameter, Table, Ty};
+use types::{Head, Item, ItemKind, Items, Lifetime, Outlives, Parameter, Table, Ty};
 use walk::Preorder;
 
 const HAS_LIFETIME: u8 = 1;
@@ -21,6 +22,8 @@ const IS_GENERIC: u8 = 2;
 const HAS_BOUND: u8 = 4;
 /// It has a lifetime other than that of an outermost reference, or implies a bound on a type parameter.
 const IS_DEEP: u8 = 8;
+/// A struct or an enum in it `has_deep_bounds`.
+const HAS_DEEP_BOUND: u8 = 16;
 
 #[derive(Drop)]
 pub struct Summary {
@@ -80,7 +83,7 @@ impl Summary {
     pub fn is_closed(&self, ty: Ty) -> bool
         requires { ty.index < self.now }
     {
-        self.of(ty) == 0
+        self.of(ty) & !HAS_DEEP_BOUND == 0
     }
 
     /// Whether these types and witnesses have no lifetime, and ask for no bound on one.
@@ -107,6 +110,14 @@ impl Summary {
         self.of(ty) & IS_DEEP == 0
     }
 
+    /// Whether its lifetimes and parameters don't say all that a use of it has to show.
+    #[inline]
+    pub fn has_deep_bound(&self, ty: Ty) -> bool
+        requires { ty.index < self.now }
+    {
+        self.of(ty) & HAS_DEEP_BOUND != 0
+    }
+
     #[inline]
     fn of(&self, ty: Ty) -> u8
         requires { ty.index < self.now }
@@ -131,9 +142,17 @@ impl Summary {
     {
         let parts = self.of_all(scope.table.children_at(ty));
         let has_lifetime = parts & HAS_LIFETIME != 0 || !scope.table.lifetimes_at(ty).is_empty();
+        let head = scope.head(scope.home(), ty);
+        let deep = match head {
+            Head::Named(id)
+                if (has_lifetime || parts & IS_GENERIC != 0)
+                    && has_deep_bounds(scope.items.item(id)) => { HAS_DEEP_BOUND }
+            _ => 0,
+        };
 
         parts
-            | match scope.head(scope.home(), ty) {
+            | deep
+            | match head {
                 Head::Reference(_) if parts & HAS_LIFETIME == 0 => HAS_LIFETIME,
                 _ if has_lifetime => HAS_LIFETIME | IS_DEEP,
                 Head::Part(_) if is_value_of_impl(scope.table, ty) => HAS_LIFETIME | IS_DEEP,
@@ -182,6 +201,20 @@ fn bounds_name_a_lifetime(item: &Item) -> bool
 {
     for parameter in item.generics().parameters() {
         if matches!(parameter, Parameter::Witness(bound) if names_a_lifetime(item.table(), *bound))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether it has a bound on a type that isn't a parameter, as in `where I::Item: 'static`.
+pub fn has_deep_bounds(item: &Item) -> bool
+    requires { HasItsTypes item.now }
+{
+    let table = item.table();
+    for bound in item.generics().outlives() {
+        if matches!(bound, Outlives::Type(ty, _) if !matches!(table.head_at(*ty), Head::Parameter(_)))
         {
             return true;
         }

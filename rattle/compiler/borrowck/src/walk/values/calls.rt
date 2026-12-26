@@ -157,7 +157,9 @@ impl Walk {
             let shape = self.relations.shape(&context.scope, ty);
             subtype(&mut self.relations, shape, given, wanted);
             require_well_formed(&mut self.relations, shape, wanted);
-            require_ascribed_bounds(&mut self.relations, &context.scope, ty, wanted);
+            if self.summary.has_deep_bound(ty) {
+                require_ascribed_bounds(&mut self.relations, &context.scope, ty, wanted, true);
+            }
         }
 
         let ty = context.function.declaration(variable).ty;
@@ -166,7 +168,9 @@ impl Walk {
             self.relations.argument_regions(signature.at(0)),
         );
         require_well_formed(&mut self.relations, shape, regions);
-        require_ascribed_bounds(&mut self.relations, &context.scope, ty, regions);
+        if self.summary.has_deep_bound(ty) {
+            require_ascribed_bounds(&mut self.relations, &context.scope, ty, regions, true);
+        }
         require_returned_bounds(&mut self.relations, context, callee, ty, regions);
         self.note_call(context, callee);
         self.set(context, variable, regions);

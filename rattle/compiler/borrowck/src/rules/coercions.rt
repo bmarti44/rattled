@@ -89,7 +89,7 @@ pub fn to_pointer(
         wanted,
         placeholders,
     );
-    require_declared_bounds(relations, &context.scope, ty, closed);
+    require_declared_bounds(relations, &context.scope, ty, closed, true);
     closed
 }
 

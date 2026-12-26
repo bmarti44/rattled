@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a goal's name.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Calls {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -74,9 +75,9 @@ walk-values-calls-impl-Walk-relate_call-operand-given-requires-clause-operand kn
       loops.counted_item operand-loop operand-same operand-steps known.in-Some.field-0.now in
     grind usual
 
-pub walk-values-calls-impl-Walk-relate_call-operand_type-requires :
-    goal.walk-values-calls-impl-Walk-relate_call-operand_type-requires-goal
-walk-values-calls-impl-Walk-relate_call-operand_type-requires known =
+pub walk-values-calls-impl-Walk-relate_call-operand_type-ty-requires :
+    goal.walk-values-calls-impl-Walk-relate_call-operand_type-ty-requires-goal
+walk-values-calls-impl-Walk-relate_call-operand_type-ty-requires known =
     let operand-same : known.into_iter.result ≡ known.args.operands.now = grind_qf in
     let operand-loop = known.loop-operand.invariant in
     let operand-steps : known.loop-operand.operand-iterator ≡ known.in-Some.field-0.now

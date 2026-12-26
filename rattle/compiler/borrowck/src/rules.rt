@@ -39,6 +39,7 @@ use crate::range::IdRange;
 use crate::regions::shapes::{fresh, require_well_formed};
 use crate::regions::{Instance, Regions, Relations, first_part};
 use crate::signature::assume_well_formed;
+use crate::walk::summary::has_deep_bounds;
 use crate::witnesses::bounds::own_uncached;
 use crate::witnesses::instances::{instance_of, trait_instance};
 use crate::witnesses::range::require_opened_well_formed;
@@ -293,19 +294,20 @@ fn require_own_bounds(
     relations.require_outlives(scope, item, instance);
 }
 
-/// Requires the bounds of each struct and enum in a written type.
+/// Requires the bounds of each struct and enum in a type, or only of those that `has_deep_bounds`.
 pub fn require_declared_bounds(
     relations: &mut Relations,
     scope: &Scope<'_>,
     ty: Ty,
     regions: Regions,
+    only_deep: bool,
 )
     requires serves { Serves scope.now relations.old.tables }
     requires ty { Has scope.now.table.now ty }
     requires ids { regions.end ≤ relations.old.tables.regions }
     ensures { Grows relations.old.tables relations.new.tables }
 {
-    if !require_outer_bounds(relations, scope, ty, regions) {
+    if !require_outer_bounds(relations, scope, ty, regions, only_deep) {
         return;
     }
 
@@ -319,7 +321,7 @@ pub fn require_declared_bounds(
         }
         path.push((whole, of_whole, index + 1));
         let of_part = relations.part_regions(scope, whole, of_whole, index);
-        if require_outer_bounds(relations, scope, parts[index], of_part) {
+        if require_outer_bounds(relations, scope, parts[index], of_part, only_deep) {
             path.push((parts[index], of_part, 0));
         }
     }
@@ -332,6 +334,7 @@ pub fn require_ascribed_bounds(
     scope: &Scope<'_>,
     ty: Ty,
     regions: Regions,
+    only_deep: bool,
 )
     requires serves { Serves scope.now relations.old.tables }
     requires ty { Has scope.now.table.now ty }
@@ -343,7 +346,7 @@ pub fn require_ascribed_bounds(
     {
         return;
     }
-    require_declared_bounds(relations, scope, ty, regions);
+    require_declared_bounds(relations, scope, ty, regions, only_deep);
 }
 
 /// Requires a named type's own bounds, and gives whether its parts have to be checked too.
@@ -352,6 +355,7 @@ fn require_outer_bounds(
     scope: &Scope<'_>,
     ty: Ty,
     regions: Regions,
+    only_deep: bool,
 ) -> bool
     requires serves { Serves scope.now relations.old.tables }
     requires ty { Has scope.now.table.now ty }
@@ -362,7 +366,9 @@ fn require_outer_bounds(
         return false;
     }
     let head = scope.table.head_at(ty);
-    if let Head::Named(id) = head {
+    if let Head::Named(id) = head
+        && (!only_deep || has_deep_bounds(scope.named(ty, id)))
+    {
         require_own_bounds(relations, scope, id, ty, regions);
     }
     !matches!(head, Head::Part(_))

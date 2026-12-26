@@ -204,7 +204,7 @@ pub from Rattle.borrowck.crate.invariants.Walk.Opened {𝓁} use
     walk-opened-infer, walk-opened-lend_to_witnesses, walk-opened-origins_in,
     walk-opened-release_lifetimes, walk-opened-release_parameters, walk-opened-share_loans
 pub from Rattle.borrowck.crate.invariants.Walk.Summary {𝓁} use
-    walk-summary-bounds_name_a_lifetime, walk-summary-header_may_ask,
+    walk-summary-bounds_name_a_lifetime, walk-summary-has_deep_bounds, walk-summary-header_may_ask,
     walk-summary-impl-Summary-fill, walk-summary-impl-Summary-of_all, walk-summary-names_a_lifetime,
     walk-summary-takes_any_lifetimes
 pub from Rattle.borrowck.crate.invariants.Walk.Values.Calls {𝓁} use

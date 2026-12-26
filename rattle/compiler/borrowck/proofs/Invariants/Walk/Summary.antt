@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the loop over a type's own bounds.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Summary {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -14,6 +15,12 @@ abbrev pub walk-summary-bounds_name_a_lifetime : goal.walk-summary-bounds_name_a
 walk-summary-bounds_name_a_lifetime = record {
   loop-parameter = λ now.
       loops.Counted now.parameter-iterator-initial now.parameter-iterator λ parameter-index. Unit;
+}
+
+abbrev pub walk-summary-has_deep_bounds : goal.walk-summary-has_deep_bounds-given {0}
+walk-summary-has_deep_bounds = record {
+  loop-bound =
+      λ now. loops.Counted now.bound-iterator-initial now.bound-iterator λ bound-index. Unit;
 }
 
 abbrev pub walk-summary-header_may_ask : goal.walk-summary-header_may_ask-given {0}

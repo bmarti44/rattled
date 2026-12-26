@@ -278,7 +278,7 @@ impl Walk {
             .relations
             .regions_of(&context.scope, context.scope.home(), ty, &own);
         require_well_formed(&mut self.relations, shape, written);
-        require_ascribed_bounds(&mut self.relations, &context.scope, ty, written);
+        require_ascribed_bounds(&mut self.relations, &context.scope, ty, written, false);
 
         if shape.has_lifetimes {
             self.ascribe_place(context, source, variance, shape, written, first_flow);
@@ -784,7 +784,13 @@ impl Walk {
             regions = new_value(&mut self.relations, &context.scope, ty);
             require_closure_bounds(&mut self.relations, context, ty, regions);
             if !self.summary.has_lifetime(ty) {
-                require_declared_bounds(&mut self.relations, &context.scope, ty, regions);
+                require_declared_bounds(
+                    &mut self.relations,
+                    &context.scope,
+                    ty,
+                    regions,
+                    false,
+                );
             }
         }
 
