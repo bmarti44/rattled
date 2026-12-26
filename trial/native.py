@@ -30,6 +30,15 @@ LONG = ("//tests/programs:variants_test", "//tests/verdict:command_test", "//tes
 LARGE = re.compile("4_gib|//tests/config:large_|//tests/ffi/large")
 
 
+# What failed in run 52008487976 and shouldn't.
+SOME = {
+    "some-scripts": [f"//tests/unproved:{name}_test" for name in (
+        "by_item", "checks", "incremental", "incremental.baseline", "permission", "refusals", "sessions", "sessions.baseline",
+    )] + ["//tests/config:limits_test", "//tests/config:limits_run_test"],
+    "some-programs": [f"//tests/running_out:{name}{level}_test" for name in ("conditional", "conditional_type", "proved")
+                      for level in ("", ".baseline", ".o3", ".o3_crates")]
+    + [f"//tests/ffi/empty_arrays:{name}{level}_test" for name in ("main", "nested", "other", "same") for level in ("", ".baseline")],
+}
 # The link for ARM64 has to refuse these.
 REFUSED = "//tests/ffi/empty_arrays:"
 
@@ -50,7 +59,11 @@ def without_proofs():
         ("    if ctx.attr.proved:\n        checks = ctx.attr.with_tests", "    if False:\n        checks = ctx.attr.with_tests"),
         ('words.append("--no-fallback")', "pass"),
     )
-    change("tests/defs.bzl", ('if kwargs.get("proved", True) else said', "if False else said"))
+    change(
+        "tests/defs.bzl",
+        # A conditional verdict stays one. What else would have one says more than nothing here, and not always the same.
+        ('"//tests:silent.txt" if kwargs.get("proved", True)', '("//tests:silent.txt" if kwargs.get("axioms") else None) if kwargs.get("proved", True)'),
+    )
     for file in (RATTLE / "tests").rglob("BUILD.bazel"):
         text = file.read_text(encoding="utf-8")
         new = re.sub(r'"-mcmodel=[a-z]+",? ?', "", text)
@@ -71,17 +84,19 @@ def group(name, it):
         return "proofs"
     if it["kind"] == "logic_test":
         return "scripts"
+    if name.startswith(("//tests/config:large_code", "//tests/config:large_data")):
+        return "largest"
     return "large" if LARGE.search(name) else "programs"
 
 
 def test(wanted, part):
-    if wanted in ("programs", "large"):
+    if wanted not in ("scripts", "proofs", "some-scripts"):
         without_proofs()
     validations = [] if wanted == "proofs" else ["--norun_validations"]
-    if wanted == "large":
+    if wanted.startswith("large"):
         validations.append("--local_test_jobs=1")
     number, parts = map(int, part.split("/"))
-    names = sorted(name for name, it in found().items() if group(name, it) == wanted)
+    names = sorted(name for name, it in found().items() if group(name, it) == wanted or name in SOME.get(wanted, ()))
     names = names[len(names) * (number - 1) // parts : len(names) * number // parts]
     print(len(names), "tests", flush=True)
     Path("names").write_text("\n".join(names), encoding="utf-8")
