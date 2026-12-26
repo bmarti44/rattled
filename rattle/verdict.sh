@@ -277,6 +277,9 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
     echo "promised of each run$of: $promised, and what \`main\`'s contract says"
     echo "  $kept/$program.verdict.claim is the formal claim, with shared definitions as hashes and without the program's code."
     echo "  What it leaves open can happen, such as $open or a full stack."
+    [ -n "$foreign" ] || {
+      echo "  A run that is out of stack or memory ends with status 133 and no message, or Linux kills it (status 137). Then \`ensures\` promises nothing."
+    }
     # Each start is a system call. The code can't tell, as an optimized program has the routines of all calls.
     [ -n "$io" ] || {
       echo "other programs: it may start some, unless \`main\`'s contract rules that out. Nothing is promised of those, and we"
@@ -297,8 +300,11 @@ notes=$(sed -nE '/"type":"RattleVerdict"/s|.*"stderr":\{[^}]*"uri":"file://([^"]
     echo "  the program's MIR, so nothing is proved of the executable."
   }
   [ ! -f "$work/kept/$program.verdict.axioms" ] || echo "  $kept/$program.verdict.axioms says what is assumed"
-  [ ! -f "$work/kept/$program.verdict.left_out" ] ||
-    echo "left out: what the crates' own proofs don't cover, in $kept/$program.verdict.left_out"
+  if [ -f "$work/kept/$program.verdict.left_out" ]; then
+    echo "left out: what the crates' own proofs don't cover, in $kept/$program.verdict.left_out. It lists no constants."
+  else
+    echo "covered: at least what the program reaches of each crate. The rest may have no proof, and no list says so."
+  fi
   [ -z "$notes" ] || sed -n '/^note: this verdict is conditional/d; /^note: /p' "$notes"
   echo "docs/THREAT_MODEL.md says what this means, and what it trusts."
 } > "$work/kept/$program.verdict.statement"

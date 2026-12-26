@@ -90,6 +90,7 @@ passes
 
 gives //tests/prover/axioms/digits "executable: none"
 grep -qF "Only rely on them from a program with its own verdict." "$work/output"
+grep -qF "digits_verdict.verdict.left_out. It lists no constants." "$work/output"
 # A piece of its largest module has the theorem.
 gives //examples/exprc/cli "axioms: none"
 gives //library/std/tests/system/commands "other programs: it may start some, unless"

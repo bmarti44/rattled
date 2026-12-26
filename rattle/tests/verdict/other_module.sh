@@ -127,7 +127,8 @@ bazelisk --output_base="$work/other" build --nobuild --@rattle//bazel:rattle=@ra
 bazelisk --output_base="$work/other" shutdown
 git add -A
 git commit -qm "A program"
-gives //:midpoint "axioms: none"
+gives //:midpoint "covered: at least what the program reaches of each crate."
+grep -qF "ends with status 133 and no message" "$work/output"
 [ "$(build/verdicts/midpoint.verdict/midpoint)" = $'4\n150' ]
 [ -z "$(git status --porcelain)" ]
 
