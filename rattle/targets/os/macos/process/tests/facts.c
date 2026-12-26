@@ -97,7 +97,8 @@ int main(void) {
     int pipes[2];
     if (pipe(pipes)) return 2;
     close(pipes[0]);
-    check(ENDS(write(pipes[1], "x", 1)) == SIGPIPE, "a write to a closed pipe ends in SIGPIPE");
+    // Whoever starts a program may have it ignore the signal from the start, as GitHub's machines do.
+    check(ENDS(signal(SIGPIPE, SIG_DFL); write(pipes[1], "x", 1)) == SIGPIPE, "a write to a closed pipe ends in SIGPIPE");
     check(ENDS(signal(SIGPIPE, SIG_IGN); _exit(write(pipes[1], "x", 1) == -1 && errno == EPIPE ? 3 : 4)) == 1003,
           "or fails with EPIPE, once that is ignored");
     if (pipe(pipes)) return 2;
