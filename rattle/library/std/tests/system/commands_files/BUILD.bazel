@@ -1,0 +1,12 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# The interpreter starts no programs.
+program_test(
+    name = "commands_files",
+    interpret = False,
+    output = "expected.txt",
+    deps = ["//library/std"],
+)

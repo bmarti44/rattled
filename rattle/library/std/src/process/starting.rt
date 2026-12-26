@@ -40,15 +40,15 @@ static ONE_START: Mutex<()> = Mutex::new(());
 #[partial]
 #[never_panics]
 #[unconfined]
-pub(super) fn start(command: &Command, input: Joined, others: Joined) -> io::Result<Child>
+pub(super) fn start(command: &Command, input: &Joined, others: &Joined) -> io::Result<Child>
     ensures {
-        elim result [ Ok child ↦ specs.processes.HasPipesOr input others command.now child | Err _ ↦ ⊤ ]
+        elim result [ Ok child ↦ specs.processes.HasPipesOr input.now others.now command.now child | Err _ ↦ ⊤ ]
     }
 {
     command.check()?;
-    let (stdin, childs_input) = for_reading(command.input.unwrap_or(input))?;
-    let (stdout, childs_output) = for_writing(command.output.unwrap_or(others))?;
-    let (stderr, childs_errors) = for_writing(command.errors.unwrap_or(others))?;
+    let (stdin, childs_input) = for_reading(chosen(&command.input, input))?;
+    let (stdout, childs_output) = for_writing(chosen(&command.output, others))?;
+    let (stderr, childs_errors) = for_writing(chosen(&command.errors, others))?;
     let mut pairs = Vec::new();
     add_pair(&mut pairs, &childs_input, 0);
     add_pair(&mut pairs, &childs_output, 1);
@@ -63,12 +63,21 @@ pub(super) fn start(command: &Command, input: Joined, others: Joined) -> io::Res
 
 // ---- The streams
 
+fn chosen<'a>(set: &'a Option<Joined>, other: &'a Joined) -> &'a Joined
+    ensures { result.now ≡ specs.processes.or_else set.now other.now }
+{
+    match set {
+        Some(joined) => joined,
+        None => other,
+    }
+}
+
 /// The parent's end, if it gets one, and what the child reads from, if that isn't what the parent reads from.
 #[partial]
 #[never_panics]
 #[unconfined]
-fn for_reading(joined: Joined) -> io::Result<(Option<PipeWriter>, Option<OwnedFd>)>
-    ensures { elim result [ Ok ends ↦ specs.processes.is_some ends.0 ≡ specs.processes.is_piped joined | Err _ ↦ ⊤ ] }
+fn for_reading(joined: &Joined) -> io::Result<(Option<PipeWriter>, Option<OwnedFd>)>
+    ensures { elim result [ Ok ends ↦ specs.processes.is_some ends.0 ≡ specs.processes.is_piped joined.now | Err _ ↦ ⊤ ] }
 {
     match joined {
         Joined::Inherit => Ok((None, None)),
@@ -77,14 +86,16 @@ fn for_reading(joined: Joined) -> io::Result<(Option<PipeWriter>, Option<OwnedFd
             let (reader, writer) = high_pipe()?;
             Ok((Some(writer), Some(OwnedFd::from(reader))))
         }
+        // The copy is never 0, 1 or 2, even if this is.
+        Joined::Given(owner) => Ok((None, Some(owner.try_clone()?))),
     }
 }
 
 #[partial]
 #[never_panics]
 #[unconfined]
-fn for_writing(joined: Joined) -> io::Result<(Option<PipeReader>, Option<OwnedFd>)>
-    ensures { elim result [ Ok ends ↦ specs.processes.is_some ends.0 ≡ specs.processes.is_piped joined | Err _ ↦ ⊤ ] }
+fn for_writing(joined: &Joined) -> io::Result<(Option<PipeReader>, Option<OwnedFd>)>
+    ensures { elim result [ Ok ends ↦ specs.processes.is_some ends.0 ≡ specs.processes.is_piped joined.now | Err _ ↦ ⊤ ] }
 {
     match joined {
         Joined::Inherit => Ok((None, None)),
@@ -93,6 +104,7 @@ fn for_writing(joined: Joined) -> io::Result<(Option<PipeReader>, Option<OwnedFd
             let (reader, writer) = high_pipe()?;
             Ok((Some(reader), Some(OwnedFd::from(writer))))
         }
+        Joined::Given(owner) => Ok((None, Some(owner.try_clone()?))),
     }
 }
 

@@ -1,0 +1,195 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starts programs whose standard streams are files, or pipes from one to the other.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::linux;
+use std::process::{Child, Command, Output, Stdio};
+use std::thread;
+use std::time::Duration;
+
+#[unconfined]
+fn main() -> io::Result<()> {
+    // What this program inherits itself isn't its children's.
+    let _ = linux::close_range_cloexec(3, u32::MAX, 4);
+    let arguments: Vec<_> = std::env::args().collect();
+    let [_, scratch, ..] = arguments.as_slice() else {
+        println!("it needs a scratch folder");
+        return Ok(());
+    };
+    if arguments.len() > 2 {
+        return from_low_descriptors(scratch);
+    }
+
+    let before = open_files()?;
+    into_files(&format!("{scratch}/written"))?;
+    out_of_a_file(&format!("{scratch}/read"))?;
+    from_one_to_the_other()?;
+    from_a_childs_pipe()?;
+    what_is_open_in_a_child(&format!("{scratch}/listed"))?;
+    println!("no descriptor is left: {}", open_files()? == before);
+
+    let low = Command::new("/proc/self/exe").arg(scratch).arg("low").status()?;
+    println!("from low descriptors: {low}");
+    for name in ["free", "taken"] {
+        println!("{name}: {:?}", fs::read_to_string(format!("{scratch}/{name}"))?);
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn open_files() -> io::Result<usize> {
+    Ok(fs::read_dir("/proc/self/fd")?.count())
+}
+
+fn shell(script: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(script);
+    command
+}
+
+#[unconfined]
+fn show(what: &str, it: Output) {
+    println!(
+        "{what}: {}, {:?}, {:?}",
+        it.status,
+        String::from_utf8_lossy(&it.stdout),
+        String::from_utf8_lossy(&it.stderr),
+    );
+}
+
+#[unconfined]
+fn into_files(path: &str) -> io::Result<()> {
+    // The second start goes on where the first ended, as in Rust.
+    let mut twice = shell("echo out; echo err >&2");
+    twice.stdout(File::create(path)?);
+    show("the first", twice.output()?);
+    show("the second", twice.output()?);
+    println!("written: {:?}", fs::read_to_string(path)?);
+
+    // What somebody else writes in between stays.
+    let mut appends = shell("echo new");
+    appends.stdout(OpenOptions::new().append(true).open(path)?);
+    println!("{}", appends.status()?);
+    OpenOptions::new().append(true).open(path)?.write_all(b"between\n")?;
+    println!("{}", appends.status()?);
+    println!("appended: {:?}", fs::read_to_string(path)?);
+
+    // Two streams into one file, one of them as an `OwnedFd`.
+    let file = File::create(path)?;
+    let mut both = shell("echo 1; echo 2 >&2; echo 3");
+    both.stderr(OwnedFd::from(file.try_clone()?)).stdout(file);
+    show("both", both.output()?);
+    println!("written: {:?}", fs::read_to_string(path)?);
+    Ok(())
+}
+
+#[unconfined]
+fn out_of_a_file(path: &str) -> io::Result<()> {
+    fs::write(path, "12345678")?;
+    let mut three = Command::new("/bin/dd");
+    three.args(["bs=1", "count=3", "status=none"]).stdin(File::open(path)?);
+    for _ in 0..4 {
+        show("three bytes", three.output()?);
+    }
+    // A missing program has to leave nothing open either.
+    println!("missing: {:?}", Command::new("/no/such/program").stdin(File::open(path)?).spawn().is_err());
+    Ok(())
+}
+
+/// The second program sees the end once the first has ended and its `Command` is dropped.
+#[unconfined]
+fn from_one_to_the_other() -> io::Result<()> {
+    let (reader, writer) = io::pipe()?;
+    let mut first = Command::new("/bin/echo");
+    first.arg("from one to the other").stdout(writer);
+    let mut second = Command::new("/bin/cat").stdin(reader).stdout(Stdio::piped()).spawn()?;
+    println!("the first: {}", first.status()?);
+    thread::sleep(Duration::from_millis(200));
+    println!("the second, while the `Command` lives: {:?}", second.try_wait()?);
+    drop(first);
+    has_to_end(&mut second)?;
+    show("the second", second.wait_with_output()?);
+    Ok(())
+}
+
+#[unconfined]
+fn from_a_childs_pipe() -> io::Result<()> {
+    let mut first = Command::new("/bin/echo").arg("through").stdout(Stdio::piped()).spawn()?;
+    let mut second = Command::new("/bin/cat");
+    if let Some(output) = first.stdout.take() {
+        second.stdin(output);
+    }
+    show("from a child", second.output()?);
+    println!("that child: {}", first.wait()?);
+    show("nothing is left for another", second.output()?);
+
+    // The other way round: what the first writes goes into the pipe that a child reads from.
+    let mut last = Command::new("/bin/cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    if let Some(input) = last.stdin.take() {
+        println!("into a child: {}", Command::new("/bin/echo").arg("back").stdout(input).status()?);
+    }
+    has_to_end(&mut last)?;
+    show("that child", last.wait_with_output()?);
+    Ok(())
+}
+
+/// Without this, a pipe that stays open would keep the test waiting.
+#[unconfined]
+fn has_to_end(child: &mut Child) -> io::Result<()> {
+    for _ in 0..1000 {
+        if child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    println!("it didn't end");
+    child.kill()
+}
+
+/// Each has its three streams, and `ls` opens the folder. Neither has anything of the parent's or of the other's.
+#[unconfined]
+fn what_is_open_in_a_child(path: &str) -> io::Result<()> {
+    let (reader, writer) = io::pipe()?;
+    let unread = reader.try_clone()?;
+    let mut first = Command::new("/bin/ls");
+    first.arg("/proc/self/fd").stdin(File::open("/dev/null")?).stdout(writer);
+    let mut second = Command::new("/bin/ls");
+    second.arg("/proc/self/fd").stdin(reader).stdout(File::create(path)?);
+    println!("{}, {}", first.status()?, second.status()?);
+    drop(first);
+    show("in the first", Command::new("/bin/cat").stdin(unread).output()?);
+    println!("in the second: {:?}", fs::read_to_string(path)?);
+    Ok(())
+}
+
+/// With 0 and 1 closed, a copy for the child could get one of these numbers. Then two files have them, the wrong way
+/// round. In both cases, one could take the other's place in the child before that is copied.
+#[unconfined]
+fn from_low_descriptors(scratch: &str) -> io::Result<()> {
+    let text = format!("{scratch}/text");
+    fs::write(&text, "crossed")?;
+    let (input, output) = (File::open(&text)?, File::create(format!("{scratch}/free"))?);
+    for stream in 0..2 {
+        // SAFETY: nothing here uses these two standard streams after this.
+        unsafe { linux::close(stream) };
+    }
+    if !copies(input, output)? {
+        std::process::exit(3);
+    }
+
+    let output = File::create(format!("{scratch}/taken"))?;
+    let input = File::open(&text)?;
+    if output.as_raw_fd() != 0 || input.as_raw_fd() != 1 {
+        std::process::exit(4);
+    }
+    std::process::exit(if copies(input, output)? { 0 } else { 5 })
+}
+
+#[unconfined]
+fn copies(input: File, output: File) -> io::Result<bool> {
+    Ok(Command::new("/bin/cat").stdin(input).stdout(output).status()?.success())
+}

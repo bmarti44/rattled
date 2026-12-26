@@ -6,7 +6,7 @@ from Prim.Native.Nat use zero, suc, ℕ
 from Rattle.std.types use
     process-child-Child as Child, process-command-Command as Command,
     process-status-Ending as Ending, process-status-ExitStatus as ExitStatus
-pub from Rattle.std.types use process-command-Joined as Joined
+pub from Rattle.std.types use process-command-Joined as Joined, process-command-Stdio as Stdio
 from RattleGenerated.Prelude use None, Option, Some
 from RattleIntegers.Integer use ℤ, pos
 from std.Bool use Bool, false, true

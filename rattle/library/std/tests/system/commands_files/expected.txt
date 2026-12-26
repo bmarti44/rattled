@@ -1,0 +1,28 @@
+the first: exit status: 0, "", "err\n"
+the second: exit status: 0, "", "err\n"
+written: "out\nout\n"
+exit status: 0
+exit status: 0
+appended: "out\nout\nnew\nbetween\nnew\n"
+both: exit status: 0, "", ""
+written: "1\n2\n3\n"
+three bytes: exit status: 0, "123", ""
+three bytes: exit status: 0, "456", ""
+three bytes: exit status: 0, "78", ""
+three bytes: exit status: 0, "", ""
+missing: true
+the first: exit status: 0
+the second, while the `Command` lives: None
+the second: exit status: 0, "from one to the other\n", ""
+from a child: exit status: 0, "through\n", ""
+that child: exit status: 0
+nothing is left for another: exit status: 0, "", ""
+into a child: exit status: 0
+that child: exit status: 0, "back\n", ""
+exit status: 0, exit status: 0
+in the first: exit status: 0, "0\n1\n2\n3\n", ""
+in the second: "0\n1\n2\n3\n"
+no descriptor is left: true
+from low descriptors: exit status: 0
+free: "crossed"
+taken: "crossed"

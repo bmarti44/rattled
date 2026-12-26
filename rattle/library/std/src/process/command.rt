@@ -5,8 +5,9 @@
 //! A program to run, built up as Rust's `Command` is.
 
 use crate::ffi::AsOsStr;
-use crate::fs::AsPath;
-use crate::io::{self, Error, message};
+use crate::fs::{AsPath, File};
+use crate::io::{self, Error, PipeReader, PipeWriter, message};
+use crate::os::fd::OwnedFd;
 use crate::process::child::Child;
 use crate::process::starting;
 use crate::process::status::ExitStatus;
@@ -14,7 +15,6 @@ use crate::slice::ToVec;
 use crate::vec::Vec;
 
 /// What a child's standard stream is joined to.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Joined {
     /// The parent's own stream.
     Inherit,
@@ -22,11 +22,27 @@ pub(crate) enum Joined {
     Null,
     /// A pipe, of which the parent keeps the other end.
     Piped,
+    /// What the parent gave. The `Command` keeps it for its next start, and each child gets a copy.
+    Given(OwnedFd),
 }
 
-/// How to set up one of a child's standard streams.
-#[derive(Drop)]
+impl Drop for Joined {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self);
+}
+
+/// How to set up one of a child's standard streams. It can also be made from a file, a pipe's end or an `OwnedFd`,
+/// as with `Stdio::from(file)`.
 pub struct Stdio(pub(crate) Joined);
+
+impl Drop for Stdio {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self);
+}
 
 impl Stdio {
     /// The parent gets one end of a new pipe.
@@ -51,6 +67,20 @@ impl Stdio {
     }
 }
 
+macro_rules! from_owners {
+    ($($Owner:ty),*) => {$(
+        impl From<$Owner> for Stdio {
+            ghost from_gives = { λ _ stream. specs.processes.is_piped stream.field-0 ≡ false };
+
+            fn from(owner: $Owner) -> Stdio {
+                Stdio(Joined::Given(OwnedFd::from(owner)))
+            }
+        }
+    )*};
+}
+
+from_owners!(OwnedFd, File, PipeReader, PipeWriter);
+
 /// What a finished program wrote, and how it ended.
 #[derive(Clone, PartialEq, Eq, Drop)]
 pub struct Output {
@@ -74,7 +104,9 @@ pub(super) struct Change {
 ///
 /// No contract says which program runs. While one starts, no other thread may be reading or writing by a direct
 /// transfer. A file has those if it was opened with `O_DIRECT`, or if its file system doesn't cache, as 9p by default.
-#[derive(Drop)]
+///
+/// As in Rust, a file or a pipe's end that is given for a stream stays open until this is dropped or the stream is set
+/// again. So who reads from a pipe sees no end before that, even if the program that wrote to it has ended.
 pub struct Command {
     pub(super) program: Vec<u8>,
     pub(super) arguments: Vec<Vec<u8>>,
@@ -86,6 +118,13 @@ pub struct Command {
     pub(super) input: Option<Joined>,
     pub(super) output: Option<Joined>,
     pub(super) errors: Option<Joined>,
+}
+
+impl Drop for Command {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self);
 }
 
 impl Command {
@@ -199,24 +238,48 @@ impl Command {
         self
     }
 
-    pub fn stdin(&mut self, stream: Stdio) -> &mut Command
-        ensures { (result.old ≡ record self.old { input = Some stream.field-0 }) × (self.new ≡ result.new) }
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn stdin<T: Into<Stdio>>(&mut self, stream: T) -> &mut Command
+        ensures {
+            (given : specs.processes.Stdio) × T-Into.into_gives stream given
+            × (result.old ≡ record self.old { input = Some given.field-0 })
+            × (self.new ≡ result.new)
+        }
     {
-        self.input = Some(stream.0);
+        let Stdio(joined) = stream.into();
+        self.input = Some(joined);
         self
     }
 
-    pub fn stdout(&mut self, stream: Stdio) -> &mut Command
-        ensures { (result.old ≡ record self.old { output = Some stream.field-0 }) × (self.new ≡ result.new) }
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn stdout<T: Into<Stdio>>(&mut self, stream: T) -> &mut Command
+        ensures {
+            (given : specs.processes.Stdio) × T-Into.into_gives stream given
+            × (result.old ≡ record self.old { output = Some given.field-0 })
+            × (self.new ≡ result.new)
+        }
     {
-        self.output = Some(stream.0);
+        let Stdio(joined) = stream.into();
+        self.output = Some(joined);
         self
     }
 
-    pub fn stderr(&mut self, stream: Stdio) -> &mut Command
-        ensures { (result.old ≡ record self.old { errors = Some stream.field-0 }) × (self.new ≡ result.new) }
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn stderr<T: Into<Stdio>>(&mut self, stream: T) -> &mut Command
+        ensures {
+            (given : specs.processes.Stdio) × T-Into.into_gives stream given
+            × (result.old ≡ record self.old { errors = Some given.field-0 })
+            × (self.new ≡ result.new)
+        }
     {
-        self.errors = Some(stream.0);
+        let Stdio(joined) = stream.into();
+        self.errors = Some(joined);
         self
     }
 
@@ -231,7 +294,7 @@ impl Command {
         ensures same { self.new ≡ self.old }
         ensures pipes { elim result [ Ok child ↦ specs.processes.HasPipes self.old child | Err _ ↦ ⊤ ] }
     {
-        starting::start(self, Joined::Inherit, Joined::Inherit)
+        starting::start(self, &Joined::Inherit, &Joined::Inherit)
     }
 
     /// Runs the program to its end, and gives what it wrote to its standard output and error. If they weren't set,
@@ -242,7 +305,7 @@ impl Command {
     pub fn output(&mut self) -> io::Result<Output>
         ensures { self.new ≡ self.old }
     {
-        starting::start(self, Joined::Null, Joined::Piped)?.wait_with_output()
+        starting::start(self, &Joined::Null, &Joined::Piped)?.wait_with_output()
     }
 
     /// Runs the program to its end. A stream that wasn't set is the parent's.
@@ -252,7 +315,7 @@ impl Command {
     pub fn status(&mut self) -> io::Result<ExitStatus>
         ensures { self.new ≡ self.old }
     {
-        starting::start(self, Joined::Inherit, Joined::Inherit)?.wait()
+        starting::start(self, &Joined::Inherit, &Joined::Inherit)?.wait()
     }
 
     /// Linux takes a string up to its first zero, so with a zero inside it another program could start.
