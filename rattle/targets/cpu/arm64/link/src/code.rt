@@ -31,3 +31,13 @@ pub fn far_code(code: &Code) -> Code
 {
     code.clone()
 }
+
+/// A jump at `from` to `to`, or `None` if it can't reach that far: `B`, which counts in words, up to 128 MiB each way.
+pub fn jump(from: u64, to: u64) -> Option<Vec<u8>> {
+    let distance = to.wrapping_sub(from);
+    if (1 << 28) <= distance.wrapping_add(1 << 27) {
+        return None;
+    }
+    let word = 0x1400_0000 | ((distance / 4) % (1 << 26)) as u32;
+    Some(word.to_le_bytes().to_vec())
+}
