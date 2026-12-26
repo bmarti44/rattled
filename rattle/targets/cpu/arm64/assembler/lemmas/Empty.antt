@@ -1,0 +1,89 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it came out of the baseline generator's `Functions.antt`, and is for ARM64.
+
+-- Code that ends in an instruction has some bytes, and code without any is loaded anywhere.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use
+    Appends, Draft, Fragment, Is, IsPlaced, Meets, Placement, Separately, empty, ◌▹◌
+from Rattle.assembler.specs.Instructions use Instruction
+from Rattle.assembler.specs.Lemmas.Detours use loaded_directly
+from Rattle.assembler.specs.Lemmas.Lengths use has_bytes
+from Rattle.assembler.specs.Loaded use IsLoaded, Linked
+from Rattle.object.specs.Code use AreInside, Code
+from Rattle.object.specs.Lemmas.Relocate use length-relocate
+from native.List use length
+from std.List use []
+from std.Option use none
+
+abbrev nowhere : Linked
+nowhere = record {
+  text = λ _. none;
+  address = λ _. 0;
+  start = 0;
+  end = 0;
+  has_symbol = λ _. omega;
+  in_user_space = omega;
+}
+
+from_empty : {new : Draft} (at : Placement) → IsPlaced at new → IsPlaced at empty
+from_empty at placed =
+    let inside = placed.is_loaded.is_inside in
+    record {
+      is_loaded = record {
+        detours = λ _. none;
+        is_inside = omega only inside;
+        is_aligned = (placed.is_loaded.is_aligned.0, omega only);
+        has_text = record {
+          in_user_space = omega only (inside, at.image.in_user_space);
+          byte = λ _ is_index. absurd (omega only is_index);
+        };
+        reaches = λ _ _ is_index. absurd (omega only is_index);
+      };
+      labels_agree = λ _ _ is_bound. absurd (cc only is_bound);
+      is_short = omega;
+      is_supported = λ has_some. absurd (omega only has_some);
+    }
+
+-- Empty code could be loaded in an empty image, which doesn't have the last instruction.
+pub is_not_empty : {first before rest : Draft} {last : Instruction} (code : Code)
+    → Appends before rest (Is last)
+    → ((First Rest : Fragment)
+        → Appends empty first First
+        → Appends empty rest Rest
+        → Meets code (First ▹ Separately Rest))
+    → AreInside code.relocations (length code.bytes)
+    → 0 < length code.bytes
+is_not_empty {last} code ends meets inside =
+    let both =
+      meets (λ _ _ _. Unit) (λ at _ to. (start : ℕ) × Is last at start to)
+        (record { keeps = from_empty; adds = λ _ _. tt })
+        (record { keeps = from_empty; adds = λ at placed. (_, ends.adds at placed) }) in
+    let size = length-relocate nowhere.address 0 code.relocations code.bytes inside in
+    let never : length code.bytes ≤ 0 → ⊥ = λ is_empty.
+      let found = both nowhere 0 (
+        loaded_directly code (omega only is_empty) (omega only is_empty)
+          (record {
+            in_user_space = omega only (is_empty, size);
+            byte = λ _ is_index. absurd (omega only (is_empty, size, is_index));
+          })
+          λ k default is_index _. omega only (is_empty, inside k default is_index)) in
+      let first_byte = found.meets.rest.meets.1.has_text.byte 0 (has_bytes last) in
+      cc only first_byte in
+    grind only never
+
+-- No code can be loaded wherever some code is.
+pub loads_nothing : {image : Linked} {base : ℕ} {code : Code}
+    → IsLoaded image base code
+    → IsLoaded image base (record { bytes = []; relocations = [] })
+loads_nothing {image} loaded = record {
+  detours = loaded.detours;
+  is_inside = omega only loaded.is_inside;
+  is_aligned = (loaded.is_aligned.0, omega only);
+  has_text = record {
+    in_user_space = omega only (loaded.is_inside, image.in_user_space);
+    byte = λ _ is_index. absurd omega;
+  };
+  reaches = λ _ _ is_index. absurd omega;
+}
