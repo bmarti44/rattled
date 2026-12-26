@@ -1,11 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `memory` is for x86-64 only.
 
 //! Gathers what the compiler calls. Stage 1 writes the two files that this names.
 
 #![no_main]
 
 mod allocator;
+// Another processor has musl's own.
+#[cfg(target_arch = "x86_64")]
 mod memory;
 
 #[path = "antt.shims"]
