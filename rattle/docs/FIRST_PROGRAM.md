@@ -40,7 +40,7 @@ attempt to add with overflow
 
 The second call adds 100 and 200, and a `u8` ends at 255. The program stops there, in line 8 and column 6, with status 132, and doesn't go on with a wrong number.
 
-**This build checks the sum at run time.** The [default checks](REFERENCE.md#a-program-without-proofs) catch this overflow. They still have [known gaps](THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build).
+**This build checks the sum at run time.** The [default checks](REFERENCE.md#a-program-without-proofs) catch this overflow. [A bug in the front end](THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) can still let safe code corrupt memory.
 
 **What you don't:** whether a check will fail one day. You only saw the inputs that you tried. The checks themselves are tested, not proved.
 

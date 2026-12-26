@@ -7,7 +7,7 @@ Rattled takes Anthropic's Rattle from a research preview to version 1.0, ready f
 **Phase 3: no silent failures, and memory safe by default.**
 
 - [x] 1. The community's fixes for what blocks 1.0
-- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, need `unsafe` where only a proof can tell, and say so when stack or memory runs out. Unsafe code and contracts need a proof, or a line that says there is none. Left: two ways past the compiler's own checks in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) (`F24`, `F25`)
+- [ ] 2. Builds without proofs: they check indexes, overflow, division and casts, need `unsafe` where only a proof can tell, and say so when stack or memory runs out. Unsafe code and contracts need a proof, or a line that says there is none. Left: two ways past the compiler's own checks in [safe code](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) (`F24`, `F25`)
 - [x] 3. Safe defaults
 - [ ] 4. The other rows that are open and silent
 - [ ] 5. No verdict that says too much

@@ -9,7 +9,7 @@ Say what you did, what happened, and which version or commit you used. A small p
 ## What counts
 
 - A proved program that does something its verdict rules out, or a verdict on something false.
-- Safe code that corrupts memory, unless the program was built with `--unchecked`. [Some ways](rattle/docs/THREAT_MODEL_DETAILS.md#safe-code-can-corrupt-memory-in-an-unproved-build) to do that without a proof are known, and need no private report.
+- Safe code that corrupts memory, unless the program was built with `--unchecked`. The [two limits](rattle/docs/THREAT_MODEL_DETAILS.md#what-unsafe-code-may-rely-on-without-proofs) on what `unsafe` code may rely on are public, and need no private report unless `unsafe` code in this repository relies on more than it may.
 - A way to run code on the machine of someone who only checks or installs Rattled.
 - A problem in how releases are built or signed.
 
