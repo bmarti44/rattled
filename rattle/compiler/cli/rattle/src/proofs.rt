@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: reading the arguments refuses `--checked-logic` where a logic is made.
 // A verdict can take whole crates, and then lists what their theorems leave out. A trial can explain clauses.
+// Where no theorem covers an executable, `verdict` says so.
 
 //! What each proving step reads and writes.
 
@@ -558,6 +559,7 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     note_processor(&verdict)?;
     let config = arguments.runtime();
     if !arguments.writes_mir {
+        note_target()?;
         note_space(config)?;
     }
 
@@ -619,6 +621,7 @@ pub fn conditional_verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(),
     let described = prover
         .describe_axioms(verdict.axioms())
         .map_err(without_sources)?;
+    note_target()?;
     note_limits(verdict.limits())?;
     note_space(arguments.runtime())?;
     crate::hosted::write_executable(arguments, &verdict, ids, &described, pool)
@@ -634,6 +637,17 @@ fn list_axioms(executable: &str, descriptions: &[String]) -> Result<(), String> 
     let list = axioms::list_of_logic(descriptions);
     disk::write(&disk::axioms_beside(executable), list.as_bytes())?;
     disk::note(list.trim_end())
+}
+
+#[never_panics]
+#[unconfined]
+fn note_target() -> Result<(), String> {
+    if runtime::HAS_VERDICT {
+        return Ok(());
+    }
+    disk::note(
+        "this is no verdict: on this target no theorem covers an executable yet, and only the proofs about the program's MIR were checked",
+    )
 }
 
 /// A contract allows a program to abort at its limits, so smaller ones make the verdict say less.

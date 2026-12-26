@@ -1,7 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a target may be unable to run the machine code.
 
 //! Refuses an `asm fn` whose reference may do more than give its answer, since its machine code doesn't.
+//! Refuses any whose machine code is another processor's.
 
 use base::ItemId;
 use codegen::Named;
@@ -18,6 +20,11 @@ type Declarations<'a> = HashMap<ItemId, &'a Named<PackedDeclaration>>;
 
 #[never_panics]
 pub fn check_references(verdict: &Verdict) -> Result<(), String> {
+    if !runtime::HAS_ASM_FN && !verdict.assembly().is_empty() {
+        return Err(String::from(
+            "error: the machine code of an `asm fn` is x86-64's, and this target is another",
+        ));
+    }
     let references = verdict.references().functions();
     if references.is_empty() {
         return Ok(());
