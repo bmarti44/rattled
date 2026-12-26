@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an adapter's error can name a type.
 
 //! Makes the executable of a conditional verdict. The proved backend builds and checks it, with the adapters
 //! and the image's stubs as code that has no MIR. No theorem covers those, or the second link, which gives
@@ -101,16 +102,17 @@ fn compile(
 
 #[never_panics]
 fn adapters_of(verdict: &ConditionalVerdict) -> Result<Vec<Definition>, String> {
-    let mut items = ItemMap::new(verdict.limits());
+    let (mut items, mut names) = (ItemMap::new(verdict.limits()), Vec::new());
     'crates: for unit in verdict.crates() {
         'declarations: for it in unit.declarations() {
             items.insert(it.id(), &it.item().get());
+            names.push((it.id(), it.name().clone()));
         }
     }
 
     let (mut types, mut all) = (Types::new(&items), Vec::new());
     'imports: for import in verdict.imports() {
-        match adapters::define(&mut types, import.crossing()) {
+        match adapters::define(&mut types, &names, import.crossing()) {
             Ok(adapter) => all.push(adapter),
             Err(error) => return Err(format!("error: {}", messages::adapter_error(&error))),
         }

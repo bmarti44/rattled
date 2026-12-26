@@ -1,0 +1,72 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What an import table and an ELF file have to say for ARM64 Linux. The numbers of the relocations are in
+//! [Arm's document](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst#relocation).
+
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+
+use crate::elf;
+use assembler::Register::{self, R11};
+use assembler::Assembler;
+use object::Code;
+
+/// The processor's number in an ELF file.
+pub const MACHINE: u64 = 183;
+
+/// `R_AARCH64_ABS64`, the kind of a relocation that is a whole address.
+pub const ADDRESS_RELOCATION: u64 = 257;
+
+/// A jump through the global offset table, which reaches any address: `adrp x16`, `ldr x16, [x16]` and
+/// `br x16`. The page of its entry there, and the entry's place in the page, are yet to be filled in.
+pub const JUMP: [u8; 12] = [
+    0x10, 0x00, 0x00, 0x90, 0x10, 0x02, 0x40, 0xf9, 0x00, 0x02, 0x1f, 0xd6,
+];
+
+const R_AARCH64_ADR_GOT_PAGE: u64 = 311;
+
+const R_AARCH64_LD64_GOT_LO12_NC: u64 = 312;
+
+/// What the table's section is aligned to.
+pub const TABLE_ALIGN: u64 = 8;
+
+/// A jump out of the table may overwrite this. It has none of C's arguments.
+pub const SCRATCH: Register = R11;
+
+/// What a program's `main` does first: `mov x4, sp`, `sub x3, x1, #8` and `sub sp, sp, #256 KiB`. It puts
+/// in `rbx` the first stack pointer, which is a word below `argv`, and keeps its arguments' registers. Until
+/// the runtime knows where the stack ends, signals are handled below what it uses as it starts.
+pub fn start_main(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+{
+    let words = vec![
+        0xe4, 0x03, 0x00, 0x91, 0x23, 0x20, 0x00, 0xd1, 0xff, 0x03, 0x41, 0xd1,
+    ];
+    asm.append(&Code::new(words, Vec::new()));
+}
+
+/// Where code starts in a table that has this many bytes.
+pub fn code_start(bytes: u64) -> Option<u64> {
+    bytes.checked_next_multiple_of(4)
+}
+
+/// Fills the table up to there.
+pub fn align_code(table: &mut Vec<u8>) {
+    match table.len() % 4 {
+        1 => table.extend_from_slice(&[0, 0, 0]),
+        2 => table.extend_from_slice(&[0, 0]),
+        3 => table.push(0),
+        _ => {}
+    }
+}
+
+/// Adds the relocations of a `JUMP` at this place in the table.
+pub fn relocate_jump(relocations: &mut Vec<u8>, start: u64, symbol: u64) {
+    elf::push(relocations, 8, &[start]);
+    elf::push(relocations, 4, &[R_AARCH64_ADR_GOT_PAGE, symbol]);
+    elf::push(relocations, 8, &[0]);
+    elf::push(relocations, 8, &[start.wrapping_add(4)]);
+    elf::push(relocations, 4, &[R_AARCH64_LD64_GOT_LO12_NC, symbol]);
+    elf::push(relocations, 8, &[0]);
+}

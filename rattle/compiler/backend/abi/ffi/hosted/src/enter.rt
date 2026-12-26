@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what fails for want of memory never looks like a full stack; the
-// bounds on code are the processor's.
+// bounds on code are the processor's, and C may have a stack pointer of its own.
 
 //! Calls from foreign code, which may come on any thread and on any stack.
 //!
@@ -28,6 +28,7 @@ use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Address, Assembler, Condition, Label, Precision, Register, Width, Xmm};
 use base::{ItemId, Name};
 use object::{Code, Contents, Declaration, Definition, Marker, Runtime, Symbol, foreign_id};
+use runtime::border;
 
 // The fields of a thread's record.
 
@@ -72,7 +73,7 @@ pub fn definitions(reserve: i32) -> Vec<Definition> {
     ]
 }
 
-/// What drops the locals of a thread that foreign code started.
+/// The C function that drops the locals of a thread that foreign code started.
 pub fn drop_locals() -> Declaration {
     routine("_drop_locals")
 }
@@ -81,7 +82,7 @@ pub fn define_drop_locals(destroy_all: Option<ItemId>) -> Definition {
     let mut asm = Assembler::new();
     match destroy_all {
         Some(id) => asm.refer(Jump, Symbol::Function(id)),
-        None => asm.emit(Ret),
+        None => border::return_to_c(&mut asm),
     }
     define(drop_locals(), asm.finish_short())
 }
@@ -189,6 +190,7 @@ fn enter(reserve: i32) -> Code {
     asm.emit(Mov(R14, Mem(at(R12, LOCALS))));
 
     find_limit(&mut asm, reserve, elsewhere.label());
+    border::leave_stack_to_us(&mut asm);
     asm.emit(Mov(R10, Reg(Rsp)));
     call_saved(&mut asm);
 
@@ -276,6 +278,7 @@ fn borrow_stack(asm: &mut Assembler, reserve: i32)
     store(asm, at(Rsp, 16), R12);
     store(asm, at(Rsp, 24), Rbx);
     store(asm, at(R12, STACK), Rsp);
+    border::leave_stack_to_us(asm);
     count_open(asm, 1);
 }
 
@@ -292,6 +295,7 @@ fn return_stack(asm: &mut Assembler)
     asm.emit(Mov(Rcx, Mem(at(R12, OWN_STACK))));
     store(asm, at(R12, STACK), Rcx);
     asm.emit(Mov(Rsp, Mem(at(Rsp, 8))));
+    border::leave_some_to_us(asm);
 
     asm.emit(Mov(Rbx, Mem(at(R12, SPARE))));
     store(asm, at(R12, SPARE), Rsi);
@@ -374,6 +378,7 @@ fn adopt_thread() -> Code {
 fn end_thread() -> Code {
     let mut asm = Assembler::new();
 
+    border::from_c(&mut asm);
     return_if_pushed(&mut asm);
     open_frame(&mut asm);
     asm.emit(Mov(R12, Reg(Rdi)));
@@ -382,7 +387,7 @@ fn end_thread() -> Code {
 
     let kept = asm.new_label();
     jump_if_open(&mut asm, kept.label());
-    asm.refer(Call, drop_locals().symbol());
+    border::call_c(&mut asm, drop_locals().symbol());
     jump_if_open(&mut asm, kept.label());
 
     forget_record(&mut asm);

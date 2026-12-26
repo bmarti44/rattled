@@ -1,0 +1,22 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! GCC has its second half in `rax`, and Clang in `xmm1`.
+
+#![allow(unproved_code)]
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Value {
+    a: f64,
+    b: f32,
+    c: [u8; 0],
+}
+
+unsafe extern "C" {
+    safe fn a_returned() -> Value;
+}
+
+fn main() {
+    assert!(a_returned().b == 2.5);
+}

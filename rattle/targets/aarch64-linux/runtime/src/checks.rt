@@ -7,14 +7,15 @@
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 
-use crate::{at, report};
+use crate::launch::GETAUXVAL;
+use crate::{Starter, at, border, report};
 use assembler::AluOp::{And, Cmp};
 use assembler::Instruction::{Alu, Cmov, Lea, Mov};
-use assembler::Register::{R8, R9, Rax, Rcx, Rdi};
+use assembler::Register::{R8, R9, R12, R13, Rax, Rcx, Rdi, Rdx};
 use assembler::RelativeOp::{Jump, JumpIf};
-use assembler::Source::{Imm, Mem};
+use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Assembler, Condition};
-use object::Code;
+use object::{Code, Symbol, foreign_id};
 
 const AT_PAGESZ: i32 = 6;
 
@@ -25,20 +26,46 @@ const NEEDED: i32 = 1 << 8 | 1 << 27;
 
 const PAGE_SIZE: i32 = 4096;
 
-/// Ends the program unless it can run the compiler's code. Linux says what the processor has and how
-/// large a page is after the environment, above the stack pointer that it gave. This uses no stack, and
-/// changes `rax`, `rcx`, `rdi`, `r8` and `r9`.
-pub fn check_processor(asm: &mut Assembler)
+/// Ends the program unless it can run the compiler's code. This keeps `rbx` and `rdx`.
+pub fn check_processor(asm: &mut Assembler, starter: Starter)
     ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
 {
-    let found = asm.new_label();
-    let to_found = found.label();
+    match starter {
+        Starter::Linux => read_list(asm),
+        Starter::Libc => ask_libc(asm),
+    }
+
     let missing = asm.new_label();
     let to_missing = missing.label();
     let other_pages = asm.new_label();
     let to_other_pages = other_pages.label();
     let done = asm.new_label();
     let to_done = done.label();
+
+    asm.emit(Alu(And, R8, Imm(NEEDED)));
+    asm.emit(Alu(Cmp, R8, Imm(NEEDED)));
+    asm.jump(JumpIf(Condition::NotEqual), to_missing);
+    asm.emit(Alu(Cmp, R9, Imm(PAGE_SIZE)));
+    asm.jump(JumpIf(Condition::Equal), to_done);
+    asm.jump(Jump, to_other_pages);
+
+    asm.bind(missing);
+    let line = b"this program needs a processor with ARM64's atomic instructions (LSE) and flag instructions (FlagM)\n";
+    report::say(asm, line, &report::exit());
+    asm.bind(other_pages);
+    let line = b"this program needs a system whose pages have 4 KiB\n";
+    report::say(asm, line, &report::exit());
+    asm.bind(done);
+}
+
+/// Leaves in `r8` what the processor has, and in `r9` how large a page is. Linux says both after the
+/// environment, above the stack pointer that it gave. This uses no stack, and changes `rax`, `rcx` and
+/// `rdi`.
+fn read_list(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    let found = asm.new_label();
+    let to_found = found.label();
 
     // `mov x7, sp`: the stack pointer of the small machine isn't set yet.
     asm.append(&Code::new(vec![0xe7, 0x03, 0x00, 0x91], Vec::new()));
@@ -59,22 +86,23 @@ pub fn check_processor(asm: &mut Assembler)
     asm.emit(Alu(Cmp, Rax, Imm(AT_PAGESZ)));
     asm.emit(Cmov(Condition::Equal, R9, Rcx));
     asm.jump(Jump, next);
-
     asm.bind(found);
-    asm.emit(Alu(And, R8, Imm(NEEDED)));
-    asm.emit(Alu(Cmp, R8, Imm(NEEDED)));
-    asm.jump(JumpIf(Condition::NotEqual), to_missing);
-    asm.emit(Alu(Cmp, R9, Imm(PAGE_SIZE)));
-    asm.jump(JumpIf(Condition::Equal), to_done);
-    asm.jump(Jump, to_other_pages);
+}
 
-    asm.bind(missing);
-    let line = b"this program needs a processor with ARM64's atomic instructions (LSE) and flag instructions (FlagM)\n";
-    report::say(asm, line, &report::exit());
-    asm.bind(other_pages);
-    let line = b"this program needs a system whose pages have 4 KiB\n";
-    report::say(asm, line, &report::exit());
-    asm.bind(done);
+/// The same for a program or a library that libc has started. This changes `r12` and `r13`, and what a C
+/// function may change.
+fn ask_libc(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    asm.emit(Mov(R13, Reg(Rdx)));
+    asm.emit(Mov(Rdi, Imm(AT_HWCAP)));
+    border::call_c(asm, Symbol::Function(foreign_id(GETAUXVAL)));
+    asm.emit(Mov(R12, Reg(Rax)));
+    asm.emit(Mov(Rdi, Imm(AT_PAGESZ)));
+    border::call_c(asm, Symbol::Function(foreign_id(GETAUXVAL)));
+    asm.emit(Mov(R9, Reg(Rax)));
+    asm.emit(Mov(R8, Reg(R12)));
+    asm.emit(Mov(Rdx, Reg(R13)));
 }
 
 /// Moves `rdi` past the next null.

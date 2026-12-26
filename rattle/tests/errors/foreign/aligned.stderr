@@ -1,0 +1,19 @@
+error: foreign code can't take or return this type
+  --> aligned.rt:15:28
+   |
+15 |     fn take(x: i32, whole: Whole) -> i64;
+   |                            ^^^^^
+
+error: foreign code can't take or return this type
+  --> aligned.rt:16:18
+   |
+16 |     fn give() -> Whole;
+   |                  ^^^^^
+
+error: foreign code can't take or return this type
+  --> aligned.rt:19:24
+   |
+19 | extern "C" fn taken(_: Whole) {}
+   |                        ^^^^^
+
+found 3 errors

@@ -1,0 +1,21 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! GCC has it in memory, since an element of the empty array wouldn't fit in the registers.
+
+#![allow(unproved_code)]
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Value {
+    a: i32,
+    b: [[i32; 5]; 0],
+}
+
+unsafe extern "C" {
+    safe fn twice_large(it: Value) -> Value;
+}
+
+fn main() {
+    assert!(twice_large(Value { a: 2, b: [] }).a == 4);
+}
