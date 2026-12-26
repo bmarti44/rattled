@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what needs one step for each instruction asks for that.
 
 -- The parts of the backend give what the runtime's theorem asks of one.
 
@@ -383,7 +384,7 @@ mod _ (source : Source) (ids : List StaticId) (hints : Hints)
             has_descriptors run chip mapped is_given interface.declared interface.way_in
               interface.system_call_id (λ _. refl) space;
         Started = λ _ _ _. Unit;
-        can_start = λ _ _ _ _ _. starts_no_items {linked = linked_of mapped} _;
+        can_start = λ _ _ _ _ _ _. starts_no_items {linked = linked_of mapped} _;
         holes_fit = λ _. tt;
         are_distinct = rw same_program (statics_are_distinct source ids (places hints) complete);
         are_typed = Statics.are_typed run chip mapped is_given;

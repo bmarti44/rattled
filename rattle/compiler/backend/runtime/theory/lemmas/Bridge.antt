@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
+-- Changed by the Rattled project: atomic loads and release stores have instructions of their own;
+-- what needs one step for each instruction asks for that.
 
 -- From the small machine to the processor.
 
@@ -10,6 +11,7 @@ from Rattle.assembler.specs.Machine use Core, access_of, execute, load, stored
 from Rattle.assembler.types use
     Add, Alu, Call, CallIndirect, Locked, Relative, Shift, ShiftImm, Shl, Store, StoreRelease,
     StoreWide, instruction-Instruction as Instruction
+from Rattle.assembler_theory.specs.Chip use TakesOneStep
 from Rattle.runtime_theory.specs.Lemmas.Requests use Goal
 from Rattle.runtime_theory.specs.Lemmas.Runs use Runs, goes_on, stops
 from RattleFunction.Processor use Access, Cpu, Image, plain
@@ -109,6 +111,7 @@ mod _ {chip : Chip} (follows : Follows chip) where
     flags = follows.has_unknown_flags cpu.registers;
   }
 
+mod _ {chip : Chip} (takes_one_step : TakesOneStep chip) where
   -- A goal that holds before an instruction if it holds after it also holds before a whole run.
   mod _ (image : Image) (has_bytes : (address n : ℕ) → image.bytes address ≡ some n → n < 256)
       (readable writable may_read may_write : ℕ → Bool) (reads_less : Implies readable may_read)
@@ -139,7 +142,7 @@ mod _ {chip : Chip} (follows : Follows chip) where
     before_run {pc} {s} (goes_on {at} {i} {to} has_code is can allowed rest) are_bytes afterwards =
         λ registers shows.
           let (may_run, steps) =
-            follows.executes image at (plain may_read may_write) i pc to registers s has_code is
+            takes_one_step image at (plain may_read may_write) i pc to registers s has_code is
               shows are_bytes has_bytes can (allows_more (access_of i s) allowed) tt in
           before_step _ may_run λ after step.
             let (result, _, shows_next, same_bytes) = steps after step in

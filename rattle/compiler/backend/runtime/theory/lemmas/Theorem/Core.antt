@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: no import has the name of the library `X86`, and a routine
--- starts a process.
+-- Changed by the Rattled project: no import has the name of the library `X86`, and a routine starts
+-- a process; what needs one step for each instruction asks for that.
 
 -- A linked program starts as the theorem about executables needs.
 
@@ -14,7 +14,8 @@ use Rattle.assembler.specs.Lemmas.Running
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use load
-from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip, x86_follows
+from Rattle.assembler_theory.specs.Lemmas.Chip use
+    HasExtensions, TakesOneStep, x86_chip, x86_follows, x86_takes_one_step
 from Rattle.base.specs.Item use item_id
 from Rattle.link.specs.Lemmas.Loadable use static_pie_is_loadable
 from Rattle.link.specs.Link use CanLink, definitions_of, is_from_linux
@@ -127,7 +128,8 @@ from std.Option use Option, bind, some, some-injective
 from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
-    (follows : Follows (x86_chip host)) (runtime : IsServed given mapped.objects) (size : ℕ)
+    (follows : Follows (x86_chip host)) (takes_one_step : TakesOneStep (x86_chip host))
+    (runtime : IsServed given mapped.objects) (size : ℕ)
     (has_room : locals_size (linked_of mapped) ≤ bytes_for size)
     (compiled : IsBacked
       (launched mapped.launch size given)
@@ -235,6 +237,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         let in_image = settings_are_in_image mapped space symbol_for in
         record {
           follows = follows;
+          takes_one_step = takes_one_step;
           is_linux = model_is_linux host (abi_at space cache_at) clock build_in.host.image;
           is_for_x86 = compiled.is_for_x86;
           has_calls = compiled.has_calls;
@@ -422,6 +425,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         has_strings valid (is_present mapped) λ _ above below. grind_qf only (above, below) in
       record {
         follows = follows;
+        takes_one_step = takes_one_step;
         is_linux = model_is_linux host first_abi clock loading.image;
         has_code = image_has_code mapped no_space symbol_for;
         has_bytes = image_has_bytes mapped no_space symbol_for;
@@ -567,7 +571,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         let in_file = λ (address : ℕ).
           cache_starts_zeroed mapped space symbol_for (build_in space is_space).host.kernel source
             is_space address in
-        compiled.can_start space is_space region follows built.has_code first_abi
+        compiled.can_start space is_space region follows takes_one_step built.has_code first_abi
           (linux_host host abi loading) (can_run_tables space claimed) Then
           (can_start.has_code, can_start.has_bytes) (main_stack linked reserve space)
           (refl, refl, refl) at is_ours _ _ code.first s on_stack
@@ -592,7 +596,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
               has_code = rw is_ours can_start.has_code;
             } in
             let rights = rights_with (linux_host host abi loading) (some space.stack) in
-            before_run follows loading.image can_start.has_bytes (is_present mapped)
+            before_run takes_one_step loading.image can_start.has_bytes (is_present mapped)
               (may_be_written mapped) (lets_read rights) (lets_write rights) (λ _ holds. rw holds)
               (λ _ holds. rw holds) (Prepares (linux_host host abi loading) Then (some space.stack))
               (λ _ may_run next. prepares_more may_run next)
@@ -717,10 +721,12 @@ backed_is_executable given objects bytes can_link is_pie Known when_loaded runti
     linked_is_executable (declaring given instances) (Loading.file_of bytes)
       (static_pie_is_loadable is_pie) (has_no_writable_code is_pie) size needed
       λ host process launch is_host safe is_valid well_formed.
-        let follows = x86_follows (chip_of is_host) (record {
+        let extended : HasExtensions (chip_of is_host) = record {
           has_features = λ core. grind_qf only (is_host.has_features core);
           enables_avx = is_host.enables_avx;
-        }) in
+        } in
+        let follows = x86_follows (chip_of is_host) extended in
+        let takes_one_step = x86_takes_one_step (chip_of is_host) extended in
         let settings =
           linked_item runtime (IsSettings runtime.is_runtime.tables) runtime.is_runtime.settings in
         let (vdso, is_announced) =
@@ -754,7 +760,7 @@ backed_is_executable given objects bytes can_link is_pie Known when_loaded runti
           input_bounds = linked_item runtime IsInputBounds runtime.is_runtime.input_bounds;
           instances = instances;
         } in
-        compiled_is_linked given follows runtime size
+        compiled_is_linked given follows takes_one_step runtime size
           (let bounds = mapped.program.has_bounds in
             grind_qf only (is_at_most, is_enough, mapped.program.locals_are_tight,
               bounds.is_above_null, bounds.in_user_space))
