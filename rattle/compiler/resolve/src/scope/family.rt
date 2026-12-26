@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an associated type keeps what its arguments need.
 
 //! Generic associated types, where a type or a bound names one.
 
@@ -88,6 +89,7 @@ impl<'a> Scope<'a> {
             own.push(self.require(types, bound)?.witness);
         }
         let witness = own.make(types, Head::Apply(family.index()));
+        self.keep_bound(types, witness);
 
         let reduced = self.family_type(types, fact.shown(), family, witness, true)?;
 

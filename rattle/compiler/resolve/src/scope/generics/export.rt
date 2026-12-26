@@ -125,16 +125,16 @@ impl<'a> Scope<'a> {
         outlives
     }
 
-    /// Each is for a generic associated type whose `where` clauses may not hold.
+    /// Each is for a generic associated type whose `where` clauses may not hold, or for types that a value
+    /// has replaced.
     pub(crate) fn export_goals(&self, types: &Inference, table: &mut Interner)
         requires { IsReady self.now types.now }
         ensures grows { Grows table.old.table table.new.table }
         ensures traits { KeepsTraits table.old.table table.new.table }
     {
         for &goal in &self.goals {
-            if let Goal::Part { witness, .. } = goal {
-                intern(types, witness, table);
-            }
+            let (Goal::Part { witness: kept, .. } | Goal::Holds { bound: kept, .. }) = goal;
+            intern(types, kept, table);
         }
     }
 

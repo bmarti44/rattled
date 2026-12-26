@@ -5,8 +5,8 @@
 //!
 //! With `struct S<'a, T: Iterator> where T::Item: 'a`, an item that names an `S<'a, T>` has that bound too, as if it
 //! were written. An impl passes it on to its functions and constants. For a parameter's own bound in a signature,
-//! `inferred::outlives` does this, but not inside a function pointer or a `dyn`. It never sees what the types
-//! before `as` in an `<X as Trait>::Name`, or among the trait's arguments, need.
+//! `inferred::outlives` does this, but not inside a function pointer or a `dyn`. Nor does it see what the types
+//! in a bound need, be it a parameter's or that of an `<X as Trait<Y>>::Name`. Each of these is in the table.
 
 ghost { from Rattle.resolve.specs.Scopes use Declares, IsOver, IsReady, items_of };
 ghost { from Rattle.resolve.specs.Terms use HasFirsts };
@@ -43,12 +43,12 @@ pub(crate) fn with_needed_bounds(
     }
 {
     let items = definitions.items();
-    let of_item = needing(items, item, again, false);
+    let (of_item, of_bounds) = (needing(items, item, again, false), needing_in_bounds(items, item));
     let (outer, of_outer) = match unseen_impl(items, item) {
         Some(outer) => (outer, needing(items, outer, &[], true)),
         None => (item, Vec::new()),
     };
-    if of_item.is_empty() && of_outer.is_empty() {
+    if of_item.is_empty() && of_bounds.is_empty() && of_outer.is_empty() {
         return Ok(None);
     }
 
@@ -62,6 +62,7 @@ pub(crate) fn with_needed_bounds(
         generics.parameters().len(),
     );
     scope.assume_all_needs(&mut types, &own, item, of_item);
+    scope.assume_all_needs(&mut types, &own, item, of_bounds);
     scope.assume_all_needs(&mut types, &own, outer, of_outer);
 
     if types.take_flaw() {
@@ -93,8 +94,7 @@ fn unseen_impl<'a>(items: &'a Items, item: &Item) -> Option<&'a Item> {
 fn needing(items: &Items, item: &Item, again: &[ItemId], whole: bool) -> Vec<(Ty, bool)>
     ensures { HasFirsts item.now.table result }
 {
-    let (table, mut found, mut walk) = (item.own_table(), Vec::new(), Preorder::empty());
-    let is_type = matches!(item.kind(), ItemKind::Type(_));
+    let (table, mut walk) = (item.own_table(), Preorder::empty());
     match item.kind() {
         ItemKind::Function(it) => walk.enter_with(table.children_at(it.ty()), false),
         ItemKind::Impl(it) => match it.implements() {
@@ -109,7 +109,49 @@ fn needing(items: &Items, item: &Item, again: &[ItemId], whole: bool) -> Vec<(Ty
         }
         _ => {}
     }
+    needing_among(items, item, walk, again, whole)
+}
 
+/// Whether it holds types that a header may show nowhere else.
+pub(crate) fn keeps_types(head: Head) -> bool {
+    matches!(head, Head::Bound { .. } | Head::Apply(_))
+}
+
+/// The same for the bounds in the table of a function, a type or an impl, apart from the impl's own.
+fn needing_in_bounds(items: &Items, item: &Item) -> Vec<(Ty, bool)>
+    ensures { HasFirsts item.now.table result }
+{
+    let (table, mut walk) = (item.own_table(), Preorder::empty());
+    let own = match item.kind() {
+        ItemKind::Function(_) | ItemKind::Type(_) => None,
+        ItemKind::Impl(it) => it.implements(),
+        _ => return Vec::new(),
+    };
+    if own.is_some_and(|bound| !has_members(items, table.head_at(bound))) {
+        return Vec::new();
+    }
+    for index in 0..table.len() {
+        let ty = Ty::from_index(index);
+        if keeps_types(table.head_at(ty)) && own != Some(ty) {
+            walk.enter_with(table.children_at(ty), true);
+        }
+    }
+    needing_among(items, item, walk, &[], true)
+}
+
+fn needing_among(
+    items: &Items,
+    item: &Item,
+    mut walk: Preorder<(Ty, bool)>,
+    again: &[ItemId],
+    whole: bool,
+) -> Vec<(Ty, bool)>
+    requires { HasFirsts item.now.table walk }
+    ensures { HasFirsts item.now.table result }
+{
+    let (table, mut found) = (item.own_table(), Vec::new());
+    // The walk over a type has each entry of its table.
+    let has_all = matches!(item.kind(), ItemKind::Type(_)) && !whole;
     while let Some((ty, from_all)) = walk.next() {
         let head = table.head_at(ty);
         let is_all = from_all || matches!(head, Head::Named(id) if again.contains(&id));
@@ -121,7 +163,7 @@ fn needing(items: &Items, item: &Item, again: &[ItemId], whole: bool) -> Vec<(Ty
         if needs_more {
             found.push((ty, is_all));
         }
-        if !is_type && !is_witness(head) {
+        if !has_all && !is_witness(head) {
             let is_opaque = matches!(head, Head::Function { .. } | Head::Dyn);
             walk.enter_with(table.children_at(ty), from_all || is_opaque);
         }

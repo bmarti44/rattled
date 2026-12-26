@@ -15,7 +15,7 @@ from Rattle.resolve.crate.needs {𝓁} use
     scope-generics-needed-impl-Scope-a-assume_outliving-loop-walk-preserved-goal,
     scope-generics-needed-impl-Scope-a-has_outlives-are_identical-requires-clause-left-goal,
     scope-generics-needed-impl-Scope-a-has_outlives-loop-known-preserved-goal,
-    scope-generics-needed-needing-loop-walk-preserved-goal,
+    scope-generics-needed-needing_among-loop-walk-preserved-goal,
     scope-generics-needed-with_needed_bounds-with_more_outlives-requires-goal
 from Rattle.types.specs.Closure.Mentions use outliving
 from Rattle.types.specs.Table use Has, entries_needed
@@ -33,9 +33,9 @@ scope-generics-needed-with_needed_bounds-with_more_outlives-requires known =
     first_of
       (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
 
-pub scope-generics-needed-needing-loop-walk-preserved :
-    scope-generics-needed-needing-loop-walk-preserved-goal
-scope-generics-needed-needing-loop-walk-preserved known =
+pub scope-generics-needed-needing_among-loop-walk-preserved :
+    scope-generics-needed-needing_among-loop-walk-preserved-goal
+scope-generics-needed-needing_among-loop-walk-preserved known =
     let HasFirst = λ (it : Ty × Bool). Has known.args.item.now.table it.0 in
     let (walk, found) = known.loop-walk.invariant in
     let steps : known.loop-walk.walk ≡ known.in-Some-next.field-0 ∷ known.borrow-next.new =
@@ -43,7 +43,7 @@ scope-generics-needed-needing-loop-walk-preserved known =
     let rest = All-tail_of_eq HasFirst _ _ _ steps walk in
     let here : HasFirst known.in-Some-next.field-0 =
       first_of (grind_qf, grind usual, grind (usual, elements)) in
-    (elim known.after-if-not-is_type.branch [
+    (elim known.after-if-not-has_all.branch [
         | inl way ↦ first_of (grind_qf, grind usual, search bounds, grind (usual, common_steps),
             grind (usual, elements))
         | inr way ↦ rw way.walk-is rest

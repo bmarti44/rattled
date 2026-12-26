@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a header keeps the bounds that its associated types start with.
 
 //! Witnesses and associated types in written types.
 //!
@@ -8,7 +9,7 @@
 
 ghost { from Rattle.resolve.specs.Scopes use Continues, Declares, IsOver, IsReady, items_of };
 ghost {
-  from Rattle.resolve.specs.Terms use Adds, AreFacts, HasTrait, IsBound, IsFact, reduced_type
+  from Rattle.resolve.specs.Terms use Adds, AreFacts, HasTrait, IsBound, IsFact, IsOneOf, reduced_type
 };
 ghost { from Rattle.types.specs.Closure.Closed use KnowsNode };
 ghost { from Rattle.types.specs.Ranges use Grows, HasAll, HasBoth, HasGoal };
@@ -17,9 +18,10 @@ ghost { from RattleLemmas.Results use IfOk };
 
 use crate::Error;
 use crate::error::Outcome;
+use crate::scope::generics::needed::keeps_types;
 use crate::scope::projection::opened_at;
 use crate::scope::{Elision, Fact, Scope};
-use crate::terms::{TraitBound, are_all_same, trait_arguments};
+use crate::terms::{Arguments, TraitBound, are_all_same, trait_arguments};
 use base::{ItemId, SmallVec, Span, checked};
 use types::proved::Inference;
 use types::{Goal, Head, Lifetime, Part, Ty, UnknownKind};
@@ -191,7 +193,7 @@ impl<'a> Scope<'a> {
         Ok(fact)
     }
 
-    /// A header's goals aren't solved. Their witnesses go in its table, for a later check.
+    /// A header's goals aren't solved. Their witnesses and bounds go in its table, for a later check.
     pub(super) fn push_goal(&mut self, types: &Inference, goal: Goal)
         requires ready { IsReady self.old types.now }
         requires goal { HasGoal types.now.table goal }
@@ -199,6 +201,40 @@ impl<'a> Scope<'a> {
     {
         self.cover(types);
         self.goals.push(goal);
+    }
+
+    /// The value of an `<X as Trait<Y>>::Name<Z>` may replace it, so the bound that it starts with and the
+    /// witness with its arguments go in the header's table too. `needed` finds there what the types in them need.
+    pub(super) fn keep_bound(&mut self, types: &Inference, bound: Ty)
+        requires ready { IsReady self.old types.now }
+        requires has { Has types.now.table bound }
+        ensures { IsOver (items_of self.old) self.new types.now }
+    {
+        if !self.is_body {
+            self.push_goal(types, Goal::Holds { bound, witness: bound });
+        }
+    }
+
+    /// Likewise for what an alias's table keeps, as only its type is copied.
+    pub(super) fn keep_bounds_of(
+        &mut self,
+        types: &mut Inference,
+        alias: &types::Item,
+        arguments: &Arguments,
+    )
+        requires ready { IsReady self.old types.old }
+        requires alias { IsOneOf (items_of self.old) alias.now }
+        requires arguments { HasAll types.old.table arguments.now.terms }
+        ensures { Continues self.old self.new types.old types.new }
+    {
+        let table = alias.own_table();
+        for index in 0..table.len() {
+            let ty = Ty::from_index(index);
+            if keeps_types(table.head_at(ty)) {
+                let bound = arguments.apply(types, table, ty);
+                self.keep_bound(types, bound);
+            }
+        }
     }
 
     /// Resolves a type that mustn't hold an item which isn't defined yet. If that fails it leaves no

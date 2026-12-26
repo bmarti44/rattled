@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a header keeps the bounds that its associated types start with.
 
 //! Paths and their generic arguments.
 
@@ -348,6 +349,7 @@ impl<'a> Scope<'a> {
             member.name().span(),
             self.associated_type_among(types, &[fact], member.name().as_str()),
         )?;
+        self.keep_bound(types, bound.ty);
         self.start_part(types, fact, Some(bound.ty), index, member, path.omitted)
     }
 
@@ -526,6 +528,7 @@ impl<'a> Scope<'a> {
 
         at(span, self.tie_lifetimes(arguments))?;
         let expanded = arguments.apply(types, item.own_table(), ty);
+        self.keep_bounds_of(types, item, arguments);
         if !self.is_small_to_normalize(types, expanded) {
             at(span, check_size(self.items(), types, expanded))?;
         }

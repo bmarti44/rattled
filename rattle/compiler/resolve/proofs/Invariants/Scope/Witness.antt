@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `keep_bounds_of` is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Witness {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -12,9 +13,10 @@ from Rattle.resolve.crate.given {𝓁} use
     scope-witness-impl-Scope-a-assume_conditions_of-given,
     scope-witness-impl-Scope-a-facts_where-given,
     scope-witness-impl-Scope-a-is_small_to_normalize-given,
+    scope-witness-impl-Scope-a-keep_bounds_of-given,
     scope-witness-impl-Scope-a-normalize_after-given,
     scope-witness-impl-Scope-a-with_supertrait_impls-given, scope-witness-is_generic-given
-from Rattle.resolve.specs.Scopes use IsOver, items_of
+from Rattle.resolve.specs.Scopes use Continues, IsOver, items_of
 from Rattle.resolve.specs.Terms use Adds, AreFacts, HasFirsts, HasSeconds
 from Rattle.types.specs.Closure.Closed use IsClosed, Knows
 from Rattle.types.specs.Known use KnowsHeads
@@ -87,6 +89,17 @@ abbrev pub scope-witness-impl-Scope-a-is_small_to_normalize :
     scope-witness-impl-Scope-a-is_small_to_normalize-given {0}
 scope-witness-impl-Scope-a-is_small_to_normalize = record {
   loop-walk = λ now. HasFirsts now.types.now.table now.walk;
+}
+
+abbrev pub scope-witness-impl-Scope-a-keep_bounds_of :
+    scope-witness-impl-Scope-a-keep_bounds_of-given {0}
+scope-witness-impl-Scope-a-keep_bounds_of = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index
+        λ index-at.
+          Continues now.self-initial.old now.self.old now.types-initial.old now.types.old
+          × HasAll now.types.old.table now.arguments.now.terms;
 }
 
 abbrev pub scope-witness-impl-Scope-a-normalize_after :

@@ -369,7 +369,8 @@ pub from Rattle.resolve.crate.invariants.Scope.Generics.Needed {𝓁} use
     scope-generics-needed-impl-Scope-a-assume_needs,
     scope-generics-needed-impl-Scope-a-assume_outliving,
     scope-generics-needed-impl-Scope-a-has_outlives,
-    scope-generics-needed-is_beyond_limits, scope-generics-needed-needing
+    scope-generics-needed-is_beyond_limits, scope-generics-needed-needing,
+    scope-generics-needed-needing_among, scope-generics-needed-needing_in_bounds
 pub from Rattle.resolve.crate.invariants.Scope {𝓁} use
     scope-identity, scope-impl-Scope-a-fact_of_parameter, scope-impl-Scope-a-hide_parameters,
     scope-impl-Scope-a-note_first_name, scope-is_listed_from
@@ -480,7 +481,8 @@ pub from Rattle.resolve.crate.invariants.Scope.Witness {𝓁} use
     scope-witness-has_arguments, scope-witness-has_lifetimes_of,
     scope-witness-impl-Scope-a-associated_type_among,
     scope-witness-impl-Scope-a-assume_conditions_of, scope-witness-impl-Scope-a-facts_where,
-    scope-witness-impl-Scope-a-is_small_to_normalize, scope-witness-impl-Scope-a-normalize_after,
+    scope-witness-impl-Scope-a-is_small_to_normalize, scope-witness-impl-Scope-a-keep_bounds_of,
+    scope-witness-impl-Scope-a-normalize_after,
     scope-witness-impl-Scope-a-with_supertrait_impls, scope-witness-is_generic
 pub from Rattle.resolve.crate.invariants.Scope.Written {𝓁} use
     scope-written-impl-Scope-a-resolve_named
