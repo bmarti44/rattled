@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `blocks_of`, and `ambiguous` is a visibility that no module has.
+// Changed by the Rattled project: `blocks_of`, `ambiguous` is a visibility that no module has, and `r#gen` names a crate `gen`.
 
 //! The names in each module.
 
@@ -379,6 +379,7 @@ impl Names {
 
     /// The crate that the build gives this name.
     pub(crate) fn given_crate(&self, name: &str) -> Option<ItemId> {
+        let name = name.strip_prefix("r#").unwrap_or(name);
         for (alias, krate) in self.crate_aliases.iter().rev() {
             if alias.as_str() == name {
                 return Some(*krate);

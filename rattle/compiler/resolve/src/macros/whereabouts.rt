@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `gen` in `module_path!`.
 
 //! What `line!`, `column!`, `file!`, `module_path!` and `include_str!` need to know.
 
@@ -242,7 +243,10 @@ pub(super) fn module_path(definitions: &Definitions, module: ItemId) -> String {
     while let Some(path) = names.path_of(current)
         && let Some(parent) = names.named_parent(current)
     {
-        let name = path.as_str().rsplit_once("::").map_or("", |parts| parts.1);
+        let name = match path.as_str().rsplit_once("::").map_or("", |parts| parts.1) {
+            "r#gen" if definitions.settings.configuration.has_gen_as_name() => "gen",
+            other => other,
+        };
         inner = format!("::{name}{inner}");
         current = parent;
     }

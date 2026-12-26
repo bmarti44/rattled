@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: an arm that can never run is an error.
+// Changed by the Rattled project: an arm that can never run is an error, and `gen` is a name before the edition of 2024.
 
 //! Erases what a build doesn't use, from a file or from what a macro wrote. It takes two steps:
 //!
@@ -59,6 +59,7 @@ pub fn erase_in_file(
         nonterminal: Nonterminal::Items,
         is_file: true,
         allows_any: conditions.allows_any,
+        has_gen_as_name: conditions.configuration.has_gen_as_name(),
     };
     match &erase(conditions, text)? {
         // The parser refuses these, but it won't see what is erased.
@@ -94,6 +95,7 @@ pub(crate) fn erase_in_expansion(
         nonterminal: position,
         is_file: false,
         allows_any: conditions.allows_any,
+        has_gen_as_name: conditions.configuration.has_gen_as_name(),
     };
     match erase(conditions, text) {
         Ok(Some((erased, _))) => {
@@ -131,6 +133,7 @@ fn erase_beside_contracts(
         nonterminal: position,
         is_file: false,
         allows_any: conditions.allows_any,
+        has_gen_as_name: conditions.configuration.has_gen_as_name(),
     };
     let plan = Plan::new(conditions, text).map_err(|_| Error::ErasedBesideContract)?;
 
@@ -203,6 +206,7 @@ struct Text<'a> {
     nonterminal: Nonterminal,
     is_file: bool,
     allows_any: bool,
+    has_gen_as_name: bool,
 }
 
 impl<'a> Text<'a> {
@@ -240,7 +244,7 @@ impl<'a> Text<'a> {
             return edited;
         }
         let text = edited.input().as_str();
-        match rs_tokens(text) {
+        match rs_tokens(text, self.has_gen_as_name) {
             Some(tokens) => tokens,
             None => Input::source(text).surrounded("", ""),
         }
@@ -257,6 +261,7 @@ impl<'a> Text<'a> {
             nonterminal: self.nonterminal,
             is_file: self.is_file,
             allows_any: self.allows_any,
+            has_gen_as_name: self.has_gen_as_name,
         }
     }
 
@@ -272,6 +277,7 @@ impl<'a> Text<'a> {
             },
             is_file: self.is_file,
             allows_any: self.allows_any,
+            has_gen_as_name: self.has_gen_as_name,
         }
     }
 

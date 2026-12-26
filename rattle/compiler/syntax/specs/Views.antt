@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `name_of`.
 
 -- What each view of `src/view/` stands for in the abstract syntax.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.base.specs.Span use Extent
 from Rattle.base.specs.Text use Text
+from Rattle.std_lemmas.specs.Comparisons use bytes_eq
 from Rattle.syntax.specs.Ast use Access, Ast, Modifiers, Sort, path_from, to_many, to_maybe
 from Rattle.syntax.specs.Input use Input
 from Rattle.syntax.specs.Internal.Meaning use
@@ -45,6 +47,7 @@ from Rattle.syntax.types use
 from RattleLanguage.Options use is_some
 from RattleLemmas.Lists use slice
 from RattleLemmas.Tests use if◌then◌else◌
+from RattleLemmas.Text use codes
 from native.List use drop, length
 from std.Bool use Bool, ◌&&◌
 from std.List use List, ◌∷◌
@@ -56,6 +59,10 @@ from std.Path use ◌≡◌
 
 abbrev pub ident_of : IdentView → Text
 ident_of it = text_in (tree_at it.node)
+
+-- The name that a spelling stands for. `gen` is one only before the edition of 2024.
+abbrev pub name_of : Text → Text
+name_of spelling = if bytes_eq spelling (codes "gen") then codes "r#gen" else spelling
 
 abbrev pub term_of : TermView → Text
 term_of it = text_in (tree_at it.node)
