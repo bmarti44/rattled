@@ -69,6 +69,12 @@ class Refusals(unittest.TestCase):
             "rattle/examples/exprc/cli/run.sh",
             "rattle/.bazelrc",
             ".claude/settings.json",
+            "AGENTS.md",
+            "rattle/library/CLAUDE.md",
+            "rattle/.claude/skills",
+            ".agents/skills",
+            "skills/rattle/SKILL.md",
+            "docs/WORKING.md",
         ):
             self.assertIn("Judge", refused(files=[file]))
             self.assertEqual(refused(files=[file], comments=[INTENT, JUDGE]), "")
@@ -170,6 +176,29 @@ class MovingMain(unittest.TestCase):
     def test_a_later_page_counts(self):
         self.assertIn("build", self.judge(self.third, [*PASSED, ("build", "failure")])[0])
         self.assertIn("Intent", self.judge(self.third, comments=[INTENT, "Intent: no, question 4"])[0])
+
+    def test_a_commit_that_a_later_one_takes_back_counts(self):
+        for name in ("rattle/x.rt", "tools/x.py"):
+            (self.clone / name).parent.mkdir(exist_ok=True)
+            (self.clone / name).write_text("new")
+            self.git("add", ".")
+            self.commit("add it")
+            self.git("rm", "--quiet", name)
+            tip = self.commit("take it back")
+            self.git("reset", "--quiet", "--hard", self.third)
+            said = self.judge(tip, PASSED[:1])[0]
+            self.assertEqual(("all tests" in said, "Judge" in said), (name.startswith("rattle"), name.startswith("tools")), said)
+
+    def test_a_contract_that_a_later_commit_mends_counts(self):
+        (self.clone / "a.rt").write_text("fn f() -> u8\n    ensures { result ≡ 4 }\n{ 4 }\n")
+        self.git("add", ".")
+        main, code = self.commit("a contract"), (self.clone / "a.rt").read_text()
+        for text in (code.replace("≡ 4", "≡ result"), code):
+            (self.clone / "a.rt").write_text(text)
+            self.git("add", ".")
+            tip = self.commit("another")
+        self.git("reset", "--quiet", "--hard", main)
+        self.assertEqual(self.judge(tip)[0].count("the contract of f in a.rt"), 1)
 
     def test_a_reader_follows_links(self):
         (self.clone / "file").write_text("text\nof it")

@@ -27,10 +27,11 @@ REPOSITORY = "bmarti44/rattled"
 # in without all tests.
 TESTED = ("rattle/", "antt/", "x86-model/", "tools/ci/", ".github/workflows/tests.yml")
 # What decides whether a change passes: our checks, all scripts and Bazel rules, the proof checker, what programs and
-# processors mean, how the compiler is built, and how it asks for proofs and runs tests.
+# processors mean, how the compiler is built, how it asks for proofs and runs tests, and what agents are told to do.
 JUDGES = re.compile(
-    r"dev$|tools/(?!dev/lessons\.json$)|\.github/|\.claude/|antt/|x86-model/|.*\.(bazelrc|bzl|sh)$|rattle/(MODULE|REPO)\.bazel$"
+    r"dev$|tools/(?!dev/lessons\.json$)|\.github/|antt/|x86-model/|.*\.(bazelrc|bzl|sh)$|rattle/(MODULE|REPO)\.bazel$"
     r"|rattle/(bazel|bootstrap|logic|reference|compiler/(antt|backend/refinement|cli|driver/src/testing|proving|test-harness))\b"
+    r"|(.*/)?((AGENTS|CLAUDE)\.md$|\.(agents|claude)/)|skills/|docs/WORKING\.md$"
 )
 
 
@@ -96,18 +97,22 @@ def judge(commit, change):
     compares only with that, since another fetch can move origin/main at any time."""
     main = run("git", "rev-parse", "HEAD").strip()
     contains_main = not subprocess.run(["git", "merge-base", "--is-ancestor", main, commit], cwd=pinned.ROOT).returncode
-    changed = run("git", "diff", "-z", "--name-status", "--no-renames", f"{main}...{commit}").split("\0")
-    files, taken_back = dict(zip(changed[1::2], changed[::2])), []
-    named = cited(main)
-    for file, how in files.items():
-        if how != "A":
-            taken_back += promises.taken_back(file, content(main, file), content(commit, file), named)
+    files, taken_back, named = set(), [], cited(main)
+    # Each commit goes in, so each is compared with its parent, even if a later one takes back what it does.
+    for line in run("git", "rev-list", "--reverse", "--parents", f"{main}..{commit}").splitlines():
+        after, *parents = line.split()
+        for before in parents:
+            changed = run("git", "diff", "-z", "--name-status", "--no-renames", before, after).split("\0")
+            for how, file in zip(changed[::2], changed[1::2]):
+                files.add(file)
+                if how != "A":
+                    taken_back += promises.taken_back(file, content(before, file), content(after, file), named)
     about = f"repos/{REPOSITORY}/commits/{commit}"
     # Only the owner's account and its agents can speak for a change.
     comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
     checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
-    found = list(refusals(contains_main, files, taken_back, comments, checks))
+    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, checks))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
     return not found and check.main(root=change, tests=False, since=main) == 0
