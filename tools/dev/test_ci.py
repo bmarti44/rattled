@@ -119,6 +119,28 @@ esac
                     hashes.add(subprocess.run(command, cwd=CI, check=True, capture_output=True).stdout)
         self.assertEqual(len(hashes), 4)
 
+    @unittest.skipIf(subprocess.run(["mv", "--version"], capture_output=True).returncode, "the installer is for GNU's mv")
+    def test_a_release_that_does_not_work_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home, store = Path(folder), Path(folder, "share/rattled")
+            for version in ("1.0.0", "2.0.0"):
+                (store / version / "rattle/build").mkdir(parents=True)
+                (store / version / "rattle/build/rattle").write_text(f"#!/bin/sh\necho rattled {version}\n")
+                (store / version / "rattle/build/rattle").chmod(0o755)
+            (store / "3.0.0").mkdir()
+
+            def use(version):
+                command = ["bash", CI / "install.sh", "--use", version]
+                settings = {"PATH": os.environ["PATH"], "HOME": folder, "XDG_DATA_HOME": f"{folder}/share"}
+                done = subprocess.run(command, env=settings, capture_output=True, text=True)
+                return done.returncode == 0, os.readlink(store / "current"), done.stdout + done.stderr
+
+            self.assertEqual(use("1.0.0")[:2], (True, "1.0.0"))
+            self.assertIn("Installed: rattled 2.0.0", use("2.0.0")[2])
+            self.assertEqual(use("3.0.0")[:2], (False, "2.0.0"))
+            (home / ".local/bin/antt.new").mkdir()
+            self.assertEqual(use("1.0.0")[:2], (False, "2.0.0"))
+
     def test_no_crate_reads_what_the_image_leaves_out(self):
         left_out = re.compile("".join(re.findall(r"left_out\+?='(.*)'", (CI / "compiler-inputs").read_text())))
         crates = ["antt", "rattle/compiler/antt-facade", "rattle/bootstrap/image"]

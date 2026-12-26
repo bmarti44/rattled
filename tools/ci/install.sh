@@ -6,8 +6,9 @@
 # install.sh --use VERSION: goes back to a release that is already installed, or forward again. Each release has this
 # script too, so for the one in use it is ~/.local/share/rattled/current/tools/ci/install.sh.
 #
-# Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to its commands. They
-# change last, so an update that fails leaves the release before it in place. To remove a release, delete its folder.
+# Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to the commands of the
+# current one. Which one that is changes last, so an update that fails leaves the release before it in place. To remove
+# a release, delete its folder.
 
 set -euo pipefail
 
@@ -15,7 +16,7 @@ version='' sum='' # pack-release fills them in
 
 # All is in a function, so a download that is cut off runs nothing.
 main() {
-  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin command
+  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin command said
   if [ "${1:-}" = --use ] && [ $# = 2 ]; then
     version=$2
     [[ $version == [0-9]* && -d $home/$version ]] || stop "$version isn't installed. These are: $(cd "$home" && echo [0-9]*)"
@@ -25,12 +26,14 @@ main() {
   for command in rattle-run rattle antt antt-core; do ours "$bin/$command"; done
   [ -d "$home/$version" ] || install_it "$home"
 
+  said=$("$home/$version/rattle/build/rattle" --version) || stop "the compiler of $version doesn't run here"
+
   mkdir -p "$bin"
-  point "$home/current" "$version"
   for command in rattle-run build/rattle build/antt build/antt-core; do
     point "$bin/${command#build/}" "$home/current/rattle/$command"
   done
-  echo "Installed: $("$bin/rattle" --version), with \`rattle\`, \`rattle-run\`, \`antt\` and \`antt-core\`"
+  point "$home/current" "$version"
+  echo "Installed: $said, with \`rattle\`, \`rattle-run\`, \`antt\` and \`antt-core\`"
   [[ :$PATH: == *":$bin:"* ]] || echo "Add $bin to your PATH to call them."
 }
 
