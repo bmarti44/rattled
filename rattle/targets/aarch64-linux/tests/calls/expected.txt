@@ -1,0 +1,114 @@
+mkdir: 0
+mkdir again: -17
+mkdir in none: -2
+symlink: 0
+symlink again: -17
+symlink to a folder: 0
+readlink: 7
+  [110, 111, 119, 104, 101, 114, 101, 238, 238, 238, 238, 238]
+readlink of a part: 4
+  [110, 111, 119, 104]
+readlink of a folder: -22
+  [110, 111, 119, 104]
+chmod: 0
+chmod of none: -2
+chown: 0
+chown through a link to none: -2
+lchown: 0
+lchown of none: -2
+lstat of a folder: 0
+  has st_dev and st_ino: true, true
+  st_nlink 2, st_mode 41700
+  st_uid is the user's: true, st_gid is set: true
+  padding 0, st_rdev 0
+  unused 0, 0, 0
+mkdir inside: 0
+rmdir of a full folder: -39
+rmdir of a link: -20
+rmdir: 0
+rmdir again: -2
+write: 5
+openat of a new file: opened, closed with 0
+openat of an old file as new: -17
+openat of none: -2
+openat of a folder: opened, closed with 0
+openat of a file as a folder: -20
+openat of a folder through a link: opened, closed with 0
+openat of a file that is no link: opened, closed with 0
+openat of a link itself: -40
+openat of a folder's link itself: -20
+open of a new file: opened, closed with 0
+open of an old file as new: -17
+open of none: -2
+open of a folder: opened, closed with 0
+open of a file as a folder: -20
+open of a link itself: -40
+lstat of the new file: 0
+  st_mode 100600
+renameat2: 0
+renameat2 again: -2
+renameat2 onto a file: -17
+renameat2 to a new name: 0
+renameat2 with a wrong flag: -22
+utimensat: 0
+linkat: 0
+newfstatat of none: -2
+  untouched: true
+newfstatat: 0
+  has st_dev and st_ino: true, true
+  st_nlink 2, st_mode 100640
+  st_uid is the user's: true, st_gid is set: true
+  padding 0, st_rdev 0
+  st_size 5, st_blksize 4096
+  st_atim 1000000007.123456789
+  st_mtim 1500000009.987654321
+  unused 0, 0, 0
+newfstatat of a link itself: 0
+  st_mode 120777
+newfstatat through a link: 0
+  st_mode 41700
+lstat of none: -2
+  untouched: true
+lstat of a link: 0
+  st_mode 120777
+  size 7
+fstat: 0
+  the same as newfstatat's: true
+the file: opened, closed with 0
+fstat of a closed file: -9
+  untouched: true
+newfstatat of a device: 0
+  st_mode 20666
+  st_rdev 0x103
+dup2: 90
+read of the copy: 5
+  [49, 50, 51, 52, 53, 238]
+dup2 onto the open copy: 90
+dup2 onto itself: true
+dup2 of the copy onto itself: 90
+dup2 of a closed file: -9
+dup2 of a closed file onto itself: -9
+dup2 past the limit: -9
+dup2 past the limit onto itself: -9
+close of the copy: 0
+dup2 of the closed copy onto itself: -9
+pipe2: 0
+read: 5
+  [97, 98, 99, 100, 101, 238]
+pipe2 of packets: 0
+read: 2
+  [97, 98, 238, 238, 238, 238]
+pipe2 with a wrong flag: -22
+  [238, 238, 238, 238, 238, 238, 238, 238]
+pipe2: 0
+poll of nothing: 0, with [1, 0, 0, 0], in time: true
+poll of nothing for 30 ms: 0, with [1, 0, 0, 0], in time: true
+poll of nothing for 1200 ms: 0, with [1, 0, 0, 0], in time: true
+poll of a byte: 1, with [1, 0, 1, 0], in time: true
+poll of a byte for 5000 ms: 1, with [1, 0, 1, 0], in time: true
+poll of a byte with no limit: 1, with [1, 0, 1, 0], in time: true
+poll of a closed file: 1, with [1, 0, 32, 0], in time: true
+poll of too many: -22
+waitid of another's child: -10
+  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 238, 238, 238, 238, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+pidfd_send_signal of a closed file: -9
