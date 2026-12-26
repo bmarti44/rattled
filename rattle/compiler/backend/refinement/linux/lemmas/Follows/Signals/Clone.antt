@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: only a refused start of a process shows in the trace.
 
 -- `clone`, `exit` and `exit_group`.
 
@@ -85,7 +86,7 @@ from X86User.Proofs.Basics use by_eq, mem_of_contains, mem_range'
 from X86User.Proofs.Unfold use all as x86_user-specs-Proofs-Unfold-all
 from native.Bool use eqb, ltb
 from std.Bool use Bool, false, false≢true, not, true, true≢false, ◌&&◌
-from std.List use [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -166,6 +167,9 @@ clone_args flags stack a b c d = record {
   cgroup = 0 # 64;
 }
 
+abbrev cause_of : (args : List U64) → SyscallArgs
+cause_of args = record { call = Sysno.clone; args = args }
+
 flag_facts :
     (has (thread_flags # 64) CLONE_SETTLS ≡ false)
     × (has (thread_flags # 64) CLONE_THREAD ≡ true)
@@ -198,19 +202,19 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
 
   notes_request : (stay : Stay setup) {now : Scene setup}
       → Sees slot stay.local now
-      → (cause : SyscallArgs) (found : Option PageRange)
+      → (args : List U64) (found : Option PageRange)
       → Becomes slot stay now
           (record now.kernel {
             mm =
                 handed_over
-                  (AllocRequest.thread cause (thread_flags # 64))
+                  (AllocRequest.thread (cause_of args) (thread_flags # 64))
                   (λ _ it. it)
                   now.kernel.mm found;
           })
           now.events stay.local
   unfolding BitVec.toNat BitVec.ofNat AllocRequest-removed
-  notes_request stay {now} sees cause =
-      let wanted = AllocRequest.thread cause (thread_flags # 64) in
+  notes_request stay {now} sees args =
+      let wanted = AllocRequest.thread (cause_of args) (thread_flags # 64) in
       let noted = λ (found : Option PageRange) (seam : ℕ).
         changes_space stay sees
           (record now.kernel.mm {
@@ -237,19 +241,20 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
 
     wp_may_start :
         {Returns : Unit {0} → Stay setup → Type 0} {Fails : ℕ → Stay setup → Type 0}
-        (cause : SyscallArgs)
+        (args : List U64)
         → Refuses Fails
         → Returns tt (cloning mood false entered)
         → Wp slot Returns Fails
-            (mayStart (allocator_of setup) cause (thread_flags # 64))
+            (mayStart (allocator_of setup) (cause_of args) (thread_flags # 64))
             (cloning mood false entered)
     unfolding mayStart allocateAt failRefused
-    wp_may_start {Returns} {Fails} cause refuses h =
+    wp_may_start {Returns} {Fails} args refuses h =
         let stay = cloning mood false entered in
         wp_bind _ _ (
           wp_weaken {Fails = Fails} {Returns = λ _ last. stay ≡ last}
-            (wp_allocate nowhere none (λ _. AllocRequest.thread cause (thread_flags # 64))
-              (λ _ it. it) λ _ sees _. (stay.local, notes_request stay sees cause _, refl))
+            (wp_allocate nowhere none (λ _. AllocRequest.thread (cause_of args) (thread_flags # 64))
+              (λ _ it. it) (λ _. tt)
+              λ _ sees _. (stay.local, notes_request stay sees args _, refl))
             (elim [
               | AllocResult.granted _ _ ↦ λ _ same. wp_pure (subst (Returns tt) same h)
               | AllocResult.refused _ code ↦ λ _ same. wp_fail _ (
@@ -299,15 +304,15 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
                 ])))
 
   mod _ (mood : Mood) where
-    is_refused : (call : Sysno) (drained : Bool) (code : ℕ) {now : Scene setup}
+    is_refused : (drained : Bool) (code : ℕ) {now : Scene setup}
         → Sees slot (cloning mood drained entered).local now
         → Becomes slot
             (cloning mood drained entered)
             now now.kernel
-            (now.events ++ [ Interface.notice slot (Notice.refused call) ])
+            (now.events ++ [ Interface.notice slot (Notice.refused Sysno.clone) ])
             (cloning mood drained (answered (negsuc code))).local
-    is_refused call _ code {now} sees =
-        let event : LinuxEvent = Interface.notice slot (Notice.refused call) in
+    is_refused _ code {now} sees =
+        let event : LinuxEvent = Interface.notice slot (Notice.refused Sysno.clone) in
         let last : Task (processor_of setup) =
           in_kernel registers starts_thread (answered (negsuc code)) in
         let own = own_task sees refl in
@@ -438,7 +443,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
                                             small_result (toNat number) bounds.1
                                             ∙ ap pos same)))))))))))
 
-    wp_start : (context : UserRegs) (cause : SyscallArgs) (a b c d : U64)
+    wp_start : (context : UserRegs) (args : List U64) (a b c d : U64)
         → IsContext registers context
         → 0 < toNat (Table.get context.gpr rsi)
         → Wp slot
@@ -446,45 +451,45 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) where
             (λ code. HasResult slot registers starts_thread (negErrno code))
             (onFail
               (do
-                mayStart (allocator_of setup) cause (thread_flags # 64)
+                mayStart (allocator_of setup) (cause_of args) (thread_flags # 64)
                 clone Scope-alone slot context
                     (clone_args (thread_flags # 64) (Table.get context.gpr rsi) a b c d))
-              λ _. notify (Notice.refused cause.call))
+              λ _. notify (Notice.refused Sysno.clone))
             (cloning mood false entered)
     unfolding onFail notify
-    wp_start context cause a b c d is_context positive =
+    wp_start context args a b c d is_context positive =
         let Fails : ℕ → Stay setup → Type 0 = λ code.
           Wp slot (HasResult slot registers starts_thread)
             (λ it. HasResult slot registers starts_thread (negErrno it))
-            (do notify (Notice.refused cause.call); fail code) in
+            (do notify (Notice.refused Sysno.clone); fail code) in
         let refuses : (later : Mood) (still : is_quiet later ≡ true) → Refuses later still Fails =
           λ later still drained code low high. wp_bind _ _ (
-            wp_request (KernelReq.notify (Notice.refused cause.call)) λ _ sees. (_,
-              is_refused later cause.call drained (code - 1) sees,
+            wp_request (KernelReq.notify (Notice.refused Sysno.clone)) λ _ sees. (_,
+              is_refused later drained (code - 1) sees,
               wp_fail code (
                 has_result later drained _ (negErrno code) still
                   (failure_result code low high)))) in
         let gives_up : Fails EAGAIN (cloning spawning true entered) =
           unfold Feels in
           wp_bind _ _ (
-            wp_request (KernelReq.notify (Notice.refused cause.call)) λ now sees.
+            wp_request (KernelReq.notify (Notice.refused Sysno.clone)) λ now sees.
               by_option now.kernel.groupExit
                 (λ alive. ((cloning calm true (answered (negsuc (EAGAIN - 1)))).local,
                   from_mood {stay = cloning spawning true entered} calm (
-                    is_refused calm cause.call true (EAGAIN - 1)
+                    is_refused calm true (EAGAIN - 1)
                       (sees_as sees calm (sees.knows.mood.1 alive))),
                   wp_fail EAGAIN (
                     has_result calm true _ (negErrno EAGAIN) refl
                       (failure_result EAGAIN omega omega))))
                 λ _ ending. ((cloning dying true (answered (negsuc (EAGAIN - 1)))).local,
                   from_mood {stay = cloning spawning true entered} dying (
-                    is_refused dying cause.call true (EAGAIN - 1)
+                    is_refused dying true (EAGAIN - 1)
                       (sees_as sees dying (ap is_some ending))),
                   wp_fail EAGAIN (refl, inl refl))) in
         wp_bind _ _ (
           wp_attempt _ (
             wp_bind _ _ (
-              wp_may_start mood quiet cause (refuses mood quiet) (
+              wp_may_start mood quiet args (refuses mood quiet) (
                 wp_weaken
                   (wp_clone context is_context {Fails = Fails} a b c d refuses gives_up positive)
                   (λ _ _ it. wp_pure it) λ _ _ it. it))))
@@ -548,10 +553,10 @@ mod _ (setup : Setup) where
           unfold cloneLike in
             wp_bind _ _ (
               wp_may_be_interrupted _ _ (λ _ sees. quiet_unpicked sees refl) refl
-                (wp_start setup slot id registers calm refl context cause _ _ _ _ is_context
-                  positive)
-                (wp_start setup slot id registers hurried refl context cause _ _ _ _ is_context
-                  positive)
+                (wp_start setup slot id registers calm refl context (syscallArgs context) _ _ _ _
+                  is_context positive)
+                (wp_start setup slot id registers hurried refl context (syscallArgs context) _ _ _ _
+                  is_context positive)
                 (refl, inl refl)))
 
   pub provides_exit : Provides setup Sysno.exit

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: only a refused start of a process shows in the trace.
 
 -- `madvise` for or against huge pages asks the allocator twice, and changes no page.
 
@@ -237,7 +238,7 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) (regi
             (at_phase entered)
     unfolding allocateAt failRefused
     asks part phase usual others becomes gives next = wp_bind _ _ (
-        wp_allocate nowhere none (λ _. AllocRequest.modify cause part) (λ _ x. x)
+        wp_allocate nowhere none (λ _. AllocRequest.modify cause part) (λ _ x. x) (λ _. tt)
           λ now sees _. (_, becomes now sees _, either_way _))
       where
         either_way : (result : AllocResult)

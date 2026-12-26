@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a program may start a process.
 
 -- Linux's system calls touch only what their operands and their loads point to.
 
@@ -13,14 +14,14 @@ from RattleLanguage.Bytes use Bytes, Range, from_offset, range
 from RattleLanguage.Options use all, bind, find, only_if
 from RattleLanguage.Proofs.Options use All, bind_found, find_found
 from RattleLanguage.Syntax use u32, u64, u8
-from RattleLanguage.Value use Pointer, Value, int, ptr
+from RattleLanguage.Value use Pointer, Value, int, ptr, uninit
 from RattleLinux.Attributes use attribute_header, spread
 from RattleLinux.Messages use Header, besides_list, header_at, header_in, message, message_footprint
 from RattleLinux.Proofs use
     Indirect, Row, as_computed, attribute_row, by_attribute, by_header, by_list, call_of, computed,
     indirect_call, indirect_calls, kinds_of, last_calls, message_flags, rows
 from RattleLinux.SystemCalls use
-    address_at, exit_operands, is_joined, linux_calls, may_take, report, same_name
+    address_at, exit_operands, is_joined, linux_calls, may_take, report, same_name, start_process
 from RattleLinux.Translation use
     Kind, add_operand, add_operands, add_or_skip, any_bytes, buffer_at, input, is_missing,
     keeps_apart, may_be_null, narrow, no_load, number_at, output, path, updated, wide
@@ -33,7 +34,7 @@ from RattleMirOptimizer.Proofs.BlockIds.Layouts use digits_stay, read_provenance
 use RattleMirOptimizer.Proofs.BlockIds.Options
 from RattleMirOptimizer.Proofs.BlockIds.Options use Moved, equal, moved_path, moves_to, via, ◌>>=◌
 from RattleMirOptimizer.Proofs.BlockIds.Renumbering use in_bytes
-from native.Bool use eqb, leb
+from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, length, length-map
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], map, map-append, ◌++◌, ◌∷◌
@@ -444,6 +445,27 @@ report_ignores_ids = row_ignores_ids (record {
   params = [ Param.inCounted 1, Param.long ];
 })
 
+start_ignores_ids : IgnoresIds start_process
+start_ignores_ids f _ operands = (its_block operands, λ _. refl, λ _ _. its_size operands)
+  where
+    its_block : (operands : List Value)
+        → start_process.header (map (in_value f) operands)
+          ≡ in_buffer f (start_process.header operands)
+    its_block [ ptr _, int u64 (pos _) ] = refl
+    its_block _ = refl
+
+    its_size : (operands : List Value)
+        → start_process.footprint (λ _. uninit) (λ _. uninit) (map (in_value f) operands)
+          ≡ map_some (in_footprint f) (start_process.footprint (λ _. uninit) (λ _. uninit) operands)
+    its_size [ ptr _, int u64 (pos size) ] = if_any (ltb 0 size)
+      where
+        if_any : (some_bytes : Bool)
+            → let nothing : Footprint = record { arguments = []; sent = []; filled = [] } in
+              only_if some_bytes nothing ≡ map_some (in_footprint f) (only_if some_bytes nothing)
+        if_any true = refl
+        if_any false = refl
+    its_size _ = refl
+
 pub linux_ignores_ids : CallsIgnoreIds linux_calls
 linux_ignores_ids f apart name row operands found =
     let is_named = λ (it : String × SystemCall). same_name it.0 name in
@@ -451,5 +473,5 @@ linux_ignores_ids f apart name row operands found =
       bind_found (find is_named computed) (λ it. some it.1) (as_computed name ∙ found) in
     subst IgnoresIds (some-injective entry.1 row is)
       (find_found (λ (it : String × SystemCall). IgnoresIds it.1) is_named computed entry
-        (report_ignores_ids, all_ignore_ids rows) listed).0
+        (report_ignores_ids, (start_ignores_ids, all_ignore_ids rows)) listed).0
       f apart operands

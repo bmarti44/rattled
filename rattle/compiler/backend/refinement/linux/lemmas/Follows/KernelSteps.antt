@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a refusal by the allocator is no last event.
 
 -- Each step of kernel code keeps the two machines tied.
 
@@ -151,6 +152,7 @@ mod _ {setup : Setup} {threads : List RealThread} {memory : Memory ℕ} {now : S
           | none ↦ λ _. (tied.scene.ordinary, refl, tied.scene.ledger)
           | some (Notice.answered _ _) ↦ λ never. absurd (cc only never)
           | some (Notice.sigprocmask _ _) ↦ λ never. absurd (cc only never)
+          | some (Notice.allocRefused _ _ _ _) ↦ λ never. absurd (cc only never)
           | some it ↦ λ holds.
               let event : LinuxEvent = Interface.notice slot it in
               let (usual, no_thread) =

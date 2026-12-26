@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a name is a row's only if the call starts no process.
 
 -- A call with any list of operands follows the middle machine.
 
@@ -20,6 +21,7 @@ from Rattle.linux.specs.Lemmas.Follows.Transfers.Gather use
     as_wide, contents_of, gathered, has_room, is_known, is_polled, kind_for, names_fit,
     next_operand, no_operands, none_is_null, paired_from, sizes_for, sizes_in, split_within
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Grants use Suits
+from Rattle.linux.specs.Lemmas.Follows.Transfers.Named use still_asked, still_named
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Perform use pinned_is_low, raises_harmlessly
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Phases use Caller, task_in
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Poll use answering, with_entries
@@ -514,18 +516,19 @@ mod _ (setup : Setup) (slot : ℕ) (id : ThreadId) (registers : Registers) {row 
       let by_name : request_named row.name (sent_args args)
           ≡ request_for wanted (sent_from old wanted) =
         λ i. record { name = row.name; arguments = arguments i; sent = sent i } in
-      let named = λ (has_list : Bool) (name : String).
-        cond has_list (request_with_list name (sent_args args))
-          (request_named name (sent_args args)) in
-      let is_name = ap (λ found. Option.get_or found "") has_name in
+      let named = λ (has_list : Bool).
+        cond has_list (request_with_list row.name (sent_args args))
+          (request_named row.name (sent_args args)) in
       let shown = received_in (kinds_named row.name) shown_sent in
       record {
-        is_named = ap₂ named (ap takes_list is_name ∙ it.has_no_list) is_name ∙ by_name;
+        is_named =
+            still_asked found.call (sent_args args) has_name ∙ ap named it.has_no_list ∙ by_name;
         shown = shown;
         is_received = fun_ext λ _. rw it.has_no_list;
         is_unchecked = false≢true;
         is_usual = λ _ i.
-            (is_some (has_name i) || sizes_stack found.call (sent_args args))
+            (is_some (still_named found.call (sent_args args) has_name i)
+                || sizes_stack found.call (sent_args args))
             && are_ordinary were_read i;
         is_traced = rw (it.is_traced.0, it.is_traced.1);
         row = loading_as it.is_listed.0 row;

@@ -1,3 +1,5 @@
+-- Changed by the Rattled project: a refused start of a process moves no bytes.
+
 -- A world with state: descriptor 0 holds given bytes, and descriptor 1 collects what is written.
 
 from Prim.Native.Nat use suc, zero, ℕ
@@ -8,7 +10,8 @@ from Rattle.linux.specs.Lemmas.AnyWorld use
     DoesItsPart, EventuallyPromises, IsPassive, grants_freely, in_any_world, seen
 from Rattle.linux.specs.Lemmas.Follows.Transfers.Ask use with_reply
 from Rattle.linux.specs.Observe use
-    LinuxEvent, add_event, block_call, name_of, request_of, sizes_stack, takes_list, waits_after
+    LinuxEvent, add_event, block_call, name_of, refused_start, request_of, sizes_stack, takes_list,
+    waits_after
 from Rattle.linux.specs.Settings use launched
 from Rattle.linux_tests.specs.Lemmas.Run use
     Machine, advance, advance_steps, elf_with, host, host_exists, launch, loaded, main_thread,
@@ -39,7 +42,8 @@ use X86User.Exec.Interp
 from X86User.Linux.Execve.Loaded use Launch
 from X86User.Linux.Host use Host, boot
 from X86User.Linux.Interface use
-    Arg, Notice, Request, Request-Reply, SyscallReply, eqKernelChoice, eqRequest, interface, syscall
+    AllocPurpose, Arg, Notice, Request, Request-Reply, SyscallReply, eqKernelChoice,
+    eqRequest, interface, syscall
 from X86User.Linux.Kernel use linux
 from X86User.Linux.State use State
 use X86User.Machine.Closed
@@ -168,6 +172,7 @@ with_result call result = record { request = request_of call []; received = []; 
 record IsOfBuffers (bytes : Exchange → List ℕ) : Type 0 where
   none_moved : (call : Sysno) (result : ℤ) → bytes (with_result call result) ≡ []
   none_by_blocking : (set : U64) → bytes (block_call set) ≡ []
+  none_by_refusal : (error : ℕ) → bytes (refused_start error) ≡ []
 
 moves_nothing : (name : String) (descriptor : ℕ) (call : Sysno) (result : ℤ)
     → moved name descriptor [] (with_result call result) ≡ []
@@ -176,7 +181,11 @@ moves_nothing _ _ _ (pos (suc _)) = grind_qf
 moves_nothing _ _ _ _ = refl
 
 instance reads_buffers : IsOfBuffers bytes_read
-reads_buffers = record { none_moved = moves_nothing "read" 0; none_by_blocking = λ _. refl }
+reads_buffers = record {
+  none_moved = moves_nothing "read" 0;
+  none_by_blocking = λ _. refl;
+  none_by_refusal = λ _. refl;
+}
 
 instance writes_buffers : IsOfBuffers bytes_written
 writes_buffers = record {
@@ -186,6 +195,7 @@ writes_buffers = record {
       ap (λ sent. moved "write" 1 sent (with_result call result)) none_sent
       ∙ moves_nothing "write" 1 call result;
   none_by_blocking = λ _. refl;
+  none_by_refusal = λ _. refl;
 }
 
 adds_reply :
@@ -217,6 +227,10 @@ adds bytes ⦃plain⦄ trace (notice _ (Notice.answered call result)) =
 adds bytes ⦃plain⦄ trace (notice _ (Notice.sigprocmask _ set)) =
     all_of-append bytes trace _
     ∙ ap (λ own. all_of bytes trace ++ (own ++ [])) (plain.none_by_blocking set)
+adds bytes ⦃plain⦄ trace
+      (notice _ (Notice.allocRefused (AllocPurpose.call Sysno.fork) _ _ error)) =
+    all_of-append bytes trace _
+    ∙ ap (λ own. all_of bytes trace ++ (own ++ [])) (plain.none_by_refusal error)
 adds _ _ _ = sym (append-nil _)
 
 with_event :
