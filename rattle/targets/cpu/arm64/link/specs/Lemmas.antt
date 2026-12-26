@@ -1,0 +1,21 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: Code is new, and what reads headers is gone, since nothing is proved of them for ARM64.
+
+pub mod Stubs
+pub mod Addresses
+pub mod Alignment
+pub mod Bytes
+pub mod Code
+pub mod Contents
+pub mod Layout
+pub mod Lists
+pub mod Mapping
+pub mod Owners
+pub mod Parts
+pub mod Placed
+pub mod Program
+pub mod Recent
+pub mod References
+pub mod Sections
+pub mod Table

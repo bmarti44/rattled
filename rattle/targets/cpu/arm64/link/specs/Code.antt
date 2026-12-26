@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is a file of its own, and no code gets stubs.
+
+-- What the linker has to know about ARM64's code.
+
+from Prim.Native.Nat use ◌%◌
+from Rattle.object.specs.Code use Code
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use Recipe, contents-Contents as Kind, symbol-Symbol as Symbol
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, true
+
+-- Instructions are words, but nothing runs a recipe.
+abbrev pub has_whole_words : Symbol → Contents → Bool
+has_whole_words (Recipe _) _ = true
+has_whole_words _ (Kind.Code code) = eqb (length code.bytes % 4) 0
+has_whole_words _ _ = true
+
+-- The linker adds no stubs, so it refuses an executable that is too large for 32-bit distances.
+abbrev pub far_code : Code → Code
+far_code code = code
