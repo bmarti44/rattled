@@ -201,8 +201,8 @@ impl<'a> Scope<'a> {
         self.goals.push(goal);
     }
 
-    /// Resolves a type that mustn't hold an item which isn't defined yet. If that fails it leaves no
-    /// goal, so it can be tried again.
+    /// Resolves an associated type of the impl with this head, which isn't defined yet. So the type may name it as
+    /// a witness, but not hold a part of it. If that fails it leaves no goal, so it can be tried again.
     pub(crate) fn ty_without(
         &mut self,
         types: &mut Inference,
@@ -216,8 +216,12 @@ impl<'a> Scope<'a> {
     {
         let earlier = self.goals.to_vec();
         self.recover(Elision::Forbidden);
-        let error = match self.ty(types, written) {
-            Ok(ty) if types.contains(ty, undefined) => (span, Error::Unavailable),
+        // One with a name is used only where that is written.
+        self.knows_itself = self.own_name.is_none();
+        let found = self.ty(types, written);
+        self.knows_itself = false;
+        let error = match found {
+            Ok(ty) if holds_part_of(types, ty, undefined) => (span, Error::Unavailable),
             Ok(ty) => return Ok(ty),
             Err(error) => error,
         };
@@ -725,6 +729,16 @@ pub(super) fn fixed_witness(types: &Inference, bound: Ty, index: u32) -> Option<
         }
     }
     None
+}
+
+/// Whether a part of a witness with this head is inside the type.
+fn holds_part_of(types: &Inference, ty: Ty, witness: Head) -> bool
+    requires { Has types.now.table ty }
+{
+    types.any_part(ty, |part| {
+        matches!(types.head(part), Head::Part(_) | Head::Apply(_))
+            && matches!(types.children(part).first(), Some(&whole) if types.head(whole) == witness)
+    })
 }
 
 pub(super) fn is_same_bound(types: &Inference, a: TraitBound, b: TraitBound) -> bool

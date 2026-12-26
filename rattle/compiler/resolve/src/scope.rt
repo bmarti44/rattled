@@ -138,6 +138,8 @@ pub(crate) struct Scope<'a> {
     pub(crate) has_dyn_self: bool,
     /// Inside a named impl.
     pub(crate) own_name: Option<ImplName>,
+    /// Whether an associated type of the impl that is being resolved may rest on that impl.
+    knows_itself: bool,
 
     lifetimes: SmallVec<&'a str>,
     levels: Levels<'a>,
@@ -297,6 +299,7 @@ impl<'a> Scope<'a> {
             has_unsized_self: false,
             has_dyn_self: false,
             own_name: None,
+            knows_itself: false,
             lifetimes: SmallVec::new(),
             levels: Levels::new(),
             parameters: SmallVec::new(),

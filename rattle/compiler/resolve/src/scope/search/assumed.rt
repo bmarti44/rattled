@@ -71,7 +71,10 @@ impl<'a> Scope<'a> {
         ensures has { IfOk result (IsNext (items_of self.now) types.new.table) }
     {
         let subject = types.child(wanted.bound.ty, 0);
-        let known = self.facts_where(types, self.is_on_returned(types, wanted.bound.ty));
+        let mut known = self.facts_where(types, self.is_on_returned(types, wanted.bound.ty));
+        if self.knows_itself {
+            known.extend_from_slice(self.facts_where(types, true).as_slice());
+        }
         let about = About::new(known.as_slice(), subject);
         if !matches!(types.head(subject), Head::Part(_)) {
             return self.choose_assumed(types, wanted, about);
