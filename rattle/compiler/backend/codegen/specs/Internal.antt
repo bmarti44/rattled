@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Runs` is new.
 
 -- For the crate's own contracts.
 
@@ -16,6 +17,7 @@ pub mod Pieces
 pub mod Pointed
 pub mod Reading
 pub mod Reprs
+pub mod Runs
 pub mod Scopes
 pub mod Sides
 pub mod Spelling

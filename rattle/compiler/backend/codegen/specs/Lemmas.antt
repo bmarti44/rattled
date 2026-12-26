@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Runs` is new.
 
 pub mod Theorem
 pub mod AnyClaim
@@ -8,3 +9,4 @@ pub mod Closed
 pub mod Filling
 pub mod Joining
 pub mod Lists
+pub mod Runs

@@ -1,0 +1,15 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a build for x86-64 Linux says of its file. Another target has a file of its own.
+
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Loading use file_of
+use Rattle.linux.specs.Internal.Executable as Backend
+from RattleBehavior.Behavior use Source
+from RattleInstances.Declaring use declaring
+from RattleInstances.Program use Instances
+
+-- The file runs as the source allows, where descriptors may lead to these instances.
+abbrev pub RunsAs : Source → Instances → Bytes → Type 0
+RunsAs source instances bytes = Backend.IsExecutableOf (declaring source instances) (file_of bytes)
