@@ -1,0 +1,56 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# Trial only: whether x86-64's compiler, programs and image stay the same, byte for byte.
+
+name: ARM64 compiler
+
+on:
+  push:
+    branches: ["arm64-compiler-trial"]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: arm64-compiler-trial
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  bytes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: new }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: old, ref: 5a3944625110acbf435db23008b9823b29a02b57 }
+      - run: new/tools/ci/make-room 32
+      - run: old/tools/ci/get-compiler old trial
+      - run: new/tools/ci/get-compiler new trial
+      - run: |
+          cp old/rattle/build/rattle old-compiler
+          cp new/rattle/build/rattle new-compiler
+          new/trial/same-bytes.sh old old-compiler new-compiler
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: new }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: old, ref: 5a3944625110acbf435db23008b9823b29a02b57 }
+      - run: new/tools/ci/make-room 32
+      - run: |
+          new/trial/same-image.sh old old-image
+          new/trial/same-image.sh new new-image
+          cmp old-image new-image && echo "The same image."
