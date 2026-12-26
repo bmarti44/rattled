@@ -26,10 +26,12 @@ jobs:
           cd ../tree && tools/ci/get-compiler .
       - run: |
           cd ../tree/rattle
-          for it in //tests/running_out:nested.o3 //tests/running_out:large_frame.o3 //tests/running_out:pointed.o3; do
+          mkdir -p /tmp/out
+          cp build/rattle /tmp/out/compiler
+          for it in //tests/running_out:nested.o3 //tests/library/raw_memory:rooms.o3; do
             bazelisk build --noshow_progress --norun_validations $it > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }
-            file=bazel-bin/${it#//}; file=${file/://}
-            echo "PROGRAM $it $(sha256sum < $file)"
-            readelf -SW $file | sed 's/^/SECTION /'
-            nm -n $file | sed 's/^/SYMBOL /'
+            file=bazel-bin/${it#//}; cp -L ${file/://} /tmp/out/
           done
+          sha256sum /tmp/out/*
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "out-${{ matrix.tree }}", path: /tmp/out }
