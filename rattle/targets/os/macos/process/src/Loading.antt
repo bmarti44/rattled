@@ -14,6 +14,7 @@
 -- - macOS accepts the file's signature. Checking it needs SHA-256, and this doesn't check it.
 -- - Each function that dyld binds is Apple's. The environment variable `DYLD_INSERT_LIBRARIES` can put another in front.
 -- - The process has one thread at its start, and Apple's functions start none.
+-- - Floating point works as Arm's default has it (FPCR is 0), at the start and after each function.
 
 from Arm64.Execute use Bytes, load
 from MacosProcess.Process use Activity, Callee, Own, Pages, Process, Readable, Rights, Writable, page_bytes

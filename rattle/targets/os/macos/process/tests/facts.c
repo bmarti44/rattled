@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Tries on this Mac what `../src/Process.antt` promises of macOS: how an instruction ends the process, and what each of
-// the runtime's own functions does. What it calls undefined isn't tried.
+// the runtime's own functions does. What it calls undefined isn't tried. Of what `../src/Loading.antt` assumes, it tries
+// that there is one thread, with the default floating-point mode.
 #include <errno.h>
+#include <mach/mach.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
@@ -47,7 +49,18 @@ static int are(const unsigned char *at, size_t size, int byte) {
     return 1;
 }
 
+static int is_alone_in_default_mode(void) {
+    thread_act_array_t threads;
+    mach_msg_type_number_t count = 0;
+    task_threads(mach_task_self(), &threads, &count);
+    uint64_t mode;
+    __asm__ volatile("mrs %0, fpcr" : "=r"(mode));
+    return count == 1 && mode == 0;
+}
+
 int main(void) {
+    check(is_alone_in_default_mode(), "one thread, and floating point as Arm's default has it");
+
     // Instructions
     check(ENDS(__asm__ volatile("udf #0")) == SIGILL, "`udf #0` ends in SIGILL");
     check(ENDS(__asm__ volatile("brk #1")) == SIGTRAP, "`brk #1` ends in SIGTRAP");
@@ -117,6 +130,8 @@ int main(void) {
     check(__error() == __error() && (uintptr_t)__error() % 4 == 0, "`__error` gives the same place, at a multiple of 4");
     uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(pthread_self()), here = (uintptr_t)room;
     check(top % PAGE == 0 && here < top && top - pthread_get_stacksize_np(pthread_self()) < here, "the thread's stack is where pthread says");
+
+    check(is_alone_in_default_mode(), "still one thread, and the same mode");
 
     printf("%d failed\n", failures);
     return failures != 0;
