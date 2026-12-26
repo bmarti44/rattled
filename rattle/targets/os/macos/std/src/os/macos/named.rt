@@ -1,0 +1,433 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What std's shared code calls by the name of Linux's function, made of macOS's functions. Each takes the arguments
+//! of Linux's, and answers as it does.
+//!
+//! macOS makes no descriptor that closes on exec from the start, but for a file's. So a process that another thread
+//! starts in between gets the new descriptor, unless `Command` starts it.
+//!
+//! An address has Linux's layout in std: its family in the first two bytes. macOS has its size in the first and its
+//! family in the second.
+
+use crate::mem;
+use crate::fs::Metadata;
+use crate::os::fd::OwnedFd;
+use crate::os::macos;
+use crate::os::macos::numbers::{
+    AT_FDCWD, AT_REMOVEDIR, EOPNOTSUPP, FIONBIO, SO_ERROR, SOL_SOCKET, TERMIOS_BYTES,
+};
+
+const AT_SYMLINK_NOFOLLOW: u32 = 0x20;
+
+const F_SETFD: u32 = 2;
+const FD_CLOEXEC: u32 = 1;
+const F_FULLFSYNC: u32 = 51;
+const COPYFILE_DATA: u32 = 8;
+const SO_NOSIGPIPE: u32 = 0x1022;
+
+const SEEK_SET: u32 = 0;
+const SEEK_CUR: u32 = 1;
+
+const POLLOUT: u8 = 4;
+const NO_LIMIT: u32 = 0xffff_ffff;
+
+const EINTR: isize = 4;
+const EINVAL: isize = 22;
+/// Linux has one number for this and `EOPNOTSUPP`.
+const ENOTSUP: isize = 45;
+
+const AF_UNIX: u8 = 1;
+
+// ---- Files
+
+/// After macOS's `fsync` the data may still be in the drive's cache.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn fsync(file: u32) -> isize {
+    macos::fcntl_fullfsync(file, F_FULLFSYNC)
+}
+
+/// macOS has no call for less that also makes the drive write its cache.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn fdatasync(file: u32) -> isize {
+    fsync(file)
+}
+
+/// Copies one regular file to another, whole and in one call. It refuses any other pair with `EINVAL`, as Linux does.
+///
+/// `fcopyfile` cuts the target to what it copied, so a second call would leave nothing. After the first one this says
+/// that there is no more. If macOS can't copy, both files are at their start again.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn copy_file_range(
+    source: u32,
+    _: Option<&mut [u8]>,
+    target: u32,
+    _: Option<&mut [u8]>,
+    _: usize,
+    _: u32,
+) -> isize {
+    let start = macos::lseek(source, 0, SEEK_CUR);
+    if start > 0 {
+        return 0;
+    }
+    if start < 0 || macos::lseek(target, 0, SEEK_CUR) != 0 || !is_regular(source) || !is_regular(target) {
+        return -EINVAL;
+    }
+
+    let answer = macos::fcopyfile_data(source, target, 0, COPYFILE_DATA);
+    if answer == 0 {
+        return macos::lseek(source, 0, SEEK_CUR);
+    }
+    macos::lseek(source, 0, SEEK_SET);
+    macos::lseek(target, 0, SEEK_SET);
+    if answer == -ENOTSUP { -(EOPNOTSUPP as isize) } else { answer }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn is_regular(file: u32) -> bool {
+    let mut status = [0; 144];
+    macos::fstat(file, &mut status) == 0 && Metadata::of(&status).is_file()
+}
+
+// ---- Paths
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn lstat(path: &[u8], status: &mut [u8]) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+    requires { length status.old ≡ 144 }
+{
+    macos::fstatat(AT_FDCWD, path, status, AT_SYMLINK_NOFOLLOW)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn mkdir(path: &[u8], mode: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    macos::mkdirat(AT_FDCWD, path, mode)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn rmdir(path: &[u8]) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    macos::unlinkat(AT_FDCWD, path, AT_REMOVEDIR)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn symlink(target: &[u8], link: &[u8]) -> isize
+    requires { specs.system.is_string target.now ≡ true }
+    requires { specs.system.is_string link.now ≡ true }
+{
+    macos::symlinkat(target, AT_FDCWD, link)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn readlink(path: &[u8], buffer: &mut [u8], _: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+    requires { 0 < length buffer.old }
+{
+    macos::readlinkat(AT_FDCWD, path, buffer)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn chmod(path: &[u8], mode: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    macos::fchmodat(AT_FDCWD, path, mode, 0)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn chown(path: &[u8], owner: u32, group: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    macos::fchownat(AT_FDCWD, path, owner, group, 0)
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn lchown(path: &[u8], owner: u32, group: u32) -> isize
+    requires { specs.system.is_string path.now ≡ true }
+{
+    macos::fchownat(AT_FDCWD, path, owner, group, AT_SYMLINK_NOFOLLOW)
+}
+
+// ---- Descriptors
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn ioctl_tcgets(file: u32, _: u32, settings: &mut [u8; TERMIOS_BYTES]) -> isize {
+    macos::ioctl_tiocgeta(file, 0x4048_7413, settings)
+}
+
+/// The only flag is Linux's `O_CLOEXEC`, which both ends always get.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn pipe2(both: &mut [u8; 8], _: u32) -> isize {
+    let answer = macos::pipe(both);
+    if answer < 0 {
+        return answer;
+    }
+    prepare_both(*both, false)
+}
+
+/// Both descriptors close if one can't be prepared.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn prepare_both(both: [u8; 8], are_sockets: bool) -> isize {
+    let [a, b, c, d, e, f, g, h] = both;
+    let first = OwnedFd { descriptor: u32::from_le_bytes([a, b, c, d]) };
+    let second = OwnedFd { descriptor: u32::from_le_bytes([e, f, g, h]) };
+    let mut answer = prepare(first.descriptor, are_sockets);
+    if answer == 0 {
+        answer = prepare(second.descriptor, are_sockets);
+    }
+    if answer == 0 {
+        mem::forget(first);
+        mem::forget(second);
+    }
+    answer
+}
+
+/// A write to a socket whose peer is gone then gives an error, and no `SIGPIPE`.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn prepare(descriptor: u32, is_socket: bool) -> isize {
+    let answer = macos::fcntl_setfd(descriptor, F_SETFD, FD_CLOEXEC);
+    if answer < 0 || !is_socket {
+        return answer;
+    }
+    macos::setsockopt_nosigpipe(descriptor, SOL_SOCKET, SO_NOSIGPIPE, Some(&[1, 0, 0, 0]), 4)
+}
+
+// ---- Sockets
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn socket(domain: u32, kind: u32, protocol: u32) -> isize
+    requires { specs.system.may_pass "socket" [ domain, kind, protocol ] ≡ true }
+{
+    let answer = macos::socket(domain, kind, protocol);
+    let Ok(socket) = OwnedFd::from_answer(answer) else { return answer };
+    let prepared = prepare(socket.descriptor, true);
+    if prepared < 0 {
+        return prepared;
+    }
+    mem::forget(socket);
+    answer
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn socketpair(domain: u32, kind: u32, protocol: u32, both: &mut [u8; 8]) -> isize
+    requires { specs.system.may_pass "socketpair" [ domain, kind, protocol ] ≡ true }
+{
+    let answer = macos::socketpair(domain, kind, protocol, both);
+    if answer < 0 {
+        return answer;
+    }
+    prepare_both(*both, true)
+}
+
+/// On macOS a new socket is non-blocking if the listener is. On Linux it never is, so this makes it wait.
+///
+/// It has the listener's `SO_NOSIGPIPE`. Setting that again fails for a peer that is already gone, and then a write
+/// raises no signal either. As on Linux, the caller gets such a socket, and the error from its first read.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn accept4(socket: u32, address: &mut [u8; 128], size: &mut [u8; 4], _: u32) -> isize {
+    *size = [128, 0, 0, 0];
+    let answer = macos::accept(socket, address, size);
+    let Ok(accepted) = OwnedFd::from_answer(answer) else { return answer };
+    let mut prepared = prepare(accepted.descriptor, false);
+    if prepared == 0 {
+        prepared = macos::ioctl_fionbio(accepted.descriptor, FIONBIO as usize, Some(&[0; 4]));
+    }
+    if prepared < 0 {
+        return prepared;
+    }
+    macos::setsockopt_nosigpipe(accepted.descriptor, SOL_SOCKET, SO_NOSIGPIPE, Some(&[1, 0, 0, 0]), 4);
+    mem::forget(accepted);
+    received(address, size);
+    answer
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn bind(socket: u32, address: Option<&[u8]>, size: u32) -> isize
+    requires { elim address [ Some it ↦ (length it.now ≡ size) × 0 < size × size ≤ 128 | None ↦ size ≡ 0 ] }
+{
+    match address {
+        Some(address) => macos::bind(socket, Some(sent(address).split_at(address.len()).0), size),
+        None => macos::bind(socket, None, size),
+    }
+}
+
+/// If a signal ends the call, macOS goes on connecting. A second call would say that the socket is connected even
+/// if it never will be, so this waits for the outcome.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn connect(socket: u32, address: Option<&[u8]>, size: u32) -> isize
+    requires { elim address [ Some it ↦ (length it.now ≡ size) × 0 < size × size ≤ 128 | None ↦ size ≡ 0 ] }
+{
+    let answer = match address {
+        Some(address) => macos::connect(socket, Some(sent(address).split_at(address.len()).0), size),
+        None => macos::connect(socket, None, size),
+    };
+    if answer == -EINTR { outcome(socket) } else { answer }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+fn outcome(socket: u32) -> isize {
+    let [a, b, c, d] = socket.to_le_bytes();
+    loop {
+        let mut entry = [a, b, c, d, POLLOUT, 0, 0, 0];
+        let answer = macos::poll(&mut entry, 1, NO_LIMIT);
+        if answer < 0 && answer != -EINTR {
+            return answer;
+        }
+        if answer > 0 {
+            break;
+        }
+    }
+
+    let mut value = [0; 128];
+    let mut size = [128, 0, 0, 0];
+    let answer = macos::getsockopt_error(socket, SOL_SOCKET, SO_ERROR, &mut value, &mut size);
+    if answer < 0 { answer } else { -(value[0] as isize) }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn getsockname(socket: u32, address: &mut [u8; 128], size: &mut [u8; 4]) -> isize {
+    *size = [128, 0, 0, 0];
+    let answer = macos::getsockname(socket, address, size);
+    received(address, size);
+    answer
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn getpeername(socket: u32, address: &mut [u8; 128], size: &mut [u8; 4]) -> isize {
+    *size = [128, 0, 0, 0];
+    let answer = macos::getpeername(socket, address, size);
+    received(address, size);
+    answer
+}
+
+/// With no room, macOS answers 0 at once even if nothing has come. Linux waits, so this then asks for one byte. It is
+/// only for datagrams, or to peek: from a stream that byte would be lost.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn recvfrom(
+    socket: u32,
+    buffer: &mut [u8],
+    flags: u32,
+    address: &mut [u8; 128],
+    size: &mut [u8; 4],
+) -> isize
+    requires { specs.system.may_pass "recvfrom" [ socket, 1, flags, 1 ] ≡ true }
+{
+    *size = [128, 0, 0, 0];
+    let is_empty = buffer.is_empty();
+    let mut spare = [0; 1];
+    let room: &mut [u8] = if is_empty { &mut spare } else { buffer };
+    let answer = macos::recvfrom(socket, room, flags, address, size);
+    received(address, size);
+    if is_empty && answer > 0 { 0 } else { answer }
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn recvfrom_no_address(socket: u32, buffer: &mut [u8], flags: u32, _: usize) -> isize
+    requires { specs.system.may_pass "recvfrom" [ socket, 1, flags, 1 ] ≡ true }
+{
+    recvfrom(socket, buffer, flags, &mut [0; 128], &mut [0; 4])
+}
+
+#[partial]
+#[never_panics]
+#[unconfined]
+pub(crate) fn sendto(socket: u32, bytes: &[u8], flags: u32, address: Option<&[u8]>, size: u32) -> isize
+    requires { elim address [ Some it ↦ (length it.now ≡ size) × 0 < size × size ≤ 128 | None ↦ size ≡ 0 ] }
+    requires { specs.system.may_pass "sendto" [ socket, length bytes.now, flags, 1, size ] ≡ true }
+    requires { specs.system.may_pass "sendto" [ socket, length bytes.now, flags, 0, size ] ≡ true }
+{
+    match address {
+        Some(address) => macos::sendto(socket, bytes, flags, Some(sent(address).split_at(address.len()).0), size),
+        None => macos::sendto(socket, bytes, flags, None, size),
+    }
+}
+
+// ---- Addresses
+
+/// An address as macOS takes it. It fills in the size itself.
+#[partial]
+#[never_panics]
+fn sent(address: &[u8]) -> [u8; 128]
+    requires { length address.now ≤ 128 }
+{
+    let mut raw = [0; 128];
+    raw[..address.len()].copy_from_slice(address);
+    raw[1] = raw[0];
+    raw[0] = 0;
+    raw
+}
+
+/// An address that macOS wrote, as Linux would have. macOS may give more bytes for a path than it has, or 14 zeros for
+/// a Unix socket with no name.
+#[partial]
+#[never_panics]
+fn received(address: &mut [u8; 128], size: &mut [u8; 4]) {
+    let given = u32::from_le_bytes(*size);
+    if given < 2 {
+        *size = [0; 4];
+        return;
+    }
+    address[0] = address[1];
+    address[1] = 0;
+    if address[0] == AF_UNIX {
+        let mut end: usize = 2;
+        while end < 128 && end < given as usize && address[end] != 0 {
+            end += 1;
+        }
+        *size = (end as u32).to_le_bytes();
+    }
+}
