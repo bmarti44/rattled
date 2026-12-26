@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Convention` has one of them.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Plan {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -13,9 +14,6 @@ plan-impl-Plan-new = record {
       loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
         now.index λ index-at. Unit;
 }
-
-abbrev pub plan-impl-Slots-has_registers : goal.plan-impl-Slots-has_registers-given {0}
-plan-impl-Slots-has_registers = record { loop-class = λ now. Unit }
 
 abbrev pub plan-values : goal.plan-values-given {0}
 plan-values = record { loop-ty = λ now. Unit }

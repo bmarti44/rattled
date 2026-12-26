@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a foreign value that its type doesn't have stops the program.
+// Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and C's places
+// are in `convention.rt`.
 
 //! Adapters between our calling convention and C's, which the link writes for each function at the
 //! border. So MIR and the backends know only our own.
@@ -13,12 +14,13 @@
 
 mod classes;
 mod code;
+mod convention;
 mod plan;
 mod pointers;
 mod rules;
 
 use base::{ItemId, Name};
-pub use code::{RED_ZONE_BYTES, bound_floats};
+pub use code::RED_ZONE_BYTES;
 use foreign::{Crossing, Role};
 use layout::{ItemMap, Types};
 use limits::CompilationConfig;

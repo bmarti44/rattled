@@ -1,0 +1,109 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is a file of its own, taken from `classes.rt` and `plan.rt`.
+
+//! Where C has each value on x86-64 Linux, as its System V ABI says. Another target has a file of its
+//! own.
+
+use crate::classes::Value;
+use crate::plan::{FLOAT_REGISTERS, Slot, Slots, WORD_REGISTERS, aligned};
+
+/// Only a value of up to this many bytes may go in registers, so no other needs its classes.
+pub const MAX_CLASSIFIED: u64 = 16;
+
+/// Where C has the address for a large result.
+pub const RESULT_ADDRESS: Slot = Slot::Word(0);
+
+/// What eight bytes of a value hold.
+#[derive(Clone, Copy)]
+enum Class {
+    Padding,
+    /// Only floats.
+    Float,
+    Integer,
+}
+
+/// What a value's first and second eight bytes hold.
+#[derive(Clone, Copy)]
+pub struct Classes {
+    first: Class,
+    second: Class,
+}
+
+impl Classes {
+    pub fn new() -> Classes {
+        Classes {
+            first: Class::Padding,
+            second: Class::Padding,
+        }
+    }
+
+    /// The value has a number at these bytes.
+    pub fn mark(&mut self, offset: u64, size: u64, is_float: bool) {
+        if size == 0 {
+            return;
+        }
+        let class = if is_float {
+            Class::Float
+        } else {
+            Class::Integer
+        };
+        if offset < 8 {
+            self.first = merge(self.first, class);
+        }
+        if offset.saturating_add(size) > 8 {
+            self.second = merge(self.second, class);
+        }
+    }
+}
+
+fn merge(old: Class, new: Class) -> Class {
+    match old {
+        Class::Integer => old,
+        Class::Padding | Class::Float => new,
+    }
+}
+
+/// Takes C's place for the address of a large result, which comes before the arguments.
+pub fn place_large_result(slots: &mut Slots) {
+    slots.next_word();
+}
+
+/// Takes C's places for an argument's first and second word. If the first is on the stack, all of the
+/// value follows it. A result goes where a first argument would, but in other registers.
+pub fn place(slots: &mut Slots, value: Value) -> (Option<Slot>, Option<Slot>) {
+    let Classes { first, second } = value.classes;
+    let on_stack = value.is_large() || !has_registers(*slots, value.classes);
+    if on_stack && value.align == 16 {
+        slots.stack = aligned(slots.stack);
+    }
+    if value.is_large() {
+        return (Some(slots.next_stack(value.size)), None);
+    }
+
+    let start = next(slots, first, on_stack);
+    if value.size <= 8 {
+        return (start, None);
+    }
+    (start, next(slots, second, on_stack))
+}
+
+fn next(slots: &mut Slots, class: Class, on_stack: bool) -> Option<Slot> {
+    match class {
+        _ if on_stack => Some(slots.next_stack(8)),
+        Class::Integer => Some(slots.next_word()),
+        Class::Float => Some(slots.next_float()),
+        Class::Padding => None,
+    }
+}
+
+fn has_registers(mut slots: Slots, classes: Classes) -> bool {
+    for class in [classes.first, classes.second] {
+        match class {
+            Class::Integer => slots.words = slots.words.saturating_add(1),
+            Class::Float => slots.floats = slots.floats.saturating_add(1),
+            Class::Padding => {}
+        }
+    }
+    slots.words <= WORD_REGISTERS && slots.floats <= FLOAT_REGISTERS
+}

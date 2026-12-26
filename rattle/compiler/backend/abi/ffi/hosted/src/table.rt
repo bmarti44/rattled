@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what only the target decides is in `machine.rt`.
 
 //! The import table, which is all that the system's linker sees of a Rattle program.
 //!
@@ -9,17 +10,13 @@
 
 use crate::boundary::{Boundary, LIBC};
 use crate::elf::{self, Header, Section, Symbol};
-use assembler::Instruction::{Alu, JumpIndirect, Lea};
-use assembler::Register::{Rax, Rbx, Rsi};
+use crate::machine::{self, JUMP, SCRATCH};
+use assembler::Instruction::{Alu, JumpIndirect};
 use assembler::{Address, AluOp, Assembler, RelativeOp, Source};
 use base::Name;
 use std::collections::BTreeSet;
 
 pub const SECTION_NAME: &str = ".rattle.imports";
-
-/// A `jmp` through the global offset table, which reaches any address. The distance to its entry
-/// there is yet to be filled in.
-const JUMP: [u8; 6] = [0xff, 0x25, 0, 0, 0, 0];
 
 /// The bytes that start an import's entry and an export's.
 const IMPORT: u8 = 0xf4;
@@ -36,14 +33,7 @@ const STT_FUNC: u64 = 2;
 
 const STT_SECTION: u64 = 3;
 
-const R_X86_64_64: u64 = 1;
-
-const R_X86_64_GOTPCREL: u64 = 9;
-
 const RELOCATION_BYTES: u64 = 24;
-
-/// A distance counts from its own end, so its addend is -4.
-const DISTANCE_ADDEND: u64 = u64::MAX - 3;
 
 // The indices of the object's sections.
 const TABLE: u64 = 1;
@@ -83,21 +73,14 @@ pub fn imports(boundary: &Boundary) -> Vec<u8> {
     writer.finish()
 }
 
-/// What the table begins with, which ends in a jump to `_start`. A program's `main` first puts in
-/// `rbx` the first stack pointer, which is a word below `argv`. It keeps its arguments' registers.
+/// What the table begins with, which ends in a jump to `_start`. In a program, this is `main`.
 pub fn first_code(is_library: bool) -> Vec<u8> {
     if is_library {
         return jump_into_program();
     }
 
     let mut asm = Assembler::new();
-    asm.emit(Lea(
-        Rbx,
-        Address {
-            base: Rsi,
-            offset: -8,
-        },
-    ));
+    machine::start_main(&mut asm);
     let mut bytes = asm.finish_short().bytes().to_vec();
     bytes.append(&mut jump_into_program());
     bytes
@@ -107,16 +90,16 @@ pub fn first_code(is_library: bool) -> Vec<u8> {
 fn jump_into_program() -> Vec<u8> {
     let mut asm = Assembler::new();
     let word = asm.new_label();
-    asm.jump(RelativeOp::LoadAddress(Rax), word.label());
+    asm.jump(RelativeOp::LoadAddress(SCRATCH), word.label());
     asm.emit(Alu(
         AluOp::Add,
-        Rax,
+        SCRATCH,
         Source::Mem(Address {
-            base: Rax,
+            base: SCRATCH,
             offset: 0,
         }),
     ));
-    asm.emit(JumpIndirect(Rax));
+    asm.emit(JumpIndirect(SCRATCH));
     asm.bind(word);
 
     let mut bytes = asm.finish_short().bytes().to_vec();
@@ -158,7 +141,7 @@ fn entry_at(table: &[u8], offset: u64) -> Option<Entry> {
     } else {
         JUMP.len()
     };
-    let start = offset.checked_add(text.len() as u64)?.checked_add(1)?;
+    let start = machine::code_start(offset.checked_add(text.len() as u64)?.checked_add(1)?)?;
     Some(Entry {
         name: Name::new(std::str::from_utf8(name).ok()?),
         is_export,
@@ -194,14 +177,11 @@ impl Writer {
 
     fn import(&mut self, name: &str) {
         self.label(IMPORT, name);
-        let distance = self.table.len() as u64 + 2;
+        let start = self.table.len() as u64;
         let symbol = self.symbols.len() as u64 / elf::SYMBOL_BYTES;
         self.symbol(name, elf::STB_GLOBAL, 0, 0);
         self.table.extend_from_slice(&JUMP);
-
-        elf::push(&mut self.relocations, 8, &[distance]);
-        elf::push(&mut self.relocations, 4, &[R_X86_64_GOTPCREL, symbol]);
-        elf::push(&mut self.relocations, 8, &[DISTANCE_ADDEND]);
+        machine::relocate_jump(&mut self.relocations, start, symbol);
     }
 
     fn export(&mut self, name: &str) {
@@ -214,6 +194,7 @@ impl Writer {
     fn label(&mut self, kind: u8, name: &str) {
         self.table.push(kind);
         elf::push_string(&mut self.table, name.as_bytes());
+        machine::align_code(&mut self.table);
     }
 
     fn symbol(&mut self, name: &str, info: u64, section: u64, value: u64) {
@@ -249,7 +230,7 @@ impl Writer {
 
         let mut relocation = Vec::new();
         elf::push(&mut relocation, 8, &[0]);
-        elf::push(&mut relocation, 4, &[R_X86_64_64, TABLE_SYMBOL]);
+        elf::push(&mut relocation, 4, &[machine::ADDRESS_RELOCATION, TABLE_SYMBOL]);
         elf::push(&mut relocation, 8, &[0]);
         vec![
             array.with_contents(file, &[0; 8]),
@@ -266,6 +247,7 @@ impl Writer {
 
         let table = Section {
             flags: SHF_ALLOC_EXECINSTR,
+            align: machine::TABLE_ALIGN,
             ..self.section(SECTION_NAME, elf::SHT_PROGBITS)
         };
         let relocations = Section {
