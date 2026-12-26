@@ -1,0 +1,10 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What `cfg` answers about the target, in Rust's words.
+
+pub(crate) const ABI: &str = "";
+pub(crate) const ARCH: &str = "aarch64";
+pub(crate) const ENV: &str = "";
+pub(crate) const OS: &str = "linux";
+pub(crate) const VENDOR: &str = "unknown";
