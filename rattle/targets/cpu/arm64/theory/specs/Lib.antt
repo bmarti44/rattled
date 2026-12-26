@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is in another folder.
+
+pub mod Chip
+pub mod Lemmas
