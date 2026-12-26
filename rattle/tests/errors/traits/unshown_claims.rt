@@ -153,3 +153,18 @@ mod fine {
     trait G { type M<U: G>: E; }
     trait H<X: Shares<T = Cell<u8>>> { fn f(); }
 }
+
+// The errors suggest no bound if its trait has arguments, which they don't know.
+
+mod of_a_parameter_that_needs_an_argument {
+    unsafe trait Fits<X> {}
+    trait Shares { type T: Fits<u8>; }
+    trait A { type M<X, U: A>: Shares<T = X>; }
+    trait B { type Id; type M: Shares<T = Self::Id>; }
+}
+
+mod of_a_parameter_that_needs_a_lifetime {
+    unsafe trait Fits<'a> {}
+    trait Shares<'a> { type T: Fits<'a>; }
+    trait A<'a> { type Id; type M: Shares<'a, T = Self::Id>; }
+}
