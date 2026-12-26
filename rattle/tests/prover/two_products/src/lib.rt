@@ -3,7 +3,7 @@
 
 //! A sum of two products whose factors are bounded by calls. Its proof takes a search in which the integers' rules have all keys.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 
 pub fn clamp(v: i32, lo: i32, hi: i32) -> i32
     requires { lo ≤ℤ hi }

@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Runs the optimizer's passes on one lowered function, from Mid to Low with its registers allocated.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

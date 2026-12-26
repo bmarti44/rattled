@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! An instruction between its meaning and its bytes: what the manual's opcode tables say of it.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 use x64::Rm;

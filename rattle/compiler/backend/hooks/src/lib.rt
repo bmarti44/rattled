@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! The points at which O3 shows a function, in the order that it comes to them.
 //!
 //! These do nothing. `tools/frames` builds a second compiler with its own crate in this one's place.
 //! They are generic only so that this crate needs none of the IRs.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 /// The MIR optimizer starts on a function, or starts over.

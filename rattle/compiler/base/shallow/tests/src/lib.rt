@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! A small nested computation: it counts the leaves of a full binary tree.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 #![dialect(Rust)]
 

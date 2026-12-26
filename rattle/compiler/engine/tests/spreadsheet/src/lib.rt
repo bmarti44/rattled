@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! A spreadsheet: the smallest program that needs everything in the engine, with its queries proved
 //! pure. Its tests cover what the engine's contracts leave open, which is how much it reruns.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 mod cells;

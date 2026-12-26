@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Lowers typed bodies and items to MIR.
 //!
@@ -7,7 +8,7 @@
 //! crate is proved to give them.
 //! It takes only what `known` has admitted.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

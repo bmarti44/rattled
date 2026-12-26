@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! The proofs tie the parser to the grammar. These tests check that the grammar says what we meant,
 //! and cover what the contracts leave out: spans and errors.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![dialect(Rust)]
 
 pub mod caller;

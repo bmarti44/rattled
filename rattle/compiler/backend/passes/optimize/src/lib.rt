@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Optimizes a crate's MIR, for O3.
 //!
@@ -7,7 +8,7 @@
 //! function is optimized on its own, in parallel, after those that it may inline. Shared generic code is
 //! left as it is, so any call can stay generic. `README.md` says what is proved.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total(derives)]
 #![never_panics]
 

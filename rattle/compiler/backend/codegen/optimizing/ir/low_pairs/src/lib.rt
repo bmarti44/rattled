@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Two operations of Low side by side. Of two locations, `x` is the one before allocation and `l`
 //! the one after.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 
 ghost { from Rattle.alloc_theory.specs.Names use reg, vreg, ◌⇒◌, ◌∈◌ };

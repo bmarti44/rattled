@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it works on every target with 64 bits.
 
 //! Works out MIR's types, witnesses and layouts at compile time.
 //!
@@ -17,7 +18,7 @@
 //! name their `source`, as a verdict's do. That there is an answer wherever there should be is only
 //! tested.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 #![never_panics]
 

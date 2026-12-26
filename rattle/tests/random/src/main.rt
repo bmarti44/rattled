@@ -16,7 +16,7 @@
 //! A rule named `favorite_..` makes the same choice throughout a program or a case, so that rare
 //! things meet.
 
-#![targets("x86_64-linux")]
+#![targets("64-bit")]
 #![total]
 #![allow(unproved_code)]
 
