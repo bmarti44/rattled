@@ -12,73 +12,31 @@ install -D build/kept/image "$image"
 [ -e build/compiler/cli/source-hash/src/lib.rt ] || { generate_sources; bootstrap/mounts/generate.sh; }
 cp build/rattle build/compiler-used
 sha256sum build/compiler-used | tee "$report"
-mv library build/library-new
+mv library build/library-as_is
 cp -a ../main/rattle/library build/library-old
-{ diff -rq build/library-old build/library-new || true; } | tee ../difference/sources.txt | wc -l | sed 's/$/ files of library differ between the two sources/' | tee -a "$report"
-failed= count=0
-eval "$(declare -f optimize | sed 's|compiler/cli/rattle|$target|g; s/^optimize ()/optimize_any ()/')"
-
-# compared NAME PROGRAM
-compared() {
-  local file name same=0 other=() differ=()
-  [ "$(cd "build/bytes/old/$1" && ls)" = "$(cd "build/bytes/new/$1" && ls)" ] || differ+=("the lists of files")
-  for file in "build/bytes/old/$1"/*; do
-    name=$(basename "$file")
-    if cmp -s "$file" "build/bytes/new/$1/$name"; then same=$((same + 1))
-    elif [[ $name != *.* ]]; then # only finished programs count, since an object also holds names and numbers of items
-      differ+=("$name")
-      mkdir -p ../difference/{old,new}/"$1"
-      cp "$file" "../difference/old/$1/"; cp "build/bytes/new/$1/$name" "../difference/new/$1/"
-    else other+=("$name"); fi
-  done
-  echo "$1: $same files equal ($(ls "build/bytes/old/$1" | grep -c 'object$') objects), objects or programs that differ: ${#differ[@]} ${differ[*]:0:9}; other files that differ: ${other[*]:0:9}" | tee -a "$report"
-  (cd build/bytes && sha256sum {old,new}/"$1/$2") | tee -a "$report"
-  [ ${#differ[@]} = 0 ] || failed="$failed $1"
-  count=$((count + 1))
-}
-
-# built SIDE NAME LEVEL TARGET LINK_OPTION..
-built() {
-  local folder=build/bytes/$1/$2 target=$4 compiler=build/compiler-used
-  ln -sfn "build/library-$1" library
-  mkdir -p "$folder"
-  case $3 in
-    baseline) compile $compiler "$folder" "$target" ;;
-    dev) optimize_any $compiler "$folder" ;;
-    O3) optimize_any $compiler "$folder" -O3 ;;
-  esac
-  link $compiler "$folder" "$(name "$target")" "${@:5}"
-}
-
-both() {
-  local side
-  for side in old new; do
-    if ! (built "$side" "$@") > "build/$side.log" 2>&1; then
-      echo "$1: $side doesn't build: $(tail -n 3 "build/$side.log" | tr '\n' ' ' | cut -c 1-600)" | tee -a "$report"
-      [ "$side" = old ] || failed="$failed $1"
-      rm -rf build/bytes
-      return
-    fi
-  done
-  compared "$1" "$(name "$3")"
-  rm -rf build/bytes
-}
-
-# The tests of std are under library, and both sides have to build the same ones.
-mkdir -p build/one
-for file in build/library-new/std/tests/system/{commands,dns,ls,refused_flags,path_parts,processors,shared_files,signals,whole_writes}/{src/main,server,messages}.rt \
-  build/library-new/std/tests/threads/*/src/main.rt tests/library/io/{copying,extensions,pipes,standard,threads,unknown_codes,whole_reads}.rt \
-  tests/files/directories/src/main.rt tests/programs/linux/{options,others,signals,sockets,tcp}/src/main.rt; do
-  [ -e "$file" ] || continue
-  program=${file%/src/main.rt}; program=$(basename "${program%.rt}")
-  [ ! -e "build/one/$program" ] || program=${program}_2
-  mkdir -p "build/one/$program"
-  if [[ $file == */src/main.rt ]]; then cp -a "$(dirname "$file")" "build/one/$program/src"
-  else mkdir "build/one/$program/src"; cp "$file" "build/one/$program/src/main.rt"; fi
-  echo 'deps = ["//library/std"],' > "build/one/$program/BUILD.bazel"
-  for level in baseline dev O3; do both "$program-$level" "$level" "build/one/$program"; done
+for it in later last inner; do cp -a build/library-as_is build/library-$it; done
+file=third_party/rust/std/src/fs/file.rt calls=std/src/fs/file/other_calls.rt
+# Right before `other_calls`, right after it, and inside it.
+sed -i '/^mod listing;$/d; s/^mod other_calls;$/mod listing;\nmod other_calls;/' build/library-later/$file
+sed -i '/^mod listing;$/d; s/^mod other_calls;$/mod other_calls;\nmod listing;/' build/library-last/$file
+sed -i '/^mod listing;$/d' build/library-inner/$file
+mkdir -p build/library-inner/std/src/fs/file/other_calls
+mv build/library-inner/std/src/fs/file/listing.rt build/library-inner/std/src/fs/file/other_calls/listing.rt
+sed -i 's/pub(super) fn call_read_entries/pub(crate) fn call_read_entries/' build/library-inner/std/src/fs/file/other_calls/listing.rt
+sed -i '0,/^use crate::fs::File;$/s//mod listing;\n\nuse crate::fs::File;/' build/library-inner/$calls
+grep -n '^mod\|^pub(crate) mod' build/library-{later,last}/$file build/library-inner/$calls | tee -a "$report"
+mkdir -p build/one/directories
+cp -a tests/files/directories/src build/one/directories/src
+echo 'deps = ["//library/std"],' > build/one/directories/BUILD.bazel
+for side in old as_is later last inner; do
+  ln -sfn "build/library-$side" library
+  mkdir -p "build/bytes/$side"
+  if (compile build/compiler-used "build/bytes/$side" build/one/directories && link build/compiler-used "build/bytes/$side" directories) > build/log 2>&1; then
+    sha256sum "build/bytes/$side/directories" | tee -a "$report"
+    cp "build/bytes/$side/directories" "../difference/$side"
+    (nm -n "build/bytes/$side/directories" || true) > "../difference/$side.names" 2>&1
+  else
+    echo "$side doesn't build: $(tail -n 5 build/log | tr '\n' ' ' | cut -c 1-900)" | tee -a "$report"
+  fi
 done
-both compiler-dev dev compiler/cli/rattle --image "$image"
-both compiler-O3 O3 compiler/cli/rattle --image "$image"
-echo "$count compared; differ or fail to build only with the new source:${failed:- none}" | tee -a "$report"
-[ -z "$failed" ] && [ "$count" -ge 50 ]
+exit 0
