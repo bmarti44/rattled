@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 use crate::fs::file::AT_FDCWD;
 use crate::fs::path::Terminated;
@@ -42,7 +43,7 @@ impl File {
               λ call. result ≡ specs.status.answer call
         }
     {
-        let name = Terminated::new(path);
+        let name = Terminated::new(&path);
         let mut status = [0; STATUS_BYTES];
         let answer = File::call_status_of(name.string(), &mut status);
         name.outcome(found(answer, &status))

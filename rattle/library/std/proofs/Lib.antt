@@ -69,8 +69,9 @@ pub from Rattle.std.crate.proofs.Collections.Shapes {𝓁} use
     lang-rust-collections-btree_set-BTreeSet-first-invariants,
     collections-vec_deque-VecDeque-first-invariants, string-String-first-invariants
 pub from Rattle.std.crate.proofs.System.Fs.Answers {𝓁} use
-    fs-file-calls-errno, fs-options-impl-OpenOptions-open-io-open-requires,
-    fs-options-impl-OpenOptions-open-io-returns
+    fs-file-calls-errno, fs-file-impl-File-create-io-open-requires, fs-file-impl-File-create-io-returns,
+    fs-file-impl-File-open-io-open-requires, fs-file-impl-File-open-io-returns,
+    fs-options-impl-OpenOptions-open-io-open-requires, fs-options-impl-OpenOptions-open-io-returns
 pub from Rattle.std.crate.proofs.Collections.Sorted.Focus.Functions {𝓁} use
     collections-focus-Focus-threads-by_hand, collections-focus-Unshared-threads-by_hand,
     collections-focus-impl-Focus-a-T-K-V-get-by_hand,
@@ -135,7 +136,7 @@ pub from Rattle.std.crate.proofs.System.Time {𝓁} use
 pub from Rattle.std.crate.proofs.System.Path.Components {𝓁} use
     path-impl-RefPath-a-2-strip_prefix, path-split_at_first
 pub from Rattle.std.crate.proofs.System.Fs.Paths {𝓁} use
-    fs-file-impl-File-create-io-by_hand, fs-file-impl-File-open-io-by_hand, fs-file-open-io-by_hand
+    fs-file-open-io-by_hand
 pub from Rattle.std.crate.proofs.System.Fs.Access {𝓁} use
     fs-file-access-AnyAccess-threads-by_hand, fs-file-access-impl-AnyAccess-into_file-by_hand,
     fs-file-access-impl-AnyAccess-new-by_hand, fs-file-access-impl-Drop-for-AnyAccess-drop-by_hand

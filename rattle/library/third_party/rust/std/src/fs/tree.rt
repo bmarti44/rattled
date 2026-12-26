@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 //! Making and removing directories.
 
@@ -83,7 +84,7 @@ impl DirBuilder {
     #[never_panics]
     #[unconfined]
     fn create_one(&self, path: RefPath<'_>) -> io::Result<()> {
-        let string = to_string(path)?;
+        let string = to_string(&path)?;
         let outcome = to_unit(linux::mkdir(string.as_slice(), self.mode));
         if outcome.is_err() && self.recursive && path.is_dir() { Ok(()) } else { outcome }
     }
@@ -106,7 +107,7 @@ impl DirBuilderExt for DirBuilder {
 #[never_panics]
 #[unconfined]
 pub fn remove_dir<P: AsPath + Drop>(path: P) -> io::Result<()> {
-    let path = to_string(path)?;
+    let path = to_string(&path)?;
     to_unit(linux::rmdir(path.as_slice()))
 }
 

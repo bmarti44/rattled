@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 //! A file's methods that keep no claim, so only unconfined code can call them. `Logged` has some that do.
 
@@ -116,7 +117,8 @@ pub(super) fn to_offset(offset: u64) -> io::Result<usize> {
 #[never_panics]
 #[unconfined]
 pub fn copy<P: AsPath + Drop, Q: AsPath + Drop>(from: P, to: Q) -> io::Result<u64> {
-    let mut source = File::open(from.as_ref())?;
+    let (from, to) = (from.as_ref(), to.as_ref());
+    let mut source = File::open(from)?;
     let status = source.status()?;
     if !status.is_file() {
         let message = message!(InvalidInput, "the source path is neither a regular file nor a symlink to a regular file");
@@ -125,7 +127,7 @@ pub fn copy<P: AsPath + Drop, Q: AsPath + Drop>(from: P, to: Q) -> io::Result<u6
 
     let permissions = status.permissions();
     let mode = permissions.mode();
-    let mut target = OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(to.as_ref())?;
+    let mut target = OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(to)?;
     if target.status()?.is_file() {
         target.set_permissions(permissions)?;
     }

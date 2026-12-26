@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 use crate::fs::file::AT_FDCWD;
 use crate::fs::path::{self, Terminated};
@@ -42,8 +43,8 @@ impl File {
               λ call. result ≡ specs.paths.done (λ error. error) call.result
         }
     {
-        let old = Terminated::new(from);
-        let new = Terminated::new(to);
+        let old = Terminated::new(&from);
+        let new = Terminated::new(&to);
         let answer = File::call_rename(old.string(), new.string());
         old.or(new).outcome(path::done(answer))
     }

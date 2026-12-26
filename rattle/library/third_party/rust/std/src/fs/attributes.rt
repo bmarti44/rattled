@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: a path that is passed by value lives until the function returns, as in Rust.
 
 //! A file's kind and its permissions, which are both in its mode.
 
@@ -114,6 +115,6 @@ impl PermissionsExt for Permissions {
 #[never_panics]
 #[unconfined]
 pub fn set_permissions<P: AsPath + Drop>(path: P, permissions: Permissions) -> io::Result<()> {
-    let path = to_string(path)?;
+    let path = to_string(&path)?;
     to_unit(linux::chmod(path.as_slice(), permissions.mode))
 }
