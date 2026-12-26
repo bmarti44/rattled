@@ -30,6 +30,8 @@ Assume a modelled x86-64-v3 processor, any extra features required by the verdic
 
 A program can start another process. A verdict covers that it asked for one, and the answer that it got. The process begins as a copy, with the same memory and open files. We prove nothing of what it does, which program it runs, or whether it gets to run one, and assume that it doesn't harm this one.
 
+For ARM64 there is a theorem about each function's machine code from the simple generator, but only while the program, its stacks and all memory that it can reach [lie below 2⁴⁷](THREAT_MODEL_DETAILS.md#arm64). On the usual ARM64 Linux, with addresses of 48 bits, the stack never does, so there it covers no call. Nothing is proved of the finished file, of how it is loaded or of how it starts: tests on real machines check that. So [`verdict.sh`](../verdict.sh) gives no verdict there.
+
 ## With foreign code
 
 Imported contracts are assumptions. A false one can void even memory safety. The verdict covers [MIR alone](THREAT_MODEL_DETAILS.md#with-foreign-code). The hosted executable, foreign code and second link remain trusted. `rattle_join` gives no verdict.
@@ -117,6 +119,7 @@ Paths start at the repository root. Each row includes its subdirectories. Follow
 | `rattle/logic/`, including `linux/`, `assembly/`, `routines/`, `swapping/` and `foreign/` | [Program logic](#program-logic), [machine models](#machine-models) and [foreign code and assembly](#foreign-code-and-assembly) |
 | `rattle/compiler/backend/` including `refinement/`, `abi/`, `link/` and `runtime/` | [Backend](#backend), [runtime](#runtime-and-concurrency) and [foreign code and assembly](#foreign-code-and-assembly) |
 | `rattle/library/` including `access`, `alloc`, `arena`, `bump`, `core`, `global`, `heap`, `os` and `std` | [Standard library](#standard-library) and [concurrency](#runtime-and-concurrency) |
+| `rattle/targets/`, with each target's own files in place of shared ones. For ARM64 trust its `cpu/arm64/model/`, `cpu/arm64/link/specs/Loading.antt`, `cpu/arm64/loading/specs/Runs.antt` and `aarch64-linux/runtime/src/kernel.rt` | The row of the shared file, [machine models](#machine-models), [backend](#backend) and [what ARM64 needs](THREAT_MODEL_DETAILS.md#arm64) |
 | `x86-model/x86/`, `x86-model/x86-user/`, build and environment scripts, Lake files and Lean toolchain | [Machine models](#machine-models) and [dependencies](#bootstrap-and-dependencies) |
 | `rattle/bootstrap.sh`, `rattle/bootstrap/`, `rattle/reference/`, `rattle/compiler/cli/`, `rattle/bazel/`, Bazel and Cargo files, toolchain pins, locks, links and every `third_party/` | [Bootstrap](#bootstrap-and-dependencies), [independent recheck](#independent-recheck) and [advisories](#security-maintenance) |
 | `rattle/verdict.sh`, `rattle/rattle-run`, `rattle/tests/outside/` | [Build evidence](#which-evidence-counts), [verdict files](#reading-a-verdict) and [installation](#distribution-and-installation) |
