@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it takes the numbers from the chosen system.
 
 -- What the calls by path share.
+from Rattle.std.specs.System.Chosen use AT_FDCWD
 from RattleGenerated.Prelude use ThisTarget
 mod ByPath {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌<◌
@@ -27,7 +29,7 @@ from std.Path use ap, refl, ◌≡◌
 abbrev pub by_one_path :
     (name : String) (number : ℕ) (path : List ℕ) (received : List (List ℕ)) (answer : ℤ) → Exchange
 by_one_path name number path received answer = record {
-  request = record { name = name; arguments = [ 0xffffff9c, number ]; sent = [ path ] };
+  request = record { name = name; arguments = [ AT_FDCWD, number ]; sent = [ path ] };
   received = received;
   result = answer;
 }

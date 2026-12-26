@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The goals of `fs::read` and `fs::write`, whose calls are all their own.
-from Rattle.std.specs.System.Chosen use Appends, Gave, request
+from Rattle.std.specs.System.Chosen use AT_FDCWD, Appends, Gave, request
 from RattleGenerated.Prelude use ThisTarget
 mod Whole {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ
@@ -24,12 +24,12 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 opens : {path string : List ℕ} {flags mode : ℕ} {before after : List Exchange} {answer : ℤ}
     {decoded : Result ℕ io-Errno} {result : Answer ℕ}
     → string ≡ path ++ [ 0 ]
-    → (it : Appends (request "openat" [ 0xffffff9c, flags, mode ] [ string ]) before after) × Gave it.call [] answer
+    → (it : Appends (request "openat" [ AT_FDCWD, flags, mode ] [ string ]) before after) × Gave it.call [] answer
     → decoded ≡ decode Ok (λ error. Err (record { field-0 = error })) answer
     → result ≡ as_answer decoded
-    → Answers (request "openat" [ 0xffffff9c, flags, mode ] [ path ++ [ 0 ] ]) before after result
+    → Answers (request "openat" [ AT_FDCWD, flags, mode ] [ path ++ [ 0 ] ]) before after result
 opens {flags = flags} {mode} {before} {after} {result = result} is_path (it, gave) is_decoded is =
-    subst (λ string. Answers (request "openat" [ 0xffffff9c, flags, mode ] [ string ]) before after result) is_path
+    subst (λ string. Answers (request "openat" [ AT_FDCWD, flags, mode ] [ string ]) before after result) is_path
       (it, is ∙ ap as_answer is_decoded ∙ same_answer _ ∙ ap (decode Ok Err) gave.0)
 
 pub fs-read-io-returns-in_err-path : needs.fs-read-io-returns-in_err-path-goal

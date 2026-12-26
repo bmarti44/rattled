@@ -12,4 +12,5 @@ pub from Rattle.std.specs.System.OwnNumbers use
     AT_FDCWD, AT_REMOVEDIR, AreChoices, CLOCK_MONOTONIC, CREATING, EOVERFLOW, OPENING, O_APPEND, O_CREAT,
     O_EXCL, O_TRUNC, PATH_MAX, may_add, needs_mode
 pub from Rattle.std.specs.System.Names use
-    close, fstat, has_flag, may_open, named, openat, renames
+    close, fstat, has_flag, may_open, named, openat, read_at_call, rename_call, rename_numbers, renames, status_call,
+    sync_call, sync_data_call, sync_numbers, write_at_call
