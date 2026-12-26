@@ -1,0 +1,23 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How ARM64 Linux answers a call, and how it starts a program. A program names the calls of x86-64 Linux, and
+-- `src/kernel.rt` says how ARM64's gives each one.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment
+from Rattle.object.specs.Code use Code
+from std.List use [], ◌∷◌
+
+-- Some code. No theorem says yet what it does, only tests do.
+abbrev pub Unsaid : Fragment
+Unsaid _ _ _ = Unit
+
+abbrev pub Calls : (number : ℕ) → Fragment
+Calls _ = Unsaid
+
+abbrev pub KeepsFirstStack : Fragment
+KeepsFirstStack = Unsaid
+
+abbrev pub breakpoint : Code
+breakpoint = record { bytes = [ 0x00, 0x00, 0x20, 0xD4, 0, 0, 0, 0 ]; relocations = [] }

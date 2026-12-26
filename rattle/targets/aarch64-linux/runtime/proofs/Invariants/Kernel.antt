@@ -1,0 +1,21 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Kernel {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌-◌
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.runtime.crate.given {𝓁} as goal
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub kernel-code : goal.kernel-code-given {0}
+kernel-code = record {
+  loop-word = λ now. loops.Counted now.word-iterator-initial now.word-iterator λ word-index.
+      length now.bytes ≡ 4 * word-index;
+}
+
+abbrev pub kernel-named_call : goal.kernel-named_call-given {0}
+kernel-named_call = record {
+  loop-call = λ now. loops.Counted now.call-iterator-initial now.call-iterator λ call-index. Unit;
+}
