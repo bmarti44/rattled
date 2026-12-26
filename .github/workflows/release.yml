@@ -94,6 +94,9 @@ jobs:
         run: |
           cd ~/.local/share/rattled
           cp -Rl "$VERSION" 0.0.0 # a second one
+          if current/tools/ci/install.sh --use 0.0.0; then exit 1; fi # it says that it is the first
+          rm 0.0.0/rattle/build/VERSION
+          sed "s/ $VERSION / 0.0.0 /" "$VERSION/rattle/build/VERSION" > 0.0.0/rattle/build/VERSION
           current/tools/ci/install.sh --use 0.0.0
           [ "$(readlink current)" = 0.0.0 ]
           current/tools/ci/install.sh --use "$VERSION"

@@ -8,7 +8,8 @@
 #
 # Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to the commands of the
 # current one. Which one that is changes last, so an update that fails leaves the release before it in place. To remove
-# a release, delete its folder.
+# a release, go to another one first, and then delete its folder. If an installation was killed, a folder .new.* is left
+# there, which can go too.
 
 set -euo pipefail
 
@@ -27,6 +28,7 @@ main() {
   [ -d "$home/$version" ] || install_it "$home"
 
   said=$("$home/$version/rattle/build/rattle" --version) || stop "the compiler of $version doesn't run here"
+  [[ $said == "rattled $version for "* ]] || stop "$home/$version isn't whole, so delete it. Its compiler says: $said"
 
   mkdir -p "$bin"
   for command in rattle-run build/rattle build/antt build/antt-core; do
@@ -47,10 +49,13 @@ ours() {
   [[ ! -e $1 && ! -L $1 || $(readlink "$1") == "$home"/* ]] || stop "$1 is there and isn't ours"
 }
 
-# point LINK TARGET: there is a link at each moment.
+# point LINK TARGET: there is a link at each moment, also if two of these run at once.
 point() {
-  ln -sfn "$2" "$1.new"
-  mv -T "$1.new" "$1"
+  local new
+  new=$(mktemp -d "$1.XXXXXX")
+  ln -s "$2" "$new/link"
+  mv -T "$new/link" "$1"
+  rmdir "$new"
 }
 
 install_it() {

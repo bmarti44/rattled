@@ -53,7 +53,7 @@ The first build checks the logic and standard library, which takes about 5 minut
 
 - **Before 1.0, any release may refuse what the one before it accepted.** [The list of changes](../docs/CHANGES.md) says what, why, and how to adapt. After 1.0, only a new major version may.
 - **One release builds all of a program,** with its library, its dependencies and their proofs. Bazel makes everything again if the compiler changes. A file that you have the compiler write yourself, such as an interface or a theorem, belongs to that compiler, so make it again with the new one.
-- **Releases stay side by side.** To go back to one that you have, run `~/.local/share/rattled/current/tools/ci/install.sh --use VERSION`. To remove one, delete its folder beside `current`.
+- **Releases stay side by side.** To go back to one that you have, run `~/.local/share/rattled/current/tools/ci/install.sh --use VERSION`. To remove one, go to another first, and then delete its folder beside `current`.
 
 ## Building without proofs
 

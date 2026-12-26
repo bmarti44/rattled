@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The scripts that only GitHub's machines run, as far as they can be tested without one."""
 
+import concurrent.futures
 import contextlib
 import hashlib
 import io
@@ -215,9 +216,10 @@ esac
             home, store = Path(folder), Path(folder, "share/rattled")
             for version in ("1.0.0", "2.0.0"):
                 (store / version / "rattle/build").mkdir(parents=True)
-                (store / version / "rattle/build/rattle").write_text(f"#!/bin/sh\necho rattled {version}\n")
+                (store / version / "rattle/build/rattle").write_text(f"#!/bin/sh\necho rattled {version} for x\n")
                 (store / version / "rattle/build/rattle").chmod(0o755)
             (store / "3.0.0").mkdir()
+            shutil.copytree(store / "2.0.0", store / "4.0.0")  # it says that it is another
 
             def use(version):
                 command = ["bash", CI / "install.sh", "--use", version]
@@ -228,8 +230,14 @@ esac
             self.assertEqual(use("1.0.0")[:2], (True, "1.0.0"))
             self.assertIn("Installed: rattled 2.0.0", use("2.0.0")[2])
             self.assertEqual(use("3.0.0")[:2], (False, "2.0.0"))
-            (home / ".local/bin/antt.new").mkdir()
+            self.assertEqual(use("4.0.0")[:2], (False, "2.0.0"))
+            (home / ".local/bin/antt").unlink()
+            (home / ".local/bin/antt").touch()
             self.assertEqual(use("1.0.0")[:2], (False, "2.0.0"))
+            (home / ".local/bin/antt").unlink()
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                self.assertEqual([it[2] for it in pool.map(use, ["1.0.0", "2.0.0"] * 20) if not it[0]], [])
+            self.assertEqual(len(list((home / ".local/bin").iterdir())), 4)
 
     def test_no_crate_reads_what_the_image_leaves_out(self):
         left_out = re.compile("".join(re.findall(r"left_out\+?='(.*)'", (CI / "compiler-inputs").read_text())))
