@@ -1,1 +1,37 @@
-none
+error: a lifetime may not live long enough
+  --> shorter_after.rt:16:65
+   |
+16 | fn bad_drop<'a>(x: &'a str) { let mut it = Dropped("s"); it.0 = x; }
+   |                                                                 ^
+
+error: a lifetime may not live long enough
+  --> shorter_after.rt:20:45
+   |
+20 | fn bad_returned<'a>(x: &'a str) { let _it = returned(x); }
+   |                                             ^^^^^^^^^^^
+
+error: a lifetime may not live long enough
+  --> shorter_after.rt:26:62
+   |
+26 | fn bad_dyn<'a>(x: &'a str) { let mut it = Shown("s"); it.0 = x; let it: &dyn Shows = &it; it.show() }
+   |                                                              ^
+
+error: a lifetime may not live long enough
+  --> shorter_after.rt:34:62
+   |
+34 |     let _both = [Tells("s", long as fn(&'static str)), Tells(x, any as fn(&'a str))];
+   |                                                              ^
+
+error: a lifetime may not live long enough
+  --> shorter_after.rt:40:86
+   |
+40 |     let _one = if x.is_empty() { Tells("s", long as fn(&'static str)) } else { Tells(x, any as fn(&'a str)) };
+   |                                                                                      ^
+
+error: a lifetime may not live long enough
+  --> shorter_after.rt:48:89
+   |
+48 | fn bad_puts<'a, 'b>(out: &mut &'a str, x: &'b str) { let mut it = Puts(out, ""); it.1 = x; }
+   |                                                                                         ^
+
+found 6 errors

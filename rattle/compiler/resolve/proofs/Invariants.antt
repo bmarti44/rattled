@@ -369,7 +369,7 @@ pub from Rattle.resolve.crate.invariants.Scope.Generics.Needed {𝓁} use
     scope-generics-needed-impl-Scope-a-assume_needs,
     scope-generics-needed-impl-Scope-a-assume_outliving,
     scope-generics-needed-impl-Scope-a-has_outlives,
-    scope-generics-needed-needing
+    scope-generics-needed-is_beyond_limits, scope-generics-needed-needing
 pub from Rattle.resolve.crate.invariants.Scope {𝓁} use
     scope-identity, scope-impl-Scope-a-fact_of_parameter, scope-impl-Scope-a-hide_parameters,
     scope-impl-Scope-a-note_first_name, scope-is_listed_from

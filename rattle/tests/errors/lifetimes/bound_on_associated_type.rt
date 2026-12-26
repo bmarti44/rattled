@@ -112,13 +112,13 @@ fn cuts<'a: 'b, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 {
 
 // A safe body may rely on such a bound, also in a closure, or if a field has a reference that needs it.
 
-type Kept = Box<dyn std::any::Any>;
-fn keeps<M: Has>(_: Option<Lasts<M>>, x: M::Item) -> Kept { Box::new(x) }
-fn keeps_in_closure<M: Has>(_: Option<Lasts<M>>, x: M::Item) -> Kept {
+type Kept = Box<dyn std::fmt::Debug>;
+fn keeps<M: Has>(_: Option<Lasts<M>>, x: M::Item) -> Kept where M::Item: std::fmt::Debug { Box::new(x) }
+fn keeps_in_closure<M: Has>(_: Option<Lasts<M>>, x: M::Item) -> Kept where M::Item: std::fmt::Debug {
     let keep = |x: M::Item| -> Kept { Box::new(x) };
     keep(x)
 }
-impl<M: Has> Lasts<M> { fn keep(x: M::Item) -> Kept { Box::new(x) } }
+impl<M: Has> Lasts<M> where M::Item: std::fmt::Debug { fn keep(x: M::Item) -> Kept { Box::new(x) } }
 struct Row<'a, M: Has>(Vec<&'a M::Item>);
 impl<'a, M: Has> Row<'a, M> where M::Item: std::fmt::Debug {
     fn show(&self, x: M::Item) -> Box<dyn std::fmt::Debug + 'a> { Box::new(x) }
