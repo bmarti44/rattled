@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it says which calls were added by themselves.
 
 //! Which system calls get a routine.
 
@@ -59,6 +60,11 @@ impl Calls {
         ensures { result ≡ wants_clock (wanted_by self.now) }
     {
         self.has(ItemId::root("clock_gettime"))
+    }
+
+    /// Whether this call was added by itself.
+    pub(crate) fn names(&self, id: ItemId) -> bool {
+        has_id(self.ids.as_slice(), id.to_bits())
     }
 
     pub(crate) fn has(&self, id: ItemId) -> bool
