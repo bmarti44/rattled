@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `scaled`.
 
 -- The tests, signs, order and rounding of both formats. A result that is a NaN is written as the canonical one.
 
-from RattleIeee.Arithmetic use div, sub
+from RattleIeee.Arithmetic use div, mul, sub
+from RattleIeee.Bits use of_bits
 from RattleIeee.Compare use lt
 from RattleIeee.Convert use of_int
 from RattleIeee.Float use Float, Format, fin, inf, is_nan
@@ -35,6 +37,10 @@ fraction f x = sub f x (to_whole toward_zero f x)
 
 abbrev pub reciprocal : Format → Float → Float
 reciprocal f x = div f (fin false 1 (pos 0)) x
+
+-- `factor` is given by its bits.
+abbrev pub scaled : Format → (factor : ℕ) → Float → Float
+scaled f factor x = mul f x (of_bits f factor)
 
 -- ---- From an integer
 

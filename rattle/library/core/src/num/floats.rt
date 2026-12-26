@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `to_degrees` and `to_radians` say what they give.
 
 //! The methods of floats that have no precondition. Each takes a NaN, and may give one.
 
@@ -7,7 +8,7 @@ use crate::intrinsics::{self, bit_cast, choose_bits, rounding_cast};
 use crate::num::MaybeNan;
 
 macro_rules! floats {
-    ($($T:ident $format:path),*) => {$(
+    ($($T:ident $format:path, $degrees:literal, $radians:literal);*) => {$(
         impl $T {
             #[inline]
             pub(super) const fn or_nan(self) -> MaybeNan<$T>
@@ -138,13 +139,19 @@ macro_rules! floats {
                 choose_bits($T::or_nan(1.0) / self.or_nan())
             }
 
+            /// The product with the nearest float to 180 / π, rounded once.
             #[inline]
-            pub const fn to_degrees(self) -> $T {
+            pub const fn to_degrees(self) -> $T
+                ensures { specs.f64.forget_nan_bits result ≡ specs.plain_floats.scaled ( $format ) $degrees self }
+            {
                 choose_bits(self.or_nan() * $T::or_nan(57.295779513082320877))
             }
 
+            /// The product with the nearest float to π / 180, rounded once.
             #[inline]
-            pub const fn to_radians(self) -> $T {
+            pub const fn to_radians(self) -> $T
+                ensures { specs.f64.forget_nan_bits result ≡ specs.plain_floats.scaled ( $format ) $radians self }
+            {
                 choose_bits(self.or_nan() * $T::or_nan(0.017453292519943295769))
             }
 
@@ -163,7 +170,11 @@ macro_rules! floats {
     )*};
 }
 
-floats!(f32 specs::Numbers::F64::Methods::binary32, f64 specs::Numbers::F64::Methods::binary64);
+// The last two are the bits of 180 / π and π / 180 in each format.
+floats! {
+    f32 specs::Numbers::F64::Methods::binary32, 0x42652ee1, 0x3c8efa35;
+    f64 specs::Numbers::F64::Methods::binary64, 0x404ca5dc1a63c1f8, 0x3f91df46a2529d39
+}
 
 // Those of `f64` are in `num`.
 impl f32 {

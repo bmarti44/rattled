@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `min_value` and `max_value` say what they give.
 
 //! The least and greatest numbers.
 
@@ -63,23 +64,63 @@ impl isize {
     pub const MAX: isize = (usize::MAX / 2) as isize;
 }
 
-macro_rules! functions {
-    ($($T:ident)*) => {$(
+macro_rules! unsigned_functions {
+    ($($T:ident $at:path),*) => {$(
         impl $T {
             #[inline]
-            pub const fn min_value() -> $T {
+            pub const fn min_value() -> $T
+                ensures { result ≡ 0 }
+            {
                 $T::MIN
             }
 
             #[inline]
-            pub const fn max_value() -> $T {
+            pub const fn max_value() -> $T
+                ensures { $at usize_bits λ bits. result ≡ 2 ^ bits - 1 }
+            {
                 $T::MAX
             }
         }
     )*};
 }
 
-functions!(u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize);
+macro_rules! signed_functions {
+    ($($T:ident $at:path),*) => {$(
+        impl $T {
+            #[inline]
+            pub const fn min_value() -> $T
+                ensures { $at usize_bits λ bits. result ≡ specs.int.least bits }
+            {
+                $T::MIN
+            }
+
+            #[inline]
+            pub const fn max_value() -> $T
+                ensures { $at usize_bits λ bits. result ≡ specs.int.greatest bits }
+            {
+                $T::MAX
+            }
+        }
+    )*};
+}
+
+unsigned_functions! {
+    u8 specs::Numbers::Int::At8,
+    u16 specs::Numbers::Int::At16,
+    u32 specs::Numbers::Int::At32,
+    u64 specs::Numbers::Int::At64,
+    u128 specs::Numbers::Int::At128,
+    usize specs::Numbers::Int::AtWord
+}
+
+signed_functions! {
+    i8 specs::Numbers::Int::At8,
+    i16 specs::Numbers::Int::At16,
+    i32 specs::Numbers::Int::At32,
+    i64 specs::Numbers::Int::At64,
+    i128 specs::Numbers::Int::At128,
+    isize specs::Numbers::Int::AtWord
+}
 
 /// As in `core::u8::MAX`.
 pub(crate) mod modules {
