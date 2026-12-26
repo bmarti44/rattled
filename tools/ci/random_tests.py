@@ -388,8 +388,9 @@ class Compilers:
         return [self.rattle, "interpret", "--crate-name", "app", "--output", "ending", *built, *own, "main.rtm"]
 
     def rust(self, name, others):
+        """It shows no warning, but keeps the lints that are errors to every user, such as a literal that overflows."""
         kind = "bin" if name == "app" else "lib"
-        words = ["--edition=2024", "--cap-lints=allow", "--error-format=json", "-Cpanic=abort", "-L.", f"--crate-type={kind}"]
+        words = ["--edition=2024", "-Awarnings", "--error-format=json", "-Cpanic=abort", "-L.", f"--crate-type={kind}"]
         return ["rustc", *words, "--crate-name", name, *[f"--extern={other}" for other in others], f"{name}.rs"]
 
     def compile(self, program, folder):

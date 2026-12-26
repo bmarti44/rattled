@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -153,6 +154,23 @@ class Pruning(unittest.TestCase):
         for another_text_for_rust in ("a(); // twin: c();\n", "// only Rattle\n"):
             self.assertFalse(Program.parse(4, "order", text.replace("c();\n", another_text_for_rust)).rust_first)
         self.assertFalse(Program.parse(4, PLAIN, "").rust_first)
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs Rust")
+    def test_rust_refuses_what_its_users_cannot_write(self):
+        lines = {
+            "let _ = 300u8;": 1,
+            "let _ = 255u8 + 1;": 1,
+            "let _ = [1u8][2];": 1,
+            "let _ = 1 / 0;": 1,
+            "let unused = 255u8;": 0,
+        }
+        for line, status in lines.items():
+            with self.subTest(line), tempfile.TemporaryDirectory() as folder:
+                Path(folder, "app.rs").write_text(f"fn main() {{\n{line}\n}}\n", encoding="utf-8")
+                command = random_tests.Compilers(".").rust("app", [])
+                done = subprocess.run(command, cwd=folder, capture_output=True, text=True, check=False)
+                self.assertEqual(done.returncode, status, done.stderr)
+                self.assertEqual(random_tests.refused_lines(done.stderr), {("app.rs", 2)} if status else set())
 
     def test_a_line_that_wants_a_proof_stays(self):
         before = list(self.lines)
