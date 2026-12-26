@@ -18,5 +18,7 @@ become() {
   exec "$@" $first $!
 }
 
+env --block-signal=CHLD grep -q '^SigBlk:.*[13579bdf][0-9a-f]\{4\}$' /proc/self/status
+
 (become "$1")
 (become env --block-signal=CHLD "$1")
