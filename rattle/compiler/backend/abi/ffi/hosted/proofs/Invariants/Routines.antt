@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the bounds on code are the processor's.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Routines {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌*◌, ◌-◌
 from Rattle.assembler.specs.Labels use SettlesWithin
+from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.hosted.crate.given {𝓁} as goal
 
@@ -12,7 +14,8 @@ abbrev pub routines-close_frame : goal.routines-close_frame-given {0}
 routines-close_frame = record {
   loop-register = λ now.
       loops.Counted now.register-iterator-initial now.register-iterator
-        λ register-index. SettlesWithin now.asm-initial.old now.asm.old (15 * register-index);
+        λ register-index.
+          SettlesWithin now.asm-initial.old now.asm.old (15 * SIZE_FACTOR * register-index);
 }
 
 abbrev pub routines-convert : goal.routines-convert-given {0}
@@ -31,5 +34,6 @@ abbrev pub routines-open_frame : goal.routines-open_frame-given {0}
 routines-open_frame = record {
   loop-register = λ now.
       loops.Counted now.register-iterator-initial now.register-iterator
-        λ register-index. SettlesWithin now.asm-initial.old now.asm.old (15 * register-index);
+        λ register-index.
+          SettlesWithin now.asm-initial.old now.asm.old (15 * SIZE_FACTOR * register-index);
 }

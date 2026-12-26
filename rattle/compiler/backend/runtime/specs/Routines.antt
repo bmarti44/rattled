@@ -1,6 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine starts a process; ordered stores have an instruction.
+-- Changed by the Rattled project: a routine starts a process; ordered stores have an instruction;
+-- atomic loads and release stores have instructions of their own. The bounds on code are the
+-- processor's.
 
 -- The code of each routine. `theory/` shows that it does what the compiler's theorem needs.
 --
@@ -9,6 +11,7 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Is, Label, Nothing, RefersToLabel, RefersToSymbol, When, WithLabel, ◌▹◌
+from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 from Rattle.assembler.types use
     Above, Add, Alu, Below, BelowOrEqual, Bits32, Bits64, Bits8, Call, CallIndirect, Cmov, Cmp,
     CompareSwap, Div, Equal, Imm, Jump, JumpIf, Lea, Less, LoadAddress, Locked, Mem, Mov, MovAbs,
@@ -458,7 +461,7 @@ FillsTables ids holes = StartsItems ids ▹ FillsHoles holes
 
 -- So their code isn't too long.
 abbrev pub AreFew : (ids : List ℕ) → List Hole → Type 0
-AreFew ids holes = (length ids ≤ 2 ^ 23) × (length holes ≤ 2 ^ 23)
+AreFew ids holes = (length ids ≤ 2 ^ 23 / SIZE_FACTOR) × (length holes ≤ 2 ^ 23 / SIZE_FACTOR)
 
 abbrev pub RunsMain : (main : Symbol) (reserve : ℤ) (Fills : Fragment) → Fragment
 RunsMain main reserve Fills =

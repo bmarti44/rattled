@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a program with no theorem has lines of its own to say.
+// Changed by the Rattled project: a program with no theorem has lines of its own to say; the bounds
+// on code are the processor's.
 
 //! Sending a panic's message, or the runtime's own, to standard error.
 
 ghost { from Rattle.assembler.specs.Assembler use Meets };
 ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
 use crate::at;
@@ -46,7 +48,7 @@ pub fn code() -> Code
 /// stack, and the theorem allows no such call.
 pub fn say(asm: &mut Assembler, line: &[u8], end: &Code)
     requires { (length line.now ≤ 128) × (length end.now.bytes ≤ 64) }
-    ensures settles { SettlesWithin asm.old asm.new 384 }
+    ensures settles { SettlesWithin asm.old asm.new (384 * SIZE_FACTOR) }
 {
     let text = asm.new_label();
     let to_text = text.label();
