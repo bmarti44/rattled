@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a verdict counts only if AnTT ended well.
 
 # Checks each case against its "//=" lines. README.md says how to run this.
 
@@ -63,14 +64,15 @@ judge() {
     echo "value = verdict [ $(od -An -v -tu1 "$1" | xargs printf '%s, ')]"
   } > "work/src/$name.antt"
   echo "pub mod $name" >> work/src/Lib.antt
-  "$ANTT" nf --step-limit 10000000000 --memory-limit 256GiB "work/src/$name.antt" value 2> /dev/null | tr -d '"' | compare "$1"
+  "$ANTT" nf --step-limit 10000000000 --memory-limit 256GiB "work/src/$name.antt" value 2> /dev/null | tr -d '"' | compare "$1" ||
+    echo "${1#"$here"/}: antt ended with an error"
 }
 export -f compare judge
 
 verdicts=("$here"/verdicts/*/*.rt)
 # The first goes alone, so that the others find what they share in antt's cache.
 judge "${verdicts[0]}" >> failures
-printf '%s\n' "${verdicts[@]:1}" | xargs -P "${JOBS:-8}" -I {} bash -c 'judge "$0"' {} >> failures
+printf '%s\n' "${verdicts[@]:1}" | xargs -P "${JOBS:-8}" -I {} bash -uo pipefail -c 'judge "$0"' {} >> failures
 
 cat failures
 echo "$(wc -l < failures) of $((${#programs[@]} + ${#verdicts[@]})) cases fail"
