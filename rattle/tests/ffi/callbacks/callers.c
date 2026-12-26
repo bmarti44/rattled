@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it knows ARM64's registers too.
 
 // Calls back on several kinds of thread and stack.
 
@@ -14,10 +15,16 @@ static _Atomic uint64_t dropped;
 
 uint64_t add_to_dropped(uint64_t amount) { return dropped += amount; }
 
+#ifdef __aarch64__
+#define KEPT(x86, arm) __asm__(arm)
+#else
+#define KEPT(x86, arm) __asm__(x86)
+#endif
+
 // It has values of its own in the registers that a callee must keep.
 uint64_t call_here(Callback callback, uint64_t argument) {
-    register uint64_t a __asm__("rbx") = 1, b __asm__("r12") = 2, c __asm__("r13") = 3;
-    register uint64_t d __asm__("r14") = 4, e __asm__("r15") = 5;
+    register uint64_t a KEPT("rbx", "x19") = 1, b KEPT("r12", "x20") = 2, c KEPT("r13", "x24") = 3;
+    register uint64_t d KEPT("r14", "x27") = 4, e KEPT("r15", "x28") = 5;
 
     __asm__ volatile("" : "+r"(a), "+r"(b), "+r"(c), "+r"(d), "+r"(e));
     uint64_t result = callback(argument);

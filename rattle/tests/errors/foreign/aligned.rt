@@ -1,0 +1,21 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+// No struct with an `align` crosses. Arm's rules would ask for its alignment without that, which no adapter
+// knows.
+
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+struct Whole {
+    a: i64,
+    b: i64,
+}
+
+unsafe extern "C" {
+    fn take(x: i32, whole: Whole) -> i64;
+    fn give() -> Whole;
+}
+
+extern "C" fn taken(_: Whole) {}
+
+fn main() {}

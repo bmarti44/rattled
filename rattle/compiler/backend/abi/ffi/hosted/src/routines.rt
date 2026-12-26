@@ -26,7 +26,7 @@ use limits::STACK_GUARD_BYTES;
 use object::{
     Code, Contents, Declaration, Definition, Marker, Object, Runtime, Symbol, foreign_id,
 };
-use runtime::{RuntimeConfig, border};
+use runtime::{RuntimeConfig, Starter, border};
 
 pub const GUARD: i32 = STACK_GUARD_BYTES as i32;
 
@@ -174,7 +174,8 @@ fn jump_to(target: Symbol) -> Code {
 /// A library has no verdict, so it checks the processor. Its host's descriptors are not its business.
 fn start_library(config: RuntimeConfig) -> Code {
     let mut asm = Assembler::new();
-    runtime::check_processor(&mut asm);
+    border::from_c(&mut asm);
+    runtime::check_processor(&mut asm, Starter::Libc);
     open_frame(&mut asm);
     runtime::set_up_library(&mut asm, config);
     enter::create_key(&mut asm);
@@ -184,6 +185,7 @@ fn start_library(config: RuntimeConfig) -> Code {
 
 fn run_main(main: Symbol) -> Code {
     let mut asm = Assembler::new();
+    border::leave_stack_to_us(&mut asm);
     open_frame(&mut asm);
     enter::create_key(&mut asm);
     enter::push_record(&mut asm);
@@ -230,6 +232,7 @@ fn spawn(reserve: i32) -> Code {
     return_from_frame(&mut asm, 0);
 
     asm.bind(child);
+    border::from_c(&mut asm);
     run_child(&mut asm, reserve);
     asm.finish_short()
 }
@@ -251,6 +254,7 @@ fn run_child(asm: &mut Assembler, reserve: i32)
     asm.emit(Mov(R12, Reg(Rsp)));
     asm.emit(Mov(R13, Mem(at(Rbx, 16))));
     enter_region(asm, reserve);
+    border::leave_stack_to_us(asm);
     asm.emit(Lea(Rsp, at(Rsp, -32)));
     asm.emit(Store(Width::Bits64, at(Rsp, 0), R12));
     asm.emit(Store(Width::Bits64, at(Rsp, 8), R13));
@@ -267,6 +271,7 @@ fn run_child(asm: &mut Assembler, reserve: i32)
     asm.emit(Mov(Rbx, Mem(at(Rsp, 16))));
     asm.emit(Mov(R13, Mem(at(Rsp, 8))));
     asm.emit(Mov(Rsp, Mem(at(Rsp, 0))));
+    border::leave_some_to_us(asm);
     asm.emit(Alu(Cmp, R12, Imm(0)));
     asm.jump(JumpIf(Condition::NotEqual), kept.label());
     unmap_region(asm);

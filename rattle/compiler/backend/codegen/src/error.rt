@@ -33,8 +33,6 @@ pub enum BuildError {
 
     /// The program makes this system call, and nothing says yet how the target gives it.
     UnansweredCall(&'static str),
-    /// The target has no foreign code yet.
-    NoForeignCode,
 
     /// No piece has this item's code.
     NotCompiled(Name),

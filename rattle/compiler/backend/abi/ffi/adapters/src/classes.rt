@@ -5,7 +5,7 @@
 
 //! What the two calling conventions ask about a type.
 
-use crate::convention::{Classes, MAX_CLASSIFIED};
+use crate::convention::{self, Classes, MAX_CLASSIFIED};
 use layout::{Concrete, Layout, Shape, Types, View};
 use mir::{Declaration, Ty};
 
@@ -70,6 +70,21 @@ impl Value {
         self.size > MAX_IN_REGISTERS
     }
 
+    /// Whether compilers may disagree on where it goes, because of an array without elements.
+    #[partial]
+    pub fn is_disputed(self, types: &mut Types<'_>) -> bool {
+        if self.size > MAX_CLASSIFIED {
+            return false;
+        }
+        let mut offsets = empty_arrays(types, self.ty);
+        while let Some(offset) = offsets.pop() {
+            if convention::is_disputed(self, offset) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// An enum is a union of its variants, each of which starts with the tag.
     #[partial]
     fn classify(&mut self, types: &mut Types<'_>, whole: Concrete) -> Option<()> {
@@ -97,6 +112,31 @@ impl Value {
         }
         Some(())
     }
+}
+
+/// Where the arrays without elements start in a type. Of another array, this looks at the first element
+/// only, as GCC does.
+#[partial]
+fn empty_arrays(types: &mut Types<'_>, whole: Concrete) -> Vec<u64> {
+    let (mut pending, mut seen, mut found) = (vec![(0u64, whole)], Vec::new(), Vec::new());
+    while let Some((offset, ty)) = pending.pop() {
+        if seen.contains(&(offset, ty)) || layout_of(types, ty).is_none() {
+            continue;
+        }
+        seen.push((offset, ty));
+
+        match types.try_view(ty) {
+            Some(View::Array(_, 0)) => found.push(offset),
+            Some(View::Array(inner, _) | View::MaybeUninit(inner)) => pending.push((offset, inner)),
+            Some(View::Instance(_)) => {
+                if let Some(shape) = types.try_shape(ty) {
+                    add_fields(shape, offset, &mut pending);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 #[partial]
