@@ -12,6 +12,8 @@
 #include <fcntl.h>
 #include <libproc.h>
 #include <mach/mach.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -126,6 +128,77 @@ static void *write_late(void *end) {
     return 0;
 }
 
+// ## What `std/src/os/macos/named.rt` has to make up for
+
+static volatile int broken_pipes;
+static void count(int signal) { (void)signal, broken_pipes++; }
+
+static int listener(struct sockaddr_in *at, int room_for) {
+    int it = socket(AF_INET, SOCK_STREAM, 0);
+    socklen_t size = sizeof *at;
+    *at = (struct sockaddr_in){.sin_len = sizeof *at, .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    check(bind(it, (void *)at, sizeof *at) == 0 && listen(it, room_for) == 0 && getsockname(it, (void *)at, &size) == 0, "a listener");
+    return it;
+}
+
+static int is_ready(int socket, int wait) {
+    struct pollfd it = {socket, POLLOUT, 0};
+    return poll(&it, 1, wait);
+}
+
+static void writes_without_a_signal(int to) {
+    struct iovec data = {"x", 1};
+    struct msghdr message = {.msg_iov = &data, .msg_iovlen = 1};
+    broken_pipes = 0;
+    check(sendto(to, "x", 1, MSG_NOSIGNAL, 0, 0) == -1 && errno == EPIPE && !broken_pipes, "sendto raises no signal");
+    check(sendmsg(to, &message, MSG_NOSIGNAL) == -1 && errno == EPIPE && !broken_pipes, "sendmsg raises no signal");
+    check(write(to, "x", 1) == -1 && errno == EPIPE && broken_pipes == 1, "write raises SIGPIPE");
+}
+
+static void sockets(void) {
+    struct sockaddr_in at;
+    int from = listener(&at, 8), pair[2], ends[2], error = 0;
+    socklen_t size = sizeof error;
+    char byte;
+    signal(SIGPIPE, count);
+
+    // A peer that has reset the connection before it's accepted
+    int peer = socket(AF_INET, SOCK_STREAM, 0);
+    struct linger none = {1, 0};
+    check(connect(peer, (void *)&at, sizeof at) == 0, "connect");
+    setsockopt(peer, SOL_SOCKET, SO_LINGER, &none, sizeof none), close(peer), usleep(100000);
+    writes_without_a_signal(accept(from, 0, 0));
+    check(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0 && close(pair[1]) == 0, "socketpair");
+    writes_without_a_signal(pair[0]);
+
+    peer = socket(AF_INET, SOCK_STREAM, 0);
+    fcntl(from, F_SETFL, O_NONBLOCK), connect(peer, (void *)&at, sizeof at), usleep(100000);
+    check(fcntl(accept(from, 0, 0), F_GETFL) & O_NONBLOCK, "an accepted socket is as non-blocking as the listener");
+
+    check(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0, "socketpair");
+    check(recvfrom(pair[0], &byte, 0, 0, 0, 0) == 0, "recvfrom with no room doesn't wait");
+
+    // A signal ends `connect` while the listener's queue is full.
+    pthread_t self = pthread_self(), other;
+    from = listener(&at, 1);
+    for (int i = 0; i < 9; i++) {
+        peer = socket(AF_INET, SOCK_STREAM, 0), fcntl(peer, F_SETFL, O_NONBLOCK), connect(peer, (void *)&at, sizeof at);
+        if (!is_ready(peer, 100)) break;
+    }
+    peer = socket(AF_INET, SOCK_STREAM, 0), pthread_create(&other, 0, interrupt, &self);
+    check(connect(peer, (void *)&at, sizeof at) == -1 && errno == EINTR, "a signal ends connect");
+    check(connect(peer, (void *)&at, sizeof at) == -1 && errno == EISCONN && !is_ready(peer, 0),
+        "a second connect says that it's connected before it is");
+    pthread_join(other, 0), close(from);
+    check(is_ready(peer, -1) == 1 && getsockopt(peer, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == ECONNREFUSED,
+        "SO_ERROR tells how connect ended");
+
+    int file = open("facts-from", O_RDONLY);
+    check(pipe(ends) == 0 && fcopyfile(file, ends[1], 0, COPYFILE_DATA) == -1 && lseek(file, 0, SEEK_CUR) > 0
+        && ioctl(ends[0], FIONREAD, &error) == 0 && error == 0, "fcopyfile to a pipe loses what it read");
+    signal(SIGPIPE, SIG_DFL);
+}
+
 int main(void) {
     struct timespec soon = {0, 1000000}, late = {5, 0};
     pthread_t self = pthread_self(), other;
@@ -152,6 +225,9 @@ int main(void) {
     clear(), check(pread(to, room, 99, 0) == 6 && !memcmp(room, "ab4567", 6), "fcopyfile starts at both positions, and cuts the target");
     clear(), check(fcntl(from, F_GETPATH, room) == 0 && written() == (int)strlen((char *)room) + 1, "F_GETPATH writes the path and its zero");
     check(fcntl(from, F_GETPATH, 0) == -1 && errno == EFAULT, "F_GETPATH refuses a null pointer");
+    check(fcopyfile(from, to, 0, COPYFILE_DATA) == 0 && fstat(to, &status_of) == 0 && status_of.st_size == 0,
+        "a second fcopyfile, at the end, empties the target");
+    sockets();
 
     int one, two;
     clear(), check(fstat(from, (void *)room) == 0 && written() == 144, "fstat writes 144 bytes");
