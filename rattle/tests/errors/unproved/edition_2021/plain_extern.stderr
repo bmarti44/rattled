@@ -1,8 +1,8 @@
 error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
- --> plain_extern.rs:6:8
+ --> plain_extern.rs:6:1
   |
 6 | extern "C" {
-  |        ^^^
+  | ^^^^^^
 
 error: nothing proves this crate, so its unsafe code and contracts need `#[allow(unproved_code)]` on the item, its module or the crate
   --> plain_extern.rs:10:1
