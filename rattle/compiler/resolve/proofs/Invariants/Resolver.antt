@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `check_crate_type` is new.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Resolver {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -19,10 +20,19 @@ pub mod Checks
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.resolve.crate.given {𝓁} use
+    resolver-impl-Resolver-s-check_crate_type-given,
     resolver-impl-Resolver-s-check_negative_impls-given,
     resolver-impl-Resolver-s-read_options-given, resolver-locations_of-given,
     resolver-of_kind-given, resolver-resolve_from-given, resolver-traits_where-given
 from Rattle.resolve.specs.Presence use AreDefined, HaveItems, KeepsIds, KeepsItems
+
+abbrev pub resolver-impl-Resolver-s-check_crate_type :
+    resolver-impl-Resolver-s-check_crate_type-given {0}
+resolver-impl-Resolver-s-check_crate_type = record {
+  loop-index = λ now.
+      loops.Ranged now.index-initial (λ at. now.index-initial ≤ now.index-end → at ≤ now.index-end)
+        now.index λ index-at. Unit;
+}
 
 abbrev pub resolver-impl-Resolver-s-check_negative_impls :
     resolver-impl-Resolver-s-check_negative_impls-given {0}
