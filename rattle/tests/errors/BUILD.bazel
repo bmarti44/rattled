@@ -10,7 +10,7 @@ load("//tests:defs.bzl", "errors_test")
         name = src.rpartition(".")[0] + "_test",
         size = "small",
         src = src,
-        crate_edition = "2021" if src.startswith("edition_2021/") else "",
+        crate_edition = "2021" if "edition_2021/" in src else "",
         expected = src.rpartition(".")[0] + ".stderr",
         proved = not src.startswith("unproved/"),
         deps = [

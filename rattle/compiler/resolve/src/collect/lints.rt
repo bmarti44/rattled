@@ -146,6 +146,7 @@ pub(crate) fn mentions_lint(text: &str) -> bool {
 /// This is true of every text that has unsafe code or a contract.
 pub(crate) fn may_need_proof(text: &str) -> bool {
     text.contains("unsafe")
+        || text.contains("extern")
         || text.contains("total")
         || text.contains("never_panics")
         || syntax::may_have_antt(text)
@@ -445,6 +446,9 @@ impl Search<'_> {
                         for found in &expansion::unsafe_code_in_rules(text) {
                             self.report(moved(*found, moved(rules.span(), part.span)), lints);
                         }
+                        for found in &expansion::extern_blocks_in_rules(text) {
+                            self.report_unproved(moved(*found, moved(rules.span(), part.span)), lints);
+                        }
                     }
                     None
                 }
@@ -452,8 +456,14 @@ impl Search<'_> {
                     self.report_each(span, lints);
                     None
                 }
-                // Only the block counts, and not its functions.
-                Form::Extern => None,
+                // Only the block counts, and not its functions. One of `"C"` is unsafe without the word too. It
+                // is of whoever wrote the `extern`, as other unsafe code is of whoever wrote the `unsafe`.
+                Form::Extern => {
+                    if text_of(self.input, node, 0, part.span) != "\"Rust\"" {
+                        self.report_unproved(Span::new(span.start(), EXTERN_BYTES), lints);
+                    }
+                    None
+                }
                 _ => continue,
             };
             if let Some(nonterminal) = skipped {
@@ -547,11 +557,14 @@ impl Search<'_> {
         }
     }
 
-    /// For each `unsafe` in what a macro is given.
+    /// For each `unsafe` in what a macro is given, and for an `extern` that may start a block of `"C"`.
     fn report_each(&mut self, given: Span, lints: Lints) {
         if let Some(text) = self.input.part(given) {
             for found in &expansion::unsafe_code_in(text) {
                 self.report(moved(*found, given), lints);
+            }
+            for found in &expansion::extern_blocks_in(text) {
+                self.report_unproved(moved(*found, given), lints);
             }
         }
     }
@@ -587,6 +600,7 @@ fn text_of<'s>(input: Input<'s>, node: AnyNode<'_>, part: usize, origin: Span) -
 }
 
 const UNSAFE_BYTES: u32 = 6;
+const EXTERN_BYTES: u32 = 6;
 
 /// Which child of an item is its `unsafe`.
 const UNSAFE_MODIFIER: usize = 5;

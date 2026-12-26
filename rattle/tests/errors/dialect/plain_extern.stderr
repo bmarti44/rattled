@@ -1,0 +1,7 @@
+error: what an `extern "C"` or `extern "Rattle"` block declares is assumed, so it must be `unsafe`
+ --> plain_extern.rs:6:8
+  |
+6 | extern "C" {
+  |        ^^^
+
+found 1 error
