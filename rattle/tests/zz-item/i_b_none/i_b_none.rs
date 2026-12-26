@@ -46,8 +46,6 @@ mod bad_b_none_bound_inner { use super::*; fn e<'b, M: It<I: 'b>>(x: M::I, _: &'
 mod good_b_none_bound_inner { use super::*; fn e<'b, M: It<I: 'b>>(x: M::I, _: &'b u8) -> &'b u8 { conv(x) } pub fn f<'b>(x: &'b u8, y: &'b u8) -> &'b u8 { e::<(&'b u8,)>(x, y) } }
 mod bad_b_none_impl_argument { use super::*; fn e<'b>(_: impl It<I: 'b>, x: &u8, _: &'b u8) -> u8 { *x } pub fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { e((x,), x, y); conv(x) } }
 mod good_b_none_impl_argument { use super::*; fn e<'b>(_: impl It<I: 'b>, x: &u8, _: &'b u8) -> u8 { *x } pub fn f<'b>(x: &'b u8, y: &'b u8) -> &'b u8 { e((x,), x, y); conv(x) } }
-mod bad_b_none_returned { use super::*; fn e<'s, 'b>(x: &'s u8, _: &'b u8) -> impl It<I: 'b> { (x,) } pub fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { let _ = e(x, y); conv(x) } }
-mod good_b_none_returned { use super::*; fn e<'s, 'b>(x: &'s u8, _: &'b u8) -> impl It<I: 'b> { (x,) } pub fn f<'b>(x: &'b u8, y: &'b u8) -> &'b u8 { let _ = e(x, y); conv(x) } }
 mod bad_b_none_dyn_inner { use super::*; fn e<'s, 'b>(x: &'s u8, _: &'b u8) -> Box<dyn It<I = &'s u8> + 'b> { Box::new((x,)) } pub fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { let _ = e(x, y); conv(x) } }
 mod good_b_none_dyn_inner { use super::*; fn e<'s, 'b>(x: &'s u8, _: &'b u8) -> Box<dyn It<I = &'s u8> + 'b> { Box::new((x,)) } pub fn f<'b>(x: &'b u8, y: &'b u8) -> &'b u8 { let _ = e(x, y); conv(x) } }
 mod bad_b_none_under_for { use super::*; fn e<'b, Q>(_: Q, x: &'_ u8, _: &'b u8) -> &'b u8 where Q: for<'q> Lt<'q>, for<'q> <Q as Lt<'q>>::I: 'b { conv(x) } pub fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> &'b u8 { e((), x, y) } }

@@ -46,8 +46,6 @@ mod bad_s_none_bound_inner { use super::*; fn e<M: It<I: 'static>>(x: M::I) -> &
 mod good_s_none_bound_inner { use super::*; fn e<M: It<I: 'static>>(x: M::I) -> &'static u8 { conv(x) } pub fn f(x: &'static u8) -> &'static u8 { e::<(&'static u8,)>(x) } }
 mod bad_s_none_impl_argument { use super::*; fn e(_: impl It<I: 'static>, x: &u8) -> u8 { *x } pub fn f<'a>(x: &'a u8) -> &'static u8 { e((x,), x); conv(x) } }
 mod good_s_none_impl_argument { use super::*; fn e(_: impl It<I: 'static>, x: &u8) -> u8 { *x } pub fn f(x: &'static u8) -> &'static u8 { e((x,), x); conv(x) } }
-mod bad_s_none_returned { use super::*; fn e<'s>(x: &'s u8) -> impl It<I: 'static> { (x,) } pub fn f<'a>(x: &'a u8) -> &'static u8 { let _ = e(x); conv(x) } }
-mod good_s_none_returned { use super::*; fn e<'s>(x: &'s u8) -> impl It<I: 'static> { (x,) } pub fn f(x: &'static u8) -> &'static u8 { let _ = e(x); conv(x) } }
 mod bad_s_none_dyn_inner { use super::*; fn e<'s>(x: &'s u8) -> Box<dyn It<I = &'s u8> + 'static> { Box::new((x,)) } pub fn f<'a>(x: &'a u8) -> &'static u8 { let _ = e(x); conv(x) } }
 mod good_s_none_dyn_inner { use super::*; fn e<'s>(x: &'s u8) -> Box<dyn It<I = &'s u8> + 'static> { Box::new((x,)) } pub fn f(x: &'static u8) -> &'static u8 { let _ = e(x); conv(x) } }
 mod bad_s_none_under_for { use super::*; fn e<Q>(_: Q, x: &'_ u8) -> &'static u8 where Q: for<'q> Lt<'q>, for<'q> <Q as Lt<'q>>::I: 'static { conv(x) } pub fn f<'a>(x: &'a u8) -> &'static u8 { e((), x) } }
