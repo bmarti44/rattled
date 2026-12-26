@@ -2,9 +2,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the two functions are in `os::linux`.
 
--- The proofs of `read_vectored_with` and `write_with_options`.
+-- The proofs of `os/linux/vectored.rt`.
 from RattleGenerated.Prelude use ThisTarget
-mod Flags {𝓁} ⦃this_target : ThisTarget⦄ where
+mod Vectored {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
     callee_floor, calls_down, rewriting_latest, scalars, typing_latest, with_plain
@@ -19,6 +19,7 @@ use Rattle.core.types {𝓁} as core_types
 use Rattle.std.contracts {𝓁} as contracts
 use Rattle.std.crate.contracts {𝓁} as private_contracts
 use Rattle.std.crate.goals {𝓁} as goals
+use Rattle.std.crate.needs {𝓁} as needs
 from Rattle.std.crate.proofs.System.Io.Beside use beside_observed
 from Rattle.std.crate.proofs.System.Io.Steps {𝓁} use
     AtMost, an_isize, as_result, decode_contract, file_is, is_false, may_rest, signed_decodes,
@@ -34,6 +35,7 @@ from Rattle.std.crate.proofs.System.Vectored.Steps {𝓁} use
     to_usable, usable_contract, usize_is, wrote_at_most
 from Rattle.std.crate.proofs.System.Vectored.Types {𝓁} use is_mutable, is_shared
 use Rattle.std.crate.src
+from Rattle.std.specs.Lemmas.Streams use bytes
 from Rattle.std.specs.System.Io use Gathers, Scatters
 from Rattle.std.specs.System.Vectored use sizes, two_words
 use Rattle.std.types {𝓁} as types
@@ -72,9 +74,11 @@ from RattleTypes.Observing use observed_always
 from RattleTypes.Slice.References {𝓁} use ref_slice_out
 from RattleTyping.Givens {𝓁} use use_among
 from native.List use drop, length, length-map, take
-from std.Bool use false, true
+from native.Bool use eqb
+from std.Bool use false, true, ◌&&◌
 from std.List use [], map, ◌++◌, ◌∷◌
 from std.Option use none
+from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
@@ -556,3 +560,51 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                                   starts, is_result);
                             };
                           })))))
+
+-- ---- What the generator leaves for `write_vectored_with`
+
+pub os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0 :
+    needs.os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0-goal
+os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0 known =
+    let is_plain : eqb known.args.offset 0xffff_ffff_ffff_ffff && eqb known.args.flags 0 ≡ true =
+      rw (known.if-offset-eq18446744073709551615.is, known.if-flags-eq0.is) in
+    let (it, is_result) = known.write_vectored.ensures.io in
+    record {
+      plain = known.write_vectored.ensures.plain.value;
+      io = (record {
+        call = it.call;
+        is_next = it.is_next;
+        name = rw is_plain it.name;
+        arguments = rw is_plain it.arguments;
+        sent = it.sent;
+        at_most = it.at_most;
+      },
+          is_result);
+    }
+
+pub os-linux-vectored-write_vectored_with-io-returns :
+    needs.os-linux-vectored-write_vectored_with-io-returns-goal
+os-linux-vectored-write_vectored_with-io-returns known =
+    let tested = known.not-then-offset-eq18446744073709551615 in
+    let is_not : eqb known.args.offset 0xffff_ffff_ffff_ffff && eqb known.args.flags 0 ≡ false =
+      elim tested.branch [
+        | inl way ↦ grind_qf only way.if-offset-eq18446744073709551615.is
+        | inr way ↦ grind_qf only way.if-flags-eq0.is
+      ] in
+    let (it, is_result) = known.write_with_options.ensures.io in
+    record {
+      plain = known.write_with_options.ensures.plain.value;
+      io = (record {
+        call = it.call;
+        is_next = it.is_next;
+        name = rw is_not it.name;
+        arguments = rw is_not it.arguments;
+        sent = it.sent;
+        at_most = it.at_most;
+      },
+          is_result);
+    }
+
+pub os-linux-vectored-write_vectored_with-io-write_with_options-always :
+    needs.os-linux-vectored-write_vectored_with-io-write_with_options-always-goal
+os-linux-vectored-write_vectored_with-io-write_with_options-always known = grind bytes

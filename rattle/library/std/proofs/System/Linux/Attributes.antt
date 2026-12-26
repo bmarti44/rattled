@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `holding` is public.
+-- Changed by the Rattled project: `holding` is in `Rule.antt`.
 
 -- The proofs of `getxattrat` and `setxattrat`, which pass a slice by a header.
 from RattleGenerated.Prelude use ThisTarget
@@ -21,7 +21,7 @@ from Rattle.std.crate.proofs.System.Io.Steps {𝓁} use
 from Rattle.std.crate.proofs.System.Linux.Header use IsHeader, as_header, is_header, is_number
 from Rattle.std.crate.proofs.System.Linux.Rule {𝓁} use
     AllOutlive, HaveRoom, Lent, Role, a_string, all_mutable, all_shared, fills, footprint_for,
-    lending_with, measuring, mutable_bytes, mutable_of, old_bytes, replied, sends, sent_bytes,
+    holding, lending_with, measuring, mutable_bytes, mutable_of, old_bytes, replied, sends, sent_bytes,
     sent_lists, shared_of, span
 from Rattle.std.crate.proofs.System.Linux.Steps {𝓁} use
     appending, as_named, as_slice, each_after, may_append, measured, nth_lent, outlives_nth,
@@ -73,7 +73,7 @@ from RattleSpecs.Contract {𝓁} use the_logic
 from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, along, comm, itself, mono, ◌⨾◌
 from RattleSpecs.Proofs.SepObtaining use obtain
 from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each
-from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, exact, finish, from, have, update, ◌>>=◌, ◌>>◌
+from RattleSpecs.Proofs.SepScript {𝓁} use by, exact, from, have, update, ◌>>=◌, ◌>>◌
 from RattleSpecs.Proofs.SepTriple {𝓁} use for_any₀, strengthen, weaken
 from RattleSpecs.SystemCalls use
     Attribute, HasForms, HoldsAttribute, IsAttribute, attribute_operands, parameters_of, u32_in
@@ -97,23 +97,6 @@ abbrev header_for : Concrete → Attribute → Value
 header_for T it = as_header T (ptr it.value.start) (int u32 (pos it.value.size)) (int u32 (pos it.flags))
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ ⦃slices : HasSlices⦄ where
-  abbrev pub holding {ℓ} : Assertion → Right {ℓ} → Right {ℓ}
-  holding H why = record {
-    before = why.before ∗ H;
-    after = λ call. why.after call ∗ H;
-    MayHear = why.MayHear;
-    asks = λ thread asked events. by do
-        begin [ "state", "right", "held" ]
-        update [ "state", "right" ] [ "state", "right" ] (why.asks thread asked events)
-        finish [ "state", "right", "held" ] itself
-    ;
-    hears = λ thread call events may. by do
-        begin [ "state", "right", "held" ]
-        update [ "state", "right" ] [ "state", "right" ] (why.hears thread call events may)
-        finish [ "state", "right", "held" ] itself
-    ;
-  }
-
   abbrev loading : Pointer → Bytes → Loads
   loading h bytes = (some (record { start = h; size = word_bytes S.declarations.target + 8 }, bytes), none)
 

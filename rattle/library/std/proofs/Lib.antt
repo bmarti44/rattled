@@ -189,6 +189,11 @@ pub from Rattle.std.crate.proofs.System.Linux.Attributes {𝓁} use
 pub from Rattle.std.crate.proofs.System.Linux.Starting {𝓁} use
     process-child-wait_for_either-poll-answer-requires-clause-buffer_1_form,
     process-starting-start_process-by_hand
+pub from Rattle.std.crate.proofs.System.Linux.Vectored {𝓁} use
+    os-linux-vectored-read_vectored_with-by_hand, os-linux-vectored-read_vectored_with-io-by_hand,
+    os-linux-vectored-write_vectored_with-io-returns,
+    os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0,
+    os-linux-vectored-write_with_options-by_hand, os-linux-vectored-write_with_options-io-by_hand
 pub from Rattle.std.crate.proofs.System.Linux.Wrappers {𝓁} use
     os-linux-exit_group-by_hand, os-linux-read-by_hand, os-linux-read-io-by_hand,
     os-linux-write-by_hand, os-linux-write-io-by_hand, os-linux-open-by_hand,
@@ -671,11 +676,7 @@ pub from Rattle.std.crate.proofs.Shared.Weak {𝓁} use
     sync-arc-counts-impl-Drop-for-Observer-T-drop-by_hand,
     sync-arc-counts-impl-Observer-T-release-by_hand
 pub from Rattle.std.crate.proofs.System.Vectored.Answers {𝓁} use
-    io-messages-decode_message, io-vectored-usable, os-linux-vectored-write_vectored_with-io-returns,
-    os-linux-vectored-write_vectored_with-io-returns-then-flags-eq0
-pub from Rattle.std.crate.proofs.System.Vectored.Flags {𝓁} use
-    os-linux-vectored-read_vectored_with-by_hand, os-linux-vectored-read_vectored_with-io-by_hand,
-    os-linux-vectored-write_with_options-by_hand, os-linux-vectored-write_with_options-io-by_hand
+    io-messages-decode_message, io-vectored-usable
 pub from Rattle.std.crate.proofs.System.Vectored.Methods {𝓁} use
     io-vectored-impl-Drop-for-IoSliceMut-a-drop-by_hand, io-vectored-impl-IoSlice-a-new-by_hand,
     io-vectored-impl-IoSliceMut-a-new-by_hand
