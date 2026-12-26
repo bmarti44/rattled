@@ -20,6 +20,7 @@ from RattleGenerated.Prelude use ⊤
 from RattleLemmas.Lists use flat_map, sum_by
 from RattleLemmas.Quantifiers use All, AllPairs, Any, Contains
 from RattleLemmas.Tests use IsTrue
+from RattleTarget.Target use page_size
 from native.Bool use eqb, ltb
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -42,11 +43,11 @@ footprint contents = slot_size contents + 24 * length (pointers_of contents)
 
 -- The items, a page of headers, and a page of padding for each section.
 abbrev pub image_size : List Object → ℕ
-image_size objects = sum_by (λ it. footprint it.contents) (definitions_of objects) + 8 * 4096
+image_size objects = sum_by (λ it. footprint it.contents) (definitions_of objects) + 8 * page_size
 
 -- What the largest image leaves for the items, beside the headers and padding.
 abbrev pub max_footprint : ℕ
-max_footprint = MAX_IMAGE_BYTES - 8 * 4096
+max_footprint = MAX_IMAGE_BYTES - 8 * page_size
 
 abbrev pub is_code : Contents → Bool
 is_code (Kind.Code _) = true
@@ -109,7 +110,7 @@ pub record CanLayOut (definitions : List Definition) : Type 0 where
   -- Linux also needs room to load the file at an aligned address. The limit allows for a page.
   pub can_align :
       let left = max_footprint - sum_by (λ it. footprint it.contents) definitions in
-      All (λ it. align_of it.contents ≤ left + 4096) definitions
+      All (λ it. align_of it.contents ≤ left + page_size) definitions
 
 -- ## Names
 

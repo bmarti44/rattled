@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- Where things are in the executable. Offsets count from the load address, in this order:
 --
@@ -21,6 +22,7 @@ from Rattle.object.types use
 from RattleGenerated.Prelude use ⊤
 from RattleLemmas.Quantifiers use All
 from RattleLemmas.Tests use IsTrue, MatchBool
+from RattleTarget.Target use page_size
 from std.Bool use Bool, false
 from std.List use List
 from std.Logic use ◌⊎◌
@@ -36,24 +38,24 @@ mod _ (offset : Symbol → ℕ) where
   pub record HasBounds (base : ℕ) : Type 0 where
     -- The thread locals take one or more whole pages.
     pub is_aligned :
-        (base % 4096 ≡ 0)
-        × (offset (Marker LocalsStart) % 4096 ≡ 0)
-        × (offset (Marker LocalsEnd) % 4096 ≡ 0)
+        (base % page_size ≡ 0)
+        × (offset (Marker LocalsStart) % page_size ≡ 0)
+        × (offset (Marker LocalsEnd) % page_size ≡ 0)
     pub has_locals : offset (Marker LocalsStart) < offset (Marker LocalsEnd)
     pub has_first_local :
         let align = offset (Marker LocalsAlign) in
         (0 < align)
-        × (align % 4096 ≡ 0)
+        × (align % page_size ≡ 0)
         × ((base + offset (Marker FirstLocal)) % align ≡ 0)
         × (offset (Marker LocalsStart) ≤ offset (Marker FirstLocal))
-        × (offset (Marker FirstLocal) + 4096 ≤ offset (Marker LocalsStart) + align)
-    pub first : (offset (Marker LoadAddress) ≡ 0) × (4096 ≤ offset (Marker PointersStart))
+        × (offset (Marker FirstLocal) + page_size ≤ offset (Marker LocalsStart) + align)
+    pub first : (offset (Marker LoadAddress) ≡ 0) × (page_size ≤ offset (Marker PointersStart))
     -- The runtime's proof puts the two exceptions on Linux's stack.
     pub last :
         (symbol : Symbol) → is_from_linux symbol ≡ false → offset symbol ≤ offset (Marker LocalsEnd)
     -- Linux never maps the first or the last page of user space.
-    pub is_above_null : 4096 ≤ base
-    pub in_user_space : base + offset (Marker LocalsEnd) + 4096 ≤ 2 ^ 47
+    pub is_above_null : page_size ≤ base
+    pub in_user_space : base + offset (Marker LocalsEnd) + page_size ≤ 2 ^ 47
 
   abbrev pub IsInRange : (start end : ℕ) → Contents → Type 0
   IsInRange start end (ThreadLocal _ _) =
@@ -69,7 +71,7 @@ mod _ (offset : Symbol → ℕ) where
       (offset (Marker FirstLocal) ≤ start)
       × (offset (Marker LocalsAlign) % align ≡ 0)
       × (distance % align ≡ 0)
-      × (offset (Marker LocalsStart) + (offset (Marker LocalsAlign) - 4096) + distance + size
+      × (offset (Marker LocalsStart) + (offset (Marker LocalsAlign) - page_size) + distance + size
           ≤ offset (Marker LocalsEnd))
   FitsEachCopy _ _ = ⊤
 

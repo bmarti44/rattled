@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a contract names the size of a page.
 
 //! Writes the executable. It has three segments.
 //!
@@ -112,7 +113,7 @@ pub fn write_pointer_entry(out: &mut Vec<u8>, place: u64, target: u64)
 }
 
 fn first_page(sizes: &Sizes, entry: u64, section_table: u64, build_id: u64) -> Vec<u8>
-    ensures len { length result ≡ 4096 }
+    ensures len { length result ≡ PAGE_BYTES }
     ensures headers {
         HasAt result 0 (spec.headers (spec.bounds_of sizes.now) entry section_table)
     }

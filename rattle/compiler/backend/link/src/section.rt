@@ -1,16 +1,19 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the size of a page comes from the target's file.
 
 //! The executable's sections. Each one starts on a new page, after a page of headers.
 
 ghost { from Rattle.limits.specs.TheConstants use MAX_IMAGE_BYTES };
 ghost { from Rattle.link.specs.Link use IsAlignment, max_footprint };
 ghost { from Rattle.link.specs.TheConstants use section-PAGE_BYTES as PAGE_BYTES };
+ghost { from RattleTarget.Target use page_size };
 
 use crate::align::padding_at;
 use limits::MAX_IMAGE_BYTES;
 use object::Contents;
 
+/// The target's file says the same: `page_size`. If it differed, the proofs would fail.
 pub const PAGE_BYTES: u64 = 4096;
 
 /// A page of headers, and a page of padding for each section.
@@ -104,8 +107,8 @@ pub struct Widest {
     room: u64,
     ghost fits: {
         IsAlignment align
-        × (4096 ≤ align)
-        × (align ≤ room + 4096)
+        × (page_size ≤ align)
+        × (align ≤ room + page_size)
         × (slot + room ≤ max_footprint)
         × (room ≡ 0 → slot ≡ 0)
     },
@@ -157,7 +160,7 @@ pub struct Sizes {
         IsAlignment align × (widest.align ≤ align) × (widest.slot + widest.room ≤ thread_locals)
     },
     ghost fits: {
-        pointers + rodata + text + variables + bss + tables + thread_locals + (align - 4096)
+        pointers + rodata + text + variables + bss + tables + thread_locals + (align - page_size)
         ≤ max_footprint
     },
 }
@@ -199,7 +202,7 @@ impl Sizes {
         ensures some { IfSome result (Grows self.now contents.now) }
         ensures none {
             result ≡ None
-            → max_footprint + 4096
+            → max_footprint + page_size
               < total_ self.now + footprint contents.now + max self.now.align (align_of contents.now)
         }
     {

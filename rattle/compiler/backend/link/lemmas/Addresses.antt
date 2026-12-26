@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the size of a page comes from the target's file.
 
 -- What follows from a finished layout.
 
@@ -36,6 +37,7 @@ from RattleLemmas.Options use IsSome, IsSomeAnd
 from RattleLemmas.Proofs.Lists.Sums use sum_by-cons, sum_by-push
 from RattleLemmas.Quantifiers use All, AllPairs, Any
 from RattleLemmas.Tests use IsTrue
+from RattleTarget.Target use page_size
 from native.List use
     get_or, get_or-map_of_lt, get_or_irrel, length, length-map, take, take_of_length-le
 from native.Nat use add-zero
@@ -79,7 +81,7 @@ markers _ = (refl, refl, refl, refl)
 -- How far a thread local is from the first one.
 abbrev IsMoved : Widest → (slot : ℕ) → Contents → (distance : ℕ) → Type 0
 IsMoved widest slot contents distance =
-    let start = widest.align - 4096 + distance in
+    let start = widest.align - page_size + distance in
     let end = start + size_of contents in
     let slot_end = slot + slot_size contents in
     ((slot_end ≤ widest.slot) × (slot + widest.room ≤ start) × (end ≤ slot_end + widest.room))
@@ -102,7 +104,7 @@ in_whole_slots contents (first ∷ rest) =
       sum_by-cons (λ (it : Definition). room_in (section_of contents) it.contents) first rest in
     omega only (own, splits, in_whole_slots contents rest)
 
-starts_a_page : (sizes : Sizes) (section : Section) → start_of sizes section % 4096 ≡ 0
+starts_a_page : (sizes : Sizes) (section : Section) → start_of sizes section % page_size ≡ 0
 starts_a_page _ _ = grind_qf
 
 mod _ {layout : Layout} {definitions : List Definition}
@@ -244,7 +246,7 @@ mod _ {layout : Layout} {definitions : List Definition}
 
       local_fits :
           layout.sizes.widest.align
-            - 4096
+            - page_size
             + (address_in layout (symbol_of item) - first_local layout.sizes)
             + size_of item.contents
           ≤ layout.sizes.thread_locals
