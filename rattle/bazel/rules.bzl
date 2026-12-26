@@ -514,7 +514,7 @@ def _sizes(stack_size, table_space, foreign_stack):
         "table_space": str(table_space) if table_space else None,
     }
 
-def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], arm64 = None, **kwargs):
+def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], arm64 = None, macos = None, **kwargs):
     """A crate that others can depend on, made of its package's src/, specs/, lemmas/ and proofs/.
 
     A crate with `extern` blocks gives the libraries that define their items, in `cc_deps` or `rust_deps`.
@@ -523,10 +523,10 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core 
     `test_deps` has the crates that only its tests name, and `unproved_tests` is like `unproved`, for modules that only tests have.
     If it is proved, NAME_verdict is an empty program that links all of it. It gets no verdict if a crate has foreign code.
 
-    `arm64` is the package with the files that differ in a compiler for that processor (instead.bzl).
+    `arm64` and `macos` are the packages with the files that differ in a compiler for that (instead.bzl).
     """
     _export_files(name)
-    attributes = with_files_instead(_defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs, arm64)
+    attributes = with_files_instead(_defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs, arm64, macos)
     _add_dev(name, attributes)
     _add_verdict(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
