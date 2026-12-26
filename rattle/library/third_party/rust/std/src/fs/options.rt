@@ -8,14 +8,11 @@ use crate::fs::file::{self, O_CREAT, O_RDWR, O_TRUNC, O_WRONLY, READING};
 use crate::fs::path::Terminated;
 use crate::fs::{AsPath, File};
 use crate::io::{self, Error, Message, message};
-use crate::os::system::numbers;
+use crate::os::system::numbers::{self, refuses_flags, takes_mode};
 use crate::os::unix::fs::OpenOptionsExt;
 
 const O_EXCL: u32 = numbers::O_EXCL;
 const O_APPEND: u32 = numbers::O_APPEND;
-const O_ASYNC: u32 = numbers::O_ASYNC;
-const O_DIRECT: u32 = numbers::O_DIRECT;
-const O_TMPFILE: u32 = numbers::O_TMPFILE;
 
 const O_ACCMODE: u32 = 3;
 
@@ -140,7 +137,7 @@ impl OpenOptions {
         if !writes && !self.read {
             return Some(message!(InvalidInput, "must specify at least one of read, write, or append access"));
         }
-        if has_flag(self.custom, O_ASYNC) || has_flag(self.custom, O_DIRECT) {
+        if refuses_flags!(self.custom) {
             return Some(message!(InvalidInput, "asynchronous signals and direct access aren't supported"));
         }
         None
@@ -207,7 +204,7 @@ fn flags_and_mode(others: u32, create: bool, mode: u32, custom: u32) -> (u32, u3
     ensures mode { result.1 ≡ cond (create || specs.control.needs_mode custom) mode 0 }
 {
     let chosen = READING + if create { O_CREAT } else { 0 } + others;
-    let needs_mode = create || has_flag(custom, O_CREAT) || has_flag(custom, O_TMPFILE);
+    let needs_mode = takes_mode!(create, custom);
     (custom | chosen, if needs_mode { mode } else { 0 })
 }
 
