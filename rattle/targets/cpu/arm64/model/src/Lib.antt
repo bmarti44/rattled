@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: says where its tests are.
+-- Changed by the Rattled project: says where its tests are, and what makes an access trap.
 
 -- A model of the part of A64 that the arm64 backend uses. It is trusted: nothing proves that it is what a
 -- processor does, and the port has a program that compares it with one.
@@ -12,3 +12,4 @@ pub mod Decode
 pub mod Floats
 pub mod RicherRuns
 pub mod Execute
+pub mod Traps

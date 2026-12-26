@@ -6,12 +6,11 @@
 --
 -- X0 to X15 are `rax` to `r15`, and V0 to V7 have `xmm0` to `xmm7`. V16 and V17 stand for `ymm15`.
 
-from Arm64.Decode use
-    Instr, casal, decode, ldaddal, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
+from Arm64.Decode use Instr, casal, decode, ldaddal, richer, swpal
 from Arm64.Execute use Access, Machine, access_of, execute, holds, is_predictable, reads, updates, writes
-from Arm64.Richer use
-    Place, after_moving, ahead, before_moving, indexed, load_acquire, moves, moves_vector, store_release
+from Arm64.Richer use load_acquire, store_release
 from Arm64.State use Registers
+from Arm64.Traps use aligns
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.assembler.specs.Encoding use condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, Chip
@@ -21,7 +20,7 @@ use RattleFunction.Processor as Processor
 from RattleFunction.Processor use Cpu, Image, Rights
 from RattleLanguage.Bytes use in_range, range
 from native.Bool use eqb
-from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, false, not, true
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -45,57 +44,6 @@ wanted (some (reads address size)) = some (Processor.reads (range address size))
 wanted (some (writes address size)) = some (Processor.writes (range address size))
 wanted (some (updates address size)) = some (Processor.updates (range address size))
 
--- ## What makes an access trap
-
--- Plain accesses take any address. The others need one that their size divides: Armv8.4 lets more through, and this
--- doesn't. An instruction that is missing here is held to more, not to less. `is_aligned` in
--- `../model/tests/Verdict.antt` says the same for the comparison with real processors, so change both together.
-abbrev pub takes_any_address : Instr → Bool
-takes_any_address (ldr _ _ _ _ _) = true
-takes_any_address (str _ _ _ _ _) = true
-takes_any_address (ldur_q _ _ _) = true
-takes_any_address (stur_q _ _ _) = true
-takes_any_address (ldrsw_literal _ _) = true
-takes_any_address (richer (moves _ _ _ _)) = true
-takes_any_address (richer (moves_vector _ _ _ _)) = true
-takes_any_address _ = false
-
-abbrev pub is_divided : Access → Bool
-is_divided (reads address size) = eqb (address % size) 0
-is_divided (writes address size) = eqb (address % size) 0
-is_divided (updates address size) = eqb (address % size) 0
-
-abbrev pub base_in : Place → ℕ
-base_in (ahead n _) = n
-base_in (before_moving n _) = n
-base_in (after_moving n _) = n
-base_in (indexed n _ _) = n
-
--- The register that holds an access's base. A literal's is the program counter. `names_its_base` shows that no other
--- access is missing here.
-abbrev pub base_of : Instr → Option ℕ
-base_of (ldr _ _ _ n _) = some n
-base_of (str _ _ _ n _) = some n
-base_of (ldur_q _ n _) = some n
-base_of (stur_q _ n _) = some n
-base_of (swpal _ _ _ n) = some n
-base_of (ldaddal _ _ _ n) = some n
-base_of (casal _ _ _ n) = some n
-base_of (richer (moves _ _ place _)) = some (base_in place)
-base_of (richer (moves_vector _ _ place _)) = some (base_in place)
-base_of (richer (load_acquire _ _ n)) = some n
-base_of (richer (store_release _ _ n)) = some n
-base_of _ = none
-
--- Number 31 is the stack pointer here. Linux and macOS have the processor check it at each access.
-abbrev pub has_stack : Option ℕ → Registers → Bool
-has_stack none _ = true
-has_stack (some n) registers = not (eqb n 31) || eqb (registers.sp % 16) 0
-
-abbrev pub IsAligned : Instr → Registers → Access → Type 0
-IsAligned i registers access =
-    (takes_any_address i || is_divided access) && has_stack (base_of i) registers ≡ true
-
 -- ## What orders an access
 
 -- An atomic access needs an instruction that orders it. XZR as the destination drops the acquire.
@@ -118,7 +66,7 @@ IsOrdered (Processor.atomic access) i = is_ordered access i ≡ true
 abbrev pub MayAccess : Rights → Instr → Registers → Option Access → Type 0
 MayAccess rights _ _ none = Allows rights none
 MayAccess rights i registers (some access) =
-    Allows rights (wanted (some access)) × IsAligned i registers access × IsOrdered rights i
+    Allows rights (wanted (some access)) × (aligns i registers access ≡ true) × IsOrdered rights i
 
 -- ## The chip
 

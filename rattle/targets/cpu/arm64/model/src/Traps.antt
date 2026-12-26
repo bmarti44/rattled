@@ -1,0 +1,143 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `execute` leaves out: when the processor traps instead of making an access, and which general registers an
+-- instruction names.
+
+from Arm64.Decode use
+    Instr, casal, ldaddal, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
+from Arm64.Execute use Access, reads, updates, writes
+from Arm64.Richer use
+    Place, Richer, after_moving, ahead, before_moving, bitwise, call_register, field, indexed, load_acquire, moves,
+    moves_vector, return, store_release, sum_constant
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌
+from native.Bool use eqb
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Option use Option, none, some
+
+-- ## What makes an access trap
+
+-- Plain accesses take any address. The others need one that their size divides: Armv8.4 lets more through, and this
+-- doesn't. An instruction that is missing here is held to more, not to less.
+abbrev pub takes_any_address : Instr → Bool
+takes_any_address (ldr _ _ _ _ _) = true
+takes_any_address (str _ _ _ _ _) = true
+takes_any_address (ldur_q _ _ _) = true
+takes_any_address (stur_q _ _ _) = true
+takes_any_address (ldrsw_literal _ _) = true
+takes_any_address (richer (moves _ _ _ _)) = true
+takes_any_address (richer (moves_vector _ _ _ _)) = true
+takes_any_address _ = false
+
+abbrev pub is_divided : Access → Bool
+is_divided (reads address size) = eqb (address % size) 0
+is_divided (writes address size) = eqb (address % size) 0
+is_divided (updates address size) = eqb (address % size) 0
+
+abbrev pub base_in : Place → ℕ
+base_in (ahead n _) = n
+base_in (before_moving n _) = n
+base_in (after_moving n _) = n
+base_in (indexed n _ _) = n
+
+-- The register that holds an access's base. A literal's is the program counter. `names_its_base` in the theory shows
+-- that no other access is missing here.
+abbrev pub base_of : Instr → Option ℕ
+base_of (ldr _ _ _ n _) = some n
+base_of (str _ _ _ n _) = some n
+base_of (ldur_q _ n _) = some n
+base_of (stur_q _ n _) = some n
+base_of (swpal _ _ _ n) = some n
+base_of (ldaddal _ _ _ n) = some n
+base_of (casal _ _ _ n) = some n
+base_of (richer (moves _ _ place _)) = some (base_in place)
+base_of (richer (moves_vector _ _ place _)) = some (base_in place)
+base_of (richer (load_acquire _ _ n)) = some n
+base_of (richer (store_release _ _ n)) = some n
+base_of _ = none
+
+-- Number 31 is the stack pointer here. Linux and macOS have the processor check it at each access.
+abbrev pub has_stack : Option ℕ → Registers → Bool
+has_stack none _ = true
+has_stack (some n) registers = not (eqb n 31) || eqb (registers.sp % 16) 0
+
+abbrev pub aligns : Instr → Registers → Access → Bool
+aligns i registers access = (takes_any_address i || is_divided access) && has_stack (base_of i) registers
+
+-- ## The registers that it names
+
+abbrev pub is_one : (r a b c d : ℕ) → Bool
+is_one r a b c d = eqb a r || eqb b r || eqb c r || eqb d r
+
+abbrev pub is_in_place : (r : ℕ) → Place → Bool
+is_in_place r (indexed n m _) = eqb n r || eqb m r
+is_in_place r place = eqb (base_in place) r
+
+-- Whether it reads or writes general register `r`, which isn't 30 or 31. Most of the optimizer's instructions aren't
+-- listed, and count as if they did.
+abbrev pub names : (r : ℕ) → Instr → Bool
+names r (Instr.logic _ d n m) = is_one r d n m m
+names r (Instr.sum _ d n m) = is_one r d n m m
+names r (Instr.shift_by _ d n m) = is_one r d n m m
+names r (Instr.madd d n m a) = is_one r d n m a
+names r (Instr.msub d n m a) = is_one r d n m a
+names r (Instr.umulh d n m) = is_one r d n m m
+names r (Instr.sdiv d n m) = is_one r d n m m
+names r (Instr.udiv d n m) = is_one r d n m m
+names r (Instr.csel d n m _) = is_one r d n m m
+names r (Instr.csinc d n m _) = is_one r d n m m
+names r (Instr.clz d n) = is_one r d n n n
+names r (Instr.rbit d n) = is_one r d n n n
+names r (Instr.extr d n m _) = is_one r d n m m
+names r (Instr.movz d _ _) = eqb d r
+names r (Instr.movk d _ _) = eqb d r
+names r (Instr.ubfm d n _) = is_one r d n n n
+names r (Instr.sbfm d n _) = is_one r d n n n
+names r (Instr.bfm d n _) = is_one r d n n n
+names r (ldr _ _ t n _) = is_one r t n n n
+names r (str _ _ t n _) = is_one r t n n n
+names r (ldrsw_literal t _) = eqb t r
+names r (Instr.adr d _) = eqb d r
+names _ (Instr.branch _) = false
+names _ (Instr.branch_if _ _) = false
+names r (Instr.br n) = eqb n r
+names r (Instr.branch_nonzero t _) = eqb t r
+names r (Instr.sub_immediate d n _) = is_one r d n n n
+names r (Instr.ccmp n m _ _) = is_one r n m m m
+names _ Instr.cfinv = false
+names _ Instr.hint = false
+names r (swpal _ own t n) = is_one r own t n n
+names r (ldaddal _ own t n) = is_one r own t n n
+names r (casal _ own t n) = is_one r own t n n
+names r (Instr.mrs_nzcv t) = eqb t r
+names r (Instr.msr_nzcv t) = eqb t r
+-- Of these, the other numbers are vector registers'.
+names r (ldur_q _ n _) = eqb n r
+names r (stur_q _ n _) = eqb n r
+names _ (Instr.cmeq_2d _ _ _) = false
+names _ (Instr.dup_2d _ _) = false
+names r (Instr.umov_d d _ _) = eqb d r
+names _ (Instr.cnt_8b _ _) = false
+names _ (Instr.addv_8b _ _) = false
+names _ (Instr.arithmetic _ _ _ _ _) = false
+names _ (Instr.single _ _ _ _) = false
+names _ (Instr.fmadd _ _ _ _ _) = false
+names _ (Instr.fcmp _ _ _) = false
+names r (Instr.scvtf _ _ n) = eqb n r
+names r (Instr.fcvtzs _ d _) = eqb d r
+names _ (Instr.fcvt _ _ _) = false
+names r (Instr.fmov_to_d _ n) = eqb n r
+names r (Instr.fmov_from_d d _) = eqb d r
+names r (Instr.fmov_from_s d _) = eqb d r
+names r (richer (bitwise _ _ _ _ _ d n m)) = is_one r d n m m
+names r (richer (sum_constant _ _ _ _ d n)) = is_one r d n n n
+names r (richer (Richer.sum _ _ _ _ _ d n m)) = is_one r d n m m
+names r (richer (field _ _ _ _ d n)) = is_one r d n n n
+names r (richer (call_register n)) = eqb n r
+names r (richer (return n)) = eqb n r
+names r (richer (moves _ _ place t)) = eqb t r || is_in_place r place
+names r (richer (moves_vector _ _ place _)) = is_in_place r place
+names r (richer (load_acquire _ t n)) = is_one r t n n n
+names r (richer (store_release _ t n)) = is_one r t n n n
+names _ _ = true
