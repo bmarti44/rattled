@@ -22,7 +22,7 @@ What is wrong with Rattle and Rattled, as far as we know, and the phase of [the 
 - `status` is `open`, `fixed`, `refused` (the build stops with a clear error), `limit` (it stays), or `split` (it sums up other rows and closes with them).
 - `closed_by` names the test for `fixed` and `refused`, the reason for `limit` (which is stated, so it isn't silent and has no phase), and the other rows for `split`.
 
-A new public problem gets a row before anyone works on it. **For an undisclosed security problem, the [private report](../SECURITY.md#handling-a-report) serves as the record instead.** Keep the evidence and review private. Add or update the public row with approved details at coordinated disclosure.
+A new public problem gets a row before anyone works on it. **For a security problem that [has to stay private](../SECURITY.md#handling-a-report), the private report serves as the record instead.** Keep the evidence and review private. Add or update the public row with approved details at coordinated disclosure.
 
 ## In short
 
