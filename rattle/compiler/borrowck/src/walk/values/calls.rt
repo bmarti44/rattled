@@ -26,7 +26,7 @@ use crate::closures::require_returned_bounds;
 use crate::context::Context;
 use crate::regions::shapes::{Entry, binder_count, require_well_formed, subtype};
 use crate::regions::{Regions, Relations};
-use crate::rules::{or_any_value, signature_of};
+use crate::rules::{or_any_value, require_ascribed_bounds, signature_of};
 use crate::walk::Walk;
 use crate::walk::summary::{has_plain_header, takes_any_lifetimes};
 use crate::witnesses::evidence::forget_kept;
@@ -152,11 +152,11 @@ impl Walk {
             index += 1;
             let given = self.operand(*operand);
             let wanted = self.relations.argument_regions(signature.at(index));
-            let shape = self
-                .relations
-                .shape(&context.scope, context.function.operand_type(*operand));
+            let ty = context.function.operand_type(*operand);
+            let shape = self.relations.shape(&context.scope, ty);
             subtype(&mut self.relations, shape, given, wanted);
             require_well_formed(&mut self.relations, shape, wanted);
+            require_ascribed_bounds(&mut self.relations, &context.scope, ty, wanted);
         }
 
         let ty = context.function.declaration(variable).ty;
@@ -165,6 +165,7 @@ impl Walk {
             self.relations.argument_regions(signature.at(0)),
         );
         require_well_formed(&mut self.relations, shape, regions);
+        require_ascribed_bounds(&mut self.relations, &context.scope, ty, regions);
         require_returned_bounds(&mut self.relations, context, callee, ty, regions);
         self.note_call(context, callee);
         self.set(context, variable, regions);

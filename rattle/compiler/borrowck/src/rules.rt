@@ -364,7 +364,7 @@ fn require_outer_bounds(
     if let Head::Named(id) = head {
         require_own_bounds(relations, scope, id, ty, regions);
     }
-    !matches!(head, Head::Function { .. } | Head::Dyn | Head::Part(_))
+    !matches!(head, Head::Part(_))
 }
 
 /// All of a place's elements are one place here, so they need the same number of regions.

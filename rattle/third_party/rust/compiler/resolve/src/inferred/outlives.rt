@@ -422,6 +422,11 @@ pub(super) fn outlives_of(
     }
 
     let mut found = Distinct::new(before.to_vec());
+    for &bound in before {
+        if let Outlives::Type(subject, shorter) = bound {
+            require_type(items, item, subject, shorter, &mut found);
+        }
+    }
     if !generics.lifetimes().is_empty() {
         require_built_in(items, item, &mut found);
     }

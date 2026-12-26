@@ -24,7 +24,7 @@ use crate::origins::{Holder, static_origin};
 use crate::range::IdRange;
 use crate::regions::shapes::{implied_origins, subtype_under};
 use crate::regions::{Regions, Relations, first_part, nth};
-use crate::rules::{Signature, any_value, pointer_signature, signature_of};
+use crate::rules::{Signature, any_value, pointer_signature, require_declared_bounds, signature_of};
 use crate::solution::objects::note_object;
 use crate::witnesses::range::{close_within, is_above_placeholder, is_below_placeholder};
 use base::ItemId;
@@ -89,6 +89,7 @@ pub fn to_pointer(
         wanted,
         placeholders,
     );
+    require_declared_bounds(relations, &context.scope, ty, closed);
     closed
 }
 
