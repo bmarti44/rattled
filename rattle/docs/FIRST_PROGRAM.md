@@ -121,6 +121,8 @@ Each caller has to prove the `requires`. Write `midpoint(5, 3)` in `main`, and t
     goal println!midpoint-requires, line 3 : ⟦low ≤ high⟧ where low = 5, high = 3
 ```
 
+Then put `midpoint(3, 5)` back.
+
 **What you know now:** whenever `midpoint` returns, its result is the number halfway, rounded down, for all inputs that the `requires` allows.
 
 **What you don't,** since the contract doesn't say it:
@@ -134,7 +136,29 @@ Each caller has to prove the `requires`. Write `midpoint(5, 3)` in `main`, and t
 
 ## Before you rely on it
 
-`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It works on a program in a Bazel module, such as [this small one](../tests/outside), and builds it from your last commit. The same `src/` serves there.
+`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It builds a program of a Bazel module from your last commit, so it needs Git, [Bazelisk](https://bazel.build/install/bazelisk), and a network for what Bazel downloads. Make `midpoint` such a module:
+
+```sh
+rattle=$(realpath ~/.local/share/rattled/current/rattle) # or this folder of a checkout
+cd midpoint
+cp "$rattle/tests/outside/.bazelversion" .
+echo '/bazel-*' > .gitignore
+cat > MODULE.bazel << END
+bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = "$rattle")
+END
+cat > BUILD.bazel << END
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+rattle_binary(name = "midpoint", deps = ["@rattle//library/std"])
+END
+bazelisk build --nobuild --@rattle//bazel:rattle=@rattle//:bootstrapped //:midpoint
+git init
+git add .
+git commit -m "A first program"
+"$rattle/verdict.sh" //:midpoint
+```
+
+The `bazelisk` line builds nothing. It writes `MODULE.bazel.lock`, which holds what Bazel downloads to its hashes, and which has to be in the commit. The last line takes a while, since it proves the library again and has both kernels check it all. It prints `VERDICT for //:midpoint` and what that promises, or `NO VERDICT` and why.
 
 ## Where to go next
 
