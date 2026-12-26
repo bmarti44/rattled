@@ -1,16 +1,17 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: more calls, for what only a program with no theorem does, and for
-// starting a process; the bounds on code are the processor's.
+// starting a process; the bounds on code are the processor's, and `call` is in the target's file.
 
-//! Linux's system calls on x86-64.
+//! Linux's system calls, by their numbers on x86-64. `kernel.rt` gives each one on the target.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 ghost { use Rattle.runtime.specs.Routines as spec };
 
-use assembler::Instruction::{Alu, Mov, Syscall};
+pub use crate::kernel::call;
+use assembler::Instruction::Alu;
 use assembler::Register::Rax;
 use assembler::Source::Imm;
 use assembler::{AluOp, Assembler, Condition, Label, RelativeOp};
@@ -60,16 +61,6 @@ pub const SYS_DUP3: u16 = 292;
 pub const SYS_PWRITEV2: u16 = 328;
 
 pub const SIGNAL_SET_BYTES: i32 = 8;
-
-/// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in
-/// `rax`, and overwrites `rcx` and `r11`.
-pub fn call(asm: &mut Assembler, number: u16)
-    ensures appends { Appends asm.old asm.new (spec.Calls number) }
-    ensures settles { SettlesWithin asm.old asm.new (32 * SIZE_FACTOR) }
-{
-    asm.emit(Mov(Rax, Imm(number as i32)));
-    asm.emit(Syscall);
-}
 
 /// An error is a negative result.
 pub fn jump_if_failed(asm: &mut Assembler, label: Label)

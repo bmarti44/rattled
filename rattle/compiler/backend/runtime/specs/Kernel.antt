@@ -1,0 +1,20 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How x86-64 Linux answers a call, and how it starts a program. Another target has a file of its own.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment, Is, ◌▹◌
+from Rattle.assembler.types use Imm, Mov, Rax, Rbx, Reg, Rsp, Syscall
+from Rattle.object.specs.Code use Code
+from RattleIntegers.Integer use pos
+from std.List use [], ◌∷◌
+
+abbrev pub Calls : (number : ℕ) → Fragment
+Calls number = Is (Mov Rax (Imm (pos number))) ▹ Is Syscall
+
+abbrev pub KeepsFirstStack : Fragment
+KeepsFirstStack = Is (Mov Rbx (Reg Rsp))
+
+abbrev pub breakpoint : Code
+breakpoint = record { bytes = [ 0xCC, 0x0F, 0x0B ]; relocations = [] }

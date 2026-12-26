@@ -4,7 +4,8 @@
 //! What kills a program with no theorem that runs out of something. It says what that was, as far as
 //! registers tell. It uses no stack, since there may be none.
 
-use crate::{at, breakpoint, report};
+use crate::kernel::breakpoint;
+use crate::{at, report};
 use assembler::AluOp::{And, Cmp, Sub};
 use assembler::Instruction::{Alu, Lea};
 use assembler::Register::{R15, Rax, Rcx, Rsp};

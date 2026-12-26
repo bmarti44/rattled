@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a routine starts a process.
+-- Changed by the Rattled project: a routine starts a process; the breakpoint is in the target's
+-- file.
 
 -- What the runtime's object defines.
 
@@ -17,6 +18,7 @@ from Rattle.object.types use
     UnmapPages, Wait, Wake, contents-Contents as Kinds, symbol-Runtime as Runtime,
     symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Inputs use IsInputBounds
+pub from Rattle.runtime.specs.Kernel use breakpoint
 from Rattle.runtime.specs.Launch use StartCode
 from Rattle.runtime.specs.Routines use
     FillsTables, Hole, MapCode, RemapCode, ReportCode, SpawnCode, StartProcessCode, UnmapCode,
@@ -91,9 +93,6 @@ HasProcess = HasNamed "start_process" StartProcessCode
 -- A `struct sigaction` whose handler is `SIG_IGN`. It lies among the code, which never changes.
 abbrev pub ignore_action : Code
 ignore_action = record { bytes = 1 ∷ replicate 31 0; relocations = [] }
-
-abbrev pub breakpoint : Code
-breakpoint = record { bytes = [ 0xCC, 0x0F, 0x0B ]; relocations = [] }
 
 -- Four words, scratch bytes, and then the space for tables.
 abbrev pub IsSettings : (tables : ℕ) → Definition → Type 0

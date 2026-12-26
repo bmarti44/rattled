@@ -1,29 +1,20 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! What a program with no theorem checks before anything else. A proved one takes both for granted.
+//! What a program with no theorem checks of its processor before anything else. A proved one takes that
+//! for granted.
 
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 
-use crate::linux::{self, SYS_EXIT_GROUP, SYS_FCNTL, SYS_OPEN};
 use crate::report;
-use assembler::AluOp::{Add, And, Cmp};
-use assembler::Instruction::{Alu, Mov, MovAbs, Ud2};
-use assembler::Register::{R8, R9, R10, Rax, Rbx, Rcx, Rdi, Rdx, Rsi};
-use assembler::RelativeOp::{Jump, JumpIf, LoadAddress};
+use assembler::AluOp::{And, Cmp};
+use assembler::Instruction::{Alu, Mov, MovAbs};
+use assembler::Register::{R8, R9, Rax, Rbx, Rcx, Rdx};
+use assembler::RelativeOp::{Jump, JumpIf};
 use assembler::Source::{Imm, Reg};
 use assembler::{Assembler, Condition, Label, Register};
 use object::Code;
-
-/// The status that glibc's loader has too if it can't start a program.
-const CANNOT_START: i32 = 127;
-
-const F_GETFD: i32 = 1;
-
-const EBADF: i32 = 9;
-
-const O_RDWR: i32 = 2;
 
 /// Of x86-64-v3, the parts that the compiler's code uses, in `ecx` of leaf 1: SSSE3, FMA, SSE4.1,
 /// SSE4.2, POPCNT, OSXSAVE and AVX. It uses no SSE3, CMPXCHG16B, MOVBE, F16C or LAHF.
@@ -73,51 +64,7 @@ pub fn check_processor(asm: &mut Assembler)
 
     asm.bind(missing);
     let line = b"this program needs a processor with AVX2 and the rest of x86-64-v3, and a system that enables them\n";
-    report::say(asm, line, &exit());
-    asm.bind(done);
-}
-
-/// Opens `/dev/null` for each standard descriptor that is closed, as Rust does, so that no file of the
-/// program's gets its number. All lower ones are open by then, so Linux picks that one.
-///
-/// This uses no stack, and keeps `rbx` and `rdx`.
-pub fn open_descriptors(asm: &mut Assembler)
-    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
-{
-    let is_open = asm.new_label();
-    let to_is_open = is_open.label();
-    let failed = asm.new_label();
-    let to_failed = failed.label();
-    let path = asm.new_label();
-    let to_path = path.label();
-    let done = asm.new_label();
-    let to_done = done.label();
-
-    asm.emit(Mov(Rdi, Imm(0)));
-    let next = asm.label_here();
-    asm.emit(Mov(Rsi, Imm(F_GETFD)));
-    linux::call(asm, SYS_FCNTL);
-    asm.emit(Alu(Cmp, Rax, Imm(-EBADF)));
-    asm.jump(JumpIf(Condition::NotEqual), to_is_open);
-
-    asm.emit(Mov(R10, Reg(Rdi)));
-    asm.jump(LoadAddress(Rdi), to_path);
-    asm.emit(Mov(Rsi, Imm(O_RDWR)));
-    linux::call(asm, SYS_OPEN);
-    linux::jump_if_failed(asm, to_failed);
-    asm.emit(Mov(Rdi, Reg(R10)));
-
-    asm.bind(is_open);
-    asm.emit(Alu(Add, Rdi, Imm(1)));
-    asm.emit(Alu(Cmp, Rdi, Imm(3)));
-    asm.jump(JumpIf(Condition::NotEqual), next);
-    asm.jump(Jump, to_done);
-
-    asm.bind(failed);
-    let line = b"this program can't open /dev/null in place of a closed standard descriptor\n";
-    report::say(asm, line, &exit());
-    asm.bind(path);
-    asm.append(&Code::new(b"/dev/null\0".to_vec(), Vec::new()));
+    report::say(asm, line, &report::exit());
     asm.bind(done);
 }
 
@@ -146,14 +93,4 @@ fn xgetbv(asm: &mut Assembler)
 {
     asm.emit(Mov(Rcx, Imm(0)));
     asm.append(&Code::new(vec![0x0f, 0x01, 0xd0], Vec::new()));
-}
-
-fn exit() -> Code
-    ensures { length result.bytes ≤ 64 }
-{
-    let mut asm = Assembler::new();
-    asm.emit(Mov(Rdi, Imm(CANNOT_START)));
-    linux::call(&mut asm, SYS_EXIT_GROUP);
-    asm.emit(Ud2);
-    asm.finish_short()
 }

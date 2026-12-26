@@ -1,7 +1,9 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Kernel` is new.
 
 pub mod Inputs
+pub mod Kernel
 pub mod Launch
 pub mod Object
 pub mod Routines
