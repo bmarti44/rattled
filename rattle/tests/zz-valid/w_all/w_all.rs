@@ -1,3 +1,4 @@
+#![allow(unproved_code)]
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 use std::cell::Cell;
