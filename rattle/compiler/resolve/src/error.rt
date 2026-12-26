@@ -518,8 +518,7 @@ impl NoValue {
             NoValue::Module => "a module, not a value",
             NoValue::Struct =>
                 "a struct, not a value; write its fields in braces, or to make one, call a function such as `default()` if it has that",
-            NoValue::PrivateStruct =>
-                "a struct with a field that is private here; to make one, call a function such as `default()` if it has that",
+            NoValue::PrivateStruct => "a struct with a field that is private here",
             NoValue::Enum => "an enum, not a value; write one of its variants",
             NoValue::Variant => "a variant with named fields, not a value; write those in braces",
             NoValue::Trait => "a trait, not a value",
