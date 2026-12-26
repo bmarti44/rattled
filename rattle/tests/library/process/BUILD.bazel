@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the output of `variables` names the target.
 
 load("//tests:defs.bzl", "PANICKED", "program_test")
 
@@ -26,7 +27,10 @@ program_test(
 program_test(
     name = "variables",
     srcs = ["variables.rs"],
-    output = "variables.stdout",
+    output = select({
+        "//targets:arm64": "variables.arm64.stdout",
+        "//conditions:default": "variables.stdout",
+    }),
     root = "variables.rs",
     deps = ["//library/std"],
 )
