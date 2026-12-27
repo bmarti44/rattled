@@ -1,0 +1,381 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How macOS answers the runtime's own calls, how it starts a program, and what else of the runtime's code is
+//! this target's. The words are from roscopeco's port.
+//!
+//! **The runtime makes the calls of x86-64 Linux, and this file says how macOS gives each one.** macOS keeps its
+//! kernel's numbers to itself, and changes them. So a program reaches the kernel through the functions of
+//! libSystem, whose addresses macOS's loader writes in a table as the process starts. The table is at
+//! `Marker::LocalsEnd`, the first page after the program's own, with a slot for each name in `calls.rt`.
+//!
+//! libSystem's functions run on the stack that macOS gave the thread, at SP, which a program never uses. The
+//! program's stack is at X4.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends };
+ghost { from Rattle.assembler.specs.Encoding use code_bytes };
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { use Rattle.runtime.specs.Kernel as spec };
+
+pub use crate::calls::IMPORTS;
+use crate::linux::{
+    SYS_EXIT, SYS_EXIT_GROUP, SYS_FCNTL, SYS_GETRLIMIT, SYS_MADVISE, SYS_MMAP, SYS_MREMAP, SYS_MUNMAP, SYS_OPEN,
+    SYS_PWRITEV2, SYS_RT_SIGACTION, SYS_SCHED_YIELD, SYS_WRITE,
+};
+use crate::at;
+use assembler::AluOp::Cmp;
+use assembler::Instruction::{Alu, Mov, Store};
+use assembler::Register::{R8, R9, R10, R11, Rax, Rdx, Rsi};
+use assembler::RelativeOp::{Jump, JumpIf, LoadAddress};
+use assembler::Source::{Imm, Mem, Reg};
+use assembler::{Assembler, Condition, Width};
+use object::{Code, Marker, Symbol};
+
+/// Its name, as `--version` says it.
+pub const TARGET: &str = "aarch64-macos";
+
+/// A page has two to this many bytes. The target's `page_size` says the same.
+pub const PAGE_BITS: u8 = 14;
+
+/// No program may have foreign code yet, whose calling convention is another here.
+pub const HAS_FOREIGN_CODE: bool = false;
+
+/// Whether the processor may have x86-64's AVX-512.
+pub const HAS_AVX512: bool = false;
+
+/// Whether the machine code of an `asm fn`, which is x86-64's, runs here.
+pub const HAS_ASM_FN: bool = false;
+
+/// Whether a theorem can cover a whole executable here.
+pub const HAS_VERDICT: bool = false;
+
+// The slots of the runtime's own functions, in the order of `IMPORTS`.
+const ERROR: u16 = 0;
+
+const EXIT: u16 = 1;
+
+const WRITE: u16 = 2;
+
+const OPEN: u16 = 3;
+
+const FCNTL: u16 = 4;
+
+const SIGNAL: u16 = 5;
+
+const GETRLIMIT: u16 = 6;
+
+const MMAP: u16 = 7;
+
+const MUNMAP: u16 = 8;
+
+pub const MPROTECT: u16 = 9;
+
+const SCHED_YIELD: u16 = 10;
+
+pub const PTHREAD_SELF: u16 = 15;
+
+pub const STACK_ADDRESS: u16 = 16;
+
+pub const STACK_SIZE: u16 = 17;
+
+const PTHREAD_CREATE: u16 = 18;
+
+const PTHREAD_DETACH: u16 = 19;
+
+const PTHREAD_EXIT: u16 = 20;
+
+const SIGMASK: u16 = 21;
+
+/// What a function's result is in C, and how it says that it failed.
+#[derive(Clone, Copy)]
+pub enum Answer {
+    /// 64 bits, and -1 with the error's number in `errno`.
+    Long,
+    /// The same with 32 bits. A function may leave anything in the register's upper half.
+    Int,
+    /// It can't fail, or doesn't return, or nobody asks.
+    Any,
+}
+
+/// Stores X1 to X10, X12 to X15, X30 and the flags below SP. The runtime keeps those, and a C function may not. It
+/// is one register a word, since the proofs' model of ARM64 has no pairs, and no `add` or `sub` of SP: the first
+/// store moves SP, and the last load moves it back.
+const SAVE: &[u32] = &[
+    0xF818_0FE2, // str x2, [sp, #-128]!
+    0xF900_07E3, // str x3, [sp, #8]
+    0xF900_0BE4, // str x4, [sp, #16]
+    0xF900_0FE5, // str x5, [sp, #24]
+    0xF900_13E6, // str x6, [sp, #32]
+    0xF900_17E7, // str x7, [sp, #40]
+    0xF900_1BE8, // str x8, [sp, #48]
+    0xF900_1FE9, // str x9, [sp, #56]
+    0xF900_23EA, // str x10, [sp, #64]
+    0xF900_27EC, // str x12, [sp, #72]
+    0xF900_2BED, // str x13, [sp, #80]
+    0xF900_2FEE, // str x14, [sp, #88]
+    0xF900_33EF, // str x15, [sp, #96]
+    0xF900_37FE, // str x30, [sp, #104]
+    0xD53B_4210, // mrs x16, nzcv
+    0xF900_3BF0, // str x16, [sp, #112]
+    0xF900_3FE1, // str x1, [sp, #120]
+];
+
+/// `rdi`, `rsi`, `r10`, `r8` and `r9` to C's first, second, fourth, fifth and sixth. `rdx` is the third already.
+const ARGUMENTS: &[u32] = &[
+    0xAA07_03E0, // mov x0, x7
+    0xAA06_03E1, // mov x1, x6
+    0xAA0A_03E3, // mov x3, x10
+    0xAA08_03E4, // mov x4, x8
+    0xAA09_03E5, // mov x5, x9
+];
+
+const RESTORE: &[u32] = &[
+    0xF940_3BF0, // ldr x16, [sp, #112]
+    0xD51B_4210, // msr nzcv, x16
+    0xF940_3FE1, // ldr x1, [sp, #120]
+    0xF940_07E3, // ldr x3, [sp, #8]
+    0xF940_0BE4, // ldr x4, [sp, #16]
+    0xF940_0FE5, // ldr x5, [sp, #24]
+    0xF940_13E6, // ldr x6, [sp, #32]
+    0xF940_17E7, // ldr x7, [sp, #40]
+    0xF940_1BE8, // ldr x8, [sp, #48]
+    0xF940_1FE9, // ldr x9, [sp, #56]
+    0xF940_23EA, // ldr x10, [sp, #64]
+    0xF940_27EC, // ldr x12, [sp, #72]
+    0xF940_2BED, // ldr x13, [sp, #80]
+    0xF940_2FEE, // ldr x14, [sp, #88]
+    0xF940_33EF, // ldr x15, [sp, #96]
+    0xF940_37FE, // ldr x30, [sp, #104]
+    0xF848_07E2, // ldr x2, [sp], #128
+];
+
+/// `mov x3, #0x1002`: macOS's MAP_PRIVATE and MAP_ANON. It has no MAP_STACK.
+const PRIVATE_ANONYMOUS: &[u32] = &[0xD282_0043];
+
+/// `mov x1, #1`: `signal` takes SIG_IGN itself, where Linux takes a structure that begins with it.
+const IGNORE: &[u32] = &[0xD280_0021];
+
+/// `ldr x2, [x1, #8]`, `ldr x1, [x1]`: the only buffer of a report, for a plain `write`.
+const ONLY_BUFFER: &[u32] = &[0xF940_0422, 0xF940_0021];
+
+/// `ubfx x0, x0, #0, #8`. The backend leaves anything above a `u8`, and macOS shows a parent more than 8 bits.
+pub const ONLY_STATUS: &[u32] = &[0xD340_1C00];
+
+/// `mov x0, #-12`, which is minus ENOMEM.
+const NO_MEMORY: &[u32] = &[0x9280_0160];
+
+/// `sxtw x0, w0`
+const SIGN_EXTEND: &[u32] = &[0x9340_7C00];
+
+/// `cmn x0, #1`, then `b.ne` past the nine words that read `errno`.
+const IF_FAILED: &[u32] = &[0xB100_041F, 0x5400_0141];
+
+/// `ldrsw x0, [x0]`, `neg x0, x0`
+const READ_ERROR: &[u32] = &[0xB980_0000, 0xCB00_03E0];
+
+/// `str xzr, [sp, #-16]!`, `mov x7, sp`: where `pthread_create` puts the thread's handle.
+const ROOM_FOR_HANDLE: &[u32] = &[0xF81F_0FFF, 0x9100_03E7];
+
+/// `ldr x7, [sp], #16`, then `sxtw x0, w0` and `neg x0, x0`: unlike the others it answers with the error itself.
+const TAKE_HANDLE: &[u32] = &[0xF841_07E7, 0x9340_7C00, 0xCB00_03E0];
+
+/// `brk #1`, for a call that the runtime doesn't make here.
+const STOP: &[u32] = &[0xD420_0020];
+
+/// The arguments are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The call leaves its result in `rax`, as Linux
+/// would, and overwrites `r11`.
+///
+/// `remap` then copies, since macOS can't grow a mapping, and advice about pages does nothing.
+pub fn call(asm: &mut Assembler, number: u16)
+    ensures appends { Appends asm.old asm.new (spec.Calls number) }
+    ensures settles { SettlesWithin asm.old asm.new (96 * SIZE_FACTOR) }
+{
+    match number {
+        SYS_WRITE => call_host(asm, WRITE, &[], Answer::Long),
+        SYS_PWRITEV2 => call_host(asm, WRITE, ONLY_BUFFER, Answer::Long),
+        SYS_OPEN => call_host(asm, OPEN, &[], Answer::Int),
+        SYS_FCNTL => call_host(asm, FCNTL, &[], Answer::Int),
+        SYS_RT_SIGACTION => call_host(asm, SIGNAL, IGNORE, Answer::Any),
+        SYS_GETRLIMIT => call_host(asm, GETRLIMIT, &[], Answer::Int),
+        SYS_MMAP => call_host(asm, MMAP, PRIVATE_ANONYMOUS, Answer::Long),
+        SYS_MUNMAP => call_host(asm, MUNMAP, &[], Answer::Int),
+        SYS_SCHED_YIELD => call_host(asm, SCHED_YIELD, &[], Answer::Int),
+        SYS_EXIT_GROUP => call_host(asm, EXIT, ONLY_STATUS, Answer::Any),
+        SYS_EXIT => call_host(asm, PTHREAD_EXIT, &[], Answer::Any),
+        SYS_MREMAP => raw(asm, NO_MEMORY),
+        SYS_MADVISE => {}
+        _ => raw(asm, STOP),
+    }
+}
+
+/// Calls the function in this slot, after `changes` to its arguments.
+pub fn call_host(asm: &mut Assembler, slot: u16, changes: &[u32], answer: Answer)
+    requires { length changes.now ≤ 2 }
+    ensures appends { Appends asm.old asm.new (spec.CallsHost slot changes.now answer) }
+    ensures settles { SettlesWithin asm.old asm.new (96 * SIZE_FACTOR) }
+{
+    raw(asm, SAVE);
+    raw(asm, ARGUMENTS);
+    raw(asm, changes);
+    call_slot(asm, slot);
+    give_answer(asm, answer);
+    raw(asm, RESTORE);
+}
+
+/// Turns C's answer in X0 into Linux's, where a failure is minus the error's number.
+pub fn give_answer(asm: &mut Assembler, answer: Answer)
+    ensures appends { Appends asm.old asm.new (spec.GivesAnswer answer) }
+    ensures settles { SettlesWithin asm.old asm.new (26 * SIZE_FACTOR) }
+{
+    match answer {
+        Answer::Long => read_error_if_failed(asm),
+        Answer::Int => {
+            raw(asm, SIGN_EXTEND);
+            read_error_if_failed(asm);
+        }
+        Answer::Any => {}
+    }
+}
+
+/// `errno` counts only after a failure, since a function that succeeds may change it too.
+fn read_error_if_failed(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.ReadsErrorIfFailed }
+    ensures settles { SettlesWithin asm.old asm.new (24 * SIZE_FACTOR) }
+{
+    raw(asm, IF_FAILED);
+    call_slot(asm, ERROR);
+    raw(asm, READ_ERROR);
+}
+
+/// Loads the table's address, then `ldr x16, [x11, #8 * slot]`, `blr x16`.
+pub fn call_slot(asm: &mut Assembler, slot: u16)
+    ensures appends { Appends asm.old asm.new (spec.CallsSlot slot) }
+    ensures settles { SettlesWithin asm.old asm.new (18 * SIZE_FACTOR) }
+{
+    asm.refer(LoadAddress(R11), Symbol::Marker(Marker::LocalsEnd));
+    raw(asm, &[0xF940_0170 + slot as u32 * 1024, 0xD63F_0200]);
+}
+
+/// Words that the runtime can't say in the assembler's instructions. The comment at each says what it is.
+pub fn raw(asm: &mut Assembler, words: &[u32])
+    ensures appends { Appends asm.old asm.new (spec.Words words.now) }
+    ensures settles { SettlesWithin asm.old asm.new (4 * length words.now) }
+{
+    asm.append(&Code::new(bytes_of(words), Vec::new()));
+}
+
+/// The same words, for a file that ARM64 Linux has too.
+pub fn code(words: &[u32]) -> Code
+    ensures { length result.bytes ≡ 4 * length words.now }
+{
+    Code::new(bytes_of(words), Vec::new())
+}
+
+fn bytes_of(words: &[u32]) -> Vec<u8>
+    ensures { result ≡ code_bytes words.now }
+{
+    let mut bytes = Vec::with_capacity(words.len());
+    for word in words {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    bytes
+}
+
+/// Whether a program may make this call. macOS has all of the logic's table.
+pub fn has_call(_name: &str) -> bool {
+    true
+}
+
+/// macOS calls the program as C's `main`, with the list of arguments in X1 and that of the environment in X2. This
+/// puts in `rbx` the word before the first list, as Linux's stack has it, and the second in `r13`.
+const KEEP_LISTS: &[u32] = &[0xD100_2023, 0xAA02_03ED]; // sub x3, x1, #8; mov x13, x2
+
+/// The arguments of `pthread_sigmask(SIG_UNBLOCK, &set, NULL)`, with the set on the stack.
+const SET_OF_FAULTS: &[u32] = &[
+    0xD280_C310, // mov x16, #0x618, with bit n - 1 for SIGILL (4), SIGTRAP (5), SIGBUS (10) and SIGSEGV (11)
+    0xF81F_0FF0, // str x16, [sp, #-16]!
+    0x9100_03E6, // mov x6, sp
+    0xD280_0047, // mov x7, #2
+    0xD280_0002, // mov x2, #0
+];
+
+/// `ldr x16, [sp], #16`
+const FORGET_SET: &[u32] = &[0xF841_07F0];
+
+/// Starts a thread at the next instruction, as Linux's `clone` does. `rsi` has the end of its stack and `rdx` its
+/// region. In `rax` the thread gets 0, and the one that starts it 1 or an error. Both keep `rdx`, `r8` and `r9`.
+///
+/// `pthread_create` gives the thread a stack at SP, for libSystem's functions. It calls the code at `child` with one
+/// argument, the region, whose first words have what the thread needs till it uses its own stack.
+pub fn start_thread(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.StartsThread }
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
+{
+    let child = asm.new_label();
+    let to_child = child.label();
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    asm.emit(Store(Width::Bits64, at(Rdx, 0), R8));
+    asm.emit(Store(Width::Bits64, at(Rdx, 8), R9));
+    asm.emit(Store(Width::Bits64, at(Rdx, 16), Rsi));
+    asm.emit(Mov(R10, Reg(Rdx)));
+    asm.emit(Mov(Rsi, Imm(0)));
+    asm.jump(LoadAddress(Rdx), to_child);
+    raw(asm, ROOM_FOR_HANDLE);
+    call_host(asm, PTHREAD_CREATE, &[], Answer::Any);
+    raw(asm, TAKE_HANDLE);
+    asm.emit(Mov(Rdx, Reg(R10)));
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.jump(JumpIf(Condition::NotEqual), to_done);
+
+    // Nobody waits for it, so macOS may forget it once it has ended.
+    call_host(asm, PTHREAD_DETACH, &[], Answer::Any);
+    asm.emit(Mov(Rax, Imm(1)));
+    asm.jump(Jump, to_done);
+
+    asm.bind(child);
+    asm.emit(Mov(Rdx, Reg(Rax)));
+    asm.emit(Mov(R8, Mem(at(Rdx, 0))));
+    asm.emit(Mov(R9, Mem(at(Rdx, 8))));
+    asm.emit(Mov(Rsi, Mem(at(Rdx, 16))));
+    asm.emit(Mov(Rax, Imm(0)));
+    asm.bind(done);
+}
+
+/// The process's first instructions. A process inherits which signals are blocked. If those of a panic, an overflow
+/// and a bad access were, macOS wouldn't end the process, but run the same instruction again and again. Linux ends it
+/// all the same.
+pub fn keep_first_stack(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.KeepsFirstStack }
+    ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
+{
+    raw(asm, KEEP_LISTS);
+    raw(asm, SET_OF_FAULTS);
+    call_host(asm, SIGMASK, &[], Answer::Any);
+    raw(asm, FORGET_SET);
+}
+
+/// `brk #1` kills the process with SIGTRAP, so an overflow can't be mistaken for a panic. A word that is no
+/// instruction follows it, in case a debugger goes on.
+pub fn breakpoint() -> Code
+    ensures { result ≡ spec.breakpoint }
+{
+    Code::new(vec![0x20, 0x00, 0x20, 0xd4, 0, 0, 0, 0], Vec::new())
+}
+
+/// A line to print, which lies among the code. Zeros fill its last word, since what follows may be an
+/// instruction.
+pub fn text(line: &[u8]) -> Code
+    ensures { length result.bytes ≤ length line.now + 3 }
+{
+    let mut bytes = line.to_vec();
+    match line.len() % 4 {
+        1 => bytes.extend_from_slice(&[0, 0, 0]),
+        2 => bytes.extend_from_slice(&[0, 0]),
+        3 => bytes.push(0),
+        _ => {}
+    }
+    Code::new(bytes, Vec::new())
+}

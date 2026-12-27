@@ -1,0 +1,24 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Calls {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌
+from Rattle.assembler.specs.Lemmas.Appends use appends_nothing, ◌▸◌
+use Rattle.runtime.crate.needs {𝓁} as goal
+from Rattle.runtime.specs.Vdso use CallCode
+from std.Path use refl
+
+-- `CALLS` is the logic's table.
+pub with_start-system_calls-requires : goal.with_start-system_calls-requires-goal
+with_start-system_calls-requires known = refl
+
+pub calls-code-returns : goal.calls-code-returns-goal
+calls-code-returns known =
+    known.finish_short.ensures.meets (CallCode known.args.slot known.args.form) (
+      rw (← known.new-asm.ensures.value) (
+        known.raw.ensures.appends
+        ▸ known.change_arguments.ensures.appends
+        ▸ known.call_slot.ensures.appends
+        ▸ known.give_result.ensures.appends
+        ▸ known.raw-2.ensures.appends))

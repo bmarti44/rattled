@@ -1,0 +1,102 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The code that starts the process on macOS.
+
+from Prim.Native.Nat use min, ℕ
+from Rattle.assembler.specs.Assembler use
+    Binds, Fragment, Is, Label, RefersToLabel, RefersToSymbol, WithLabel, ◌▹◌
+from Rattle.assembler.types use
+    Above, Add, Alu, Bits64, Cmov, Cmp, Imm, Jump, JumpIf, Lea, Mem, Mov, MovAbs, NotEqual, R12, R13, Rax,
+    Rcx, Rdi, Rdx, Reg, Rsi, Rsp, Store, Sub
+from Rattle.object.types use Overflow, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.runtime.specs.Inputs use CopiesStrings, RecordsBounds
+from Rattle.runtime.specs.Kernel use CallsHost, KeepsFirstStack, Words
+from Rattle.runtime.specs.Routines use Calls, LoadsSettings, RoundsDownToPages, RunsMain, offset_from
+from Rattle.runtime.types use Any, Int
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.Bool use Bool
+from std.List use [], ◌∷◌
+
+abbrev pub max_stack : ℕ
+max_stack = 23_437_993_394_858
+
+abbrev pub FindsTop : Fragment
+FindsTop = CopiesStrings
+
+abbrev pub PicksSize : (default : ℕ) → Fragment
+PicksSize default =
+    Is (Mov Rdi (Imm (pos 3)))
+    ▹ LoadsSettings Rsi
+    ▹ Calls 97
+    ▹ Is (Mov R12 (Mem (offset_from Rsi (pos 0))))
+    ▹ Is (MovAbs R13 (min default max_stack))
+    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ Is (Cmov NotEqual R12 R13)
+    ▹ Is (MovAbs Rcx max_stack)
+    ▹ Is (Alu Cmp R12 (Reg Rcx))
+    ▹ Is (Cmov Above R12 R13)
+
+abbrev pub FindsStack : Fragment
+FindsStack =
+    CallsHost 15 [] Any
+    ▹ Is (Mov Rdi (Reg Rax))
+    ▹ CallsHost 16 [] Any
+    ▹ Is (Mov R13 (Reg Rax))
+    ▹ CallsHost 17 [] Any
+    ▹ Is (Alu Sub R13 (Reg Rax))
+
+-- 32 KiB below SP, and then a page.
+abbrev pub LeavesRoom : (reserve : ℤ) (failed : Label) → Fragment
+LeavesRoom reserve failed =
+    Words [ 0x9100_03E6, 0xD140_20C6 ]
+    ▹ RoundsDownToPages
+    ▹ Is (Lea Rdi (offset_from Rsi (negsuc 16383)))
+    ▹ Is (Lea Rcx (offset_from R13 reserve))
+    ▹ Is (Alu Add Rcx (Imm (pos 16400)))
+    ▹ Is (Alu Cmp Rcx (Reg Rdi))
+    ▹ RefersToLabel (JumpIf Above) failed
+
+abbrev pub ProtectsPage : (failed : Label) → Fragment
+ProtectsPage failed =
+    Is (Mov Rsp (Reg Rdi))
+    ▹ Is (Mov Rsi (Imm (pos 16384)))
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ CallsHost 9 [] Int
+    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf NotEqual) failed
+
+abbrev pub ClaimsStack : (reserve : ℤ) (failed : Label) → Fragment
+ClaimsStack reserve failed = FindsStack ▹ LeavesRoom reserve failed ▹ ProtectsPage failed
+
+abbrev pub RecordsSettings : (tables : ℕ) → Fragment
+RecordsSettings tables =
+    LoadsSettings Rdi
+    ▹ Is (Lea Rax (offset_from Rdi (pos 128)))
+    ▹ Is (MovAbs Rcx tables)
+    ▹ Is (Store Bits64 (offset_from Rdi (pos 0)) Rax)
+    ▹ Is (Store Bits64 (offset_from Rdi (pos 8)) Rcx)
+    ▹ Is (Store Bits64 (offset_from Rdi (pos 16)) R12)
+
+abbrev pub GivesUp : Fragment
+GivesUp = RefersToSymbol Jump (Symbols.Runtime Overflow)
+
+abbrev pub RunsProgram :
+    (has_clock : Bool) (main : Symbol) (stack tables : ℕ) (reserve : ℤ) (Fills : Fragment)
+    → Fragment
+RunsProgram _ main stack tables reserve Fills = WithLabel λ failed.
+    PicksSize stack
+    ▹ ClaimsStack reserve failed
+    ▹ RecordsSettings tables
+    ▹ RunsMain main reserve Fills
+    ▹ Binds failed
+    ▹ GivesUp
+
+abbrev pub StartCode :
+    (has_clock : Bool) (main : Symbol) (stack tables : ℕ) (reserve : ℤ) (Fills : Fragment)
+    → Fragment
+StartCode has_clock main stack tables reserve Fills =
+    KeepsFirstStack
+    ▹ FindsTop
+    ▹ RecordsBounds
+    ▹ RunsProgram has_clock main stack tables reserve Fills

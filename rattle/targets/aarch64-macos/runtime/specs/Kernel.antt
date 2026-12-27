@@ -1,0 +1,137 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How macOS answers the runtime's calls, and how it starts a program. `src/kernel.rt` says what each word is.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from Rattle.assembler.specs.Assembler use
+    Binds, Contains, Fragment, Is, Nothing, Placement, RefersToLabel, RefersToSymbol, WithLabel, ◌▹◌
+from Rattle.assembler.specs.Encoding use code_bytes
+from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
+from Rattle.assembler.types use
+    Alu, Bits64, Cmp, Imm, Jump, JumpIf, LoadAddress, Mem, Mov, NotEqual, R10, R11, R8, R9, Rax, Rdx, Reg, Rsi, Store,
+    instruction-Address as Address
+from Rattle.object.specs.Code use Code
+from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbols
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
+from RattleIntegers.Integer use pos, ℤ
+from native.Bool use eqb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The code of a call takes at most this much room.
+abbrev pub call_bytes : ℕ
+call_bytes = 96 * SIZE_FACTOR
+
+-- A page has two to this many bytes, and `page_rest` is one less than its size.
+abbrev pub page_bits : ℕ
+page_bits = 14
+
+abbrev pub page_rest : ℕ
+page_rest = 16383
+
+-- The words, which refer to nothing, and the fragment ends after them.
+abbrev pub Words : List ℕ → Fragment
+Words words at from to =
+    Contains (record { bytes = code_bytes words; relocations = [] }) at from to
+    × (to ≡ from + length (code_bytes words))
+
+-- A fragment that ends `size` bytes after it starts.
+pub record Sized (size : ℕ) (fragment : Fragment) (at : Placement) (from to : ℕ) : Type 0 where
+  pub code : fragment at from to
+  pub ends : to ≡ from + size
+
+abbrev pub save : List ℕ
+save = [
+  0xF818_0FE2, 0xF900_07E3, 0xF900_0BE4, 0xF900_0FE5, 0xF900_13E6, 0xF900_17E7, 0xF900_1BE8, 0xF900_1FE9,
+  0xF900_23EA, 0xF900_27EC, 0xF900_2BED, 0xF900_2FEE, 0xF900_33EF, 0xF900_37FE, 0xD53B_4210, 0xF900_3BF0,
+  0xF900_3FE1
+]
+
+abbrev pub arguments : List ℕ
+arguments = [ 0xAA07_03E0, 0xAA06_03E1, 0xAA0A_03E3, 0xAA08_03E4, 0xAA09_03E5 ]
+
+abbrev pub restore : List ℕ
+restore = [
+  0xF940_3BF0, 0xD51B_4210, 0xF940_3FE1, 0xF940_07E3, 0xF940_0BE4, 0xF940_0FE5, 0xF940_13E6, 0xF940_17E7,
+  0xF940_1BE8, 0xF940_1FE9, 0xF940_23EA, 0xF940_27EC, 0xF940_2BED, 0xF940_2FEE, 0xF940_33EF, 0xF940_37FE,
+  0xF848_07E2
+]
+
+-- The table's address in X11, the function's in X16, and a call of it.
+abbrev pub CallsSlot : (slot : ℕ) → Fragment
+CallsSlot slot =
+    Sized 20 (RefersToSymbol (LoadAddress R11) (Symbols.Marker LocalsEnd))
+    ▹ Words [ 0xF940_0170 + slot * 1024, 0xD63F_0200 ]
+
+abbrev pub ReadsErrorIfFailed : Fragment
+ReadsErrorIfFailed =
+    Words [ 0xB100_041F, 0x5400_0141 ] ▹ CallsSlot 0 ▹ Words [ 0xB980_0000, 0xCB00_03E0 ]
+
+abbrev pub GivesAnswer : Answer → Fragment
+GivesAnswer Long = ReadsErrorIfFailed
+GivesAnswer Int = Words [ 0x9340_7C00 ] ▹ ReadsErrorIfFailed
+GivesAnswer Any = Nothing
+
+abbrev pub CallsHost : (slot : ℕ) (changes : List ℕ) → Answer → Fragment
+CallsHost slot changes answer =
+    Words save ▹ Words arguments ▹ Words changes ▹ CallsSlot slot ▹ GivesAnswer answer ▹ Words restore
+
+-- The start of a thread's region, in `rdx`.
+abbrev pub in_region : ℤ → Address
+in_region offset = record { base = Rdx; offset = offset }
+
+-- By the number of x86-64 Linux's call.
+abbrev pub Calls : (number : ℕ) → Fragment
+Calls number =
+    cond (eqb number 1) (CallsHost 2 [] Long) (
+    cond (eqb number 328) (CallsHost 2 [ 0xF940_0422, 0xF940_0021 ] Long) (
+    cond (eqb number 2) (CallsHost 3 [] Int) (
+    cond (eqb number 72) (CallsHost 4 [] Int) (
+    cond (eqb number 13) (CallsHost 5 [ 0xD280_0021 ] Any) (
+    cond (eqb number 97) (CallsHost 6 [] Int) (
+    cond (eqb number 9) (CallsHost 7 [ 0xD282_0043 ] Long) (
+    cond (eqb number 11) (CallsHost 8 [] Int) (
+    cond (eqb number 24) (CallsHost 10 [] Int) (
+    cond (eqb number 231) (CallsHost 1 [ 0xD340_1C00 ] Any) (
+    cond (eqb number 60) (CallsHost 20 [] Any) (
+    cond (eqb number 25) (Words [ 0x9280_0160 ]) (
+    cond (eqb number 28) Nothing (
+    Words [ 0xD420_0020 ])))))))))))))
+
+abbrev pub StartsThread : Fragment
+StartsThread = WithLabel λ child. WithLabel λ done.
+    Is (Store Bits64 (in_region (pos 0)) R8)
+    ▹ Is (Store Bits64 (in_region (pos 8)) R9)
+    ▹ Is (Store Bits64 (in_region (pos 16)) Rsi)
+    ▹ Is (Mov R10 (Reg Rdx))
+    ▹ Is (Mov Rsi (Imm (pos 0)))
+    ▹ RefersToLabel (LoadAddress Rdx) child
+    ▹ Words [ 0xF81F_0FFF, 0x9100_03E7 ]
+    ▹ CallsHost 18 [] Any
+    ▹ Words [ 0xF841_07E7, 0x9340_7C00, 0xCB00_03E0 ]
+    ▹ Is (Mov Rdx (Reg R10))
+    ▹ Is (Alu Cmp Rax (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf NotEqual) done
+    ▹ CallsHost 19 [] Any
+    ▹ Is (Mov Rax (Imm (pos 1)))
+    ▹ RefersToLabel Jump done
+    ▹ Binds child
+    ▹ Is (Mov Rdx (Reg Rax))
+    ▹ Is (Mov R8 (Mem (in_region (pos 0))))
+    ▹ Is (Mov R9 (Mem (in_region (pos 8))))
+    ▹ Is (Mov Rsi (Mem (in_region (pos 16))))
+    ▹ Is (Mov Rax (Imm (pos 0)))
+    ▹ Binds done
+
+abbrev pub KeepsFirstStack : Fragment
+KeepsFirstStack =
+    Words [ 0xD100_2023, 0xAA02_03ED ]
+    ▹ Words [ 0xD280_C310, 0xF81F_0FF0, 0x9100_03E6, 0xD280_0047, 0xD280_0002 ]
+    ▹ CallsHost 21 [] Any
+    ▹ Words [ 0xF841_07F0 ]
+
+abbrev pub breakpoint : Code
+breakpoint = record { bytes = [ 0x20, 0x00, 0x20, 0xD4, 0, 0, 0, 0 ]; relocations = [] }

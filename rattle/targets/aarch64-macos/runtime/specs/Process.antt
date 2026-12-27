@@ -1,0 +1,139 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The code that starts another process, with macOS's `posix_spawn`. `src/process.rt` says what each number is.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Binds, Fragment, Is, Label, RefersToLabel, WithLabel, ◌▹◌
+from Rattle.assembler.types use
+    Add, Alu, Bits32, Bits64, Cmp, Equal, Imm, Jump, JumpIf, Lea, Load, Mem, Mov, NotEqual, R10, R12, R13, R14,
+    R8, R9, Rax, Rbx, Rdi, Rdx, Reg, Ret, Rsi, Store, Sub, instruction-Address as Address,
+    instruction-Register as Register
+from Rattle.runtime.specs.Kernel use CallsHost, Words
+from Rattle.runtime.specs.Routines use Calls, JumpsIfFailed, offset_from
+from Rattle.runtime.types use Any
+from RattleIntegers.Integer use pos, ℤ
+from std.List use [], ◌∷◌
+
+-- `rbx` has the block's address, and `r14` the frame's.
+abbrev pub LoadsWord : Register → (offset : ℤ) → Fragment
+LoadsWord register offset = Is (Mov register (Mem (offset_from Rbx offset)))
+
+abbrev pub in_frame : ℤ → Address
+in_frame = offset_from R14
+
+abbrev pub CallsChecked : (slot : ℕ) (failed : Label) → Fragment
+CallsChecked slot failed =
+    CallsHost slot [] Any ▹ Words [ 0x9340_7C00, 0xCB00_03E0 ] ▹ JumpsIfFailed failed
+
+abbrev pub SetsSignals : (failed : Label) → Fragment
+SetsSignals failed =
+    Is (Lea Rdi (in_frame (pos 8)))
+    ▹ Is (Mov Rsi (Imm (pos 0x400C)))
+    ▹ CallsChecked 88 failed
+    ▹ Is (Lea Rsi (in_frame (pos 24)))
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ Is (Store Bits64 (offset_from Rsi (pos 0)) Rdx)
+    ▹ CallsChecked 89 failed
+    ▹ Is (Mov Rdx (Imm (pos 0x1000)))
+    ▹ Is (Store Bits64 (offset_from Rsi (pos 0)) Rdx)
+    ▹ CallsChecked 90 failed
+
+abbrev pub CopiesDescriptors : (failed : Label) → Fragment
+CopiesDescriptors failed = WithLabel λ next. WithLabel λ done.
+    LoadsWord R12 (pos 32)
+    ▹ LoadsWord R13 (pos 40)
+    ▹ Is (Lea Rdi (in_frame (pos 0)))
+    ▹ Binds next
+    ▹ Is (Alu Cmp R13 (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ Is (Mov Rsi (Mem (offset_from R12 (pos 0))))
+    ▹ Is (Mov Rdx (Mem (offset_from R12 (pos 8))))
+    ▹ CallsChecked 93 failed
+    ▹ Is (Alu Add R12 (Imm (pos 16)))
+    ▹ Is (Alu Sub R13 (Imm (pos 1)))
+    ▹ RefersToLabel Jump next
+    ▹ Binds done
+
+-- Goes to `own` if no pair replaces the descriptor in `r12`, and to `done` if one does.
+abbrev pub LooksForPair : (own done : Label) → Fragment
+LooksForPair own done = WithLabel λ next_pair.
+    LoadsWord Rdx (pos 32)
+    ▹ LoadsWord R8 (pos 40)
+    ▹ Binds next_pair
+    ▹ Is (Alu Cmp R8 (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) own
+    ▹ Is (Mov Rsi (Mem (offset_from Rdx (pos 8))))
+    ▹ Is (Alu Cmp Rsi (Reg R12))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ Is (Alu Add Rdx (Imm (pos 16)))
+    ▹ Is (Alu Sub R8 (Imm (pos 1)))
+    ▹ RefersToLabel Jump next_pair
+
+abbrev pub KeepsIfOpen : (done failed : Label) → Fragment
+KeepsIfOpen done failed =
+    Is (Mov Rdi (Reg R12))
+    ▹ Is (Mov Rsi (Imm (pos 1)))
+    ▹ Calls 72
+    ▹ JumpsIfFailed done
+    ▹ Is (Lea Rdi (in_frame (pos 0)))
+    ▹ Is (Mov Rsi (Reg R12))
+    ▹ CallsChecked 94 failed
+
+abbrev pub KeepsStandard : (failed : Label) → Fragment
+KeepsStandard failed = WithLabel λ own. WithLabel λ done. WithLabel λ next.
+    Is (Mov R12 (Imm (pos 0)))
+    ▹ Binds next
+    ▹ LooksForPair own done
+    ▹ Binds own
+    ▹ KeepsIfOpen done failed
+    ▹ Binds done
+    ▹ Is (Alu Add R12 (Imm (pos 1)))
+    ▹ Is (Alu Cmp R12 (Imm (pos 3)))
+    ▹ RefersToLabel (JumpIf NotEqual) next
+
+abbrev pub EntersFolder : (failed : Label) → Fragment
+EntersFolder failed = WithLabel λ done.
+    LoadsWord Rsi (pos 24)
+    ▹ Is (Alu Cmp Rsi (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ Is (Lea Rdi (in_frame (pos 0)))
+    ▹ CallsChecked 95 failed
+    ▹ Binds done
+
+abbrev pub Spawns : (failed : Label) → Fragment
+Spawns failed =
+    Is (Lea Rdi (in_frame (pos 16)))
+    ▹ LoadsWord Rsi (pos 0)
+    ▹ Is (Lea Rdx (in_frame (pos 0)))
+    ▹ Is (Lea R10 (in_frame (pos 8)))
+    ▹ LoadsWord R8 (pos 8)
+    ▹ LoadsWord R9 (pos 16)
+    ▹ CallsChecked 85 failed
+    ▹ Is (Load Rax Bits32 (in_frame (pos 16)))
+
+-- Destroys the object at this offset, and keeps the answer.
+abbrev pub Forgets : (offset : ℤ) (slot : ℕ) → Fragment
+Forgets offset slot =
+    Is (Mov R12 (Reg Rax)) ▹ Is (Lea Rdi (in_frame offset)) ▹ CallsHost slot [] Any ▹ Is (Mov Rax (Reg R12))
+
+abbrev pub StartProcessCode : Fragment
+StartProcessCode = WithLabel λ no_attributes. WithLabel λ no_actions. WithLabel λ failed.
+    (Words [ 0xF81C_0FFF, 0xF900_13E3, 0xF900_17EC, 0xF900_1BED, 0xF900_1FEE, 0x9100_03EE ]
+      ▹ Is (Mov Rbx (Reg Rdi))
+      ▹ Is (Lea Rdi (in_frame (pos 8)))
+      ▹ CallsChecked 86 no_attributes
+      ▹ Is (Lea Rdi (in_frame (pos 0)))
+      ▹ CallsChecked 91 no_actions)
+    ▹ SetsSignals failed
+    ▹ CopiesDescriptors failed
+    ▹ KeepsStandard failed
+    ▹ EntersFolder failed
+    ▹ Spawns failed
+    ▹ Binds failed
+    ▹ Forgets (pos 0) 92
+    ▹ Binds no_actions
+    ▹ Forgets (pos 8) 87
+    ▹ Binds no_attributes
+    ▹ Words [ 0xF940_13E3, 0xF940_17EC, 0xF940_1BED, 0xF940_1FEE, 0xF844_07F0 ]
+    ▹ Is Ret

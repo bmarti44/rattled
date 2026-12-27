@@ -1,0 +1,59 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A program's calls on macOS, and reading a clock, which is a call like any other.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Assembler use Fragment, Nothing, ◌▹◌
+from Rattle.runtime.specs.Kernel use CallsSlot, GivesAnswer, Words
+from Rattle.runtime.types use Int, Long
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub TriesClock : Fragment
+TriesClock = Nothing
+
+abbrev pub RecordsClock : Fragment
+RecordsClock = Nothing
+
+-- `src/calls.rt` says what each word is, and what the forms are.
+abbrev pub enter : List ℕ
+enter = [
+  0xF81A_0FF0, 0xF900_13E3, 0xF900_17E4, 0xF900_1BE5, 0xF900_1FEC, 0xF900_23ED, 0xF900_27EE, 0xF900_2BEF,
+  0xAA01_03E3, 0xAA07_03E0, 0xAA06_03E1, 0xAA08_03E4, 0xAA09_03E5
+]
+
+abbrev pub leave : List ℕ
+leave = [
+  0xF940_13E3, 0xF940_17E4, 0xF940_1BE5, 0xF940_1FEC, 0xF940_23ED, 0xF940_27EE, 0xF940_2BEF, 0xF846_07F0,
+  0xF840_849E, 0xD65F_03C0
+]
+
+abbrev pub copy_header : List ℕ
+copy_header = [
+  0xF900_2FE1, 0xF940_0023, 0xF900_0FE3, 0xF81D_0FE3, 0xF940_0423, 0xF900_07E3, 0xF940_0823, 0xF900_0BE3,
+  0xF940_0C23, 0xF900_0FE3, 0xF940_1023, 0xF900_13E3, 0xF940_1423, 0xF900_17E3, 0x9100_03E1
+]
+
+abbrev pub give_sizes : List ℕ
+give_sizes = [
+  0xF940_07E3, 0xF940_17E4, 0xF843_07F0, 0xB100_041F, 0x5400_00E0, 0xF940_2FE5, 0xF900_14A4, 0xF940_0FE4,
+  0xF100_009F, 0x5400_0040, 0xB900_08A3
+]
+
+abbrev pub ChangesArguments : (form : ℕ) → Fragment
+ChangesArguments form =
+    cond (eqb form 3) (Words [ 0xF900_03E2, 0xF900_07E3 ]) (
+    cond (eqb form 4) (Words [ 0xF900_03E3, 0xF900_07E4 ]) (
+    cond (eqb form 5) (Words copy_header) (
+    cond (eqb form 6) (Words [ 0xD340_1C00 ]) Nothing)))
+
+abbrev pub Returns : (form : ℕ) → Fragment
+Returns form =
+    cond (eqb form 0) (GivesAnswer Long) (
+    cond (eqb form 2) (Words [ 0x2A00_03E0 ]) (
+    cond (eqb form 5) (Words give_sizes ▹ GivesAnswer Long) (GivesAnswer Int)))
+
+abbrev pub CallCode : (slot form : ℕ) → Fragment
+CallCode slot form = Words enter ▹ ChangesArguments form ▹ CallsSlot slot ▹ Returns form ▹ Words leave

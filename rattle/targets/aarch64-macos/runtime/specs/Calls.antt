@@ -1,0 +1,90 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls that a program may make on macOS, and what a routine has for each of them: the slot of libSystem's function
+-- and the form of the call. The proof compares `CALLS` in `src/calls.rt` with this.
+
+from Prim.Native.Nat use suc, ℕ
+from Prim.Native.String use String
+from Rattle.base.specs.Text use Text
+from RattleCallTable.Linux.External.Signature use Result
+from RattleLemmas.Text use codes
+from RattleLinux.Translation use Kind
+from RattleMacos.Calls use Row, Test, every_row
+from RattleMacos.SystemCalls use same_name
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+
+abbrev pub Entry : Type 0
+Entry = Row
+
+-- The runtime makes `exit` itself, of `_exit`.
+abbrev exit_row : Row
+exit_row = record {
+  name = "exit";
+  symbol = "_exit";
+  fixed = none;
+  result = Result.zero;
+  kinds = [ Kind.narrow ];
+  test = Test.anything;
+}
+
+abbrev pub allowed : List Entry
+allowed = every_row ++ [ exit_row ]
+
+-- ## The slots
+
+-- What `src/kernel.rt` calls, in the order of its slots.
+abbrev own_functions : List String
+own_functions = [
+  "__error", "_exit", "write$NOCANCEL", "open$NOCANCEL", "fcntl$NOCANCEL", "signal", "getrlimit", "mmap", "munmap",
+  "mprotect", "sched_yield", "os_sync_wait_on_address", "os_sync_wait_on_address_with_timeout",
+  "os_sync_wake_by_address_any", "os_sync_wake_by_address_all", "pthread_self", "pthread_get_stackaddr_np",
+  "pthread_get_stacksize_np", "pthread_create", "pthread_detach", "pthread_exit", "pthread_sigmask"
+]
+
+-- What `src/process.rt` calls.
+abbrev spawning_functions : List String
+spawning_functions = [
+  "posix_spawn", "posix_spawnattr_init", "posix_spawnattr_destroy", "posix_spawnattr_setflags",
+  "posix_spawnattr_setsigmask", "posix_spawnattr_setsigdefault", "posix_spawn_file_actions_init",
+  "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addinherit_np",
+  "posix_spawn_file_actions_addchdir_np"
+]
+
+abbrev pub has_name : List String → String → Bool
+has_name [] _ = false
+has_name (first ∷ rest) name = cond (same_name first name) true (has_name rest name)
+
+-- Adds the function of each row that isn't there yet.
+abbrev pub with_functions : (names : List String) → List Row → List String
+with_functions names [] = names
+with_functions names (row ∷ rest) =
+    with_functions (cond (has_name names row.symbol) names (names ++ [ row.symbol ])) rest
+
+-- The functions that each program names, by their slots.
+abbrev pub imports : List String
+imports = with_functions own_functions every_row ++ spawning_functions
+
+abbrev pub slot_in : List String → String → ℕ
+slot_in [] _ = 0
+slot_in (first ∷ rest) name = cond (same_name first name) 0 (suc (slot_in rest name))
+
+-- ## The forms
+
+abbrev form_of_result : Result → ℕ
+form_of_result Result.wide = 0
+form_of_result Result.unsigned = 2
+form_of_result _ = 1
+
+-- `src/calls.rt` says what each one is.
+abbrev pub form_of : Row → ℕ
+form_of row = cond (same_name row.name "recvmsg") 5 (cond (same_name row.name "exit") 6 (elim row.fixed [
+  | none ↦ form_of_result row.result
+  | some count ↦ cond (eqb count 2) 3 4
+]))
+
+abbrev pub routine_for : Entry → Text × ℕ × ℕ
+routine_for row = (codes row.name, slot_in imports row.symbol, form_of row)

@@ -1,0 +1,49 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The code that sleeps and wakes, with macOS's functions.
+
+from Rattle.assembler.specs.Assembler use Binds, Fragment, Is, RefersToLabel, WithLabel, ◌▹◌
+from Rattle.assembler.types use
+    Alu, Bits32, Bits8, Cmp, Equal, Imm, JumpIf, Mov, R10, R8, R9, Rcx, Rdx, Reg, Ret, Rsi, ZeroExtend
+from Rattle.runtime.specs.Kernel use CallsHost
+from Rattle.runtime.types use Any
+from RattleIntegers.Integer use pos
+from std.List use []
+
+abbrev pub WaitCode : Fragment
+WaitCode = WithLabel λ sleep. WithLabel λ no_time.
+    Is (ZeroExtend Rsi Bits32)
+    ▹ Is (Mov R10 (Imm (pos 0)))
+    ▹ Is (ZeroExtend Rdx Bits8)
+    ▹ Is (Alu Cmp Rdx (Imm (pos 0)))
+    ▹ Is (Mov Rdx (Imm (pos 4)))
+    ▹ RefersToLabel (JumpIf Equal) sleep
+    ▹ Is (Alu Cmp Rcx (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) no_time
+    ▹ Is (Mov R8 (Imm (pos 32)))
+    ▹ Is (Mov R9 (Reg Rcx))
+    ▹ CallsHost 12 [] Any
+    ▹ Is Ret
+    ▹ Binds sleep
+    ▹ CallsHost 11 [] Any
+    ▹ Is Ret
+    ▹ Binds no_time
+    ▹ CallsHost 10 [] Any
+    ▹ Is Ret
+
+abbrev pub WakeCode : Fragment
+WakeCode = WithLabel λ one. WithLabel λ done.
+    Is (ZeroExtend Rsi Bits32)
+    ▹ Is (Alu Cmp Rsi (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) done
+    ▹ Is (Alu Cmp Rsi (Imm (pos 1)))
+    ▹ Is (Mov Rsi (Imm (pos 4)))
+    ▹ Is (Mov Rdx (Imm (pos 0)))
+    ▹ RefersToLabel (JumpIf Equal) one
+    ▹ CallsHost 14 [] Any
+    ▹ Is Ret
+    ▹ Binds one
+    ▹ CallsHost 13 [] Any
+    ▹ Binds done
+    ▹ Is Ret

@@ -1,0 +1,14 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each Mac that runs macOS 15 on ARM64 has what the compiler's code needs, so there is nothing to check.
+
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+
+use crate::Starter;
+use assembler::Assembler;
+
+pub fn check_processor(_asm: &mut Assembler, _starter: Starter)
+    ensures settles { SettlesWithin _asm.old _asm.new 0 }
+{
+}

@@ -5,6 +5,12 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:proofs.bzl", "rattle_logic")
 
+# The table of the calls that a program may make on macOS. Linux's is in the common logic.
+_MACOS = select({
+    "//targets:macos": {"//logic/macos/calls": "RattleMacos"},
+    "//conditions:default": {},
+})
+
 rattle_logic(
     name = "front_logic",
     tags = ["manual"],
@@ -21,7 +27,7 @@ rattle_logic(
         "//compiler/backend/abi/tables/cache": "RattleTableCache",
         "//compiler/base/lists": "RattleLists",
         "//compiler/lemmas": "RattleLemmas",
-    },
+    } | _MACOS,
     visibility = ["//visibility:public"],
 )
 
@@ -55,7 +61,7 @@ rattle_logic(
     libraries = select({
         "//targets:arm64": _BACKEND | {"//targets/cpu/arm64/model": "Arm64"},
         "//conditions:default": _BACKEND,
-    }),
+    }) | _MACOS,
     visibility = ["//visibility:public"],
 )
 
@@ -92,7 +98,7 @@ rattle_logic(
         "//compiler/backend/refinement/model/execution": "RattleX86Execution",
         "//compiler/backend/refinement/model/instructions": "RattleX86Instructions",
         "//compiler/backend/refinement/model/process": "RattleX86Process",
-    },
+    } | _MACOS,
     visibility = ["//visibility:public"],
 )
 

@@ -1,0 +1,355 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The functions of libSystem that a program names, and the routines through which it calls them. The words are
+//! from roscopeco's port. The proof checks `CALLS` against the logic's table.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
+ghost { from Rattle.assembler.specs.Labels use SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { use Rattle.runtime.specs.Vdso as spec };
+
+use crate::kernel::{Answer, ONLY_STATUS, call_slot, give_answer, raw};
+use assembler::Assembler;
+use object::Code;
+
+/// The functions that a program's file asks macOS for, without C's leading `_`, in the order of their slots. The
+/// runtime's own come first, and `kernel.rt` has their numbers. Those of `process.rt` come last. Each program names
+/// all of them, so that a slot is known before the program is.
+pub const IMPORTS: &[&str] = &[
+    "__error",
+    "_exit",
+    "write$NOCANCEL",
+    "open$NOCANCEL",
+    "fcntl$NOCANCEL",
+    "signal",
+    "getrlimit",
+    "mmap",
+    "munmap",
+    "mprotect",
+    "sched_yield",
+    "os_sync_wait_on_address",
+    "os_sync_wait_on_address_with_timeout",
+    "os_sync_wake_by_address_any",
+    "os_sync_wake_by_address_all",
+    "pthread_self",
+    "pthread_get_stackaddr_np",
+    "pthread_get_stacksize_np",
+    "pthread_create",
+    "pthread_detach",
+    "pthread_exit",
+    "pthread_sigmask",
+    "read",
+    "write",
+    "pread",
+    "pwrite",
+    "openat",
+    "close",
+    "lseek",
+    "fstat",
+    "fstatat",
+    "fsync",
+    "ftruncate",
+    "flock",
+    "fchmod",
+    "fchmodat",
+    "fchown",
+    "fchownat",
+    "futimens",
+    "utimensat",
+    "mkdirat",
+    "unlinkat",
+    "renameat",
+    "renameatx_np",
+    "linkat",
+    "symlinkat",
+    "readlinkat",
+    "fchdir",
+    "chdir",
+    "getattrlistbulk",
+    "fcntl",
+    "ioctl",
+    "pipe",
+    "poll",
+    "kqueue",
+    "kevent",
+    "socket",
+    "socketpair",
+    "bind",
+    "connect",
+    "listen",
+    "accept",
+    "getsockname",
+    "getpeername",
+    "shutdown",
+    "recvfrom",
+    "sendto",
+    "getsockopt",
+    "setsockopt",
+    "getentropy",
+    "clock_gettime",
+    "nanosleep",
+    "getpid",
+    "getuid",
+    "sysconf",
+    "proc_pidpath",
+    "waitpid",
+    "kill",
+    "sigprocmask",
+    "readv",
+    "writev",
+    "preadv",
+    "pwritev",
+    "sendmsg",
+    "recvmsg",
+    "posix_spawn",
+    "posix_spawnattr_init",
+    "posix_spawnattr_destroy",
+    "posix_spawnattr_setflags",
+    "posix_spawnattr_setsigmask",
+    "posix_spawnattr_setsigdefault",
+    "posix_spawn_file_actions_init",
+    "posix_spawn_file_actions_destroy",
+    "posix_spawn_file_actions_adddup2",
+    "posix_spawn_file_actions_addinherit_np",
+    "posix_spawn_file_actions_addchdir_np",
+];
+
+// How a routine passes its arguments, and what C says of the result.
+const LONG: u8 = 0;
+
+const INT: u8 = 1;
+
+/// It can't fail, and any number is an answer.
+const UNSIGNED: u8 = 2;
+
+/// C declares the function with `...` after two arguments, and Apple's convention has the rest on the stack.
+const INT_AFTER_TWO: u8 = 3;
+
+const INT_AFTER_THREE: u8 = 4;
+
+/// `recvmsg` answers as `LONG` does. macOS writes the whole header back as the call ends, and so undoes what another
+/// thread wrote into it meanwhile. So it gets a copy, and only what it says of the message goes into the program's.
+const LONG_WITH_HEADER: u8 = 5;
+
+/// The argument is a `u8`.
+const STATUS: u8 = 6;
+
+/// What a program may call: the name that it uses, the function's slot, and the form of the routine.
+pub const CALLS: &[(&str, u16, u8)] = &[
+    ("read", 22, LONG),
+    ("write", 23, LONG),
+    ("pread", 24, LONG),
+    ("pwrite", 25, LONG),
+    ("openat", 26, INT_AFTER_THREE),
+    ("close", 27, INT),
+    ("lseek", 28, LONG),
+    ("fstat", 29, INT),
+    ("fstatat", 30, INT),
+    ("fsync", 31, INT),
+    ("ftruncate", 32, INT),
+    ("flock", 33, INT),
+    ("fchmod", 34, INT),
+    ("fchmodat", 35, INT),
+    ("fchown", 36, INT),
+    ("fchownat", 37, INT),
+    ("futimens", 38, INT),
+    ("utimensat", 39, INT),
+    ("mkdirat", 40, INT),
+    ("unlinkat", 41, INT),
+    ("renameat", 42, INT),
+    ("renameatx_np", 43, INT),
+    ("linkat", 44, INT),
+    ("symlinkat", 45, INT),
+    ("readlinkat", 46, LONG),
+    ("fchdir", 47, INT),
+    ("chdir", 48, INT),
+    ("getattrlistbulk", 49, INT),
+    ("fcntl_getfd", 50, INT_AFTER_TWO),
+    ("fcntl_setfd", 50, INT_AFTER_TWO),
+    ("fcntl_getfl", 50, INT_AFTER_TWO),
+    ("fcntl_getpath", 50, INT_AFTER_TWO),
+    ("fcntl_fullfsync", 50, INT_AFTER_TWO),
+    ("fcntl_dupfd_cloexec", 50, INT_AFTER_TWO),
+    ("ioctl_tiocgeta", 51, INT_AFTER_TWO),
+    ("ioctl_fionbio", 51, INT_AFTER_TWO),
+    ("pipe", 52, INT),
+    ("poll", 53, INT),
+    ("kqueue", 54, INT),
+    ("kevent", 55, INT),
+    ("kevent_change", 55, INT),
+    ("socket", 56, INT),
+    ("socketpair", 57, INT),
+    ("bind", 58, INT),
+    ("connect", 59, INT),
+    ("listen", 60, INT),
+    ("accept", 61, INT),
+    ("getsockname", 62, INT),
+    ("getpeername", 63, INT),
+    ("shutdown", 64, INT),
+    ("recvfrom", 65, LONG),
+    ("sendto", 66, LONG),
+    ("getsockopt_error", 67, INT),
+    ("getsockopt_broadcast", 67, INT),
+    ("getsockopt_rcvtimeo", 67, INT),
+    ("getsockopt_sndtimeo", 67, INT),
+    ("getsockopt_nodelay", 67, INT),
+    ("getsockopt_ip_ttl", 67, INT),
+    ("getsockopt_ip_multicast_ttl", 67, INT),
+    ("getsockopt_ip_multicast_loop", 67, INT),
+    ("getsockopt_ipv6_multicast_loop", 67, INT),
+    ("setsockopt_reuseaddr", 68, INT),
+    ("setsockopt_broadcast", 68, INT),
+    ("setsockopt_nosigpipe", 68, INT),
+    ("setsockopt_rcvtimeo", 68, INT),
+    ("setsockopt_sndtimeo", 68, INT),
+    ("setsockopt_nodelay", 68, INT),
+    ("setsockopt_ip_ttl", 68, INT),
+    ("setsockopt_ip_multicast_ttl", 68, INT),
+    ("setsockopt_ip_multicast_loop", 68, INT),
+    ("setsockopt_ip_add_membership", 68, INT),
+    ("setsockopt_ip_drop_membership", 68, INT),
+    ("setsockopt_ipv6_v6only", 68, INT),
+    ("setsockopt_ipv6_multicast_loop", 68, INT),
+    ("setsockopt_ipv6_add_membership", 68, INT),
+    ("setsockopt_ipv6_drop_membership", 68, INT),
+    ("getentropy", 69, INT),
+    ("clock_gettime", 70, INT),
+    ("nanosleep", 71, INT),
+    ("getpid", 72, INT),
+    ("getuid", 73, UNSIGNED),
+    ("sysconf", 74, LONG),
+    ("proc_pidpath", 75, INT),
+    ("waitpid", 76, INT),
+    ("kill_sigkill", 77, INT),
+    ("sigprocmask_block", 78, INT),
+    ("readv", 79, LONG),
+    ("writev", 80, LONG),
+    ("preadv", 81, LONG),
+    ("pwritev", 82, LONG),
+    ("sendmsg", 83, LONG),
+    ("recvmsg", 84, LONG_WITH_HEADER),
+    ("exit", 1, STATUS),
+];
+
+// A program's code has its arguments in X7, X6, X2, X1, X8 and X9, its stack at X4, and there the address to return
+// to. Apple's convention has arguments in X0 to X5, and those after C's `...` on the stack at SP. Its functions keep
+// X19 to X28 and none of ours, so a routine saves the seven that its caller counts on.
+
+/// Makes room, saves, and moves the arguments.
+const ENTER: &[u32] = &[
+    0xF81A_0FF0, // str x16, [sp, #-96]!, which only makes the room
+    0xF900_13E3, // str x3, [sp, #32]
+    0xF900_17E4, // str x4, [sp, #40]
+    0xF900_1BE5, // str x5, [sp, #48]
+    0xF900_1FEC, // str x12, [sp, #56]
+    0xF900_23ED, // str x13, [sp, #64]
+    0xF900_27EE, // str x14, [sp, #72]
+    0xF900_2BEF, // str x15, [sp, #80]
+    0xAA01_03E3, // mov x3, x1
+    0xAA07_03E0, // mov x0, x7
+    0xAA06_03E1, // mov x1, x6
+    0xAA08_03E4, // mov x4, x8
+    0xAA09_03E5, // mov x5, x9
+];
+
+/// `str x2, [sp]`, `str x3, [sp, #8]`. No function here has more than two arguments after the `...`.
+const THIRD_ON_STACK: &[u32] = &[0xF900_03E2, 0xF900_07E3];
+
+/// `str x3, [sp]`, `str x4, [sp, #8]`
+const FOURTH_ON_STACK: &[u32] = &[0xF900_03E3, 0xF900_07E4];
+
+/// The copy, on the stack of libSystem's functions. Above it stay the addresses of the program's own header and of
+/// the room for the sender's address.
+const COPY_HEADER: &[u32] = &[
+    0xF900_2FE1, // str x1, [sp, #88]
+    0xF940_0023, // ldr x3, [x1]
+    0xF900_0FE3, // str x3, [sp, #24]
+    0xF81D_0FE3, // str x3, [sp, #-48]!
+    0xF940_0423, // ldr x3, [x1, #8]
+    0xF900_07E3, // str x3, [sp, #8]
+    0xF940_0823, // ldr x3, [x1, #16]
+    0xF900_0BE3, // str x3, [sp, #16]
+    0xF940_0C23, // ldr x3, [x1, #24]
+    0xF900_0FE3, // str x3, [sp, #24]
+    0xF940_1023, // ldr x3, [x1, #32]
+    0xF900_13E3, // str x3, [sp, #32]
+    0xF940_1423, // ldr x3, [x1, #40]
+    0xF900_17E3, // str x3, [sp, #40]
+    0x9100_03E1, // mov x1, sp
+];
+
+/// Unless the call failed: the size of the control messages with the flags, and that of the sender's address, if the
+/// program has room for one. The table's row lets nothing else of the header change.
+const GIVE_SIZES: &[u32] = &[
+    0xF940_07E3, // ldr x3, [sp, #8]
+    0xF940_17E4, // ldr x4, [sp, #40]
+    0xF843_07F0, // ldr x16, [sp], #48
+    0xB100_041F, // cmn x0, #1
+    0x5400_00E0, // b.eq past the rest
+    0xF940_2FE5, // ldr x5, [sp, #88]
+    0xF900_14A4, // str x4, [x5, #40]
+    0xF940_0FE4, // ldr x4, [sp, #24]
+    0xF100_009F, // cmp x4, #0
+    0x5400_0040, // b.eq past the last
+    0xB900_08A3, // str w3, [x5, #8]
+];
+
+/// `mov w0, w0`
+const ZERO_EXTEND: &[u32] = &[0x2A00_03E0];
+
+/// Restores, and returns to the address on the program's stack.
+const LEAVE: &[u32] = &[
+    0xF940_13E3, // ldr x3, [sp, #32]
+    0xF940_17E4, // ldr x4, [sp, #40]
+    0xF940_1BE5, // ldr x5, [sp, #48]
+    0xF940_1FEC, // ldr x12, [sp, #56]
+    0xF940_23ED, // ldr x13, [sp, #64]
+    0xF940_27EE, // ldr x14, [sp, #72]
+    0xF940_2BEF, // ldr x15, [sp, #80]
+    0xF846_07F0, // ldr x16, [sp], #96
+    0xF840_849E, // ldr x30, [x4], #8
+    0xD65F_03C0, // ret
+];
+
+/// The routine for one of [`CALLS`].
+pub fn code(_name: &str, slot: u16, form: u8) -> Code
+    ensures { Meets result (spec.CallCode slot form) }
+{
+    let mut asm = Assembler::new();
+    raw(&mut asm, ENTER);
+    change_arguments(&mut asm, form);
+    call_slot(&mut asm, slot);
+    give_result(&mut asm, form);
+    raw(&mut asm, LEAVE);
+    asm.finish_short()
+}
+
+/// What C passes in another way than the registers have it.
+fn change_arguments(asm: &mut Assembler, form: u8)
+    ensures appends { Appends asm.old asm.new (spec.ChangesArguments form) }
+    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+{
+    match form {
+        INT_AFTER_TWO => raw(asm, THIRD_ON_STACK),
+        INT_AFTER_THREE => raw(asm, FOURTH_ON_STACK),
+        LONG_WITH_HEADER => raw(asm, COPY_HEADER),
+        STATUS => raw(asm, ONLY_STATUS),
+        _ => {}
+    }
+}
+
+fn give_result(asm: &mut Assembler, form: u8)
+    ensures appends { Appends asm.old asm.new (spec.Returns form) }
+    ensures settles { SettlesWithin asm.old asm.new (37 * SIZE_FACTOR) }
+{
+    match form {
+        LONG => give_answer(asm, Answer::Long),
+        UNSIGNED => raw(asm, ZERO_EXTEND),
+        LONG_WITH_HEADER => {
+            raw(asm, GIVE_SIZES);
+            give_answer(asm, Answer::Long);
+        }
+        _ => give_answer(asm, Answer::Int),
+    }
+}

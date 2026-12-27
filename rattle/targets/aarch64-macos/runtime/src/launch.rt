@@ -1,0 +1,134 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! The first thread's stack, which is a part of the one that macOS gave it. This file is from roscopeco's port,
+//! but for the page between the two parts.
+//!
+//! macOS maps the whole stack before the process starts, as large as the soft `RLIMIT_STACK` then says. From its
+//! top down it has: what macOS put there; the room for libSystem's functions, below SP; a page that nobody can
+//! use; and the program's stack. So a function that needed more than its room would end the process, and couldn't
+//! reach the program's stack.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends };
+ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { use Rattle.runtime.specs.Launch as spec };
+ghost { use Rattle.runtime.specs.Routines as routines };
+
+use crate::kernel::{Answer, MPROTECT, PTHREAD_SELF, STACK_ADDRESS, STACK_SIZE, call_host, raw};
+use crate::linux::{self, SYS_GETRLIMIT};
+use crate::{Fills, at, inputs, pages, thread};
+use assembler::AluOp::{Add, Cmp, Sub};
+use assembler::Instruction::{Alu, Cmov, Lea, Mov, MovAbs};
+use assembler::Register::{R12, R13, Rax, Rcx, Rdi, Rdx, Rsi, Rsp};
+use assembler::RelativeOp::{Jump, JumpIf};
+use assembler::Source::{Imm, Mem, Reg};
+use assembler::{Assembler, Condition, Label};
+use object::{Runtime, Symbol};
+
+/// The same as on Linux: about 21 TiB.
+pub const MAX_STACK_BYTES: u64 = ((1 << 47) - 4096) / 6
+    - ((1 << 20) + 0x3f_ffff * 4096 + 8192 + (1 << 30));
+
+const RLIMIT_STACK: i32 = 3;
+
+const PAGE_BYTES: i32 = 0x4000;
+
+const NO_RIGHTS: i32 = 0;
+
+/// libc starts no program here, since none may have foreign code yet.
+pub const GETAUXVAL: &str = "getauxval";
+
+pub fn ask_for_top(_asm: &mut Assembler)
+    ensures { SettlesWithin _asm.old _asm.new 0 }
+{
+}
+
+/// Copies the arguments and the environment, and leaves their bounds for `record_bounds`. On macOS nothing says
+/// that the strings lie one after another, and other code of the process may change them.
+pub fn find_top(asm: &mut Assembler)
+    ensures appends { Appends asm.old asm.new spec.FindsTop }
+    ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
+{
+    inputs::copy_strings(asm);
+}
+
+/// Picks the stacks' size, claims this thread's, and runs `main`.
+pub fn run_program(
+    asm: &mut Assembler,
+    _has_clock: bool,
+    main: Symbol,
+    stack: u64,
+    tables: u64,
+    reserve: i32,
+    fills: &Fills,
+)
+    requires few { routines.AreFew fills.now.ids fills.now.holes }
+    ensures appends {
+        Appends asm.old asm.new (
+          spec.RunsProgram _has_clock main stack tables reserve
+            (routines.FillsTables fills.now.ids fills.now.holes))
+    }
+    ensures settles { SettlesWithin asm.old asm.new (2 ^ 30 + 16384 * SIZE_FACTOR) }
+{
+    let failed = asm.new_label();
+    let to_failed = failed.label();
+
+    pick_size(asm, stack);
+    claim_stack(asm, reserve, to_failed);
+    thread::record_settings(asm, tables);
+    thread::run_main(asm, main, reserve, fills);
+
+    asm.bind(failed);
+    asm.refer(Jump, Symbol::Runtime(Runtime::Overflow));
+}
+
+/// Puts in `r12` the size of other threads' stacks: the limit, or the default if there is none. macOS writes the
+/// limit into the settings, which are filled in later.
+fn pick_size(asm: &mut Assembler, default: u64)
+    ensures appends { Appends asm.old asm.new (spec.PicksSize default) }
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    asm.emit(Mov(Rdi, Imm(RLIMIT_STACK)));
+    thread::load_settings(asm, Rsi);
+    linux::call(asm, SYS_GETRLIMIT);
+
+    asm.emit(Mov(R12, Mem(at(Rsi, 0))));
+    asm.emit(MovAbs(R13, default.min(MAX_STACK_BYTES)));
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.emit(Cmov(Condition::NotEqual, R12, R13));
+    asm.emit(MovAbs(Rcx, MAX_STACK_BYTES));
+    asm.emit(Alu(Cmp, R12, Reg(Rcx)));
+    asm.emit(Cmov(Condition::Above, R12, R13));
+}
+
+/// Puts the lowest address of the thread's stack in `r13`, and the top of the program's part in `rsp`. It jumps to
+/// `failed` if that leaves no room for a call above the lowest page, or if macOS can't protect the page between.
+fn claim_stack(asm: &mut Assembler, reserve: i32, failed: Label)
+    requires { IsMade asm.old failed }
+    ensures appends { Appends asm.old asm.new (spec.ClaimsStack reserve failed) }
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
+{
+    call_host(asm, PTHREAD_SELF, &[], Answer::Any);
+    asm.emit(Mov(Rdi, Reg(Rax)));
+    call_host(asm, STACK_ADDRESS, &[], Answer::Any);
+    asm.emit(Mov(R13, Reg(Rax)));
+    call_host(asm, STACK_SIZE, &[], Answer::Any);
+    asm.emit(Alu(Sub, R13, Reg(Rax)));
+
+    // `mov x6, sp`, `sub x6, x6, #8, lsl #12`: 32 KiB for libSystem's functions and the runtime's saves.
+    raw(asm, &[0x9100_03E6, 0xD140_20C6]);
+    pages::round_down_to_pages(asm);
+    asm.emit(Lea(Rdi, at(Rsi, -PAGE_BYTES)));
+    asm.emit(Lea(Rcx, at(R13, reserve)));
+    asm.emit(Alu(Add, Rcx, Imm(thread::ENTRY_BYTES + PAGE_BYTES)));
+    asm.emit(Alu(Cmp, Rcx, Reg(Rdi)));
+    asm.jump(JumpIf(Condition::Above), failed);
+
+    asm.emit(Mov(Rsp, Reg(Rdi)));
+    asm.emit(Mov(Rsi, Imm(PAGE_BYTES)));
+    asm.emit(Mov(Rdx, Imm(NO_RIGHTS)));
+    call_host(asm, MPROTECT, &[], Answer::Int);
+    asm.emit(Alu(Cmp, Rax, Imm(0)));
+    asm.jump(JumpIf(Condition::NotEqual), failed);
+}

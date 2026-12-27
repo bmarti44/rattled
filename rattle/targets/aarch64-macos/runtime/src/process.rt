@@ -1,0 +1,287 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Starting another process, with macOS's `posix_spawn`.
+//!
+//! The kernel makes the child, so no code of this process runs in it. macOS keeps the child's orders in two objects,
+//! whose addresses are in this routine's frame. The frame is on the stack of libSystem's functions, at SP, and
+//! `r14` points to it.
+//!
+//! No theorem speaks of the child. std has to put all that its orders say into the block, and only tests check it.
+
+ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
+ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
+ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
+ghost { use Rattle.runtime.specs.Process as spec };
+
+use crate::at;
+use crate::kernel::{Answer, call_host, raw};
+use crate::linux::{self, SYS_FCNTL};
+use assembler::AluOp::{Add, Cmp, Sub};
+use assembler::Instruction::{Alu, Lea, Load, Mov, Ret, Store};
+use assembler::Register::{R8, R9, R10, R12, R13, R14, Rax, Rbx, Rdi, Rdx, Rsi};
+use assembler::RelativeOp::{Jump, JumpIf};
+use assembler::Source::{Imm, Mem, Reg};
+use assembler::{Assembler, Condition, Label, Register, Width};
+use object::Code;
+
+// The slots of these functions, in the order of `IMPORTS`.
+const SPAWN: u16 = 85;
+
+const ATTRIBUTES_INIT: u16 = 86;
+
+const ATTRIBUTES_DESTROY: u16 = 87;
+
+const SET_FLAGS: u16 = 88;
+
+const SET_MASK: u16 = 89;
+
+const SET_DEFAULT: u16 = 90;
+
+const ACTIONS_INIT: u16 = 91;
+
+const ACTIONS_DESTROY: u16 = 92;
+
+const ADD_COPY: u16 = 93;
+
+const ADD_INHERIT: u16 = 94;
+
+const ADD_FOLDER: u16 = 95;
+
+// Offsets into the block, which is Linux's. It also has a descriptor for errors, which nobody needs here, since
+// `posix_spawn` answers with the error.
+
+/// The program's path. Like each string here, it ends with a zero byte.
+const PATH: i32 = 0;
+
+/// Points to the arguments' addresses and a 0, and so does the next for the environment.
+const ARGUMENTS: i32 = 8;
+
+const ENVIRONMENT: i32 = 16;
+
+/// The path of the folder that the program starts in, or 0 for the parent's.
+const FOLDER: i32 = 24;
+
+/// Points to the pairs, of 16 bytes each: a descriptor, and another number that is to be a copy of it.
+const PAIRS: i32 = 32;
+
+const PAIR_COUNT: i32 = 40;
+
+// Offsets into the frame. The caller's registers are after these.
+
+const ACTIONS: i32 = 0;
+
+const ATTRIBUTES: i32 = 8;
+
+const NUMBER: i32 = 16;
+
+const SIGNALS: i32 = 24;
+
+/// Makes the frame, and keeps what the caller counts on.
+const ENTER: &[u32] = &[
+    0xF81C_0FFF, // str xzr, [sp, #-64]!
+    0xF900_13E3, // str x3, [sp, #32]
+    0xF900_17EC, // str x12, [sp, #40]
+    0xF900_1BED, // str x13, [sp, #48]
+    0xF900_1FEE, // str x14, [sp, #56]
+    0x9100_03EE, // mov x14, sp
+];
+
+const LEAVE: &[u32] = &[
+    0xF940_13E3, // ldr x3, [sp, #32]
+    0xF940_17EC, // ldr x12, [sp, #40]
+    0xF940_1BED, // ldr x13, [sp, #48]
+    0xF940_1FEE, // ldr x14, [sp, #56]
+    0xF844_07F0, // ldr x16, [sp], #64
+];
+
+/// `sxtw x0, w0`, `neg x0, x0`: these functions answer 0 or the error itself.
+const NEGATE_ERROR: &[u32] = &[0x9340_7C00, 0xCB00_03E0];
+
+/// `POSIX_SPAWN_SETSIGDEF`, `POSIX_SPAWN_SETSIGMASK` and `POSIX_SPAWN_CLOEXEC_DEFAULT`. With the last, the child gets
+/// only the descriptors that the actions name.
+const FLAGS: i32 = 0x400c;
+
+/// The set that has only `SIGPIPE`, which is 13.
+const ONLY_SIGPIPE: i32 = 0x1000;
+
+const F_GETFD: i32 = 1;
+
+/// `fn(block: *const u8, size: u64) -> i64`, which gives the child's number or an error.
+pub fn start() -> Code
+    ensures { Meets result spec.StartProcessCode }
+{
+    let mut asm = Assembler::new();
+    let no_attributes = asm.new_label();
+    let to_no_attributes = no_attributes.label();
+    let no_actions = asm.new_label();
+    let to_no_actions = no_actions.label();
+    let failed = asm.new_label();
+    let to_failed = failed.label();
+
+    raw(&mut asm, ENTER);
+    asm.emit(Mov(Rbx, Reg(Rdi)));
+    asm.emit(Lea(Rdi, at(R14, ATTRIBUTES)));
+    call_checked(&mut asm, ATTRIBUTES_INIT, to_no_attributes);
+    asm.emit(Lea(Rdi, at(R14, ACTIONS)));
+    call_checked(&mut asm, ACTIONS_INIT, to_no_actions);
+
+    set_signals(&mut asm, to_failed);
+    copy_descriptors(&mut asm, to_failed);
+    keep_standard(&mut asm, to_failed);
+    enter_folder(&mut asm, to_failed);
+    spawn(&mut asm, to_failed);
+
+    // `rax` has the answer, also if one of these failed.
+    asm.bind(failed);
+    asm.emit(Mov(R12, Reg(Rax)));
+    asm.emit(Lea(Rdi, at(R14, ACTIONS)));
+    call_host(&mut asm, ACTIONS_DESTROY, &[], Answer::Any);
+    asm.emit(Mov(Rax, Reg(R12)));
+    asm.bind(no_actions);
+    asm.emit(Mov(R12, Reg(Rax)));
+    asm.emit(Lea(Rdi, at(R14, ATTRIBUTES)));
+    call_host(&mut asm, ATTRIBUTES_DESTROY, &[], Answer::Any);
+    asm.emit(Mov(Rax, Reg(R12)));
+    asm.bind(no_attributes);
+    raw(&mut asm, LEAVE);
+    asm.emit(Ret);
+    asm.finish_short()
+}
+
+/// Calls one of these functions, and leaves in `rax` 0 or minus the error.
+fn call_checked(asm: &mut Assembler, slot: u16, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.CallsChecked slot to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new (160 * SIZE_FACTOR) }
+{
+    call_host(asm, slot, &[], Answer::Any);
+    raw(asm, NEGATE_ERROR);
+    linux::jump_if_failed(asm, to_failed);
+}
+
+/// A program inherits which signals are blocked or ignored. Rattle's own `_start` ignores `SIGPIPE`.
+fn set_signals(asm: &mut Assembler, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.SetsSignals to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
+{
+    asm.emit(Lea(Rdi, at(R14, ATTRIBUTES)));
+    asm.emit(Mov(Rsi, Imm(FLAGS)));
+    call_checked(asm, SET_FLAGS, to_failed);
+
+    asm.emit(Lea(Rsi, at(R14, SIGNALS)));
+    asm.emit(Mov(Rdx, Imm(0)));
+    asm.emit(Store(Width::Bits64, at(Rsi, 0), Rdx));
+    call_checked(asm, SET_MASK, to_failed);
+    asm.emit(Mov(Rdx, Imm(ONLY_SIGPIPE)));
+    asm.emit(Store(Width::Bits64, at(Rsi, 0), Rdx));
+    call_checked(asm, SET_DEFAULT, to_failed);
+}
+
+/// A copy stays open in the new program.
+fn copy_descriptors(asm: &mut Assembler, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.CopiesDescriptors to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
+{
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    load(asm, R12, PAIRS);
+    load(asm, R13, PAIR_COUNT);
+    asm.emit(Lea(Rdi, at(R14, ACTIONS)));
+
+    let next = asm.label_here();
+    asm.emit(Alu(Cmp, R13, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_done);
+    asm.emit(Mov(Rsi, Mem(at(R12, 0))));
+    asm.emit(Mov(Rdx, Mem(at(R12, 8))));
+    call_checked(asm, ADD_COPY, to_failed);
+    asm.emit(Alu(Add, R12, Imm(16)));
+    asm.emit(Alu(Sub, R13, Imm(1)));
+    asm.jump(Jump, next);
+    asm.bind(done);
+}
+
+/// The child also gets each of 0, 1 and 2 that no pair replaces, if it is open. `posix_spawn` would fail for a
+/// closed one. `r12` has the descriptor, and `rdx` and `r8` pass over the pairs.
+fn keep_standard(asm: &mut Assembler, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.KeepsStandard to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new (1024 * SIZE_FACTOR) }
+{
+    let is_its_own = asm.new_label();
+    let to_its_own = is_its_own.label();
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    asm.emit(Mov(R12, Imm(0)));
+    let next = asm.label_here();
+    load(asm, Rdx, PAIRS);
+    load(asm, R8, PAIR_COUNT);
+
+    let next_pair = asm.label_here();
+    asm.emit(Alu(Cmp, R8, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_its_own);
+    asm.emit(Mov(Rsi, Mem(at(Rdx, 8))));
+    asm.emit(Alu(Cmp, Rsi, Reg(R12)));
+    asm.jump(JumpIf(Condition::Equal), to_done);
+    asm.emit(Alu(Add, Rdx, Imm(16)));
+    asm.emit(Alu(Sub, R8, Imm(1)));
+    asm.jump(Jump, next_pair);
+
+    asm.bind(is_its_own);
+    asm.emit(Mov(Rdi, Reg(R12)));
+    asm.emit(Mov(Rsi, Imm(F_GETFD)));
+    linux::call(asm, SYS_FCNTL);
+    linux::jump_if_failed(asm, to_done);
+    asm.emit(Lea(Rdi, at(R14, ACTIONS)));
+    asm.emit(Mov(Rsi, Reg(R12)));
+    call_checked(asm, ADD_INHERIT, to_failed);
+
+    asm.bind(done);
+    asm.emit(Alu(Add, R12, Imm(1)));
+    asm.emit(Alu(Cmp, R12, Imm(3)));
+    asm.jump(JumpIf(Condition::NotEqual), next);
+}
+
+fn enter_folder(asm: &mut Assembler, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.EntersFolder to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    let done = asm.new_label();
+    let to_done = done.label();
+
+    load(asm, Rsi, FOLDER);
+    asm.emit(Alu(Cmp, Rsi, Imm(0)));
+    asm.jump(JumpIf(Condition::Equal), to_done);
+    asm.emit(Lea(Rdi, at(R14, ACTIONS)));
+    call_checked(asm, ADD_FOLDER, to_failed);
+    asm.bind(done);
+}
+
+/// Puts the child's number in `rax`.
+fn spawn(asm: &mut Assembler, to_failed: Label)
+    requires { IsMade asm.old to_failed }
+    ensures appends { Appends asm.old asm.new (spec.Spawns to_failed) }
+    ensures settles { SettlesWithin asm.old asm.new (512 * SIZE_FACTOR) }
+{
+    asm.emit(Lea(Rdi, at(R14, NUMBER)));
+    load(asm, Rsi, PATH);
+    asm.emit(Lea(Rdx, at(R14, ACTIONS)));
+    asm.emit(Lea(R10, at(R14, ATTRIBUTES)));
+    load(asm, R8, ARGUMENTS);
+    load(asm, R9, ENVIRONMENT);
+    call_checked(asm, SPAWN, to_failed);
+    asm.emit(Load(Rax, Width::Bits32, at(R14, NUMBER)));
+}
+
+/// Loads a word of the block, which is at `rbx`.
+fn load(asm: &mut Assembler, register: Register, offset: i32)
+    ensures appends { Appends asm.old asm.new (spec.LoadsWord register offset) }
+    ensures settles { SettlesWithin asm.old asm.new (16 * SIZE_FACTOR) }
+{
+    asm.emit(Mov(register, Mem(at(Rbx, offset))));
+}
