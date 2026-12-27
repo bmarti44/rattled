@@ -1,0 +1,411 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the runtime's words for a call have done when they come to the `svc`: X8 has Linux's number for the call, X0 to X5 have
+-- its arguments, and what the program needs again is in X19 to X23. `Resuming` goes on from there.
+
+from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Richer use Field, decode_richer
+from Arm64.State use Registers
+from LinuxCalls.Table use flags_of
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Follows use Quietly
+from Rattle.linux_kernel.specs.Kernel use IsThere, call, words_of_call
+from Rattle.linux_kernel.specs.Lemmas.Straight use
+    Leads, fields, leads-on, lowered, lowers, moved, moves, numbers, stays, with_x, words-there
+from Rattle.linux_kernel.specs.Services use argument, value
+from Rattle.runtime.specs.Kernel use
+    asking, calls_by, enter, flags_in_second, flags_in_third, in_order, leave, same, status, status_of_file, status_of_path
+from RattleFunction.Processor use Image
+from native.Bool use eqb, eqb-eq-false_iff, leb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
+
+-- ## At the `svc`
+
+-- ARM64's number for x86-64's call, or 0.
+abbrev pub own_of : (number : ℕ) → ℕ
+own_of = calls_by (λ own _ _ _. own) 0
+
+-- How many words come before the `svc`.
+abbrev pub words_before : (number : ℕ) → ℕ
+words_before = calls_by (λ _ first more _. length (enter ++ first ++ more) + 1) 0
+
+-- What Linux finds as an argument: the program's, but for the flags of `openat` and `pipe2`. `fstat` has its buffer in X2
+-- too, for the words after the `svc`. Where a call takes no argument, it is whatever the program had in that register.
+abbrev pub passed : (own : ℕ) → Registers → (index : ℕ) → ℕ
+passed own s index =
+    cond (eqb own 56 && eqb index 2) (flags_of (argument s index)) (
+    cond (eqb own 59 && eqb index 1) (flags_of (argument s index)) (
+    cond (eqb own 80 && leb 2 index) (cond (eqb index 2) (argument s 1) (value s index)) (
+    cond (eqb own 79 && leb 4 index) (value s index) (argument s index))))
+
+-- With this number, after so many words from the registers `s`.
+pub record AtRequest (own before : ℕ) (s now : Registers) : Type 0 where
+  pub is_at : now.pc ≡ s.pc + 4 * before
+  pub is_aligned : now.pc % 4 ≡ 0
+  pub has_number : now.x 8 % 2 ^ 32 ≡ own
+  pub passes : (index : ℕ) → index < 6 → value now index ≡ passed own s index
+  -- The rest is for the words after the `svc`.
+  pub is_lower : now.sp % 2 ^ 64 ≡ (s.sp % 2 ^ 64 + (2 ^ 64 - 16)) % 2 ^ 64
+  pub has_aside :
+      (value now 19 ≡ value s 2) × (value now 20 ≡ value s 3) × (value now 21 ≡ value s 4) × (value now 22 ≡ value s 5)
+      × (value now 23 ≡ value s 8)
+  pub keeps_others : (n : ℕ) → 6 ≤ n → n < 16 → eqb n 8 ≡ false → now.x n ≡ s.x n
+
+abbrev pub IsAsking : (number : ℕ) (s now : Registers) → Type 0
+IsAsking number = AtRequest (own_of number) (words_before number)
+
+-- ## The calls
+
+abbrev pub is_plain : (own : ℕ) → Bool
+is_plain own = not (eqb own 56) && not (eqb own 59) && not (eqb own 79) && not (eqb own 80)
+
+-- The calls of x86-64 Linux that these proofs are for.
+pub data Served : (number : ℕ) → Type 0 where
+  opens : Served 257
+  makes_pipe : Served 293
+  gives_status : Served 5
+  gives_status_of_path : Served 262
+  -- Any other. ARM64's differs only in its number.
+  plain : {number : ℕ} (own : ℕ)
+      → words_of_call number ≡ enter ++ in_order ++ [] ++ asking own ++ [] ++ leave
+      → words_before number ≡ 12
+      → own_of number ≡ own
+      → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0)
+      → is_plain own ≡ true
+      → own < 2 ^ 16
+      → Served number
+
+abbrev pub EachServed : List (ℕ × ℕ) → Type 0
+EachServed [] = Unit
+EachServed (row ∷ rest) = Served row.0 × EachServed rest
+
+-- Those that differ in nothing else.
+pub each-served : EachServed same
+unfolding decode decode_more decode_richer same
+each-served =
+    (plain 63 refl refl refl refl refl omega, (plain 64 refl refl refl refl refl omega,
+    (plain 57 refl refl refl refl refl omega, (plain 62 refl refl refl refl refl omega,
+    (plain 222 refl refl refl refl refl omega, (plain 215 refl refl refl refl refl omega,
+    (plain 134 refl refl refl refl refl omega, (plain 135 refl refl refl refl refl omega,
+    (plain 29 refl refl refl refl refl omega, (plain 67 refl refl refl refl refl omega,
+    (plain 68 refl refl refl refl refl omega, (plain 65 refl refl refl refl refl omega,
+    (plain 66 refl refl refl refl refl omega, (plain 124 refl refl refl refl refl omega,
+    (plain 216 refl refl refl refl refl omega, (plain 233 refl refl refl refl refl omega,
+    (plain 101 refl refl refl refl refl omega, (plain 172 refl refl refl refl refl omega,
+    (plain 198 refl refl refl refl refl omega, (plain 203 refl refl refl refl refl omega,
+    (plain 202 refl refl refl refl refl omega, (plain 206 refl refl refl refl refl omega,
+    (plain 207 refl refl refl refl refl omega, (plain 211 refl refl refl refl refl omega,
+    (plain 212 refl refl refl refl refl omega, (plain 210 refl refl refl refl refl omega,
+    (plain 200 refl refl refl refl refl omega, (plain 201 refl refl refl refl refl omega,
+    (plain 204 refl refl refl refl refl omega, (plain 205 refl refl refl refl refl omega,
+    (plain 199 refl refl refl refl refl omega, (plain 208 refl refl refl refl refl omega,
+    (plain 209 refl refl refl refl refl omega, (plain 221 refl refl refl refl refl omega,
+    (plain 93 refl refl refl refl refl omega, (plain 25 refl refl refl refl refl omega,
+    (plain 32 refl refl refl refl refl omega, (plain 82 refl refl refl refl refl omega,
+    (plain 83 refl refl refl refl refl omega, (plain 46 refl refl refl refl refl omega,
+    (plain 17 refl refl refl refl refl omega, (plain 49 refl refl refl refl refl omega,
+    (plain 52 refl refl refl refl refl omega, (plain 55 refl refl refl refl refl omega,
+    (plain 163 refl refl refl refl refl omega, (plain 179 refl refl refl refl refl omega,
+    (plain 174 refl refl refl refl refl omega, (plain 154 refl refl refl refl refl omega,
+    (plain 167 refl refl refl refl refl omega, (plain 178 refl refl refl refl refl omega,
+    (plain 98 refl refl refl refl refl omega, (plain 123 refl refl refl refl refl omega,
+    (plain 61 refl refl refl refl refl omega, (plain 113 refl refl refl refl refl omega,
+    (plain 115 refl refl refl refl refl omega, (plain 94 refl refl refl refl refl omega,
+    (plain 95 refl refl refl refl refl omega, (plain 34 refl refl refl refl refl omega,
+    (plain 54 refl refl refl refl refl omega, (plain 35 refl refl refl refl refl omega,
+    (plain 37 refl refl refl refl refl omega, (plain 36 refl refl refl refl refl omega,
+    (plain 78 refl refl refl refl refl omega, (plain 53 refl refl refl refl refl omega,
+    (plain 73 refl refl refl refl refl omega, (plain 88 refl refl refl refl refl omega,
+    (plain 242 refl refl refl refl refl omega, (plain 74 refl refl refl refl refl omega,
+    (plain 24 refl refl refl refl refl omega, (plain 69 refl refl refl refl refl omega,
+    (plain 70 refl refl refl refl refl omega, (plain 275 refl refl refl refl refl omega,
+    (plain 276 refl refl refl refl refl omega, (plain 278 refl refl refl refl refl omega,
+    (plain 285 refl refl refl refl refl omega, (plain 286 refl refl refl refl refl omega,
+    (plain 287 refl refl refl refl refl omega, (plain 291 refl refl refl refl refl omega,
+    (plain 424 refl refl refl refl refl omega, (plain 434 refl refl refl refl refl omega,
+    (plain 436 refl refl refl refl refl omega, (plain 463 refl refl refl refl refl omega,
+    (plain 464 refl refl refl refl refl omega,
+    tt)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+-- ## The words
+
+abbrev aside : Registers → Registers
+aside s = moved 23 8 (moved 22 5 (moved 21 4 (moved 20 3 (moved 19 2 (lowered s)))))
+
+abbrev ordered : Registers → Registers
+ordered s = moved 5 9 (moved 4 8 (moved 3 10 (moved 1 6 (moved 0 7 (aside s)))))
+
+in-order : (own : ℕ) → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0) → (s : Registers)
+    → Leads (enter ++ in_order ++ [] ++ [ 0xD280_0008 + own * 32 ]) s
+        (with_x 8 own (ordered s))
+unfolding decode decode_more decode_richer
+in-order own means s =
+    lowers refl (
+    moves 19 2 refl refl refl (moves 20 3 refl refl refl (moves 21 4 refl refl refl (
+    moves 22 5 refl refl refl (moves 23 8 refl refl refl (
+    moves 0 7 refl refl refl (moves 1 6 refl refl refl (moves 3 10 refl refl refl (
+    moves 4 8 refl refl refl (moves 5 9 refl refl refl (
+    numbers 8 own means refl stays)))))))))))
+
+for-file : (s : Registers)
+    → Leads (enter ++ status_of_file ++ [] ++ [ 0xD280_0008 + 80 * 32 ]) s
+        (with_x 8 80 (moved 2 6 (moved 1 6 (moved 0 7 (aside s)))))
+unfolding decode decode_more decode_richer
+for-file s =
+    lowers refl (
+    moves 19 2 refl refl refl (moves 20 3 refl refl refl (moves 21 4 refl refl refl (
+    moves 22 5 refl refl refl (moves 23 8 refl refl refl (
+    moves 0 7 refl refl refl (moves 1 6 refl refl refl (moves 2 6 refl refl refl (
+    numbers 8 80 refl refl stays)))))))))
+
+for-path : (s : Registers)
+    → Leads (enter ++ status_of_path ++ [] ++ [ 0xD280_0008 + 79 * 32 ]) s
+        (with_x 8 79 (moved 3 10 (moved 1 6 (moved 0 7 (aside s)))))
+unfolding decode decode_more decode_richer
+for-path s =
+    lowers refl (
+    moves 19 2 refl refl refl (moves 20 3 refl refl refl (moves 21 4 refl refl refl (
+    moves 22 5 refl refl refl (moves 23 8 refl refl refl (
+    moves 0 7 refl refl refl (moves 1 6 refl refl refl (moves 3 10 refl refl refl (
+    numbers 8 79 refl refl stays)))))))))
+
+-- ## A file's flags
+
+abbrev first_bits : (word : ℕ) → ℕ
+first_bits word = word / 2 ^ 14 % 4
+
+abbrev next_bits : (word : ℕ) → ℕ
+next_bits word = word / 2 ^ 16 % 4
+
+-- The two pairs change places in two steps. This is after the first.
+abbrev half_flags : (word : ℕ) → ℕ
+half_flags word = word / 2 ^ 16 * 2 ^ 16 + next_bits word * 2 ^ 14 + word % 2 ^ 14
+
+halves : (word : ℕ) → word < 2 ^ 64
+    → (half_flags word < 2 ^ 64) × (half_flags word / 2 ^ 18 ≡ word / 2 ^ 18)
+      × (half_flags word % 2 ^ 16 ≡ next_bits word * 2 ^ 14 + word % 2 ^ 14)
+halves word is_word = (omega only is_word, omega only, omega only)
+
+swapped : (word : ℕ) → word < 2 ^ 64
+    → (half_flags word / 2 ^ 18 * 2 ^ 18 + first_bits word * 2 ^ 16 + half_flags word % 2 ^ 16) % 2 ^ 64 ≡ flags_of word
+swapped word is_word = omega only (halves word is_word, is_word)
+
+flags-small : (word : ℕ) → word < 2 ^ 64 → flags_of word < 2 ^ 64
+flags-small word is_word = omega only is_word
+
+parts : (word : ℕ)
+    → (flags_of word % 2 ^ 14 ≡ word % 2 ^ 14) × (flags_of word / 2 ^ 14 % 4 ≡ word / 2 ^ 16 % 4)
+      × (flags_of word / 2 ^ 16 % 4 ≡ word / 2 ^ 14 % 4) × (flags_of word / 2 ^ 18 ≡ word / 2 ^ 18)
+parts word = (omega only, omega only, omega only, omega only)
+
+-- To change them twice changes nothing. So Linux reads the program's flags.
+pub flags-back : (word : ℕ) → flags_of (flags_of word) ≡ word
+flags-back word = omega only (parts word)
+
+abbrev turned : (r word : ℕ) → Registers → Registers
+turned r word s =
+    with_x r (flags_of word) (with_x r (half_flags word) (with_x 17 (next_bits word) (with_x 16 (first_bits word) s)))
+
+for-open : (s : Registers)
+    → Leads (enter ++ in_order ++ flags_in_third ++ [ 0xD280_0008 + 56 * 32 ]) s
+        (with_x 8 56 (turned 2 (value s 2) (ordered s)))
+unfolding decode decode_more decode_richer
+for-open s =
+    let word = value s 2 in
+    let is_word : word < 2 ^ 64 = omega in
+    lowers refl (
+    moves 19 2 refl refl refl (moves 20 3 refl refl refl (moves 21 4 refl refl refl (
+    moves 22 5 refl refl refl (moves 23 8 refl refl refl (
+    moves 0 7 refl refl refl (moves 1 6 refl refl refl (moves 3 10 refl refl refl (
+    moves 4 8 refl refl refl (moves 5 9 refl refl refl (
+    fields Field.ubfm 14 15 16 2 (first_bits word) refl refl (omega is_word) (
+    fields Field.ubfm 16 17 17 2 (next_bits word) refl refl (omega is_word) (
+    fields Field.bfm 50 1 2 17 (half_flags word) refl refl (omega is_word) (
+    fields Field.bfm 48 1 2 16 (flags_of word) refl refl (omega (swapped word is_word, halves word is_word, is_word)) (
+    numbers 8 56 refl refl stays)))))))))))))))
+
+for-pipe : (s : Registers)
+    → Leads (enter ++ in_order ++ flags_in_second ++ [ 0xD280_0008 + 59 * 32 ]) s
+        (with_x 8 59 (turned 1 (value s 6) (ordered s)))
+unfolding decode decode_more decode_richer
+for-pipe s =
+    let word = value s 6 in
+    let is_word : word < 2 ^ 64 = omega in
+    lowers refl (
+    moves 19 2 refl refl refl (moves 20 3 refl refl refl (moves 21 4 refl refl refl (
+    moves 22 5 refl refl refl (moves 23 8 refl refl refl (
+    moves 0 7 refl refl refl (moves 1 6 refl refl refl (moves 3 10 refl refl refl (
+    moves 4 8 refl refl refl (moves 5 9 refl refl refl (
+    fields Field.ubfm 14 15 16 1 (first_bits word) refl refl (omega is_word) (
+    fields Field.ubfm 16 17 17 1 (next_bits word) refl refl (omega is_word) (
+    fields Field.bfm 50 1 1 17 (half_flags word) refl refl (omega is_word) (
+    fields Field.bfm 48 1 1 16 (flags_of word) refl refl (omega (swapped word is_word, halves word is_word, is_word)) (
+    numbers 8 59 refl refl stays)))))))))))))))
+
+-- ## Up to the `svc`
+
+over : {n : ℕ} (d : ℕ) → d < n → eqb n d ≡ false
+over _ above = (eqb-eq-false_iff _ _).1 (omega above)
+
+under : {n : ℕ} (d : ℕ) → n < d → eqb n d ≡ false
+under _ below = (eqb-eq-false_iff _ _).1 (omega below)
+
+for_six : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → (k : ℕ) → k < 6 → P k
+for_six _ a _ _ _ _ _ zero _ = a
+for_six _ _ b _ _ _ _ (suc zero) _ = b
+for_six _ _ _ c _ _ _ (suc (suc zero)) _ = c
+for_six _ _ _ _ d _ _ (suc (suc (suc zero))) _ = d
+for_six _ _ _ _ _ e _ (suc (suc (suc (suc zero)))) _ = e
+for_six _ _ _ _ _ _ f (suc (suc (suc (suc (suc zero))))) _ = f
+for_six _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc _)))))) never = absurd (omega never)
+
+passed-plainly : (own : ℕ) (s : Registers) (index : ℕ) → is_plain own ≡ true → argument s index ≡ passed own s index
+passed-plainly own s index plainly =
+    let not56 : eqb own 56 ≡ false = grind_qf only plainly in
+    let not59 : eqb own 59 ≡ false = grind_qf only plainly in
+    let not79 : eqb own 79 ≡ false = grind_qf only plainly in
+    let not80 : eqb own 80 ≡ false = grind_qf only plainly in
+    rw (not56, not59, not79, not80) refl
+
+again : (word : ℕ) → word % 2 ^ 64 % 2 ^ 64 ≡ word % 2 ^ 64
+again word = omega only
+
+-- A call that differs only in its number.
+asks-plainly : {image : Image} (own : ℕ) {rest : List ℕ} (s : Registers)
+    → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0) → is_plain own ≡ true → own < 2 ^ 16
+    → HasWords image s.pc ((enter ++ in_order ++ [] ++ [ 0xD280_0008 + own * 32 ]) ++ rest)
+    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → Quietly arm64_chip image (AtRequest own 12 s) s
+asks-plainly own {rest} s means plainly small there aligned fits =
+    let q = with_x 8 own (ordered s) in
+    leads-on {rest = rest} (in-order own means s) there aligned (omega fits) (record {
+      is_at = omega;
+      is_aligned = omega aligned;
+      has_number = omega small;
+      passes = for_six (λ k. value q k ≡ passed own s k)
+        (again (s.x 7) ∙ passed-plainly own s 0 plainly)
+        (again (s.x 6) ∙ passed-plainly own s 1 plainly)
+        (passed-plainly own s 2 plainly)
+        (again (s.x 10) ∙ passed-plainly own s 3 plainly)
+        (again (s.x 8) ∙ passed-plainly own s 4 plainly)
+        (again (s.x 9) ∙ passed-plainly own s 5 plainly);
+      is_lower = omega;
+      has_aside = (omega, omega, omega, omega, omega);
+      keeps_others = λ n above below other.
+        rw (other, over 5 (omega above), over 4 (omega above), over 3 (omega above), over 1 (omega above),
+            over 0 (omega above), under 23 (omega below), under 22 (omega below), under 21 (omega below),
+            under 20 (omega below), under 19 (omega below)) refl;
+    })
+
+-- `openat`
+asks-open : {image : Image} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ in_order ++ flags_in_third ++ [ 0xD280_0008 + 56 * 32 ]) ++ rest)
+    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → Quietly arm64_chip image (AtRequest 56 16 s) s
+asks-open {rest} s there aligned fits =
+    let q = with_x 8 56 (turned 2 (value s 2) (ordered s)) in
+    leads-on {rest = rest} (for-open s) there aligned (omega fits) (record {
+      is_at = omega;
+      is_aligned = omega aligned;
+      has_number = refl;
+      passes = for_six (λ k. value q k ≡ passed 56 s k)
+        omega omega (omega only (flags-small (value s 2) (omega only))) omega omega omega;
+      is_lower = omega;
+      has_aside = (omega, omega, omega, omega, omega);
+      keeps_others = λ n above below other.
+        rw (other, over 2 (omega above), under 17 (omega below), under 16 (omega below), over 5 (omega above),
+            over 4 (omega above), over 3 (omega above), over 1 (omega above), over 0 (omega above),
+            under 23 (omega below), under 22 (omega below), under 21 (omega below), under 20 (omega below),
+            under 19 (omega below)) refl;
+    })
+
+-- `pipe2`
+asks-pipe : {image : Image} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ in_order ++ flags_in_second ++ [ 0xD280_0008 + 59 * 32 ]) ++ rest)
+    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → Quietly arm64_chip image (AtRequest 59 16 s) s
+asks-pipe {rest} s there aligned fits =
+    let q = with_x 8 59 (turned 1 (value s 6) (ordered s)) in
+    leads-on {rest = rest} (for-pipe s) there aligned (omega fits) (record {
+      is_at = omega;
+      is_aligned = omega aligned;
+      has_number = refl;
+      passes = for_six (λ k. value q k ≡ passed 59 s k)
+        omega (omega only (flags-small (value s 6) (omega only))) refl omega omega omega;
+      is_lower = omega;
+      has_aside = (omega, omega, omega, omega, omega);
+      keeps_others = λ n above below other.
+        rw (other, over 1 (omega above), under 17 (omega below), under 16 (omega below), over 5 (omega above),
+            over 4 (omega above), over 3 (omega above), over 0 (omega above), under 23 (omega below),
+            under 22 (omega below), under 21 (omega below), under 20 (omega below), under 19 (omega below)) refl;
+    })
+
+-- `fstat`
+asks-file : {image : Image} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ status_of_file ++ [] ++ [ 0xD280_0008 + 80 * 32 ]) ++ rest)
+    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → Quietly arm64_chip image (AtRequest 80 10 s) s
+asks-file {rest} s there aligned fits =
+    let q = with_x 8 80 (moved 2 6 (moved 1 6 (moved 0 7 (aside s)))) in
+    leads-on {rest = rest} (for-file s) there aligned (omega fits) (record {
+      is_at = omega;
+      is_aligned = omega aligned;
+      has_number = refl;
+      passes = for_six (λ k. value q k ≡ passed 80 s k)
+        omega omega omega refl refl refl;
+      is_lower = omega;
+      has_aside = (omega, omega, omega, omega, omega);
+      keeps_others = λ n above below other.
+        rw (other, over 2 (omega above), over 1 (omega above), over 0 (omega above), under 23 (omega below),
+            under 22 (omega below), under 21 (omega below), under 20 (omega below), under 19 (omega below)) refl;
+    })
+
+-- `newfstatat`
+asks-path : {image : Image} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ status_of_path ++ [] ++ [ 0xD280_0008 + 79 * 32 ]) ++ rest)
+    → s.pc % 4 ≡ 0 → s.pc + 128 < 2 ^ 64
+    → Quietly arm64_chip image (AtRequest 79 10 s) s
+asks-path {rest} s there aligned fits =
+    let q = with_x 8 79 (moved 3 10 (moved 1 6 (moved 0 7 (aside s)))) in
+    leads-on {rest = rest} (for-path s) there aligned (omega fits) (record {
+      is_at = omega;
+      is_aligned = omega aligned;
+      has_number = refl;
+      passes = for_six (λ k. value q k ≡ passed 79 s k)
+        omega omega refl omega refl refl;
+      is_lower = omega;
+      has_aside = (omega, omega, omega, omega, omega);
+      keeps_others = λ n above below other.
+        rw (other, over 3 (omega above), over 1 (omega above), over 0 (omega above), under 23 (omega below),
+            under 22 (omega below), under 21 (omega below), under 20 (omega below), under 19 (omega below)) refl;
+    })
+
+pub words-at : {image : Image} {address : ℕ} (number : ℕ)
+    → IsThere image address (call number)
+    → HasWords image address (words_of_call number)
+words-at number there = words-there (words_of_call number) _ there.is_word
+
+-- From the first of a call's words the processor gets to its `svc`, whatever is in memory, and leaves memory alone.
+pub comes-to-ask : {image : Image} {number : ℕ} (s : Registers)
+    → Served number → IsThere image s.pc (call number) → s.pc + 128 < 2 ^ 64
+    → Quietly arm64_chip image (IsAsking number s) s
+comes-to-ask s opens there fits =
+    asks-open {rest = [ 0xD400_0001 ] ++ leave} s (words-at 257 there) there.is_aligned fits
+comes-to-ask s makes_pipe there fits =
+    asks-pipe {rest = [ 0xD400_0001 ] ++ leave} s (words-at 293 there) there.is_aligned fits
+comes-to-ask s gives_status there fits =
+    asks-file {rest = [ 0xD400_0001 ] ++ status ++ leave} s (words-at 5 there) there.is_aligned fits
+comes-to-ask s gives_status_of_path there fits =
+    asks-path {rest = [ 0xD400_0001 ] ++ status ++ leave} s (words-at 262 there) there.is_aligned fits
+comes-to-ask {image} {number} s (plain own words before number_is means plainly small) there fits =
+    subst⁻¹ (λ n. Quietly arm64_chip image (AtRequest n (words_before number) s) s) number_is
+      (subst⁻¹ (λ count. Quietly arm64_chip image (AtRequest own count s) s) before
+        (asks-plainly own {rest = [ 0xD400_0001 ] ++ leave} s means plainly small
+          (subst (λ list. HasWords image s.pc list) words (words-at number there)) there.is_aligned fits))

@@ -1,0 +1,105 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The runtime has words for each call of the table, and they ask Linux by the number that the table gives.
+
+from LinuxCalls.Table use Row, rows
+from Prim.Native.Nat use ℕ
+from Rattle.linux_kernel.specs.Lemmas.Asking use
+    EachServed, Served, each-served, gives_status, gives_status_of_path, makes_pipe, opens, own_of
+from Rattle.linux_kernel.specs.Transfers use entry_of, has_row, is_for
+from Rattle.runtime.specs.Kernel use same
+from RattleCallTable.Abi.Sysno use number, numbers
+from RattleLanguage.Options use all, any
+from RattleLinux.SystemCalls use Entry
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌≡◌
+
+-- `Served` has a proof for it.
+abbrev pub is_listed : (wanted : ℕ) → Bool
+is_listed wanted =
+    eqb 257 wanted
+    || (eqb 293 wanted || (eqb 5 wanted || (eqb 262 wanted || any (λ (it : ℕ × ℕ). eqb it.0 wanted) same)))
+
+abbrev pub right_by : Option Entry → (own : ℕ) → Bool
+right_by it own = elim it [ some entry ↦ is_listed (number entry.1) && eqb (own_of (number entry.1)) own | none ↦ false ]
+
+abbrev pub is_right : Row → Bool
+is_right r = right_by (entry_of r) r.number
+
+pub each-right : all is_right rows ≡ true
+unfolding same number numbers
+each-right = refl
+
+both : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both {a = true} is = (refl, is)
+both {a = false} never = absurd (false≢true never)
+
+one : (a : Bool) {b : Bool} → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one true _ = inl refl
+one false is = inr is
+
+-- ## From a row to the runtime's list
+
+by-entry : (wanted own : ℕ) (it : Option Entry)
+    → right_by it own ≡ true
+    → elim it as (λ _. Bool) [ some entry ↦ eqb (number entry.1) wanted | none ↦ false ] ≡ true
+    → (is_listed wanted ≡ true) × (own_of wanted ≡ own)
+by-entry wanted own (some entry) right is =
+    let same_number : number entry.1 ≡ wanted = (eqb-eq-true_iff _ _).0 is in
+    let (listed, its_own) = both {a = is_listed (number entry.1)} right in
+    (subst (λ n. is_listed n ≡ true) same_number listed,
+     subst (λ n. own_of n ≡ own) same_number ((eqb-eq-true_iff _ _).0 its_own))
+by-entry _ _ none never _ = absurd (false≢true never)
+
+pub is-listed : (wanted : ℕ) (list : List Row) → all is_right list ≡ true → any (is_for wanted) list ≡ true
+    → is_listed wanted ≡ true
+is-listed _ [] _ never = absurd (false≢true never)
+is-listed wanted (r ∷ rest) right is =
+    let (first, others) = both {a = is_right r} right in
+    elim (one (is_for wanted r) is) [
+      | inl here ↦ (by-entry wanted r.number (entry_of r) first here).0
+      | inr later ↦ is-listed wanted rest others later
+    ]
+
+-- ## From the list to the proof
+
+is-number : {a b : ℕ} → eqb a b ≡ true → Served a → Served b
+is-number same_number = subst Served ((eqb-eq-true_iff _ _).0 same_number)
+
+in-same : (wanted : ℕ) (list : List (ℕ × ℕ))
+    → EachServed list → any (λ (it : ℕ × ℕ). eqb it.0 wanted) list ≡ true
+    → Served wanted
+in-same _ [] _ never = absurd (false≢true never)
+in-same wanted (it ∷ rest) (first, others) is =
+    elim (one (eqb it.0 wanted) is) [
+      | inl here ↦ is-number here first
+      | inr later ↦ in-same wanted rest others later
+    ]
+
+from-list : (wanted : ℕ) → is_listed wanted ≡ true → Served wanted
+from-list wanted is =
+    elim (one (eqb 257 wanted) is) [
+      | inl here ↦ is-number here opens
+      | inr is ↦ elim (one (eqb 293 wanted) is) [
+        | inl here ↦ is-number here makes_pipe
+        | inr is ↦ elim (one (eqb 5 wanted) is) [
+          | inl here ↦ is-number here gives_status
+          | inr is ↦ elim (one (eqb 262 wanted) is) [
+            | inl here ↦ is-number here gives_status_of_path
+            | inr later ↦ in-same wanted same each-served later
+          ]
+        ]
+      ]
+    ]
+
+pub serves-row : (wanted : ℕ) → has_row wanted ≡ true → Served wanted
+serves-row wanted is = from-list wanted (is-listed wanted rows each-right is)
+
+-- The runtime asks by the row's number.
+pub same-number : (wanted : ℕ) (r : Row) → is_right r ≡ true → is_for wanted r ≡ true → own_of wanted ≡ r.number
+same-number wanted r right is = (by-entry wanted r.number (entry_of r) right is).1

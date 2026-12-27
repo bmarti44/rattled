@@ -1,0 +1,116 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a call's words do after the `svc`: the program's registers get back what they had, and the result is in X0. For
+-- `fstat` and `newfstatat` some words come first that change the status in memory. Those aren't here.
+
+from Arm64.Decode use decode, decode_more
+from Arm64.Execute use wrap
+from Arm64.Richer use decode_richer
+from Arm64.State use Registers, with_pc, with_reg
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Follows use Quietly
+from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, keeps, size_of, words_of_call
+from Rattle.linux_kernel.specs.Lemmas.Asking use
+    AtRequest, IsAsking, Served, gives_status, gives_status_of_path, makes_pipe, opens, plain, words-at
+from Rattle.linux_kernel.specs.Lemmas.Straight use Leads, leads-on, moved, moves, raised, raises, stays, words-after
+from Rattle.runtime.specs.Kernel use asking, enter, flags_in_second, flags_in_third, in_order, leave
+from RattleFunction.Processor use Image
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from native.Bool use eqb
+from native.List use length, length-append
+from std.Bool use false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What Linux leaves when it answers, with `left` in X8. The process's `returned` and `with_number` say the same.
+abbrev pub answered : (answer left : ℕ) → Registers → Registers
+answered answer left now = with_reg 8 left (with_pc (wrap (now.pc + 4)) (with_reg 0 answer now))
+
+abbrev restored : Registers → Registers
+restored r = raised (moved 8 23 (moved 5 22 (moved 4 21 (moved 3 20 (moved 2 19 r)))))
+
+leaving : (r : Registers) → Leads leave r (restored r)
+unfolding decode decode_more decode_richer
+leaving r =
+    moves 2 19 refl refl refl (moves 3 20 refl refl refl (moves 4 21 refl refl refl (
+    moves 5 22 refl refl refl (moves 8 23 refl refl refl (raises refl stays)))))
+
+-- The registers from X6 on that hold still, but for X8.
+kept-high : {own before : ℕ} {s now : Registers} (number : ℕ) → AtRequest own before s now
+    → 6 ≤ number → number < 16 → eqb number 8 ≡ false
+    → now.x number % 2 ^ 64 ≡ s.x number % 2 ^ 64
+kept-high number at above below other = ap (λ word. word % 2 ^ 64) (at.keeps_others number above below other)
+
+kept : {own before : ℕ} {s now : Registers} (answer left : ℕ) → AtRequest own before s now
+    → (number : ℕ) → number < 16 → keeps number ≡ true
+    → (restored (answered answer left now)).x number % 2 ^ 64 ≡ s.x number % 2 ^ 64
+kept _ _ _ zero _ never = absurd (false≢true never)
+kept _ _ _ (suc zero) _ never = absurd (false≢true never)
+kept _ _ at (suc (suc zero)) _ _ = omega at.has_aside.0
+kept _ _ at (suc (suc (suc zero))) _ _ = omega at.has_aside.1.0
+kept _ _ at (suc (suc (suc (suc zero)))) _ _ = omega at.has_aside.1.1.0
+kept _ _ at (suc (suc (suc (suc (suc zero))))) _ _ = omega at.has_aside.1.1.1.0
+kept _ _ at (suc (suc (suc (suc (suc (suc zero)))))) _ _ = kept-high 6 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc zero))))))) _ _ = kept-high 7 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ _ = omega at.has_aside.1.1.1.1
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ _ = kept-high 9 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ _ = kept-high 10 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ _ = kept-high 11 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ _ =
+    kept-high 12 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ _ =
+    kept-high 13 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ _ =
+    kept-high 14 at omega omega refl
+kept _ _ at (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ _ =
+    kept-high 15 at omega omega refl
+kept _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))))))) never _ =
+    absurd (omega never)
+
+-- `before` has the call's words up to the `svc`, and that too.
+resumes-after : {image : Image} {own count : ℕ} {s now : Registers} (number : ℕ) (before : List ℕ) (answer left : ℕ)
+    → IsThere image s.pc (call number)
+    → words_of_call number ≡ before ++ leave
+    → length before ≡ count + 1
+    → s.pc + 4 * length before + 24 < 2 ^ 64
+    → AtRequest own count s now
+    → answer < 2 ^ 64
+    → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) (answered answer left now)
+resumes-after {image} {own} {count} {s} {now} number before answer left there words size fits at is_word =
+    let r = answered answer left now in
+    let goes_on : s.pc + 4 * length before ≡ r.pc = omega (at.is_at, size, fits) in
+    let all_words : HasWords image s.pc (before ++ leave) =
+        subst (λ list. HasWords image s.pc list) words (words-at number there) in
+    let its_words : HasWords image r.pc (leave ++ []) =
+        subst (λ a. HasWords image a leave) goes_on (words-after before all_words) in
+    let all_size : size_of (call number) ≡ 4 * (length before + 6) =
+        ap (λ list. 4 * length list) words ∙ ap (λ n. 4 * n) (length-append before leave) in
+    let aligned : r.pc % 4 ≡ 0 = omega (goes_on, there.is_aligned) in
+    let same_answer : answer % 2 ^ 64 ≡ answer = omega is_word in
+    leads-on {rest = []} (leaving r) its_words aligned (omega (goes_on, fits)) (record {
+      goes_on = omega (goes_on, all_size);
+      has_result = ap (from_bits i64) same_answer;
+      keeps_others = kept answer left at;
+      keeps_stack = omega at.is_lower;
+    })
+
+-- After Linux's answer the processor gets to the end of a call's words, and leaves memory alone.
+pub comes-back : {image : Image} {number : ℕ} {s now : Registers} (answer left : ℕ)
+    → Served number → eqb number 5 || eqb number 262 ≡ false
+    → IsThere image s.pc (call number) → s.pc + 128 < 2 ^ 64
+    → IsAsking number s now
+    → answer < 2 ^ 64
+    → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) (answered answer left now)
+comes-back answer left opens _ there fits at is_word =
+    resumes-after 257 (enter ++ in_order ++ flags_in_third ++ asking 56) answer left there refl refl (omega fits) at is_word
+comes-back answer left makes_pipe _ there fits at is_word =
+    resumes-after 293 (enter ++ in_order ++ flags_in_second ++ asking 59) answer left there refl refl (omega fits) at is_word
+comes-back _ _ gives_status never _ _ _ _ = absurd (false≢true (sym never))
+comes-back _ _ gives_status_of_path never _ _ _ _ = absurd (false≢true (sym never))
+comes-back {number = number} answer left (plain own words before _ _ _ _) _ there fits at is_word =
+    resumes-after number (enter ++ in_order ++ [] ++ asking own) answer left there words (ap (λ n. n + 1) (sym before))
+      (omega fits) at is_word

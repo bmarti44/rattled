@@ -5,3 +5,4 @@ pub mod Services
 pub mod Shown
 pub mod Transfers
 pub mod Kernel
+pub mod Lemmas
