@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: the survey has fewer processes.
 
 # assemble.sh OUTPUT: compiles the MIR in this folder's module Whole, a `Source`, to an executable.
 #
@@ -34,8 +35,9 @@ for ((round = 1000; ; round++)); do
   count=$(wc -l < new)
   echo "survey: $count items" >&2
   sort -o seen seen new
+  # Loading the program takes a process longer than surveying 1,000 items, and 2,000 fill most of 4 GiB.
   lines=$(((count + JOBS - 1) / JOBS))
-  split --lines=$((lines < 40 ? 40 : lines > ${BATCH:=300} ? BATCH : lines)) new "_${round}_"
+  split --lines=$((lines < 1000 ? 1000 : lines > 2000 ? 2000 : lines)) new "_${round}_"
   printf '%s\n' "_${round}_"* | each survey_batch
 done
 
@@ -47,7 +49,7 @@ grep '^stub' items | cut -d' ' -f6- > stubs || :
 echo "$(wc -l < stubs) functions aren't compiled, and overflow if they are called; $PWD/stubs lists them" >&2
 
 # Writes a module of entries for each batch, and the term for the hints.
-awk -v batch="$BATCH" -v bytes="${BATCH_BYTES:-300000}" '
+awk -v batch="${BATCH:-300}" -v bytes="${BATCH_BYTES:-300000}" '
   function pages(size) { return (int(size / 4096) + 1) * 4096 }
   function entries(low, high,   middle) {
     if (low > high) return "no_entries"
