@@ -31,9 +31,9 @@ LONG = ("//tests/programs:variants_test", "//tests/verdict:command_test", "//tes
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
-# These crates hold only in a compiler for ARM64, and the second only in one for macOS. The job `arm64` of tests.yml proves
-# them, in each run of all tests.
-OTHER_TARGETS = ("//targets/cpu/arm64/...", "//targets/os/macos/macho/reads/...")
+# These crates hold only in a compiler for ARM64, and all but the first only in one for macOS. The job `arm64` of tests.yml
+# proves them, in each run of all tests.
+OTHER_TARGETS = ("//targets/cpu/arm64/...", "//targets/os/macos/macho/reads/...", "//targets/aarch64-macos/hosted/...")
 
 
 def query(expression, *options):
