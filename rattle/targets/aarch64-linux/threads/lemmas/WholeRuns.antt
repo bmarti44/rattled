@@ -1,0 +1,696 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **If the process goes beside threads' machine from its start, it runs as the source says:** `HasFairRun` and
+-- `FollowersRun`.
+--
+-- While the others run, a thread stays at the place where its own last step left it, and only what lies between grows
+-- (`IsKept`). So this keeps for each thread that place (`Loc`), and what has happened since (`Spot`). A place is a finite
+-- tree, and only the thread's own step leads down in it. In a fair run the thread takes such a step again and again, unless
+-- it may stay. So at some time it has come to the tree's end, and there the machine's thread has advanced.
+--
+-- Both rest on `Simulates`, which is what the crate's other lemmas have to give. By themselves they say nothing of Linux.
+
+from LinuxThreads.Process use
+    Doing, Fate, Mover, Process, Step, Thread, all_below, doing_of, is_stuck, registers_of, shown_as, sleeps_at, snapshot
+from LinuxThreads.Proofs.Kept use next-killed
+from LinuxThreads.Runs use IsFair, MayStay, Path, Reachable, Run
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Ordinary use steps-append
+from Rattle.linux_threads.specs.Beside use
+    Beneath, IsBorn, IsKept, Leaves, Matches, Place, Reached, Simulates, Stands, Turn
+from Rattle.linux_threads.specs.Runs use FollowersRun, HasFairRun
+from RattleBehavior.Behavior use HangingCalls, Status
+from RattleFunction.Processor use Processor
+from RattleInstances.Behavior use Source
+from RattleLanguage.Options use any, is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Machine use Host, Label, Process as Middle, Task, woken_up
+from RattleThreads.Runs use
+    FairRun, FollowsSource, HasStatus, IsShown, LooksLike, ProcessSteps, is_advance_of, is_landing_of, is_pinned, may_stay
+from native.Bool use eqb
+from native.Decide use ℕ_discrete
+from native.List use length
+from native.Nat use ℕ_set
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, subst⁻¹_refl, sym, ◌∙◌, ◌≡◌
+
+-- ## Tests
+
+or-first : (a b c : Bool) → a ≡ true → a || b || c ≡ true
+or-first true _ _ _ = refl
+or-first false _ _ never = absurd (false≢true never)
+
+or-middle : (a b c : Bool) → b ≡ true → a || b || c ≡ true
+or-middle true _ _ _ = refl
+or-middle false _ _ is = rw is refl
+
+-- One more test in between.
+or-around : (a b c : Bool) → a || c ≡ true → a || b || c ≡ true
+or-around true _ _ _ = refl
+or-around false true _ _ = refl
+or-around false false _ is = is
+
+either-true : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either-true true _ _ = inl refl
+either-true false _ is = inr is
+
+not-true : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+not-true true never = absurd (never refl)
+not-true false _ = refl
+
+none-or-some : {A : Type 0} (it : Option A) → (it ≡ none) ⊎ ((a : A) × (it ≡ some a))
+none-or-some none = inl refl
+none-or-some (some a) = inr (a, refl)
+
+-- ## Who takes a step
+
+thread_of : Mover → Option ThreadId
+thread_of (Mover.by_thread id) = some id
+thread_of _ = none
+
+same-thread : (one other : ThreadId) → Mover.by_thread one ≡ Mover.by_thread other → one ≡ other
+unfolding thread_of
+same-thread one other same = some-injective one other (ap thread_of same)
+
+is-by : (mover : Mover) (id : ThreadId) → Dec (mover ≡ Mover.by_thread id)
+unfolding thread_of
+is-by (Mover.by_thread one) id = elim (ℕ_discrete one id) [
+  | yes same ↦ yes (ap Mover.by_thread same)
+  | no differs ↦ no λ same. differs (same-thread one id same)
+]
+is-by (Mover.by_store _) id = no λ same. none-ne-some id (ap thread_of same)
+is-by Mover.by_other id = no λ same. none-ne-some id (ap thread_of same)
+
+-- ## What the others leave, one after the other
+
+mod _ {processor : Processor} {id : ThreadId} where
+  kept-same : {now : Middle processor} {p : Process} → IsKept id now p now p
+  kept-same = IsKept.same refl refl (λ _ _. refl) (λ empty. empty) (λ is. is) λ is. is
+
+  woken : Thread → Thread
+  woken it = record it { doing = Doing.woken }
+
+  kept-then : {now middle next : Middle processor} {p q r : Process}
+      → IsKept id now p middle q
+      → IsKept id middle q next r
+      → IsKept id now p next r
+  unfolding woken
+  kept-then (IsKept.same thread task sees empties up stack)
+      (IsKept.same thread_too task_too sees_too empties_too up_too stack_too) =
+      IsKept.same (thread_too ∙ thread) (task_too ∙ task)
+        (λ address pinned.
+          sees_too address (subst⁻¹ (λ (it : Task processor). is_pinned it address ≡ true) task pinned)
+          ∙ sees address pinned)
+        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
+  kept-then (IsKept.same thread task _ empties up stack)
+      (IsKept.is_woken address sleeps wakes woke empties_too up_too stack_too) =
+      IsKept.is_woken address (subst (λ (it : Thread). sleeps_at it.doing address ≡ true) thread sleeps)
+        (wakes ∙ ap woken thread) (woke ∙ ap woken_up task)
+        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
+  kept-then (IsKept.is_woken address sleeps wakes woke empties up stack)
+      (IsKept.same thread task _ empties_too up_too stack_too) =
+      IsKept.is_woken address sleeps (thread ∙ wakes) (task ∙ woke)
+        (λ empty. empties_too (empties empty)) (λ is. up_too (up is)) λ is. stack_too (stack is)
+  kept-then (IsKept.is_woken _ _ wakes _ _ _ _) (IsKept.is_woken address sleeps _ _ _ _ _) =
+      absurd (false≢true (subst (λ (it : Thread). sleeps_at it.doing address ≡ true) wakes sleeps))
+
+-- A step is only taken while the process goes on.
+was-going : {p : Process} {mover : Mover} {q : Process} → Step p mover q → p.fate ≡ Fate.goes_on
+was-going (Step.moves _ going _) = going
+was-going (Step.is_lost _ going _ _ _) = going
+was-going (Step.races _ _ going _ _ _ _) = going
+was-going (Step.lands _ going _) = going
+was-going (Step.passes _ going _) = going
+was-going (Step.replies _ _ _ _ _ going _ _ _ _) = going
+was-going (Step.breaks_pipe _ _ _ going _ _) = going
+was-going (Step.is_killed _ going) = going
+
+-- ## A process that the world kills
+
+abbrev killed_by : Process → (signal : ℕ) → Process
+killed_by p signal = record p { fate = Fate.signalled signal; killed = true }
+
+abbrev is_signalled : Fate → Bool
+is_signalled (Fate.signalled _) = true
+is_signalled _ = false
+
+kills : {p : Process} {mover : Mover} {q : Process} → Step p mover q
+    → (q.killed ≡ p.killed) ⊎ ((signal : ℕ) × (q ≡ killed_by p signal))
+kills (Step.moves _ _ next) = inl (next-killed next)
+kills (Step.is_lost _ _ _ _ _) = inl refl
+kills (Step.races _ _ _ _ _ _ _) = inl refl
+kills (Step.lands _ _ _) = inl refl
+kills (Step.passes _ _ _) = inl refl
+kills (Step.replies _ _ _ _ _ _ _ _ _ _) = inl refl
+kills (Step.breaks_pipe _ _ _ _ _ _) = inl refl
+kills (Step.is_killed signal _) = inr (signal, refl)
+
+mod _ {processor : Processor} where
+  not-ended : {now : Middle processor} {p : Process} → p.fate ≡ Fate.goes_on → HasStatus now (shown_as p)
+      → now.ended ≡ none
+  not-ended {now} {p} going has =
+      by-status (all_below p.count λ id. is_stuck (doing_of p id)) (rw going at has)
+    where
+      by-status : (stuck : Bool) → HasStatus now (cond stuck Status.deadlocked Status.running) → now.ended ≡ none
+      by-status true has = has.0
+      by-status false has = has
+
+  -- Whoever sees a killed process die can't tell when it did.
+  killed-looks : {now : Middle processor} {p : Process} (signal : ℕ)
+      → p.fate ≡ Fate.goes_on
+      → LooksLike now (snapshot p)
+      → LooksLike now (snapshot (killed_by p signal))
+  killed-looks {now} {p} signal going looks = record {
+    status = not-ended {now = now} {p = p} going looks.status;
+    trace = looks.trace;
+    asked = looks.asked;
+    refused_maps = looks.refused_maps;
+    refused_threads = looks.refused_threads;
+  }
+
+-- ## Beside each other at one time
+
+mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (first : Middle (processor_of arm64_program abi)) (Shared : Middle (processor_of arm64_program abi) → Process → Type 0)
+    where
+  abbrev State : Type 0
+  State = Middle (processor_of arm64_program abi)
+
+  -- A place, and the states in which the thread came to it.
+  record Loc (id : ThreadId) : Type 0 where
+    is_due : Bool
+    from : State
+    before : Process
+    place : Place host first Shared id is_due from before
+
+  abbrev loc-of : {id : ThreadId} {is_due : Bool} {from : State} {before : Process}
+      → Place host first Shared id is_due from before
+      → Loc id
+  loc-of {is_due = is_due} {from = from} {before = before} place =
+      record { is_due = is_due; from = from; before = before; place = place }
+
+  record Spot (id : ThreadId) (now : State) (p : Process) : Type 0 where
+    loc : Loc id
+    kept : IsKept id loc.from loc.before now p
+
+  data Beside (now : State) (p : Process) : Type 0 where
+    going : Shared now p → ((id : ThreadId) → Spot id now p) → Beside now p
+    over : (p.fate ≡ Fate.goes_on → ⊥) → Stands now p → Beside now p
+
+  -- Where a thread is while the process goes on.
+  abbrev where-is : {now : State} {p : Process} → Beside now p → (id : ThreadId) → Option (Loc id)
+  where-is (Beside.going _ spots) id = some (spots id).loc
+  where-is (Beside.over _ _) _ = none
+
+  over-ended : {now : State} {p : Process} {id : ThreadId} (beside : Beside now p)
+      → where-is beside id ≡ none
+      → is_some now.ended ≡ true
+  over-ended {id = id} (Beside.going _ spots) never = absurd (none-ne-some (spots id).loc (sym never))
+  over-ended (Beside.over ended stands) _ = stands.has_ended ended
+
+  -- ### What a step does
+
+  -- A thread's own step leads down in its tree, or from a ready thread to a new one.
+  abbrev Taken : {id : ThreadId} {is_due : Bool} {from : State} {before : Process}
+      → Place host first Shared id is_due from before
+      → List Label
+      → Loc id
+      → Type 0
+  Taken {id} (Place.is_ready _ _) labels new = any (is_advance_of id) labels || new.is_due ≡ true
+  Taken {id} {is_due} {from} {before} (Place.is_inside _ _ still_due _ _ _ rest _) labels new =
+      (turn : Turn host first Shared id from before) × (on : turn.after.fate ≡ Fate.goes_on)
+      × (new ≡ loc-of (rest turn on))
+      × (is_due ≡ true → any (is_advance_of id) labels || still_due turn ≡ true)
+
+  abbrev Moved : (id : ThreadId) → Option (Loc id) → List Label → Option (Loc id) → Type 0
+  Moved id old labels new =
+      (new ≡ none)
+      ⊎ ((it : Loc id) → old ≡ some it → (there : Loc id) × (new ≡ some there) × Taken it.place labels there)
+
+  abbrev Says : Mover → {now next : State} {p q : Process} → Beside now p → List Label → Beside next q → Type 0
+  Says (Mover.by_thread id) old labels new = Moved id (where-is old id) labels (where-is new id)
+  Says (Mover.by_store id) _ labels _ = any (is_landing_of id) labels ≡ true
+  Says Mover.by_other _ _ _ = Unit
+
+  -- What the machine does while the process gets to `q`.
+  record After (mover : Mover) (now : State) (p : Process) (old : Beside now p) (q : Process) : Type 0 where
+    next : State
+    labels : List Label
+    steps : ProcessSteps host now labels next
+    beside : Beside next q
+    says : Says mover old labels beside
+    -- All other threads stay where they were. One that this step starts was absent.
+    rests : (id : ThreadId) → (mover ≡ Mover.by_thread id → ⊥)
+        → (where-is beside id ≡ none) ⊎ ((doing_of p id ≡ Doing.absent) ⊎ (where-is beside id ≡ where-is old id))
+
+  abbrev moved : {id : ThreadId} {now next : State} {p q : Process} → Spot id now p → IsKept id now p next q
+      → Spot id next q
+  moved spot kept = record { loc = spot.loc; kept = kept-then spot.kept kept }
+
+  still-ready : {id : ThreadId} {from now : State} {before p : Process} → IsKept id from before now p
+      → from.tasks id ≡ Task.ready (registers_of before id)
+      → doing_of before id ≡ Doing.running
+      → (now.tasks id ≡ Task.ready (registers_of p id)) × (doing_of p id ≡ Doing.running)
+  still-ready (IsKept.same thread task _ _ _ _) is runs =
+      (task ∙ is ∙ ap (λ (it : Thread). Task.ready it.registers) (sym thread), ap (λ (it : Thread). it.doing) thread ∙ runs)
+  still-ready (IsKept.is_woken address sleeps _ _ _ _ _) _ runs =
+      absurd (false≢true (subst (λ (it : Doing). sleeps_at it address ≡ true) runs sleeps))
+
+  -- ### A thread's own step
+
+  -- An equation of a number with itself changes nothing.
+  same-spot : {next : State} {q : Process} {id : ThreadId} (own : Spot id next q) (same : id ≡ id)
+      → subst⁻¹ (λ it. Spot it next q) same own ≡ own
+  same-spot {next} {q} {id} own same =
+      ap (λ (it : id ≡ id). subst⁻¹ (λ to. Spot to next q) it own) (ℕ_set id id same refl)
+      ∙ subst⁻¹_refl (λ to. Spot to next q) own
+
+  mod _ {now : State} {p q : Process} (shared : Shared now p) (spots : (id : ThreadId) → Spot id now p)
+      (reached : Reached host first Shared now) (id : ThreadId) (step : Step p (Mover.by_thread id) q) where
+    -- What the thread's place says of this step.
+    record Result {is_due : Bool} {from : State} {before : Process}
+        (place : Place host first Shared id is_due from before) : Type 0 where
+      next : State
+      labels : List Label
+      steps : ProcessSteps host now labels next
+      leaves : Leaves host first Shared id now p next q
+      own : q.fate ≡ Fate.goes_on → (it : Spot id next q) × Taken place labels it.loc
+      children : q.fate ≡ Fate.goes_on → (child : ThreadId) → IsBorn child p q → Spot child next q
+
+    result : {is_due : Bool} {from : State} {before : Process} → IsKept id from before now p
+        → (place : Place host first Shared id is_due from before)
+        → (goes : Simulates host first Shared)
+        → Result place
+    result kept (Place.is_ready is runs) goes =
+        let there = still-ready kept is runs in
+        let (onward, none_born) = goes.from_ready id reached shared there.0 there.1 step in
+        record {
+          next = onward.next;
+          labels = onward.labels;
+          steps = onward.steps;
+          leaves = onward.leaves;
+          own = λ on. (record { loc = loc-of (onward.place on); kept = kept-same }, onward.advances);
+          children = λ _ child born. absurd (none_born child born);
+        }
+    result {from = from} {before = before} kept (Place.is_inside next labels _ steps leaves pays rest children) _ =
+        let turn : Turn host first Shared id from before = record {
+          middle = now; before = p; after = q; kept = kept; is_reached = reached; shared = shared; step = step;
+        } in
+        record {
+          next = next turn;
+          labels = labels turn;
+          steps = steps turn;
+          leaves = leaves turn;
+          own = λ on. (record { loc = loc-of (rest turn on); kept = kept-same }, (turn, on, refl, pays turn));
+          children = λ on child born. record { loc = loc-of (children turn child on born); kept = kept-same };
+        }
+
+    mod _ {next : State}
+        (others : (other : ThreadId) → (other ≡ id → ⊥) → IsKept other now p next q ⊎ IsBorn other p q)
+        (own : Spot id next q) (children : (child : ThreadId) → IsBorn child p q → Spot child next q) where
+      left-or-born : (other : ThreadId) → IsKept other now p next q ⊎ IsBorn other p q → Spot other next q
+      left-or-born other (inl kept) = moved (spots other) kept
+      left-or-born other (inr born) = children other born
+
+      spot-for : (other : ThreadId) → Dec (other ≡ id) → Spot other next q
+      spot-for _ (yes same) = subst⁻¹ (λ it. Spot it next q) same own
+      spot-for other (no differs) = left-or-born other (others other differs)
+
+      own-spot : (decided : Dec (id ≡ id)) → spot-for id decided ≡ own
+      unfolding spot-for
+      own-spot (yes same) = same-spot own same
+      own-spot (no never) = absurd (never refl)
+
+      left-spot : (other : ThreadId) (how : IsKept other now p next q ⊎ IsBorn other p q)
+          → (doing_of p other ≡ Doing.absent) ⊎ ((left-or-born other how).loc ≡ (spots other).loc)
+      unfolding left-or-born
+      left-spot _ (inl _) = inr refl
+      left-spot _ (inr born) = inl born.was_absent
+
+      other-spot : (other : ThreadId) → (other ≡ id → ⊥) → (decided : Dec (other ≡ id))
+          → (doing_of p other ≡ Doing.absent) ⊎ ((spot-for other decided).loc ≡ (spots other).loc)
+      unfolding spot-for
+      other-spot _ differs (yes same) = absurd (differs same)
+      other-spot other _ (no differs) = left-spot other (others other differs)
+
+    after-own : Simulates host first Shared → After (Mover.by_thread id) now p (Beside.going shared spots) q
+    after-own goes =
+        let it = result (spots id).kept (spots id).loc.place goes in
+        elim it.leaves [
+          | Leaves.ends ended stands ↦ record {
+              next = it.next;
+              labels = it.labels;
+              steps = it.steps;
+              beside = Beside.over ended stands;
+              says = inl refl;
+              rests = λ _ _. inl refl;
+            }
+          | Leaves.goes_on on shared_too others ↦
+              let (own, taken) = it.own on in
+              let children = it.children on in
+              record {
+                next = it.next;
+                labels = it.labels;
+                steps = it.steps;
+                beside = Beside.going shared_too λ other. spot-for others own children other (ℕ_discrete other id);
+                says = inr λ old is_old.
+                    let same = some-injective (spots id).loc old is_old in
+                    (own.loc,
+                      ap (λ (at : Spot id it.next q). some at.loc) (own-spot others own children (ℕ_discrete id id)),
+                      subst (λ (at : Loc id). Taken at.place it.labels own.loc) same taken);
+                rests = λ other never.
+                    inr (elim (other-spot others own children other (λ same. never (ap Mover.by_thread (sym same)))
+                        (ℕ_discrete other id)) [
+                      | inl absent ↦ inl absent
+                      | inr same ↦ inr (ap some same)
+                    ]);
+              }
+        ]
+
+  -- ### Any step
+
+  after-beneath : {mover : Mover} {now : State} {p q : Process} {Tells : List Label → Type 0}
+      (shared : Shared now p) (spots : (id : ThreadId) → Spot id now p)
+      (it : Beneath host first Shared now p q Tells)
+      → ((new : Beside it.next q) → Says mover (Beside.going shared spots) it.labels new)
+      → After mover now p (Beside.going shared spots) q
+  after-beneath _ spots it says =
+      let new = Beside.going it.shared λ id. moved (spots id) (it.kept id) in
+      record {
+        next = it.next;
+        labels = it.labels;
+        steps = it.steps;
+        beside = new;
+        says = says new;
+        rests = λ _ _. inr (inr refl);
+      }
+
+  after-step : Simulates host first Shared
+      → {now : State} {p q : Process} (mover : Mover)
+      → Reached host first Shared now
+      → (old : Beside now p)
+      → Step p mover q
+      → q.killed ≡ false
+      → After mover now p old q
+  after-step _ _ _ (Beside.over ended _) step _ = absurd (ended (was-going step))
+  after-step goes (Mover.by_thread id) reached (Beside.going shared spots) step _ =
+      after-own shared spots reached id step goes
+  after-step goes (Mover.by_store id) reached (Beside.going shared spots) step _ =
+      let it = goes.from_store id reached shared step in after-beneath shared spots it λ _. it.says
+  after-step goes Mover.by_other reached (Beside.going shared spots) step alive =
+      after-beneath shared spots (goes.from_other reached shared step alive) λ _. tt
+
+  after-nothing : {now : State} {p : Process} (old : Beside now p) → After Mover.by_other now p old p
+  after-nothing {now} old = record {
+    next = now; labels = []; steps = ProcessSteps.stays; beside = old; says = tt; rests = λ _ _. inr (inr refl);
+  }
+
+  begins-beside : {start : Process} → Matches host first Shared first start → Beside first start
+  begins-beside begins = Beside.going begins.shared λ id. record { loc = loc-of (begins.places id).1; kept = kept-same }
+
+  stands-of : Simulates host first Shared → {now : State} {p : Process} → Beside now p → Stands now p
+  stands-of goes (Beside.going shared _) = goes.stands shared
+  stands-of _ (Beside.over _ stands) = stands
+
+  -- ## A fair run that nobody kills
+
+  mod _ (goes : Simulates host first Shared) {start : Process} (begins : Matches host first Shared first start)
+      (may_hang : HangingCalls) (run : Run start) (fair : IsFair may_hang run)
+      (alive : (time : ℕ) → (run.state time).killed ≡ false) where
+    record At (time : ℕ) : Type 0 where
+      now : State
+      reached : Reached host first Shared now
+      beside : Beside now (run.state time)
+
+    abbrev AfterAt : (time : ℕ) → At time → Type 0
+    AfterAt time at = After (run.mover time) at.now (run.state time) at.beside (run.state (suc time))
+
+    after-at : (time : ℕ) (at : At time) → AfterAt time at
+    after-at time at = elim (run.steps time) [
+      | inl step ↦ after-step goes (run.mover time) at.reached at.beside step (alive (suc time))
+      | inr (other, same) ↦
+          let now = run.state time in
+          subst⁻¹ (After (run.mover time) at.now now at.beside) same
+            (subst⁻¹ (λ mover. After mover at.now now at.beside now) other (after-nothing at.beside))
+    ]
+
+    abbrev at-time : (time : ℕ) → At time
+    at-time zero = record {
+      now = first;
+      reached = ([], ProcessSteps.stays);
+      beside = subst⁻¹ (Beside first) run.starts (begins-beside begins);
+    }
+    at-time (suc time) =
+        let at = at-time time in
+        let after = after-at time at in
+        record {
+          now = after.next;
+          reached = (at.reached.0 ++ after.labels, steps-append at.reached.1 after.steps);
+          beside = after.beside;
+        }
+
+    abbrev after-time : (time : ℕ) → AfterAt time (at-time time)
+    after-time time = after-at time (at-time time)
+
+    abbrev where-at : (id : ThreadId) → ℕ → Option (Loc id)
+    where-at id time = where-is (at-time time).beside id
+
+    stands-at : (time : ℕ) → Stands (at-time time).now (run.state time)
+    stands-at time = stands-of goes (at-time time).beside
+
+    -- The machine's thread moves now, or need not.
+    abbrev Heard : ThreadId → ℕ → Type 0
+    Heard id time =
+        is_some (at-time time).now.ended
+        || any (is_advance_of id) (after-time time).labels
+        || may_stay may_hang ((at-time time).now.tasks id)
+        ≡ true
+
+    abbrev Later : ThreadId → ℕ → Type 0
+    Later id time = (later : ℕ) × time ≤ later × Heard id later
+
+    heard-over : (id : ThreadId) (time : ℕ) → where-at id time ≡ none → Heard id time
+    heard-over id time is = or-first _ _ _ (over-ended {id = id} (at-time time).beside is)
+
+    heard-ended : (id : ThreadId) (time : ℕ) → ((run.state time).fate ≡ Fate.goes_on → ⊥) → Heard id time
+    heard-ended id time ended = or-first _ _ _ ((stands-at time).has_ended ended)
+
+    heard-stays : (id : ThreadId) (time : ℕ) → MayStay may_hang (doing_of (run.state time) id) → Heard id time
+    heard-stays id time stays = or-around (is_some (at-time time).now.ended) _ _ ((stands-at time).waits may_hang id stays)
+
+    heard-advance : (id : ThreadId) (time : ℕ) → any (is_advance_of id) (after-time time).labels ≡ true → Heard id time
+    heard-advance id time is = or-middle (is_some (at-time time).now.ended) _ _ is
+
+    -- The run is fair to the thread at this time.
+    abbrev Serves : ThreadId → ℕ → Type 0
+    Serves id time =
+        ((run.state time).fate ≡ Fate.goes_on → ⊥)
+        ⊎ (run.mover time ≡ Mover.by_thread id)
+        ⊎ MayStay may_hang (doing_of (run.state time) id)
+
+    -- It has nothing more to do, or it is still there and takes its next step.
+    abbrev Moves : (id : ThreadId) → Loc id → ℕ → Type 0
+    Moves id it time =
+        (later : ℕ) × time ≤ later
+        × (Heard id later ⊎ ((where-at id later ≡ some it) × (run.mover later ≡ Mover.by_thread id)))
+
+    moves-by : (id : ThreadId) (it : Loc id) (left time later : ℕ) → time + left ≡ later → where-at id time ≡ some it
+        → Serves id later
+        → Moves id it time
+    moves-by id it zero time later is there serves =
+        let same : time ≡ later = omega only is in
+        elim (subst⁻¹ (Serves id) same serves) [
+          | inl ended ↦ (time, omega, inl (heard-ended id time ended))
+          | inr (inl mine) ↦ (time, omega, inr (there, mine))
+          | inr (inr stays) ↦ (time, omega, inl (heard-stays id time stays))
+        ]
+    moves-by id it (suc left) time later is there serves = elim (is-by (run.mover time) id) [
+      | yes mine ↦ (time, omega, inr (there, mine))
+      | no never ↦ elim ((after-time time).rests id never) [
+          | inl gone ↦ (suc time, omega, inl (heard-over id (suc time) gone))
+          | inr (inl absent) ↦
+              (time, omega, inl (heard-stays id time (subst⁻¹ (MayStay may_hang) absent tt)))
+          | inr (inr same) ↦
+              let found = moves-by id it left (suc time) later (omega only (is)) (same ∙ there) serves in
+              (found.0, omega only (found.1), found.2)
+        ]
+    ]
+
+    moves : (id : ThreadId) (it : Loc id) (time : ℕ) → where-at id time ≡ some it → Moves id it time
+    moves id it time there =
+        let (later, after, serves) = fair.to_threads id time in
+        moves-by id it (later - time) time later (omega only (after)) there serves
+
+    -- What its own step at this time says.
+    own-step : (id : ThreadId) (it : Loc id) (time : ℕ) → where-at id time ≡ some it → run.mover time ≡ Mover.by_thread id
+        → (where-at id (suc time) ≡ none)
+          ⊎ ((new : Loc id) × (where-at id (suc time) ≡ some new) × Taken it.place (after-time time).labels new)
+    own-step id it time there mine =
+        let after = after-time time in
+        let says : Moved id (where-at id time) after.labels (where-at id (suc time)) =
+          subst (λ mover. Says mover (at-time time).beside after.labels after.beside) mine after.says in
+        elim says [ inl gone ↦ inl gone | inr leads ↦ inr (leads it there) ]
+
+    -- What the machine owes the thread comes, since the tree is finite.
+    pays : (id : ThreadId) {is_due : Bool} {from : State} {before : Process}
+        (place : Place host first Shared id is_due from before) → is_due ≡ true → (time : ℕ)
+        → where-at id time ≡ some (loc-of place)
+        → Later id time
+    pays _ (Place.is_ready _ _) never _ _ = absurd (false≢true never)
+    pays id (Place.is_inside next labels still_due steps leaves owes rest children) due time there =
+        let it : Loc id = loc-of (Place.is_inside next labels still_due steps leaves owes rest children) in
+        let (later, after, found) = moves id it time there in
+        elim found [
+          | inl heard ↦ (later, after, heard)
+          | inr (still, mine) ↦ elim (own-step id it later still mine) [
+              | inl gone ↦ (suc later, omega only (after), heard-over id (suc later) gone)
+              | inr (_, is_new, (turn, on, same, owed)) ↦
+                  elim (either-true (any (is_advance_of id) (after-time later).labels) (still_due turn) (owed due)) [
+                    | inl advances ↦ (later, after, heard-advance id later advances)
+                    | inr due_too ↦
+                        let found = pays id (rest turn on) due_too (suc later) (is_new ∙ ap some same) in
+                        (found.0, omega only (found.1, after), found.2)
+                  ]
+            ]
+        ]
+
+    hears : (id : ThreadId) {is_due : Bool} {from : State} {before : Process}
+        (place : Place host first Shared id is_due from before) (time : ℕ)
+        → where-at id time ≡ some (loc-of place)
+        → Later id time
+    hears id (Place.is_ready is runs) time there =
+        let it : Loc id = loc-of (Place.is_ready is runs) in
+        let (later, after, found) = moves id it time there in
+        elim found [
+          | inl heard ↦ (later, after, heard)
+          | inr (still, mine) ↦ elim (own-step id it later still mine) [
+              | inl gone ↦ (suc later, omega only (after), heard-over id (suc later) gone)
+              | inr (new, is_new, advances) ↦
+                  elim (either-true (any (is_advance_of id) (after-time later).labels) new.is_due advances) [
+                    | inl now ↦ (later, after, heard-advance id later now)
+                    | inr due ↦
+                        let found = pays id new.place due (suc later) is_new in
+                        (found.0, omega only (found.1, after), found.2)
+                  ]
+            ]
+        ]
+    hears id (Place.is_inside next labels still_due steps leaves owes rest children) time there =
+        let it : Loc id = loc-of (Place.is_inside next labels still_due steps leaves owes rest children) in
+        let (later, after, found) = moves id it time there in
+        elim found [
+          | inl heard ↦ (later, after, heard)
+          | inr (still, mine) ↦ elim (own-step id it later still mine) [
+              | inl gone ↦ (suc later, omega only (after), heard-over id (suc later) gone)
+              | inr (_, is_new, (turn, on, same, _)) ↦
+                  let found = hears id (rest turn on) (suc later) (is_new ∙ ap some same) in
+                  (found.0, omega only (found.1, after), found.2)
+            ]
+        ]
+
+    to-threads : (id : ThreadId) (time : ℕ) → Later id time
+    to-threads id time = elim (none-or-some (where-at id time)) [
+      | inl gone ↦ (time, omega, heard-over id time gone)
+      | inr (it, there) ↦ hears id it.place time there
+    ]
+
+    abbrev Landed : ThreadId → ℕ → Type 0
+    Landed id time =
+        is_some (at-time time).now.ended
+        || any (is_landing_of id) (after-time time).labels
+        || eqb (length ((at-time time).now.memory.buffers id)) 0
+        ≡ true
+
+    to-stores : (id : ThreadId) (time : ℕ) → (later : ℕ) × time ≤ later × Landed id later
+    to-stores id time =
+        let (later, after, serves) = fair.to_stores id time in
+        (later, after, elim serves [
+          | inl ended ↦ or-first _ _ _ ((stands-at later).has_ended ended)
+          | inr (inl lands) ↦
+              let step = after-time later in
+              or-middle (is_some (at-time later).now.ended) _ _
+                (subst (λ mover. Says mover (at-time later).beside step.labels step.beside) lands step.says)
+          | inr (inr empty) ↦ or-around (is_some (at-time later).now.ended) _ _ ((stands-at later).has_landed id empty)
+        ])
+
+    abbrev middle-run : FairRun host may_hang
+    middle-run = record {
+      state = λ time. (at-time time).now;
+      labels = λ time. (after-time time).labels;
+      steps = λ time. (after-time time).steps;
+      to_threads = to-threads;
+      to_stores = to-stores;
+    }
+
+  -- ## Every state that it reaches
+
+  mod _ (goes : Simulates host first Shared) {start : Process} (begins : Matches host first Shared first start)
+      {source : Source} (follows : FollowsSource host source first) where
+    abbrev Ongoing : Process → Type 0
+    Ongoing p = (now : State) × Reached host first Shared now × Beside now p
+
+    -- The world killed it, and it shows what it did before.
+    abbrev IsDead : Process → Type 0
+    IsDead p = (p.fate ≡ Fate.goes_on → ⊥) × (p.fate ≡ Fate.undefined → ⊥) × IsShown source (snapshot p)
+
+    ongoing-shows : {p : Process} → Ongoing p → IsShown source (snapshot p)
+    ongoing-shows {p} (now, reached, beside) =
+        follows.is_explained reached.0 now reached.1 (snapshot p) (stands-of goes beside).looks
+
+    step-by : {p q : Process} {mover : Mover} → Ongoing p → Step p mover q → (test : Bool) → q.killed ≡ test
+        → Ongoing q ⊎ IsDead q
+    step-by {mover = mover} (_, reached, beside) step false alive =
+        let after = after-step goes mover reached beside step alive in
+        inl (after.next, (reached.0 ++ after.labels, steps-append reached.1 after.steps), after.beside)
+    step-by {p} {q} (now, reached, beside) step true dead = elim (kills step) [
+      | inl same ↦ absurd (false≢true (sym (same ∙ (stands-of goes beside).is_alive) ∙ dead))
+      | inr (signal, is) ↦ inr (subst⁻¹ IsDead is
+          ((λ never. false≢true (sym (ap is_signalled never))), (λ never. false≢true (sym (ap is_signalled never))),
+            follows.is_explained reached.0 now reached.1 (snapshot (killed_by p signal))
+              (killed-looks {p = p} signal (was-going step) (stands-of goes beside).looks)))
+    ]
+
+    reaches : {now : Process} (n : ℕ) → Path n start now → Ongoing now ⊎ IsDead now
+    reaches _ Path.here = inl (first, ([], ProcessSteps.stays), begins-beside begins)
+    reaches {now = now} _ (Path.further path step) = elim (reaches _ path) [
+      | inl there ↦ step-by there step now.killed refl
+      | inr (gone, _, _) ↦ absurd (gone (was-going step))
+    ]
+
+-- ## The theorems
+
+pub has-fair-run : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (first : Middle (processor_of arm64_program abi)) (Shared : Middle (processor_of arm64_program abi) → Process → Type 0)
+    (start : Process)
+    → HasFairRun host first Shared start
+has-fair-run host first Shared _ goes begins may_hang run fair unkilled =
+    let alive : (time : ℕ) → (run.state time).killed ≡ false = λ time. not-true _ (unkilled time) in
+    (middle-run host first Shared goes begins may_hang run fair alive, refl,
+      λ time. (stands-at host first Shared goes begins may_hang run fair alive time).looks)
+
+pub followers-run : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
+    (first : Middle (processor_of arm64_program abi)) (Shared : Middle (processor_of arm64_program abi) → Process → Type 0)
+    (start : Process)
+    → FollowersRun host first Shared start
+followers-run host first Shared start source may_hang follows goes begins =
+    let ends = λ (now : Process) (reached : Reachable start now).
+      reaches host first Shared goes begins follows reached.0 reached.1 in
+    record {
+      is_defined = λ now reached. elim (ends now reached) [
+        | inl (_, _, beside) ↦ (stands-of host first Shared goes beside).is_defined
+        | inr (_, defined, _) ↦ defined
+      ];
+      is_explained = λ now reached. elim (ends now reached) [
+        | inl ongoing ↦ ongoing-shows host first Shared goes begins follows ongoing
+        | inr (_, _, shown) ↦ shown
+      ];
+      is_allowed = λ run fair unkilled.
+          let (beside, begins_too, looks) =
+            has-fair-run host first Shared start goes begins may_hang run fair unkilled in
+          follows.is_allowed may_hang beside (λ time. snapshot (run.state time)) begins_too looks;
+    }

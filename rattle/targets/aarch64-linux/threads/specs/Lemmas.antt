@@ -11,3 +11,4 @@ pub mod Fitting
 pub mod Acting
 pub mod Pieces
 pub mod Instructions
+pub mod WholeRuns
