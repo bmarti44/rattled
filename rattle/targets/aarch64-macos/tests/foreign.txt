@@ -1,0 +1,35 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+Tests of programs that call C or Rust, for foreign.sh. Each has one more with `.baseline`, which runs too. Of the other
+tests in tests/ffi:
+- `called`, `early`, `endless`, `images`, `library`, `rust/host`, `taken_names` and `wide_results` have foreign code call the
+  program by name, which macOS's executables don't allow.
+- `forged`, `rust/handles` and `verdict` ask for a verdict, and there is none with foreign code on macOS.
+- `transparent/errors` starts no program. It only has the compiler refuse something.
+- `empty_arrays` has values that no program for ARM64 passes. The link refuses them, as for ARM64 Linux.
+- `environment`, `leap` and `unknown` of `moved_strings` use functions that only Linux has.
+- `signatures` declares variadic functions as Linux allows, and `variadic` is the same test for macOS.
+- `large` and `large_values` take over 2 GiB.
+
+//tests/ffi/arguments:arguments_test
+//tests/ffi/callbacks:callbacks_test
+//tests/ffi/chosen_reserve:chosen_reserve_test
+//tests/ffi/closed_peer:closed_peer_test
+//tests/ffi/exit:exit_test
+//tests/ffi/invalid_values:invalid_values_test
+//tests/ffi/late_return:late_return_test
+//tests/ffi/libc:libc_test
+//tests/ffi/main_ends:main_ends_test
+//tests/ffi/moved_strings:copied_test
+//tests/ffi/moved_strings:emptied_test
+//tests/ffi/moved_strings:guarded_test
+//tests/ffi/overflow:overflow_test
+//tests/ffi/reserve:reserve_test
+//tests/ffi/rust:rust_test
+//tests/ffi/signals:signals_test
+//tests/ffi/threads:threads_test
+//tests/ffi/transparent:transparent_test
+//tests/ffi/two_words:two_words_test
+//tests/ffi/values:values_test
+//tests/ffi/variadic:variadic_test
