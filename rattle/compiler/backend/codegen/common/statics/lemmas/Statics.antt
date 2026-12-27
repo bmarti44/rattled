@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it was in `x64_linking`, and is in a crate for all targets.
+-- The target says where addresses end.
 
 -- What a static or a constant holds once its pointers are filled in.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use ◌▹◌
 from Rattle.assembler.specs.Lemmas.Bytes use stored_writes
 from Rattle.assembler.specs.Lemmas.Running use symbol_is_low
@@ -39,6 +40,7 @@ use RattleBehavior.Behavior
 from RattleLanguage.Syntax use FunctionId, Static
 from RattleMemory.Result use ◌>>=◌
 from RattleTables.Proofs.Lists use is_inside
+from RattleTarget.Target use address_end
 from native.List use get_or, length
 from std.Bool use Bool, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -104,7 +106,7 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) where
 
   is_real : {symbol : Symbol} {contents : Contents}
       → Defines (items mapped) symbol contents
-      → (0 < address_of mapped symbol) × (address_of mapped symbol + size_of contents < 2 ^ 47)
+      → (0 < address_of mapped symbol) × (address_of mapped symbol + size_of contents < address_end)
   is_real it = omega only (item_is_inside mapped (is_item mapped it),
       symbol_is_low (linked_of mapped) (Symbols.Marker LocalsEnd), mapped.program.has_bounds.first,
       mapped.program.has_bounds.is_above_null, ap (address_of mapped) it.has_symbol,

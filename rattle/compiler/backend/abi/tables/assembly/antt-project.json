@@ -7,6 +7,7 @@
     "RattleLanguage": "../../../../../logic/semantics/language",
     "RattleTableRuntime": "../runtime",
     "RattleTables": "../model",
+    "RattleTarget": "../../../../../targets/chosen",
     "RattleTrees": "../../../../../logic/semantics/trees",
     "native": "../../../../../antt/lib/native",
     "std": "../../../../../antt/lib"

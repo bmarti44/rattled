@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a routine knows which answers its call allows; a page is as large
 -- as the target's; a program that starts no thread needs no routine for it.
+-- The target says where addresses end.
 
 -- What the linker's own code owes. It has a stub for each routine, and for a thread's start and end.
 --
@@ -30,7 +31,7 @@ from RattleLanguage.Syntax use i64, u8
 from RattleLanguage.Value use
     BlockId, Pointer, Provenance, Value, bool, fits, int, no_provenance, ptr, uninit, unit
 from RattleMemory.Memory use Memory, ThreadId, pointer_into
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegion, IsSlotValue, Region, kept_at, pages_under, region_in, setting_of,
@@ -330,7 +331,7 @@ mod _ {processor : Processor} (build : Build processor) (region : Region) (known
       ((error : ℕ) → OnResult build scratch_of (negsuc error) IfRefused cpu)
       × ((address : ℕ) (block : BlockId)
           → 4096 ≤ address
-          → address < 2 ^ 47
+          → address < address_end
           → ReturnsOn (pos address) (ptr (pointer_into block address)) cpu)
 
   -- The same, once it has given advice about the pages that it got.
@@ -340,7 +341,7 @@ mod _ {processor : Processor} (build : Build processor) (region : Region) (known
       × ((address : ℕ) (block : BlockId)
           → address % page_size ≡ 0
           → 4096 ≤ address
-          → address < 2 ^ 47
+          → address < address_end
           → OnResult build scratch_of (pos address)
               (RequestsOnly (advises (range address size)) (ptr (pointer_into block address))) cpu)
 

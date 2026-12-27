@@ -13,7 +13,11 @@ the_target = x86_64
 abbrev pub page_size : ℕ
 page_size = the_target.page_size
 
--- Linux gives a process no memory from here on. It keeps the last page below 2^47 free, since a `syscall` at its end would
--- return to an address that no processor accepts.
+-- Memory that a process gets ends here or below. Linux keeps the last page below 2^47 free, since a `syscall` at its
+-- end would return to an address that no processor accepts.
 abbrev pub user_end : ℕ
 user_end = 2 ^ 47 - 4096
+
+-- Each address that a program works with, of code or of data, lies below this.
+abbrev pub address_end : ℕ
+address_end = 2 ^ 47

@@ -29,6 +29,7 @@ from Rattle.object.types use
     Address, AddressOrStub, FarHigh, FarLow, Near, NearOrStub, relocation-Relocation as Relocation,
     symbol-Symbol as Symbol
 from RattleLists.Ends use map_next
+from RattleTarget.Target use address_end
 from native.List use length, length-append
 from native.Nat use zero-add
 from std.Bool use true
@@ -42,7 +43,7 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 abbrev turned : (low high : ℕ) → ℕ
 turned low high = low % 2 ^ 31 * 2 ^ 33 + high / 2 ^ 31
 
-mod _ (place target : ℕ) (are_low : (place + 4 < 2 ^ 47) × (target < 2 ^ 47)) where
+mod _ (place target : ℕ) (are_low : (place + 4 < address_end) × (target < address_end)) where
   abbrev nearby : ℕ
   nearby = place + 4 + field_value FarLow place target
 
@@ -71,12 +72,12 @@ mod _ (place target : ℕ) (are_low : (place + 4 < 2 ^ 47) × (target < 2 ^ 47))
       ≡ target
   lands_far = rw (adds_low, turns, adds_high) turns_back
 
-pub skips : (from gap : ℕ) → (from < 2 ^ 47) × (gap < 2 ^ 31) → displace from gap ≡ from + gap
+pub skips : (from gap : ℕ) → (from < address_end) × (gap < 2 ^ 31) → displace from gap ≡ from + gap
 unfolding sign_extend
 skips from gap are_low = grind_qf only are_low
 
 pub lands : (from to : ℕ)
-    → (from < 2 ^ 47) × (from < to + 2 ^ 31) × (to < from + 2 ^ 31)
+    → (from < address_end) × (from < to + 2 ^ 31) × (to < from + 2 ^ 31)
     → displace from (distance from to) ≡ to
 lands from to are_near =
     rw (zero-add from, zero-add to) at (displace-distance 0 from to (omega only are_near))
@@ -146,7 +147,7 @@ mod _ (at : Placement) where
       },
       arrives)
 
-mod _ (at : Placement) (target : ℕ) (is_low : target < 2 ^ 47) where
+mod _ (at : Placement) (target : ℕ) (is_low : target < address_end) where
   pub refers : (op : RelativeOp) (gap : Option ℕ) (from to place : ℕ)
       → (to ≡ place + width (field_for op)) × (place ≡ from + lead op) × (to ≤ at.image.end)
       → from % 4 ≡ 0

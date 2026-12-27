@@ -3,7 +3,7 @@
 
 -- An image that has been started is laid out as `arm64_linking` asks.
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.arm64_linking.specs.Mapped use AreApart, Holds, IsPlaced, Layout, Mapped, is_fixed, runs
 from Rattle.arm64_linking.specs.Objects use AreAdjacent
 from Rattle.arm64_loading.specs.Image use HoldsItem, Image, Inputs, address_in, input_at
@@ -32,6 +32,7 @@ from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use range
 from RattleLemmas.Quantifiers use All
 from RattleTables.Table use IsIn
+from RattleTarget.Target use address_end
 from native.List use get_or, length
 from std.Bool use cond, true
 from std.List use List, [], ◌∷◌
@@ -48,7 +49,7 @@ in_words _ (Kinds.Code _) _ whole _ = grind_qf only whole
 in_words _ _ never _ _ = absurd (cc only never)
 
 input_is_low : (inputs : Inputs) (symbol : Symbol)
-    → (4096 ≤ input_at inputs symbol) × (input_at inputs symbol < 2 ^ 47)
+    → (4096 ≤ input_at inputs symbol) × (input_at inputs symbol < address_end)
 input_is_low inputs (Symbols.Static _) = grind_qf only inputs.are_low
 input_is_low inputs _ = omega only inputs.are_low
 
@@ -273,7 +274,7 @@ mod _ {objects : List Object} (can : CanStart objects) (image : Image objects) w
         let has_b = subst (λ it. IsIn it all) is_b (at_index all (k + 1) a inside) in
         omega only ((item a has_a).starts, (item b has_b).starts, same)
 
-    pub has_symbol : (symbol : Symbol) → (4096 ≤ address symbol) × (address symbol < 2 ^ 47)
+    pub has_symbol : (symbol : Symbol) → (4096 ≤ address symbol) × (address symbol < address_end)
     has_symbol symbol =
         let bounds = image.has_bounds in
         by_test (is_from_linux symbol) (λ is. rw is (input_is_low image.inputs symbol))

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The stub that writes a value's tag.
 
@@ -42,6 +43,7 @@ from RattleTables.Format use enum_flag, explicit_flag
 from RattleTables.Metadata use HasTag, IsWidth, digit_of, encode_tag, has_flag
 from RattleTables.Prepared use IsLaidOut
 from RattleTables.Proofs.Lists use inspect, value_in
+from RattleTarget.Target use address_end
 from native.Bits use bit_and-two-pow-sub-one, bit_and_comm
 from native.Bool use eqb, leb
 from native.List use length
@@ -115,7 +117,7 @@ fitting a b facts = omega
 
 -- The last three sums on the way to a discriminant.
 at_number : (recipe position count : ℕ)
-    → recipe + 2 * position + 2 * count < 2 ^ 47
+    → recipe + 2 * position + 2 * count < address_end
     → (wrap (count + count) ≡ 2 * count)
       × (wrap (recipe + 2 * position + 2 * count) ≡ recipe + 2 * position + 2 * count)
       × (wrap (recipe + 2 * position + 2 * count + 4) ≡ recipe + 2 * (position + 2 + count))
@@ -335,8 +337,8 @@ mod _ (it : Entry) (back : ℕ) (is_back : load 8 (it.start.register Rsp) it.sta
                   let one = from_image 1 {address = recipe + 2 * (10 + variant)} has_position in
                   let two = from_image 1 {address = recipe + 2 * (position + 1)} has_count in
                   let three = from_image 7 {address = recipe + 2 * (position + 2 + count)} has_n in
-                  let a : recipe + 2 * variant < 2 ^ 47 = omega only one.is_allowed.is_low in
-                  let b : recipe + 2 * position + 2 * count < 2 ^ 47 =
+                  let a : recipe + 2 * variant < address_end = omega only one.is_allowed.is_low in
+                  let b : recipe + 2 * position + 2 * count < address_end =
                     omega only three.is_allowed.is_low in
                   let sums = at_number recipe position count b in
                   adding code.rest.rest.rest.rest.first in_register (2 * variant)

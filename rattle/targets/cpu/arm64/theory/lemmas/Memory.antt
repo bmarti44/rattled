@@ -26,6 +26,7 @@ use Rattle.assembler.specs.Machine as Small
 from Rattle.assembler.specs.Machine use Core, effective, set_register
 from RattleFunction.Processor use Cpu, Image, Rights, plain, reads
 from RattleLanguage.Bytes use range
+from RattleTarget.Target use address_end
 from native.List use length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
@@ -70,7 +71,7 @@ finished i to s core {after} gives same stands =
 pub record Reached (image : Image) (rights : Rights) (i : Instruction) (a : Address) (n imm9 code pc to : ℕ) (s : Core)
     (now : Cpu Registers) : Type 0 where
   pub word : HasWord image pc code
-  pub sizes : (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < 2 ^ 47)
+  pub sizes : (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < address_end)
   pub is_low : n < 18
   pub address : Execute.access_address unscaled n imm9 now.registers ≡ effective a s
   pub allowed : Allows rights (Small.access_of i s)

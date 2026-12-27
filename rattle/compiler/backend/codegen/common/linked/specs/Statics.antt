@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: part of the crate `linked`, which came out of `x64_linking`.
+-- The target says where addresses end.
 
 -- What the statics' definitions have to hold. None of it mentions where they are loaded.
 
-from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.linked.specs.Objects use Defines
 from Rattle.object.specs.Contents use align_of, pointers_of, size_of
 from Rattle.object.specs.Object use Definition
@@ -20,6 +21,7 @@ from RattleLanguage.Syntax use FunctionId, Static, StaticId, TermIndex
 from RattleLanguage.Value use Value
 from RattleMachine.Statics use Placement, value_of_constant
 from RattleTables.Table use IsIn
+from RattleTarget.Target use address_end
 from native.List use get_elem?
 from std.Bool use true
 from std.List use List, []
@@ -30,7 +32,7 @@ from std.Path use ◌≡◌
 abbrev pub IsTyped : Program → Static → Context → Type 0
 IsTyped program item context =
     (placement : Placement program.declarations.target)
-    → ((id : StaticId) → (0 < placement.of_static id) × (placement.of_static id < 2 ^ 47))
+    → ((id : StaticId) → (0 < placement.of_static id) × (placement.of_static id < address_end))
     → (value : Value) × (value_of_constant program placement item.id context item.initial
         ≡ some value)
       × (has_type context value item.type ≡ true)

@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- Reading a witness's constant.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.assembler.specs.Assembler use Placement, ◌▹◌
 from Rattle.assembler.specs.Lemmas.Running use assume_valid, symbol_is_low, use_memory
 from Rattle.assembler.specs.Loaded use Linked
@@ -68,7 +69,7 @@ from RattleTables.Proofs.Lists use inspect, value_in
 from RattleTables.Queries use constant_query
 from RattleTables.Requests use constant_request
 from RattleTables.Stored use Tables
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from RattleTrees.Proofs.Tree use
     bind_assoc, fault-bind, node-bind, pure-bind, root-node, trigger-bind
 from RattleTrees.Tree use ◌>>=◌
@@ -157,7 +158,7 @@ mod _ (at : Placement) {this : Activation at.image} (aim : Aim this) {scope : Sc
       → At aim (rest (normally changed)) after to t) where
   run_read_static : (pointer : Pointer) (ty : Concrete) (layout : Layout)
       → PublicIn this h.shared pointer.provenance
-      → (s.register Rsi ≡ pointer.address) × pointer.address < 2 ^ 47
+      → (s.register Rsi ≡ pointer.address) × pointer.address < address_end
       → layout_of (the_declarations this) ty ≡ some layout
       → At aim
           (run_action

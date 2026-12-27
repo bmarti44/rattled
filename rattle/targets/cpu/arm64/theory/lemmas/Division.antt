@@ -24,6 +24,7 @@ from Rattle.assembler.specs.Instructions use Div, Instruction, Rax, Rdx, Registe
 use Rattle.assembler.specs.Machine as Small
 from Rattle.assembler.specs.Machine use Core, Flags, set_flags, set_register
 from RattleFunction.Processor use Cpu, Image, plain
+from RattleTarget.Target use address_end
 from native.Nat use add_comm, add-mul, add-mul-div_right, add-mul-mod_self_right, div-add-mod', div-eq_of_lt, div-le_self, div-lt_iff_lt-mul, mod-eq_of_lt, mul-le-mul_right, pow-add, pow-succ'
 from native.Bool use eqb, leb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -176,7 +177,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
 
   -- `ADCS` of a register with itself moves the carry in and its top bit out.
   low_step : {count x left at : ℕ} {c : Bool} {now : Cpu Registers}
-      → (at % 4 ≡ 0) × (at + 4 < 2 ^ 47)
+      → (at % 4 ≡ 0) × (at + 4 < address_end)
       → HasWord image at 0xBA000000
       → Loop count x left c at now
       → ((after : Cpu Registers)
@@ -204,7 +205,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
         })))
 
   high_step : {count x left at : ℕ} {c : Bool} {now : Cpu Registers}
-      → (at % 4 ≡ 0) × (at + 4 < 2 ^ 47)
+      → (at % 4 ≡ 0) × (at + 4 < address_end)
       → HasWord image at 0xBA020042
       → Loop count x left c at now
       → ((after : Cpu Registers)
@@ -234,7 +235,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
 
   -- `CCMP` compares only where no bit came out, and else says that the divisor fits.
   compare_step : {count x left at : ℕ} {c : Bool} {now : Cpu Registers}
-      → (at % 4 ≡ 0) × (at + 4 < 2 ^ 47)
+      → (at % 4 ≡ 0) × (at + 4 < address_end)
       → HasWord image at 0xFA513042
       → Loop count x left c at now
       → ((after : Cpu Registers) → Loop count x left (c || leb b left) (at + 4) after → Goal after)
@@ -292,7 +293,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
 
   -- Where the divisor fits it is taken, and else the subtraction is passed over.
   subtract_step : {count x left at : ℕ} {c : Bool} {now : Cpu Registers}
-      → (at % 4 ≡ 0) × (at + 8 < 2 ^ 47)
+      → (at % 4 ≡ 0) × (at + 8 < address_end)
       → HasWord image at 0x54000043
       → HasWord image (at + 4) 0xCB110042
       → Loop count x left c at now
@@ -351,7 +352,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
 
   -- Counts down, and goes back for as long as there are steps left.
   count_step : {more x left at : ℕ} {c : Bool} {now : Cpu Registers}
-      → (at % 4 ≡ 0) × (20 ≤ at) × (at + 8 < 2 ^ 47) × (more < 64)
+      → (at % 4 ≡ 0) × (20 ≤ at) × (at + 8 < address_end) × (more < 64)
       → HasWord image at 0xD1000610
       → HasWord image (at + 4) 0xB5FFFF50
       → Loop (suc more) x left c at now
@@ -417,7 +418,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} {Then : Cpu
       × HasWord image (at + 12) 0x54000043 × HasWord image (at + 16) 0xCB110042 × HasWord image (at + 20) 0xD1000610
       × HasWord image (at + 24) 0xB5FFFF50
 
-  mod _ (at : ℕ) (code : LoopCode at) (sizes : (at % 4 ≡ 0) × (at + 28 < 2 ^ 47)) where
+  mod _ (at : ℕ) (code : LoopCode at) (sizes : (at % 4 ≡ 0) × (at + 28 < address_end)) where
     one_round : {more x left : ℕ} {c : Bool} {now : Cpu Registers}
         → more < 64
         → Loop (suc more) x left c at now
@@ -543,7 +544,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       is_some : 0 < b
       is_some = omega only site.can_execute
 
-      sizes : (to ≡ pc + 60) × (pc % 4 ≡ 0) × (to < 2 ^ 47)
+      sizes : (to ≡ pc + 60) × (pc % 4 ≡ 0) × (to < address_end)
       sizes = omega only (site.ends, site.sizes)
 
       slow_words : List ℕ
@@ -665,7 +666,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             bytes = now.bytes;
           }
 
-          here : (now.registers.pc ≡ pc) × (to ≡ pc + 60) × (to < 2 ^ 47)
+          here : (now.registers.pc ≡ pc) × (to ≡ pc + 60) × (to < address_end)
           here = (site.stands.is_at, sizes.0, sizes.2)
 
           arrives : (at : ℕ) {next : ℕ}

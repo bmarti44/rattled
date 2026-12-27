@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What the linker does is enough for the runtime.
 
 from Prim use grind_qf, omega
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.object.specs.Contents use size_of
 from Rattle.object.specs.Object use Definition, symbol_of
 from Rattle.object.specs.Types.Contents use Contents
@@ -36,6 +37,7 @@ from RattleTables.Steps use scalars
 from RattleTables.Table use
     IsIn, Item, Table, function_item, scope_item, slot_at, startup_item, type_item, value_table,
     word_at
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use get_elem?
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -427,7 +429,7 @@ mod _ (it : Loaded) (choices : Choices) where
           (λ own. own.has_globals has) (holds.globals item has)
 
     symbol_fits : (symbol : Symbol)
-        → first_address ≤ it.linked.address symbol × it.linked.address symbol < 2 ^ 47
+        → first_address ≤ it.linked.address symbol × it.linked.address symbol < address_end
     symbol_fits symbol =
         omega only (it.linked.has_symbol symbol, it.linked.in_user_space, loads.is_mapped)
 

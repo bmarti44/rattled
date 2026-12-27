@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a page is as large as the target's.
+-- The target says where addresses end.
 
 -- Where MIR's blocks and the threads' regions lie in the address space.
 
@@ -16,7 +17,7 @@ from RattleLanguage.Value use BlockId
 from RattleMemory.Memory use
     Block, BlockKind, Memory, ThreadId, has_address, holds_static, is_pages, is_stack, pages, stack,
     static, thread_local
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from RattleThreads.Buffers use Holds
 from RattleThreads.Build use
     ArePages, Build, IsRegion, Region, aligned_up, in_region, in_slots, locals_in, pages_under,
@@ -77,8 +78,8 @@ in_whole_region region address is_whole inside =
     (λ i. in_range (range region.start (sym same i)) address) ∙ inside
 
 stacks_meet : (one other : Range) (address : ℕ)
-    → end_of one ≤ 2 ^ 47
-    → end_of other ≤ 2 ^ 47
+    → end_of one ≤ address_end
+    → end_of other ≤ address_end
     → in_range one address || in_range (shadow one) address ≡ true
     → in_range other address || in_range (shadow other) address ≡ true
     → one.start < end_of other × other.start < end_of one

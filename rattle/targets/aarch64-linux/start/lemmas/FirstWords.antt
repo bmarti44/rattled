@@ -7,7 +7,7 @@
 from Arm64.Decode use decode, from_sp
 from Arm64.Execute use execute
 from Arm64.State use Registers
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌
 from Rattle.arm64_theory.specs.Chip use arm64_program, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Steps use
     AreWords, HasWords, and_word, first_step, has_words, no_words, on, then, word_at
@@ -25,6 +25,7 @@ from Rattle.runtime.specs.Launch use FindsTop
 from Rattle.runtime_routines.specs.Lemmas.Bounds use Bounds
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleLanguage.Bytes use range
+from RattleTarget.Target use address_end
 from native.List use length
 from std.Bool use Bool
 from std.List use List, [], ◌∷◌
@@ -56,7 +57,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} where
   two_moves : {Then : Cpu Registers → Type 0} (now : Cpu Registers)
       → HasWords image now.registers.pc first_words
       → now.registers.pc % 4 ≡ 0
-      → now.registers.pc + 8 < 2 ^ 47
+      → now.registers.pc + 8 < address_end
       → Runs arm64_program image (plain readable writable) Then (moved 4 (moved 3 now))
       → Runs arm64_program image (plain readable writable) Then now
   unfolding decode Arm64.Decode.decode_more Arm64.Richer.decode_richer
@@ -74,7 +75,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} where
   unfolding code_bytes
   keeps_first_stack {at} {Rest} {from} {to} now has_code code (is_at, is_aligned, is_low) =
       let (loaded, ends_at) = code.first in
-      let text_is_low : from + 8 < 2 ^ 47 = omega only (loaded.has_text.in_user_space, size_of_words) in
+      let text_is_low : from + 8 < address_end = omega only (loaded.has_text.in_user_space, size_of_words) in
       let words : HasWords image from first_words =
         has_words image at.image first_words from has_code loaded.has_text are_words in
       let after = moved 4 (moved 3 now) in

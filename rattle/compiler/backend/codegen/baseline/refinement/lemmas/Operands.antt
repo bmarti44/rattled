@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The code that loads an operand, or assigns to a local.
 
@@ -66,6 +67,7 @@ from RattleLanguage.Value use
 from RattleLists.Cases use of_cond
 from RattleMachine.Thread use Computation
 from RattleTables.Proofs.Lists use value_in
+from RattleTarget.Target use address_end
 from RattleTrees.Proofs.Tree use fault-bind, pure-bind
 from RattleTrees.Tree use ◌>>=◌
 from native.Bool use eqb, leb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
@@ -544,7 +546,7 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
   pub run_lower_stack : (r : Register) (old size : ℕ)
       → LowerStack r at from to
       → (s.register R15 ≡ stack_limit this)
-        × (old < 2 ^ 47)
+        × (old < address_end)
         × (size ≤ 2 ^ 63)
         × (s.register r ≡ wrap (old + 2 ^ 64 - size))
       → (old < stack_limit this + size → MayStop aim tree h)
@@ -580,7 +582,7 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
   pub run_check_stack : (old size : ℕ)
       → CheckStack at from to
       → (s.register R15 ≡ stack_limit this)
-        × (old < 2 ^ 47)
+        × (old < address_end)
         × (size ≤ 2 ^ 63)
         × (s.register Rsp ≡ wrap (old + 2 ^ 64 - size))
       → (old < stack_limit this + size → MayStop aim tree h)

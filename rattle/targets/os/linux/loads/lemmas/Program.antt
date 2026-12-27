@@ -25,7 +25,7 @@ from Rattle.link.types use Tables, Text
 from Rattle.object.specs.Code use relocate
 from Rattle.object.specs.Object use Object
 from Rattle.object.types use LocalsEnd, LocalsStart, Marker, Runtime, Start
-from RattleTarget.Target use page_size, user_end
+from RattleTarget.Target use address_end, page_size, user_end
 from native.Bool use eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use get_or, length
 from std.Bool use Bool, false, true
@@ -150,7 +150,7 @@ mod _ {objects : List Object} {file : List ℕ} (laid : LaidOut objects file) (c
   is_aligned = (st.is_aligned.0, subst (λ it. st.base % it.constants.align ≡ 0) is_ours st.is_aligned.1)
 
   mod _ (is_low : IsLowEnough st.end) where
-    has_room : st.base + bounds.end + page_size ≤ 2 ^ 47
+    has_room : st.base + bounds.end + page_size ≤ address_end
     has_room = omega only (ends_there, is_low)
 
     maps : MapsImage (LinuxHas p) (λ address. p.registers.pc ≡ address) laid.layout.sizes entry

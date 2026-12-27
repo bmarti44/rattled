@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The code that builds a struct, enum or array in a local, a field at a time.
 
@@ -63,6 +64,7 @@ from RattleLanguage.Syntax use Local, Operand, Ty, assign, constant, construct, 
 from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use Value, aggregate, to_values
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use address_end
 from RattleTrees.Proofs.Tree use bind_assoc, fault-bind
 from RattleTrees.Tree use ◌>>=◌
 from native.Bool use eqb, ltb
@@ -503,7 +505,7 @@ mod _ (at : Placement) {this : Activation at.image} (aim : Aim this) (tree : Com
           (end_of (tag_bytes (the_declarations this) ty) ≤ type_size (the_declarations this) ty)
           × (type_size (the_declarations this) ty ≤ (local_place scope target).size)
           × (scope.bottom ≤ start)
-          × (end_of (local_place scope target) < 2 ^ 47)
+          × (end_of (local_place scope target) < address_end)
       is_inside =
           omega only
             (tag_is_inside (the_declarations this) this.host.is_linked.is_for_x86 ty has_layout,

@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target has its own file, `RattleTarget.Target`, and atomic
--- loads and release stores have instructions of their own.
+-- loads and release stores have instructions of their own. The target says where addresses end.
 
 -- Reading a table's words.
 
@@ -58,7 +58,7 @@ from RattleTables.Reads use AreTables
 from RattleTables.Requests use Home, Request, in_argument, in_slot, term_request
 from RattleTables.Table use IsIn, Table
 use RattleTables.View
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bits use two-pow-le-two-pow
 from native.Bool use leb, ltb
 from native.List use get_elem?, length
@@ -219,7 +219,8 @@ pub record SeesCache {linked : Linked} (this : Activation linked) (h : Heap) (by
   pub are_tables : AreTables this.host.linking.executable h.shared.tables.view
   pub word : (address n : ℕ)
       → h.shared.tables.view.word address ≡ some n
-      → ((0 < address) × (address < 2 ^ 47)) × CanRead this h address 8 × (load 8 address bytes ≡ n)
+      → ((0 < address) × (address < address_end)) × CanRead this h address 8
+        × (load 8 address bytes ≡ n)
 
 sees_cache :
     {linked : Linked} (this : Activation linked) (frames : List Frame) (tree : Computation)

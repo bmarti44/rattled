@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- A compiled static has MIR's initial bytes, which is what the linker's `IsEmitted` asks for.
 
@@ -47,7 +48,7 @@ from RattleTables.Reads use AreTables
 from RattleTables.Requests use Request, in_slot
 from RattleTables.Table use IsIn, Table, globals, or_zero, startup_item, vtable
 from RattleTables.View use View
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bool use eqb
 from native.List use length
 from std.Bool use true
@@ -193,7 +194,7 @@ mod _ (linked : Linked) (program : Program) (compiled : StaticId → CompiledSta
 
     is_chosen : (chosen origin : ℕ)
         → chosen ≡ origin
-        → (0 < origin) × (origin < 2 ^ 47)
+        → (0 < origin) × (origin < address_end)
         → (choice_at chosen).0 + 1 ≡ origin
     is_chosen chosen origin same is_mapped =
         let space : address_space program.declarations.target ≡ 2 ^ 64 =
@@ -349,7 +350,7 @@ pub reads_constant_descriptor :
     → IsValidWorld w bytes
     → IsConstantDescriptor linked runner.setting.image (origin - 8) callee
     → (callee.generic_args ≡ [])
-      × ((8 < origin) × (origin < 2 ^ 47))
+      × ((8 < origin) × (origin < address_end))
       × (load 8 (origin - 8) bytes ≡ linked.address (Symbol.Thunk callee.id))
       × ((address : ℕ)
           → origin - 8 ≤ address

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What a table's head says, and that a key stands for one table.
 
@@ -27,6 +28,7 @@ from RattleTables.Table use
     Item, Table, descriptor, fields_of, function_item, globals, impl_item, or_zero, scope_item,
     scope_table, startup_item, type_item, uncallable, value_table, vtable
 from RattleTables.View use View
+from RattleTarget.Target use address_end
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -188,11 +190,11 @@ mod _ {executable : Executable} (linked : IsLinked executable) where
         let it = linked.has_recipe item recipe has_recipe in
         header_of recipe it.0 it.1
 
-    pub recipe_fits : first_address ≤ recipe × recipe < 2 ^ 47
+    pub recipe_fits : first_address ≤ recipe × recipe < address_end
     recipe_fits =
         let same : past recipe 0 ≡ recipe = grind_qf in
         let it = unit_is_outside linked _ _ (can_read_header 0 omega) in
-        subst (λ at. first_address ≤ at × at < 2 ^ 47) same (it.0, it.1)
+        subst (λ at. first_address ≤ at × at < address_end) same (it.0, it.1)
 
     pub recipe_counts :
         (key_count executable recipe ≡ unit_in executable recipe argument_count_unit)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The start of the prologue, which opens the frame and saves the arguments' words in it.
 --
@@ -56,6 +57,7 @@ from RattleLanguage.Syntax use Function, Local, local_types
 from RattleLanguage.Value use Callee, Provenance
 from RattleMachine.Thread use Caller, Computation, at_node
 from RattleMemory.Memory use Memory
+from RattleTarget.Target use address_end
 from RattleTrees.Node use fault
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use node
@@ -152,7 +154,7 @@ below_wraps _ zero _ _ = omega only
 below_wraps _ (suc n) _ is_small = omega only is_small
 
 second_half : (depth : ℕ) (s : Core)
-    → (16 ≤ depth) × (depth ≤ 2 ^ 31) × (depth ≤ s.register Rbp) × (s.register Rbp < 2 ^ 47)
+    → (16 ≤ depth) × (depth ≤ 2 ^ 31) × (depth ≤ s.register Rbp) × (s.register Rbp < address_end)
     → effective (plus (below Rbp depth) 8) s ≡ s.register Rbp - depth + 8
 second_half zero _ is_deep = absurd (omega only is_deep)
 second_half (suc n) s is_deep =
@@ -305,7 +307,7 @@ mod _ {linked : Linked} (this : Activation linked) (plan : Plan) where
 
   mod _ (fits : (locals_depth plan ≤ plan.greatest_depth) × (fixed_size plan ≤ 2 ^ 31)) where
     may_lower :
-        (frame_base this < 2 ^ 47)
+        (frame_base this < address_end)
         × (fixed_size plan ≤ 2 ^ 63)
         × (new_bottom ≡ wrap (frame_base this + 2 ^ 64 - fixed_size plan))
     may_lower =

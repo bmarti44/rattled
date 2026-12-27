@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- What the linker made, as far as tables go.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from RattleDenotation.Denotation use with_terms
 from RattleDenotation.Program use Program
 from RattleLanguage.Bytes use Range, end_of, in_range, overlap
@@ -15,7 +16,7 @@ from RattleLanguage.Value use Callee
 from RattleTables.Format use first_address
 from RattleTables.Requests use Needs
 from RattleTables.Table use Item, Table, descriptor, function_item, globals, scope_item, scope_table
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bool use ltb
 from native.List use get_elem?, length
 from std.Bool use false, ◌||◌
@@ -102,13 +103,14 @@ mod _ (executable : Executable) where
 
   pub record IsPlaced : Type 0 where
     pub is_x86_64 : executable.program.declarations.target ≡ the_target
-    pub cache_fits : first_address ≤ executable.cache.start × end_of executable.cache < 2 ^ 47
+    pub cache_fits : first_address ≤ executable.cache.start × end_of executable.cache < address_end
     pub words_fit :
-        first_address ≤ executable.shortcut_words.start × end_of executable.shortcut_words < 2 ^ 47
+        first_address ≤ executable.shortcut_words.start
+        × end_of executable.shortcut_words < address_end
     pub bytes_fit : (address n : ℕ)
         → executable.byte address ≡ some n
         → first_address ≤ address
-          × address < 2 ^ 47
+          × address < address_end
           × n < 256
           × (in_range executable.cache address || in_range executable.shortcut_words address
               ≡ false)

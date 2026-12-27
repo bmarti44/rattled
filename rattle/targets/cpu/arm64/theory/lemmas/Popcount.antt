@@ -16,6 +16,7 @@ from Rattle.assembler.specs.Instructions use Bits, Popcnt, Register
 from Rattle.assembler.specs.Machine use Core
 from RattleFunction.Processor use Cpu, Image
 from RattleLemmas.Bits use count_low_ones
+from RattleTarget.Target use address_end
 from native.Nat use div-div-eq-div-mul, pow-succ'
 from std.Bool use Bool
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
@@ -67,7 +68,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Site image readable writable (Bits Popcnt r from) pc to s now
       → DoesIn image readable writable (Bits Popcnt r from) to s now
   does_count_ones r from pc to s now site =
-      let sizes : (to ≡ pc + 16) × (pc % 4 ≡ 0) × (to < 2 ^ 47) = omega only (site.ends, site.sizes) in
+      let sizes : (to ≡ pc + 16) × (pc % 4 ≡ 0) × (to < address_end) = omega only (site.ends, site.sizes) in
       let word = reg now.registers (number from) in
       let same : word ≡ s.register from = reads_register from (is_no_hole from) site.stands in
       let by_byte = ones_by_byte 8 (word % 2 ^ 128) in

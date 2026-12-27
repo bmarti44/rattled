@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The changes that give a link a block.
 
@@ -22,6 +23,7 @@ from RattleTables.Proofs.View use same_view
 from RattleTables.Stored use Block, Tables
 from RattleTables.Table use or_zero, word_at
 from RattleTables.View use View
+from RattleTarget.Target use address_end
 from native.Bool use eqb, leb
 from std.Bool use cond
 from std.Logic use inl, inr, ◌⊎◌
@@ -34,12 +36,12 @@ first_word _ = omega
 pub less_mark : (head seen : ℕ) → seen ≡ head + marked → head ≡ seen - marked
 less_mark _ _ same = omega
 
-pub too_large : (n : ℕ) → n < 2 ^ 47 → ¬ (marked ≤ n)
+pub too_large : (n : ℕ) → n < address_end → ¬ (marked ≤ n)
 too_large _ small = omega
 
 pub as_sum : (executable : Executable) (table used below : ℕ)
     → table ≡ heap executable + 8 * (used + below)
-    → table < 2 ^ 47
+    → table < address_end
     → heap executable + (used + below) * 8 < 2 ^ 64 × (table ≡ heap executable + (used + below) * 8)
 as_sum _ _ _ _ same small = (omega, omega)
 
@@ -149,7 +151,7 @@ mod _ {executable : Executable} (linked : IsLinked executable) where
           → tables.view.word link ≡ none
           → LinkState link seen
       is_filled :
-          0 < seen × seen < 2 ^ 47
+          0 < seen × seen < address_end
           → tables.view.word link ≡ some seen
           → Points linked tables link seen
           → LinkState link seen

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The code that finds a struct, enum or array in a local, and reads one of its fields.
 
@@ -56,6 +57,7 @@ from RattleLanguage.Syntax use
 from RattleLanguage.Types use Concrete, scalar
 from RattleLanguage.Value use Value, Values, aggregate, from_values
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use address_end
 from RattleTrees.Proofs.Tree use bind_assoc, fault-bind
 from RattleTrees.Tree use ◌>>=◌
 from native.Bool use eqb
@@ -203,7 +205,7 @@ mod _ {linked : Linked} {this : Activation linked} (scope : Scope this) (local :
       → IsHoused this.plan local
       → (type_size (the_declarations this) ty ≤ (local_place scope local).size)
         × (scope.bottom ≤ (local_place scope local).start)
-        × (end_of (local_place scope local) < 2 ^ 47)
+        × (end_of (local_place scope local) < address_end)
   whole_is_inside frame is_housed =
       omega only (place_has_room frame local (aggregate ty variant fields) can_hold is_housed,
         frame.is_scope.has_bottom.1, bounds this)

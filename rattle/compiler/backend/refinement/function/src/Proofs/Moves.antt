@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- How loads, stores and stack blocks keep `InFrame`.
 
@@ -28,7 +29,7 @@ from RattleMemory.Memory use
     Block, Memory, block_id, deallocate, has_address, is_clear_of, is_stack, load_bytes, new_block,
     pointer_into, stack, store_bytes
 from RattleMemory.Result use Result, assume, done, impossible, undefined, ◌>>=◌, ◌>>◌
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bool use all_below_of_forall, eqb, ltb
 from native.List use get_elem?, length, set
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -156,7 +157,7 @@ no_overlap a b apart = grind_qf
 parts_are_apart : (low middle high : ℕ) (upper lower : Range)
     → low < middle
     → middle ≤ high
-    → high - 1 < 2 ^ 47
+    → high - 1 < address_end
     → lies_on (range middle (high - middle)) upper ≡ true
     → lies_on (range low (middle - low)) lower ≡ true
     → overlap upper lower ≡ false
@@ -194,7 +195,7 @@ stack_bounds : (setting : Setting) (memory : Memory) (bytes : ℕ → ℕ) (top 
     → IsWellFormed setting memory bytes
     → setting.stack.start < top
     → top ≤ end_of setting.stack
-    → 0 < setting.stack.start × end_of setting.stack - 1 < 2 ^ 47
+    → 0 < setting.stack.start × end_of setting.stack - 1 < address_end
 stack_bounds setting memory bytes top well_formed has_room top_fits =
     ((stack_is_low setting memory bytes setting.stack.start well_formed
         (grind_qf only (has_room, top_fits))).0,

@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it was in `x64_linking`, and takes any target's image and tables.
+-- The target says where addresses end.
 
 -- Once its pointers and tables are filled in, each static holds MIR's initial value.
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use ◌▹◌
 from Rattle.assembler.specs.Lemmas.Running use symbol_is_low
 from Rattle.assembler.specs.Loaded use Linked
@@ -55,7 +56,7 @@ from RattleTables.Stored use Tables
 from RattleTables.Table use IsIn, globals, startup_item
 from RattleTables.View use View
 from native.List use get_elem?, length
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from std.Bool use true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -100,7 +101,7 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) (linked :
       placed = placement_for linked source.program statics.compiled
 
       are_placed : (id : StaticId)
-          → (0 < linked.address (Symbols.Static id)) × (linked.address (Symbols.Static id) < 2 ^ 47)
+          → (0 < linked.address (Symbols.Static id)) × (linked.address (Symbols.Static id) < address_end)
       are_placed id =
           omega only (same_address (Symbols.Static id), mapped.program.has_bounds.is_above_null,
             symbol_is_low (linked_of mapped) (Symbols.Static id))

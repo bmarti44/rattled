@@ -23,6 +23,7 @@ from RattleLanguage.Bytes use Range, end_of, in_range, range
 from RattleLanguage.Options use any, bind, is_some, only_if
 from RattleLanguage.Syntax use StaticId
 from RattleTables.Table use IsIn
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
@@ -171,7 +172,7 @@ mod _ (mapped : Mapped) where
           (mapped.layout.ram address);
     address = address_of;
     start = 4096;
-    end = 2 ^ 47 - 1;
+    end = address_end - 1;
     has_symbol = λ symbol. omega only (mapped.has_symbol symbol);
     in_user_space = omega only;
   }

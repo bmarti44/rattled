@@ -33,6 +33,7 @@ use Rattle.assembler.specs.Machine as Small
 from Rattle.assembler.specs.Machine use Core, set_register, test
 from RattleFunction.Processor use Cpu, Image, Rights, plain, reads, writes
 from RattleLanguage.Bytes use range
+from RattleTarget.Target use address_end
 from native.Bits use zero-bit_or
 from native.Bool use eqb
 from native.List use length
@@ -106,7 +107,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       {more : List ℕ} (pc to gap distance : ℕ)
       → decode first_word ≡ some (adr 16 (to - pc))
       → decode load ≡ some (ldrsw_literal 17 gap)
-      → (pc % 4 ≡ 0) × (pc + 8 < to) × (to < pc + 100) × (to < 2 ^ 47) × (pc + 4 + 4 * gap + 4 ≡ to)
+      → (pc % 4 ≡ 0) × (pc + 8 < to) × (to < pc + 100) × (to < address_end) × (pc + 4 + 4 * gap + 4 ≡ to)
       → HasImage image s.bytes × ReadsImage image (plain readable writable)
       → HasWords image pc (first_word ∷ load ∷ more)
       → HasWord image (pc + 4 + 4 * gap) distance
@@ -144,7 +145,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Small.MayGive i s 0
       → Small.execute i to 0 s ≡ s
       → Small.destination i to s ≡ displace to distance
-      → (pc % 4 ≡ 0) × (pc + 20 ≡ to) × (to < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 20 ≡ to) × (to < address_end)
       → HasImage image s.bytes × ReadsImage image (plain readable writable)
       → HasWords image pc (relative_words Jump ++ [ distance ])
       → Stands no_hole s pc now
@@ -190,7 +191,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       here : now.registers.pc ≡ pc
       here = site.stands.is_at
 
-      sizes : (pc % 4 ≡ 0) × (pc + 24 ≡ to) × (to < 2 ^ 47)
+      sizes : (pc % 4 ≡ 0) × (pc + 24 ≡ to) × (to < address_end)
       sizes = omega only (site.ends, site.sizes)
 
       is_held : holds (condition_code c) now.registers ≡ test c s.flags
@@ -227,7 +228,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Does (Relative (LoadAddress r) distance) to s now
   does_load_address r distance pc to s now images site = by_words site.words
     where
-      sizes : (pc % 4 ≡ 0) × (pc + 20 ≡ to) × (to < 2 ^ 47)
+      sizes : (pc % 4 ≡ 0) × (pc + 20 ≡ to) × (to < address_end)
       sizes = omega only (site.ends, site.sizes)
 
       lands : (after : Cpu Registers)
@@ -272,7 +273,7 @@ push_address {s} {now = now} old has_room =
     rw stack (omega only (has_room, register-lt Rsp old))
 
 pushes : {s : Core} {pc : ℕ} {now : Cpu Registers} (word : ℕ)
-    → pc + 4 < 2 ^ 47
+    → pc + 4 < address_end
     → now.registers.x 16 % 2 ^ 64 ≡ word
     → 8 ≤ s.register Rsp
     → Stands no_hole s pc now
@@ -330,7 +331,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       popped : Registers
       popped = with_reg 16 target (with_reg 4 (wrap (now.registers.x 4 % 2 ^ 64 + signed 9 8)) now.registers)
 
-      loaded : pc + 4 < 2 ^ 47
+      loaded : pc + 4 < address_end
           → Stands no_hole (set_register Rsp (s.register Rsp + 8) s) (pc + 4)
               (record { registers = with_pc (wrap (now.registers.pc + 4)) popped; bytes = now.bytes })
       loaded is_low =
@@ -397,7 +398,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Goings (Relative Call distance) to s now
   does_call distance pc to s now images site = by_words site.words
     where
-      sizes : (pc % 4 ≡ 0) × (pc + 24 ≡ to) × (to < 2 ^ 47)
+      sizes : (pc % 4 ≡ 0) × (pc + 24 ≡ to) × (to < address_end)
       sizes = omega only (site.ends, site.sizes)
 
       lands : (after : Cpu Registers)
@@ -443,7 +444,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       here : now.registers.pc ≡ pc
       here = site.stands.is_at
 
-      sizes : (pc % 4 ≡ 0) × (pc + 16 ≡ to) × (to < 2 ^ 47)
+      sizes : (pc % 4 ≡ 0) × (pc + 16 ≡ to) × (to < address_end)
       sizes = omega only (site.ends, site.sizes)
 
       target : ℕ

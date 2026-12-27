@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The numbers among an executable's constants.
 
@@ -7,6 +8,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌
 from RattleLanguage.Options use bind
 from RattleTables.Executable use Executable, IsPlaced, number_at
 from RattleTables.Format use first_address
+from RattleTarget.Target use address_end
 from native.Decide use ℕ_discrete
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -31,7 +33,7 @@ mod _ (executable : Executable) where
   pub number_fits :
       IsPlaced executable
       → (size address n : ℕ) → number_at executable size address ≡ some n
-      → n < 256 ^ size × ((size ≡ 0) ⊎ (first_address ≤ address × address + size ≤ 2 ^ 47))
+      → n < 256 ^ size × ((size ≡ 0) ⊎ (first_address ≤ address × address + size ≤ address_end))
   number_fits _ zero _ n found = let same : 0 ≡ n = cc only found in omega only same
   number_fits placed (suc size) address n found =
       let (low, high, is_low, is_high, sum) = first_byte size address n found in

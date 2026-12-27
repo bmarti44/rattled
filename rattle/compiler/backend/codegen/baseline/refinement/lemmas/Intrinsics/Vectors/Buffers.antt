@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The buffer that a vector's lanes go through.
 
@@ -42,6 +43,7 @@ from RattleFunction.Agreement use IsWellFormed, is_private
 from RattleLanguage.Bytes use in_range
 from RattleLanguage.Syntax use Local
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use address_end
 from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none
@@ -85,7 +87,7 @@ mod _ {linked : Linked} {this : Activation linked} {scope : Scope this} {local :
       × (buffer_word this.plan scope.depth ≤ lane_depth scope it)
       × (lane_depth scope it ≤ this.plan.greatest_depth)
       × (this.plan.greatest_depth ≤ frame_base this)
-      × (frame_base this < 2 ^ 47)
+      × (frame_base this < address_end)
   word_order = omega only (buffer.has_room, scope.places.is_ordered, bounds this)
 
   pub lane_is_inside : (lane address : ℕ)

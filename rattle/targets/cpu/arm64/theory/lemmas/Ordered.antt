@@ -26,6 +26,7 @@ use Rattle.assembler.specs.Machine as Small
 from Rattle.assembler.specs.Machine use Core, effective
 from RattleFunction.Processor use Cpu, Image, Rights, plain, reads, writes
 from RattleLanguage.Bytes use range
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from std.Bool use Bool, cond, not, true
 from std.List use [], ◌∷◌
@@ -161,7 +162,7 @@ is_not_zero r = grind_qf only (number-lt r)
 pub loads_ordered : {image : Image} {rights : Rights} (r : Register) (w : Width) (a : Address) {pc to : ℕ} {s : Core}
     {now : Cpu Registers}
     → HasWord image pc (place_word 0x08DFFC00 w (number r))
-    → (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < 2 ^ 47)
+    → (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < address_end)
     → effective a s % Small.byte_count w ≡ 0
     → Allows rights (some (reads (range (effective a s) (Small.byte_count w))))
     → Stands no_hole s pc now
@@ -196,7 +197,7 @@ loads_ordered {image = image} {rights} r w a {to = to} {s} {now} has_word sizes 
 pub stores_ordered : {image : Image} {rights : Rights} (w : Width) (a : Address) (r : Register) {pc to : ℕ} {s : Core}
     {now : Cpu Registers}
     → HasWord image pc (place_word 0x089FFC00 w (number r))
-    → (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < 2 ^ 47)
+    → (to ≡ pc + 4) × (pc % 4 ≡ 0) × (to < address_end)
     → effective a s % Small.byte_count w ≡ 0
     → Allows rights (some (writes (range (effective a s) (Small.byte_count w))))
     → Stands no_hole s pc now

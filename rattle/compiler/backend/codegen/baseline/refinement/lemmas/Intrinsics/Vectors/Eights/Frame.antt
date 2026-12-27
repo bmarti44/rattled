@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The words of a vector in the frame.
 
@@ -46,6 +47,7 @@ from RattleLanguage.Syntax use Local
 from RattleLanguage.Value use Value, aggregate, from_values, to_values
 from RattleLists.Elements use is_below
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use address_end
 from native.Bool use ltb
 from native.List use get_elem?
 from std.Bool use true
@@ -69,7 +71,7 @@ mod _ {linked : Linked} {this : Activation linked} (scope : Scope this) {local :
   pub in_home :
       ((local_place scope local).start ≡ home_address this local)
       × (8 * words ≤ (local_place scope local).size)
-      × (end_of (local_place scope local) < 2 ^ 47)
+      × (end_of (local_place scope local) < address_end)
   in_home = by_repr _ refl has.fills λ _ is_fixed.
       let place = local_place-as scope local _ is_fixed in
       (ap (λ (it : Range). it.start) place, omega only (ap (λ (it : Range). it.size) place),

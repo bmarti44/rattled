@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Making a witness's vtable.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleLanguage.Layout use layout_of
 from RattleLanguage.Options use bind, is_some
 from RattleLanguage.Types use
@@ -42,6 +43,7 @@ from RattleTables.Proofs.Lists use is_inside
 from RattleTables.Stored use Tables
 from RattleTables.Table use or_zero, slot_at, value_table, vtable, word_at
 from RattleTables.View use Extends, Represents, View
+from RattleTarget.Target use address_end
 from native.Bool use leb
 from native.List use get_elem?, length
 from std.Bool use Bool, false, not, true
@@ -51,7 +53,7 @@ from std.Option use none, none-ne-some, some
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 vtable_counts : (executable : Executable) (recipe : ℕ)
-    → recipe < 2 ^ 47
+    → recipe < address_end
     → let head = recipe + vtable_flag in
       (key_count executable head ≡ 1)
       × (count_below executable head ≡ unit_in executable recipe 4)

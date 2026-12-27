@@ -38,6 +38,7 @@ from Rattle.assembler.specs.Machine use Core, set_register, test
 from RattleFunction.Processor use Cpu, Image, Rights, plain
 from RattleLemmas.Bits use count_leading_zeros, count_trailing_zeros
 from RattleLemmas.Tests use if◌then◌else◌
+from RattleTarget.Target use address_end
 from native.Bits use zero-bit_or
 from native.Bool use eqb, leb, ltb
 from native.List use length
@@ -275,7 +276,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → (can_use j ≡ true) × (access_of j now.registers ≡ none)
       → cpu_of (execute j (machine_of now)) ≡ after_write r value now
       → value % 2 ^ 64 ≡ word
-      → (pc % 4 ≡ 0) × (to ≡ pc + 4) × (to < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (to ≡ pc + 4) × (to < address_end)
       → HasWords image pc (code ∷ rest)
       → Stands no_hole core pc now
       → Does i to s now
@@ -299,7 +300,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → decode code ≡ some j
       → (can_use j ≡ true) × (access_of j now.registers ≡ none)
       → cpu_of (execute j (machine_of now)) ≡ aside d value now
-      → (pc % 4 ≡ 0) × (pc + 4 < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 4 < address_end)
       → HasWords image pc (code ∷ rest)
       → Stands no_hole core pc now
       → (HasWords image (pc + 4) rest
@@ -323,7 +324,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
         refl (omega only (site.ends, site.sizes)) site.words site.stands λ words stands.
         on (by_op op words (reads_register r (is_no_hole r) stands) stands)
     where
-      sizes : ((pc + 4) % 4 ≡ 0) × (to ≡ pc + 4 + 4) × (to < 2 ^ 47)
+      sizes : ((pc + 4) % 4 ≡ 0) × (to ≡ pc + 4 + 4) × (to < address_end)
       sizes = omega only (site.ends, site.sizes)
 
       amount : ℕ
@@ -427,7 +428,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → (can_use j ≡ true) × (access_of j now.registers ≡ none)
       → cpu_of (execute j (machine_of now)) ≡ after_write r value now
       → value % 2 ^ 64 ≡ word
-      → (pc % 4 ≡ 0) × (pc + 4 < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 4 < address_end)
       → HasWords image pc (code ∷ rest)
       → Stands no_hole core pc now
       → (HasWords image (pc + 4) rest

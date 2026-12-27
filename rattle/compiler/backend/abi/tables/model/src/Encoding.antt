@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- How a recipe lies in an executable, with units of either size.
 
@@ -34,7 +35,7 @@ from RattleTables.Steps use
 from RattleTables.Table use
     Item, Table, descriptor, function_item, globals, impl_item, slot_at, type_item, value_table,
     word_at
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bool use all_below, eqb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, not, true
@@ -307,11 +308,11 @@ mod _ (executable : Executable) where
     pub cache_fits : (executable.cache.start % 8 ≡ 0) × the_target.page_size ≤ executable.cache.size
     pub depth_fits : executable.program.declarations.limits.max_type_depth < 2 ^ 32
     pub overflow_fits :
-        first_address ≤ executable.overflow_address × executable.overflow_address < 2 ^ 47
+        first_address ≤ executable.overflow_address × executable.overflow_address < address_end
     pub targets_fit : (id address : ℕ)
         → (executable.code_address id ≡ some address)
           ⊎ (executable.static_address id ≡ some address)
-        → first_address ≤ address × address < 2 ^ 47
+        → first_address ≤ address × address < address_end
     pub only_code : (id : ℕ)
         → (executable.needs (type_item id) ≡ none) × (executable.needs (impl_item id) ≡ none)
     pub recipe_of : Item → Recipe
@@ -343,7 +344,7 @@ mod _ (executable : Executable) where
         → executable.descriptor_address id ≡ some address
         → (code : ℕ) × (executable.code_address id ≡ some code)
           × (number_at executable 8 (slot_at address code_slot) ≡ some code)
-          × address < 2 ^ 47
+          × address < address_end
     pub all_constants : (address : ℕ) (table : Table)
         → IsConstantAt address table
         → executable.constant_at address ≡ some table

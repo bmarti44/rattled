@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Words in bytes that only the function's code can reach.
 
@@ -28,6 +29,7 @@ from RattleFunction.Proofs.Blocks use by_equality, by_test
 from RattleIntegers.Integer use negsuc, pos, ◌+ℤ◌ as IntN-+ℤ
 from RattleLists.Cases use of_cond
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use address_end
 from native.Bool use leb, ltb
 from std.Bool use false, true, ◌&&◌
 from std.List use List
@@ -95,7 +97,7 @@ mod _ {linked : Linked} {this : Activation linked} {h : Heap} {base : Register} 
 
 -- The temporaries below `depth`.
 pub record Room {linked : Linked} (this : Activation linked) (h : Heap) (depth : ℕ) : Type 0 where
-  pub is_inside : (this.plan.greatest_depth ≤ frame_base this) × (frame_base this < 2 ^ 47)
+  pub is_inside : (this.plan.greatest_depth ≤ frame_base this) × (frame_base this < address_end)
   pub place : (down size : ℕ)
       → (depth + size ≤ down) × (down ≤ this.plan.greatest_depth)
       → Place this h Rbp (frame_base this) (below Rbp down) (frame_base this - down) size

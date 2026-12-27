@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`, and
--- nothing runs a recipe, so its readers ask for `HasBytesOf`.
+-- nothing runs a recipe, so its readers ask for `HasBytesOf`. The target says where addresses end.
 
 -- A loaded program as the runtime sees it, and the claim that it is linked as the runtime assumes.
 
@@ -30,7 +30,7 @@ from RattleTables.Steps use scalars
 from RattleTables.Table use
     Item, Table, descriptor, function_item, globals, slot_at, startup_item, type_item, value_table,
     word_at
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bool use eqb
 from native.List use get_elem?
 from std.Bool use Bool, cond, true, ◌&&◌
@@ -198,7 +198,7 @@ mod _ (it : Loaded) (choices : Choices) (definitions : List Definition) where
         → choices.has_descriptor id ≡ true
         → let word = number_at (executable_of it choices definitions) 8 in
           let start = it.linked.address (Symbol.Descriptors id) in
-          (word start ≡ some (it.linked.address (Symbol.Thunk id))) × start + 8 < 2 ^ 47
+          (word start ≡ some (it.linked.address (Symbol.Thunk id))) × start + 8 < address_end
     pub built_in : TakesRoom built_in_symbol (8 * first_power)
     pub built_in_words : HasBuiltIn (executable_of it choices definitions)
 

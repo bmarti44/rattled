@@ -4,7 +4,7 @@
 -- A process has the linker's image if it has the file's three segments, whichever system loaded it: what can only be read,
 -- the code, and what can be written, with zeros up to its end.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.base.specs.Text use Bytes
 from Rattle.link.specs.Internal.Elf use Bounds, MapsImage, body_of, bounds_of, rights_in
 from Rattle.link.specs.Internal.Layout use address_in
@@ -18,7 +18,7 @@ from Rattle.link.types use
 from Rattle.object.specs.Object use Object
 from Rattle.object.types use Runtime, Start
 from RattleLemmas.Lists use get_or_zero
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use get_or-eq_default, length
 from std.Bool use Bool, cond, false, true
@@ -106,7 +106,7 @@ mod _ {objects : List Object} {file : Bytes} (laid : LaidOut objects file) where
     pub maps_segments : {starts_at : ℕ → Type 0}
         → (base % page_size ≡ 0) × (base % laid.layout.sizes.align ≡ 0)
         → page_size ≤ base
-        → base + bounds.end + page_size ≤ 2 ^ 47
+        → base + bounds.end + page_size ≤ address_end
         → starts_at (base + address_in laid.layout (Runtime Start))
         → MapsImage has starts_at laid.layout.sizes (address_in laid.layout (Runtime Start)) body
     maps_segments is_aligned is_above_null in_user_space starts = record {
@@ -127,7 +127,7 @@ mod _ {objects : List Object} {file : Bytes} (laid : LaidOut objects file) where
     pub maps_segments-base : {starts_at : ℕ → Type 0}
         (is_aligned : (base % page_size ≡ 0) × (base % laid.layout.sizes.align ≡ 0))
         (is_above_null : page_size ≤ base)
-        (in_user_space : base + bounds.end + page_size ≤ 2 ^ 47)
+        (in_user_space : base + bounds.end + page_size ≤ address_end)
         (starts : starts_at (base + address_in laid.layout (Runtime Start)))
         → (maps_segments {starts_at = starts_at} is_aligned is_above_null in_user_space starts).base ≡ base
     unfolding maps_segments

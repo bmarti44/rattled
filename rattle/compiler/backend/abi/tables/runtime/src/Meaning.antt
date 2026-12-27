@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What the runtime's language means, as weakest preconditions. Each says that the code ends, and
 -- does nothing wrong, whatever other threads do to the cache.
@@ -20,6 +21,7 @@ from RattleTables.Executable use Executable
 from RattleTables.Stored use Tables
 from RattleTables.Table use slot_at, word_at
 from RattleTables.View use Extends
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -33,7 +35,7 @@ pub record Caller : Type 1 where
   pub is_linked : IsLinked executable
   pub word : (address : ℕ) → Option ℕ  -- those that the caller lets it read
   pub scratch_address : ℕ
-  pub scratch_fits : scratch_address < 2 ^ 47
+  pub scratch_fits : scratch_address < address_end
   pub is_trying : Bool  -- within an `attempt`
   pub MayAbort : Type 0
   pub MayRunOut : Type 0  -- MIR is reserving room for a table

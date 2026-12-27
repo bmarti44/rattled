@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target's page may be larger than 4096 bytes.
+-- The target says where addresses end.
 
 -- Where each word is, and so what it can hold.
 
@@ -18,6 +19,7 @@ from RattleTables.Format use first_address
 from RattleTables.Proofs.Lists use inspect
 from RattleTables.Stored use Block, Tables
 from RattleTables.Table use Item, globals, or_zero, word_at
+from RattleTarget.Target use address_end
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
@@ -45,7 +47,7 @@ mod _ (executable : Executable) where
   abbrev pub IsOutside : (address : ℕ) → Type 0
   IsOutside address =
       first_address ≤ address
-      × address < 2 ^ 47
+      × address < address_end
       × ((address < executable.cache.start) ⊎ (end_of executable.cache ≤ address))
       × ((address < executable.shortcut_words.start) ⊎ (end_of executable.shortcut_words ≤ address))
 

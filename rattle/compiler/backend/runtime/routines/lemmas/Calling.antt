@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it holds for any target that supplies what it takes.
+-- The target says where addresses end.
 
 -- How a routine starts, reads its arguments and gives its result.
 
@@ -35,6 +36,7 @@ from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use BlockId, Callee, Pointer, Provenance, Value, bool, int, ptr, unit
 from RattleMemory.Memory use pointer_into
 from RattleTables.View use View
+from RattleTarget.Target use address_end
 from RattleThreads.Build use Build, IsRegion, Region, setting_of
 from RattleThreads.Kernel use Service
 use RattleThreads.Stubs
@@ -214,7 +216,7 @@ pub gives_pages : {cpu : Cpu chip.Registers} (parameters : List Passing)
       ((error : ℕ) → Gives (negsuc error) null)
       × ((address : ℕ) (block : BlockId)
           → 4096 ≤ address
-          → address < 2 ^ 47
+          → address < address_end
           → Gives (pos address) (pointer_into block address))
 gives_pages parameters waiting =
     (λ error. on_result supplied.follows build supplied.kernel (negsuc error) _ waiting

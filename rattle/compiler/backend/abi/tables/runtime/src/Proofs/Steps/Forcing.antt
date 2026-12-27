@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Following the steps for terms, and resolving the parts that they need.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from RattleDenotation.Context use has_type
 from RattleLanguage.Options use all, bind, traverse
 from RattleLanguage.Proofs.Options use bind_found
@@ -41,6 +42,7 @@ from RattleTables.Steps use
     lays_out, no_progress, result_of, value_at
 from RattleTables.Table use IsIn, Table, fields_of, or_zero, type_item, value_table
 from RattleTables.View use Extends, Represents, View
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use get_elem?, length
 from std.Bool use cond, true
@@ -92,7 +94,7 @@ mod _ (caller : Caller) where
           ≡ some values
       pub are_wanted : wanted ≡ some values
       pub listed : HasEntries caller.executable recipe after (past at 1)
-      pub at_fits : at < 2 ^ 47
+      pub at_fits : at < address_end
       pub kept : KeepsAround frame before.scratch_word memory.scratch_word
 
     mod _ {room : ℕ} (before : Memory) (has_room : 12 ≤ room) (may_run_out : caller.MayRunOut)

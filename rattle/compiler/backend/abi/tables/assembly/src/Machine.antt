@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What each line does, as a weakest precondition. The crate's proofs show that x86-64 follows
 -- these.
@@ -21,6 +22,7 @@ from RattleTableRuntime.Meaning use
 from RattleTableRuntime.Scratch use function_frame, item_frame
 from RattleTables.Encoding use HasUnit, Leads
 from RattleTables.Stored use Tables
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from std.Bool use cond, false
 from std.Logic use ◌⊎◌
@@ -99,7 +101,7 @@ mod _ (it : Activation) where
   -- What always holds.
   pub record IsWellFormed (stack : Stack) (tables : Tables) : Type 0 where
     pub stack_fits : (address : ℕ) → stack address < 2 ^ 64
-    pub top_fits : 0 < bottom × top < 2 ^ 47 × ceiling < 2 ^ 47
+    pub top_fits : 0 < bottom × top < address_end × ceiling < address_end
     pub fixed_fits : (address n : ℕ) → IsFixed tables address n → 0 < address × n < 2 ^ 64
 
   abbrev pub Supplies : Source → (ℕ → Type 0) → Predicate

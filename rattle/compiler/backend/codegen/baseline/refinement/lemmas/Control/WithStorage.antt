@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- The code that starts a `with_storage`.
 
@@ -62,7 +63,7 @@ from RattleLanguage.Types use Concrete, lookup, scalar
 from RattleLanguage.Value use BlockId, Value, ptr
 from RattleMachine.Thread use Computation, at_node
 from RattleMemory.Memory use pointer_into
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from RattleTrees.Node use fault, map_children, op
 from RattleTrees.Proofs.Tree use fault-bind, node-bind, pure-bind, root-node
 from RattleTrees.Tree use node, pure, root, ◌>>=◌
@@ -325,7 +326,7 @@ mod _ {linked : Linked} {this : Activation linked} {outer : Scope this} {ty : Ty
   is_its_pointer {shared} frame =
       let new = storage_block it.address it.layout.size in
       let is_slot = with_slot_here it.base.blocks it.id (some new) in
-      let is_low : (0 < it.address) × (it.address < 2 ^ 47) =
+      let is_low : (0 < it.address) × (it.address < address_end) =
         omega only (frame.is_scope.has_blocks it.id new is_slot, frame.is_scope.has_depth,
           frame.is_scope.has_bottom, it.base.places.is_ordered, bounds this) in
       let (block, found, _, is_part) =
@@ -390,10 +391,10 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
       → (s.register R15 ≡ stack_limit this)
         × (s.register Rcx ≡ rsp)
         × (rsp < 2 ^ 64)
-        × ((rsp < 2 ^ 47) ⊎ (2 ^ 63 ≤ rsp))
+        × ((rsp < address_end) ⊎ (2 ^ 63 ≤ rsp))
       → ((rsp < stack_limit this) ⊎ (2 ^ 63 ≤ rsp) → MayStop aim tree h)
       → ((flags : Flags)
-          → (stack_limit this ≤ rsp) × (rsp < 2 ^ 47)
+          → (stack_limit this ≤ rsp) × (rsp < address_end)
           → At aim tree h to (set_register Rsp (s.register Rcx) (set_flags flags s)))
       → At aim tree h from s
   check_word rsp code (has_limit, is_rsp, _, inl is_low) is_full rest =
@@ -561,7 +562,7 @@ mod _ (at : Placement) {this : Activation at.image} (goal : Goal (runner_of this
               let has_power = if_word extent.0 in
               let has_align : (0 < layout.align) × (layout.align ≤ 2 ^ 63) =
                 omega only (is_power, two-pow-pos k, power_fits k has_power) in
-              let is_low : scope.bottom < 2 ^ 47 =
+              let is_low : scope.bottom < address_end =
                 omega only (bounds this, is_scope.has_bottom, scope.places.is_ordered) in
               let lowered = wrap (scope.bottom + 2 ^ 64 - layout.size) in
               let (rsp, is_rsp, is_aligned, is_near) = rounding lowered k (omega only) has_power in

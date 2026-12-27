@@ -32,6 +32,7 @@ from Rattle.assembler.specs.Machine use
     Core, Flags, borrowed, carried, compared, effective, exchanged, immediate_word, is_known, set_register,
     source_access, source_word, test, unknown_flags
 from RattleFunction.Processor use Cpu, Image, Rights, plain
+from RattleTarget.Target use address_end
 from native.Bits use bit_and-le_left, bit_and_self, bit_or-lt-two-pow, bit_xor-lt-two-pow
 from native.Bool use eqb, leb, ltb
 from native.List use length, length-append
@@ -300,7 +301,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Small.MayGive i s 0
       → (Small.destination i to s ≡ to)
         × (Small.execute i to 0 s ≡ record (set_register r word s) { flags = flags })
-      → (to ≡ pc + 4) × (to < 2 ^ 47)
+      → (to ≡ pc + 4) × (to < address_end)
       → value % 2 ^ 64 ≡ word
       → ((condition : Condition)
           → is_known condition flags ≡ true

@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: how a process has bytes and where it starts are parameters.
+-- The target says where addresses end.
 
 -- The bytes of the headers that Linux reads. None of this is trusted, since
 -- `lemmas/Parsing.antt` runs the model's parser on it.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.base.specs.Text use Bytes
 from Rattle.link.specs.Internal.Sections use in_pages, locals_end, size_in, start_of
 from Rattle.link.specs.Loading use
@@ -28,7 +29,7 @@ from Rattle.link.types use
 from RattleLemmas.Digits use to_le_bytes
 from RattleLemmas.Lists use flat_map, get_or_zero
 from RattleLemmas.Widths use w16, w32, w64
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from native.List use length, replicate
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
@@ -137,7 +138,7 @@ pub record MapsImage (has : ℕ → Rights → Bytes → Type 0) (starts_at : �
   pub base : ℕ
   pub is_aligned : (base % page_size ≡ 0) × (base % sizes.align ≡ 0)
   pub is_above_null : page_size ≤ base
-  pub in_user_space : base + locals_end sizes + page_size ≤ 2 ^ 47
+  pub in_user_space : base + locals_end sizes + page_size ≤ address_end
   pub has_part : (section : Section) (start : ℕ) (part : Bytes)
       → start_of sizes section ≤ start
       → start + length part ≤ start_of sizes section + in_pages (size_in sizes section)

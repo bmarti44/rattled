@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the size of a page comes from the target's file.
+-- The target says where addresses end.
 
 -- Where things are in the executable. Offsets count from the load address, in this order:
 --
@@ -11,7 +12,7 @@
 --   FirstLocal       the thread locals
 --   LocalsEnd
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.link.specs.Link use is_code, is_from_linux
 from Rattle.object.specs.Contents use size_of
 from Rattle.object.specs.Object use Definition, symbol_of
@@ -22,7 +23,7 @@ from Rattle.object.types use
 from RattleGenerated.Prelude use ⊤
 from RattleLemmas.Quantifiers use All
 from RattleLemmas.Tests use IsTrue, MatchBool
-from RattleTarget.Target use page_size
+from RattleTarget.Target use address_end, page_size
 from std.Bool use Bool, false
 from std.List use List
 from std.Logic use ◌⊎◌
@@ -55,7 +56,7 @@ mod _ (offset : Symbol → ℕ) where
         (symbol : Symbol) → is_from_linux symbol ≡ false → offset symbol ≤ offset (Marker LocalsEnd)
     -- Linux never maps the first or the last page of user space.
     pub is_above_null : page_size ≤ base
-    pub in_user_space : base + offset (Marker LocalsEnd) + page_size ≤ 2 ^ 47
+    pub in_user_space : base + offset (Marker LocalsEnd) + page_size ≤ address_end
 
   abbrev pub IsInRange : (start end : ℕ) → Contents → Type 0
   IsInRange start end (ThreadLocal _ _) =

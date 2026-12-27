@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- If a program starts without a fault at one placement, its statics have their types at every one.
 -- The type checker can't say this, since it ignores sizes and ranges of valid numbers.
@@ -30,6 +31,7 @@ from RattleMachine.Statics use
 from RattleMemory.Memory use Memory, pointer_into
 from RattleMemory.Result use Result, done, ◌>>=◌
 from RattleTables.Table use IsIn
+from RattleTarget.Target use address_end
 from std.Bool use Bool, false, false≢true, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
@@ -75,7 +77,7 @@ leads_after _ (some a) _ _ next = next a
 
 mod _ (program : Program) (is_wide : address_space program.declarations.target ≡ 2 ^ 64)
     (old new : Placement program.declarations.target)
-    (is_low : (id : ℕ) → (0 < new.of_static id) × (new.of_static id < 2 ^ 47)) (item : ℕ)
+    (is_low : (id : ℕ) → (0 < new.of_static id) × (new.of_static id < address_end)) (item : ℕ)
     (context : Context) where
   abbrev Moved : Value → Value → Type 0
   Moved = Moves program.declarations.target

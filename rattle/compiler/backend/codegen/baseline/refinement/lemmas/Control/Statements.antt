@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The code for a statement follows the statement's tree.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement, label_address
 from Rattle.assembler.specs.Lemmas.Running use
     forget_step, has_aborted, has_trapped, run_call, symbol_is_low, take_step, the_processor
@@ -81,6 +82,7 @@ from RattleLanguage.Syntax use
 from RattleLanguage.Value use Provenance, Value, bool, fits, ptr
 from RattleMachine.Thread use Computation, at_node
 from RattleMemory.Memory use pointer_into
+from RattleTarget.Target use address_end
 from RattleTrees.Node use Node, ◌⊕◌
 from RattleTrees.Proofs.Tree use
     again, bind_assoc, fault-bind, iterate_unfold, node-bind, pure-bind, root-node
@@ -179,7 +181,7 @@ mod _ (at : Placement) (this : Activation at.image)
   runs_abort kind here _ _ _ code s rest _ _ _ h ready = assuming λ well_formed _.
       let is_inside : (this.host.setting.stack.start + 8 ≤ s.register Rsp)
           × (s.register Rsp ≡ here.scope.bottom)
-          × (s.register Rsp < 2 ^ 47) =
+          × (s.register Rsp < address_end) =
         omega only (bounds this, ready.has_rsp, ready.frame.is_scope.has_bottom,
           here.scope.places.is_ordered) in
       along (node-bind _ rest) (

@@ -35,6 +35,7 @@ use Rattle.assembler.specs.Machine as Small
 from Rattle.assembler.specs.Machine use CanExecute, Core, effective, exchanged, is_known, test
 from RattleFunction.Processor use Access, Cpu, Image, Rights, atomic, plain, updates
 from RattleLanguage.Bytes use range
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, cond, false, true
@@ -114,7 +115,7 @@ mod _ {image : Image} where
       → ((bytes : ℕ → ℕ)
           → cpu_of (execute j (record { registers = now; bytes = bytes }))
             ≡ record { registers = set_aside d value now; bytes = bytes })
-      → (pc % 4 ≡ 0) × (pc + 4 < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 4 < address_end)
       → HasWords image pc (word ∷ rest)
       → Stands no_hole s pc (record { registers = now; bytes = s.bytes })
       → (HasWords image (pc + 4) rest
@@ -127,7 +128,7 @@ mod _ {image : Image} where
 
   -- The barrier ahead of a compare and swap, where there is one.
   quiet_barrier : {Then : Registers → Type 0} {s : Core} {now : Registers} {pc : ℕ} {rest : List ℕ} (orders : Bool)
-      → (pc % 4 ≡ 0) × (pc + 4 * length (barrier orders after_all) < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 4 * length (barrier orders after_all) < address_end)
       → HasWords image pc (barrier orders after_all ++ rest)
       → Stands no_hole s pc (record { registers = now; bytes = s.bytes })
       → ((next at : ℕ)
@@ -145,7 +146,7 @@ mod _ {image : Image} where
   -- Puts an address in X16.
   quiet_address : {Then : Registers → Type 0} {s : Core} {now : Registers} {pc : ℕ} {rest : List ℕ} (a : Address)
       → IsI32 a.offset
-      → (pc % 4 ≡ 0) × (pc + 20 < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 20 < address_end)
       → HasWords image pc (address_words a ++ rest)
       → Stands no_hole s pc (record { registers = now; bytes = s.bytes })
       → ((next : Registers) (last : ℕ)
@@ -263,7 +264,7 @@ kept Bits64 same = omega only same
 mod _ (image : Image) (access : Access) (w : Width) (a : Address) (r : Register) (to : ℕ) (s : Core) where
   -- An update that gives the old value in the register that had the operand.
   updates_one : (op : LockedOp) {pc word : ℕ} {next : Registers} {j : Instr} {rest : List ℕ}
-      → (pc % 4 ≡ 0) × (to ≡ pc + 4) × (to < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (to ≡ pc + 4) × (to < address_end)
       → HasWords image pc (word ∷ rest)
       → decode word ≡ some j
       → can_use j ≡ true
@@ -320,7 +321,7 @@ mod _ (image : Image) (access : Access) (w : Width) (a : Address) (r : Register)
 
   -- `CASAL`, which leaves the old value in X0, and a comparison of that with what was expected.
   exchanges : {pc : ℕ} {next : Registers}
-      → (pc % 4 ≡ 0) × (to ≡ pc + 8) × (to < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (to ≡ pc + 8) × (to < address_end)
       → HasWords image pc [ atomic_word 0x08E0FC00 w 0 (number r), three_registers 0xEB000000 31 0 17 ]
       → Stands no_hole s pc (record { registers = next; bytes = s.bytes })
       → next.x 16 % 2 ^ 64 ≡ effective a s
@@ -388,11 +389,11 @@ makes_one : (image : Image) (access : Access) (i : Instruction) (a : Address) (w
     → IsI32 a.offset
     → HasWords image pc (address_words a ++ [ word ])
     → to ≡ pc + 24
-    → (pc % 4 ≡ 0) × (to < 2 ^ 47)
+    → (pc % 4 ≡ 0) × (to < address_end)
     → Shows arm64_program registers pc s
     → ((next : Registers) (last : ℕ) (bytes : ℕ → ℕ)
         → HasWord image last word
-        → (to ≡ last + 4) × (last % 4 ≡ 0) × (to < 2 ^ 47)
+        → (to ≡ last + 4) × (last % 4 ≡ 0) × (to < address_end)
         → Allows (atomic access) (Small.access_of i (record s { bytes = bytes }))
         → Stands no_hole (record s { bytes = bytes }) last (record { registers = next; bytes = bytes })
         → next.x 16 % 2 ^ 64 ≡ effective a s
@@ -412,7 +413,7 @@ pub makes_access : (image : Image) (access : Access) (i : Instruction) (pc to : 
     → InRange i
     → HasWords image pc (words_of i)
     → to ≡ pc + 4 * length (words_of i)
-    → (pc % 4 ≡ 0) × (to < 2 ^ 47)
+    → (pc % 4 ≡ 0) × (to < address_end)
     → Shows arm64_program registers pc s
     → Suits (atomic access) i
     → Quietly arm64_program image (MakesAccess arm64_program image access i to s) registers

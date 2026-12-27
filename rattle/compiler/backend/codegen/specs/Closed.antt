@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What the backend needs of a program, and doesn't check. It holds of a program that is well
 -- typed and whose statics load alone.
 
-from Prim.Native.Nat use ◌<◌, ◌^◌
+from Prim.Native.Nat use ◌<◌
 from Rattle.x64_refinement.specs.Internal.Uses use function_constants
 from RattleDenotation.Context use Context, has_type
 from RattleDenotation.Program use Program
@@ -17,6 +18,7 @@ from RattleLanguage.Types use Environment, instantiate
 from RattleLanguage.Value use Value
 from RattleMachine.Statics use Placement, value_of_constant
 from RattleTables.Table use IsIn, Item, function_item, impl_item, type_item
+from RattleTarget.Target use address_end
 from std.Bool use true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -60,11 +62,11 @@ mod _ (program : Program) where
   HasHeadOf (impl_term id _) = is_some (program.declarations.impls id) ≡ true
   HasHeadOf _ = Unit
 
-  -- A pointer to a static has a type only if its address fits a word, and isn't null.
+  -- A pointer to a static has a type only if its address lies in the target's user space, and isn't null.
   abbrev pub HasTypedValue : Static → Context → Type 0
   HasTypedValue item context =
       (placement : Placement program.declarations.target)
-      → ((id : StaticId) → (0 < placement.of_static id) × (placement.of_static id < 2 ^ 47))
+      → ((id : StaticId) → (0 < placement.of_static id) × (placement.of_static id < address_end))
       → (value : Value) × (value_of_constant program placement item.id context item.initial
           ≡ some value)
         × (has_type context value item.type ≡ true)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Single instructions of the hand-written routines.
 
@@ -28,6 +29,7 @@ from RattleFunction.Cache use no_updates
 from RattleIntegers.Integer use ℤ
 from RattleTableCache.Proofs use filled_fits
 from RattleTables.View use View
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from std.Bool use false, true
 from std.List use List, [], ◌∷◌
@@ -156,7 +158,9 @@ mod _ (it : Entry) where
   the_view = it.world.tables.view
 
   pub word_bounds :
-      (address n : ℕ) → the_view.word address ≡ some n → 0 < address × address < 2 ^ 47 × n < 2 ^ 64
+      (address n : ℕ)
+      → the_view.word address ≡ some n
+      → 0 < address × address < address_end × n < 2 ^ 64
   word_bounds = filled_fits it.caller.is_linked (is_a_cache it no_updates)
 
   pub in_table : {s : Core} {place : Address} (address n : ℕ)

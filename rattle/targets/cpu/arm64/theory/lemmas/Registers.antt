@@ -34,6 +34,7 @@ from Rattle.assembler.specs.Machine use
     CanExecute, Core, Flags, access_of as small_access, bit_count, effective, immediate_word,
     set_register, source_access, source_word, test, unknown_flags
 from RattleFunction.Processor use Cpu, Image, Rights, plain
+from RattleTarget.Target use address_end
 from native.Bits use zero-bit_or
 from native.Bool use eqb
 from native.List use length
@@ -48,7 +49,7 @@ pub record Site (image : Image) (readable writable : (address : ℕ) → Bool) (
     (pc to : ℕ) (s : Core) (now : Cpu Registers) : Type 0 where
   pub words : HasWords image pc (words_of i)
   pub ends : to ≡ pc + 4 * length (words_of i)
-  pub sizes : (pc % 4 ≡ 0) × (to < 2 ^ 47)
+  pub sizes : (pc % 4 ≡ 0) × (to < address_end)
   pub can_execute : CanExecute i to s
   pub allowed : Allows (plain readable writable) (small_access i s)
   pub stands : Stands no_hole s pc now
@@ -78,7 +79,7 @@ code-lt _ = omega
 pub sets : {pc to : ℕ} {s : Core} {now : Cpu Registers}
     (r : Register) (word value : ℕ)
     → to ≡ pc + 4
-    → to < 2 ^ 47
+    → to < address_end
     → value % 2 ^ 64 ≡ word
     → Stands no_hole s pc now
     → Stands no_hole (set_register r word s) to (record {

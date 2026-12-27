@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The same as `Words.antt` in `x64_linking`, which can't be checked along with an arm64 assembler.
 
 -- A filled word of a table is in memory, whether it is the cache's or the executable's.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Follows use Chip, Follows, HasCode
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use load
@@ -22,6 +23,7 @@ from RattleTables.Executable use Executable, IsPlaced, IsSharedWord, number_at
 from RattleTables.Proofs.Lists use value_in
 from RattleTables.Reads use AreTables
 from RattleTables.Stored use Tables
+from RattleTarget.Target use address_end
 from std.Bool use true, ◌&&◌, ◌||◌
 from std.List use []
 from std.Logic use inl, inr, ◌⊎◌
@@ -90,7 +92,7 @@ mod _ (executable : Executable) (image : Image) (growth : Growth) where
       → HoldsCache tables bytes
       → ((byte own : ℕ) → image.bytes byte ≡ some own → bytes byte ≡ own)
       → tables.view.word address ≡ some n
-      → ((0 < address) × (address + 8 ≤ 2 ^ 47))
+      → ((0 < address) × (address + 8 ≤ address_end))
         × ((byte : ℕ)
             → address ≤ byte
             → byte < address + 8
@@ -143,7 +145,7 @@ mod _ {linked : Linked} (chip : Chip) (follows : Follows chip) (linking : Linkin
     (address n : ℕ) (valid : IsValidWorld w bytes)
     (is_filled : w.tables.view.word address ≡ some n) where
   pub reads_word :
-      ((0 < address) × (address < 2 ^ 47))
+      ((0 < address) × (address < address_end))
       × ((byte : ℕ) → address ≤ byte → byte < address + 8 → may_read w byte ≡ true)
       × (load 8 address bytes ≡ n)
   reads_word =

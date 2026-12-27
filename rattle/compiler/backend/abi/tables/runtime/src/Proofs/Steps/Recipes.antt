@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The recipe at an address, and the one that a table's head leads to.
 
@@ -34,6 +35,7 @@ from RattleTables.Table use
     Item, Table, descriptor, fields_of, function_item, globals, impl_item, or_zero, scope_item,
     scope_table, startup_item, type_item, uncallable, value_table, vtable, word_at
 from RattleTables.View use Represents, View
+from RattleTarget.Target use address_end
 from native.Bits use bit_and-two-pow-sub-one
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, length, length-map
@@ -96,7 +98,7 @@ mod _ {executable : Executable} (linked : IsLinked executable) where
 
   pub unit_fits : (address n : ℕ)
       → HasUnit executable address n
-      → 4096 ≤ address × address < 2 ^ 47 × n < 2 ^ 16
+      → 4096 ≤ address × address < address_end × n < 2 ^ 16
   unit_fits address n holds =
       let first = byte_at 1 address n holds in
       let second = byte_at 0 (address + 1) first.1 first.3 in
@@ -294,7 +296,7 @@ mod _ {executable : Executable} (linked : IsLinked executable) where
 
   pub recipe_fits : (item : Item) (recipe : ℕ)
       → executable.recipe_address item ≡ some recipe
-      → 4096 ≤ recipe × recipe < 2 ^ 47
+      → 4096 ≤ recipe × recipe < address_end
   recipe_fits item recipe found =
       let own = first item (recipe_at item recipe found) in
       let fits = unit_fits _ own.0 own.1 in (omega only fits.0, omega only fits.1)
@@ -496,7 +498,7 @@ mod _ {executable : Executable} (linked : IsLinked executable) where
 
   head_tells : (head : ℕ) (value : Concrete)
       → head_for executable (value_table value) ≡ some head
-      → head < 2 ^ 47 × Tells head value
+      → head < address_end × Tells head value
   head_tells _ (scalar _) wrong = absurd (none-ne-some _ wrong)
   head_tells head (array_of a b) same = (omega only (same_inside same),
       small_tells head 1 (array_of a b) (same_inside same) omega refl refl refl)

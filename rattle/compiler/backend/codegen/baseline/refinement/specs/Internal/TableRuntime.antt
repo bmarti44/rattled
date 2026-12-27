@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
+-- The target says where addresses end.
 
 -- What the proof assumes of the tables and their routines, whether a cache or the linker builds them.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use HasLabels, Is, Label
 from Rattle.assembler.specs.Follows use Chip, Follows, HasCode
 from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
@@ -47,6 +48,7 @@ from RattleTables.Queries use
 from RattleTables.Reads use AreTables, IsAwaited
 from RattleTables.Stored use Tables
 from RattleTables.Table use IsIn, function_item, or_zero
+from RattleTarget.Target use address_end
 from native.List use get_elem?
 from std.Bool use Bool, true
 from std.List use List, [], map, ◌∷◌
@@ -224,7 +226,7 @@ mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (linking : Linkin
         → IsValidWorld w bytes
         → linking.IsConstant (to_function origin callee)
         → (callee.generic_args ≡ [])
-          × ((8 < origin) × (origin < 2 ^ 47))
+          × ((8 < origin) × (origin < address_end))
           × (load 8 (origin - 8) bytes ≡ linked.address (Symbol.Thunk callee.id))
           × ((address : ℕ)
               → origin - 8 ≤ address
@@ -234,7 +236,7 @@ mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (linking : Linkin
     pub has_word : (w : World table_runner) (bytes : ℕ → ℕ) (address n : ℕ)
         → IsValidWorld w bytes
         → w.tables.view.word address ≡ some n
-        → ((0 < address) × (address < 2 ^ 47))
+        → ((0 < address) × (address < address_end))
           × ((byte : ℕ) → address ≤ byte → byte < address + 8 → may_read w byte ≡ true)
           × (load 8 address bytes ≡ n)
     pub is_off_stack : (w : World table_runner) (bytes : ℕ → ℕ) (address n : ℕ)

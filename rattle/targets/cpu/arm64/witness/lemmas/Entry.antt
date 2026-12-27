@@ -48,6 +48,7 @@ use RattleLanguage.Syntax as Mir
 from RattleLanguage.Types use scalar
 from RattleLanguage.Value use BlockId, Byte, Provenance, byte, int, no_provenance, to_block
 from RattleMemory.Memory use Block, Memory
+from RattleTarget.Target use address_end
 from RattleTrees.Tree use pure
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length
@@ -257,8 +258,8 @@ has_result_place = record {
   each = λ _ never. absurd (grind_qf only never);
 }
 
-can_return : return_address setting signature start < 2 ^ 47
-can_return = subst⁻¹ (λ (address : ℕ). address < 2 ^ 47) returns_to_zero (omega only)
+can_return : return_address setting signature start < address_end
+can_return = subst⁻¹ (λ (address : ℕ). address < address_end) returns_to_zero (omega only)
 
 has_registers :
     (start.register Rsp % 16 ≡ 8)

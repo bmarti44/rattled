@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What a function has done to memory since it started, and how each of its moves keeps that.
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from RattleFunction.Agreement use
     Agree, Encodes, IsPublic, IsWellFormed, MayBecome, block_is, has_byte, is_own, is_private,
     is_real, is_visible, lies_on, own_part, shadow
@@ -16,6 +17,7 @@ from RattleLanguage.Options use any, bind, only_if
 from RattleLanguage.Proofs.Options use bind_found, only_if_found
 from RattleLanguage.Value use BlockId, Byte, Provenance, byte, to_block, uninit
 from RattleMemory.Memory use Block, Memory
+from RattleTarget.Target use address_end
 from native.Bool use eqb, leb
 from native.List use get_elem?
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
@@ -199,7 +201,7 @@ mod _ (setting : Setting) where
   pub stack_is_low : (memory : Memory) (bytes : ℕ → ℕ) (address : ℕ)
       → IsWellFormed setting memory bytes
       → in_range setting.stack address ≡ true
-      → 0 < address × address < 2 ^ 47
+      → 0 < address × address < address_end
   stack_is_low memory _ address well_formed on_stack =
       let mapped = well_formed.is_mapped address (grind_qf only on_stack) in
       (omega mapped.0, omega mapped.1)

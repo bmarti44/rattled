@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The code that enters and leaves a `with_witness`.
 
@@ -59,6 +60,7 @@ from RattleLanguage.Types use Concrete, lookup, part_of
 from RattleLanguage.Value use Value, fits
 from RattleLists.Elements use still_at
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use address_end
 from native.List use get_elem?, length, length-append
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -532,7 +534,7 @@ mod _ (at : Placement) {this : Activation at.image} {stage : Stage (base_of this
       → ReserveRoom stage.plan (open_repr term) local at from to
       → HasOwnTable (restaged this stage) h s
       → (s.register Rsp % 16 ≡ 0)
-        × (s.register Rsp < 2 ^ 47)
+        × (s.register Rsp < address_end)
         × (s.register R15 ≡ stack_limit this)
         × (stack_limit this ≤ s.register Rsp)
       → ((rsp : ℕ) (t : Core)

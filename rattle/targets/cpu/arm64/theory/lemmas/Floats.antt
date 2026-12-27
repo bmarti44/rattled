@@ -41,6 +41,7 @@ from RattleIeee.Bits use of_bits
 from RattleIeee.Float use binary32, binary64, is_nan
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌||◌
@@ -215,7 +216,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → decode code ≡ some j
       → (can_use j ≡ true) × (access_of j now.registers ≡ none)
       → cpu_of (execute j (machine_of now)) ≡ flagged n z c v now
-      → (pc % 4 ≡ 0) × (pc + 4 < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 4 < address_end)
       → HasWords image pc (code ∷ rest)
       → Stands no_hole core pc now
       → (HasWords image (pc + 4) rest
@@ -243,7 +244,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → decode code ≡ some (msr_nzcv t)
       → can_use (msr_nzcv t) ≡ true
       → reg now.registers t ≡ word
-      → (pc % 4 ≡ 0) × (to ≡ pc + 4) × (to < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (to ≡ pc + 4) × (to < address_end)
       → HasWords image pc (code ∷ rest)
       → Stands no_hole (set_flags Flags.unknown_flags final) pc now
       → ((c : Condition)
@@ -275,7 +276,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       let u = is_nan first || is_nan second in
       let l = Compare.lt first second in
       let e = Compare.eq first second in
-      let sizes : (to ≡ pc + 24) × (pc % 4 ≡ 0) × (to < 2 ^ 47) = omega only (site.ends, site.sizes) in
+      let sizes : (to ≡ pc + 24) × (pc % 4 ≡ 0) × (to < address_end) = omega only (site.ends, site.sizes) in
       let one = flagged l e (not l) u now in
       let two = aside 16 (flag_word l e (not l) u) one in
       let three = aside 17 (0xD000 * 2 ^ (16 * 1)) two in
@@ -305,7 +306,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       let f = format_of p in
       let a = lane f (now.registers.q (xmm_number x)) in
       let value = of_bits f a in
-      let sizes : (to ≡ pc + 32) × (pc % 4 ≡ 0) × (to < 2 ^ 47) = omega only (site.ends, site.sizes) in
+      let sizes : (to ≡ pc + 32) × (pc % 4 ≡ 0) × (to < address_end) = omega only (site.ends, site.sizes) in
       let old = now.registers in
       let flags = flag_word old.n old.z old.c old.v in
       let one = aside 17 flags now in

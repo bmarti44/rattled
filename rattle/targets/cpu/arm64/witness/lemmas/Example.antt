@@ -19,6 +19,7 @@ from Rattle.assembler.specs.Machine use load
 from Rattle.object.specs.Code use little_endian
 from RattleFunction.Processor use Cpu, Image, Rights, plain
 from RattleLanguage.Bytes use in_range, range
+from RattleTarget.Target use address_end
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
@@ -120,7 +121,7 @@ a_processor = record {
 abbrev allowed : (address : ℕ) → Bool
 allowed address = is_in_code address || (leb 1048472 address && ltb address 1048584)
 
-is_low : displace (65536 + 76) 4096 < 2 ^ 47
+is_low : displace (65536 + 76) 4096 < address_end
 unfolding sign_extend
 is_low = omega
 

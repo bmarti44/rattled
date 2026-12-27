@@ -14,6 +14,7 @@ from Rattle.object.types use
     symbol-Symbol as Symbol
 from RattleLemmas.Quantifiers use All
 from RattleLemmas.Tests use if◌then◌else◌
+pub from RattleTables.Format use IsUserAddress
 from native.Bool use ltb
 from native.List use get_or, length
 from std.Bool use Bool, false, true
@@ -24,9 +25,6 @@ from std.Path use ◌≡◌
 -- The executable bytes.
 abbrev pub Text : Type 0
 Text = (address : ℕ) → Option ℕ
-
-abbrev pub IsUserAddress : ℕ → Type 0
-IsUserAddress address = address < 2 ^ 47
 
 pub record HasText (text : Text) (address : ℕ) (bytes : Bytes) : Type 0 where
   pub in_user_space : IsUserAddress (address + length bytes)

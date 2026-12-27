@@ -20,7 +20,12 @@ the_target = aarch64_linux
 abbrev pub page_size : ℕ
 page_size = the_target.page_size
 
--- Linux gives a process no memory from here on. It would only near a hint, or to grow pages in place, and the runtime asks
--- for neither there.
+-- Memory that a process gets ends here or below. Linux would go beyond only near a hint, or to grow pages in place, and
+-- the runtime asks for neither there.
 abbrev pub user_end : ℕ
 user_end = 2 ^ 48
+
+-- Each address that a program works with, of code or of data, lies below this.
+-- Linux goes up to `user_end`, but not all proofs do yet.
+abbrev pub address_end : ℕ
+address_end = 2 ^ 47

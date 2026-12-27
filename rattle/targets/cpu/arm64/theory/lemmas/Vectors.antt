@@ -33,6 +33,7 @@ from Rattle.assembler.specs.Machine use Core, effective, immediate_word, load, s
 from RattleFunction.Processor use Cpu, Image, Rights, plain, reads, writes
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Bytes use range
+from RattleTarget.Target use address_end
 from native.Bool use eqb, leb, ltb
 from native.List use length
 from native.Nat use add-zero, div-div-eq-div-mul, pow-suc, pow-succ', suc-add, zero-add
@@ -172,7 +173,7 @@ xmm-lt _ = omega
 
 moves_vector : {core : Core} {now : Cpu Registers} {pc : ℕ} (d value : ℕ)
     → 8 ≤ d
-    → pc + 4 < 2 ^ 47
+    → pc + 4 < address_end
     → Stands no_hole core pc now
     → Stands no_hole (set_wide (wide_in (vector_aside d value now)) core) (pc + 4)
         (vector_aside d value now)
@@ -357,7 +358,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → can_use j ≡ true
       → MayAccessInOrder image (plain readable writable) j now.registers (access_of j now.registers)
       → cpu_of (execute j (machine_of now)) ≡ vector_aside d value now
-      → (pc % 4 ≡ 0) × (pc + 4 < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 4 < address_end)
       → HasWords image pc (code ∷ rest)
       → Stands no_hole core pc now
       → (HasWords image (pc + 4) rest
@@ -371,7 +372,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
 
   -- The barrier behind a load, where there is one.
   passes : {Then : Cpu Registers → Type 0} {core : Core} {now : Cpu Registers} {pc : ℕ} {rest : List ℕ} (orders : Bool)
-      → (pc % 4 ≡ 0) × (pc + 4 * length (barrier orders after_loads) < 2 ^ 47)
+      → (pc % 4 ≡ 0) × (pc + 4 * length (barrier orders after_loads) < address_end)
       → HasWords image pc (barrier orders after_loads ++ rest)
       → Stands no_hole core pc now
       → ((next at : ℕ)
@@ -518,7 +519,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   record Halves (a : Address) (s : Core) (base low high pc to more : ℕ) (now : Cpu Registers) : Type 0 where
     low_at : Execute.access_address Arm64.Decode.unscaled base low now.registers ≡ effective a s + 0
     high_at : Execute.access_address Arm64.Decode.unscaled base high now.registers ≡ effective a s + 16
-    sizes : (to ≡ pc + 8 + more) × (pc % 4 ≡ 0) × (to < 2 ^ 47)
+    sizes : (to ≡ pc + 8 + more) × (pc % 4 ≡ 0) × (to < address_end)
     stands : Stands no_hole s pc now
 
   abbrev barrier_size : (orders : Bool) → ℕ
@@ -742,7 +743,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   adds_sign : {Then : Cpu Registers → Type 0} {s : Core} {now : Cpu Registers} {rest : List ℕ} (r : Register)
       (opcode v half pc k : ℕ)
       → decode (three_registers opcode 16 v 0) ≡ some (umov_d 16 v half)
-      → (pc % 4 ≡ 0) × (pc + 8 < 2 ^ 47) × (k < 2 ^ 63)
+      → (pc % 4 ≡ 0) × (pc + 8 < address_end) × (k < 2 ^ 63)
       → reg now.registers (number r) ≡ k
       → HasWords image pc (three_registers opcode 16 v 0 ∷ top_word (number r) ∷ rest)
       → Stands (number r) s pc now
@@ -777,7 +778,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Does (SignsWide r) to s now
   does_signs r pc to s now site = by_words site.words
     where
-      sizes : (pc % 4 ≡ 0) × (pc + 36 ≡ to) × (to < 2 ^ 47)
+      sizes : (pc % 4 ≡ 0) × (pc + 36 ≡ to) × (to < address_end)
       sizes = omega only (site.ends, site.sizes)
 
       top : (v half : ℕ) → ℕ

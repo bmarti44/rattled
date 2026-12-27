@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- What `src/statics.rt` gives for one static.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use stored
 from Rattle.object.types use symbol-Symbol as Symbol
@@ -20,6 +21,7 @@ from RattleLanguage.Value use Callee
 from RattleTables.Requests use Home, Needs, Request, callee_request, in_slot, vtable_request
 from RattleTables.Table use IsIn, Table
 from RattleTables.View use View
+from RattleTarget.Target use address_end
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
@@ -191,7 +193,7 @@ AreUnique view =
 pub record IsConstantDescriptor (linked : Linked) (image : Image) (start : ℕ) (callee : Callee)
     : Type 0 where
   pub is_plain : callee.generic_args ≡ []
-  pub is_mapped : (0 < start) × (start + 8 < 2 ^ 47)
+  pub is_mapped : (0 < start) × (start + 8 < address_end)
   pub has_thunk : (i : ℕ)
       → i < 8
       → image.bytes (start + i) ≡ some (word_bytes (linked.address (Symbol.Thunk callee.id)) i)

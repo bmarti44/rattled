@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- One call's part of the stack, and the memory that Mid sees.
 
@@ -18,6 +19,7 @@ from RattleFunction.Processor use Cpu, Processor, Setting
 from RattleLanguage.Bytes use in_range, range
 from RattleLanguage.Options use is_some
 from RattleLemmas.Memory use can_read, can_write, unmapped
+from RattleTarget.Target use address_end
 from native.Bool use ltb
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.Option use some
@@ -126,7 +128,7 @@ pub record IsSane (setting : Setting) (bytes : Bytes) : Type 0 where
   pub has_image : (address n : ℕ) → setting.image.bytes address ≡ some n → bytes address ≡ n
   pub image_is_apart : (address : ℕ)
       → is_some (setting.image.bytes address) ≡ true
-      → (in_range setting.stack address ≡ false) × (address < 2 ^ 47)
+      → (in_range setting.stack address ≡ false) × (address < address_end)
   pub stack_is_mapped : (address : ℕ)
       → in_range setting.stack address ≡ true
       → (4096 ≤ address) × (address + 4096 < 2 ^ 47)

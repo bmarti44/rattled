@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Where things are in a table and in a recipe. The crate's `format.rt` describes both in full.
 
-from Prim.Native.Nat use ℕ, ◌^◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from RattleTarget.Target use address_end
 
 -- ## Tables, in words
 
@@ -60,6 +62,10 @@ uncallable_head = 7
 
 abbrev pub first_address : ℕ
 first_address = 4096
+
+-- The target says where a program's addresses end.
+abbrev pub IsUserAddress : ℕ → Type 0
+IsUserAddress address = address < address_end
 
 -- A slot counts down from the word below a table's address.
 abbrev pub code_slot : ℕ

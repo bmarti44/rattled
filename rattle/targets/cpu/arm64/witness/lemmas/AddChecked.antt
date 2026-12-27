@@ -32,6 +32,7 @@ from Rattle.assembler.specs.Machine use
 from RattleFunction.Processor use Cpu, Image, Rights, plain
 from RattleLanguage.Bytes use range
 from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleTarget.Target use address_end
 from native.Bool use eqb
 from native.List use length, length-append
 from std.Bool use Bool, cond, false, true
@@ -59,14 +60,14 @@ pub record IsCalled (image : Image) (readable writable : (address : ℕ) → Boo
   pub distance : ℕ
   pub has_code : HasWords image now.registers.pc (add_checked_words distance)
   pub is_aligned : now.registers.pc % 4 ≡ 0
-  pub code_is_low : now.registers.pc + 164 < 2 ^ 47
+  pub code_is_low : now.registers.pc + 164 < address_end
   pub distance_fits : distance < 2 ^ 32
   pub first : now.registers.x 7 % 2 ^ 8 ≡ a
   pub second : now.registers.x 6 % 2 ^ 8 ≡ b
   pub stack_is : now.registers.x 4 % 2 ^ 64 ≡ stack
-  pub has_room : (now.registers.x 15 % 2 ^ 64 + 104 ≤ stack) × (stack + 8 < 2 ^ 47)
-  pub returns_to : (load 8 stack now.bytes ≡ return) × (return < 2 ^ 47)
-  pub overflow_is_low : displace (now.registers.pc + 76) distance < 2 ^ 47
+  pub has_room : (now.registers.x 15 % 2 ^ 64 + 104 ≤ stack) × (stack + 8 < address_end)
+  pub returns_to : (load 8 stack now.bytes ≡ return) × (return < address_end)
+  pub overflow_is_low : displace (now.registers.pc + 76) distance < address_end
   -- It may use the 104 bytes below the return address, which are not the code's.
   pub frame : (address : ℕ)
       → stack ≤ address + 104
@@ -181,7 +182,7 @@ sets_sp word it = record {
 record At (image : Image) (pc : ℕ) (rest : List Instruction) (s : Core) (now : Cpu Registers)
     : Type 0 where
   words : HasWords image pc (words_in rest)
-  sizes : (pc % 4 ≡ 0) × (pc + 4 * length (words_in rest) < 2 ^ 47)
+  sizes : (pc % 4 ≡ 0) × (pc + 4 * length (words_in rest) < address_end)
   stands : Stands no_hole s pc now
 
 mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
@@ -259,7 +260,7 @@ grants : {readable writable : (address : ℕ) → Bool} {stack : ℕ} (address p
         → address < stack + 8
         → (readable address ≡ true) × (writable address ≡ true))
     → address ≡ place
-    → (stack ≤ place + 104) × (place ≤ stack) × (stack + 8 < 2 ^ 47)
+    → (stack ≤ place + 104) × (place ≤ stack) × (stack + 8 < address_end)
     → AllPass readable (range address 8) × AllPass writable (range address 8)
 grants {readable} {writable} address place frame is_place inside =
     (record {
@@ -289,7 +290,7 @@ with_flags_too it = record {
 }
 
 fits_below : (low high : ℕ)
-    → (high ≤ low) × (low < 2 ^ 47)
+    → (high ≤ low) × (low < address_end)
     → test Less (compared low high) ≡ false
 fits_below low high sizes = grind_qf only sizes
 
@@ -351,7 +352,7 @@ mod _ (image : Image) (readable writable : (address : ℕ) → Bool) (a b stack 
   abbrev four : ℕ → ℕ
   four = stored 8 (stack - 48) (a + b) three
 
-  room : (104 ≤ stack) × (stack + 8 < 2 ^ 47) × (limit + 104 ≤ stack)
+  room : (104 ≤ stack) × (stack + 8 < address_end) × (limit + 104 ≤ stack)
   room = omega only called.has_room
 
   first_read : load 8 (stack - 32) three ≡ a
@@ -411,13 +412,13 @@ mod _ (image : Image) (readable writable : (address : ℕ) → Bool) (a b stack 
 
   frame_place : {s : Core} {sp bp ax : ℕ} {bytes : ℕ → ℕ} (k place : ℕ)
       → known s sp bp ax bytes
-      → (bp ≡ place + suc k) × (bp < 2 ^ 47) × (k < 256)
+      → (bp ≡ place + suc k) × (bp < address_end) × (k < 256)
       → effective (at Rbp (negsuc k)) s ≡ place
   frame_place k place it sizes = rw it.bp_is (omega only sizes)
 
   mod _ {sp bp ax : ℕ} {bytes : ℕ → ℕ} {pc : ℕ} (rest : List Instruction) where
     loads_ax : (k place value : ℕ)
-        → (bp ≡ place + suc k) × (bp < 2 ^ 47) × (k < 256)
+        → (bp ≡ place + suc k) × (bp < address_end) × (k < 256)
         → (stack ≤ place + 104) × (place ≤ stack)
         → load 8 place bytes ≡ value
         → Rest (pc + 4) rest sp bp value bytes
@@ -435,7 +436,7 @@ mod _ (image : Image) (readable writable : (address : ℕ) → Bool) (a b stack 
               (at_size (one_size 0x38400000 0 {a = at Rbp (negsuc k)} (near Rbp k (omega only sizes)).1) there)
 
     adds_ax : (k place value : ℕ)
-        → (bp ≡ place + suc k) × (bp < 2 ^ 47) × (k < 256)
+        → (bp ≡ place + suc k) × (bp < address_end) × (k < 256)
         → (stack ≤ place + 104) × (place ≤ stack)
         → wrap (ax + load 8 place bytes + 0) ≡ value
         → Rest (pc + 12) rest sp bp value bytes
@@ -459,7 +460,7 @@ mod _ (image : Image) (readable writable : (address : ℕ) → Bool) (a b stack 
         summed k place address it = rw (address, it.ax_is, it.bytes_are) refl
 
     stores_ax : (k place : ℕ)
-        → (bp ≡ place + suc k) × (bp < 2 ^ 47) × (k < 256)
+        → (bp ≡ place + suc k) × (bp < address_end) × (k < 256)
         → (stack ≤ place + 104) × (place ≤ stack)
         → Rest (pc + 4) rest sp bp ax (stored 8 place ax bytes)
         → Rest pc (Store Bits64 (at Rbp (negsuc k)) Rax ∷ rest) sp bp ax bytes
@@ -549,7 +550,7 @@ mod _ (image : Image) (readable writable : (address : ℕ) → Bool) (a b stack 
           words = own;
           ends = refl;
           sizes = (here.sizes.0, omega only here.sizes);
-          can_execute = subst⁻¹ (λ n. n < 2 ^ 47) target called.returns_to.1;
+          can_execute = subst⁻¹ (λ n. n < address_end) target called.returns_to.1;
           allowed = (grants _ stack called.frame it.sp_is (omega only room)).0;
           stands = here.stands;
         }) in
@@ -667,7 +668,7 @@ mod _ (image : Image) (readable writable : (address : ℕ) → Bool) (a b stack 
       let jump_at = start.registers.pc + 4 + 20 + 20 + 8 in
       go (Relative (JumpIf Less) called.distance) _ (λ _. refl)
         (rw has_space refl)
-        (subst (λ at. displace at called.distance < 2 ^ 47) (omega only) called.overflow_is_low, refl) tt
+        (subst (λ at. displace at called.distance < address_end) (omega only) called.overflow_is_low, refl) tt
         (λ to site.
           few_steps (Relative (JumpIf Less) called.distance) to s4
             (does_jump_if Less called.distance jump_at to s4 after_test
