@@ -1,7 +1,9 @@
-// By the Rattled project.
+// Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it is from roscopeco's port, what reads the linker's file has a file of its own, and
+// `from_linked` is new.
 
-//! Makes the executable of what the linker wrote. This is from roscopeco's port.
+//! Makes the executable of what the linker wrote.
 //!
 //! The linker lays a program out as an ELF file with three loaded segments, and its proof is about those. The Mach-O
 //! file has the same three, with the same bytes at the same distances, a page past its own headers.

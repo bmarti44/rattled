@@ -1,7 +1,9 @@
--- By the Rattled project.
+-- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is from roscopeco's port, what is read of the linker's file has a file of its own,
+-- and `IsMadeOf` is new.
 
--- What the executable is of the file that the linker wrote. This is from roscopeco's port.
+-- What the executable is of the file that the linker wrote.
 
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.arm64_macho.specs use Writes, pages, texts

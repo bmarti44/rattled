@@ -80,6 +80,8 @@ Apache-2.0. It is a changed version of this product, and its files keep the head
 - In targets/cpu/arm64, the model of the instructions is from it, and so are most of assembler, codegen,
   interface, link, theory, linking, loading and witness. Each file that we changed says so. Git has its
   author as the author of the commits that brought them.
+- In targets/os/macos, most of macho and process is from it. In targets/aarch64-macos, most of the words in
+  the runtime's code are, with much of launch.rt and part of their proofs.
 
 
 Followed
