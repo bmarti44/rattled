@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: what only the target decides is in `machine.rt`.
+// Changed by the Rattled project: what only the target decides is in `machine.rt` and `system.rt`.
 
 //! The import table, which is all that the system's linker sees of a Rattle program.
 //!
@@ -8,9 +8,10 @@
 //! a byte that says which it is, its name, a zero and a jump. The system's linker fills in the imports'
 //! jumps, and the join fills in the others.
 
-use crate::boundary::{Boundary, LIBC};
+use crate::Boundary;
 use crate::elf::{self, Header, Section, Symbol};
 use crate::machine::{self, JUMP, SCRATCH};
+use crate::system::LIBC;
 use assembler::Instruction::{Alu, JumpIndirect};
 use assembler::{Address, AluOp, Assembler, RelativeOp, Source};
 use base::Name;

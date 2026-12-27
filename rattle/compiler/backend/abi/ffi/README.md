@@ -1,4 +1,4 @@
-<!-- Changed by the Rattled project: foreign enums and the names of exports are checked, C has stack probes, a library checks its processor, and C may move the arguments before `main`. -->
+<!-- Changed by the Rattled project: foreign enums and the names of exports are checked, C has stack probes, a library checks its processor, C may move the arguments before `main`, and macOS has foreign code in a library. -->
 # Calling C and Rust
 
 An `extern` block declares functions that the program calls in its own process, and foreign code can call an `extern "C" fn`. The link writes [an adapter](adapters/src/plan.rt) between the two calling conventions for each.
@@ -117,6 +117,23 @@ Foreign code runs on its caller's stack, which has a guard below it. It can coun
 The guard is 1 MiB, or for `main` usually what Linux keeps free below a stack, which is at least that. Only a function with a larger frame could jump over it, so its code has to touch each page of the frame on the way. Rattle code compares with the stack's end instead. Rust's compiler makes such code, and Bazel compiles `cc_deps` with `-fstack-clash-protection`, which GCC and Clang have. Set that option yourself when you run `cc` by hand, for the C of an image that you link by other rules, and in `.bazelrc` if the same C library is also linked in another way, so that Bazel builds it once. The same goes for C that a crate in `rust_deps` brings, which Bazel compiles without it. Nothing checks assembly or a library that was compiled before. A larger guard wouldn't help, since C's arrays can have any size.
 
 The program gets a copy of the arguments and the environment that libc passes to `main`. C's constructors may replace them first, and the program doesn't see later changes.
+
+### On macOS
+
+Only Apple's linker can lay out code that uses Apple's libraries, and it signs the file, so nothing can be added to that. So the foreign code goes into a dynamic library beside the program:
+
+```sh
+rattle imports --crate-name app --output imports OBJECTS..
+clang -dynamiclib helpers.c @imports -o app.dylib
+rattle link --unproved --crate-name app --output app --image app.dylib OBJECTS..
+```
+
+There `imports` writes arguments for `clang`. They have the library export just the functions that the program calls, those of libSystem too, and its link fails if one is defined nowhere. For Rust, make a `cdylib` of the shims with `-C link-arg=@imports`. The step `link` only writes the library's name into the program, so it also runs on Linux, and before there is a library.
+
+- **The two files belong together, in one folder.** macOS looks for the library beside the program, and doesn't start the program without it, or if a function is missing. A library that has them all but does something else goes unnoticed, so whoever can replace it can change the program.
+- **Foreign code can't call an export by its name,** or have the `main`. The link refuses such an export. Pass a pointer to the function instead.
+- **There is no verdict,** not even one with axioms.
+- Under Bazel, `rattle_binary` makes a program that names `NAME.dylib`, and no rule makes that library yet.
 
 ### With a verdict
 

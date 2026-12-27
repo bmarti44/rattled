@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Linked {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 use Rattle.arm64_macho.crate.needs as goal
-from Rattle.arm64_macho.specs use Writes, pages, texts
+from Rattle.arm64_macho.specs use Writes, pages, text_of, texts
 from Rattle.arm64_macho.specs.Linked use aligns_fit, loads_of, part_at, read_le
 from Rattle.arm64_macho.types use Placed
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
@@ -130,8 +130,8 @@ writes-move {c} {c'} {k} {k'} {v} {v'} {e} {e'} cs ks vs imports foreign library
           (subst (λ x. Writes x cs k ks v vs e imports foreign library name file) pc w)))
 
 -- The file is what `write` gives of the three loaded segments.
-pub linked-from_linked-returns : goal.linked-from_linked-returns-goal {𝓁}
-linked-from_linked-returns known file found =
+pub linked-with_library-returns : goal.linked-with_library-returns-goal {𝓁}
+linked-with_library-returns known file found =
     let program = known.args.program.now in
     let parts = known.in_ok-parts.field-0 in
     let c = known.in_ok-c.field-0.now in
@@ -147,7 +147,8 @@ linked-from_linked-returns known file found =
         (rw known.in_ok-entry.is at known.checked_sub-entry.ensures.value).1 ∙ ap (λ x. x - c.address) start in
     (c, k, v,
      sym read.0 ∙ three parts c k v sized at0 at1 at2,
-     writes-move _ _ _ (texts known.args.imports.now) [] none (length known.args.name.now) file
+     writes-move _ _ _ (texts known.args.imports.now) (texts known.args.foreign.now) (text_of known.args.library)
+       (length known.args.name.now) file
        (known.bytes_of.ensures.value known.in_ok-bytes_of.field-0 known.in_ok-bytes_of.is)
        (known.bytes_of-2.ensures.value known.in_ok-bytes_of-2.field-0 known.in_ok-bytes_of-2.is)
        (known.bytes_of-3.ensures.value known.in_ok-bytes_of-3.field-0 known.in_ok-bytes_of-3.is)
@@ -162,3 +163,6 @@ linked-from_linked-returns known file found =
            ∙ ap pages known.max-2.ensures.value),
      subst (λ n. c.address ≤ n) start (rw known.in_ok-entry.is at known.checked_sub-entry.ensures.value).0,
      read.1)
+
+pub linked-from_linked-returns : goal.linked-from_linked-returns-goal {𝓁}
+linked-from_linked-returns known file found = known.with_library.ensures.value file found

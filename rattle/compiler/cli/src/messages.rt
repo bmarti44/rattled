@@ -147,37 +147,9 @@ pub fn export_error(error: &hosted::ExportError) -> String {
             "the runtime needs the name `{}`, so no function can be exported as that",
             name.as_str()
         ),
-    }
-}
-
-pub fn image_error(path: &str, error: &hosted::Error) -> String {
-    use hosted::Error;
-
-    match error {
-        Error::Malformed => format!("{path} isn't a valid ELF executable for x86-64"),
-        Error::NoImports => format!(
-            "{path} wasn't linked with the `imports` step's output, or already holds a program"
-        ),
-        Error::Lacks(name) => format!(
-            "{path} lacks `{}`, so link it again with this program's imports",
+        ExportError::NotHere(name) => format!(
+            "foreign code can't call the export `{}` by its name on this target, so pass it a pointer to the function",
             name.as_str()
-        ),
-        Error::NotExported(name) => format!(
-            "{path} expects an export `{}`, so link it again with this program's imports",
-            name.as_str()
-        ),
-        Error::Taken(name) => {
-            let name = name.as_str();
-            format!(
-                "a shared library that {path} was linked with has or needs a function `{name}`, and would call the export of that name instead, so export it under another, as with `#[unsafe(export_name = \"my_{name}\")]`"
-            )
-        }
-        Error::OtherMain => format!(
-            "exactly one of the crate and the foreign code in {path} must have a `main`, so link it again with this program's imports"
-        ),
-        Error::TooLarge => format!("{path} takes more than {} bytes", limits::MAX_IMAGE_BYTES),
-        Error::MayBeUnloaded => format!(
-            "{path} is a shared object that has to stay loaded, so link it again with `-z nodelete`"
         ),
     }
 }
@@ -218,9 +190,6 @@ pub fn build_error(error: &BuildError, main: &str) -> String {
         ),
         BuildError::UnansweredCall(name) => format!(
             "the program makes the system call `{name}`, which Rattled can't make on this target yet",
-        ),
-        BuildError::NoForeignCode => String::from(
-            "the program has foreign code, which Rattled doesn't support on this target yet",
         ),
         BuildError::StaleRewrite(id) => format!(
             "the optimizer read another version of the item {:016x}",

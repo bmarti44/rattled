@@ -1,0 +1,40 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: it writes the arguments of Apple's linker.
+
+//! The functions that a program takes from its library.
+
+use crate::Boundary;
+use crate::system::LIBC;
+use base::Name;
+use std::collections::BTreeSet;
+
+/// Returns a file of arguments for `clang`, as in `clang -dynamiclib -o NAME.dylib FOREIGN_CODE @FILE`. They have the
+/// library export just the functions of this program. The link fails if one is defined nowhere.
+pub fn imports(boundary: &Boundary) -> Vec<u8> {
+    let mut arguments = String::new();
+    let functions = functions(boundary);
+    for name in &functions {
+        arguments.push_str("-Xlinker -exported_symbol -Xlinker _");
+        arguments.push_str(name.as_str());
+        arguments.push_str("\n");
+    }
+    arguments.into_bytes()
+}
+
+/// Their names in C, in the order of their slots.
+pub fn functions(boundary: &Boundary) -> Vec<Name> {
+    let mut names = BTreeSet::new();
+    for function in LIBC {
+        names.insert(function);
+    }
+    for import in &boundary.imports {
+        names.insert(import.as_str());
+    }
+
+    let mut functions = Vec::new();
+    for name in names.iter() {
+        functions.push(Name::new(name));
+    }
+    functions
+}

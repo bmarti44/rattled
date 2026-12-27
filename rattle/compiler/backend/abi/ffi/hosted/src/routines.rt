@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a foreign value that its type doesn't have stops the program, and a
-// library checks its processor. The bounds on code are the processor's.
+// library checks its processor. The bounds on code are the processor's, and the call that ends a program the system's.
 
 //! The routines in which a hosted program differs from a standalone one.
 //!
@@ -11,8 +11,8 @@
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
 ghost { from Rattle.assembler.specs.TheConstants use SIZE_FACTOR };
 
-use crate::boundary::LIBC;
 use crate::enter;
+use crate::system::{EXIT, LIBC};
 use assembler::AluOp::{Add, Cmp, Sub};
 use assembler::Instruction::{
     Alu, CallIndirect, Cmov, Lea, Mov, MovAbs, Ret, Store, ZeroExtend,
@@ -145,7 +145,7 @@ pub fn refuse() -> Definition {
 fn replacement(symbol: Symbol, is_library: bool, reserve: i32) -> Option<Code> {
     if symbol == Symbol::Runtime(Runtime::Spawn) {
         Some(spawn(reserve))
-    } else if symbol == system_call("exit_group") {
+    } else if symbol == system_call(EXIT) {
         // libc's `exit` flushes C's streams and runs its handlers.
         Some(jump_to_exit())
     } else if is_library && symbol == Symbol::Runtime(Runtime::Start) {

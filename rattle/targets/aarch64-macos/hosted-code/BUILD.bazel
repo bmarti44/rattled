@@ -1,0 +1,23 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The hosted program's files that differ for macOS, where foreign code is in a dynamic library: only Apple's linker can
+# lay out code that uses Apple's libraries, and a file that it has made can't be added to.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(
+    crate = "//compiler/backend/abi/ffi/hosted",
+    without = [
+        "proofs/Answers/Elf.antt",
+        "proofs/Answers/Program.antt",
+        "proofs/Answers/Symbols.antt",
+        "proofs/Invariants/Elf.antt",
+        "proofs/Invariants/Program.antt",
+        "proofs/Invariants/Symbols.antt",
+        "src/elf.rt",
+        "src/machine.rt",
+        "src/program.rt",
+        "src/symbols.rt",
+    ],
+)

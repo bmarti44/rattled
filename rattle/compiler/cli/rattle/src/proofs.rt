@@ -616,6 +616,12 @@ fn read_theorems(
 pub fn conditional_verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     panics_only_if { AnttMayPanic }
 {
+    if !hosted::HAS_VERDICT {
+        return Err(String::from(
+            "error: a program with foreign code gets no verdict on this target, so make it with `link --image`",
+        ));
+    }
+
     let (prover, known) = start(arguments)?;
     let (theorems, proved, ids) = read_theorems(arguments, &known, pool)?;
 

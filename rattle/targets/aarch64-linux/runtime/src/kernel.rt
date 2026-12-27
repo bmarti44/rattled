@@ -454,9 +454,6 @@ pub const IMPORTS: &[&str] = &[];
 /// A page has two to this many bytes. The target's `page_size` says the same.
 pub const PAGE_BITS: u8 = 12;
 
-/// Whether a program may have foreign code.
-pub const HAS_FOREIGN_CODE: bool = true;
-
 /// Whether the processor may have x86-64's AVX-512.
 pub const HAS_AVX512: bool = false;
 

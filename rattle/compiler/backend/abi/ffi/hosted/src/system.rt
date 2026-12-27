@@ -1,0 +1,35 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: what Linux decides is in a file of its own.
+
+//! What Linux's libc decides about a hosted program. macOS has a file of its own.
+
+use runtime::Starter;
+
+/// What the hosted runtime calls.
+pub const LIBC: [&str; 9] = [
+    "exit",
+    "getauxval",
+    "mprotect",
+    "pthread_create",
+    "pthread_detach",
+    "pthread_getspecific",
+    "pthread_key_create",
+    "pthread_self",
+    "pthread_setspecific",
+];
+
+/// Whether [`crate::Image`] reads the image, and doesn't only name it.
+pub const READS_IMAGE: bool = true;
+
+/// Who calls `_start`.
+pub const STARTER: Starter = Starter::Libc;
+
+/// The system call by which a program ends its process.
+pub const EXIT: &str = "exit_group";
+
+/// Whether a program with foreign code can get a conditional verdict.
+pub const HAS_VERDICT: bool = true;
+
+/// Whether foreign code can call an export by its name.
+pub const HAS_EXPORTS: bool = true;

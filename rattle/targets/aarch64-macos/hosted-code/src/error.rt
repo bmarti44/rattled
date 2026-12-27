@@ -1,0 +1,27 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: no ELF file can be wrong here.
+
+//! Why no executable can be made for a library.
+
+#[derive(Debug, Drop)]
+pub enum Error {
+    /// The program calls more functions than the table has slots for.
+    TooMany,
+    /// `arm64_macho::with_library` gave nothing.
+    Unfit,
+}
+
+impl Error {
+    /// What to tell the user. `path` is the library's.
+    pub fn describe(&self, path: &str) -> String {
+        match self {
+            Error::TooMany => String::from(
+                "a program for macOS can call only about 1,900 foreign functions, and this one calls more",
+            ),
+            Error::Unfit => format!(
+                "no program for macOS can be made with {path}: the program takes more than 1.75 GiB, it has an item whose alignment is more than 16 KiB, or the library's name is too long"
+            ),
+        }
+    }
+}

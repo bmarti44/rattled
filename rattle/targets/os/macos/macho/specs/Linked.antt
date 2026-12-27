@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it is from roscopeco's port, what is read of the linker's file has a file of its own,
--- and `IsMadeOf` is new.
+-- and `IsMadeOf` and `IsMadeWith` are new.
 
 -- What the executable is of the file that the linker wrote.
 
@@ -14,7 +14,7 @@ from native.Bool use eqb, leb
 pub from native.List use get_or
 from std.Bool use Bool, cond, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
-from std.Option use none
+from std.Option use Option, none
 from std.Path use ◌≡◌
 
 -- A number of so many bytes from `at`, low byte first.
@@ -62,6 +62,24 @@ IsMadeOf linked imports name file =
         (between linked k.offset (k.offset + k.stored)) k.size
         (between linked v.offset (v.offset + v.stored)) v.size
         (read_le linked 24 8 - c.address) (texts imports) [] none name file
+    × (k.address ≡ c.address + pages (max c.size 1))
+    × (v.address ≡ k.address + pages (max k.size 1))
+    × (c.address ≤ read_le linked 24 8)
+    × (aligns_fit linked (read_le linked 32 8) 0 (read_le linked 56 4 % 65536) ≡ true)
+
+-- The same for a program that also calls the functions `foreign` of the library at a path.
+abbrev pub IsMadeWith :
+    (linked : List ℕ) (imports : List (RefValue (List ℕ))) (library : Option (List ℕ)) (foreign : List (List ℕ))
+    (name : ℕ) (file : List ℕ)
+    → Type 0
+IsMadeWith linked imports library foreign name file =
+    (c k v : Placed)
+    × (segments_of linked ≡ [ c, k, v ])
+    × Writes
+        (between linked c.offset (c.offset + c.stored)) c.size
+        (between linked k.offset (k.offset + k.stored)) k.size
+        (between linked v.offset (v.offset + v.stored)) v.size
+        (read_le linked 24 8 - c.address) (texts imports) foreign library name file
     × (k.address ≡ c.address + pages (max c.size 1))
     × (v.address ≡ k.address + pages (max k.size 1))
     × (c.address ≤ read_le linked 24 8)

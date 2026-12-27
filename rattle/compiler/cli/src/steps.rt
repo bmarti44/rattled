@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: code that no theorem covers has checks, or says that it has none, and
-// a step says who checks the crate's proofs. A target without foreign code has no imports.
+// a step says who checks the crate's proofs. A target may only name its image.
 
 //! What each step reads and writes.
 
@@ -193,10 +193,6 @@ pub fn shims(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 
 #[unconfined]
 pub fn imports(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
-    // The link refuses it too, but the system's linker comes between, and its error would say less.
-    if !runtime::HAS_FOREIGN_CODE {
-        return Err(link_error(arguments, &BuildError::NoForeignCode));
-    }
     let (_, objects) = read_objects(arguments, pool)?;
     let boundary = boundary_of(arguments, &objects)?;
     disk::write(arguments.output, &hosted::imports(&boundary))
@@ -255,7 +251,7 @@ fn link_hosted(
     objects: Vec<Object>,
     pool: &Pool,
 ) -> Result<(), String> {
-    let mut image = Image::new(disk::read(path)?).map_err(|error| image_error(path, &error))?;
+    let mut image = open_image(path)?;
     let boundary = boundary_of(arguments, &objects)?;
     let objects = adapters::add(objects, arguments.limits).map_err(
         |error| format!("error: {}", messages::adapter_error(&error)),
@@ -283,9 +279,15 @@ fn link_hosted(
     )
     .map_err(|error| link_error(arguments, &error))?;
     let executable = image
-        .join(program)
+        .join(program, arguments.output)
         .map_err(|error| image_error(path, &error))?;
-    disk::write_executable(arguments.output, &executable)
+    disk::write_joined(arguments.output, &executable)
+}
+
+#[unconfined]
+pub fn open_image(path: &str) -> Result<Image, String> {
+    let file = if hosted::READS_IMAGE { disk::read(path)? } else { Vec::new() };
+    Image::new(path, file).map_err(|error| image_error(path, &error))
 }
 
 fn boundary_of(arguments: &Arguments<'_>, objects: &[Object]) -> Result<Boundary, String> {
@@ -370,7 +372,7 @@ pub fn link_error(arguments: &Arguments<'_>, error: &BuildError) -> String {
 }
 
 pub fn image_error(path: &str, error: &hosted::Error) -> String {
-    format!("error: {}", messages::image_error(path, error))
+    format!("error: {}", error.describe(path))
 }
 
 #[unconfined]
