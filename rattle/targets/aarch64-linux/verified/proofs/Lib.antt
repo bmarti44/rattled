@@ -38,7 +38,7 @@ compiles {hints} {limits} {main} {crates} {config} is_mir is_usual built = recor
   is_mir = is_mir;
   config = config;
   is_usual = is_usual;
-  is_compiled = λ closed has_main. is-compiled built closed refl has_main;
+  is_compiled = λ closed has_main. is-compiled built closed refl refl has_main;
 }
 
 pub back-run-returns : goal.back-run-returns-goal

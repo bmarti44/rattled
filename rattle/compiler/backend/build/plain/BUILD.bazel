@@ -23,6 +23,7 @@ rattle_library(
         "//compiler/backend/passes/prune/executable:pruned",
         "//compiler/backend/passes/prune/pass:pruning",
         "//compiler/backend/runtime",
+        "//compiler/backend/x86/assembler",  # for the targets whose loads may be ordered
         "//compiler/base",
         "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/limits",

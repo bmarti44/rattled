@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What the theorem asks of a program holds of each program with a verdict: it is closed, and it has a `main`. So what is built of
--- it for ARM64 Linux keeps `main`'s contract (`verified_meets_claim`).
+-- it for ARM64 Linux keeps `main`'s contract (`verified_meets_claim`), if the compiler's loads are plain.
 --
 -- **What crates ask of a host** is proved of x86-64 Linux (`known_linux` in `logic/linux/host/src/Proofs.antt`), and a verdict
 -- for ARM64 Linux takes it from there, since both targets are one record. This is why each field holds on ARM64 Linux too:
@@ -32,6 +32,7 @@ from LinuxProcess.Loading use File
 from LinuxProcess.Proofs.Claim use correct_meets_claim
 from LinuxProcess.Theorem use IsCompiledFrom
 from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Lemmas.Closed use correct_is_closed
 from Rattle.codegen.specs.Program use program_of
@@ -47,8 +48,9 @@ from RattleLanguage.Limits use CompilationConfig
 from RattleLinux.SystemCalls use linux_calls
 from RattleLinuxInputs.Inputs use Inputs, linux_loader
 from RattleTarget.Target use the_target
+from std.Bool use false
 from std.List use List
-from std.Path use refl
+from std.Path use refl, ◌≡◌
 
 mod _ {κ μ} {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ} {Input : Type 0}
     {loader : Loader Input} {claim : Input → Claim {κ, μ}}
@@ -58,20 +60,22 @@ mod _ {κ μ} {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ
 
   -- **What is built of a program with a verdict is compiled from it.**
   pub verified_is_compiled : {config : RuntimeConfig} {linked file : File}
+      → ORDERS_LOADS ≡ false
       → Builds limits config crates main linked
       → IsFileFor linked file
       → IsCompiledFrom config (program_of limits crates) main file
-  verified_is_compiled built is_file =
-      is-compiled built verified_is_closed is_file (has_main refl verified.correct)
+  verified_is_compiled plainly built is_file =
+      is-compiled built verified_is_closed plainly is_file (has_main refl verified.correct)
 
 -- **And its process keeps `main`'s contract,** which is the claim that the verdict is about. Here the loader is the one
 -- that gives a process its arguments and its environment.
 pub verified_meets_claim {κ μ} :
     {limits : CompilationConfig} {crates : List CrateCode} {main : ℕ} {claim : Inputs → Claim {κ, μ}}
     {config : RuntimeConfig} {linked file : File}
+    → ORDERS_LOADS ≡ false
     → IsVerified the_target limits linux_calls linux_loader crates main claim
     → Builds limits config crates main linked
     → IsFileFor linked file
     → MeetsClaim config (program_of limits crates) main claim file
-verified_meets_claim {file} verified built is_file =
-    correct_meets_claim verified.correct file (verified_is_compiled verified built is_file)
+verified_meets_claim {file} plainly verified built is_file =
+    correct_meets_claim verified.correct file (verified_is_compiled verified plainly built is_file)

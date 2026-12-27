@@ -8,6 +8,8 @@
 --
 -- Two things about the program are premises: it is closed, and it has a `main`. The build itself says that it asks for
 -- nothing that this theorem doesn't cover (`asks_only_served`).
+--
+-- This theorem is about a process with one thread, of a compiler whose loads are plain.
 
 from LinuxProcess.Loading use File, Launch, Starts
 from LinuxProcess.Process use Process
@@ -17,9 +19,11 @@ from Rattle.arm64_backed.specs.Lemmas.Given use needed
 from Rattle.arm64_linux_loads.specs.Lemmas.Program use program_as_meant
 from Rattle.arm64_linux_loads.specs.Program use LoadsAs
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Program use program_of
 from Rattle.executable_file.specs.File use IsFileFor
+from Rattle.linked.specs.Calls use is_served
 from Rattle.linux_join.specs.Lemmas.Whole use programs-run
 from Rattle.linux_join.specs.Runs use StandsFor
 from Rattle.linux_program.specs.Lemmas.Given use given-there, whole_source
@@ -30,11 +34,13 @@ from RattleBehavior.Budget use RuntimeConfig
 from RattleDenotation.Program use Program
 from RattleGuarantees.Crates use CrateCode
 from RattleGuarantees.Guarantee use main_call
+from RattleInstances.Calls use CallOnly
 from RattleInstances.Declaring use plain_source
 from RattleInstances.Program use no_instances
 from RattleInstances.Proofs.ToMir use allows, was_safe
 from RattleLanguage.Limits use CompilationConfig
 from RattleLanguage.Syntax use Function, Ty, u8
+from std.Bool use Bool, false
 from std.List use List, []
 from std.Option use some
 from std.Path use refl, subst, ◌∙◌, ◌≡◌
@@ -50,7 +56,7 @@ mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCod
   code = built.is_built.is_compiled (built.stands.stays_closed closed)
 
   -- At any launch the new program stands for the old one.
-  stands : (at : RuntimeConfig)
+  pub stands : (at : RuntimeConfig)
       → Behavior.IsSafe (source_of limits at old main)
       → StandsFor (plain_source (source_of limits at built.new main)) (source_of limits at old main)
   stands at safe =
@@ -61,26 +67,31 @@ mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCod
         allows_no_more = λ may_hang behavior shown. shows_no_more may_hang behavior (allows new_there shown);
       }
 
-  loads : LoadsAs code.objects linked
+  pub loads : LoadsAs code.objects linked
   loads = program_as_meant code.objects linked code.can_start.can_link code.is_laid_out built.are_bytes
 
-  runs : (launch : Launch) (may_hang : HangingCalls) (start : Process)
+  runs : ORDERS_LOADS ≡ false
+      → (launch : Launch) (may_hang : HangingCalls) (start : Process)
       → Behavior.IsSafe (launched launch (needed code).0 (source_of limits config old main))
       → Starts linked launch start
       → RunsAs (launched launch (needed code).0 (source_of limits config old main)) may_hang start
-  runs launch may_hang start safe starts =
+  runs plainly launch may_hang start safe starts =
       let loaded = loads.2 launch start starts in
       let old_there = launched launch (needed code).0 (source_of limits config old main) in
       let stands_there = stands old_there.config safe in
+      let starts_none : CallOnly is_served false (program_of limits built.new).functions =
+        subst (λ (spawns : Bool). CallOnly is_served spawns (program_of limits built.new).functions) plainly
+          built.asks_only_served in
       programs-run linked launch start starts (whole_source code starts loaded) old_there may_hang stands_there
-        (given-there code starts loaded built.asks_only_served refl stands_there.is_safe) refl
+        (given-there code starts loaded starts_none refl stands_there.is_safe) plainly
 
   -- **The program is compiled into this file.**
   pub is-compiled : {file : File}
+      → ORDERS_LOADS ≡ false
       → IsFileFor linked file
       → (has_main : (f : Function) × ((program_of limits old).functions main ≡ some f))
       → IsCompiledFrom config (program_of limits old) main file
-  is-compiled is_file (f, found) =
+  is-compiled plainly is_file (f, found) =
       let (takes_no_types, takes_nothing, gives_a_byte) = signature-of f found in
       subst (IsCompiledFrom config (program_of limits old) main) is_file (record {
         is_for_linux = (refl, refl, refl);
@@ -90,7 +101,7 @@ mod _ {limits : CompilationConfig} {config : RuntimeConfig} {old : List CrateCod
           loads = (loads.0, loads.1);
           locals_size = (needed code).0;
           locals_need_it = built.stands.no_more_locals _ (needed code).1;
-          runs = runs;
+          runs = runs plainly;
         };
       })
     where
