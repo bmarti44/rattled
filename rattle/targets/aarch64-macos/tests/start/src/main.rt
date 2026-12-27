@@ -6,6 +6,7 @@
 #![dialect(Rust)]
 
 use std::env;
+use std::io;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -13,6 +14,11 @@ use std::time::Duration;
 const THREADS: u64 = 40;
 
 const BYTES: usize = 64 << 20;
+
+/// More than macOS gives a process.
+const TOO_MANY: u64 = 100_000;
+
+const REFUSED: u64 = 1000;
 
 fn main() -> u8 {
     let mut arguments = env::args();
@@ -31,6 +37,7 @@ fn main() -> u8 {
         "memory" => println!("{}", fill()),
         "panic" => panic!("as asked"),
         "threads" => println!("{}", add_in_threads()),
+        "refused" => return ask_for_too_many(),
         "overflow" => println!("{}", count(u64::MAX)),
         _ => println!("Hello from Rattled"),
     }
@@ -110,6 +117,40 @@ fn add_in_threads() -> u64 {
         one.join().unwrap();
     }
     *sum.lock().unwrap()
+}
+
+/// Starts threads until macOS refuses one, and then asks for many more. It says so before and after, and each time
+/// waits for a line, so that ../run.py can see how much memory it has.
+fn ask_for_too_many() -> u8 {
+    let gate = Arc::new(Mutex::new(0));
+    let closed = gate.lock().unwrap();
+    let mut started = 0;
+    while started < TOO_MANY && starts_one(&gate) {
+        started += 1;
+    }
+    wait_after("full");
+    for _ in 0..REFUSED {
+        if starts_one(&gate) {
+            return 3;
+        }
+    }
+    wait_after("refused");
+    drop(closed);
+    if started < TOO_MANY { 0 } else { 4 }
+}
+
+/// The thread waits at the gate.
+fn starts_one(gate: &Arc<Mutex<u64>>) -> bool {
+    let gate = gate.clone();
+    thread::Builder::new()
+        .spawn(move || *gate.lock().unwrap() += 1)
+        .is_ok()
+}
+
+fn wait_after(word: &str) {
+    println!("{word}");
+    let mut line = String::new();
+    io::stdin().read_line(&mut line).unwrap();
 }
 
 /// It needs a frame for each number.

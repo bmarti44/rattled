@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 SECONDS = 20
@@ -148,6 +149,31 @@ def try_sizes(program, check, limit, name, most_in_c):
         check(f"{size} bytes {where}", said, *(right if has_to_run or may_run else full))
 
 
+def address_space(process):
+    """How much of it the process uses, in KiB."""
+    return int(subprocess.check_output(["/bin/ps", "-o", "vsz=", "-p", str(process.pid)]))
+
+
+def refused_threads(program):
+    """How much more of the address space a thousand refused threads took, in KiB, and how the program ended."""
+    process = subprocess.Popen([program, "refused"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    guard = threading.Timer(SECONDS, process.kill)
+    guard.start()
+    try:
+        seen = []
+        for word in ("full", "refused"):
+            if process.stdout.readline() != word + "\n":
+                return None
+            seen.append(address_space(process))
+            process.stdin.write("\n")
+            process.stdin.flush()
+        return seen[1] - seen[0], process.wait()
+    finally:
+        guard.cancel()
+        process.kill()
+        process.wait()
+
+
 def main(program):
     program = os.path.abspath(program)
     os.chmod(program, 0o755)
@@ -183,6 +209,13 @@ def main(program):
     check("closed descriptors", (closed.returncode, "", ""), 7, "", "")
 
     try_inputs(program, check)
+
+    # A thread that macOS refuses gives its stack back. Kept ones would take many GiB together.
+    ran += 1
+    more = refused_threads(program)
+    good = more is not None and more[0] < 1 << 20 and more[1] == 0
+    wrong += not good
+    print("ok   " if good else "WRONG", "refused threads, KiB more and status:", more, flush=True)
 
     print(f"{ran} starts, {wrong} wrong")
     sys.exit(bool(wrong) or not ran)

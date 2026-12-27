@@ -26,7 +26,7 @@ use crate::linux::{
 use crate::at;
 use assembler::AluOp::Cmp;
 use assembler::Instruction::{Alu, Mov, Store};
-use assembler::Register::{R8, R9, R10, R11, Rax, Rdx, Rsi};
+use assembler::Register::{R8, R9, R10, R11, Rax, Rcx, Rdx, Rsi};
 use assembler::RelativeOp::{Jump, JumpIf, LoadAddress};
 use assembler::Source::{Imm, Mem, Reg};
 use assembler::{Assembler, Condition, Width};
@@ -304,7 +304,8 @@ const SET_OF_FAULTS: &[u32] = &[
 const FORGET_SET: &[u32] = &[0xF841_07F0];
 
 /// Starts a thread at the next instruction, as Linux's `clone` does. `rsi` has the end of its stack and `rdx` its
-/// region. In `rax` the thread gets 0, and the one that starts it 1 or an error. Both keep `rdx`, `r8` and `r9`.
+/// region. In `rax` the thread gets 0, and the one that starts it 1 or an error. Both keep `rdx`, `rsi`, `r8` and
+/// `r9`.
 ///
 /// `pthread_create` gives the thread a stack at SP, for libSystem's functions. It calls the code at `child` with one
 /// argument, the region, whose first words have what the thread needs till it uses its own stack.
@@ -321,12 +322,14 @@ pub fn start_thread(asm: &mut Assembler)
     asm.emit(Store(Width::Bits64, at(Rdx, 8), R9));
     asm.emit(Store(Width::Bits64, at(Rdx, 16), Rsi));
     asm.emit(Mov(R10, Reg(Rdx)));
+    asm.emit(Mov(Rcx, Reg(Rsi)));
     asm.emit(Mov(Rsi, Imm(0)));
     asm.jump(LoadAddress(Rdx), to_child);
     raw(asm, ROOM_FOR_HANDLE);
     call_host(asm, PTHREAD_CREATE, &[], Answer::Any);
     raw(asm, TAKE_HANDLE);
     asm.emit(Mov(Rdx, Reg(R10)));
+    asm.emit(Mov(Rsi, Reg(Rcx)));
     asm.emit(Alu(Cmp, Rax, Imm(0)));
     asm.jump(JumpIf(Condition::NotEqual), to_done);
 

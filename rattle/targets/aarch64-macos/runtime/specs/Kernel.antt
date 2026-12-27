@@ -9,8 +9,8 @@ from Rattle.assembler.specs.Assembler use
 from Rattle.assembler.specs.Encoding use code_bytes
 from Rattle.assembler.specs.TheConstants use SIZE_FACTOR
 from Rattle.assembler.types use
-    Alu, Bits64, Cmp, Imm, Jump, JumpIf, LoadAddress, Mem, Mov, NotEqual, R10, R11, R8, R9, Rax, Rdx, Reg, Rsi, Store,
-    instruction-Address as Address
+    Alu, Bits64, Cmp, Imm, Jump, JumpIf, LoadAddress, Mem, Mov, NotEqual, R10, R11, R8, R9, Rax, Rcx, Rdx, Reg, Rsi,
+    Store, instruction-Address as Address
 from Rattle.object.specs.Code use Code
 from Rattle.object.types use LocalsEnd, symbol-Symbol as Symbols
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer
@@ -107,12 +107,14 @@ StartsThread = WithLabel λ child. WithLabel λ done.
     ▹ Is (Store Bits64 (in_region (pos 8)) R9)
     ▹ Is (Store Bits64 (in_region (pos 16)) Rsi)
     ▹ Is (Mov R10 (Reg Rdx))
+    ▹ Is (Mov Rcx (Reg Rsi))
     ▹ Is (Mov Rsi (Imm (pos 0)))
     ▹ RefersToLabel (LoadAddress Rdx) child
     ▹ Words [ 0xF81F_0FFF, 0x9100_03E7 ]
     ▹ CallsHost 18 [] Any
     ▹ Words [ 0xF841_07E7, 0x9340_7C00, 0xCB00_03E0 ]
     ▹ Is (Mov Rdx (Reg R10))
+    ▹ Is (Mov Rsi (Reg Rcx))
     ▹ Is (Alu Cmp Rax (Imm (pos 0)))
     ▹ RefersToLabel (JumpIf NotEqual) done
     ▹ CallsHost 19 [] Any

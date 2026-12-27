@@ -485,7 +485,7 @@ fn push_word(bytes: &mut Vec<u8>, word: u32)
 
 /// Starts a thread at the next instruction, as `clone` does. `rdi` has the flags, `rsi` the end of its stack and
 /// `rdx` its region. In `rax` the thread gets 0, and the one that starts it more than that or an error. Both keep
-/// `rdx`, `r8` and `r9`.
+/// `rdx`, `rsi`, `r8` and `r9`.
 pub fn start_thread(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.StartsThread }
     ensures settles { SettlesWithin asm.old asm.new (2048 * SIZE_FACTOR) }
