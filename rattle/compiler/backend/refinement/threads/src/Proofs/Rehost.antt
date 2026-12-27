@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no thread unmaps the main stack.
 
 -- Pages that a process has mapped, and never unmaps, can be counted as part of its executable.
 
@@ -522,8 +523,9 @@ mod _ {processor : Processor} (host : Host processor) (cache : Cache processor.T
               λ registers it sent is_task. sound.gathered registers it sent (has_task is_task);
           futex = λ address does.
               reads_outside address (sound.futex address ((λ i. alike.waiting i address) ∙ does));
-          unmapping = λ address does. grind_qf only (view.has_pages address,
-              sound.unmapping address ((λ i. alike.unmapping i address) ∙ does));
+          unmapping = λ address does. grind_qf only (
+              sound.unmapping address ((λ i. alike.unmapping i address) ∙ does), claimed address,
+              view.has_pages address, view.are_apart address);
           discarding = λ registers part address is_task inside.
               grind_qf only (sound.discarding registers part address (has_task is_task) inside,
                 claimed address, view.has_pages address, view.are_apart address);

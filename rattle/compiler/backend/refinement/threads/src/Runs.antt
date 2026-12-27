@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a page is as large as the target's.
+-- Changed by the Rattled project: a page is as large as the target's, and no thread unmaps the main
+-- stack.
 
 -- What the theorem says of a process: each of its states is sound, and MIR allows each fair run.
 
@@ -191,7 +192,9 @@ mod _ {processor : Processor} (host : Host processor) where
     pub futex : (address : ℕ) → is_waiting_on (now.tasks id) address ≡ true → MayRead now id address
     pub unmapping : (address : ℕ)
         → is_unmapping (now.tasks id) address ≡ true
-        → now.mapped address || now.leaving address ≡ true
+        → (now.mapped address || now.leaving address)
+            && not (in_range now.main_stack address)
+          ≡ true
     pub discarding : (registers : processor.Registers) (part : Range) (address : ℕ)
         → now.tasks id ≡ in_kernel registers (discards part) entered
         → in_range (whole_pages part) address ≡ true

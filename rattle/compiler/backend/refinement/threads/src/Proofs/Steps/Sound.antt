@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: no thread unmaps the main stack.
 
 -- The invariant implies that no thread traps, or races with the kernel.
 --
@@ -748,7 +749,9 @@ mod _ {processor : Processor} (given : Premises processor) {now : Process proces
         same_sent (seen_by now.memory id) it.now.cpu.bytes transfer.sent made.was_seen
         ∙ sym is_sent;
     futex = λ address. ((task_is_sound (now.tasks id) (core.behaves id)).in_service address).0;
-    unmapping = λ address. ((task_is_sound (now.tasks id) (core.behaves id)).in_service address).1;
+    unmapping = λ address unmaps.
+        let service = (task_is_sound (now.tasks id) (core.behaves id)).in_service address in
+        rw is_set_up.2 (grind_qf only (service.1 unmaps));
     discarding = λ _ _ address is_task inside.
         let it = has_entered given id core is_task tt in
         rw is_set_up.2 (grind_qf only (may_discard it.is_in it.awake it.serves address inside));

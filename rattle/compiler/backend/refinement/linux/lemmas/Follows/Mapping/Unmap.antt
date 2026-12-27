@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: only a refused start of a process shows in the trace.
+-- Changed by the Rattled project: only a refused start of a process shows in the trace, and no
+-- thread unmaps the main stack.
 
 -- `munmap` waits for the thread's stores to land, then removes the pages or fails.
 
@@ -161,9 +162,9 @@ mod _ (start size : U64) (is_aligned : toNat start % 4096 ≡ 0) (is_positive : 
       is_in_reach : (address : ℕ)
           → in_range (whole_pages region) address ≡ true
           → now.process.mapped address || now.process.leaving address ≡ true
-      is_in_reach address inside = (sees.sound id).unmapping address (
+      is_in_reach address inside = grind_qf only ((sees.sound id).unmapping address (
           ap (λ (task : Task (processor_of setup)). is_unmapping task address) (own_task sees refl)
-          ∙ inside)
+          ∙ inside))
 
       is_own : (address : ℕ)
           → in_range (whole_pages region) address ≡ true
