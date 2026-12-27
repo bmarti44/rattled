@@ -32,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
 NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
 ENDED = ("EXIT CODE 1", "EXIT CODE 3")  # Bazel's, if a build or a test failed. With any other it broke off, or was stopped.
+TWICE = "a second build"  # beside the targets, if a proof was killed in the first
 MINUTES = 90  # for one project with one compiler
 ALL_MINUTES = 310  # GitHub ends a job after 360
 # As in Rattle's own folder, a wildcard passes over what is `manual`.
@@ -65,6 +66,8 @@ def build(folder, checkout, work, name):
             if "failed: (Killed)" not in Path(log.name).read_text(encoding="utf-8", errors="replace"):
                 break
     found = results(events, hoped, ended)
+    if alone:
+        found[TWICE] = {"status": "DONE"}
     subprocess.run(["bazelisk", "clean", "--expunge"], cwd=folder, capture_output=True)
     return found
 
@@ -139,6 +142,7 @@ def compare(folder):
     built = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("[0-9]*.json")]
     found = {result["repository"]: result for result in built}
     kinds, ours, wrong = {"same": [], "differs": [], "upstream can't": [], "not finished": []}, Counter(), []
+    twice = []
     for project in listed():
         name = project["repository"]
         old, new = (found.get(name, {}).get(side, {}) for side in SIDES)
@@ -156,9 +160,11 @@ def compare(folder):
             wrong.append(f"{name}: {kind}" + (f', though the list says "{project["differs"]}"' if "differs" in project else ""))
             wrong += [f"    lost, and not in the list: {label}" for label in lost]
         ours.update(errors(new) - errors(old))
+        twice += [f"{name}: {side}" for side, result in zip(SIDES, (old, new)) if TWICE in result]
     kinds["errors that only our compiler gives, with the number of projects"] = [
         f"{number} {error}" for error, number in ours.most_common()
     ]
+    kinds["built twice, since a proof was killed for lack of memory"] = twice
     kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
     for kind, lines in kinds.items():
