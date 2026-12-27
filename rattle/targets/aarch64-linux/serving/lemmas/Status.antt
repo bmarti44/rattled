@@ -10,7 +10,7 @@ from Arm64.State use Registers
 from Arm64.Traps use aligns
 from LinuxCalls.Table use Form, Row, field, status_of
 from LinuxProcess.Process use
-    Activity, MayAccess, Process, Readable, Writable, Wrote, has_right, has_tag, is_sure, needs_more
+    Activity, MayAccess, Pages, Process, Readable, Writable, Wrote, has_right, has_tag, is_sure, needs_more
 from MacosProcess.Calls use bytes_at, filled_in, received_fit, typed, written
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_operands.specs.Shown use Shown, number as shown_number, show_all, then_after
@@ -276,6 +276,74 @@ has-no-need : (i : Instr) → ORDERS_LOADS ≡ false → is_in_build i ≡ true 
 has-no-need (Instr.ldapur _ _ _ _) plainly is = absurd (false≢true (sym plainly ∙ is))
 has-no-need _ _ _ = refl
 
+-- What the pages allow in the buffer.
+mod _ {pages : Pages} (part : Range)
+    (rights : (address : ℕ) → in_range part address ≡ true
+      → (has_right (λ it. it.write) pages address ≡ true) × (has_right (λ it. it.read) pages address ≡ true)
+        × (address < user_end)) where
+  abbrev within : (address : ℕ) → Bool
+  within = in_range part
+
+  -- An access that the processor may make, the pages allow.
+  reads-part : (address size : ℕ)
+      → ((at : ℕ) → address ≤ at → at < address + size → within at ≡ true)
+      → Readable pages (range address size)
+  reads-part address size each =
+      part-may (has_right (λ it. it.read) pages) (range address size) λ at inside.
+        let (above, below) = (and-eq-true_iff _ _).0 inside in
+        let (_, reads, low) = rights at (each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below)) in
+        (reads, low)
+
+  writes-part : (address size : ℕ)
+      → ((at : ℕ) → address ≤ at → at < address + size → within at ≡ true)
+      → Writable pages (range address size)
+  writes-part address size each =
+      part-may (has_right (λ it. it.write) pages) (range address size) λ at inside.
+        let (above, below) = (and-eq-true_iff _ _).0 inside in
+        let (writes, _, low) = rights at (each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below)) in
+        (writes, low)
+
+  -- What its access has to be for a step.
+  pub record Suits (i : Instr) (s : Registers) (made : Option Access) : Type 0 where
+    pub is_aligned : elim made [ some it ↦ aligns i s it && not (has_tag it) | none ↦ true ] ≡ true
+    pub may : MayAccess pages made
+    pub stays : (address : ℕ) → within address ≡ false → reaches made address ≡ false
+
+  no-tag : (address size : ℕ) → 0 < size
+      → ((at : ℕ) → address ≤ at → at < address + size → within at ≡ true)
+      → leb (2 ^ 56) address ≡ false
+  no-tag address size some_byte each =
+      let (_, _, low) = rights address (each address omega (omega some_byte)) in
+      (leb-eq-false_iff _ _).1 (omega low)
+
+  beyond : (address size at : ℕ)
+      → ((at : ℕ) → address ≤ at → at < address + size → within at ≡ true)
+      → within at ≡ false
+      → leb address at && ltb at (address + size) ≡ false
+  beyond address size at each out =
+      cond-split (leb address at && ltb at (address + size))
+        (λ inside.
+          let (above, below) = (and-eq-true_iff _ _).0 inside in
+          absurd (false≢true (sym out ∙ each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below))))
+        (λ outside. outside)
+
+  pub suits : (i : Instr) (s : Registers) (made : Option Access)
+      → has_bytes made
+      → ChipMayAccess (plain within within) i s made
+      → Suits i s made
+  suits i s none _ _ = record { is_aligned = refl; may = tt; stays = λ _ _. refl }
+  suits i s (some (Access.reads address size)) some_byte (allowed, fits, _) = record {
+    is_aligned = rw (fits, no-tag address size some_byte allowed.each) refl;
+    may = reads-part address size allowed.each;
+    stays = λ _ _. refl;
+  }
+  suits i s (some (Access.writes address size)) some_byte (allowed, fits, _) = record {
+    is_aligned = rw (fits, no-tag address size some_byte allowed.each) refl;
+    may = writes-part address size allowed.each;
+    stays = λ at out. beyond address size at allowed.each out;
+  }
+  suits i s (some (Access.updates address size)) _ (never, _, _) = absurd never
+
 mod _ {image : Image} (plainly : ORDERS_LOADS ≡ false) (base : Process) (part : Range)
     (rights : (address : ℕ) → in_range part address ≡ true
       → (has_right (λ it. it.write) base.pages address ≡ true) × (has_right (λ it. it.read) base.pages address ≡ true)
@@ -302,66 +370,6 @@ mod _ {image : Image} (plainly : ORDERS_LOADS ≡ false) (base : Process) (part 
     is_code = holds.is_code;
   }
 
-  -- An access that the processor may make, the pages allow.
-  reads-part : (address size : ℕ)
-      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
-      → Readable base.pages (range address size)
-  reads-part address size each =
-      part-may (has_right (λ it. it.read) base.pages) (range address size) λ at inside.
-        let (above, below) = (and-eq-true_iff _ _).0 inside in
-        let (_, reads, low) = rights at (each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below)) in
-        (reads, low)
-
-  writes-part : (address size : ℕ)
-      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
-      → Writable base.pages (range address size)
-  writes-part address size each =
-      part-may (has_right (λ it. it.write) base.pages) (range address size) λ at inside.
-        let (above, below) = (and-eq-true_iff _ _).0 inside in
-        let (writes, _, low) = rights at (each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below)) in
-        (writes, low)
-
-  -- What its access has to be for a step.
-  record Suits (i : Instr) (s : Registers) (made : Option Access) : Type 0 where
-    is_aligned : elim made [ some it ↦ aligns i s it && not (has_tag it) | none ↦ true ] ≡ true
-    may : MayAccess base.pages made
-    stays : (address : ℕ) → mine address ≡ false → reaches made address ≡ false
-
-  no-tag : (address size : ℕ) → 0 < size
-      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
-      → leb (2 ^ 56) address ≡ false
-  no-tag address size some_byte each =
-      let (_, _, low) = rights address (each address omega (omega some_byte)) in
-      (leb-eq-false_iff _ _).1 (omega low)
-
-  beyond : (address size at : ℕ)
-      → ((at : ℕ) → address ≤ at → at < address + size → mine at ≡ true)
-      → mine at ≡ false
-      → leb address at && ltb at (address + size) ≡ false
-  beyond address size at each out =
-      cond-split (leb address at && ltb at (address + size))
-        (λ inside.
-          let (above, below) = (and-eq-true_iff _ _).0 inside in
-          absurd (false≢true (sym out ∙ each at ((leb-eq-true_iff _ _).0 above) ((ltb-eq-true_iff _ _).0 below))))
-        (λ outside. outside)
-
-  suits : (i : Instr) (s : Registers) (made : Option Access)
-      → has_bytes made
-      → ChipMayAccess (plain mine mine) i s made
-      → Suits i s made
-  suits i s none _ _ = record { is_aligned = refl; may = tt; stays = λ _ _. refl }
-  suits i s (some (Access.reads address size)) some_byte (allowed, fits, _) = record {
-    is_aligned = rw (fits, no-tag address size some_byte allowed.each) refl;
-    may = reads-part address size allowed.each;
-    stays = λ _ _. refl;
-  }
-  suits i s (some (Access.writes address size)) some_byte (allowed, fits, _) = record {
-    is_aligned = rw (fits, no-tag address size some_byte allowed.each) refl;
-    may = writes-part address size allowed.each;
-    stays = λ at out. beyond address size at allowed.each out;
-  }
-  suits i s (some (Access.updates address size)) _ (never, _, _) = absurd never
-
   -- What the processor does with the buffer alone, the process does.
   pub carries-on : {Then : Cpu Registers → Type 0} (cpu : Cpu Registers)
       → Runs arm64_chip image (plain mine mine) Then cpu
@@ -372,7 +380,7 @@ mod _ {image : Image} (plainly : ORDERS_LOADS ≡ false) (base : Process) (part 
       Goes.arrives (record { same = refl; keeps_others = keeps.keeps_others }, still-there cpu keeps, there)
   carries-on {Then} cpu (Runs.advances (i, next, allowed) after) keeps =
       let now = with_cpu base cpu in
-      let suit = suits i cpu.registers (access_of i cpu.registers) (access-has_bytes i cpu.registers) allowed in
+      let suit = suits {pages = base.pages} part rights i cpu.registers (access_of i cpu.registers) (access-has_bytes i cpu.registers) allowed in
       let sure : is_sure now i ≡ true =
         rw (next.is_predictable, has-no-need i plainly next.is_in_build) suit.is_aligned in
       let (step, only) = one-step {p = now} {i = i} (still-there cpu keeps) active next sure suit.may in

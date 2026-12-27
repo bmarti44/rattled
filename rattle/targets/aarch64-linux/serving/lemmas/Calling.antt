@@ -45,7 +45,7 @@ leaves-then _ (Goes.goes_on _ may after) more =
 -- ## The runtime's own calls
 
 mod _ {image : Image} (words : WordsRun image) (p : Process) where
-  own-answers : {number : ℕ} {service : Service} (now : Registers)
+  pub own-answers : {number : ℕ} {service : Service} (now : Registers)
       → IsOwn image p.registers service number
       → Permits p service
       → (asking : words.IsAsking number p.registers now) (holds : Holds image p) (active : p.activity ≡ Activity.running)

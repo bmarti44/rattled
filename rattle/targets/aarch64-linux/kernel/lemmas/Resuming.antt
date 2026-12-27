@@ -15,15 +15,17 @@ from Rattle.assembler.specs.Follows use Quietly
 from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, keeps, size_of, words_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use
     AtRequest, IsAsking, Served, gives_status, gives_status_of_path, makes_pipe, opens, plain, words-at
-from Rattle.linux_kernel.specs.Lemmas.Straight use Leads, leads-on, moved, moves, raised, raises, stays, words-after
-from Rattle.runtime.specs.Kernel use asking, enter, flags_in_second, flags_in_third, in_order, leave
+from Rattle.linux_kernel.specs.Lemmas.Straight use
+    Leads, around_call, at-barrier, barrier_count, few-barriers, is-one-word, leads-on, leads-then, moved, moves,
+    past_barrier, pauses-at-call, raised, raises, stays, words-after
+from Rattle.runtime.specs.Kernel use enter, flags_in_second, flags_in_third, in_order, leave
 from RattleFunction.Processor use Image
 from RattleLanguage.Syntax use i64
 from RattleLanguage.Value use from_bits
 from native.Bool use eqb
 from native.List use length, length-append
 from std.Bool use false, false≢true, true, ◌||◌
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- What Linux leaves when it answers, with `left` in X8. The process's `returned` and `with_number` say the same.
@@ -117,24 +119,37 @@ resumes-after {image} {s = s} {r = r} number before answer there words fits is_a
       keeps_stack = omega (still.stack, at.is_lower);
     })
 
-still-answered : (answer left : ℕ) (now : Registers) → Still now (answered answer left now)
+pub still-answered : (answer left : ℕ) (now : Registers) → Still now (past_barrier (answered answer left now))
 still-answered answer left now = record {
   x6 = refl; x7 = refl; x9 = refl; x10 = refl; x11 = refl; x12 = refl; x13 = refl; x14 = refl; x15 = refl;
   x19 = refl; x20 = refl; x21 = refl; x22 = refl; x23 = refl; stack = refl;
 }
 
+-- A call's last words before Linux has it.
+abbrev pub to_linux : (own : ℕ) → List ℕ
+to_linux own = (0xD280_0008 + own * 32) ∷ (around_call ++ [ 0xD400_0001 ])
+
 -- `before` has the call's words up to the `svc`, and that too.
-resumes-at-once : {image : Image} {own count : ℕ} {s now : Registers} (number : ℕ) (before : List ℕ) (answer left : ℕ)
+pub resumes-at-once : {image : Image} {own count : ℕ} {s now : Registers} (number : ℕ) (before : List ℕ) (answer left : ℕ)
     → IsThere image s.pc (call number)
-    → words_of_call number ≡ before ++ leave
+    → words_of_call number ≡ before ++ (around_call ++ leave)
+    → words_of_call number ≡ (before ++ around_call) ++ leave
+    → length (before ++ around_call) ≡ length before + barrier_count
     → length before ≡ count + 1
-    → s.pc + 4 * length before + 24 < 2 ^ 64
+    → s.pc + 4 * length before + 28 < 2 ^ 64
     → AtRequest own count s now
     → answer < 2 ^ 64
     → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) (answered answer left now)
-resumes-at-once {now = now} number before answer left there words size fits at is_word =
-    resumes-after number before answer there words fits (omega (at.is_at, size, fits)) at (still-answered answer left now) refl
-      is_word
+resumes-at-once {image} {s = s} {now} number before answer left there words words_too size_too size fits at is_word =
+    let r = answered answer left now in
+    let is_at : r.pc ≡ s.pc + 4 * length before = omega (at.is_at, size, fits) in
+    let its_words : HasWords image r.pc (around_call ++ leave) =
+        subst (λ a. HasWords image a (around_call ++ leave)) (sym is_at)
+          (words-after before (subst (λ list. HasWords image s.pc list) words (words-at number there))) in
+    leads-then {rest = leave} (pauses-at-call r) its_words (omega (is_at, there.is_aligned)) (omega (is_at, is-one-word, fits))
+      (resumes-after {r = past_barrier r} number (before ++ around_call) answer there words_too
+        (omega (size_too, few-barriers, fits)) (omega (at-barrier r, is_at, size_too)) at (still-answered answer left now) refl
+        is_word)
 
 -- After Linux's answer the processor gets to the end of a call's words, and leaves memory alone.
 pub comes-back : {image : Image} {number : ℕ} {s now : Registers} (answer left : ℕ)
@@ -144,11 +159,13 @@ pub comes-back : {image : Image} {number : ℕ} {s now : Registers} (answer left
     → answer < 2 ^ 64
     → Quietly arm64_chip image (Resumes (call number) s (from_bits i64 answer)) (answered answer left now)
 comes-back answer left opens _ there fits at is_word =
-    resumes-at-once 257 (enter ++ in_order ++ flags_in_third ++ asking 56) answer left there refl refl (omega fits) at is_word
+    resumes-at-once 257 (enter ++ in_order ++ flags_in_third ++ to_linux 56) answer left there refl refl refl refl
+      (omega (few-barriers, fits)) at is_word
 comes-back answer left makes_pipe _ there fits at is_word =
-    resumes-at-once 293 (enter ++ in_order ++ flags_in_second ++ asking 59) answer left there refl refl (omega fits) at is_word
+    resumes-at-once 293 (enter ++ in_order ++ flags_in_second ++ to_linux 59) answer left there refl refl refl refl
+      (omega (few-barriers, fits)) at is_word
 comes-back _ _ gives_status never _ _ _ _ = absurd (false≢true (sym never))
 comes-back _ _ gives_status_of_path never _ _ _ _ = absurd (false≢true (sym never))
 comes-back {number = number} answer left (plain own words before _ _ _ _) _ there fits at is_word =
-    resumes-at-once number (enter ++ in_order ++ [] ++ asking own) answer left there words (ap (λ n. n + 1) (sym before))
-      (omega fits) at is_word
+    resumes-at-once number (enter ++ in_order ++ [] ++ to_linux own) answer left there words words refl
+      (ap (λ n. n + 1) (sym before)) (omega (few-barriers, fits)) at is_word

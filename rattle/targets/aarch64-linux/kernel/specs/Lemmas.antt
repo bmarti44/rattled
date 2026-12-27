@@ -7,6 +7,7 @@ pub mod Rows
 pub mod Resuming
 pub mod Written
 pub mod Status
+pub mod Ordered
 pub mod Rewriting
 pub mod Standing
 pub mod Finding

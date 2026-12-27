@@ -43,7 +43,7 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 -- ## The step
 
 -- Which of the runtime's own calls there are, by ARM64's number, but for the message's.
-no-own-message : {p after : Process} {number : ℕ} → Own p number after → number ≡ 287 → ⊥
+pub no-own-message : {p after : Process} {number : ℕ} → Own p number after → number ≡ 287 → ⊥
 no-own-message (Own.maps _ _ _ _ _) is = omega only is
 no-own-message (Own.refuses_map _ _ _ _) is = omega only is
 no-own-message (Own.unmaps _) is = omega only is
@@ -67,14 +67,15 @@ no-own-message (Own.refuses_to_grow _ _ _) is = omega only is
 same-number : {p : Process} {a b : ℕ} → IsRequest p a → IsRequest p b → a ≡ b
 same-number one two = sym one.1 ∙ two.1
 
--- The two ways to ask the world.
-data AsksFor (p : Process) (asked : Asked) : Type 0 where
+-- The two ways to ask the world. Linux reads these ranges for it.
+pub data AsksFor (p : Process) (asked : Asked) (reads : List Range) : Type 0 where
   by_row : {number : ℕ} {row : Row} {it : Reading}
       → IsRequest p number
       → call_in rows number p.registers p.bytes ≡ some (row, it)
       → ModelLends p it
       → asked_by row it ≡ asked
-      → AsksFor p asked
+      → it.reads ≡ reads
+      → AsksFor p asked reads
   by_message : {text : Reading}
       → IsRequest p 287
       → Reports p text
@@ -83,40 +84,42 @@ data AsksFor (p : Process) (asked : Asked) : Type 0 where
           fills = [];
           form = Form.plain;
         } ≡ asked
-      → AsksFor p asked
+      → range (reg p.registers 1) 16 ∷ text.reads ≡ reads
+      → AsksFor p asked reads
 
-is-request : {p : Process} {asked : Asked} → AsksFor p asked → (number : ℕ) × IsRequest p number
-is-request (AsksFor.by_row {number} request _ _ _) = (number, request)
-is-request (AsksFor.by_message request _ _) = (287, request)
+is-request : {p : Process} {asked : Asked} {reads : List Range} → AsksFor p asked reads → (number : ℕ) × IsRequest p number
+is-request (AsksFor.by_row {number} request _ _ _ _) = (number, request)
+is-request (AsksFor.by_message request _ _ _) = (287, request)
 
-may-ask : {p : Process} {asked : Asked} → AsksFor p asked → Next p (asks_world p asked)
-may-ask {p} (AsksFor.by_row {number} {row} {it} request found lends same_asked) =
+may-ask : {p : Process} {asked : Asked} {reads : List Range} → AsksFor p asked reads → Next p (asks_world p asked)
+may-ask {p} (AsksFor.by_row {number} {row} {it} request found lends same_asked _) =
     subst (λ asked. Next p (asks_world p asked)) same_asked (Next.asks number row it request found lends)
-may-ask {p} (AsksFor.by_message {text} request reports same_asked) =
+may-ask {p} (AsksFor.by_message {text} request reports same_asked _) =
     subst (λ asked. Next p (asks_world p asked)) same_asked (Next.reports text request reports)
 
-only-asks : {p q : Process} {asked : Asked} → AsksFor p asked → Next p q → q ≡ asks_world p asked
+only-asks : {p q : Process} {asked : Asked} {reads : List Range} → AsksFor p asked reads → Next p q → q ≡ asks_world p asked
 only-asks {p} asks (Next.runs i word there means _ _) =
     absurd (unlike {p = p} there means (is-request asks).1.0 call-unknown)
 only-asks {p} asks (Next.panics there) = absurd (omega only (same-word {p = p} there (is-request asks).1.0))
 only-asks {p} asks (Next.overflows there) = absurd (omega only (same-word {p = p} there (is-request asks).1.0))
-only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ same_asked) (Next.asks other row' it' there found' _) =
+only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ same_asked _)
+    (Next.asks other row' it' there found' _) =
     let same_call : (row', it') ≡ (row, it) =
       some-injective _ _
         (sym found' ∙ ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} there request) ∙ found) in
     ap (λ (pair : Row × Reading). asks_world p (asked_by pair.0 pair.1)) same_call ∙ ap (asks_world p) same_asked
-only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _) (Next.asks_for_itself other left there own _) =
+only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) (Next.asks_for_itself other left there own _) =
     absurd (own-has-no-row own (row, it)
       (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} there request) ∙ found))
-only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _) (Next.reports _ there _) =
+only-asks {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) (Next.reports _ there _) =
     absurd (no-row rows 287 p refl (row, it)
       (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} there request) ∙ found))
-only-asks {p} (AsksFor.by_message request _ _) (Next.asks other row it there found _) =
+only-asks {p} (AsksFor.by_message request _ _ _) (Next.asks other row it there found _) =
     absurd (no-row rows 287 p refl (row, it)
       (ap (λ n. call_in rows n p.registers p.bytes) (same-number {p = p} request there) ∙ found))
-only-asks {p} (AsksFor.by_message request _ _) (Next.asks_for_itself other left there own _) =
+only-asks {p} (AsksFor.by_message request _ _ _) (Next.asks_for_itself other left there own _) =
     absurd (no-own-message own (same-number {p = p} there request))
-only-asks {p} (AsksFor.by_message {text} _ reports same_asked) (Next.reports other _ also) =
+only-asks {p} (AsksFor.by_message {text} _ reports same_asked _) (Next.reports other _ also) =
     let same_text : other ≡ text = some-injective _ _ (sym also.is_text ∙ reports.is_text) in
     ap (λ (it : Reading). asks_world p (record {
       request = record { name = "report"; arguments = it.arguments; sent = it.sent };
@@ -124,9 +127,9 @@ only-asks {p} (AsksFor.by_message {text} _ reports same_asked) (Next.reports oth
       form = Form.plain;
     })) same_text ∙ ap (asks_world p) same_asked
 
-asks-step : {p : Process} {asked : Asked}
+asks-step : {p : Process} {asked : Asked} {reads : List Range}
     → p.activity ≡ Activity.running
-    → AsksFor p asked
+    → AsksFor p asked reads
     → ((q : Process) × Step p q) × ((q : Process) → Step p q → (q.killed ≡ true) ⊎ (q ≡ asks_world p asked))
 asks-step {p} {asked} active asks =
     let next = may-ask asks in
@@ -159,28 +162,38 @@ message-read f bytes text size first second lent seen =
     let one : size * 1 ≡ size = omega in
     rw (first, second, one, lent, seen) refl
 
+-- At its `svc`, with the registers `now`, the process asks for just this transfer.
+pub record AsksAs (p : Process) (number : ℕ) (it : Transfer) (now : Registers) : Type 0 where
+  pub asked : Asked
+  pub asks : AsksFor (with_registers p now) asked it.sent
+  pub is_request : asked.request ≡ request_for it (sent_from p.bytes it)
+  pub fills : asked.fills ≡ it.filled
+  pub has_form : asked.form ≡ form_of number
+
+-- What the service looks for.
+abbrev pub finds_in : Service → Bytes → Option Transfer
+finds_in (finds_transfer find) = find
+finds_in _ = λ _. none
+
 mod _ {image : Image} (words : WordsRun image) (p : Process) where
   -- What stands at the `svc` once it has asked.
-  has-asked : {number : ℕ} {find : Bytes → Option Transfer} {it : Transfer} {asked : Asked} (now : Registers)
+  has-asked : {number : ℕ} {find : Bytes → Option Transfer} {it : Transfer} (now : Registers)
       → words.IsAsking number p.registers now
       → p.activity ≡ Activity.running
       → find p.bytes ≡ some it
-      → AsksFor (with_registers p now) asked
-      → asked.request ≡ request_for it (sent_from p.bytes it)
-      → asked.fills ≡ it.filled
-      → asked.form ≡ form_of number
+      → AsksAs p number it now
       → Leaves (OnlyRegisters p) (Served words p (call number) (finds_transfer find)) (with_registers p now)
-  has-asked {asked = asked} now asking active found asks request fills form =
-      let (may, each) = asks-step {p = with_registers p now} active asks in
+  has-asked now asking active found how =
+      let (may, each) = asks-step {p = with_registers p now} active how.asks in
       (may, λ q step. elim (each q step) [
         | inl dead ↦ Goes.is_killed dead
         | inr is_after ↦ Goes.arrives (Served.asks found (record {
             now = now;
             is_asking = asking;
-            asked = asked;
-            is_request = request;
-            fills = fills;
-            has_form = form;
+            asked = how.asked;
+            is_request = how.is_request;
+            fills = how.fills;
+            has_form = how.has_form;
             is_after = is_after;
           }))
       ])
@@ -191,21 +204,24 @@ mod _ {image : Image} (words : WordsRun image) (p : Process) where
       let (aligned, has, is_number) = words.is_request asking in
       (at-word {p = with_registers p now} (still-holds now holds) aligned has, is_number)
 
-  row-served : {number : ℕ} (now : Registers)
+  row-asks : {number : ℕ} (now : Registers)
       → has_row number ≡ true
-      → CanLend p (transfer_asked number p.registers)
       → words.IsAsking number p.registers now
       → Holds image p
-      → p.activity ≡ Activity.running
-      → Leaves (OnlyRegisters p) (Served words p (call number) (finds_transfer (transfer_asked number p.registers)))
-          (with_registers p now)
-  row-served {number} now has lends asking holds active =
+      → (lends : CanLend p (transfer_asked number p.registers))
+      → AsksAs p number lends.transfer now
+  row-asks {number} now has asking holds lends =
       let it = lends.transfer in
       let found = finds-call number p.registers now p.bytes has (λ i few. words.passes asking i few) it lends.is_found
         (is-plain holds lends) in
-      has-asked now asking active lends.is_found
-        (AsksFor.by_row (request-of asking holds) found.is_found (model-lends now lends found.read found.reads found.fills) refl)
-        found.is_request found.fills found.has_form
+      record {
+        asked = asked_by found.row found.read;
+        asks = AsksFor.by_row (request-of asking holds) found.is_found
+          (model-lends now lends found.read found.reads found.fills) refl found.reads;
+        is_request = found.is_request;
+        fills = found.fills;
+        has_form = found.has_form;
+      }
 
   mod _ (now : Registers) (asking : words.IsAsking 328 p.registers now) (holds : Holds image p) where
     abbrev text : ℕ
@@ -243,7 +259,7 @@ mod _ {image : Image} (words : WordsRun image) (p : Process) where
         → may_lend (Extent.items 1 1) text size ≡ true
         → ((address : ℕ) → in_ranges message.sent address ≡ true
             → (has_right (λ it. it.read) p.pages address ≡ true) × (address < user_end))
-        → AsksFor (with_registers p now) as_asked
+        → AsksFor (with_registers p now) as_asked message.sent
     unfolding same
     asks-message tests lent sent =
         let (t4, no_r9) = both tests in
@@ -291,28 +307,44 @@ mod _ {image : Image} (words : WordsRun image) (p : Process) where
           list = subst⁻¹ (λ a. Readable p.pages (range a 16)) second (may_read (range at 16) first_part);
           is_text = message-read (text_at (with_registers p now)) p.bytes text size first_word second_word lent seen;
           can_lend = (All.one_more (may_read (range text size) second_part) All.none_left, All.none_left);
-        }) refl
+        }) refl (ap (λ a. [ range a 16, range text size ]) second)
 
-    message-served : {service : Service}
+    message-asks : {service : Service}
         → report_service p.registers ≡ some service
-        → Permits p service
-        → p.activity ≡ Activity.running
-        → Leaves (OnlyRegisters p) (Served words p (call 328) service) (with_registers p now)
-    message-served {service} is_report permits active =
-        let (tests, is_it) = only-some _ is_report in
-        let lends : CanLend p (find_report (argument p.registers 1)) = subst⁻¹ (Permits p) is_it permits in
+        → (lends : CanLend p (find_report (argument p.registers 1)))
+        → AsksAs p 328 lends.transfer now
+    message-asks is_report lends =
+        let (tests, _) = only-some _ is_report in
         let (lent, is_message) = only-some _ lends.is_found in
         let asks = asks-message tests lent
           (subst⁻¹ (λ (x : Transfer).
               (address : ℕ) → in_ranges x.sent address ≡ true
               → (has_right (λ it. it.read) p.pages address ≡ true) × (address < user_end))
             is_message lends.sent) in
-        subst (λ service. Leaves (OnlyRegisters p) (Served words p (call 328) service) (with_registers p now)) is_it
-          (has-asked now asking active lends.is_found asks
-            (ap (λ (x : Transfer). request_for x (sent_from p.bytes x)) is_message)
-            (ap (λ (x : Transfer). x.filled) is_message) refl)
+        record {
+          asked = as_asked;
+          asks = subst (λ (x : Transfer). AsksFor (with_registers p now) as_asked x.sent) is_message asks;
+          is_request = ap (λ (x : Transfer). request_for x (sent_from p.bytes x)) is_message;
+          fills = ap (λ (x : Transfer). x.filled) is_message;
+          has_form = refl;
+        }
 
-  -- **What asks the world does what its service says.**
+  -- **What asks the world asks for what its service says.**
+  pub asks-as : {number : ℕ} {service : Service} (now : Registers)
+      → IsAsked p.registers service number
+      → words.IsAsking number p.registers now
+      → Holds image p
+      → (lends : CanLend p (finds_in service))
+      → AsksAs p number lends.transfer now
+  asks-as now (IsAsked.is_report it) asking holds =
+      let (_, is_it) = only-some _ it in
+      subst (λ service. (lends : CanLend p (finds_in service)) → AsksAs p 328 lends.transfer now) is_it
+        (message-asks now asking holds it)
+  asks-as {number} now (IsAsked.is_row has is_it) asking holds =
+      subst (λ service. (lends : CanLend p (finds_in service)) → AsksAs p number lends.transfer now) is_it
+        (row-asks now has asking holds)
+
+  -- **And that is its step.**
   pub asked-served : {number : ℕ} {service : Service} (now : Registers)
       → IsAsked p.registers service number
       → Permits p service
@@ -321,7 +353,10 @@ mod _ {image : Image} (words : WordsRun image) (p : Process) where
       → p.activity ≡ Activity.running
       → Leaves (OnlyRegisters p) (Served words p (call number) service) (with_registers p now)
   asked-served now (IsAsked.is_report it) permits asking holds active =
-      message-served now asking holds it permits active
+      let (_, is_it) = only-some _ it in
+      subst (λ service. Permits p service → Leaves (OnlyRegisters p) (Served words p (call 328) service) (with_registers p now))
+        is_it (λ lends. has-asked now asking active lends.is_found (message-asks now asking holds it lends)) permits
   asked-served {number} now (IsAsked.is_row has is_it) permits asking holds active =
-      subst (λ service. Leaves (OnlyRegisters p) (Served words p (call number) service) (with_registers p now)) is_it
-        (row-served now has (subst⁻¹ (Permits p) is_it permits) asking holds active)
+      subst (λ service.
+          Permits p service → Leaves (OnlyRegisters p) (Served words p (call number) service) (with_registers p now))
+        is_it (λ lends. has-asked now asking active lends.is_found (row-asks now has asking holds lends)) permits

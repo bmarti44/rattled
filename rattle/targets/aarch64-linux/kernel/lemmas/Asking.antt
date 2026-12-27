@@ -9,19 +9,21 @@ from Arm64.Richer use Field, decode_richer
 from Arm64.State use Registers
 from LinuxCalls.Table use flags_of
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use arm64_chip
-from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
-from Rattle.assembler.specs.Follows use Quietly
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, then
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, barrier
+from Rattle.assembler.specs.Follows use Quietly, settles
 from Rattle.linux_kernel.specs.Kernel use IsThere, call, words_of_call
 from Rattle.linux_kernel.specs.Lemmas.Straight use
-    Leads, fields, leads-on, lowered, lowers, moved, moves, numbers, stays, with_x, words-there
+    Leads, around_call, at-barrier, barrier_count, fields, is-one-word, leads-on, leads-then, lowered, lowers, moved, moves,
+    next, numbers, past_barrier, pauses-at-call, stays, with_x, words-after, words-there
 from Rattle.linux_kernel.specs.Services use argument, value
 from Rattle.runtime.specs.Kernel use
     asking, calls_by, enter, flags_in_second, flags_in_third, in_order, leave, same, status, status_of_file, status_of_path
 from RattleFunction.Processor use Image
 from native.Bool use eqb, eqb-eq-false_iff, leb
 from native.List use length
-from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
@@ -34,7 +36,7 @@ own_of = calls_by (λ own _ _ _. own) 0
 
 -- How many words come before the `svc`.
 abbrev pub words_before : (number : ℕ) → ℕ
-words_before = calls_by (λ _ first more _. length (enter ++ first ++ more) + 1) 0
+words_before = calls_by (λ _ first more _. length (enter ++ first ++ more) + 1 + barrier_count) 0
 
 -- What Linux finds as an argument: the program's, but for the flags of `openat` and `pipe2`. `fstat` has its buffer in X2
 -- too, for the words after the `svc`. Where a call takes no argument, it is whatever the program had in that register.
@@ -75,7 +77,7 @@ pub data Served : (number : ℕ) → Type 0 where
   -- Any other. ARM64's differs only in its number.
   plain : {number : ℕ} (own : ℕ)
       → words_of_call number ≡ enter ++ in_order ++ [] ++ asking own ++ [] ++ leave
-      → words_before number ≡ 12
+      → words_before number ≡ 12 + barrier_count
       → own_of number ≡ own
       → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0)
       → is_plain own ≡ true
@@ -277,17 +279,46 @@ passed-plainly own s index plainly =
 again : (word : ℕ) → word % 2 ^ 64 % 2 ^ 64 ≡ word % 2 ^ 64
 again word = omega only
 
--- A call that differs only in its number.
-asks-plainly : {image : Image} (own : ℕ) {rest : List ℕ} (s : Registers)
-    → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0) → is_plain own ≡ true → own < 2 ^ 16
-    → HasWords image s.pc ((enter ++ in_order ++ [] ++ [ 0xD280_0008 + own * 32 ]) ++ rest)
+-- The `svc` with the words around it, and what comes behind them.
+abbrev pub call_and : List ℕ → List ℕ
+call_and rest = around_call ++ (0xD400_0001 ∷ (around_call ++ rest))
+
+-- What the processor does from there on. `Asks` holds right behind the first barrier.
+abbrev pub Onwards : Image → (Then Asks : Registers → Type 0) → Type 0
+Onwards image Then Asks =
+    (t : Registers) (rest : List ℕ)
+    → HasWords image t.pc (call_and rest)
+    → t.pc % 4 ≡ 0 → t.pc + 8 < 2 ^ 64
+    → Asks (past_barrier t)
+    → Quietly arm64_chip image Then t
+
+-- These words lead there.
+gets-near : {image : Image} {Then Asks : Registers → Type 0} {words rest : List ℕ} {s t : Registers}
+    → Leads words s t → HasWords image s.pc (words ++ call_and rest)
     → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
-    → Quietly arm64_chip image (AtRequest own 12 s) s
-asks-plainly own {rest} s means plainly small there aligned fits =
-    let q = with_x 8 own (ordered s) in
-    leads-on {rest = rest} (in-order own means s) there aligned (omega fits) (record {
-      is_at = omega;
-      is_aligned = omega aligned;
+    → t.pc ≡ s.pc + 4 * length words → length words ≤ 20
+    → Onwards image Then Asks
+    → Asks (past_barrier t)
+    → Quietly arm64_chip image Then s
+gets-near {image} {words = words} {rest} {t = t} leads there aligned fits is_at short onwards asks =
+    leads-then {rest = call_and rest} leads there aligned (omega (fits, short))
+      (onwards t rest (subst⁻¹ (λ a. HasWords image a (call_and rest)) is_at (words-after words there))
+        (omega (is_at, aligned)) (omega (is_at, fits, short)) asks)
+
+-- A call that differs only in its number.
+asks-plainly : {image : Image} {Then : Registers → Type 0} (own : ℕ) {rest : List ℕ} (s : Registers)
+    → decode (0xD280_0008 + own * 32) ≡ some (Instr.movz 8 own 0) → is_plain own ≡ true → own < 2 ^ 16
+    → HasWords image s.pc ((enter ++ in_order ++ [] ++ [ 0xD280_0008 + own * 32 ]) ++ call_and rest)
+    → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
+    → Onwards image Then (AtRequest own (12 + barrier_count) s)
+    → Quietly arm64_chip image Then s
+asks-plainly own {rest} s means plainly small there aligned fits onwards =
+    let number_there = with_x 8 own (ordered s) in
+    let q = past_barrier number_there in
+    let at = at-barrier number_there in
+    gets-near {Asks = AtRequest own (12 + barrier_count) s} {rest = rest} (in-order own means s) there aligned fits omega omega onwards (record {
+      is_at = omega at;
+      is_aligned = omega (at, aligned);
       has_number = omega small;
       passes = for_six (λ k. value q k ≡ passed own s k)
         (again (s.x 7) ∙ passed-plainly own s 0 plainly)
@@ -305,15 +336,18 @@ asks-plainly own {rest} s means plainly small there aligned fits =
     })
 
 -- `openat`
-asks-open : {image : Image} {rest : List ℕ} (s : Registers)
-    → HasWords image s.pc ((enter ++ in_order ++ flags_in_third ++ [ 0xD280_0008 + 56 * 32 ]) ++ rest)
+asks-open : {image : Image} {Then : Registers → Type 0} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ in_order ++ flags_in_third ++ [ 0xD280_0008 + 56 * 32 ]) ++ call_and rest)
     → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
-    → Quietly arm64_chip image (AtRequest 56 16 s) s
-asks-open {rest} s there aligned fits =
-    let q = with_x 8 56 (turned 2 (value s 2) (ordered s)) in
-    leads-on {rest = rest} (for-open s) there aligned (omega fits) (record {
-      is_at = omega;
-      is_aligned = omega aligned;
+    → Onwards image Then (AtRequest 56 (16 + barrier_count) s)
+    → Quietly arm64_chip image Then s
+asks-open {rest} s there aligned fits onwards =
+    let number_there = with_x 8 56 (turned 2 (value s 2) (ordered s)) in
+    let q = past_barrier number_there in
+    let at = at-barrier number_there in
+    gets-near {Asks = AtRequest 56 (16 + barrier_count) s} {rest = rest} (for-open s) there aligned fits omega omega onwards (record {
+      is_at = omega at;
+      is_aligned = omega (at, aligned);
       has_number = refl;
       passes = for_six (λ k. value q k ≡ passed 56 s k)
         omega omega (omega only (flags-small (value s 2) (omega only))) omega omega omega;
@@ -327,15 +361,18 @@ asks-open {rest} s there aligned fits =
     })
 
 -- `pipe2`
-asks-pipe : {image : Image} {rest : List ℕ} (s : Registers)
-    → HasWords image s.pc ((enter ++ in_order ++ flags_in_second ++ [ 0xD280_0008 + 59 * 32 ]) ++ rest)
+asks-pipe : {image : Image} {Then : Registers → Type 0} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ in_order ++ flags_in_second ++ [ 0xD280_0008 + 59 * 32 ]) ++ call_and rest)
     → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
-    → Quietly arm64_chip image (AtRequest 59 16 s) s
-asks-pipe {rest} s there aligned fits =
-    let q = with_x 8 59 (turned 1 (value s 6) (ordered s)) in
-    leads-on {rest = rest} (for-pipe s) there aligned (omega fits) (record {
-      is_at = omega;
-      is_aligned = omega aligned;
+    → Onwards image Then (AtRequest 59 (16 + barrier_count) s)
+    → Quietly arm64_chip image Then s
+asks-pipe {rest} s there aligned fits onwards =
+    let number_there = with_x 8 59 (turned 1 (value s 6) (ordered s)) in
+    let q = past_barrier number_there in
+    let at = at-barrier number_there in
+    gets-near {Asks = AtRequest 59 (16 + barrier_count) s} {rest = rest} (for-pipe s) there aligned fits omega omega onwards (record {
+      is_at = omega at;
+      is_aligned = omega (at, aligned);
       has_number = refl;
       passes = for_six (λ k. value q k ≡ passed 59 s k)
         omega (omega only (flags-small (value s 6) (omega only))) refl omega omega omega;
@@ -348,15 +385,18 @@ asks-pipe {rest} s there aligned fits =
     })
 
 -- `fstat`
-asks-file : {image : Image} {rest : List ℕ} (s : Registers)
-    → HasWords image s.pc ((enter ++ status_of_file ++ [] ++ [ 0xD280_0008 + 80 * 32 ]) ++ rest)
+asks-file : {image : Image} {Then : Registers → Type 0} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ status_of_file ++ [] ++ [ 0xD280_0008 + 80 * 32 ]) ++ call_and rest)
     → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
-    → Quietly arm64_chip image (AtRequest 80 10 s) s
-asks-file {rest} s there aligned fits =
-    let q = with_x 8 80 (moved 2 6 (moved 1 6 (moved 0 7 (aside s)))) in
-    leads-on {rest = rest} (for-file s) there aligned (omega fits) (record {
-      is_at = omega;
-      is_aligned = omega aligned;
+    → Onwards image Then (AtRequest 80 (10 + barrier_count) s)
+    → Quietly arm64_chip image Then s
+asks-file {rest} s there aligned fits onwards =
+    let number_there = with_x 8 80 (moved 2 6 (moved 1 6 (moved 0 7 (aside s)))) in
+    let q = past_barrier number_there in
+    let at = at-barrier number_there in
+    gets-near {Asks = AtRequest 80 (10 + barrier_count) s} {rest = rest} (for-file s) there aligned fits omega omega onwards (record {
+      is_at = omega at;
+      is_aligned = omega (at, aligned);
       has_number = refl;
       passes = for_six (λ k. value q k ≡ passed 80 s k)
         omega omega omega refl refl refl;
@@ -368,15 +408,18 @@ asks-file {rest} s there aligned fits =
     })
 
 -- `newfstatat`
-asks-path : {image : Image} {rest : List ℕ} (s : Registers)
-    → HasWords image s.pc ((enter ++ status_of_path ++ [] ++ [ 0xD280_0008 + 79 * 32 ]) ++ rest)
+asks-path : {image : Image} {Then : Registers → Type 0} {rest : List ℕ} (s : Registers)
+    → HasWords image s.pc ((enter ++ status_of_path ++ [] ++ [ 0xD280_0008 + 79 * 32 ]) ++ call_and rest)
     → s.pc % 4 ≡ 0 → s.pc + 160 < 2 ^ 64
-    → Quietly arm64_chip image (AtRequest 79 10 s) s
-asks-path {rest} s there aligned fits =
-    let q = with_x 8 79 (moved 3 10 (moved 1 6 (moved 0 7 (aside s)))) in
-    leads-on {rest = rest} (for-path s) there aligned (omega fits) (record {
-      is_at = omega;
-      is_aligned = omega aligned;
+    → Onwards image Then (AtRequest 79 (10 + barrier_count) s)
+    → Quietly arm64_chip image Then s
+asks-path {rest} s there aligned fits onwards =
+    let number_there = with_x 8 79 (moved 3 10 (moved 1 6 (moved 0 7 (aside s)))) in
+    let q = past_barrier number_there in
+    let at = at-barrier number_there in
+    gets-near {Asks = AtRequest 79 (10 + barrier_count) s} {rest = rest} (for-path s) there aligned fits omega omega onwards (record {
+      is_at = omega at;
+      is_aligned = omega (at, aligned);
       has_number = refl;
       passes = for_six (λ k. value q k ≡ passed 79 s k)
         omega omega refl omega refl refl;
@@ -392,20 +435,64 @@ pub words-at : {image : Image} {address : ℕ} (number : ℕ)
     → HasWords image address (words_of_call number)
 words-at number there = words-there (words_of_call number) _ there.is_word
 
--- From the first of a call's words the processor gets to its `svc`, whatever is in memory, and leaves memory alone.
+-- From the first of a call's words the processor gets to those around its `svc`, whatever is in memory, and leaves memory
+-- alone.
+pub comes-near : {image : Image} {Then : Registers → Type 0} {number : ℕ} (s : Registers)
+    → Served number → IsThere image s.pc (call number) → s.pc + 160 < 2 ^ 64
+    → Onwards image Then (IsAsking number s)
+    → Quietly arm64_chip image Then s
+comes-near s opens there fits onwards =
+    asks-open {rest = leave} s (words-at 257 there) there.is_aligned fits onwards
+comes-near s makes_pipe there fits onwards =
+    asks-pipe {rest = leave} s (words-at 293 there) there.is_aligned fits onwards
+comes-near s gives_status there fits onwards =
+    asks-file {rest = status ++ leave} s (words-at 5 there) there.is_aligned fits onwards
+comes-near s gives_status_of_path there fits onwards =
+    asks-path {rest = status ++ leave} s (words-at 262 there) there.is_aligned fits onwards
+comes-near {image} {number = number} s (plain own words before number_is means plainly small) there fits
+    onwards =
+    asks-plainly own {rest = leave} s means plainly small
+      (subst (λ list. HasWords image s.pc list) words (words-at number there)) there.is_aligned fits
+      λ t rest there aligned low asking. onwards t rest there aligned low
+        (subst⁻¹ (λ n. AtRequest n (words_before number) s (past_barrier t)) number_is
+          (subst⁻¹ (λ count. AtRequest own count s (past_barrier t)) before asking))
+
+-- And to the `svc`.
 pub comes-to-ask : {image : Image} {number : ℕ} (s : Registers)
     → Served number → IsThere image s.pc (call number) → s.pc + 160 < 2 ^ 64
     → Quietly arm64_chip image (IsAsking number s) s
-comes-to-ask s opens there fits =
-    asks-open {rest = [ 0xD400_0001 ] ++ leave} s (words-at 257 there) there.is_aligned fits
-comes-to-ask s makes_pipe there fits =
-    asks-pipe {rest = [ 0xD400_0001 ] ++ leave} s (words-at 293 there) there.is_aligned fits
-comes-to-ask s gives_status there fits =
-    asks-file {rest = [ 0xD400_0001 ] ++ status ++ leave} s (words-at 5 there) there.is_aligned fits
-comes-to-ask s gives_status_of_path there fits =
-    asks-path {rest = [ 0xD400_0001 ] ++ status ++ leave} s (words-at 262 there) there.is_aligned fits
-comes-to-ask {image} {number} s (plain own words before number_is means plainly small) there fits =
-    subst⁻¹ (λ n. Quietly arm64_chip image (AtRequest n (words_before number) s) s) number_is
-      (subst⁻¹ (λ count. Quietly arm64_chip image (AtRequest own count s) s) before
-        (asks-plainly own {rest = [ 0xD400_0001 ] ++ leave} s means plainly small
-          (subst (λ list. HasWords image s.pc list) words (words-at number there)) there.is_aligned fits))
+comes-to-ask s served there fits = comes-near s served there fits λ t rest words aligned low asking.
+    leads-on {rest = 0xD400_0001 ∷ (around_call ++ rest)} (pauses-at-call t) words aligned
+      (omega (is-one-word, low)) asking
+
+-- The thread is at a full barrier right before the `svc`, and one comes right behind it.
+pub record IsNear (image : Image) (number : ℕ) (s t : Registers) : Type 0 where
+  pub is_barrier : IsNext image t Instr.dmb_ish
+  pub is_low : t.pc + 8 < 2 ^ 64
+  pub asks_then : IsAsking number s (next t)
+  pub is_behind : HasWord image (t.pc + 8) after_all
+
+-- **Where loads are ordered, it gets to that barrier first.**
+pub comes-to-barrier : {image : Image} {number : ℕ} (s : Registers)
+    → ORDERS_LOADS ≡ true
+    → Served number → IsThere image s.pc (call number) → s.pc + 160 < 2 ^ 64
+    → Quietly arm64_chip image (IsNear image number s) s
+unfolding decode decode_more decode_richer
+comes-to-barrier {image} {number} s ordered served there fits =
+    comes-near s served there fits λ t rest words aligned low asking.
+    settles (near ORDERS_LOADS ordered t rest words aligned low asking)
+  where
+    near : (orders : Bool) → orders ≡ true
+        → (t : Registers) (rest : List ℕ)
+        → HasWords image t.pc (barrier orders after_all ++ (0xD400_0001 ∷ (barrier orders after_all ++ rest)))
+        → t.pc % 4 ≡ 0 → t.pc + 8 < 2 ^ 64
+        → IsAsking number s (cond orders (next t) t)
+        → IsNear image number s t
+    near true _ t _ (then first (then _ (then behind _))) aligned low asking = record {
+      is_barrier =
+        is_next {registers = t} first aligned refl refl;
+      is_low = low;
+      asks_then = asking;
+      is_behind = subst (λ a. HasWord image a after_all) omega behind;
+    }
+    near false never _ _ _ _ _ _ = absurd (false≢true never)

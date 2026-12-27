@@ -12,17 +12,21 @@ from LinuxCalls.Table use status_of
 from MacosProcess.Calls use bytes_at, written
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip
-from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_allowed, then
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, after_loads, barrier
 from Rattle.assembler.specs.Follows use AllPass, Quietly, Runs, advances, arrives, settles, waits
 from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, words_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use AtRequest, IsAsking, words-at
-from Rattle.linux_kernel.specs.Lemmas.Resuming use Still, answered, resumes-after
+from Rattle.linux_kernel.specs.Lemmas.Ordered use HasBarrier, no-access, ordered-step, ordered_chip, without-barriers
+from Rattle.linux_kernel.specs.Lemmas.Resuming use Still, answered, resumes-after, to_linux
 from Rattle.linux_kernel.specs.Lemmas.Status use rewritten, status-written
-from Rattle.linux_kernel.specs.Lemmas.Straight use cpu_at, left, with_x, words-after
+from Rattle.linux_kernel.specs.Lemmas.Straight use
+    around_call, at-barrier, barrier-left, barrier_count, cpu_at, few-barriers, for_all, for_loads, left, next, past_barrier,
+    with_x, words-after
 from Rattle.linux_kernel.specs.Lemmas.Written use load-small
 from Rattle.linux_kernel.specs.Services use value
-from Rattle.runtime.specs.Kernel use asking, enter, leave, status, status_of_file, status_of_path
+from Rattle.runtime.specs.Kernel use enter, leave, status, status_of_file, status_of_path
 from RattleFunction.Processor use Cpu, Image, plain
 from RattleLanguage.Bytes use range
 from RattleLanguage.Syntax use i64
@@ -31,7 +35,8 @@ from native.Bool use eqb, eqb-eq-true_iff
 from native.List use length
 from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use some
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
 from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## From quiet steps to a run
@@ -39,13 +44,18 @@ from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡�
 -- The registers get there and memory stays, so a run with any memory does both.
 pub quietly-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Registers → Type 0} {now : Registers} (bytes : Bytes)
     → Quietly arm64_chip image Then now
-    → Runs arm64_chip image (plain readable writable) (λ after. Then after.registers × (after.bytes ≡ bytes)) (cpu_at now bytes)
+    → Runs ordered_chip image (plain readable writable) (λ after. Then after.registers × (after.bytes ≡ bytes)) (cpu_at now bytes)
 quietly-runs bytes (settles there) = arrives (there, refl)
-quietly-runs {image} {readable} {writable} {Then} bytes (waits may_run keeps goes) =
-    advances (may_run readable writable bytes) λ after went.
+quietly-runs {image} {readable} {writable} {Then} {now} bytes (waits may_run keeps goes) =
+    let nothing : ℕ → Bool = λ _. false in
+    let (i, is_next, allowed) = may_run nothing nothing bytes in
+    let made : access_of i now ≡ none = no-access i now (access_of i now) (access-has_bytes i now) allowed in
+    let needs_none : MayAccess (plain readable writable) i now (access_of i now) × HasBarrier image now (access_of i now) =
+        subst⁻¹ (λ made. MayAccess (plain readable writable) i now made × HasBarrier image now made) made (tt, tt) in
+    advances (i, is_next, needs_none.0, needs_none.1) λ after went.
       subst⁻¹
         (λ left_bytes.
-          Runs arm64_chip image (plain readable writable) (λ last. Then last.registers × (last.bytes ≡ bytes))
+          Runs ordered_chip image (plain readable writable) (λ last. Then last.registers × (last.bytes ≡ bytes))
             (cpu_at after.registers left_bytes))
         (keeps readable writable bytes after went)
         (quietly-runs {image = image} {readable = readable} {writable = writable} {Then = Then} bytes
@@ -63,9 +73,6 @@ store_at log offset t = Instr.richer (Richer.moves Transfer.store log (Place.ahe
 -- `STUR Xt, [X2, #offset]`, whose offset is no multiple of 8
 abbrev store_unscaled : (offset t : ℕ) → Instr
 store_unscaled offset t = Instr.str Size.bits64 unscaled t 2 offset
-
-abbrev next : Registers → Registers
-next s = with_pc (s.pc + 4) s
 
 -- The richer instructions have their own copies of both functions.
 richer-load : (count address : ℕ) (bytes : Bytes) → Arm64.RicherRuns.load_bytes count address bytes ≡ load count address bytes
@@ -122,6 +129,10 @@ mod _ (place : ℕ) (s : Registers) (bytes : Bytes) (is_place : value s 2 ≡ pl
 
 -- ## One such word after another
 
+-- Where loads are ordered, these words begin with a barrier.
+abbrev IsBehind : List ℕ → Type 0
+IsBehind words = (ORDERS_LOADS ≡ false) ⊎ ((others : List ℕ) × (words ≡ after_loads ∷ others))
+
 -- From the first registers and bytes, these words lead to the last. X2 keeps the status's place.
 data Rewrites (place : ℕ) : List ℕ → (s : Registers) (bytes : Bytes) (last : Registers) (after : Bytes) → Type 0 where
   stays : {s : Registers} {bytes : Bytes} → Rewrites place [] s bytes s bytes
@@ -131,6 +142,7 @@ data Rewrites (place : ℕ) : List ℕ → (s : Registers) (bytes : Bytes) (last
       → eqb 2 t ≡ false
       → offset + 2 ^ log ≤ 144
       → offset ≤ 144
+      → IsBehind words
       → Rewrites place words (with_x t (load (2 ^ log) (place + offset) bytes) s) bytes last after
       → Rewrites place (word ∷ words) s bytes last after
   stores : {word : ℕ} {words : List ℕ} {s last : Registers} {bytes after : Bytes} (log offset t given : ℕ)
@@ -140,6 +152,10 @@ data Rewrites (place : ℕ) : List ℕ → (s : Registers) (bytes : Bytes) (last
       → offset + 2 ^ log ≤ 144
       → offset ≤ 144
       → Rewrites place words (next s) (stored (2 ^ log) (place + offset) given bytes) last after
+      → Rewrites place (word ∷ words) s bytes last after
+  pauses : {word : ℕ} {words : List ℕ} {s last : Registers} {bytes after : Bytes}
+      → decode word ≡ some Instr.dmb_ishld
+      → Rewrites place words (next s) bytes last after
       → Rewrites place (word ∷ words) s bytes last after
   stores_unscaled : {word : ℕ} {words : List ℕ} {s last : Registers} {bytes after : Bytes} (t given : ℕ)
       → decode word ≡ some (store_unscaled 28 t)
@@ -156,19 +172,30 @@ inside place address offset size same fits all = record {
   is_low = omega (all.is_low, same, fits);
 }
 
+first-of : {image : Image} {address word : ℕ} {rest : List ℕ} → HasWords image address (word ∷ rest) → HasWord image address word
+first-of (then first _) = first
+
+comes-behind : {image : Image} {address : ℕ} {words rest : List ℕ} → IsBehind words → HasWords image address (words ++ rest)
+    → (ORDERS_LOADS ≡ false) ⊎ HasWord image address after_loads
+comes-behind (inl plainly) _ = inl plainly
+comes-behind {image} {address} {rest = rest} (inr (_, same)) there =
+    inr (first-of (subst (λ (list : List ℕ). HasWords image address (list ++ rest)) same there))
+
 mod _ {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0} (place : ℕ)
     (may_read : AllPass readable (range place 144)) (may_write : AllPass writable (range place 144)) where
   abbrev Goes_on : Cpu Registers → Type 0
-  Goes_on = Runs arm64_chip image (plain readable writable) Then
+  Goes_on = Runs ordered_chip image (plain readable writable) Then
 
   one_word : {word : ℕ} {s : Registers} {bytes : Bytes} {after : Cpu Registers} (i : Instr)
       → HasWord image s.pc word → s.pc % 4 ≡ 0
       → decode word ≡ some i → is_allowed i ≡ true
       → MayAccess (plain readable writable) i s (access_of i s)
+      → HasBarrier image s (access_of i s)
       → left i (cpu_at s bytes) ≡ after
       → Goes_on after
       → Goes_on (cpu_at s bytes)
-  one_word i there aligned means usable may leaves rest = on (first_step there aligned means usable may (subst⁻¹ Goes_on leaves rest))
+  one_word i there aligned means usable may follows leaves rest =
+      ordered-step there aligned means usable may follows (subst⁻¹ Goes_on leaves rest)
 
   rewrites-on : {words rest : List ℕ} {s last : Registers} {bytes after : Bytes}
       → Rewrites place words s bytes last after → HasWords image s.pc (words ++ rest)
@@ -177,7 +204,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers �
       → Goes_on (cpu_at last after)
       → Goes_on (cpu_at s bytes)
   rewrites-on stays _ _ _ _ there = there
-  rewrites-on {rest = rest} {s = s} {bytes = bytes} (loads {words = words} log offset t means usable other is_in is_early more)
+  rewrites-on {rest = rest} {s = s} {bytes = bytes} (loads {words = words} log offset t means usable other is_in is_early behind more)
       (then first others) aligned fits is_place there =
       let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
       let address : (value s 2 + offset) % 2 ^ 64 ≡ place + offset = omega (is_place, may_read.is_low, is_early) in
@@ -185,7 +212,7 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers �
       let still_place : value (with_x t word s) 2 ≡ place =
           ap (λ is. cond is word (s.x 2) % 2 ^ 64) other ∙ is_place in
       one_word (load_at log offset t) first aligned means usable
-        (inside place ((value s 2 + offset) % 2 ^ 64) offset (2 ^ log) address is_in may_read, refl, tt)
+        (inside place ((value s 2 + offset) % 2 ^ 64) offset (2 ^ log) address is_in may_read, refl, tt) (comes-behind behind others)
         (load-left place s bytes is_place (omega fits) log offset t (omega (may_read.is_low, is_early)))
         (rewrites-on {rest = rest} more others (omega aligned) (omega (fits, count)) still_place there)
   rewrites-on {rest = rest} {s = s} {bytes = bytes} (stores {words = words} log offset t given means usable gives is_in is_early more)
@@ -193,32 +220,71 @@ mod _ {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers �
       let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
       let address : (value s 2 + offset) % 2 ^ 64 ≡ place + offset = omega (is_place, may_read.is_low, is_early) in
       one_word (store_at log offset t) first aligned means usable
-        (inside place ((value s 2 + offset) % 2 ^ 64) offset (2 ^ log) address is_in may_write, refl, tt)
+        (inside place ((value s 2 + offset) % 2 ^ 64) offset (2 ^ log) address is_in may_write, refl, tt) tt
         (store-left place s bytes is_place (omega fits) log offset t given gives (omega (may_read.is_low, is_early)))
+        (rewrites-on {rest = rest} more others (omega aligned) (omega (fits, count)) is_place there)
+  rewrites-on {rest = rest} {s = s} {bytes = bytes} (pauses {words = words} means more) (then first others) aligned fits
+      is_place there =
+      let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+      one_word Instr.dmb_ishld first aligned means refl tt tt (barrier-left for_loads s bytes (omega fits))
         (rewrites-on {rest = rest} more others (omega aligned) (omega (fits, count)) is_place there)
   rewrites-on {rest = rest} {s = s} {bytes = bytes} (stores_unscaled {words = words} t given means usable gives more)
       (then first others) aligned fits is_place there =
       let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
       let address : (value s 2 + 28) % 2 ^ 64 ≡ place + 28 = omega (is_place, may_read.is_low) in
       one_word (store_unscaled 28 t) first aligned means usable
-        (inside place ((value s 2 + 28) % 2 ^ 64) 28 8 address omega may_write, refl, tt)
+        (inside place ((value s 2 + 28) % 2 ^ 64) 28 8 address omega may_write, refl, tt) tt
         (unscaled-left place s bytes is_place (omega fits) t given gives (omega may_read.is_low))
         (rewrites-on {rest = rest} more others (omega aligned) (omega (fits, count)) is_place there)
 
 -- ## The words for the status
 
+-- How many there are.
+abbrev status_count : ℕ
+status_count = cond ORDERS_LOADS 17 13
+
+few-words : (status_count ≡ 13 + 4 * barrier_count) × (barrier_count ≤ 1)
+few-words = (by ORDERS_LOADS, few-barriers)
+  where
+    by : (orders : Bool) → cond orders 17 13 ≡ 13 + 4 * cond orders 1 0
+    by true = refl
+    by false = refl
+
+-- With ordered loads, one behind each load.
+abbrev behind_load : List ℕ
+behind_load = barrier ORDERS_LOADS after_loads
+
 -- After the first, which skips the others if the call failed.
 abbrev changes : List ℕ
-changes = [
-  0xB940_1050, 0xB940_1451, 0xF940_0C59, 0xF940_105B, 0xF900_0851, 0xB900_1850, 0xF801_C059, 0xB900_245F, 0xF900_145B,
-  0xB900_3C5F, 0xF900_405F, 0xF900_445F
-]
+changes =
+    [ 0xB940_1050 ] ++ behind_load ++ [ 0xB940_1451 ] ++ behind_load ++ [ 0xF940_0C59 ] ++ behind_load
+    ++ [ 0xF940_105B ] ++ behind_load ++ [
+      0xF900_0851, 0xB900_1850, 0xF801_C059, 0xB900_245F, 0xF900_145B, 0xB900_3C5F, 0xF900_405F, 0xF900_445F
+    ]
+
+pauses-behind : {place : ℕ} {words : List ℕ} {s last : Registers} {bytes after : Bytes}
+    → Rewrites place words (past_barrier s) bytes last after
+    → Rewrites place (behind_load ++ words) s bytes last after
+unfolding decode decode_more decode_richer
+pauses-behind {place} {words} {s} {last} {bytes} {after} = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → Rewrites place words (cond orders (next s) s) bytes last after
+        → Rewrites place (barrier orders after_loads ++ words) s bytes last after
+    by true more = pauses refl more
+    by false more = more
+
+is-behind : {words : List ℕ} → IsBehind (behind_load ++ words)
+is-behind {words} = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → (orders ≡ false) ⊎ ((others : List ℕ) × (barrier orders after_loads ++ words ≡ after_loads ∷ others))
+    by true = inr (words, refl)
+    by false = inl refl
 
 -- X16, X17, X25 and X27 have what was read. No call's words need them again.
 abbrev read : (place : ℕ) → Bytes → Registers → Registers
 read place bytes s =
-    with_x 27 (load 8 (place + 32) bytes) (with_x 25 (load 8 (place + 24) bytes) (
-      with_x 17 (load 4 (place + 20) bytes) (with_x 16 (load 4 (place + 16) bytes) s)))
+    past_barrier (with_x 27 (load 8 (place + 32) bytes) (past_barrier (with_x 25 (load 8 (place + 24) bytes) (
+      past_barrier (with_x 17 (load 4 (place + 20) bytes) (past_barrier (with_x 16 (load 4 (place + 16) bytes) s)))))))
 
 abbrev past_stores : Registers → Registers
 past_stores s = next (next (next (next (next (next (next (next s)))))))
@@ -231,10 +297,10 @@ changing place bytes s =
     let count : load 4 (place + 20) bytes % 2 ^ 64 ≡ load 4 (place + 20) bytes = omega (load-small 4 (place + 20) bytes) in
     let owners : load 8 (place + 24) bytes % 2 ^ 64 ≡ load 8 (place + 24) bytes = omega (load-small 8 (place + 24) bytes) in
     let device : load 8 (place + 32) bytes % 2 ^ 64 ≡ load 8 (place + 32) bytes = omega (load-small 8 (place + 32) bytes) in
-    loads 2 16 16 refl refl refl omega omega (
-    loads 2 20 17 refl refl refl omega omega (
-    loads 3 24 25 refl refl refl omega omega (
-    loads 3 32 27 refl refl refl omega omega (
+    loads 2 16 16 refl refl refl omega omega is-behind (pauses-behind (
+    loads 2 20 17 refl refl refl omega omega is-behind (pauses-behind (
+    loads 3 24 25 refl refl refl omega omega is-behind (pauses-behind (
+    loads 3 32 27 refl refl refl omega omega is-behind (pauses-behind (
     stores 3 16 17 (load 4 (place + 20) bytes) refl refl count omega omega (
     stores 2 24 16 (load 4 (place + 16) bytes) refl refl mode omega omega (
     stores_unscaled 25 (load 8 (place + 24) bytes) refl refl owners (
@@ -243,10 +309,19 @@ changing place bytes s =
     stores 2 60 31 0 refl refl refl omega omega (
     stores 3 128 31 0 refl refl refl omega omega (
     stores 3 136 31 0 refl refl refl omega omega
-    stays)))))))))))
+    stays)))))))))))))))
+
+ends-at : (place : ℕ) (bytes : Bytes) (s : Registers)
+    → (past_stores (read place bytes s)).pc ≡ s.pc + 4 * (12 + 4 * barrier_count)
+ends-at place bytes s =
+    let one = with_x 16 (load 4 (place + 16) bytes) s in
+    let two = with_x 17 (load 4 (place + 20) bytes) (past_barrier one) in
+    let three = with_x 25 (load 8 (place + 24) bytes) (past_barrier two) in
+    let four = with_x 27 (load 8 (place + 32) bytes) (past_barrier three) in
+    omega (at-barrier one, at-barrier two, at-barrier three, at-barrier four)
 
 still-read : (answer left_number place : ℕ) (bytes : Bytes) (now : Registers)
-    → Still now (past_stores (read place bytes (next (answered answer left_number now))))
+    → Still now (past_stores (read place bytes (next (past_barrier (answered answer left_number now)))))
 still-read _ _ _ _ _ = record {
   x6 = refl;
   x7 = refl;
@@ -266,7 +341,7 @@ still-read _ _ _ _ _ = record {
 }
 
 still-skipped : (answer left_number address : ℕ) (now : Registers)
-    → Still now (with_pc address (answered answer left_number now))
+    → Still now (with_pc address (past_barrier (answered answer left_number now)))
 still-skipped _ _ _ _ = record {
   x6 = refl;
   x7 = refl;
@@ -287,9 +362,13 @@ still-skipped _ _ _ _ = record {
 
 -- `CBNZ X0`, to the word after the others
 abbrev skips : Instr
-skips = Instr.branch_nonzero 0 13
+skips = Instr.branch_nonzero 0 status_count
 
-skips-means : decode 0xB500_01A0 ≡ some skips
+full-means : decode after_all ≡ some Instr.dmb_ish
+unfolding decode decode_more
+full-means = refl
+
+skips-means : decode (cond ORDERS_LOADS 0xB500_0220 0xB500_01A0) ≡ some skips
 unfolding decode decode_more decode_richer
 skips-means = refl
 
@@ -298,14 +377,14 @@ goes-in : (s : Registers) (bytes : Bytes) → value s 0 ≡ 0 → s.pc + 4 < 2 ^
 goes-in s bytes is_zero low =
     let test : eqb (value s 0) 0 ≡ true = (eqb-eq-true_iff _ _).1 is_zero in
     let pc : (s.pc + 4) % 2 ^ 64 ≡ s.pc + 4 = omega low in
-    ap (λ is. cpu_at (with_pc (cond is (wrap (s.pc + 4)) (wrap (s.pc + 52))) s) bytes) test
+    ap (λ is. cpu_at (with_pc (cond is (wrap (s.pc + 4)) (wrap (s.pc + 4 * status_count))) s) bytes) test
     ∙ ap (λ a. cpu_at (with_pc a s) bytes) pc
 
-goes-past : (s : Registers) (bytes : Bytes) → eqb (value s 0) 0 ≡ false → s.pc + 52 < 2 ^ 64
-    → left skips (cpu_at s bytes) ≡ cpu_at (with_pc (s.pc + 52) s) bytes
+goes-past : (s : Registers) (bytes : Bytes) → eqb (value s 0) 0 ≡ false → s.pc + 4 * status_count < 2 ^ 64
+    → left skips (cpu_at s bytes) ≡ cpu_at (with_pc (s.pc + 4 * status_count) s) bytes
 goes-past s bytes test low =
-    let pc : (s.pc + 52) % 2 ^ 64 ≡ s.pc + 52 = omega low in
-    ap (λ is. cpu_at (with_pc (cond is (wrap (s.pc + 4)) (wrap (s.pc + 52))) s) bytes) test
+    let pc : (s.pc + 4 * status_count) % 2 ^ 64 ≡ s.pc + 4 * status_count = omega low in
+    ap (λ is. cpu_at (with_pc (cond is (wrap (s.pc + 4)) (wrap (s.pc + 4 * status_count))) s) bytes) test
     ∙ ap (λ a. cpu_at (with_pc a s) bytes) pc
 
 -- ## The two calls
@@ -343,76 +422,124 @@ mod _ {image : Image} {number : ℕ} {s now : Registers} {readable writable : �
   Resumed left_bytes after = Resumes (call number) s (from_bits i64 answer) after.registers × (after.bytes ≡ left_bytes)
 
   abbrev Goes : Bytes → Cpu Registers → Type 0
-  Goes left_bytes = Runs arm64_chip image (plain readable writable) (Resumed left_bytes)
+  Goes left_bytes = Runs ordered_chip image (plain readable writable) (Resumed left_bytes)
 
   rewrites-after : {own count : ℕ} (before : List ℕ)
       → IsThere image s.pc (call number)
-      → words_of_call number ≡ before ++ (status ++ leave)
-      → words_of_call number ≡ (before ++ status) ++ leave
-      → length (before ++ status) ≡ length before + 13
+      → words_of_call number ≡ before ++ (around_call ++ (status ++ leave))
+      → words_of_call number ≡ (before ++ (around_call ++ status)) ++ leave
+      → length (before ++ (around_call ++ status)) ≡ length before + barrier_count + status_count
       → length before ≡ count + 1
-      → s.pc + 4 * length before + 76 < 2 ^ 64
+      → s.pc + 4 * length before + 96 < 2 ^ 64
       → AtRequest own count s now
       → answer < 2 ^ 64
       → ((address : ℕ) → bytes address < 256)
       → (answer ≡ 0 → AllPass readable (range place 144) × AllPass writable (range place 144))
       → Goes (with_status answer place bytes) (cpu_at r bytes)
-  rewrites-after before there words words_too size_too size fits at is_word small may = by_answer (eqb answer 0) refl
+  rewrites-after before there words words_too size_too size fits at is_word small may =
+      past-first ORDERS_LOADS first_words (by_answer (eqb answer 0) refl)
     where
-      is_at : r.pc ≡ s.pc + 4 * length before
-      is_at = omega (at.is_at, size, fits)
+      first_at : r.pc ≡ s.pc + 4 * length before
+      first_at = omega (at.is_at, size, fits)
 
-      is_aligned : r.pc % 4 ≡ 0
-      is_aligned = omega (is_at, there.is_aligned)
-
-      its_words : HasWords image r.pc (status ++ leave)
-      its_words =
-          subst (λ a. HasWords image a (status ++ leave)) (sym is_at)
+      first_words : HasWords image r.pc (around_call ++ (status ++ leave))
+      first_words =
+          subst (λ a. HasWords image a (around_call ++ (status ++ leave))) (sym first_at)
             (words-after before (subst (λ list. HasWords image s.pc list) words (words-at number there)))
 
+      past-first : (orders : Bool) {left_bytes : Bytes}
+          → HasWords image r.pc (barrier orders after_all ++ (status ++ leave))
+          → Goes left_bytes (cpu_at (cond orders (next r) r) bytes)
+          → Goes left_bytes (cpu_at r bytes)
+      past-first true (then first _) goes =
+          ordered-step first (omega (first_at, there.is_aligned)) full-means refl tt tt
+            (subst⁻¹ (Goes _) (barrier-left for_all r bytes (omega (first_at, fits))) goes)
+      past-first false _ goes = goes
+
+      its_words : HasWords image (past_barrier r).pc (status ++ leave)
+      its_words = by ORDERS_LOADS first_words
+        where
+          by : (orders : Bool) → HasWords image r.pc (barrier orders after_all ++ (status ++ leave))
+              → HasWords image (cond orders (next r) r).pc (status ++ leave)
+          by true (then _ others) = others
+          by false all_words = all_words
+
+      is_at : (past_barrier r).pc ≡ s.pc + 4 * length before + 4 * barrier_count
+      is_at = omega (at-barrier r, first_at)
+
+      is_aligned : (past_barrier r).pc % 4 ≡ 0
+      is_aligned = omega (is_at, there.is_aligned)
+
       -- `last` stands at the first of the words that end every call.
-      ends_so : (last : Registers) (left_bytes : Bytes) → last.pc ≡ r.pc + 52 → Still now last → last.x 0 ≡ answer
+      ends_so : (last : Registers) (left_bytes : Bytes) → last.pc ≡ (past_barrier r).pc + 4 * status_count → Still now last
+          → last.x 0 ≡ answer
           → Goes left_bytes (cpu_at last left_bytes)
       ends_so last left_bytes is_last still gives =
           quietly-runs {readable = readable} {writable = writable} left_bytes
-            (resumes-after number (before ++ status) answer there words_too (omega (size_too, fits))
-              (omega (is_last, is_at, size_too)) at still gives is_word)
+            (resumes-after number (before ++ (around_call ++ status)) answer there words_too
+              (omega (size_too, few-barriers, few-words, fits)) (omega (is_last, is_at, size_too)) at still gives is_word)
 
-      succeeds : HasWords image r.pc (status ++ leave) → answer ≡ 0 → Goes (rewritten place bytes) (cpu_at r bytes)
+      succeeds : HasWords image (past_barrier r).pc (status ++ leave) → answer ≡ 0
+          → Goes (rewritten place bytes) (cpu_at (past_barrier r) bytes)
       succeeds (then first others) is_zero =
           let (may_read, may_write) = may is_zero in
-          let low : r.pc + 52 < 2 ^ 64 = omega (is_at, fits) in
+          let low : (past_barrier r).pc + 4 * status_count < 2 ^ 64 = omega (is_at, few-barriers, few-words, fits) in
           one_word {readable = readable} {writable = writable} {Then = Resumed (rewritten place bytes)} place may_read may_write
-            skips first is_aligned skips-means refl tt
-            (goes-in r bytes (ap (λ word. word % 2 ^ 64) is_zero) (omega low))
+            skips first is_aligned skips-means refl tt tt
+            (goes-in (past_barrier r) bytes (ap (λ word. word % 2 ^ 64) is_zero) (omega (few-words, low)))
             (rewrites-on {readable = readable} {writable = writable} {Then = Resumed (rewritten place bytes)} place may_read
-              may_write {rest = leave} (changing place bytes (next r)) others (omega is_aligned) (omega low) omega
-              (ends_so (past_stores (read place bytes (next r))) (rewritten place bytes) omega
+              may_write {rest = leave} (changing place bytes (next (past_barrier r))) others (omega is_aligned)
+              (omega (few-words, low)) omega
+              (ends_so (past_stores (read place bytes (next (past_barrier r)))) (rewritten place bytes)
+                (omega (ends-at place bytes (next (past_barrier r)), few-words))
                 (still-read answer left_number place bytes now) refl))
 
-      fails : HasWords image r.pc (status ++ leave) → eqb answer 0 ≡ false → Goes bytes (cpu_at r bytes)
+      fails : HasWords image (past_barrier r).pc (status ++ leave) → eqb answer 0 ≡ false
+          → Goes bytes (cpu_at (past_barrier r) bytes)
       fails (then first _) not_zero =
-          let low : r.pc + 52 < 2 ^ 64 = omega (is_at, fits) in
+          let low : (past_barrier r).pc + 4 * status_count < 2 ^ 64 = omega (is_at, few-barriers, few-words, fits) in
           let same : answer % 2 ^ 64 ≡ answer = omega is_word in
-          on (first_step first is_aligned skips-means refl tt
-            (subst⁻¹ (Goes bytes) (goes-past r bytes (ap (λ word. eqb word 0) same ∙ not_zero) low)
-              (ends_so (with_pc (r.pc + 52) r) bytes refl (still-skipped answer left_number (r.pc + 52) now) refl)))
+          ordered-step first is_aligned skips-means refl tt tt
+            (subst⁻¹ (Goes bytes) (goes-past (past_barrier r) bytes (ap (λ word. eqb word 0) same ∙ not_zero) low)
+              (ends_so (with_pc ((past_barrier r).pc + 4 * status_count) (past_barrier r)) bytes refl
+                (still-skipped answer left_number ((past_barrier r).pc + 4 * status_count) now) refl))
 
-      by_answer : (is : Bool) → eqb answer 0 ≡ is → Goes (with_status answer place bytes) (cpu_at r bytes)
+      by_answer : (is : Bool) → eqb answer 0 ≡ is → Goes (with_status answer place bytes) (cpu_at (past_barrier r) bytes)
       by_answer true so =
           let is_zero : answer ≡ 0 = (eqb-eq-true_iff _ _).0 so in
           let short : place + 144 < 2 ^ 64 = omega (may is_zero).0.is_low in
           let same : with_status answer place bytes ≡ rewritten place bytes =
               ap (λ is. cond is (written (status_of (bytes_at 128 place bytes)) place bytes) bytes) so
               ∙ status-written place bytes short small in
-          subst⁻¹ (λ left_bytes. Goes left_bytes (cpu_at r bytes)) same (succeeds its_words is_zero)
+          subst⁻¹ (λ left_bytes. Goes left_bytes (cpu_at (past_barrier r) bytes)) same (succeeds its_words is_zero)
       by_answer false so =
           let same : with_status answer place bytes ≡ bytes =
               ap (λ is. cond is (written (status_of (bytes_at 128 place bytes)) place bytes) bytes) so in
-          subst⁻¹ (λ left_bytes. Goes left_bytes (cpu_at r bytes)) same (fails its_words so)
+          subst⁻¹ (λ left_bytes. Goes left_bytes (cpu_at (past_barrier r) bytes)) same (fails its_words so)
 
 -- After Linux's answer to `fstat` or `newfstatat` the processor gets to the end of the call's words. It needs a right only to
 -- the status, and only if the call succeeded.
+pub comes-back-in-order : {image : Image} {number : ℕ} {s now : Registers} {readable writable : ℕ → Bool}
+    (answer left_number : ℕ) (bytes : Bytes)
+    → GivesStatus number
+    → IsThere image s.pc (call number) → s.pc + 160 < 2 ^ 64
+    → IsAsking number s now
+    → answer < 2 ^ 64
+    → ((address : ℕ) → bytes address < 256)
+    → (answer ≡ 0 → AllPass readable (range (value now 2) 144) × AllPass writable (range (value now 2) 144))
+    → Runs ordered_chip image (plain readable writable)
+        (λ after.
+          Resumes (call number) s (from_bits i64 answer) after.registers
+          × (after.bytes ≡ with_status answer (value now 2) bytes))
+        (cpu_at (answered answer left_number now) bytes)
+comes-back-in-order answer left_number bytes of_file there fits at is_word small may =
+    rewrites-after {number = 5} answer left_number bytes (enter ++ status_of_file ++ to_linux 80) there refl refl refl refl
+      (omega (few-barriers, fits)) at is_word small may
+comes-back-in-order answer left_number bytes of_path there fits at is_word small may =
+    rewrites-after {number = 262} answer left_number bytes (enter ++ status_of_path ++ to_linux 79) there refl refl refl refl
+      (omega (few-barriers, fits)) at is_word small may
+
+-- The same for one thread, which needs no order.
 pub comes-back-with-status : {image : Image} {number : ℕ} {s now : Registers} {readable writable : ℕ → Bool}
     (answer left_number : ℕ) (bytes : Bytes)
     → GivesStatus number
@@ -426,9 +553,5 @@ pub comes-back-with-status : {image : Image} {number : ℕ} {s now : Registers} 
           Resumes (call number) s (from_bits i64 answer) after.registers
           × (after.bytes ≡ with_status answer (value now 2) bytes))
         (cpu_at (answered answer left_number now) bytes)
-comes-back-with-status answer left_number bytes of_file there fits at is_word small may =
-    rewrites-after {number = 5} answer left_number bytes (enter ++ status_of_file ++ asking 80) there refl refl refl refl
-      (omega fits) at is_word small may
-comes-back-with-status answer left_number bytes of_path there fits at is_word small may =
-    rewrites-after {number = 262} answer left_number bytes (enter ++ status_of_path ++ asking 79) there refl refl refl refl
-      (omega fits) at is_word small may
+comes-back-with-status answer left_number bytes gives there fits at is_word small may =
+    without-barriers (comes-back-in-order answer left_number bytes gives there fits at is_word small may)

@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Which of the runtime's own words load, and what follows them.** `arm64_chip` lets these words load without any order, since
+-- one thread can't tell. Among other threads each such load needs a barrier as the next word, and `ordered_chip` asks for that.
+
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, access_of, execute
+from Arm64.State use Registers
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess, arm64_chip, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Lemmas.Bridge use has_bytes
+from Rattle.arm64_theory.specs.Lemmas.Raw use next_one
+from Rattle.arm64_theory.specs.Lemmas.Steps use is_allowed, is_next
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads
+from Rattle.assembler.specs.Follows use Chip, Runs, advances, arrives
+from RattleFunction.Processor use Cpu, Image, Rights, plain
+from std.Bool use false, false≢true, true
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, subst⁻¹, ◌≡◌
+
+-- An instruction that the processor runs without any rights has no access.
+pub no-access : (i : Instr) (s : Registers) (made : Option Access)
+    → has_bytes made
+    → MayAccess (plain (λ _. false) (λ _. false)) i s made
+    → made ≡ none
+no-access i s none _ _ = refl
+no-access i s (some (Access.reads address size)) one may = absurd (false≢true (may.0.each address omega (omega one)))
+no-access i s (some (Access.writes address size)) one may = absurd (false≢true (may.0.each address omega (omega one)))
+no-access i s (some (Access.updates address size)) one may = absurd may.0
+
+-- In a build whose loads are ordered, `DMB ISHLD` is the word behind a load.
+abbrev pub HasBarrier : Image → Registers → Option Access → Type 0
+HasBarrier image s (some (Access.reads _ _)) = (ORDERS_LOADS ≡ false) ⊎ HasWord image (s.pc + 4) after_loads
+HasBarrier _ _ _ = Unit
+
+abbrev pub ordered_chip : Chip
+ordered_chip = record arm64_chip {
+  MayRun = λ image rights cpu.
+      (i : Instr) × IsNext image cpu.registers i
+      × MayAccess rights i cpu.registers (access_of i cpu.registers)
+      × HasBarrier image cpu.registers (access_of i cpu.registers);
+}
+
+pub without-barriers : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {now : Cpu Registers}
+    → Runs ordered_chip image rights Then now
+    → Runs arm64_chip image rights Then now
+without-barriers (arrives there) = arrives there
+without-barriers (advances (i, next, allowed, _) after) =
+    advances (i, next, allowed) (λ last went. without-barriers (after last went))
+
+mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word : ℕ}
+    (has_word : HasWord image now.registers.pc word) (is_aligned : now.registers.pc % 4 ≡ 0)
+    (means : decode word ≡ some i) (is_usable : is_allowed i ≡ true) where
+  pub ordered-step : {Then : Cpu Registers → Type 0}
+      → MayAccess rights i now.registers (access_of i now.registers)
+      → HasBarrier image now.registers (access_of i now.registers)
+      → Runs ordered_chip image rights Then (cpu_of (execute i (machine_of now)))
+      → Runs ordered_chip image rights Then now
+  ordered-step {Then} allowed follows rest =
+      let next = is_next {registers = now.registers} has_word is_aligned means is_usable in
+      advances
+        (i, next, allowed, follows)
+        (λ after went.
+          subst⁻¹ (Runs ordered_chip image rights Then) (next_one {rights = rights} {now = now} next went) rest)

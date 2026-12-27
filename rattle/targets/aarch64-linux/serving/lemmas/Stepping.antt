@@ -14,15 +14,16 @@ from LinuxProcess.Process use
     has_tag, is_sure, machine_of, needs_more, overflow_word, panic_word, with_activity, with_number
 from MacosProcess.Calls use Reading
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess as ChipMayAccess, arm64_chip
-from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, has_bytes
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes
 from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.linux_kernel.specs.Lemmas.Ordered use no-access
 from Rattle.linux_serving.specs.Serving use Goes, Holds, OnlyRegisters
-from RattleFunction.Processor use Cpu, Image, plain
+from RattleFunction.Processor use Cpu, Image
 from native.Bool use leb-eq-true_iff, ltb-eq-true_iff
-from std.Bool use Bool, false, false≢true, not, true, ◌&&◌
+from std.Bool use Bool, false, not, true, ◌&&◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, none-ne-some, some, some-injective, some-ne-none
+from std.Option use none, none-ne-some, some, some-injective, some-ne-none
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- ## Words that the processor's model doesn't know
@@ -155,18 +156,6 @@ with_registers p s = record p { registers = s }
 -- What a process holds doesn't depend on its registers, or on what it is doing.
 pub still-holds : {image : Image} {p : Process} (s : Registers) → Holds image p → Holds image (with_registers p s)
 still-holds s holds = record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code }
-
--- An instruction that the processor runs without any rights has no access.
-no-access : (i : Instr) (s : Registers) (made : Option Arm64.Execute.Access)
-    → has_bytes made
-    → ChipMayAccess (plain (λ _. false) (λ _. false)) i s made
-    → made ≡ none
-no-access i s none _ _ = refl
-no-access i s (some (Arm64.Execute.Access.reads address size)) one may =
-    absurd (false≢true (may.0.each address omega (omega one)))
-no-access i s (some (Arm64.Execute.Access.writes address size)) one may =
-    absurd (false≢true (may.0.each address omega (omega one)))
-no-access i s (some (Arm64.Execute.Access.updates address size)) one may = absurd may.0
 
 no-need : (i : Instr) (s : Registers) → access_of i s ≡ none → needs_more i ≡ false
 no-need (Instr.ldapur size t n imm9) s never = absurd (some-ne-none _ never)

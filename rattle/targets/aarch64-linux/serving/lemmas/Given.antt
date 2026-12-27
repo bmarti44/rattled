@@ -14,7 +14,8 @@ from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Follows use AllPass, Runs
 from Rattle.linux_kernel.specs.Kernel use Resumes, call, service_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use Served, plain as as_plain
-from Rattle.linux_kernel.specs.Lemmas.Rewriting use GivesStatus, comes-back-with-status, gives-status
+from Rattle.linux_kernel.specs.Lemmas.Ordered use ordered_chip, without-barriers
+from Rattle.linux_kernel.specs.Lemmas.Rewriting use GivesStatus, comes-back-in-order, gives-status
 from Rattle.linux_kernel.specs.Lemmas.Rows use serves-row
 from Rattle.linux_kernel.specs.Services use argument, value
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, which
@@ -80,6 +81,37 @@ unfolding same
 is-at-place GivesStatus.of_file at is_place = at.is_asking.passes 2 omega ∙ some-injective _ _ is_place
 is-at-place GivesStatus.of_path at is_place = at.is_asking.passes 2 omega ∙ some-injective _ _ is_place
 
+-- Each load of these words has its barrier, where loads are ordered.
+pub translates-in-order : {image : Image} {number : ℕ} {before now : Registers} {answer left place : ℕ}
+    → (bytes : Bytes)
+    → AtCall image number before now
+    → status_place number before ≡ some place
+    → place + 144 ≤ user_end
+    → ((address : ℕ) → bytes address < 256)
+    → answer < 2 ^ 64
+    → Runs ordered_chip image (plain (in_range (range place 144)) (in_range (range place 144)))
+        (λ after.
+          Resumes (call number) before (from_bits i64 answer) after.registers
+          × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 place bytes)) place bytes) bytes))
+        (record { registers = answered now answer left; bytes = bytes })
+translates-in-order {image} {number} {before} {now} {answer} {left} {place} bytes at is_place low small is_word =
+    let gives = gives-status number (gives-one number before place is_place) in
+    let same_place : value now 2 ≡ place = is-at-place gives at is_place in
+    let part : Range = range place 144 in
+    let all_mine : AllPass (in_range part) part = record {
+      each = λ address above below. (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below);
+      is_low = low;
+    } in
+    let there : AllPass (in_range part) (range (value now 2) 144) =
+      subst (λ a. AllPass (in_range part) (range a 144)) (sym same_place) all_mine in
+    subst (λ a. Runs ordered_chip image (plain (in_range part) (in_range part))
+        (λ after.
+          Resumes (call number) before (from_bits i64 answer) after.registers
+          × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 a bytes)) a bytes) bytes))
+        (record { registers = answered now answer left; bytes = bytes })) same_place
+      (comes-back-in-order {readable = in_range part} {writable = in_range part} answer left bytes gives at.is_there at.fits
+        at.is_asking is_word small (λ _. (there, there)))
+
 translates : {image : Image} {number : ℕ} {before now : Registers} {answer left place : ℕ}
     → (bytes : Bytes)
     → AtCall image number before now
@@ -92,23 +124,7 @@ translates : {image : Image} {number : ℕ} {before now : Registers} {answer lef
           Resumes (call number) before (from_bits i64 answer) after.registers
           × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 place bytes)) place bytes) bytes))
         (record { registers = answered now answer left; bytes = bytes })
-translates {image} {number} {before} {now} {answer} {left} {place} bytes at is_place low small is_word =
-    let gives = gives-status number (gives-one number before place is_place) in
-    let same_place : value now 2 ≡ place = is-at-place gives at is_place in
-    let part : Range = range place 144 in
-    let all_mine : AllPass (in_range part) part = record {
-      each = λ address above below. (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below);
-      is_low = low;
-    } in
-    let there : AllPass (in_range part) (range (value now 2) 144) =
-      subst (λ a. AllPass (in_range part) (range a 144)) (sym same_place) all_mine in
-    subst (λ a. Runs arm64_chip image (plain (in_range part) (in_range part))
-        (λ after.
-          Resumes (call number) before (from_bits i64 answer) after.registers
-          × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 a bytes)) a bytes) bytes))
-        (record { registers = answered now answer left; bytes = bytes })) same_place
-      (comes-back-with-status {readable = in_range part} {writable = in_range part} answer left bytes gives at.is_there at.fits
-        at.is_asking is_word small (λ _. (there, there)))
+translates bytes at is_place low small is_word = without-barriers (translates-in-order bytes at is_place low small is_word)
 
 -- **The words of each call,** as a process runs them.
 pub words-run : {image : Image} → WordsRun image

@@ -4,15 +4,16 @@
 -- What the processor does with words that touch no memory, each of which goes on to the next. The words before a call's `svc`
 -- are such, and most of those after it.
 
-from Arm64.Decode use Instr, Logic, decode
+from Arm64.Decode use Instr, Logic, decode, decode_more
 from Arm64.Execute use Bytes, access_of, execute, invert, total, wrap
-from Arm64.Richer use Field, Richer
+from Arm64.Richer use Field, Richer, decode_richer
 from Arm64.RicherRuns use low, moved_field
 from Arm64.State use Registers, reg
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Raw use next_one
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, ends, is_allowed, is_next, then, word_at
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all, barrier
 from Rattle.assembler.specs.Follows use Quietly, settles, waits
 from Rattle.linux_kernel.specs.Services use value
 from RattleFunction.Processor use Cpu, Image, plain
@@ -52,6 +53,14 @@ lowered s = record s { sp = wrap (total (s.sp % 2 ^ 64) (invert 16) 1); pc = s.p
 abbrev pub raised : Registers → Registers
 raised s = record s { sp = wrap (total (s.sp % 2 ^ 64) 16 0); pc = s.pc + 4 }
 
+-- `SUB Xd, Xn, #count`
+abbrev pub lessened : (d n count : ℕ) → Registers → Registers
+lessened d n count s = with_x d (wrap (total (value s n) (invert count) 1)) s
+
+-- At the next word, with nothing changed.
+abbrev pub next : Registers → Registers
+next s = record s { pc = s.pc + 4 }
+
 lower-left : (s : Registers) (bytes : Bytes) → s.pc + 4 < 2 ^ 64
     → left (Instr.sub_sp 16) (cpu_at s bytes) ≡ cpu_at (lowered s) bytes
 lower-left s bytes fits =
@@ -71,6 +80,14 @@ move-left d m s general bytes fits =
     let word : reg s m ≡ value s m = ap (λ b. cond b 0 (value s m)) general in
     ap (λ w. cpu_at (record (with_x d w s) { pc = (s.pc + 4) % 2 ^ 64 }) bytes) (zero-bit_or (reg s m) ∙ word)
     ∙ ap (λ a. cpu_at (record (moved d m s) { pc = a }) bytes) next
+
+lessen-left : (d n count : ℕ) (s : Registers) → eqb n 31 ≡ false → (bytes : Bytes) → s.pc + 4 < 2 ^ 64
+    → left (Instr.sub_immediate d n count) (cpu_at s bytes) ≡ cpu_at (lessened d n count s) bytes
+lessen-left d n count s general bytes fits =
+    let next : (s.pc + 4) % 2 ^ 64 ≡ s.pc + 4 = omega fits in
+    let word : reg s n ≡ value s n = ap (λ b. cond b 0 (value s n)) general in
+    ap (λ w. cpu_at (record (with_x d (wrap (total w (invert count) 1)) s) { pc = (s.pc + 4) % 2 ^ 64 }) bytes) word
+    ∙ ap (λ a. cpu_at (record (lessened d n count s) { pc = a }) bytes) next
 
 number-left : (d word : ℕ) (s : Registers) (bytes : Bytes) → s.pc + 4 < 2 ^ 64
     → left (Instr.movz d word 0) (cpu_at s bytes) ≡ cpu_at (with_x d word s) bytes
@@ -92,6 +109,19 @@ field-left op immr imms d n word s gives bytes fits =
     let next : (s.pc + 4) % 2 ^ 64 ≡ s.pc + 4 = omega fits in
     ap (λ w. cpu_at (record (with_x d w s) { pc = (s.pc + 4) % 2 ^ 64 }) bytes) gives
     ∙ ap (λ a. cpu_at (record (with_x d word s) { pc = a }) bytes) next
+
+pub data IsBarrier : Instr → Type 0 where
+  for_all : IsBarrier Instr.dmb_ish
+  for_loads : IsBarrier Instr.dmb_ishld
+
+pub barrier-left : {i : Instr} → IsBarrier i → (s : Registers) (bytes : Bytes) → s.pc + 4 < 2 ^ 64
+    → left i (cpu_at s bytes) ≡ cpu_at (next s) bytes
+barrier-left for_all s bytes fits =
+    let on : (s.pc + 4) % 2 ^ 64 ≡ s.pc + 4 = omega fits in
+    ap (λ a. cpu_at (record s { pc = a }) bytes) on
+barrier-left for_loads s bytes fits =
+    let on : (s.pc + 4) % 2 ^ 64 ≡ s.pc + 4 = omega fits in
+    ap (λ a. cpu_at (record s { pc = a }) bytes) on
 
 -- ## One word
 
@@ -135,10 +165,21 @@ pub data Leads : List ℕ → Registers → Registers → Type 0 where
       → eqb m 31 ≡ false
       → Leads words (moved d m s) last
       → Leads (word ∷ words) s last
+  lessens : {word : ℕ} {words : List ℕ} {s last : Registers} (d n count : ℕ)
+      → decode word ≡ some (Instr.sub_immediate d n count)
+      → is_allowed (Instr.sub_immediate d n count) ≡ true
+      → eqb n 31 ≡ false
+      → Leads words (lessened d n count s) last
+      → Leads (word ∷ words) s last
   numbers : {word : ℕ} {words : List ℕ} {s last : Registers} (d own : ℕ)
       → decode word ≡ some (Instr.movz d own 0)
       → is_allowed (Instr.movz d own 0) ≡ true
       → Leads words (with_x d own s) last
+      → Leads (word ∷ words) s last
+  pauses : {word : ℕ} {words : List ℕ} {s last : Registers} {i : Instr}
+      → IsBarrier i
+      → decode word ≡ some i
+      → Leads words (next s) last
       → Leads (word ∷ words) s last
   -- `given` says in short what the register has then.
   fields : {word : ℕ} {words : List ℕ} {s last : Registers} (op : Field) (immr imms d n given : ℕ)
@@ -148,38 +189,104 @@ pub data Leads : List ℕ → Registers → Registers → Type 0 where
       → Leads words (with_x d given s) last
       → Leads (word ∷ words) s last
 
--- The processor gets from the first to the last, whatever words come next.
+-- The processor gets from the first to the last, whatever words come next, and goes on from there.
+pub leads-then : {image : Image} {Then : Registers → Type 0} {words rest : List ℕ} {s last : Registers}
+    → Leads words s last → HasWords image s.pc (words ++ rest)
+    → s.pc % 4 ≡ 0 → s.pc + 4 * length words < 2 ^ 64
+    → Quietly arm64_chip image Then last
+    → Quietly arm64_chip image Then s
+leads-then stays _ _ _ there = there
+leads-then {image} {Then} {rest = rest} {s = s} (lowers {words = words} means more) (then first others) aligned fits there =
+    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step (Instr.sub_sp 16) first aligned means refl refl (λ bytes. lower-left s bytes (omega fits))
+      (leads-then {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+leads-then {image} {Then} {rest = rest} {s = s} (raises {words = words} means more) (then first others) aligned fits there =
+    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step (Instr.add_sp 16) first aligned means refl refl (λ bytes. raise-left s bytes (omega fits))
+      (leads-then {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+leads-then {image} {Then} {rest = rest} {s = s} (moves {words = words} d m means usable general more) (then first others) aligned
+    fits there =
+    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step (Instr.logic Logic.orr d 31 m) first aligned means usable refl
+      (λ bytes. move-left d m s general bytes (omega fits))
+      (leads-then {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+leads-then {image} {Then} {rest = rest} {s = s} (lessens {words = words} d n count means usable general more)
+    (then first others) aligned fits there =
+    let size : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step (Instr.sub_immediate d n count) first aligned means usable refl
+      (λ bytes. lessen-left d n count s general bytes (omega fits))
+      (leads-then {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, size)) there)
+leads-then {image} {Then} {rest = rest} {s = s} (numbers {words = words} d own means usable more) (then first others) aligned fits
+    there =
+    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step (Instr.movz d own 0) first aligned means usable refl (λ bytes. number-left d own s bytes (omega fits))
+      (leads-then {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+leads-then {image} {Then} {rest = rest} {s = s} (fields {words = words} op immr imms d n given means usable gives more)
+    (then first others) aligned fits there =
+    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step (Instr.richer (Richer.field true op immr imms d n)) first aligned means usable refl
+      (λ bytes. field-left op immr imms d n given s gives bytes (omega fits))
+      (leads-then {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+leads-then {image} {Then} {rest = rest} {s = s} (pauses {words = words} for_all means more) (then first others) aligned
+    fits there =
+    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step Instr.dmb_ish first aligned means refl refl (λ bytes. barrier-left for_all s bytes (omega fits))
+      (leads-then {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+leads-then {image} {Then} {rest = rest} {s = s} (pauses {words = words} for_loads means more) (then first others) aligned
+    fits there =
+    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
+    quiet-step Instr.dmb_ishld first aligned means refl refl (λ bytes. barrier-left for_loads s bytes (omega fits))
+      (leads-then {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+
 pub leads-on : {image : Image} {Then : Registers → Type 0} {words rest : List ℕ} {s last : Registers}
     → Leads words s last → HasWords image s.pc (words ++ rest)
     → s.pc % 4 ≡ 0 → s.pc + 4 * length words < 2 ^ 64
     → Then last
     → Quietly arm64_chip image Then s
-leads-on stays _ _ _ there = settles there
-leads-on {image} {Then} {rest = rest} {s = s} (lowers {words = words} means more) (then first others) aligned fits there =
-    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
-    quiet-step (Instr.sub_sp 16) first aligned means refl refl (λ bytes. lower-left s bytes (omega fits))
-      (leads-on {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
-leads-on {image} {Then} {rest = rest} {s = s} (raises {words = words} means more) (then first others) aligned fits there =
-    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
-    quiet-step (Instr.add_sp 16) first aligned means refl refl (λ bytes. raise-left s bytes (omega fits))
-      (leads-on {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
-leads-on {image} {Then} {rest = rest} {s = s} (moves {words = words} d m means usable general more) (then first others) aligned
-    fits there =
-    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
-    quiet-step (Instr.logic Logic.orr d 31 m) first aligned means usable refl
-      (λ bytes. move-left d m s general bytes (omega fits))
-      (leads-on {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
-leads-on {image} {Then} {rest = rest} {s = s} (numbers {words = words} d own means usable more) (then first others) aligned fits
-    there =
-    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
-    quiet-step (Instr.movz d own 0) first aligned means usable refl (λ bytes. number-left d own s bytes (omega fits))
-      (leads-on {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
-leads-on {image} {Then} {rest = rest} {s = s} (fields {words = words} op immr imms d n given means usable gives more)
-    (then first others) aligned fits there =
-    let count : s.pc + 4 * suc (length words) ≡ s.pc + 4 + 4 * length words = omega in
-    quiet-step (Instr.richer (Richer.field true op immr imms d n)) first aligned means usable refl
-      (λ bytes. field-left op immr imms d n given s gives bytes (omega fits))
-      (leads-on {image = image} {Then = Then} {rest = rest} more others (omega aligned) (omega (fits, count)) there)
+leads-on {rest = rest} leads there aligned fits here = leads-then {rest = rest} leads there aligned fits (settles here)
+
+-- ## A barrier that only a compiler with ordered loads writes
+
+-- What it leaves.
+abbrev pub past_barrier : Registers → Registers
+past_barrier s = cond ORDERS_LOADS (next s) s
+
+-- How many words it takes.
+abbrev pub barrier_count : ℕ
+barrier_count = cond ORDERS_LOADS 1 0
+
+pub few-barriers : barrier_count ≤ 1
+few-barriers = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → cond orders 1 0 ≤ 1
+    by true = omega
+    by false = omega
+
+pub at-barrier : (s : Registers) → (past_barrier s).pc ≡ s.pc + 4 * barrier_count
+at-barrier s = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → (cond orders (next s) s).pc ≡ s.pc + 4 * cond orders 1 0
+    by true = omega
+    by false = omega
+
+-- The one right before a call's `svc`, and the one right behind it.
+abbrev pub around_call : List ℕ
+around_call = barrier ORDERS_LOADS after_all
+
+pub is-one-word : length around_call ≤ 1
+is-one-word = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → length (barrier orders after_all) ≤ 1
+    by true = omega
+    by false = omega
+
+pub pauses-at-call : (s : Registers) → Leads around_call s (past_barrier s)
+unfolding decode decode_more decode_richer
+pauses-at-call s = by ORDERS_LOADS
+  where
+    by : (orders : Bool) → Leads (barrier orders after_all) s (cond orders (next s) s)
+    by true = pauses for_all refl stays
+    by false = stays
 
 -- ## Where the words are
 

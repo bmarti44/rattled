@@ -17,6 +17,7 @@ from Rattle.linux_kernel.specs.Transfers use transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Fills use are-low, filled-bytes, filled-is, filled_with-outside, fits-both
 from Rattle.linux_serving.specs.Lemmas.Status use carries-on, fills-of-file, fills-of-path, is-shown
 from Rattle.linux_serving.specs.Lemmas.Stepping use not-running, quietly-goes, still-holds, weaken-goes, with_registers
+from Rattle.linux_serving.specs.Lemmas.Transfers use finds_in
 from Rattle.linux_serving.specs.Serving use
     CanLend, Goes, GoesOn, Holds, IsReplied, OnlyRegisters, OnlyWrites, TakesTheReply, WordsRun, answered, form_of,
     status_place
@@ -29,7 +30,7 @@ from RattleLanguage.Proofs.Value use fits-from_bits
 from RattleLanguage.Value use fits, from_bits
 from RattleTarget.Target use user_end
 from RattleThreads.Kernel use
-    Service, Transfer, filled_with, finds_transfer, fits_buffers, in_ranges, request_for, sent_from
+    Transfer, filled_with, finds_transfer, fits_buffers, in_ranges, request_for, sent_from
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -75,19 +76,14 @@ wrote-same number answer received wrote no_status it =
         (λ is. let same_lists : wrote ≡ received = rw (not_257, is) at it in same_lists)
         (λ not_293. let same_lists : wrote ≡ received = rw (not_257, not_293, no_status) at it in same_lists))
 
--- What the service finds is what the call's row asks.
-abbrev finds_in : Service → Bytes → Option Transfer
-finds_in (finds_transfer find) = find
-finds_in _ = λ _. none
-
 -- Where the status goes, and that it is all that the call fills.
-record IsStatus (number : ℕ) (s : Registers) (it : Transfer) : Type 0 where
-  place : ℕ
-  is_place : status_place number s ≡ some place
-  fills : it.filled ≡ [ range place 144 ]
-  has_form : form_of number ≡ Form.gives_status
+pub record IsStatus (number : ℕ) (s : Registers) (it : Transfer) : Type 0 where
+  pub place : ℕ
+  pub is_place : status_place number s ≡ some place
+  pub fills : it.filled ≡ [ range place 144 ]
+  pub has_form : form_of number ≡ Form.gives_status
 
-is-status : {image : Image} (number : ℕ) (s : Registers) (bytes : Bytes) {find : Bytes → Option Transfer} {it : Transfer}
+pub is-status : {image : Image} (number : ℕ) (s : Registers) (bytes : Bytes) {find : Bytes → Option Transfer} {it : Transfer}
     → service_of image (call number) s ≡ some (finds_transfer find)
     → find bytes ≡ some it
     → eqb number 5 || eqb number 262 ≡ true
@@ -282,12 +278,16 @@ mod _ {image : Image} (words : WordsRun image) (plainly : ORDERS_LOADS ≡ false
              subst⁻¹ (λ n. Resumes (call number) p.registers n f.registers) reaches.result resumes))
           goes)
 
+    -- Whether it gives a status is known from the request. Among threads the memory may be another by now.
+    pub replies-as-asked : (eqb number 5 || eqb number 262 ≡ true → IsStatus number p.registers lends.transfer)
+        → IsReplied words number p lends.transfer waiting q
+    replies-as-asked status =
+        cond-split (eqb number 5 || eqb number 262) (λ gives_one. status-reply (status gives_one)) plain-reply
+
     pub with-reply : service_of image (call number) p.registers ≡ some (finds_transfer find)
         → IsReplied words number p lends.transfer waiting q
     with-reply is_service =
-        cond-split (eqb number 5 || eqb number 262)
-          (λ gives_one. status-reply (is-status {image = image} number p.registers p.bytes is_service lends.is_found gives_one))
-          plain-reply
+        replies-as-asked (is-status {image = image} number p.registers p.bytes is_service lends.is_found)
 
 -- What the process waits for.
 abbrev asked_in : Activity → Option Asked
