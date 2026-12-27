@@ -1,0 +1,257 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How Linux starts an executable, as far as our files need. **This file is trusted.**
+--
+-- It describes that for the files that `compiler/backend/link` writes for ARM64, and only for those: seven program headers in
+-- one order, of which three are loaded, and no loader named. Any other file is refused here, which isn't to say that Linux
+-- refuses it, so a theorem that rests on this is about such files. Written from `fs/binfmt_elf.c` of Linux 6.18.
+--
+-- **Assumed**, here and in the definitions that this names:
+-- - Linux has pages of 4 KiB, and gives no address from 2^48 on. One that was built with CONFIG_ARM64_FORCE_52BIT does.
+-- - Linux doesn't run out of memory for its own tables in the middle of a call. If it does, it can fail to copy to or from a
+--   page that has the right for that, and a `mremap` can leave the old pages in place.
+-- - In a call of the runtime's own, Linux can get the memory behind each page of a buffer that the process may use, and
+--   finishes the copy to or from it. That holds also right after it grew the stack to there.
+-- - The file stays as it is while the process runs, since Linux reads its pages as they are needed.
+-- - The process has one thread. No debugger or other process changes it, and it has no special file open, such as
+--   `/proc/self/mem`, by which it could change itself.
+-- - The processor has LSE and FlagM, and floating point works as Arm's default has it (FPCR is 0). A proved program doesn't
+--   check the processor.
+-- - No filter (seccomp) changes what a call does or answers.
+-- - Of the pages that Linux adds, such as the vDSO's, nothing is described but that they are there.
+--
+-- **A death by a signal that the program or a limit causes counts as killed from outside**, so only what the process showed up
+-- to then is covered: SIGXFSZ at the largest size of a file, SIGXCPU at the most time, or one that it sends itself with
+-- `pidfd_send_signal`. A panic, an overflow and a write to a closed pipe are described.
+
+from LinuxProcess.Process use Activity, Process, Rights, page_bytes, pages_for, read_write
+from Arm64.Execute use Bytes, load
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLinuxInputs.Inputs use is_string
+from RattleTarget.Target use user_end
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## Reading the file
+
+abbrev pub File : Type 0
+File = List ℕ
+
+abbrev pub byte_at : File → ℕ → ℕ
+byte_at file at = get_or file at 0 % 256
+
+unfoldable pub number_at : (size : ℕ) → File → (at : ℕ) → ℕ
+number_at zero _ _ = 0
+number_at (suc size) file at = byte_at file at + 256 * number_at size file (at + 1)
+
+pub record Segment : Type 0 where
+  pub address : ℕ  -- from the file's first byte in memory
+  pub size : ℕ
+  pub stored : ℕ  -- bytes from the file, at the same place there; the rest of `size` is zeros
+  pub align : ℕ
+
+-- Program header `index`, if it has this type and these rights, and lies at the same place in the file and in memory.
+abbrev pub segment_at : File → (index type rights : ℕ) → Option Segment
+segment_at file index type rights =
+    let at = 64 + 56 * index in
+    cond (eqb (number_at 4 file at) type && eqb (number_at 4 file (at + 4)) rights
+        && eqb (number_at 8 file (at + 8)) (number_at 8 file (at + 16)))
+      (some (record {
+        address = number_at 8 file (at + 16);
+        size = number_at 8 file (at + 40);
+        stored = number_at 8 file (at + 32);
+        align = number_at 8 file (at + 48);
+      }))
+      none
+
+abbrev pub is_there : Option Segment → Bool
+is_there it = elim it [ some _ ↦ true | none ↦ false ]
+
+-- 64 bits, little-endian, ELF's version 1 and System V's rules; movable (3), for ARM64 (183); the program headers right after
+-- this one, no flags, and the sizes of both headers; and seven of them.
+abbrev pub has_header : File → Bool
+has_header file =
+    leb (64 + 7 * 56) (length file)
+    && eqb (number_at 8 file 0) 0x0001_0102_464C_457F && eqb (number_at 8 file 8) 0
+    && eqb (number_at 8 file 16) 0x0000_0001_00B7_0003
+    && eqb (number_at 8 file 32) 64
+    && eqb (number_at 8 file 48) 0x0038_0040_0000_0000
+    && eqb (number_at 2 file 56) 7
+
+-- Those that aren't loaded: where the headers are (6), the dynamic table (2) and a note (4), which Linux doesn't look at, and
+-- a stack that can't be run.
+abbrev pub has_others : File → Bool
+has_others file =
+    is_there (segment_at file 0 6 4) && is_there (segment_at file 4 2 4)
+    && is_there (segment_at file 5 0x6474_E551 6) && is_there (segment_at file 6 4 4)
+
+pub record Executable : Type 0 where
+  pub constants : Segment  -- to read, with the headers in its first page
+  pub code : Segment  -- to read and run
+  pub variables : Segment  -- to read and write
+  pub entry : ℕ
+
+-- Where its last page ends, from the file's first byte in memory.
+abbrev pub end_of : Executable → ℕ
+end_of it = it.variables.address + pages_for it.variables.size * page_bytes
+
+-- More than the linker lets the pages and the alignment take together (`Sizes::with` in `compiler/backend/link`). So there is
+-- always a place for them (`Fits`).
+abbrev pub largest_executable : ℕ
+largest_executable = 2 ^ 43
+
+-- The three follow each other from 0, each from a whole page on. Only the last one ends in zeros. It has whole pages in the file,
+-- since the rest of a page isn't sure to be zeros past the file's end. The first one's alignment is the program's, and a power
+-- of two. The entry is the address of an instruction in the code.
+abbrev pub are_laid_out : File → Executable → Bool
+are_laid_out file it =
+    eqb it.constants.address 0 && eqb it.code.address it.constants.size
+    && eqb it.variables.address (it.code.address + it.code.size)
+    && eqb (it.constants.size % page_bytes) 0 && eqb (it.code.size % page_bytes) 0
+    && ltb 0 it.constants.size && ltb 0 it.code.size && ltb 0 it.variables.size
+    && eqb it.constants.stored it.constants.size && eqb it.code.stored it.code.size
+    && leb it.variables.stored it.variables.size && eqb (it.variables.stored % page_bytes) 0
+    && leb (it.variables.address + it.variables.stored) (length file)
+    && eqb (it.constants.align % page_bytes) 0 && eqb (2 ^ 63 % it.constants.align) 0 && ltb 0 it.constants.align
+    && eqb it.code.align page_bytes && eqb it.variables.align page_bytes
+    && leb (end_of it + it.constants.align) largest_executable
+    && eqb (it.entry % 4) 0 && leb it.code.address it.entry && ltb it.entry (it.code.address + it.code.size)
+
+abbrev pub executable_of : File → Option Executable
+executable_of file =
+    elim (segment_at file 1 1 4) [
+      | none ↦ none
+      | some constants ↦
+          elim (segment_at file 2 1 5) [
+            | none ↦ none
+            | some code ↦
+                elim (segment_at file 3 1 6) [
+                  | none ↦ none
+                  | some variables ↦
+                      let it : Executable = record {
+                        constants = constants;
+                        code = code;
+                        variables = variables;
+                        entry = number_at 8 file 24;
+                      } in
+                      cond (has_header file && has_others file && are_laid_out file it) (some it) none
+                ]
+          ]
+    ]
+
+-- ## The start
+
+pub record Launch : Type 0 where
+  pub path : List ℕ  -- the name by which it was started (`AT_EXECFN`), without the zero that ends it
+  pub arguments : List (List ℕ)
+  pub environment : List (List ℕ)
+  pub stack_limit : ℕ × ℕ  -- RLIMIT_STACK
+
+-- The most that counts as a stack's size, as on x86-64.
+abbrev pub largest_stack : ℕ
+largest_stack = (2 ^ 47 - 4096) / 6
+
+-- A segment's place in memory. Its pages have its rights, and its bytes are the file's, and then zeros to the end of the last
+-- page (`elf_load`).
+pub record Places (file : File) (base : ℕ) (p : Process) (rights : Rights) (it : Segment) : Type 0 where
+  pub pages : (page : ℕ)
+      → page < pages_for it.size
+      → p.pages ((base + it.address) / page_bytes + page) ≡ some rights
+  pub bytes : (i : ℕ)
+      → i < pages_for it.size * page_bytes
+      → p.bytes (base + it.address + i)
+          ≡ cond (ltb i it.stored) (byte_at file (it.address + i)) 0
+
+-- A string at `at`: its bytes, none of them zero, and then a zero.
+abbrev pub HoldsString : Bytes → (at : ℕ) → List ℕ → Type 0
+HoldsString bytes at string =
+    (is_string string ≡ true)
+    × ((i : ℕ) → i < length string → bytes (at + i) ≡ get_or string i 0)
+    × (bytes (at + length string) ≡ 0)
+
+-- A list at `at` of the address of each string, 8 bytes each, and then 0. The strings lie one after the other, from `from` up to
+-- `to`.
+pub data HoldsStrings (bytes : Bytes) (to : ℕ) : (at from : ℕ) → List (List ℕ) → Type 0 where
+  ends : {at : ℕ} → load 8 at bytes ≡ 0 → HoldsStrings bytes to at to []
+  next : {at from : ℕ} {string : List ℕ} {rest : List (List ℕ)}
+      → load 8 at bytes ≡ from
+      → HoldsString bytes from string
+      → HoldsStrings bytes to (at + 8) (from + length string + 1) rest
+      → HoldsStrings bytes to at from (string ∷ rest)
+
+-- What is on the stack at the start, from SP up: the number of arguments, their addresses, those of the environment, what Linux
+-- tells the program (which nothing here uses), and then all strings, with the path last (`create_elf_tables`, and
+-- `do_execveat_common` in `fs/exec.c`).
+pub record HoldsInputs (launch : Launch) (p : Process) (stack_top : ℕ) : Type 0 where
+  pub count : load 8 p.registers.sp p.bytes ≡ length launch.arguments
+  pub has_name : 0 < length launch.arguments  -- since 5.18 and 5.15.33, Linux adds an empty one if there is none
+  pub strings : ℕ  -- where they start
+  pub environment_strings : ℕ
+  pub path : ℕ
+  pub arguments : HoldsStrings p.bytes environment_strings (p.registers.sp + 8) strings launch.arguments
+  pub environment :
+      HoldsStrings p.bytes path (p.registers.sp + 8 + 8 * (length launch.arguments + 1)) environment_strings
+        launch.environment
+  pub is_path : HoldsString p.bytes path launch.path
+  pub lists_end :
+      p.registers.sp + 8 + 8 * (length launch.arguments + 1) + 8 * (length launch.environment + 1) ≤ strings
+  -- Linux puts 8 bytes above the path (`create_init_stack_vma` in `mm/vma_exec.c`), so the path's zero isn't the last byte
+  -- of a stack that ends at 2^48. This leaves room for more.
+  pub path_ends : (path + length launch.path + 1 < stack_top) × (stack_top ≤ path + length launch.path + 1 + page_bytes)
+
+-- The process at its first instruction.
+pub record Starts (file : File) (launch : Launch) (p : Process) : Type 0 where
+  pub executable : Executable
+  pub parses : executable_of file ≡ some executable
+  -- Where the file's first byte is. Linux picks it, as a multiple of the largest alignment (since Linux 6.11).
+  -- An older one may not, for an alignment of more than a page, and then nothing is claimed.
+  pub base : ℕ
+  pub is_aligned : (base % page_bytes ≡ 0) × (base % executable.constants.align ≡ 0)
+  pub is_above_null : page_bytes ≤ base
+  pub end : ℕ
+  pub is_end : end ≡ base + end_of executable
+  pub fits : end ≤ user_end
+  pub constants : Places file base p (record { read = true; write = false; execute = false }) executable.constants
+  pub code : Places file base p (record { read = true; write = false; execute = true }) executable.code
+  pub variables : Places file base p read_write executable.variables
+  pub entry : p.registers.pc ≡ base + executable.entry
+  -- Memory holds bytes. **Assumed**, as of any machine.
+  pub holds_bytes : (address : ℕ) → p.bytes address < 256
+  pub system_apart : (page : ℕ) → p.system page ≡ true → p.pages page ≡ none
+  -- The stack is one region, to read and write, and SP is in it. It has whole pages.
+  pub stack_top : ℕ
+  pub has_pages : (p.stack_start % page_bytes ≡ 0) × (stack_top % page_bytes ≡ 0)
+  pub has_stack : (p.stack_start ≤ p.registers.sp) × (p.registers.sp < stack_top) × (stack_top ≤ user_end)
+  pub is_stack : (page : ℕ)
+      → p.stack_start / page_bytes ≤ page
+      → page < stack_top / page_bytes
+      → p.pages page ≡ some read_write
+  pub stack_aligned : p.registers.sp % 16 ≡ 0
+  -- Our file asks for no interpreter, so Linux lets `mmap` choose its place, and rounds down if it aligns that afterwards
+  -- (`load_elf_binary` in `fs/binfmt_elf.c`). With the usual layouts there is enough room for it below the stack
+  -- (`arch_pick_mmap_layout` in `mm/util.c`, and `generic_get_unmapped_area` and `generic_get_unmapped_area_topdown` in
+  -- `mm/mmap.c`). **With a guard below the stack (`stack_guard_gap`), or a lowest address (`vm.mmap_min_addr`), of many
+  -- terabytes this can fail,** and then nothing is claimed.
+  pub stack_is_above : end ≤ p.stack_start
+  -- Below it nothing is in use, as far down as the limit lets it grow, or `largest_stack`. With a limit Linux keeps mappings
+  -- further away than that, or than 5/6 of all addresses. With none it puts them from 1/4 of all addresses up (`mmap_base`
+  -- and `arch_pick_mmap_layout` in `mm/util.c`). **On a kernel with addresses of only 39 bits** that isn't as much, so with a
+  -- large limit, or none, this and `is_high` can fail there, and then nothing is claimed.
+  pub has_room : (page : ℕ)
+      → page < p.stack_start / page_bytes
+      → stack_top ≤ page * page_bytes + min launch.stack_limit.0 largest_stack
+      → (p.pages page ≡ none) × (p.system page ≡ false)
+  -- So much fits below its top. Otherwise the runtime, which asks for it, could ask for address 0.
+  pub is_high : min launch.stack_limit.0 largest_stack ≤ stack_top
+  pub inputs : HoldsInputs launch p stack_top
+  pub has_limit : (p.stack_limit ≡ launch.stack_limit)
+      × (launch.stack_limit.0 < 2 ^ 64) × (launch.stack_limit.1 < 2 ^ 64)
+  -- Nothing is said of `ignores_broken_pipes`, since whoever starts the process may have set it.
+  pub is_new : (p.activity ≡ Activity.running) × (p.killed ≡ false) × (p.trace ≡ [])
+      × (p.mapped ≡ 0) × (p.unmappings ≡ 0) × (p.refused ≡ [])
+      × ((page : ℕ) → p.can_unmap page ≡ false)

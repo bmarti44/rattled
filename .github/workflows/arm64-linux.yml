@@ -84,6 +84,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: rattle
         run: '"$TESTS"/starting.py "bazel-bin/$TESTS/hello/hello.baseline"'
+      - name: Compare a process at its start with the model
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: targets/os/linux/process/tests/start.py "bazel-bin/$TESTS/hello/hello.baseline"
 
   tests:
     needs: compiler

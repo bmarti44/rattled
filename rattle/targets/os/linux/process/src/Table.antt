@@ -1,0 +1,107 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which request of ARM64 Linux is which of MIR's calls. **This file is trusted.**
+--
+-- MIR names the calls of x86-64 Linux, and `logic/linux/calls` says what each means. ARM64's kernel has other numbers for
+-- them, and for four calls other bits or another structure. Each row was compared in the sources of Linux 6.18, as
+-- `aarch64-linux/runtime/src/kernel.rt` says.
+--
+-- A call that isn't here isn't described, so a program that reaches one has no theorem:
+-- - those with a list of buffers: `readv`, `writev`, `preadv`, `pwritev`, `preadv2`, `pwritev2`, `sendmsg` and `recvmsg`
+-- - `getxattrat` and `setxattrat`, whose structure has an address in it. Only std's raw functions of these names use them
+-- - `poll`, `dup2`, `open`, `lstat`, `readlink`, `mkdir`, `chmod`, `chown`, `lchown`, `rmdir` and `symlink`, which ARM64 has
+--   only as another call with more arguments
+-- - `start_process`
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Prim.Native.String use String
+from native.List use drop, replicate, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+
+pub data Form : Type 0 where
+  plain : Form
+  -- The argument at this place has a file's flags.
+  opens : (index : ℕ) → Form
+  -- It fills in a `struct stat`.
+  gives_status : Form
+
+pub record Row : Type 0 where
+  pub name : String  -- MIR's
+  pub number : ℕ  -- ARM64's
+  pub form : Form
+
+-- Those that differ only in their number. MIR's `ppoll` has no signal mask, and then Linux doesn't look at the mask's size.
+abbrev pub plain_rows : List (String × ℕ)
+plain_rows = [
+  ("read", 63), ("write", 64), ("close", 57), ("close_range_cloexec", 436), ("lseek", 62), ("pread64", 67),
+  ("pwrite64", 68), ("copy_file_range", 285), ("statx", 291), ("readlinkat", 78), ("getcwd", 17), ("getdents64", 61),
+  ("mkdirat", 34), ("unlinkat", 35), ("linkat", 37), ("symlinkat", 36), ("renameat2", 276), ("ftruncate", 46),
+  ("fchmod", 52), ("fchmodat", 53), ("fchown", 55), ("fchownat", 54), ("utimensat", 88), ("fsync", 82),
+  ("fdatasync", 83), ("chdir", 49), ("flock", 32),
+  ("fcntl_dupfd_cloexec", 25), ("ioctl_tcgets", 29), ("ioctl_fionread", 29), ("ioctl_fionbio", 29),
+  ("ioctl_tiocoutq", 29), ("rt_sigprocmask_block", 135), ("signalfd4", 74), ("socket", 198),
+  ("socketpair", 199), ("bind", 200), ("listen", 201), ("connect", 203), ("accept", 202), ("accept4", 242),
+  ("accept4_no_address", 242), ("getsockname", 204), ("getpeername", 205), ("sendto", 206), ("recvfrom", 207),
+  ("recvfrom_no_address", 207), ("shutdown", 210), ("setsockopt_reuseaddr", 208), ("setsockopt_broadcast", 208),
+  ("setsockopt_keepalive", 208), ("setsockopt_rcvtimeo", 208), ("setsockopt_sndtimeo", 208),
+  ("setsockopt_nodelay", 208), ("setsockopt_sndbuf", 208), ("setsockopt_rcvbuf", 208),
+  ("setsockopt_reuseport", 208), ("setsockopt_keepidle", 208), ("setsockopt_keepintvl", 208),
+  ("setsockopt_keepcnt", 208), ("setsockopt_quickack", 208), ("setsockopt_user_timeout", 208),
+  ("setsockopt_rto_max_ms", 208), ("setsockopt_rto_min_us", 208), ("setsockopt_ip_ttl", 208),
+  ("setsockopt_ip_multicast_ttl", 208), ("setsockopt_ip_multicast_loop", 208),
+  ("setsockopt_ip_add_membership", 208), ("setsockopt_ip_drop_membership", 208),
+  ("setsockopt_ipv6_unicast_hops", 208), ("setsockopt_ipv6_multicast_hops", 208),
+  ("setsockopt_ipv6_multicast_loop", 208), ("setsockopt_ipv6_add_membership", 208),
+  ("setsockopt_ipv6_drop_membership", 208), ("setsockopt_ipv6_v6only", 208), ("setsockopt_linger", 208),
+  ("getsockopt_reuseaddr", 209), ("getsockopt_type", 209), ("getsockopt_error", 209),
+  ("getsockopt_broadcast", 209), ("getsockopt_keepalive", 209), ("getsockopt_peercred", 209),
+  ("getsockopt_rcvtimeo", 209), ("getsockopt_sndtimeo", 209), ("getsockopt_nodelay", 209),
+  ("getsockopt_sndbuf", 209), ("getsockopt_rcvbuf", 209), ("getsockopt_linger", 209),
+  ("getsockopt_reuseport", 209), ("getsockopt_keepidle", 209), ("getsockopt_keepintvl", 209),
+  ("getsockopt_keepcnt", 209), ("getsockopt_tcp_info", 209), ("getsockopt_quickack", 209),
+  ("getsockopt_user_timeout", 209), ("getsockopt_rto_max_ms", 209), ("getsockopt_rto_min_us", 209),
+  ("getsockopt_ip_ttl", 209), ("getsockopt_ip_multicast_ttl", 209), ("getsockopt_ip_multicast_loop", 209),
+  ("getsockopt_ipv6_unicast_hops", 209), ("getsockopt_ipv6_multicast_hops", 209),
+  ("getsockopt_ipv6_multicast_loop", 209), ("getsockopt_ipv6_v6only", 209), ("ppoll", 73), ("getrandom", 278),
+  ("clock_gettime", 113), ("nanosleep", 101), ("clock_nanosleep", 115), ("getuid", 174), ("getpid", 172),
+  ("gettid", 178), ("prctl_get_name", 167), ("prctl_set_name", 167), ("sched_getattr", 275),
+  ("sched_getaffinity", 123), ("waitid", 95), ("pidfd_open", 434), ("pidfd_send_signal_kill", 424),
+  ("pidfd_send_signal_term", 424)
+]
+
+abbrev pub rows : List Row
+rows = map (λ (it : String × ℕ). record { name = it.0; number = it.1; form = Form.plain }) plain_rows ++ [
+  record { name = "openat"; number = 56; form = Form.opens 2 },
+  record { name = "pipe2"; number = 59; form = Form.opens 1 },
+  record { name = "fstat"; number = 80; form = Form.gives_status },
+  record { name = "newfstatat"; number = 79; form = Form.gives_status }
+]
+
+-- A file's flags for x86-64, from ARM64's. x86-64 has `O_DIRECT` and `O_LARGEFILE` in bits 14 and 15, and `O_DIRECTORY` and
+-- `O_NOFOLLOW` in bits 16 and 17. For ARM64 the two pairs change places, and all others are the same
+-- (`include/uapi/asm-generic/fcntl.h`, and `arch/arm64/include/uapi/asm/fcntl.h`).
+abbrev pub flags_of : (word : ℕ) → ℕ
+flags_of word =
+    word % 2 ^ 14 + word / 2 ^ 16 % 4 * 2 ^ 14 + word / 2 ^ 14 % 4 * 2 ^ 16 + word / 2 ^ 18 * 2 ^ 18
+
+-- ARM64's `struct stat` has 128 bytes, and x86-64's 144.
+abbrev pub status_size : ℕ
+status_size = 128
+
+abbrev pub field : (bytes : List ℕ) (start size : ℕ) → List ℕ
+field bytes start size = take size (drop start bytes)
+
+-- The same status as x86-64 has it. Both begin with the device and the file's number, and agree from the file's size on,
+-- but for the width of `st_blksize`. That has no sign, although ARM64's header gives it one: Linux takes it from an unsigned
+-- 32-bit number (`cp_new_stat` in `fs/stat.c`).
+abbrev pub status_of : (bytes : List ℕ) → List ℕ
+status_of bytes =
+    field bytes 0 16  -- st_dev, st_ino
+    ++ field bytes 20 4 ++ replicate 4 0  -- st_nlink
+    ++ field bytes 16 4 ++ field bytes 24 4 ++ field bytes 28 4 ++ replicate 4 0  -- st_mode, st_uid, st_gid
+    ++ field bytes 32 8  -- st_rdev
+    ++ field bytes 48 8  -- st_size
+    ++ field bytes 56 4 ++ replicate 4 0  -- st_blksize
+    ++ field bytes 64 64  -- st_blocks, the three times, and a word that isn't used
+    ++ replicate 16 0

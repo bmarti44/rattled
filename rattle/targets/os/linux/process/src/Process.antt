@@ -1,0 +1,619 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process with one thread, on ARM64 Linux with pages of 4 KiB. **This file is trusted.**
+--
+-- The thread runs the instructions of `cpu/arm64/model` on the process's memory, as far as its pages' rights allow. At
+-- `svc #0` it makes a request of Linux instead: one that `Table` lists, which asks the world, or one of those that the
+-- runtime makes itself, which this file describes. Of the registers, Linux changes X0 and maybe X8. What the process shows is
+-- in MIR's terms: the requests and replies of its calls, how it ended, and what it asked for.
+--
+-- `Next` has every step that is described. Where none is, the process is `undefined` (`Step.is_lost`), and a proof of a
+-- program shows that it never gets there. That covers a second thread, a second process, a call that isn't here, a buffer
+-- that the thread can't read or write, an access that its pages don't allow, one below the stack, which could make it
+-- grow, and an instruction that the model doesn't have, or of which the processor leaves open what it does.
+--
+-- It was written from the sources of Linux 6.18. What macOS's process says in the same way is as in `os/macos/process`.
+
+from LinuxProcess.Table use Form, Row, flags_of, rows, status_of, status_size
+from MacosProcess.Calls use Reading, filled_in, nothing_read, read_all, received_fit, typed, written
+from Arm64.Decode use Instr, decode
+from Arm64.Execute use Access, Bytes, Machine, access_of, execute, is_predictable, load, stored, wrap
+from Arm64.State use Registers, reg, with_pc, with_reg
+from Arm64.Traps use aligns
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleBehavior.Behavior use Ledger, Snapshot, Status
+from RattleBehavior.Budget use Resource, bytes_for
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleDenotation.Platform use Event, Exchange, SystemRequest
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Options use find
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleLinux.SystemCalls use Entry, allowed, kinds_named, linux_calls, may_take, meaning, same_name
+from RattleLinux.Translation use Kind, keeps_apart
+from RattleTarget.Target use user_end
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], all, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ## Memory
+
+abbrev pub page_bytes : ℕ
+page_bytes = 4096
+
+pub record Rights : Type 0 where
+  pub read : Bool
+  pub write : Bool
+  pub execute : Bool
+
+-- The rights of each page, if it is mapped.
+abbrev pub Pages : Type 0
+Pages = (page : ℕ) → Option Rights
+
+abbrev pub has_right : (Rights → Bool) → Pages → (address : ℕ) → Bool
+has_right right pages address = elim (pages (address / page_bytes)) [ some it ↦ right it | none ↦ false ]
+
+-- Every byte of the range may be read, or written.
+abbrev pub Readable : Pages → Range → Type 0
+Readable pages range =
+    (i : ℕ) → i < range.size → has_right (λ it. it.read) pages (wrap (range.start + i)) ≡ true
+
+abbrev pub Writable : Pages → Range → Type 0
+Writable pages range =
+    (i : ℕ) → i < range.size → has_right (λ it. it.write) pages (wrap (range.start + i)) ≡ true
+
+pub data All (Is : Range → Type 0) : List Range → Type 0 where
+  none_left : All Is []
+  one_more : {range : Range} {rest : List Range} → Is range → All Is rest → All Is (range ∷ rest)
+
+-- What an instruction's access needs.
+abbrev pub MayAccess : Pages → Option Access → Type 0
+MayAccess _ none = Unit {0}
+MayAccess pages (some (Access.reads address size)) = Readable pages (range address size)
+MayAccess pages (some (Access.writes address size)) = Writable pages (range address size)
+MayAccess pages (some (Access.updates address size)) =
+    Readable pages (range address size) × Writable pages (range address size)
+
+-- A page of `count` from `first` on.
+abbrev pub in_pages : (first count page : ℕ) → Bool
+in_pages first count page = leb first page && ltb page (first + count)
+
+abbrev pub pages_for : (size : ℕ) → ℕ
+pages_for size = (size + page_bytes - 1) / page_bytes
+
+abbrev pub read_write : Rights
+read_write = record { read = true; write = true; execute = false }
+
+abbrev pub map_pages : Pages → (first count : ℕ) → Pages
+map_pages pages first count page = cond (in_pages first count page) (some read_write) (pages page)
+
+abbrev pub unmap_pages : Pages → (first count : ℕ) → Pages
+unmap_pages pages first count page = cond (in_pages first count page) none (pages page)
+
+-- These pages hold zeros, and all others what they did.
+abbrev pub zeroed : Bytes → (first count : ℕ) → Bytes
+zeroed bytes first count address = cond (in_pages first count (address / page_bytes)) 0 (bytes address)
+
+-- ## The process
+
+-- What the thread asked the world. `fills` are the buffers that the reply may fill.
+pub record Asked : Type 0 where
+  pub request : SystemRequest
+  pub fills : List Range
+  pub form : Form
+
+pub data Activity : Type 0 where
+  running : Activity
+  -- It waits for the reply.
+  calling : Asked → Activity
+  -- It waits on an address that nothing will wake.
+  stuck : Activity
+  exited : (code : ℕ) → Activity
+  signalled : (signal : ℕ) → Activity
+  -- What happens now isn't described.
+  undefined : Activity
+
+pub record Process : Type 0 where
+  pub registers : Registers
+  pub bytes : Bytes
+  pub pages : Pages
+  pub can_unmap : (page : ℕ) → Bool  -- the pages that the thread mapped itself
+  pub system : (page : ℕ) → Bool  -- pages that Linux put there and that aren't described, such as the vDSO's
+  pub stack_start : ℕ  -- the lowest address of the stack that Linux made, which it can grow
+  pub stack_limit : ℕ × ℕ  -- RLIMIT_STACK's soft and hard limits, from the launch
+  pub ignores_broken_pipes : Bool
+  pub activity : Activity
+  pub killed : Bool  -- the signal that it died of wasn't one that `Next` or `breaks_pipe` describes
+  pub trace : List Event
+  pub mapped : ℕ  -- bytes that the runtime asked to map, as MIR's budget counts them (`bytes_for`)
+  pub unmappings : ℕ
+  pub refused : List ℕ  -- the sizes of the maps that were refused
+
+abbrev pub machine_of : Process → Machine
+machine_of p = record { registers = p.registers; bytes = p.bytes }
+
+abbrev pub with_activity : Process → Activity → Process
+with_activity p activity = record p { activity = activity }
+
+-- It goes on after its `svc`, with this answer in X0 (`arch/arm64/kernel/syscall.c`).
+abbrev pub returned : Process → (answer : ℕ) → Process
+returned p answer = record p {
+  registers = with_pc (wrap (p.registers.pc + 4)) (with_reg 0 answer p.registers);
+  activity = Activity.running;
+}
+
+-- An error's number, as Linux answers with it.
+abbrev pub minus : (error : ℕ) → ℕ
+minus error = 2 ^ 64 - error
+
+-- X8 after a call. When a signal such as SIGCONT interrupts some calls, Linux makes them again by the number 128, and
+-- leaves that there (`setup_restart_syscall` in `arch/arm64/kernel/signal.c`). This allows any value after any call.
+abbrev pub with_number : Process → (number : ℕ) → Process
+with_number p number = record p { registers = with_reg 8 number p.registers }
+
+-- None of these pages is in use.
+abbrev pub AreFree : Process → (first count : ℕ) → Type 0
+AreFree p first count =
+    (page : ℕ) → in_pages first count page ≡ true → (p.pages page ≡ none) × (p.system page ≡ false)
+
+-- ## Instructions
+
+-- `udf #0` panics, `brk #0` overflows, and `svc #0` asks Linux.
+abbrev pub panic_word : ℕ
+panic_word = 0
+
+abbrev pub overflow_word : ℕ
+overflow_word = 0xD420_0000
+
+abbrev pub call_word : ℕ
+call_word = 0xD400_0001
+
+abbrev pub SIGILL : ℕ
+SIGILL = 4
+
+abbrev pub SIGTRAP : ℕ
+SIGTRAP = 5
+
+abbrev pub SIGPIPE : ℕ
+SIGPIPE = 13
+
+-- The thread can fetch this word at PC.
+abbrev pub IsAtWord : Process → (word : ℕ) → Type 0
+IsAtWord p word =
+    (p.registers.pc % 4 ≡ 0)
+    × ((i : ℕ) → i < 4 → has_right (λ it. it.execute) p.pages (wrap (p.registers.pc + i)) ≡ true)
+    × (load 4 p.registers.pc p.bytes ≡ word)
+
+-- Linux has the processor ignore the top byte of an address of data. The model takes an address as it is, so it leaves open
+-- what an access does that has something there.
+abbrev pub has_tag : Access → Bool
+has_tag (Access.reads address _) = leb (2 ^ 56) address
+has_tag (Access.writes address _) = leb (2 ^ 56) address
+has_tag (Access.updates address _) = leb (2 ^ 56) address
+
+-- `LDAPUR` needs a feature of the processor (LRCPC2) that `Loading` doesn't assume.
+abbrev pub needs_more : Instr → Bool
+needs_more (Instr.ldapur _ _ _ _) = true
+needs_more _ = false
+
+-- The instruction does what `execute` says. Otherwise Arm leaves its result open, or its access may trap or has a tag, or the
+-- processor may not have it.
+abbrev pub is_sure : Process → Instr → Bool
+is_sure p i =
+    is_predictable i
+    && not (needs_more i)
+    && elim (access_of i p.registers) [ some it ↦ aligns i p.registers it && not (has_tag it) | none ↦ true ]
+
+-- ## A call that asks the world
+
+-- Linux looks at the low half of X8 for the number.
+abbrev pub IsRequest : Process → (number : ℕ) → Type 0
+IsRequest p number = IsAtWord p call_word × (reg p.registers 8 % 2 ^ 32 ≡ number)
+
+-- An argument as x86-64's Linux takes it.
+abbrev pub argument : Form → Registers → (index : ℕ) → ℕ
+argument (Form.opens at) s index = cond (eqb index at) (flags_of (reg s index)) (reg s index)
+argument _ s index = reg s index
+
+-- What Linux reads of the thread for this row, and where it may write.
+abbrev pub reading_of : Row → Registers → Bytes → Option Reading
+reading_of row s bytes =
+    let kinds = kinds_named row.name in
+    read_all 0 kinds (typed kinds (argument row.form s)) bytes nothing_read
+
+-- What the thread passes keeps the rules that MIR has for this call: on its numbers, on what its buffers hold, and on buffers
+-- that can't overlap. Linux may do more than the row says in a call that breaks one.
+abbrev pub keeps_rules : Row → Reading → Bool
+keeps_rules row it =
+    elim (find (λ (entry : Entry). same_name entry.0 row.name) allowed) [
+      | some entry ↦
+          may_take entry it.arguments
+          && elim (meaning entry) [ some call ↦ call.accepts it.sent | none ↦ false ]
+          && keeps_apart (kinds_named row.name) it.fills
+      | none ↦ false
+    ]
+
+-- The call's row, and what it reads. Several rows may share a number, such as `setsockopt`'s, and their rules tell them
+-- apart.
+unfoldable pub call_in : List Row → (number : ℕ) → Registers → Bytes → Option (Row × Reading)
+call_in [] _ _ _ = none
+call_in (row ∷ rest) number s bytes =
+    let others = call_in rest number s bytes in
+    cond (not (eqb row.number number)) others (
+      elim (reading_of row s bytes) [
+        | some it ↦ cond (keeps_rules row it) (some (row, it)) others
+        | none ↦ others
+      ])
+
+-- The thread may read or write each of these buffers itself.
+abbrev pub CanLend : Process → Reading → Type 0
+CanLend p it = All (Readable p.pages) it.reads × All (Writable p.pages) it.fills
+
+abbrev pub asked_by : Row → Reading → Asked
+asked_by row it = record {
+  request = record { name = row.name; arguments = it.arguments; sent = it.sent };
+  fills = it.fills;
+  form = row.form;
+}
+
+abbrev pub asks_world : Process → Asked → Process
+asks_world p asked = record p {
+  activity = Activity.calling asked;
+  trace = p.trace ++ [ Event.requested 0 asked.request ];
+}
+
+-- What the world may answer: what `linux_calls` says that the call may answer, if MIR's meaning accepts what it sent.
+-- Otherwise it may answer anything.
+abbrev pub MayReply : SystemRequest → List Event → Exchange → Type 0
+MayReply request trace reply =
+    elim (linux_calls request.name) [
+      | some call ↦ cond (call.accepts request.sent) (call.allows trace reply ≡ true) Unit
+      | none ↦ Unit
+    ]
+
+-- What Linux wrote for a reply with these buffers. They are the same, but for a status that it gave: the reply has x86-64's,
+-- and Linux wrote ARM64's. After an error it may have written the start of one, which nobody translates, so the reply has it as
+-- it is.
+abbrev pub Wrote : Form → (answer : ℕ) (received wrote : List (List ℕ)) → Type 0
+Wrote Form.gives_status answer received wrote =
+    ((answer ≡ 0) × (it : List ℕ) × (length it ≡ status_size) × (received ≡ [ status_of it ]) × (wrote ≡ [ it ]))
+    ⊎ ((0 < answer) × (wrote ≡ received)
+        × ((wrote ≡ []) ⊎ ((it : List ℕ) × (length it ≤ status_size) × (wrote ≡ [ it ]))))
+Wrote _ _ received wrote = wrote ≡ received
+
+-- The thread has this reply: its result in X0, and each buffer starts with what Linux wrote there. A reply lists all that it
+-- wrote, up to the last byte, and nothing goes past a buffer's end. **Assumed**, of the world.
+pub record IsAnswered (p : Process) (asked : Asked) (reply : Exchange) (after : Process) : Type 0 where
+  pub is_its_reply : reply.request ≡ asked.request
+  pub answer : ℕ
+  pub is_word : answer < 2 ^ 64
+  pub result : reply.result ≡ from_bits i64 answer
+  pub wrote : List (List ℕ)
+  pub is_written : Wrote asked.form answer reply.received wrote
+  pub fits : received_fit asked.fills wrote ≡ true
+  pub bytes : Bytes
+  pub fills : filled_in asked.fills wrote p.bytes ≡ some bytes
+  pub number : ℕ  -- in X8 now
+  pub is_number : number < 2 ^ 64
+  pub is_after :
+      after
+        ≡ with_number (record (returned p answer) { bytes = bytes; trace = p.trace ++ [ Event.replied 0 reply ] }) number
+
+-- ## The runtime's own calls
+
+-- MAP_PRIVATE and MAP_ANONYMOUS, with or without MAP_STACK, which changes nothing here.
+abbrev pub are_map_flags : ℕ → Bool
+are_map_flags flags = eqb flags 0x22 || eqb flags 0x2_0022
+
+-- `mmap(0, size, PROT_READ | PROT_WRITE, flags, -1, 0)`.
+abbrev pub AsksForPages : Process → Type 0
+AsksForPages p =
+    (reg p.registers 0 ≡ 0) × (0 < reg p.registers 1) × (reg p.registers 2 ≡ 3)
+    × (are_map_flags (reg p.registers 3) ≡ true) × (reg p.registers 4 % 2 ^ 32 ≡ 2 ^ 32 - 1) × (reg p.registers 5 ≡ 0)
+
+-- The first page of the range that X0 and X1 give, and how many it has.
+abbrev pub first_page : Process → ℕ
+first_page p = reg p.registers 0 / page_bytes
+
+abbrev pub page_count : Process → ℕ
+page_count p = pages_for (reg p.registers 1)
+
+-- They give whole pages, all of which the thread mapped itself.
+abbrev pub AreItsPages : Process → Type 0
+AreItsPages p =
+    (reg p.registers 0 % page_bytes ≡ 0) × (0 < reg p.registers 1)
+    × ((page : ℕ) → in_pages (first_page p) (page_count p) page ≡ true → p.can_unmap page ≡ true)
+
+-- `mremap(start, size, new_size, MREMAP_MAYMOVE)`, to pages that aren't fewer.
+abbrev pub AsksToGrow : Process → Type 0
+AsksToGrow p = (reg p.registers 1 ≤ reg p.registers 2) × (reg p.registers 3 ≡ 1)
+
+-- Where they are, its pages can't grow past `user_end`: there is room below it, or a page in use is in the way. On a kernel
+-- with addresses of 52 bits Linux could do that otherwise, since only where it picks the place it stays below. The runtime
+-- checks this first, and what Linux does if it isn't so isn't described.
+abbrev pub StaysBelowEnd : Process → Type 0
+StaysBelowEnd p =
+    (reg p.registers 0 + reg p.registers 2 ≤ user_end)
+    ⊎ ((page : ℕ) × (first_page p + page_count p ≤ page) × (page < first_page p + pages_for (reg p.registers 2))
+        × ((p.pages page ≡ none → ⊥) ⊎ (p.system page ≡ true)))
+
+abbrev pub first_probed : Process → ℕ
+first_probed p = reg p.registers 1 / page_bytes
+
+-- `rt_sigprocmask(3, address, 0, 8)` of a page's first address. Linux doesn't read a set at 0, and answers 0 there.
+abbrev pub Probes : Process → Type 0
+Probes p =
+    (reg p.registers 0 % 2 ^ 32 ≡ 3) × (reg p.registers 1 % page_bytes ≡ 0) × (0 < first_probed p)
+    × (reg p.registers 2 ≡ 0) × (reg p.registers 3 ≡ 8)
+
+-- What the runtime's own calls do, with one thread, by their numbers. The arguments are as the runtime passes them, and any
+-- others aren't described. What X8 has after them is up to `Next.asks_for_itself`.
+pub data Own (p : Process) : (number : ℕ) → Process → Type 0 where
+  -- `mmap`. Where the pages go is Linux's choice.
+  maps : (first : ℕ)
+      → AsksForPages p
+      → 0 < first
+      → (first + page_count p) * page_bytes ≤ user_end
+      → AreFree p first (page_count p)
+      → Own p 222 (record (returned p (first * page_bytes)) {
+            bytes = zeroed p.bytes first (page_count p);
+            pages = map_pages p.pages first (page_count p);
+            can_unmap = λ page. in_pages first (page_count p) page || p.can_unmap page;
+            mapped = p.mapped + bytes_for (reg p.registers 1);
+          })
+  refuses_map : (error : ℕ)
+      → AsksForPages p
+      → 0 < error → error < 4096
+      → Own p 222 (record (returned p (minus error)) {
+            mapped = p.mapped + bytes_for (reg p.registers 1);
+            refused = p.refused ++ [ reg p.registers 1 ];
+          })
+  -- `munmap`. Linux can refuse to split a mapping (ENOMEM), and then all stays as it is.
+  unmaps :
+      AreItsPages p
+      → Own p 215 (record (returned p 0) {
+            pages = unmap_pages p.pages (first_page p) (page_count p);
+            can_unmap = λ page. p.can_unmap page && not (in_pages (first_page p) (page_count p) page);
+            unmappings = p.unmappings + 1;
+          })
+  refuses_unmap : (error : ℕ)
+      → AreItsPages p
+      → 0 < error → error < 4096
+      → Own p 215 (record (returned p (minus error)) { unmappings = p.unmappings + 1 })
+  -- `mremap`. The pages keep their bytes, may move, and zeros follow them. This allows any free place, which counts the old one
+  -- as free.
+  remaps : (first : ℕ)
+      → AsksToGrow p
+      → AreItsPages p
+      → StaysBelowEnd p
+      → 0 < first
+      → (first + pages_for (reg p.registers 2)) * page_bytes ≤ user_end
+      → AreFree (record p { pages = unmap_pages p.pages (first_page p) (page_count p) }) first
+          (pages_for (reg p.registers 2))
+      → Own p 216 (record (returned p (first * page_bytes)) {
+            bytes = λ address.
+                cond (in_pages first (page_count p) (address / page_bytes))
+                  (p.bytes (address - first * page_bytes + reg p.registers 0))
+                  (zeroed p.bytes first (pages_for (reg p.registers 2)) address);
+            pages =
+                map_pages (unmap_pages p.pages (first_page p) (page_count p)) first (pages_for (reg p.registers 2));
+            can_unmap = λ page.
+                in_pages first (pages_for (reg p.registers 2)) page
+                || (p.can_unmap page && not (in_pages (first_page p) (page_count p) page));
+            mapped = p.mapped + bytes_for (reg p.registers 2);
+            unmappings = p.unmappings + 1;
+          })
+  -- It always refuses an address at which no page starts.
+  refuses_remap : (error : ℕ)
+      → AsksToGrow p
+      → (AreItsPages p × StaysBelowEnd p) ⊎ (reg p.registers 0 % page_bytes ≡ 0 → ⊥)
+      → 0 < error → error < 4096
+      → Own p 216 (record (returned p (minus error)) {
+            mapped = p.mapped + bytes_for (reg p.registers 2);
+            unmappings = p.unmappings + 1;
+          })
+  -- `madvise` with MADV_HUGEPAGE or MADV_NOHUGEPAGE. It keeps each page's bytes and rights, also when it fails after a part of
+  -- the range. So any range is right here, whoever mapped it. It can split a mapping, as a `munmap` can.
+  advises : (answer : ℕ)
+      → (reg p.registers 2 ≡ 14) ⊎ (reg p.registers 2 ≡ 15)
+      → answer < 2 ^ 64
+      → Own p 233 (record (returned p answer) { unmappings = p.unmappings + 1 })
+  -- With MADV_DONTNEED each page keeps its bytes or has zeros, and has zeros if the answer is 0.
+  discards : (answer : ℕ) (is_discarded : (page : ℕ) → Bool)
+      → AreItsPages p
+      → reg p.registers 2 ≡ 4
+      → answer < 2 ^ 64
+      → (answer ≡ 0 → (page : ℕ) → is_discarded page ≡ true)
+      → Own p 233 (record (returned p answer) {
+            bytes = λ address.
+                let page = address / page_bytes in
+                cond (in_pages (first_page p) (page_count p) page && is_discarded page) 0 (p.bytes address);
+          })
+  -- `futex(address, FUTEX_WAIT_PRIVATE, expected, timeout)`. A wait may always return, with any answer. With one thread,
+  -- nothing wakes one without a timeout if the word holds the value, so it may never return. A wait on a word, or for a time,
+  -- that the thread can't read isn't described: Linux could grow the stack to there, and then sleep. But it refuses a word that
+  -- isn't aligned before it looks at it.
+  waits :
+      reg p.registers 1 % 2 ^ 32 ≡ 128
+      → reg p.registers 3 ≡ 0
+      → reg p.registers 0 % 4 ≡ 0
+      → Readable p.pages (range (reg p.registers 0) 4)
+      → load 4 (reg p.registers 0) p.bytes ≡ reg p.registers 2 % 2 ^ 32
+      → Own p 98 (with_activity p Activity.stuck)
+  returns_from_wait : (answer : ℕ)
+      → reg p.registers 1 % 2 ^ 32 ≡ 128
+      → (reg p.registers 0 % 4 ≡ 0 → Readable p.pages (range (reg p.registers 0) 4))
+      → (reg p.registers 3 ≡ 0) ⊎ Readable p.pages (range (reg p.registers 3) 16)
+      → answer < 2 ^ 64
+      → Own p 98 (returned p answer)
+  -- And with one thread, a FUTEX_WAKE_PRIVATE finds no waiter.
+  wakes : (answer : ℕ)
+      → reg p.registers 1 % 2 ^ 32 ≡ 129
+      → answer < 2 ^ 64
+      → Own p 98 (returned p answer)
+  -- `sched_yield`
+  yields : Own p 124 (returned p 0)
+  -- `exit_group`, of whose status only 8 bits count.
+  exits : Own p 94 (with_activity p (Activity.exited (reg p.registers 0 % 256)))
+  -- `rt_sigaction(SIGPIPE, action, 0, 8)` with SIG_IGN, the first word of the action's 32 bytes. A write to a closed pipe then
+  -- fails with EPIPE.
+  ignores :
+      reg p.registers 0 % 2 ^ 32 ≡ SIGPIPE
+      → Readable p.pages (range (reg p.registers 1) 32)
+      → load 8 (reg p.registers 1) p.bytes ≡ 1
+      → reg p.registers 2 ≡ 0 → reg p.registers 3 ≡ 8
+      → Own p 134 (record (returned p 0) { ignores_broken_pipes = true })
+  -- `getrlimit(RLIMIT_STACK, limits)` writes the soft limit, then the hard one.
+  gives_limit :
+      reg p.registers 0 % 2 ^ 32 ≡ 3
+      → Writable p.pages (range (reg p.registers 1) 16)
+      → Own p 163 (record (returned p 0) {
+            bytes =
+                stored 8 (wrap (reg p.registers 1 + 8)) p.stack_limit.1
+                  (stored 8 (reg p.registers 1) p.stack_limit.0 p.bytes);
+          })
+  -- `sysinfo` writes what it likes into its structure's 112 bytes. The runtime uses it only to pick what it tries first.
+  describes_machine : (it : List ℕ)
+      → length it ≡ 112
+      → all it (λ byte. ltb byte 256) ≡ true
+      → Writable p.pages (range (reg p.registers 0) 112)
+      → Own p 179 (record (returned p 0) { bytes = written it (reg p.registers 0) p.bytes })
+  -- `rt_sigprocmask`, as `Probes` has it. There is no operation 3, so Linux reads the set of 8 bytes, and then answers EINVAL.
+  -- Where it can't read, it answers EFAULT. The read is what grows the stack, down to the page of the address. Linux may
+  -- refuse that, as for the stack's limit, and any access could grow it, but only this one is described.
+  probes :
+      Probes p
+      → Readable p.pages (range (reg p.registers 1) 8)
+      → Own p 135 (returned p (minus 22))
+  grows :
+      Probes p
+      → reg p.registers 1 < p.stack_start
+      → AreFree p (first_probed p) (p.stack_start / page_bytes - first_probed p)
+      → Own p 135 (record (returned p (minus 22)) {
+            bytes = zeroed p.bytes (first_probed p) (p.stack_start / page_bytes - first_probed p);
+            pages = map_pages p.pages (first_probed p) (p.stack_start / page_bytes - first_probed p);
+            stack_start = reg p.registers 1;
+          })
+  refuses_to_grow :
+      Probes p
+      → reg p.registers 1 < p.stack_start
+      → (p.pages (first_probed p) ≡ none) × (p.system (first_probed p) ≡ false)
+      → Own p 135 (returned p (minus 14))
+
+-- ## A panic's message
+
+-- The runtime sends it with `pwritev2(2, list, 1, -1, 0, 0)`, a form that no program can use, and MIR calls it a report: the
+-- text, and its size.
+abbrev pub report_kinds : List Kind
+report_kinds = [ Kind.input (Extent.items 1 1) true, Kind.wide ]
+
+-- The list's one entry: where the text is, and its size.
+abbrev pub text_at : Process → (index : ℕ) → ℕ
+text_at p index = load 8 (wrap (reg p.registers 1 + 8 * index)) p.bytes
+
+pub record Reports (p : Process) (text : Reading) : Type 0 where
+  pub to_errors :
+      (reg p.registers 0 % 2 ^ 32 ≡ 2) × (reg p.registers 2 ≡ 1) × (reg p.registers 3 ≡ 2 ^ 64 - 1)
+      × (reg p.registers 4 ≡ 0) × (reg p.registers 5 % 2 ^ 32 ≡ 0)
+  pub list : Readable p.pages (range (reg p.registers 1) 16)
+  pub is_text : read_all 0 report_kinds (text_at p) p.bytes nothing_read ≡ some text
+  pub can_lend : CanLend p text
+
+-- ## A step
+
+-- What a running thread does next, where that is described.
+pub data Next (p : Process) : Process → Type 0 where
+  -- An instruction, which may read and write what its pages allow.
+  runs : (i : Instr) (word : ℕ)
+      → IsAtWord p word
+      → decode word ≡ some i
+      → is_sure p i ≡ true
+      → MayAccess p.pages (access_of i p.registers)
+      → Next p (record p {
+            registers = (execute i (machine_of p)).registers;
+            bytes = (execute i (machine_of p)).bytes;
+          })
+  -- Linux forces these two signals, even if the process blocks or ignores them (`force_sig_info_to_task`).
+  panics : IsAtWord p panic_word → Next p (with_activity p (Activity.signalled SIGILL))
+  overflows : IsAtWord p overflow_word → Next p (with_activity p (Activity.signalled SIGTRAP))
+  asks : (number : ℕ) (row : Row) (it : Reading)
+      → IsRequest p number
+      → call_in rows number p.registers p.bytes ≡ some (row, it)
+      → CanLend p it
+      → Next p (asks_world p (asked_by row it))
+  asks_for_itself : (number left : ℕ) {after : Process}
+      → IsRequest p number
+      → Own p number after
+      → left < 2 ^ 64
+      → Next p (with_number after left)
+  reports : (text : Reading)
+      → IsRequest p 287
+      → Reports p text
+      → Next p (asks_world p (record {
+            request = record { name = "report"; arguments = text.arguments; sent = text.sent };
+            fills = [];
+            form = Form.plain;
+          }))
+
+pub data Step (p : Process) : Process → Type 0 where
+  goes_on : {after : Process} → p.activity ≡ Activity.running → Next p after → Step p after
+  is_lost :
+      p.activity ≡ Activity.running
+      → ((after : Process) → Next p after → ⊥)
+      → Step p (with_activity p Activity.undefined)
+  replies : (asked : Asked) (reply : Exchange) {after : Process}
+      → p.activity ≡ Activity.calling asked
+      → MayReply asked.request p.trace reply
+      → IsAnswered p asked reply after
+      → Step p after
+  -- A write to a closed pipe kills the process, unless it ignores SIGPIPE. This allows it at any call, which is more than
+  -- Linux does.
+  breaks_pipe : (asked : Asked)
+      → p.activity ≡ Activity.calling asked
+      → p.ignores_broken_pipes ≡ false
+      → Step p (with_activity p (Activity.signalled SIGPIPE))
+  -- A signal may kill the process at any time, whichever it is. Most come from outside. One that the program or a limit causes
+  -- counts as the same (`Loading` has the list). Whoever sees a process die can't tell a SIGILL that was sent from a panic.
+  is_killed : (signal : ℕ)
+      → (p.activity ≡ Activity.running)
+        ⊎ ((asked : Asked) × (p.activity ≡ Activity.calling asked))
+        ⊎ (p.activity ≡ Activity.stuck)
+      → Step p (record p { activity = Activity.signalled signal; killed = true })
+
+-- ## What it shows
+
+-- In MIR's terms, a killed process is one that was still running.
+abbrev pub shown_as : Process → Status
+shown_as p = elim p.activity [
+  | Activity.running ↦ Status.running
+  | Activity.calling _ ↦ Status.running
+  | Activity.stuck ↦ Status.deadlocked
+  | Activity.exited code ↦ Status.exited code
+  | Activity.signalled signal ↦
+      cond p.killed Status.running
+        (cond (eqb signal SIGILL) Status.panicked (cond (eqb signal SIGTRAP) Status.overflowed Status.crashed))
+  | Activity.undefined ↦ Status.crashed
+]
+
+unfoldable pub count_of : (has_size : ℕ → Bool) → List ℕ → ℕ
+count_of _ [] = 0
+count_of has_size (size ∷ rest) = cond (ltb 0 (bytes_for size) && has_size (bytes_for size)) 1 0 + count_of has_size rest
+
+abbrev pub ledger_of : Process → Ledger
+ledger_of p = record {
+  asked = elim [
+    | Resource.mapped_bytes ↦ p.mapped
+    | Resource.unmappings ↦ p.unmappings
+    | Resource.new_threads ↦ 0
+  ];
+  refused_maps = λ has_size. count_of has_size p.refused;
+  refused_threads = 0;
+}
+
+abbrev pub snapshot : Process → Snapshot
+snapshot p = record { status = shown_as p; trace = p.trace; ledger = ledger_of p }

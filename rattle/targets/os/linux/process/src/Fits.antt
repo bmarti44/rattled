@@ -1,0 +1,83 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- There is a place in memory for each file that `executable_of` accepts. So `Starts` doesn't ask for an impossible one, by which
+-- the theorem about a file would hold without saying anything. This is proved, and nothing rests on it.
+
+from LinuxProcess.Loading use
+    Executable, File, Segment, are_laid_out, end_of, executable_of, has_header, has_others, largest_executable,
+    number_at, segment_at
+from LinuxProcess.Process use page_bytes
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from RattleTarget.Target use user_end
+from native.Bool use eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.Nat use mod_self
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- The conditions of `Starts` on the base.
+pub record HasPlace (it : Executable) : Type 0 where
+  pub base : ℕ
+  pub is_aligned : (base % page_bytes ≡ 0) × (base % it.constants.align ≡ 0)
+  pub is_above_null : page_bytes ≤ base
+  pub fits : base + end_of it ≤ user_end
+
+front : (a b : Bool) → (a && b) ≡ true → a ≡ true
+front a b both = ((and-eq-true_iff a b).0 both).0
+
+last : (a b : Bool) → (a && b) ≡ true → b ≡ true
+last a b both = ((and-eq-true_iff a b).0 both).1
+
+kept : (good : Executable → Bool) (test : Bool) (made it : Executable)
+    → test ≡ good made
+    → cond test (some made) none ≡ some it
+    → good it ≡ true
+kept good true made it is found = grind_qf only (is, found)
+kept _ false _ _ _ found = absurd (cc only found)
+
+-- `executable_of` for any three segments that it may find.
+parsed : (make : Segment → Segment → Segment → Executable) (good : Executable → Bool)
+    (constants code variables : Option Segment) (it : Executable)
+    → elim constants [
+        | none ↦ none
+        | some constants ↦
+            elim code [
+              | none ↦ none
+              | some code ↦
+                  elim variables [
+                    | none ↦ none
+                    | some variables ↦
+                        cond (good (make constants code variables)) (some (make constants code variables)) none
+                  ]
+            ]
+      ] ≡ some it
+    → good it ≡ true
+parsed _ _ none _ _ _ found = absurd (cc only found)
+parsed _ _ (some _) none _ _ found = absurd (cc only found)
+parsed _ _ (some _) (some _) none _ found = absurd (cc only found)
+parsed make good (some constants) (some code) (some variables) it found =
+    let made = make constants code variables in
+    kept good (good made) made it refl found
+
+-- The smallest one is the alignment itself.
+pub has_place : (file : File) (it : Executable) → executable_of file ≡ some it → HasPlace it
+has_place file it found =
+    let align = it.constants.align in
+    let good : (has_header file && has_others file && are_laid_out file it) ≡ true =
+        parsed
+          (λ constants code variables.
+            record { constants = constants; code = code; variables = variables; entry = number_at 8 file 24 })
+          (λ it. has_header file && has_others file && are_laid_out file it)
+          (segment_at file 1 1 4) (segment_at file 2 1 5) (segment_at file 3 1 6) it found in
+    let to_fourth = front _ _ (front _ _ (front _ _ (last _ _ good))) in
+    let to_seventh = front _ _ (front _ _ (front _ _ to_fourth)) in
+    let is_small : end_of it + align ≤ largest_executable = (leb-eq-true_iff _ _).0 (last _ _ to_fourth) in
+    let is_some : 0 < align = (ltb-eq-true_iff _ _).0 (last _ _ to_seventh) in
+    let is_paged : align % page_bytes ≡ 0 = (eqb-eq-true_iff _ _).0 (last _ _ (front _ _ (front _ _ to_seventh))) in
+    record {
+      base = align;
+      is_aligned = (is_paged, mod_self align);
+      is_above_null = omega only (is_some, is_paged);
+      fits = omega only is_small;
+    }

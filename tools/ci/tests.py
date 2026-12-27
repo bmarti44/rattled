@@ -36,6 +36,7 @@ NOT_RUN = "BUILT (no AVX-512 to run it)"
 OTHER_TARGETS = (
     "//targets/cpu/arm64/...",
     "//targets/aarch64-linux/answers/...",
+    "//targets/os/linux/process/...",
     "//targets/os/macos/macho/reads/...",
     "//targets/aarch64-macos/hosted/...",
 )

@@ -1,0 +1,31 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a part of `os/macos/process/src/Theorem.antt`, for Linux's process.
+
+-- What it means that a process does only what its program's MIR allows. **This file is trusted.**
+--
+-- Every state that the process reaches is one that some run of MIR explains, and every fair run that the world doesn't kill is
+-- one that MIR allows. It covers programs with one thread. It is what `refinement/linux/specs/Executable.antt` says of an
+-- executable's process on x86-64, but for one point: there a file's number that the system gives is never one that is still
+-- open (`IsRunFrom`). ARM64's Linux keeps to that too, but nothing here says so.
+
+from LinuxProcess.Process use Process, snapshot
+from LinuxProcess.Runs use Defined, IsFair, IsNeverKilled, Reachable, Run
+from Prim.Native.Nat use ℕ
+from RattleBehavior.Behavior use Allows, Explains, HangingCalls, Snapshot, Source, StartsIn
+use RattleMachine.Fairness as Mir
+
+-- Some run of MIR looks like this at some time.
+abbrev pub MayShow : Source → Snapshot → Type 0
+MayShow source seen = ∥ (
+    (run : Mir.Run source.program) × (time : ℕ) × StartsIn source (run.state 0)
+    × Explains source run time seen) ∥₁
+
+pub record RunsAs (source : Source) (may_hang : HangingCalls) (start : Process) : Type 0 where
+  -- No run does anything that the model doesn't describe. So a program has no theorem yet if it can reach a call that
+  -- the model doesn't describe, or not with these arguments, such as one that starts a thread.
+  pub is_defined : Defined start
+  -- On any run, even one that is killed.
+  pub is_explained : (now : Process) → Reachable start now → MayShow source (snapshot now)
+  pub is_allowed : (run : Run start) → IsFair may_hang run → IsNeverKilled run
+      → Allows source may_hang λ time. snapshot (run.state time)

@@ -1,0 +1,23 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:antt.bzl", "antt_library")
+
+# Trusted: what ARM64 Linux does with a process. It holds only for a compiler with `--define=target=aarch64-linux`.
+antt_library(
+    name = "process",
+    tags = ["manual"],
+    deps = [
+        "//compiler/backend/refinement/behavior",
+        "//logic/linux/calls",
+        "//logic/linux/inputs",
+        "//logic/linux/table",
+        "//logic/semantics/denotation",
+        "//logic/semantics/integers",
+        "//logic/semantics/language",
+        "//logic/semantics/machine",
+        "//targets:chosen",
+        "//targets/cpu/arm64/model",
+        "//targets/os/macos/process",
+    ],
+)
