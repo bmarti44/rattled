@@ -68,6 +68,8 @@ class Refusals(unittest.TestCase):
             "rattle/compiler/proving/prover/src/select.rt",
             "rattle/compiler/driver/src/testing.rt",
             "rattle/examples/exprc/cli/run.sh",
+            "rattle/targets/aarch64-linux/runtime/src/kernel.rt",
+            "rattle/targets/os/macos/process/src/Theorem.antt",
             "rattle/.bazelrc",
             ".claude/settings.json",
             "AGENTS.md",

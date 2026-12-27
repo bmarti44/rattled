@@ -34,7 +34,7 @@ OURS = ((".github/workflows/check.yml", "push"), (".github/workflows/tests.yml",
 # processors mean, how the compiler is built, how it asks for proofs and runs tests, and what agents are told to do.
 JUDGES = re.compile(
     r"dev$|tools/(?!dev/lessons\.json$)|\.github/|antt/|x86-model/|.*\.(bazelrc|bzl|sh)$|rattle/(MODULE|REPO)\.bazel$"
-    r"|rattle/(bazel|bootstrap|logic|reference|compiler/(antt|backend/refinement|cli|driver/src/testing|proving|test-harness))\b"
+    r"|rattle/(bazel|bootstrap|logic|reference|targets|compiler/(antt|backend/refinement|cli|driver/src/testing|proving|test-harness))\b"
     r"|(.*/)?((AGENTS|CLAUDE)\.md$|\.(agents|claude)/)|skills/|docs/(READY|WORKING)\.md$"
 )
 
