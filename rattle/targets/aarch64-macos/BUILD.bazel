@@ -5,7 +5,8 @@ load("//bazel:antt.bzl", "antt_library")
 
 # The shared crates that have files of their own for macOS, or whose proofs rest on those. Each run of all tests
 # proves them once more with `--define=target=aarch64-macos`, together with the crates of ARM64 and of macOS that a
-# run for x86-64 can't prove. That run has these too, with its own files.
+# run for x86-64 can't prove. That run has these too, with its own files. The test of the crate `program` proves every
+# crate below the theorem besides, so one that is only there needn't be named here.
 test_suite(
     name = "proofs",
     tests = [
