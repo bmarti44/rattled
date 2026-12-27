@@ -43,7 +43,8 @@ frame_room_bound = 16384
 
 -- ## The sizes and inputs that it runs with
 
--- The most that the runtime takes for the first stack, which is all that 6 of them leave of the address space.
+-- The most that counts as a stack's size: 6 of them fill the address space. MIR asks only for the stacks of other threads,
+-- which this doesn't cover, so nothing here depends on the runtime's own limit, which is lower.
 abbrev pub largest_stack : ℕ
 largest_stack = (2 ^ 47 - 4096) / 6
 
