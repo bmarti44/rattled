@@ -1,0 +1,30 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a caller can say of a whole line once its first or last word is cut off.
+
+/// The key in a line such as `GET key`.
+#[total]
+pub fn key_of(line: &[u8]) -> Option<&[u8]>
+    ensures found { (key : _) → result ≡ Some key → line.now ≡ [ 71, 69, 84, 32 ] ++ key.now }
+    ensures missing { result ≡ None → (key : List ℕ) → line.now ≢ [ 71, 69, 84, 32 ] ++ key }
+{
+    line.strip_prefix(b"GET ")
+}
+
+/// The same for any word, where the code goes on.
+#[total]
+pub fn is_longer(line: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ true → length word.now < length line.now }
+{
+    let Some(rest) = line.strip_prefix(word) else { return false };
+    prove! { line.now ≡ word.now ++ rest.now };
+    !rest.is_empty()
+}
+
+#[total]
+pub fn before_end<'a>(line: &'a [u8], end: &[u8]) -> Option<&'a [u8]>
+    ensures { (rest : _) → result ≡ Some rest → line.now ≡ rest.now ++ end.now }
+{
+    line.strip_suffix(end)
+}

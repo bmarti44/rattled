@@ -1,0 +1,8 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from native.List use take-append-drop
+
+-- For a fixed word, `with_lists` is enough.
+pub ruleset default_tactic = (with_lists, take-append-drop)

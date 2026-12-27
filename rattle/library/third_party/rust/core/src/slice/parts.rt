@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Changed by the Rattled project: how a proof puts a line together again after `strip_prefix`.
 
 //! More ways to cut a slice into parts.
 //!
@@ -71,6 +72,11 @@ impl<'a, T> RefSlice<'a, T> {
         ChunksExact { items: self, end: round_down(self.len(), size), size }
     }
 
+    /// What is behind the prefix, if the slice starts with it.
+    ///
+    /// The contract speaks of `==` between elements. With `with_lists` in the default tactic (or `with_maps`, which has
+    /// it), one line after the call gives the whole: `prove! { line.now ≡ word.now ++ rest.now };`. For a word that isn't
+    /// fixed, the tactic also needs `take-append-drop` from `native.List`.
     pub fn strip_prefix(self, prefix: &[T]) -> Option<&'a [T]>
     where
         T: PartialEq,
@@ -85,6 +91,7 @@ impl<'a, T> RefSlice<'a, T> {
         if front == prefix { Some(rest) } else { None }
     }
 
+    /// What is before the suffix, if the slice ends with it. Here that line is `line.now ≡ rest.now ++ word.now`.
     pub fn strip_suffix(self, suffix: &[T]) -> Option<&'a [T]>
     where
         T: PartialEq,
