@@ -32,7 +32,8 @@ main() {
   said=$("$home/$version/rattle/build/rattle" --version) || stop "the compiler of $version doesn't run here"
   [[ $said == "rattled $version for "* ]] || stop "$home/$version isn't that release. Its compiler says: $said"
   for file in "${commands[@]}" build/release/crates; do
-    [ -e "$home/$version/rattle/$file" ] || stop "$home/$version isn't whole: it has no rattle/$file"
+    [ -e "$home/$version/rattle/$file" ] ||
+      stop "$home/$version isn't whole: it has no rattle/$file. Rename it to $version.old, and install $version again"
   done
 
   mkdir -p "$bin"

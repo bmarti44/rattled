@@ -179,7 +179,11 @@ def merged(tree):
             wrong.append(f"{file}: has two lines 'Changed by the Rattled project'. Make them one")
     rows = [line.split("|") for line in tree.read(page).splitlines() if line.startswith("| ")]
     starts = Counter(row[2].strip()[:60] for row in rows if len(row) > 2)
-    return wrong + [f"{page}: two rows start with {start!r}. Keep the newer one" for start, count in starts.items() if count > 1]
+    return wrong + [
+        f"{page}: two rows start with {start!r}. Keep the newer one. If they are two changes, let them start differently"
+        for start, count in starts.items()
+        if count > 1
+    ]
 
 
 def owner(tree):
