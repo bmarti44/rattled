@@ -1,12 +1,14 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: which clocks there are is in a file for each system.
 
-//! Time, which the semantics doesn't have: Linux's `clock_gettime` and `nanosleep`, and when a
+//! Time, which the semantics doesn't have: the system's `clock_gettime` and `nanosleep`, and when a
 //! sleeper's time is up. It passes with the steps, and skips ahead when every thread is asleep.
 
 use crate::language::bytes::{number_bytes, read_number};
 use crate::language::integer::Integer;
 use crate::language::value::{Pointer, Provenance};
+use crate::machine::clocks::{is_clock, tells_the_date};
 use crate::machine::platform::{EFAULT, EINTR, EINVAL, error};
 use crate::machine::world::{Sleeper, World};
 use crate::outcome::{Fault, require};
@@ -17,13 +19,6 @@ const NANOSECONDS_PER_SECOND: u64 = 1_000_000_000;
 
 /// What the clocks that tell the date read at the start, in seconds.
 const START_DATE: u64 = 1 << 30;
-
-const CLOCK_REALTIME: u64 = 0;
-
-const CLOCK_REALTIME_COARSE: u64 = 5;
-
-/// A program may not name a later one.
-const LAST_CLOCK: u64 = 7;
 
 /// Of a `timespec`, which has the seconds and then the nanoseconds.
 const TIME_SIZE: u64 = 16;
@@ -46,14 +41,14 @@ impl World {
 
     pub(crate) fn read_clock(&mut self, clock: u64, buffer: Pointer) -> Result<Integer, Fault> {
         require(
-            !self.is_computing && clock <= LAST_CLOCK,
+            !self.is_computing && is_clock(clock),
             Fault::InvalidSystemCall,
         )?;
         self.count_as_written(buffer, TIME_SIZE)?;
 
         self.pass_steps(1);
         let mut seconds = self.now / NANOSECONDS_PER_SECOND;
-        if clock == CLOCK_REALTIME || clock == CLOCK_REALTIME_COARSE {
+        if tells_the_date(clock) {
             seconds += START_DATE;
         }
         let rest = self.now % NANOSECONDS_PER_SECOND;
