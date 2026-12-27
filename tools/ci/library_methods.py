@@ -31,8 +31,8 @@ MODULES = """
     alloc any array backtrace borrow boxed cell char clone cmp collections collections::binary_heap
     collections::btree_map collections::btree_set collections::hash_map collections::hash_set collections::linked_list
     collections::vec_deque convert env error ffi fmt fs future hash io iter marker mem net num ops option os::fd
-    os::linux::fs os::linux::net os::unix::ffi os::unix::fs os::unix::net panic path pin process ptr rc result slice str
-    string sync sync::atomic sync::mpsc task thread time vec
+    os::linux::fs os::linux::net os::unix::ffi os::unix::fs os::unix::net os::unix::process panic path pin process ptr rc
+    result slice str string sync sync::atomic sync::mpsc task thread time vec
 """
 # What Rust calls a type or a trait of ours that has another name there, or a macro's. A + stands for a space.
 IN_RUST = {

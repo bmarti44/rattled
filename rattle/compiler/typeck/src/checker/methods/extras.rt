@@ -4,7 +4,7 @@
 //! The library's methods that Rust's library lacks. Each new one belongs here too, or it can silently hide a
 //! method that Rust would find.
 //!
-//! `tools/ci/library_methods.py` asks Rust about each method each night, and says which lines to add.
+//! `tools/ci/library_methods.py` asks Rust about each method, and says which lines to add. The workflow Check runs it.
 
 /// Types and traits that Rust's library lacks, or has only in unstable Rust. All of their methods count.
 const OURS: &[&str] = &[
@@ -29,6 +29,7 @@ const METHODS: &[(&str, &[&str])] = &[
     ("BTreeMap", &["destroy_empty", "into_native", "try_put"]),
     ("BTreeSet", &["into_native", "try_put"]),
     ("BuildHasher", &["is_fixed"]),
+    ("Child", &["wait_reading", "wait_timeout"]),
     ("Condvar", &["listen", "promise"]),
     ("Discriminant", &["to_bits"]),
     ("Display", &["fmt_to"]),

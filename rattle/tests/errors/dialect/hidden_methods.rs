@@ -145,3 +145,23 @@ mod of_a_macro {
         lock.write_fmt(format_args!("a"));
     }
 }
+
+/// Rust has no wait with a time limit, so programs bring their own.
+mod of_a_child {
+    use std::process::Child;
+    use std::time::Duration;
+
+    trait WaitAtMost {
+        fn wait_timeout(&mut self, limit: Duration) -> u8;
+    }
+
+    impl WaitAtMost for Child {
+        fn wait_timeout(&mut self, _: Duration) -> u8 {
+            5
+        }
+    }
+
+    fn hidden(mut child: Child) {
+        child.wait_timeout(Duration::ZERO);
+    }
+}

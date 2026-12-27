@@ -130,7 +130,7 @@ No contract rules out a waker that does nothing.
 | `proofs/` | The proofs, in a folder for each group of modules |
 | `src/third_party/unicode/` | The tables of Unicode 18.0.0, the version of Rust 1.100.0, and `generate.py`, which makes them and says how to get the next version |
 
-A new method of a type or a trait that Rust's library lacks also goes into the list in `compiler/typeck/src/checker/methods/extras.rt`, for any crate of the library. Otherwise it silently hides a program's own method of that name. `tools/ci/library_methods.py` checks this each night.
+A new method of a type or a trait that Rust's library lacks also goes into the list in `compiler/typeck/src/checker/methods/extras.rt`, for any crate of the library. Otherwise it silently hides a program's own method of that name. `tools/ci/library_methods.py` checks this, in the workflow Check and each night.
 
 A crate's default tactic uses `auto`, unless its `proofs/Lib.antt` exports a `default_tactic`. That can be one of the sets that add to `auto`.
 

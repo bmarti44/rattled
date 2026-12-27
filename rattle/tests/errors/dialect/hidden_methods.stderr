@@ -64,4 +64,10 @@ error: the library has a method of this name too, so write `Count::write_fmt` or
 145 |         lock.write_fmt(format_args!("a"));
     |              ^^^^^^^^^
 
-found 11 errors
+error: the library has a method of this name too, so write `WaitAtMost::wait_timeout` or `<Child>::wait_timeout`
+   --> hidden_methods.rs:165:15
+    |
+165 |         child.wait_timeout(Duration::ZERO);
+    |               ^^^^^^^^^^^^
+
+found 12 errors
