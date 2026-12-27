@@ -5,6 +5,7 @@ name: Check
 on:
   pull_request:
   push:
+    branches-ignore: ["trial/**"] # these never go into main, which takes only a commit that this has checked
 
 permissions:
   contents: read

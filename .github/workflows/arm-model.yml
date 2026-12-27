@@ -7,6 +7,7 @@ name: ARM model
 
 on:
   push:
+    branches-ignore: ["trial/**"]
     paths: ["rattle/targets/cpu/arm64/model/**", ".github/workflows/arm-model.yml"]
   workflow_dispatch:
     inputs:
