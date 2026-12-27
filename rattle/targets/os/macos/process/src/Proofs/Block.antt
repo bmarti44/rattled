@@ -1,0 +1,177 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Strings in memory as a system lays them for a process that it starts: a list of their addresses that ends in 0, and the
+-- strings one behind the other, each with a zero after it (`terminated`). This has the bytes of both, a memory that holds
+-- them, and what a program finds there. It names no process, so that the proof for Linux on ARM64 can use it too.
+
+from Arm64.Execute use Bytes, load
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Options use all
+from RattleLinuxInputs.Inputs use is_string, terminated
+from native.Bool use leb, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use get_or, get_or-append, get_or-append_right, length, length-append
+from std.Bool use Bool, and-eq-true_iff, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ## A list in memory
+
+-- From `at` on, memory has these bytes.
+abbrev pub Has : Bytes → (at : ℕ) → List ℕ → Type 0
+Has bytes at list = (i : ℕ) → i < length list → bytes (at + i) ≡ get_or list i 0
+
+pub has-front : (bytes : Bytes) (at : ℕ) (front back : List ℕ) → Has bytes at (front ++ back) → Has bytes at front
+has-front bytes at front back held i early =
+    let within : i < length (front ++ back) = omega only (early, length-append front back) in
+    held i within ∙ get_or-append front back 0 i early
+
+pub has-back : (bytes : Bytes) (at : ℕ) (front back : List ℕ) → Has bytes at (front ++ back)
+    → Has bytes (at + length front) back
+has-back bytes at front back held i early =
+    let moved : at + length front + i ≡ at + (length front + i) = omega in
+    let within : length front + i < length (front ++ back) = omega only (early, length-append front back) in
+    let rest : length front + i - length front ≡ i = omega in
+    ap bytes moved ∙ held (length front + i) within
+      ∙ get_or-append_right front back 0 (length front + i) omega
+      ∙ ap (λ n. get_or back n 0) rest
+
+-- Another memory that agrees where the list is has it too.
+pub has-same : (bytes other : Bytes) (at : ℕ) (list : List ℕ)
+    → ((a : ℕ) → at ≤ a → a < at + length list → other a ≡ bytes a)
+    → Has bytes at list
+    → Has other at list
+has-same bytes other at list same held i early = same (at + i) omega (omega only (early)) ∙ held i early
+
+-- A memory with this list from `at` on, and zeros elsewhere.
+abbrev pub placed : List ℕ → (at : ℕ) → Bytes
+placed list at a = cond (leb at a) (get_or list (a - at) 0) 0
+
+pub has-placed : (list : List ℕ) (at : ℕ) → Has (placed list at) at list
+has-placed list at i _ =
+    let above : leb at (at + i) ≡ true = (leb-eq-true_iff at (at + i)).1 omega in
+    let back : at + i - at ≡ i = omega in
+    ap (λ test. cond test (get_or list (at + i - at) 0) 0) above ∙ ap (λ n. get_or list n 0) back
+
+-- Each number of the list is a byte.
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes list = (i : ℕ) → get_or list i 0 < 256
+
+pub bytes-append : (front back : List ℕ) → AreBytes front → AreBytes back → AreBytes (front ++ back)
+bytes-append [] _ _ small i = small i
+bytes-append (_ ∷ _) _ small _ zero = small zero
+bytes-append (_ ∷ rest) back small more (suc i) = bytes-append rest back (λ n. small (suc n)) more i
+
+pub byte-first : (byte : ℕ) (rest : List ℕ) → byte < 256 → AreBytes rest → AreBytes (byte ∷ rest)
+byte-first _ _ small _ zero = small
+byte-first _ _ _ more (suc i) = more i
+
+pub placed-small : (list : List ℕ) (at a : ℕ) → AreBytes list → placed list at a < 256
+placed-small list at a small = pick (leb at a)
+  where
+    pick : (test : Bool) → cond test (get_or list (a - at) 0) 0 < 256
+    pick true = small (a - at)
+    pick false = omega
+
+-- ## A number
+
+-- Its 8 bytes, low byte first.
+abbrev pub word : ℕ → List ℕ
+word n = [
+  n % 256, n / 0x100 % 256, n / 0x1_0000 % 256, n / 0x100_0000 % 256, n / 0x1_0000_0000 % 256, n / 0x100_0000_0000 % 256,
+  n / 0x1_0000_0000_0000 % 256, n / 0x100_0000_0000_0000 % 256
+]
+
+pub word-small : (n : ℕ) → AreBytes (word n)
+word-small n zero = omega
+word-small n (suc zero) = omega
+word-small n (suc (suc zero)) = omega
+word-small n (suc (suc (suc zero))) = omega
+word-small n (suc (suc (suc (suc zero)))) = omega
+word-small n (suc (suc (suc (suc (suc zero))))) = omega
+word-small n (suc (suc (suc (suc (suc (suc zero)))))) = omega
+word-small n (suc (suc (suc (suc (suc (suc (suc zero))))))) = omega
+word-small n (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) = omega
+
+pub loads-word : (bytes : Bytes) (at n : ℕ) → n < 2 ^ 64 → Has bytes at (word n) → load 8 at bytes ≡ n
+unfolding load
+loads-word bytes at n small held =
+    let e0 : at ≡ at + 0 = omega in
+    let e1 : at + 1 + 1 ≡ at + 2 = omega in
+    let e2 : at + 2 + 1 ≡ at + 3 = omega in
+    let e3 : at + 3 + 1 ≡ at + 4 = omega in
+    let e4 : at + 4 + 1 ≡ at + 5 = omega in
+    let e5 : at + 5 + 1 ≡ at + 6 = omega in
+    let e6 : at + 6 + 1 ≡ at + 7 = omega in
+    let b0 : bytes at ≡ n % 256 = ap bytes e0 ∙ held 0 omega in
+    let b1 : bytes (at + 1) ≡ n / 0x100 % 256 = held 1 omega in
+    let b2 : bytes (at + 2) ≡ n / 0x1_0000 % 256 = held 2 omega in
+    let b3 : bytes (at + 3) ≡ n / 0x100_0000 % 256 = held 3 omega in
+    let b4 : bytes (at + 4) ≡ n / 0x1_0000_0000 % 256 = held 4 omega in
+    let b5 : bytes (at + 5) ≡ n / 0x100_0000_0000 % 256 = held 5 omega in
+    let b6 : bytes (at + 6) ≡ n / 0x1_0000_0000_0000 % 256 = held 6 omega in
+    let b7 : bytes (at + 7) ≡ n / 0x100_0000_0000_0000 % 256 = held 7 omega in
+    rw (e1, e2, e3, e4, e5, e6, b0, b1, b2, b3, b4, b5, b6, b7) (omega only (small))
+
+-- ## Strings
+
+-- The addresses of strings that lie one behind the other from `from` on, 8 bytes each, and then 0.
+abbrev pub pointers : List (List ℕ) → (from : ℕ) → List ℕ
+pointers [] _ = word 0
+pointers (string ∷ rest) from = word from ++ pointers rest (from + length string + 1)
+
+pub pointers-length : (strings : List (List ℕ)) (from : ℕ) → length (pointers strings from) ≡ 8 * (length strings + 1)
+pointers-length [] _ = refl
+pointers-length (string ∷ rest) from = omega (pointers-length rest (from + length string + 1))
+
+pub pointers-small : (strings : List (List ℕ)) (from : ℕ) → AreBytes (pointers strings from)
+pointers-small [] _ = word-small 0
+pointers-small (string ∷ rest) from =
+    bytes-append (word from) (pointers rest (from + length string + 1)) (word-small from)
+      (pointers-small rest (from + length string + 1))
+
+pub string-small : (string : List ℕ) → is_string string ≡ true → AreBytes string
+string-small [] _ _ = omega
+string-small (byte ∷ _) good zero =
+    let own = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 good).0 in
+    (ltb-eq-true_iff byte 256).0 own.1
+string-small (_ ∷ rest) good (suc i) = string-small rest ((and-eq-true_iff _ _).0 good).1 i
+
+pub terminated-small : (strings : List (List ℕ)) → all is_string strings ≡ true → AreBytes (terminated strings)
+terminated-small [] _ _ = omega
+terminated-small (string ∷ rest) good i =
+    let each = (and-eq-true_iff _ _).0 good in
+    bytes-append string (0 ∷ terminated rest) (string-small string each.0)
+      (byte-first 0 (terminated rest) omega (terminated-small rest each.1)) i
+
+-- What a program finds: at `at` the addresses and then 0, the first string at `from`, and each other right behind the last.
+pub data IsListed (bytes : Bytes) : (at from : ℕ) → List (List ℕ) → Type 0 where
+  ends : {at from : ℕ} → load 8 at bytes ≡ 0 → IsListed bytes at from []
+  next : {at from : ℕ} {string : List ℕ} {rest : List (List ℕ)}
+      → load 8 at bytes ≡ from
+      → Has bytes from string
+      → bytes (from + length string) ≡ 0
+      → IsListed bytes (at + 8) (from + length string + 1) rest
+      → IsListed bytes at from (string ∷ rest)
+
+pub is-listed : (bytes : Bytes) (strings : List (List ℕ)) (at from : ℕ)
+    → from + length (terminated strings) < 2 ^ 64
+    → Has bytes at (pointers strings from)
+    → Has bytes from (terminated strings)
+    → IsListed bytes at from strings
+is-listed bytes [] at from _ listed _ = IsListed.ends (loads-word bytes at 0 omega listed)
+is-listed bytes (string ∷ rest) at from low listed held =
+    let next_at = from + length string + 1 in
+    let size : length (terminated (string ∷ rest)) ≡ length string + 1 + length (terminated rest) =
+      omega (length-append string (0 ∷ terminated rest)) in
+    let zero_there = has-back bytes from string (0 ∷ terminated rest) held in
+    let here : from + length string ≡ from + length string + 0 = omega in
+    let more : Has bytes next_at (terminated rest) = λ i early.
+      let moved : next_at + i ≡ from + length string + suc i = omega in
+      ap bytes moved ∙ zero_there (suc i) (omega only (early)) in
+    IsListed.next
+      (loads-word bytes at from (omega only (low, size)) (has-front bytes at (word from) (pointers rest next_at) listed))
+      (has-front bytes from string (0 ∷ terminated rest) held)
+      (ap bytes here ∙ zero_there 0 omega)
+      (is-listed bytes rest (at + 8) next_at (omega only (low, size))
+        (has-back bytes at (word from) (pointers rest next_at) listed) more)

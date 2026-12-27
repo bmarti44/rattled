@@ -6,3 +6,4 @@
 pub mod Ended
 pub mod Inputs
 pub mod Claim
+pub mod Block
