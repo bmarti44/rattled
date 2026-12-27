@@ -21,6 +21,8 @@
 --   hang.
 --   If one is blocked, and was sent before the start, the process dies of it, which counts as killed from outside.
 -- - No debugger or other process changes this one, or handles its exceptions.
+-- - macOS finishes its own work, also ending a process after a signal or `exit`, and doesn't suspend the program for ever. A
+--   process counts as ended from the signal or the call on, though macOS can hold it longer, for example for a crash report.
 -- - Floating point works as Arm's default has it (FPCR is 0), at the start and after each function.
 -- - The stack has 64 KiB below SP at the start (`first_stack_room`). With a limit (`ulimit -s`) of 64 KiB or less, or with
 --   arguments that take most of the stack, it hasn't, and then nothing is claimed.
