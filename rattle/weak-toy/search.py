@@ -706,8 +706,8 @@ NAMES = "xyzw"
 
 def litmus(program, name, rng, kinds, as_emitted=False):
     """The program as an AArch64 test. A value that only depends on a register comes from `eor`, `csel` or `csinc`.
-    `kinds` gets the kinds of dependency that it has. `as_emitted` puts `DMB ISH` before each compare-exchange and takes
-    LDAPUR for LDAPR, as the encoding for programs with threads does."""
+    `kinds` gets the kinds of dependency that it has. `as_emitted` puts `DMB ISH` before each compare-exchange, as
+    the encoding for programs with threads does. That one has LDAPUR for LDAPR, which herd7 knows for vectors only."""
     columns = []
     for code in program:
         lines, labels = [], [0]
@@ -759,7 +759,7 @@ def litmus(program, name, rng, kinds, as_emitted=False):
                 write(code[3])
             elif code[0] == "L":
                 at = address(code[3], "address of a load")
-                lines.append("%s W%d,[%s]" % (("LDAPUR" if as_emitted else "LDAPR") if code[1] else "LDR", code[2], at))
+                lines.append("%s W%d,[%s]" % ("LDAPR" if code[1] else "LDR", code[2], at))
                 write(code[4])
             elif code[0] == "U":
                 kinds.add("casal")
