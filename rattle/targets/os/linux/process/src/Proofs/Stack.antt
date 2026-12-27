@@ -1,0 +1,439 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The claim of the stack: the runtime probes a page below it, and Linux makes the stack larger down to there, or refuses.
+--
+-- The two parts of the proof meet in numbers. The runtime computes the probe from the end of the path, and Linux keeps free what
+-- the limit allows below the stack's real top, which the runtime doesn't know.
+
+from Arm64.Execute use Bytes, wrap
+from Arm64.State use Registers, reg
+from LinuxCalls.Table use Form, Row, rows
+from LinuxProcess.Loading use File, Launch, Starts, largest_stack
+from LinuxProcess.Process use
+    Activity, AreFree, Own, Probes, Process, Readable, call_in, in_pages, keeps_rules, map_pages, minus, page_bytes,
+    read_write, reading_of, returned, zeroed
+from MacosProcess.Calls use Reading, bytes_at, read_all
+from Prim.Native.Nat use min, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Bytes use Range, end_of, in_range, is_inside, range
+from RattleLanguage.Options use is_some
+from RattleTarget.Target use user_end
+from native.Bool use eqb, leb, leb-eq-true_iff, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, and-eq-true_iff, cond, false, not, true
+from std.List use List, [], all, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+by_test : {A : Type 0} (test : Bool) → (test ≡ true → A) → (test ≡ false → A) → A
+by_test true if_so _ = if_so refl
+by_test false _ if_not = if_not refl
+
+sides : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+sides a b = by_test (ltb a b) (λ is. inl (grind_qf only is)) (λ is. inr (grind_qf only is))
+
+-- ## Where a probe may ask
+
+-- Down to `floor` nothing is in the way of the stack, whose real top is `top`.
+pub record CanClaim (p : Process) (floor top : ℕ) : Type 0 where
+  pub has_pages : (floor % page_bytes ≡ 0) × (p.stack_start % page_bytes ≡ 0) × (top % page_bytes ≡ 0)
+  pub is_high : page_bytes ≤ floor
+  pub is_low : top ≤ user_end
+  pub is_free : (page : ℕ)
+      → floor / page_bytes ≤ page
+      → page < p.stack_start / page_bytes
+      → (p.pages page ≡ none) × (p.system page ≡ false)
+  pub is_stack : (page : ℕ)
+      → p.stack_start / page_bytes ≤ page
+      → page < top / page_bytes
+      → p.pages page ≡ some read_write
+
+pub can_claim : {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (floor : ℕ)
+    → floor % page_bytes ≡ 0
+    → page_bytes ≤ floor
+    → starts.stack_top ≤ floor + min launch.stack_limit.0 largest_stack
+    → CanClaim p floor starts.stack_top
+can_claim starts floor is_page is_high is_near = record {
+  has_pages = (is_page, starts.has_pages.0, starts.has_pages.1);
+  is_high = is_high;
+  is_low = starts.has_stack.2;
+  is_free = λ page above below. starts.has_room page below (omega only (above, is_page, is_near));
+  is_stack = starts.is_stack;
+}
+
+-- What the runtime takes for the top: the path ends below it.
+abbrev pub computed_top : (path_end : ℕ) → ℕ
+computed_top path_end = (path_end + 9216) / page_bytes * page_bytes
+
+-- Where the path ends on this stack.
+abbrev pub path_end : {file : File} {launch : Launch} {p : Process} → Starts file launch p → ℕ
+path_end {launch} starts = starts.inputs.path + length launch.path + 1
+
+-- It never asks for more than this below its top, for the limit and the most that it wants of a stack.
+abbrev pub most_claimed : (limit most : ℕ) → ℕ
+most_claimed limit most = min limit most / page_bytes * page_bytes
+
+mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (most : ℕ)
+    (is_most : most ≤ largest_stack) where
+  abbrev pub seen_top : ℕ
+  seen_top = computed_top (path_end starts)
+
+  abbrev pub lowest_probe : ℕ
+  lowest_probe = seen_top - most_claimed launch.stack_limit.0 most
+
+  -- The computed top is a page or two above the real one. So the runtime asks for less than the limit allows.
+  pub tops : (starts.stack_top + page_bytes ≤ seen_top) × (seen_top ≤ starts.stack_top + 9216) × (p.registers.sp ≤ seen_top)
+  tops = omega only (starts.inputs.path_ends, starts.has_pages, starts.has_stack)
+
+  is_within : most_claimed launch.stack_limit.0 most ≤ min launch.stack_limit.0 largest_stack
+  is_within = omega only is_most
+
+  pub claims_from : CanClaim p lowest_probe starts.stack_top
+  claims_from =
+      can_claim starts lowest_probe (omega only tt) (omega only (tops, is_within, starts.is_high))
+        (omega only (tops, is_within, starts.is_high))
+
+-- ## The probe is no call of a program's
+
+-- `rt_sigprocmask` has a row too, for blocking signals. It takes 0 as its first argument, and the probe passes 3.
+abbrev blocks : Row
+blocks = record { name = "rt_sigprocmask_block"; number = 135; form = Form.plain }
+
+abbrev is_other : Row → Bool
+is_other row = not (eqb row.number 135)
+
+-- How many rows come before it.
+abbrev place_in : List Row → ℕ
+place_in [] = 0
+place_in (row ∷ rest) = cond (is_other row) (suc (place_in rest)) 0
+
+abbrev before : List Row
+before = take (place_in rows) rows
+
+abbrev after : List Row
+after = drop (suc (place_in rows)) rows
+
+splits : rows ≡ before ++ (blocks ∷ after)
+splits = refl
+
+others_before : all before is_other ≡ true
+unfolding all
+others_before = refl
+
+others_after : all after is_other ≡ true
+unfolding all
+others_after = refl
+
+abbrev reading : (s : Registers) (bytes : Bytes) → Reading
+reading s bytes = record {
+  arguments = [ 3, 1, reg s 2, reg s 3 ];
+  sent = [ bytes_at 8 (reg s 1) bytes ];
+  reads = [ range (reg s 1) 8 ];
+  fills = [];
+}
+
+mod _ (s : Registers) (bytes : Bytes) where
+  skips : (list rest : List Row)
+      → all list is_other ≡ true
+      → call_in (list ++ rest) 135 s bytes ≡ call_in rest 135 s bytes
+  unfolding call_in all
+  skips [] _ _ = refl
+  skips (row ∷ more) rest others =
+      let both = (and-eq-true_iff (is_other row) (all more is_other)).0 others in
+      rw both.0 (skips more rest both.1)
+
+  has_none : (list : List Row) → all list is_other ≡ true → call_in list 135 s bytes ≡ none
+  unfolding call_in all
+  has_none [] _ = refl
+  has_none (row ∷ more) others =
+      let both = (and-eq-true_iff (is_other row) (all more is_other)).0 others in
+      rw both.0 (has_none more both.1)
+
+  passes_over : (row : Row) (rest : List Row) (it : Reading)
+      → row.number ≡ 135
+      → reading_of row s bytes ≡ some it
+      → keeps_rules row it ≡ false
+      → call_in (row ∷ rest) 135 s bytes ≡ call_in rest 135 s bytes
+  unfolding call_in
+  passes_over _ _ _ is_number reads refused = rw (is_number, reads, refused) refl
+
+  is_refused : keeps_rules blocks (reading s bytes) ≡ false
+  is_refused = refl
+
+  mod _ (is_three : reg s 0 % 2 ^ 32 ≡ 3) (isn't_null : eqb (reg s 1) 0 ≡ false) where
+    reads_probe : reading_of blocks s bytes ≡ some (reading s bytes)
+    unfolding read_all RattleCallTable.Linux.External.Signature.lockless bytes_at
+    reads_probe = rw (is_three, isn't_null) refl
+
+    pub probe_has_no_row : call_in rows 135 s bytes ≡ none
+    probe_has_no_row =
+        ap (λ (list : List Row). call_in list 135 s bytes) splits
+        ∙ skips before (blocks ∷ after) others_before
+        ∙ passes_over blocks after (reading s bytes) refl reads_probe is_refused
+        ∙ has_none after others_after
+
+-- ## What Linux answers
+
+-- With the stack down to the probe, where it was smaller. The new pages hold zeros.
+abbrev pub grown_to : Process → (probe : ℕ) → Process
+grown_to p probe =
+    let first = probe / page_bytes in
+    let count = p.stack_start / page_bytes - first in
+    record p {
+      bytes = zeroed p.bytes first count;
+      pages = map_pages p.pages first count;
+      stack_start = probe;
+    }
+
+-- What a probe does, beside the thread's registers, and the number of the error that it gives.
+pub data Claims (p : Process) (probe : ℕ) : (error : ℕ) → Process → Type 0 where
+  had_it : p.stack_start ≤ probe → Claims p probe 22 p
+  got_it : probe < p.stack_start → Claims p probe 22 (grown_to p probe)
+  refused_it : Claims p probe 14 p
+
+-- The process after the `svc`, but for X8.
+pub record IsClaimed (p after : Process) : Type 0 where
+  pub error : ℕ
+  pub effect : Process
+  pub claims : Claims p (reg p.registers 1) error effect
+  pub is_after : after ≡ record effect {
+    registers = (returned p (minus error)).registers;
+    activity = Activity.running;
+  }
+
+-- Where a claim may probe: `host.stack_room`. It always ends at SP. With a small limit and long arguments `floor` can lie above
+-- SP. Then there is no room, and the start gives up without a probe.
+abbrev pub room : (floor sp : ℕ) → Range
+room floor sp = range (min floor sp) (sp - min floor sp)
+
+pub probe_is_between : (floor sp top probe : ℕ)
+    → sp < top
+    → is_inside (range probe 8) (room floor sp) ≡ true
+    → (floor ≤ probe) × (probe < top)
+probe_is_between floor sp top probe is_below inside =
+    let both =
+      (and-eq-true_iff (leb (min floor sp) probe) (leb (probe + 8) (min floor sp + (sp - min floor sp)))).0 inside in
+    let start : min floor sp ≤ probe = (leb-eq-true_iff (min floor sp) probe).0 both.0 in
+    let end : probe + 8 ≤ min floor sp + (sp - min floor sp) =
+      (leb-eq-true_iff (probe + 8) (min floor sp + (sp - min floor sp))).0 both.1 in
+    (omega only (start, end), omega only (start, end, is_below))
+
+-- What the process needs for a claim. It speaks of nothing that changes from the process's start to the claim.
+pub record MayClaim (p : Process) (probe : ℕ) : Type 0 where
+  pub floor : ℕ
+  pub top : ℕ
+  pub can : CanClaim p floor top
+  pub is_between : (floor ≤ probe) × (probe < top)
+
+mod _ {p : Process} (may : MayClaim p (reg p.registers 1)) where
+  abbrev probe : ℕ
+  probe = reg p.registers 1
+
+  -- The process isn't lost at a probe: Linux may always refuse, or the stack is that large already.
+  pub probe_goes_on : Probes p → (after : Process) × Own p 135 after
+  probe_goes_on asks =
+      elim (sides probe p.stack_start) [
+        | inl below ↦
+            (_, Own.refuses_to_grow asks below
+              (may.can.is_free (probe / page_bytes) (omega only may.is_between)
+                (omega only (below, asks.1, may.can.has_pages))))
+        | inr above ↦
+            (_, Own.probes asks λ i inside.
+              let same : wrap (probe + i) / page_bytes ≡ probe / page_bytes =
+                omega only (inside, asks.1, may.is_between, may.can.is_low) in
+              let mapped : p.pages (wrap (probe + i) / page_bytes) ≡ some read_write =
+                ap p.pages same
+                ∙ may.can.is_stack (probe / page_bytes) (omega only above)
+                    (omega only (may.is_between, asks.1, may.can.has_pages)) in
+              rw mapped refl)
+      ]
+
+  -- Where the page of the probe is readable, it is the stack's already.
+  is_in_stack : Readable p.pages (range probe 8) → p.stack_start ≤ probe
+  is_in_stack may_read =
+      elim (sides (probe / page_bytes) (p.stack_start / page_bytes)) [
+        | inl below ↦
+            let is_absent = (may.can.is_free (probe / page_bytes) (omega only may.is_between) below).0 in
+            let same : wrap (probe + 0) / page_bytes ≡ probe / page_bytes =
+              omega only (may.is_between, may.can.is_low) in
+            let first = may_read 0 (omega only tt) in
+            absurd (grind_qf only (first, ap p.pages same, is_absent))
+        | inr above ↦ omega only (above, may.can.has_pages)
+      ]
+
+  -- Nothing else can come of it.
+  pub probe_claims : {after : Process} {number : ℕ} → Own p number after → number ≡ 135 → IsClaimed p after
+  probe_claims (Own.maps _ _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.refuses_map _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.unmaps _) is = absurd (omega only is)
+  probe_claims (Own.refuses_unmap _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.remaps _ _ _ _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.refuses_remap _ _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.advises _ _ _) is = absurd (omega only is)
+  probe_claims (Own.discards _ _ _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.waits _ _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.returns_from_wait _ _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.wakes _ _ _) is = absurd (omega only is)
+  probe_claims Own.yields is = absurd (omega only is)
+  probe_claims Own.exits is = absurd (omega only is)
+  probe_claims (Own.ignores _ _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.gives_limit _ _) is = absurd (omega only is)
+  probe_claims (Own.describes_machine _ _ _ _) is = absurd (omega only is)
+  probe_claims (Own.probes _ may_read) _ =
+      record { error = 22; effect = p; claims = Claims.had_it (is_in_stack may_read); is_after = refl }
+  probe_claims (Own.grows _ below _) _ =
+      record { error = 22; effect = grown_to p probe; claims = Claims.got_it below; is_after = refl }
+  probe_claims (Own.refuses_to_grow _ _ _) _ =
+      record { error = 14; effect = p; claims = Claims.refused_it; is_after = refl }
+
+-- ## The stack afterwards
+
+mod _ {p : Process} {probe : ℕ} (may : MayClaim p probe) where
+  abbrev first : ℕ
+  first = probe / page_bytes
+
+  abbrev last : ℕ
+  last = p.stack_start / page_bytes
+
+  -- From the probe's page up to the top the thread may read and write, and it finds what was there, or zeros.
+  pub record HasGrown (after : Process) : Type 0 where
+    pub is_stack : (page : ℕ) → first ≤ page → page < may.top / page_bytes → after.pages page ≡ some read_write
+    pub other_pages : (page : ℕ) → (page < first) ⊎ (last ≤ page) → after.pages page ≡ p.pages page
+    pub bytes : (address : ℕ)
+        → (after.bytes address ≡ p.bytes address)
+          ⊎ ((first ≤ address / page_bytes) × (address / page_bytes < last) × (after.bytes address ≡ 0))
+    pub rest : after ≡ record p { bytes = after.bytes; pages = after.pages; stack_start = after.stack_start }
+
+  in_grown : (page : ℕ) → first ≤ page → page < last → in_pages first (last - first) page ≡ true
+  in_grown page above below = grind_qf only (above, below)
+
+  not_in_grown : (page : ℕ)
+      → (page < first) ⊎ (last ≤ page)
+      → probe < p.stack_start
+      → in_pages first (last - first) page ≡ false
+  not_in_grown page (inl below) _ = grind_qf only below
+  not_in_grown page (inr above) is_below =
+      let order : first ≤ last = omega only is_below in
+      grind_qf only (above, order)
+
+  -- The new pages were free, as those of a map are.
+  pub new_pages_are_free : AreFree p first (last - first)
+  new_pages_are_free page inside =
+      let both = (and-eq-true_iff (leb first page) (ltb page (first + (last - first)))).0 inside in
+      let from = (leb-eq-true_iff first page).0 both.0 in
+      let below : page < first + (last - first) = grind_qf only both.1 in
+      may.can.is_free page (omega only (from, may.is_between)) (omega only (from, below))
+
+  pub has_grown : probe < p.stack_start → HasGrown (grown_to p probe)
+  has_grown is_below = record {
+    is_stack = λ page above below.
+        elim (sides page last) [
+          | inl low ↦ rw (in_grown page above low) refl
+          | inr high ↦ rw (not_in_grown page (inr high) is_below) (may.can.is_stack page high below)
+        ];
+    other_pages = λ page outside. rw (not_in_grown page outside is_below) refl;
+    bytes = λ address.
+        let page = address / page_bytes in
+        elim (sides page last) [
+          | inr high ↦ inl (rw (not_in_grown page (inr high) is_below) refl)
+          | inl low ↦
+              elim (sides page first) [
+                | inl under ↦ inl (rw (not_in_grown page (inl under) is_below) refl)
+                | inr above ↦ inr (above, low, rw (in_grown page above low) refl)
+              ]
+        ];
+    rest = refl;
+  }
+
+  pub had_grown : p.stack_start ≤ probe → HasGrown p
+  had_grown is_above = record {
+    is_stack = λ page above below. may.can.is_stack page (omega only (above, is_above)) below;
+    other_pages = λ _ _. refl;
+    bytes = λ _. inl refl;
+    rest = refl;
+  }
+
+  -- ## In the words of threads' machine
+
+  -- `RattleThreads.Machine.stack_above`, for a stack that has room from `may.floor` up to SP: the pages above the probe's.
+  mod _ (sp : ℕ) (in_stack : (p.stack_start ≤ sp) × (sp < may.top)) where
+    abbrev pub claimed : Range
+    claimed =
+        let start = (probe / page_bytes + 1) * page_bytes in
+        range start (end_of (room may.floor sp) - start)
+
+    in_claimed : (address : ℕ)
+        → in_range claimed address ≡ true
+        → ((first + 1) * page_bytes ≤ address) × (address < sp)
+    in_claimed address inside =
+        let both = (and-eq-true_iff (leb claimed.start address) (ltb address (end_of claimed))).0 inside in
+        let start = (leb-eq-true_iff claimed.start address).0 both.0 in
+        let end : address < end_of claimed = grind_qf only both.1 in
+        omega only (start, end, may.is_between)
+
+    pub claimed_is_stack : {after : Process}
+        → HasGrown after
+        → (address : ℕ)
+        → in_range claimed address ≡ true
+        → after.pages (address / page_bytes) ≡ some read_write
+    claimed_is_stack grown address inside =
+        let bounds = in_claimed address inside in
+        grown.is_stack (address / page_bytes) (omega only bounds) (omega only (bounds, in_stack, may.can.has_pages))
+
+    -- Outside of the claimed range only the probe's own page changes, which nobody gets.
+    pub claimed_has_bytes : {after : Process}
+        → HasGrown after
+        → (address : ℕ)
+        → (address / page_bytes < first) ⊎ (first < address / page_bytes)
+        → after.bytes address ≡ cond (in_range claimed address) (after.bytes address) (p.bytes address)
+    claimed_has_bytes {after} grown address other =
+        by_test (in_range claimed address) (λ is. rw is refl) λ isn't.
+          rw isn't
+            (elim (grown.bytes address) [
+              | inl same ↦ same
+              | inr (from, below, _) ↦
+                  elim other [
+                    | inl under ↦ absurd (omega only (under, from))
+                    | inr above ↦
+                        let start : (first + 1) * page_bytes ≤ address = omega only above in
+                        let end : address < sp = omega only (below, in_stack) in
+                        absurd (grind_qf only (isn't, start, end, may.is_between))
+                  ]
+            ])
+
+    -- Nothing that was loaded is there, if each of its addresses is on a page that the process had, and of the stack's only from
+    -- SP up, where the arguments' strings are.
+    pub claimed_is_free : (is_loaded : ℕ → Bool)
+        → ((address : ℕ)
+            → is_loaded address ≡ true
+            → (is_some (p.pages (address / page_bytes)) ≡ true)
+              × ((address < p.stack_start) ⊎ (sp ≤ address)))
+        → (address : ℕ)
+        → in_range claimed address ≡ true
+        → is_loaded address ≡ false
+    claimed_is_free is_loaded apart address inside =
+        let bounds = in_claimed address inside in
+        by_test (is_loaded address)
+          (λ is.
+            let (has_page, place) = apart address is in
+            elim place [
+              | inr beyond ↦ absurd (omega only (beyond, bounds))
+              | inl below ↦
+                  let is_absent =
+                    (may.can.is_free (address / page_bytes) (omega only (bounds, may.is_between))
+                      (omega only (below, may.can.has_pages))).0 in
+                  absurd (grind_qf only (has_page, is_absent))
+            ])
+          (λ isn't. isn't)
+
+    pub claimed_holds_bytes : {after : Process}
+        → HasGrown after
+        → ((address : ℕ) → p.bytes address < 256)
+        → (address : ℕ)
+        → after.bytes address < 256
+    claimed_holds_bytes grown holds address =
+        elim (grown.bytes address) [
+          | inl same ↦ omega only (same, holds address)
+          | inr (_, _, is_zero) ↦ omega only is_zero
+        ]
