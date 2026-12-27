@@ -1,0 +1,49 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Makes three files in a new directory, lists it by `Logged::read_entries` and `Names`, and prints the names. Every
+//! system gives the same three, whose entries have different sizes. Only Linux also gives `.` and `..`, and no system
+//! promises an order.
+
+use std::env;
+use std::fs::{self, File};
+use std::fs::logged::{Logged, Names};
+use std::io;
+use std::path::Path;
+
+const MADE: [&str; 3] = ["a", "second", "the-third-name.txt"];
+
+#[unconfined]
+fn names(folder: &Path) -> io::Result<Vec<String>> {
+    let mut directory = File::open(folder)?;
+    let mut names = Vec::new();
+    let mut entries = [0; 512];
+    loop {
+        let size = Logged::read_entries(&mut directory, &mut entries)?;
+        if size == 0 {
+            break;
+        }
+        for name in Names::new(entries.get(..size).unwrap_or(&[])) {
+            if name != b"." && name != b".." {
+                names.push(String::from_utf8_lossy(name).into_owned());
+            }
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Its first argument is a directory in which it may write.
+#[unconfined]
+fn main() -> io::Result<()> {
+    let scratch = env::args().nth(1).unwrap();
+    let folder = Path::new(&scratch).join("names");
+    fs::create_dir(&folder)?;
+    for name in MADE {
+        fs::write(folder.join(name), "")?;
+    }
+    for name in names(&folder)? {
+        println!("{name}");
+    }
+    Ok(())
+}
