@@ -3,7 +3,8 @@
 
 # Has macOS's own loader start programs that our Mach-O writer writes, and refuse broken ones. It starts a few of
 # tests/programs too, which the compiler for macOS built with their proofs, and those of tests/ffi that call C and Rust. And
-# it tries what the model of a macOS process says. Last, it has AnTT tell its own builds apart.
+# it tries what the model of a macOS process says. The whole compiler, linked on Linux, works on a Mac too: it has to build
+# itself there to the same files, all but its library, which has the prover. Last, it has AnTT tell its own builds apart.
 
 name: macOS
 
@@ -24,6 +25,7 @@ defaults:
     shell: bash
 
 env:
+  HELLO: targets/aarch64-linux/tests/hello
   CHECK: rattle/targets/os/macos/macho/tests/check.py
   LIST: rattle/targets/aarch64-macos/tests/programs.txt
 
@@ -125,6 +127,93 @@ jobs:
         with:
           name: compiler
           path: rattle/build/rattle
+
+  # The whole compiler as a program for macOS, all but its library.
+  whole:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - run: chmod +x rattle/build/rattle && tools/ci/measure.py whole rattle/targets/aarch64-macos/tests/whole.sh build
+      - name: Build a program here too
+        working-directory: rattle
+        run: |
+          bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos --define=library=macos "//$HELLO:hello" "//$HELLO:hello.baseline"
+          mkdir build/hello
+          cp -L "bazel-bin/$HELLO"/hello{,.baseline} build/hello
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: whole
+          path: |
+            rattle/build/hello
+            rattle/build/whole
+
+  # Its library, which takes half an hour. Then the compiler can work on a Mac.
+  library:
+    needs: whole
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whole
+          path: rattle/build
+      - name: Show the machine
+        run: sw_vers; sysctl -n hw.ncpu hw.memsize; df -h .
+      - name: Build the library
+        run: time rattle/targets/aarch64-macos/tests/whole.sh library
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: library
+          path: |
+            rattle/build/rattle
+            rattle/build/rattle.dylib
+            rattle/build/hello
+            rattle/build/whole
+
+  itself:
+    needs: library
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: library
+          path: rattle/build
+      - name: Start it
+        run: chmod +x rattle/build/rattle && rattle/build/rattle --version
+      - name: Build and run a program, which has to be the same file as on Linux
+        working-directory: rattle
+        run: |
+          time bazelisk test --noshow_progress --norun_validations "//$HELLO:all"
+          for file in hello hello.baseline; do cmp "bazel-bin/$HELLO/$file" "build/hello/$file"; done
+      # The theorems of `core` and `std` need more than this machine's 7 GB, and Linux checks them.
+      - name: Prove one crate
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: time bazelisk test --noshow_progress --norun_validations //targets/aarch64-macos/tests:heap_theorem_test
+      - name: Have it build itself, which has to give the same files
+        if: ${{ !cancelled() }}
+        working-directory: rattle
+        run: |
+          mv build/whole build/first
+          time targets/aarch64-macos/tests/whole.sh build
+          shasum -a 256 build/first/* build/rattle.dylib
+          diff -r build/first build/whole
 
   # Programs that call C and Rust.
   foreign:

@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a library can also be in the base already, and a compiler's target can have other ones.
+# Changed by the Rattled project: a library can also be in the base already, a compiler's target can have other ones, and a
+# Mac's `sha256sum` is found.
 
 """The antt sources that the compiler reads when it proves a crate."""
 
@@ -61,6 +62,7 @@ def _logic_impl(ctx):
         command = "set -e\nexec > %s\n%s" % (hashes.path, "\n".join(lines)),
         inputs = [ctx.file._script] + earlier + sources,
         outputs = [hashes],
+        use_default_shell_env = True,
     )
     info = LogicInfo(
         bases = base.bases + earlier if base else [],
@@ -95,6 +97,7 @@ def _hashes_instead_impl(ctx):
         command = "set -e\n{\n%s\n} > %s.own\n%s %s.own %s > %s" % ("\n".join(lines), own.path, merge, own.path, hashes.path, own.path),
         inputs = [ctx.file._script, hashes] + [file for files in libraries.values() for file in files],
         outputs = [own],
+        use_default_shell_env = True,
     )
     return [DefaultInfo(files = depset([own]))]
 
