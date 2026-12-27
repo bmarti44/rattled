@@ -5,7 +5,7 @@
 -- instruction names.
 
 from Arm64.Decode use
-    Instr, casal, ldaddal, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
+    Instr, casal, ldaddal, ldapur, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
 from Arm64.Execute use Access, reads, updates, writes
 from Arm64.Richer use
     Place, Richer, after_moving, ahead, before_moving, bitwise, call_register, field, indexed, load_acquire, moves,
@@ -46,6 +46,7 @@ base_in (indexed n _ _) = n
 abbrev pub base_of : Instr → Option ℕ
 base_of (ldr _ _ _ n _) = some n
 base_of (str _ _ _ n _) = some n
+base_of (ldapur _ _ n _) = some n
 base_of (ldur_q _ n _) = some n
 base_of (stur_q _ n _) = some n
 base_of (swpal _ _ _ n) = some n
@@ -108,6 +109,7 @@ names r (Instr.from_sp d) = eqb d r
 names r (Instr.ccmp n m _ _) = is_one r n m m m
 names _ Instr.cfinv = false
 names _ Instr.hint = false
+names r (ldapur _ t n _) = is_one r t n n n
 names r (swpal _ own t n) = is_one r own t n n
 names r (ldaddal _ own t n) = is_one r own t n n
 names r (casal _ own t n) = is_one r own t n n

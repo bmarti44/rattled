@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a register can be set from the stack pointer.
+-- Changed by the Rattled project: a register can be set from the stack pointer, and `LDAPUR` loads.
 
 -- What each instruction does.
 
 from Arm64.Decode use
     Index, Instr, Logic, ShiftBy, Size, adcs, add, adds, adr, and, ands, arithmetic, asrv, bfm, bits16, bits32,
     bits64, bits8, br, branch, branch_if, casal, cfinv, addv_8b, branch_nonzero, ccmp, cnt_8b, sub_immediate, clz, cmeq_2d, csel, csinc, dup_2d, eor, extr, fcmp, fcvt, fcvtzs, fmadd,
-    fmov_from_d, fmov_from_s, fmov_to_d, from_sp, ldaddal, ldr, ldrsw_literal, ldur_q, logic, lslv, lsrv, madd, movk,
+    fmov_from_d, fmov_from_s, fmov_to_d, from_sp, ldaddal, ldapur, ldr, ldrsw_literal, ldur_q, logic, lslv, lsrv, madd, movk,
     movz, mrs_nzcv, msr_nzcv, msub, orr, post, rbit, rorv, sbcs, sbfm, scvtf, sdiv, shift_by, single, str, stur_q, sub, subs, sum, swpal, ubfm,
     udiv, umov_d, umulh, unscaled, richer
 from Arm64.Floats use
@@ -269,6 +269,8 @@ set_registers (ldr size index t n imm9) bytes s =
     with_reg t (load (byte_count size) (access_address index n imm9 s) bytes)
       (indexed_base index n imm9 s)
 set_registers (str _ index _ n imm9) _ s = indexed_base index n imm9 s
+set_registers (ldapur size t n imm9) bytes s =
+    with_reg t (load (byte_count size) (access_address unscaled n imm9 s) bytes) s
 set_registers (ldrsw_literal t imm19) bytes s =
     with_reg t (signed 32 (load 4 (wrap (s.pc + signed 21 (4 * imm19))) bytes)) s
 set_registers (adr d imm21) _ s = with_reg d (wrap (s.pc + signed 21 imm21)) s
@@ -318,6 +320,8 @@ access_of (ldr size index _ n imm9) s =
     some (reads (access_address index n imm9 s) (byte_count size))
 access_of (str size index _ n imm9) s =
     some (writes (access_address index n imm9 s) (byte_count size))
+access_of (ldapur size _ n imm9) s =
+    some (reads (access_address unscaled n imm9 s) (byte_count size))
 access_of (ldur_q _ n imm9) s = some (reads (access_address unscaled n imm9 s) 16)
 access_of (stur_q _ n imm9) s = some (writes (access_address unscaled n imm9 s) 16)
 access_of (swpal size _ _ n) s = some (updates (base s n) (byte_count size))

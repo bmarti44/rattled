@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a register can be set from the stack pointer.
+-- Changed by the Rattled project: a register can be set from the stack pointer, and `LDAPUR` has a meaning.
 
 -- What a word of code means. Any other word has no meaning here, though a processor may give it one.
 
@@ -45,8 +45,12 @@ pub data Instr : Type 0 where
   extr : (d n m low : ℕ) → Instr
   movz movk : (d imm16 part : ℕ) → Instr
   ubfm sbfm bfm : (d n imms : ℕ) → Instr  -- with `immr` 0
+  -- Plain. Other threads may see either in any order with the accesses of other bytes around it.
   ldr : Size → Index → (t n imm9 : ℕ) → Instr
   str : Size → Index → (t n imm9 : ℕ) → Instr
+  -- `LDAPUR`, `LDAPURH` and `LDAPURB`. To other threads, this load comes before every access that follows it, unless `t`
+  -- is 31. Unlike an `LDAR`, it may come before an earlier `STLR`.
+  ldapur : Size → (t n imm9 : ℕ) → Instr
   ldrsw_literal : (t imm19 : ℕ) → Instr
   adr : (d imm21 : ℕ) → Instr
   branch : (imm26 : ℕ) → Instr
@@ -146,6 +150,7 @@ decode_more w =
         ccmp n m (bits_from w 12 4) (bits_from w 0 4)),
       (all 0b0000111000100000010110, cnt_8b d n),
       (all 0b0000111000110001101110, addv_8b d n),
+      (eqb (bits_from w 21 9) 0b011001010 && mode 0, ldapur size d n imm9),
       (eqb (bits_from w 21 9) 0b111000111 && low 0b100000, swpal size m d n),
       (eqb (bits_from w 21 9) 0b111000111 && low 0, ldaddal size m d n),
       (eqb (bits_from w 21 9) 0b001000111 && low 0b111111, casal size m d n),

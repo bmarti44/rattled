@@ -12,5 +12,7 @@ The workflow `ARM model` runs both on GitHub's machines.
 
 It changes bits of the words too, since a model that reads a word which a processor refuses is as wrong as a false result.
 
-It doesn't test in which order other threads see an access: each case is one instruction of one thread. Nor does it test what Arm
-leaves open, which `is_predictable` keeps out of the proofs.
+It doesn't test in which order other threads see an access: each case is one instruction of one thread. What `Decode.antt` says
+of that beside loads and stores is from Arm's description of each instruction and from its
+[model of memory](https://github.com/herd/herdtools7/blob/master/herd/libdir/aarch64hwreqs.cat) (`bob`). No rule or proof uses it
+yet. Nor does it test what Arm leaves open, which `is_predictable` keeps out of the proofs.

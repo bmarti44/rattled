@@ -4,7 +4,7 @@
 -- What `Traps.antt` could leave out by mistake.
 
 from Arm64.Decode use
-    Instr, casal, ldaddal, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
+    Instr, casal, ldaddal, ldapur, ldr, ldrsw_literal, ldur_q, richer, str, stur_q, swpal
 from Arm64.Execute use access_of
 from Arm64.Richer use load_acquire, moves, moves_vector, store_release
 from Arm64.State use Registers
@@ -23,6 +23,7 @@ pub names_its_base : (i : Instr) (registers : Registers)
     → is_some (base_of i) || loads_literal i ≡ true
 names_its_base (ldr _ _ _ _ _) _ _ = refl
 names_its_base (str _ _ _ _ _) _ _ = refl
+names_its_base (ldapur _ _ _ _) _ _ = refl
 names_its_base (ldur_q _ _ _) _ _ = refl
 names_its_base (stur_q _ _ _) _ _ = refl
 names_its_base (swpal _ _ _ _) _ _ = refl

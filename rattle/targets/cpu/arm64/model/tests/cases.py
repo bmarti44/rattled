@@ -42,12 +42,12 @@ MASK = 2**64 - 1
 # How many words of each kind stand beside each other says how often it is drawn.
 SIMPLE = """logic sum shift madd csel movz movk ubfm sbfm memory memory memory literal adr branch if if br cfinv adc ror div
     msub umulh csinc extr clz rbit bfm hint q q atomic atomic atomic nonzero subi ccmp cnt addv cmeq dup umov fmov f2 f2 f2 f1
-    fma fma fcmp scvtf fcvtzs fcvtzs fcvt nzcv fromsp""".split()  # noqa: SIM905
+    fma fma fcmp scvtf fcvtzs fcvtzs fcvt nzcv fromsp acquire acquire""".split()  # noqa: SIM905
 RICHER = """bitwise bitwise constant constant sums sums half sumi sumi carry movw field field field extract shifts divs madds long
     high turn turn select ccmpi rmif adrp call jump cbz move move move move move move order order prfm fccmp i2f f2i fmovw lanes
     lanes lanes lanes lanes shl shl mix mix addp tbl ext whole whole alone alone pairs cut cut longs grow shifti shifti dup1 ins
     movi flanes flanes fmla flane1 f2ilane i2flane fcvtl fcvtn""".split()  # noqa: SIM905
-MISALIGNED = ["sp", "order", "atomic"]
+MISALIGNED = ["sp", "order", "acquire", "atomic"]
 
 
 def bits(count):
@@ -175,6 +175,15 @@ class Case:
         at = random.randrange(WINDOW - 8)
         n = self.aim(at if mode == 1 else at - offset, *([t] if mode and t != 31 else []))
         return bits(2) << 30 | 0b1110000 << 23 | bits(1) << 22 | offset % 512 << 12 | mode << 10 | n << 5 | t
+
+    def acquiring(self, size, at):
+        """An `LDAPUR` from there."""
+        offset = random.choice([-256, 255, -1, 0, 1, bits(9) - 256])
+        return 0x19400000 | size << 30 | offset % 512 << 12 | self.aim(at - offset) << 5 | self.reg()
+
+    def make_acquire(self):
+        size = bits(2)
+        return self.acquiring(size, random.randrange(WINDOW >> size) << size)
 
     def make_literal(self):
         return 0x98 << 24 | random.randrange(-200, 200) % 2**19 << 5 | self.reg()
@@ -657,6 +666,10 @@ class Misaligned(Case):
 
     def make_order(self):
         return random.choice([0x08DFFC00, 0x089FFC00]) | self.between()
+
+    def make_acquire(self):
+        size = 1 + random.randrange(3)
+        return self.acquiring(size, (random.randrange(1, 28) << size) + random.randrange(1, 1 << size))
 
     def make_atomic(self):
         return random.choice([0x38E08000, 0x38E00000, 0x08E0FC00]) | self.reg() << 16 | self.between()
