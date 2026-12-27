@@ -169,7 +169,7 @@ On x86-64 Linux the theorem also says one thing that it doesn't say on macOS and
 
 That a start exists is proved beside the theorem, as upstream does on x86-64 Linux. A test compares real processes with the description, as far as it can be seen from outside: one program, started in many ways on ARM64 Linux and in five on macOS.
 
-What the theorem says of a program's end speaks only of fair runs in which nothing from outside kills the process. As upstream does on x86-64 Linux, we proved for our two models that such runs exist: each state that a process can reach lies on one, unless it was already killed there. Nothing rests on this proof. It shows that this part of the theorem isn't empty.
+What the theorem says of a program's end speaks only of fair runs in which nothing from outside kills the process. We proved for our two models that such runs exist: each state that a process can reach lies on one, unless it was already killed there. Upstream's proof for x86-64 Linux says a little less: each such state lies on a fair run, but perhaps on one that is killed from outside. Nothing rests on our proof. It shows that this part of the theorem isn't empty.
 
 ### Phase 8: Programs proved on ARM64 Linux. Release 0.5
 
