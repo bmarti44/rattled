@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it finds the library of the chosen target.
+# Changed by the Rattled project: it finds the library of the chosen target, and takes constants that are `true` or `false`.
 
 # generate.sh: writes build/mounts, which lets plain antt load the crates' specs that the backend and its proof use.
 
@@ -40,7 +40,8 @@ replace build/call-table{.new,}
 
 # ---- Types and constants
 
-# constants PREFIX FILE: its unsigned ones. Each stays a variable of the shell, for later ones to use.
+# constants PREFIX FILE: its unsigned ones, each of which stays a variable of the shell for later ones to use, and then those
+# that are `true` or `false`.
 constants() {
   local name value arithmetic='^[A-Za-z0-9_ ()<*/+-]+$'
   while read -r name value; do
@@ -51,6 +52,7 @@ constants() {
   done < <(sed -En 's/ as [a-z0-9]+//g; s/u32::MAX/((1<<32)-1)/; s/i32::MAX/((1<<31)-1)/; s/i64::MAX/((1<<62)-1+(1<<62))/
     :digits; s/\b((0x)?[0-9a-f]+)_([0-9a-f])/\1\3/; t digits
     s/^(pub )?const ([A-Z0-9_]+): u[a-z0-9]+ = (.*);$/\2 \3/p' "$2")
+  sed -En "s/^(pub )?const ([A-Z0-9_]+): bool = (true|false);$/\nabbrev pub $1\2 : Bool\n$1\2 = \3/p" "$2"
 }
 
 # The prefix of a file's names.
@@ -61,7 +63,7 @@ prefix() {
 
 write_types() {
   local crate=$1 kind file names
-  printf 'from Prim.Native.Nat use ℕ\nfrom RattleIntegers.Integer use ℤ\nfrom std.Bool use Bool\nfrom std.List use List\n'
+  printf 'from Prim.Native.Nat use ℕ\nfrom RattleIntegers.Integer use ℤ\nfrom std.Bool use Bool, false, true\nfrom std.List use List\n'
   grep -sE '^(from|use) ' $here/stand-ins/$crate/types.antt || true
   { grep "^$crate types " $here/sources || true; } | while read -r _ _ file names; do
     echo "#file $(prefix $file). $names"
