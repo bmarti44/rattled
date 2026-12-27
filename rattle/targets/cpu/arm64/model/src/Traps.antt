@@ -104,6 +104,7 @@ names _ (Instr.branch_if _ _) = false
 names r (Instr.br n) = eqb n r
 names r (Instr.branch_nonzero t _) = eqb t r
 names r (Instr.sub_immediate d n _) = is_one r d n n n
+names r (Instr.from_sp d) = eqb d r
 names r (Instr.ccmp n m _ _) = is_one r n m m m
 names _ Instr.cfinv = false
 names _ Instr.hint = false

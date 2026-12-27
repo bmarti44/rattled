@@ -21,6 +21,7 @@ PLANTED = [
     ("a shift by 64 to 127", "Execute", "(shifted op (reg s n) (reg s m % 64))", "(shifted op (reg s n) (reg s m % 128))", "shift"),
     ("SP read as zero", "State", "base s number = cond (eqb number 31) (s.sp % 2 ^ 64)", "base s number = cond (eqb number 31) 0",
      "memory"),
+    ("a register that gets zero in place of SP", "Execute", "with_reg d (s.sp % 2 ^ 64) s", "with_reg d 0 s", "fromsp"),
     ("the upper half of a vector register kept", "Execute", "(binary_result op f (lane f (s.q n)) (lane f (s.q m)))",
      "(binary_result op f (lane f (s.q n)) (lane f (s.q m)) + vector s d / 2 ^ 64 * 2 ^ 64)", "f2"),
     ("a word that no processor reads", "Richer", "fits_width amount = ltb amount (cond wide 64 32)", "fits_width amount = true",
