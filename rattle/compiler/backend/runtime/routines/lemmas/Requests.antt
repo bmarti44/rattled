@@ -1,26 +1,31 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: it is in another crate, without what only Linux has.
+-- Changed by the Rattled project: it is in another folder; a target says how its code makes a request.
 
--- What the routines have in common: how they return, and what a call leaves as it was.
+-- What the routines have in common: calling the system, and returning.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.assembler.specs.Assembler use Fragment, Is, Label, ◌▹◌
-from Rattle.assembler.specs.Follows use AllPass
+from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Is, Label, Placement, ◌▹◌
+from Rattle.assembler.specs.Follows use AllPass, Chip, HasCode
 from Rattle.assembler.specs.Lemmas.Bytes use load_cong, load_unchanged, stored_writes
 from Rattle.assembler.specs.Lemmas.Runs use
-    Has, Performs, Runs, Site, Task, branches, goes_on, plainly, regroups, stops
-from Rattle.assembler.specs.Loaded use IsUserAddress
+    Has, Performs, Runs, Site, Task, branches, goes_on, plainly, regroups, stops, ◌◁◌
+from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use Core, compared, load, set_flags, set_register, stored
-from Rattle.assembler.types use R11, Rax, Rcx, Ret, Rsp
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.assembler.types use R11, Rax, Rcx, Ret, Rsp, instruction-Register as Register
 from Rattle.runtime.specs.Routines use JumpsIfFailed
+from Rattle.runtime_routines.specs.Kernel use HasKernel, IsSkipped, Names
 from Rattle.x64_refinement.specs.Convention use callee_saved
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use range
-from std.Bool use Bool, true
+from RattleLanguage.Value use fits
+from RattleMemory.Result use Result
+from RattleThreads.Kernel use Kernel
+from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌∷◌
-from std.Logic use ◌⊎◌
-from std.Path use ap, refl, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, fun_ext, refl, subst⁻¹, ◌∙◌, ◌≡◌
 
 abbrev pub Goal : Type 1
 Goal = (pc : ℕ) → Core → Type 0
@@ -44,6 +49,91 @@ resume result other before = record other {
         set_register Rcx (other.register Rcx)
           (set_register R11 (other.register R11) before))).register;
 }
+
+-- How a target's code makes a request: `IsCall` in `specs/Kernel.antt`.
+abbrev pub CallForm : Type 1
+CallForm = (words : List ℕ) (pc next : ℕ) (register : Register → ℕ) → Type 0
+
+-- The code here makes this request, and the goal holds of whatever it returns.
+pub record IsRequest (IsCall : CallForm) (scratch : ℕ → Bool) (words : List ℕ)
+    (Then : (result : ℕ) → Goal) (pc : ℕ) (s : Core) : Type 0 where
+  pub next : ℕ
+  pub call : IsCall words pc next s.register
+  pub after : (result : ℕ) (other : Core)
+      → result < 2 ^ 64
+      → SameOn scratch s.bytes other.bytes
+      → Then result next (resume result other s)
+
+abbrev pub CallsKernel :
+    Image → CallForm → (scratch : ℕ → Bool) (words : List ℕ) (Then : (result : ℕ) → Goal) → Goal
+CallsKernel image IsCall scratch words Then =
+    Runs image scratch scratch (IsRequest IsCall scratch words Then)
+
+-- The code for this number gets to its request, as `calls` in `HasKernel` says.
+abbrev pub GetsToCall : Image → CallForm → (number : ℕ) → Fragment → Type 0
+GetsToCall image IsCall number Code =
+    (at : Placement) (scratch : ℕ → Bool) (from to : ℕ) (words : List ℕ) (s : Core)
+    → HasCode image at.image
+    → Code at from to
+    → Names words (set_register Rax number s).register
+    → Runs image scratch scratch
+        (λ pc now.
+          IsCall words pc to now.register × ((now ≡ s) ⊎ (now ≡ set_register Rax number s)))
+        from s
+
+-- The code for this number asks for nothing and goes on, as `skips` in `HasKernel` says.
+abbrev pub SkipsCall : Image → (number : ℕ) → Fragment → Type 0
+SkipsCall image number Code =
+    (at : Placement) (scratch : ℕ → Bool) (from to : ℕ) (s : Core)
+    → HasCode image at.image
+    → Code at from to
+    → Runs image scratch scratch (λ pc after. (pc ≡ to) × IsSkipped number s after) from s
+
+-- What the record says of the target's code for one number.
+mod _ {chip : Chip} {abi : Abi chip} {hosted : Kernel (processor_of chip abi)} {image : Image}
+    {linked : Linked} (kernel : HasKernel chip abi hosted image linked) {number : ℕ} where
+  pub asks_by :
+      kernel.asks number ≡ true → GetsToCall image kernel.IsCall number (kernel.Calls number)
+  asks_by asks at scratch from to words s has_code code names =
+      kernel.calls at scratch number from to words s has_code code asks names
+
+  pub skips_by : kernel.asks number ≡ false → SkipsCall image number (kernel.Calls number)
+  skips_by skips at scratch from to s has_code code =
+      kernel.skips at scratch number from to s has_code code skips
+
+-- A routine may do one thing or another, as this test says.
+pub by_answer : {A : Type 0} (b : Bool) → (b ≡ true → A) → (b ≡ false → A) → A
+by_answer true if_so _ = if_so refl
+by_answer false _ if_not = if_not refl
+
+pub and_then :
+    {image : Image} {readable writable : ℕ → Bool} {First Then : Goal} {pc : ℕ} {s : Core}
+    → Runs image readable writable First pc s
+    → ((end : ℕ) (last : Core) → First end last → Runs image readable writable Then end last)
+    → Runs image readable writable Then pc s
+and_then (stops done) next = next _ _ done
+and_then (goes_on has_code is can allowed rest) next =
+    goes_on has_code is can allowed λ result. and_then (rest result) next
+
+-- The number was in `rax`, where the result goes.
+same_resumed : (number result : ℕ) (other s : Core)
+    → resume result other s ≡ resume result other (set_register Rax number s)
+same_resumed number result other s =
+    let with_number = resume result other (set_register Rax number s) in
+    let same : (r : Register) → (resume result other s).register r ≡ with_number.register r =
+      elim [ | Rax ↦ refl | r ↦ refl ] in
+    ap (λ all. record other { register = all }) (fun_ext same)
+
+same_before : (number : ℕ) (now s : Core)
+    → (now ≡ s) ⊎ (now ≡ set_register Rax number s)
+    → (now.bytes ≡ s.bytes)
+      × ((result : ℕ) (other : Core)
+          → resume result other now ≡ resume result other (set_register Rax number s))
+same_before number _ s (inl same) =
+    (ap (λ core. core.bytes) same,
+      λ result other. ap (resume result other) same ∙ same_resumed number result other s)
+same_before _ _ _ (inr same) =
+    (ap (λ core. core.bytes) same, λ result other. ap (resume result other) same)
 
 abbrev pub saved_registers : Core → List ℕ
 saved_registers s = map s.register callee_saved
@@ -91,6 +181,16 @@ pub other_word : (address other word : ℕ) (bytes : ℕ → ℕ)
     → load 8 address (stored 8 other word bytes) ≡ load 8 address bytes
 other_word address other word bytes = load_unchanged 8 address (stored_writes 8 other word bytes)
 
+abbrev pub site_of : {linked : Linked} {address : ℕ} {Code : Fragment} (image : Image)
+    → HasCode image linked
+    → HasFragment linked address Code
+    → Site
+site_of {linked} {address} image has_code has = record {
+  image = image;
+  at = record { image = linked; base = address; offset = has.offset; has_label = has.has_label };
+  has_code = has_code;
+}
+
 abbrev pub task_of : Site → (scratch : ℕ → Bool) → Goal → Task
 task_of site scratch Then = record {
   site = site;
@@ -100,6 +200,73 @@ task_of site scratch Then = record {
 }
 
 mod _ {site : Site} {scratch : ℕ → Bool} {s : Core} where
+  pub requests_with :
+      {IsCall : CallForm} {number : ℕ} {Code Rest : Fragment} {words : List ℕ}
+      {Then : (result : ℕ) → Goal}
+      → GetsToCall site.image IsCall number Code
+      → Names words (set_register Rax number s).register
+      → ((result : ℕ) (other : Core)
+          → result < 2 ^ 64
+          → SameOn scratch s.bytes other.bytes
+          → (from to : ℕ) → Rest site.at from to
+          → Then result from (resume result other (set_register Rax number s)))
+      → Performs
+          (task_of site scratch (IsRequest IsCall scratch words Then))
+          (Code ▹ Rest)
+          s
+  requests_with {number} {Then} gets names next = record {
+    from = λ code.
+        and_then (gets site.at scratch _ _ _ s site.has_code code.first names) λ _ now (call, same).
+          let (same_bytes, same_after) = same_before number now s same in
+          stops (record {
+            next = code.middle;
+            call = call;
+            after = λ result other fits kept.
+                subst⁻¹ (Then result code.middle) (same_after result other) (
+                  next result other fits
+                    (λ address inside.
+                      kept address inside ∙ ap (λ bytes. bytes address) same_bytes)
+                    _ _ code.rest);
+          });
+  }
+
+  pub requests :
+      {IsCall : CallForm} {number : ℕ} {Code Rest : Fragment} {words : List ℕ}
+      {Next : (result : ℕ) → Goal}
+      → GetsToCall site.image IsCall number Code
+      → Names words (set_register Rax number s).register
+      → ((result : ℕ) (other : Core)
+          → result < 2 ^ 64
+          → SameOn scratch s.bytes other.bytes
+          → Performs
+              (task_of site scratch (Next result))
+              Rest
+              (resume result other (set_register Rax number s)))
+      → Performs
+          (task_of site scratch (
+            IsRequest IsCall scratch words
+              λ result. Runs site.image scratch scratch (Next result)))
+          (Code ▹ Rest)
+          s
+  requests gets names next =
+      requests_with gets names
+          λ result other fits same _ _ code. (next result other fits same).from code
+
+  pub goes_past :
+      {number : ℕ} {Code Rest : Fragment} {Then : Goal}
+      → SkipsCall site.image number Code
+      → ((after : Core)
+          → IsSkipped number s after
+          → Performs (task_of site scratch Then) Rest after)
+      → Performs (task_of site scratch Then) (Code ▹ Rest) s
+  goes_past {Then} skips next = record {
+    from = λ code.
+        and_then (skips site.at scratch _ _ s site.has_code code.first)
+          λ _ after (is_next, skipped).
+            subst⁻¹ (λ pc. Runs site.image scratch scratch Then pc after) is_next
+              ((next after skipped).from code.rest);
+  }
+
   mod _ {start : Core} {Result : ℕ → Type 0} (frame : HasFrame scratch start)
       (intact : IsIntact start s) (has_result : Result (s.register Rax)) where
     pub returns_last : Performs (task_of site scratch (IsBack start Result)) (Is Ret) s

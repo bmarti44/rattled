@@ -1,25 +1,45 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: these were in two files of `runtime_theory`.
+-- Changed by the Rattled project: these were in three files, and hold for any target now.
 
--- What the registers hold of a call's operands.
+-- The registers hold a call's operands, and the routine for the call gives back a word.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.String use String
+from Rattle.assembler.specs.Follows use Chip
+from Rattle.assembler.specs.Lemmas.Running use processor_of
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Machine use Core
+from Rattle.assembler.types use R8, R9, Rcx, Rdi, Rdx, Rsi
+from Rattle.runtime_routines.specs.Lemmas.Bridge use At
+from Rattle.runtime_routines.specs.Lemmas.Requests use HasFrame, Returning
+from Rattle.runtime_routines.specs.Lemmas.Words use
+    takes_a_register, word_of_register, words_taken, write_i64
+from Rattle.runtime_routines.specs.Supplied use Supplied
+use Rattle.x64_refinement.specs.Convention
+from Rattle.x64_refinement.specs.Convention use
+    Passing, Signature, signature_by, type_of, word_passing, word_register
+from Rattle.x64_refinement.specs.Interface use Interface, abi_for
 from RattleDenotation.Platform use Buffer
-from RattleFunction.Agreement use IsPublic
+from RattleFunction.Agreement use IsPublic, is_private
 from RattleFunction.Operations use IsShared
-from RattleIntegers.Integer use pos
+from RattleFunction.Processor use Cpu, Routine
+from RattleIntegers.Integer use pos, ℤ
 from RattleLanguage.Options use bind
-from RattleLanguage.Syntax use u32, u64
-from RattleLanguage.Value use Pointer, Provenance, Value, int, ptr, to_block
+from RattleLanguage.Syntax use Ty, i64, u32, u64
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Pointer, Provenance, Value, fits, from_bits, int, ptr, to_block
 from RattleMemory.Memory use Memory
-from RattleThreads.Stubs use AllShared
+from RattleThreads.Build use Build, IsRegion, Region, setting_of
+use RattleThreads.Stubs
+from RattleThreads.Stubs use AllShared, Knowledge, ReturnsValue, encoding_in
 from native.Bool use ltb
-from native.List use get_elem?, take
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
+from native.List use get_elem?, get_or, take
+from std.Bool use Bool, cond, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, none-ne-some, some, some-injective
-from std.Path use ap, refl, subst, ◌≡◌
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
 pub is_shared : (Describes : Provenance → Type 0) (memory : Memory) (p : Pointer)
     → IsPublic Describes memory p.provenance
@@ -33,6 +53,17 @@ IsHeldAs _ word (int u32 (pos n)) = word % 2 ^ 32 ≡ n
 IsHeldAs _ word (int u64 (pos n)) = word ≡ n
 IsHeldAs memory word (ptr p) = (word ≡ p.address) × IsShared memory p
 IsHeldAs _ _ _ = Unit
+
+-- The registers hold the first operands.
+abbrev pub HoldsFirst : (operands : List Value) (most : ℕ) → Memory → (word : ℕ → ℕ) → Type 0
+HoldsFirst operands most memory word =
+    (k : ℕ) (value : Value)
+    → k < most
+    → get_elem? operands k ≡ some value
+    → IsHeldAs memory (word k) value
+
+abbrev pub AreHeld : (operands : List Value) → Memory → (word : ℕ → ℕ) → Type 0
+AreHeld operands = HoldsFirst operands 6
 
 pub one_more_shared : (memory : Memory) (first : Buffer) (rest : List Buffer)
     → IsShared memory first.start
@@ -59,3 +90,115 @@ pub same_front :
     (count : ℕ) (values : List Value) → take count (take count values) ≡ take count values
 same_front (suc count) (first ∷ rest) = ap (first ∷◌) (same_front count rest)
 same_front _ _ = refl
+
+pub same_six : (operands values : List Value)
+    → (operands ≡ values) ⊎ (take 6 operands ≡ values)
+    → take 6 values ≡ take 6 operands
+same_six _ _ (inl same) = ap (take 6) (sym same)
+same_six operands _ (inr same) = ap (take 6) (sym same) ∙ same_front 6 operands
+
+abbrev passings_of : List Value → List Passing
+passings_of values = (signature_by word_passing values (scalar Ty.unit)).parameters
+
+mod _ {chip : Chip} {interface : Interface} {linked : Linked}
+    {build : Build (processor_of chip (abi_for chip interface))}
+    (supplied : Supplied chip interface linked build) (region : Region)
+    (known : Knowledge build) (start : Cpu chip.Registers) (is_region : IsRegion build region) where
+  from Rattle.runtime_routines.specs.Lemmas.Calling supplied region known start is_region use
+      Described, IsCalledAs, first, gives, has_frame, has_pointer, has_u32, has_u64
+
+  mod _ (signature : Signature) (is_own : ℕ → Bool) where
+    is_held : (value : Value) (count : ℕ)
+        → ltb count 6 ≡ true
+        → Convention.HasArgument
+            (setting_of build region)
+            signature first
+            (encoding_in build known)
+            is_own
+            (word_passing (type_of value))
+            value
+            (words_taken count)
+        → IsHeldAs known.memory (first.register (word_register count)) value
+    is_held (int u32 (pos _)) count has_room has =
+        has_u32 (word_register count) (rw has_room at has)
+    is_held (int u64 (pos _)) count has_room has =
+        has_u64 (word_register count) (rw has_room at has)
+    is_held (ptr p) count has_room has =
+        let (has_start, is_public) =
+          has_pointer {p = p} (word_register count) (rw has_room at has) in
+        (has_start, is_shared (Described known) known.memory p is_public)
+    is_held _ _ _ _ = tt
+
+    are_held : (values : List Value) (count : ℕ)
+        → Convention.HasArguments
+            (setting_of build region)
+            signature first
+            (encoding_in build known)
+            is_own
+            (passings_of values)
+            values
+            (words_taken count)
+        → (k index : ℕ) (value : Value) → (count + k ≡ index) × index < 6
+        → get_elem? values k ≡ some value
+        → IsHeldAs known.memory (first.register (word_register index)) value
+    are_held [] _ _ _ _ _ _ never = cc only never
+    are_held (own ∷ _) count passed zero index value place found =
+        let same : count ≡ index = omega only place in
+        transport
+          (λ i.
+            IsHeldAs known.memory (first.register (word_register (same i)))
+              (some-injective own value found i))
+          (is_held own count (grind_qf only place) passed.0)
+    are_held (own ∷ rest) count passed (suc k) index value place found =
+        are_held rest (count + 1)
+          (subst
+            (Convention.HasArguments (setting_of build region) signature first
+              (encoding_in build known) is_own (passings_of rest) rest)
+            (takes_a_register count (type_of own) (grind_qf only place)) passed.1)
+          k index value (omega only place) found
+
+  abbrev pub held : (index : ℕ) → ℕ
+  held index = get_or (map first.register [ Rdi, Rsi, Rdx, Rcx, R8 ]) index (first.register R9)
+
+  pub holds_operands : (name : String) (operands values : List Value)
+      → take 6 values ≡ take 6 operands
+      → IsCalledAs (Routine.system_call name) values
+      → AreHeld operands known.memory held
+  holds_operands _ operands values same (_, passed) k value is_low is_there =
+      subst (λ word. IsHeldAs known.memory word value) (sym (word_of_register first.register k))
+        (are_held (signature_by word_passing values (scalar Ty.unit))
+          (is_private (setting_of build region) known.memory) values 0 passed.has_arguments k k
+          value (omega only is_low)
+          (grind_qf only
+            (is_low, is_there, at_front 6 operands k, rw same at (at_front 6 values k))))
+
+  -- The routine may also use the stack that holds any later arguments.
+  pub has_whole_frame : (name : String) (values : List Value)
+      → IsCalledAs (Routine.system_call name) values
+      → HasFrame (Stubs.scratch_of build region known (Routine.system_call name) values start) first
+  has_whole_frame _ _ (_, passed) =
+      let it = has_frame passed refl in
+      record {
+        is_low = it.is_low;
+        is_scratch = λ address above below. grind_qf only (it.is_scratch address above below);
+        can_return = it.can_return;
+      }
+
+  abbrev pub IsAnswered : (name : String) (values : List Value) → ℤ → Stubs.Condition build
+  IsAnswered name values result =
+      ReturnsValue build region known (Routine.system_call name) values start (int i64 result)
+
+  pub gives_word : (name : String) (values : List Value) (result : ℤ) (word pc : ℕ) (s : Core)
+      → fits i64 result ≡ true
+      → word < 2 ^ 64
+      → from_bits i64 word ≡ result
+      → Returning build.host.image
+          (Stubs.scratch_of build region known (Routine.system_call name) values start)
+          first
+          (λ it. it ≡ word)
+          pc s
+      → At chip (IsAnswered name values result) pc s
+  gives_word _ values result word _ _ is_i64 is_word is_result rest =
+      gives (passings_of values) (int i64 result) rest λ _ same after _. rw same (
+        write_i64 (Described after) after.memory _ supplied.is_for_target result word is_word is_i64
+          is_result)
