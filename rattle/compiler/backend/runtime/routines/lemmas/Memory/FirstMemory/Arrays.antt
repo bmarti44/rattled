@@ -1,10 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it holds for the target of the compiler, whichever that is.
+-- The target says where addresses end.
+-- The target says where addresses end.
 
 -- Adding an array of scalars to MIR's first memory, and what its bytes stand for.
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.runtime_routines.specs.Lemmas.Bounds use HoldsEach
 from Rattle.x64_refinement.specs.Convention use word_bytes
 from RattleBehavior.Proofs.Arrays use array_layout, has_array_layout
@@ -26,7 +28,7 @@ from RattleLinuxInputs.Inputs use constants_of, read_only_array
 from RattleMachine.Statics use Placement, add_static, value_of_constant, values_of_constants
 from RattleMemory.Memory use Block, Memory, allocate, holds_static, is_clear_of, new_block, static
 from RattleMemory.Result use Result, done, require, required, undefined, ◌>>=◌
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bool use leb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -85,7 +87,7 @@ pub record Array : Type 0 where
   pub constants : List Constant
   pub is_scalar : (target : Target) → concrete_type target [] element ≡ some (scalar element)
   pub has_layout : scalar_layout the_target element ≡ some one
-  pub is_low : (0 < start) × (start + length constants * one.size < 2 ^ 47)
+  pub is_low : (0 < start) × (start + length constants * one.size ≤ address_end)
   pub is_aligned : start % one.align ≡ 0
 
 mod _ (it : Array) where

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- A call of a routine on bytes. Mid may be behind MIR here, so this says nothing of `Agrees`.
 
@@ -8,7 +9,7 @@ from Prim.Native.Nat use max, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Placement
 from Rattle.assembler.specs.Follows use AllPass
 from Rattle.assembler.specs.Lemmas.Running use From, Goal
-from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Loaded use IsUserEnd
 from Rattle.assembler.specs.Machine use Core
 from Rattle.o3_interface.specs.Boundary use return_address
 from Rattle.o3_interface.specs.Lowered use IsFrom, MirState, Points, held_at, may_read
@@ -54,7 +55,7 @@ from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 pub readable_is_low : (this : Activation) (now : MirState) {any_bytes : Bytes} (address : ℕ)
     → IsWellFormed (setting this) now.memory any_bytes
     → may_read this.scene now address ≡ true
-    → IsUserAddress (address + 1)
+    → IsUserEnd (address + 1)
 readable_is_low this now address valid can = omega only (
     valid.is_mapped address (
       by_test (any (λ (it : Block). has_byte address it && not it.writable) now.memory)

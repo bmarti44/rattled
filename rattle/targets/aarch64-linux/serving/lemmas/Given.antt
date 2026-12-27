@@ -100,7 +100,7 @@ translates {image} {number} {before} {now} {answer} {left} {place} is_user bytes
     let part : Range = range place 144 in
     let all_mine : AllPass (in_range part) part = record {
       each = λ address above below. (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below);
-      is_low = is_user (place + 144) low;
+      is_low = omega only (is_user (place + 144) low);
     } in
     let there : AllPass (in_range part) (range (value now 2) 144) =
       subst (λ a. AllPass (in_range part) (range a 144)) (sym same_place) all_mine in

@@ -4,7 +4,7 @@
 
 -- Where things are in a table and in a recipe. The crate's `format.rt` describes both in full.
 
-from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌, ◌≤◌
 from RattleTarget.Target use address_end
 
 -- ## Tables, in words
@@ -66,6 +66,11 @@ first_address = 4096
 -- The target says where a program's addresses end.
 abbrev pub IsUserAddress : ℕ → Type 0
 IsUserAddress address = address < address_end
+
+-- The end of an access or of a part of memory: the first address behind its last byte. A statement about a byte,
+-- a symbol or a program counter takes `IsUserAddress`, and one about where bytes end takes this.
+abbrev pub IsUserEnd : ℕ → Type 0
+IsUserEnd end = end ≤ address_end
 
 -- A slot counts down from the word below a table's address.
 abbrev pub code_slot : ℕ

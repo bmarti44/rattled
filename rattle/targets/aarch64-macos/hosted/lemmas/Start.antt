@@ -153,7 +153,7 @@ mod _ {file : File} {launch : Launch} {room : ℕ} {p : Process} (starts : Start
         let own : in_system p (wrap a) ≡ false = read-own (wrap a) can in
         rw (can, own, subst (λ b. in_system p b ≡ false) same own, (leb-eq-true_iff _ _).1 (omega only (above, from)),
             (ltb-eq-true_iff _ _).1 (omega only (low, below))) refl;
-    is_low = low;
+    is_low = omega only low;
   }
 
   part-above : {at size from count : ℕ} → at ≤ from → from + count ≤ at + size

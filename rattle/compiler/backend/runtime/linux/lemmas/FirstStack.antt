@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it was a part of `runtime_theory`'s Environment.antt and Claiming.antt, and what a
--- processor's code does before and after is a parameter.
+-- processor's code does before and after is a parameter. The target says where addresses end.
 
 -- Finding the program's strings on the first stack, and the top of that stack above them.
 
@@ -11,7 +11,7 @@ from Rattle.assembler.specs.Follows use AllPass
 from Rattle.assembler.specs.Lemmas.Runs use
     Performs, RunsFrom, Task, adds, branches_to, clears_low_bits, finds, labeled_first, loads,
     loads_part, marks, plainly, regroups, selects, stores, takes_address, ◌◁◌
-from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Loaded use IsUserAddress, IsUserEnd
 from Rattle.assembler.specs.Machine use Core, load, set_register
 from Rattle.assembler.types use R10, R8, R9, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp
 from Rattle.runtime.specs.Inputs use RecordsBounds, bounds_symbol
@@ -149,7 +149,7 @@ mod _ (task : Task) (first : Core) (Rest : Fragment) where
         → Keeps s
         → ((last : Core)
             → (last.register Rsi ≡ address + length text + 1)
-              × IsUserAddress (last.register Rsi)
+              × IsUserEnd (last.register Rsi)
               × (last.register Rdi ≡ s.register Rdi)
             → Keeps last
             → Performs task Rest last)
@@ -184,7 +184,7 @@ mod _ (task : Task) (first : Core) (Rest : Fragment) where
       → s.register Rsi ≡ start
       → Keeps s
       → ((last : Core)
-          → (last.register Rsi ≡ end) × IsUserAddress end × (last.register Rdi ≡ s.register Rdi)
+          → (last.register Rsi ≡ end) × IsUserEnd end × (last.register Rdi ≡ s.register Rdi)
           → Keeps last
           → Performs task Rest last)
       → Performs task (SkipsString ▹ Rest) s
@@ -203,7 +203,7 @@ pub record HasFound (rsp : ℕ) (bounds : Bounds) (end at : ℕ) (old : ℕ → 
   pub top : s.register Rbp ≡ top_above end
   pub sp : s.register Rsp ≡ rsp
   pub start : s.register Rbx ≡ rsp
-  pub is_low : IsUserAddress end
+  pub is_low : IsUserEnd end
   pub bytes : s.bytes ≡ with_bounds at bounds old
 
 -- The code begins with the first stack pointer in RBX.

@@ -189,7 +189,7 @@ mod _ (task : Task) (first : Core) {fixed : ℕ → Bool} {ram : ℕ → ℕ} (I
       abbrev field : (offset size : ℕ) → ℕ
       field = File-uint library.file
 
-      is_low : base + 4096 < 2 ^ 47
+      is_low : base + 4096 ≤ 2 ^ 47
       is_low = library.may_read.is_low
 
       mod _ {Rest : Fragment} {s : Core} (inside : IsInside base s) where

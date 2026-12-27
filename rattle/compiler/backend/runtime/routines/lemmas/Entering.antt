@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: it was a part of `runtime_theory`'s Start.antt, and what a target's code does next is a
--- parameter.
+-- parameter. The target says where addresses end.
 
 -- From the claimed stack up to the tables: the settings, the pointers in statics, and the registers.
 
@@ -14,7 +14,7 @@ from Rattle.assembler.specs.Lemmas.Runs use
     labeled_first, later, loads, loads_far, marks, plainly, regroups, stops, stores, symbol_is_low,
     takes_address, within, ◌◁◌
 from Rattle.assembler.specs.Lemmas.Running use starts_low
-from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Loaded use IsUserAddress, IsUserEnd
 from Rattle.assembler.specs.Machine use Core, load
 from Rattle.assembler.types use
     Add, Alu, Cmp, Equal, Imm, Jump, JumpIf, Lea, Mov, R12, R13, R14, R15, Rbp, Rbx, Rdi, Reg,
@@ -71,7 +71,7 @@ mod _ (task : Task) (Rest : Fragment) (next done : Label) (first wanted : ℕ �
           (λ _. afterwards _ is_wanted has.3)
           λ differs. absurd (grind_qf only (differs, at_end, has.1, has.2))
   turns (entry ∷ rest) address s (may, holds, bounds, listed) has unchanged is_wanted =
-      let is_low : IsUserAddress (address + 24) × IsUserAddress (base + entry.place) =
+      let is_low : IsUserEnd (address + 24) × IsUserAddress (base + entry.place) =
         omega only (may.1.is_low, may.2.is_low) in
       regroups
       ◁ plainly

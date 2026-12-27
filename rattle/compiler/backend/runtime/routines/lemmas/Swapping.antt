@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: this was a part of `Locking.antt`. An atomic instruction may take
--- several steps now, of which one makes the access.
+-- several steps now, of which one makes the access. The target says where addresses end.
 
 -- The instructions that empty a slot, as the theorem about threads asks for them.
 
@@ -208,7 +208,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
         let (may_run, steps) =
           makes now.bytes (seen_bytes regions index below s ready has_image.0 found small)
             (seen_image regions index below s ready has_image.0 found small has_image) tt
-            (rw is_slot (refl, allowed.0, allowed.1)) in
+            (rw is_slot (refl, allowed.0, omega only allowed.1)) in
         (may_run,
           λ after step.
             let (result, gives, same_bytes, near) = steps after step in

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
+-- The target says where addresses end.
 
 -- Each instruction does on the optimizing backend's machine what it does on ours.
 
@@ -78,9 +79,9 @@ pub record IsSound (c : State.Core) (f : Flags) : Type 0 where
 abbrev pub Permits : State.Core → Option Access → Type 0
 Permits _ none = Unit
 Permits c (some (reads part)) =
-    (allowed can_read c.perm part.size part.start ≡ true) × (part.start + part.size < 2 ^ 47)
+    (allowed can_read c.perm part.size part.start ≡ true) × (part.start + part.size ≤ 2 ^ 47)
 Permits c (some (writes part)) =
-    (allowed can_write c.perm part.size part.start ≡ true) × (part.start + part.size < 2 ^ 47)
+    (allowed can_write c.perm part.size part.start ≡ true) × (part.start + part.size ≤ 2 ^ 47)
 Permits c (some (updates part)) =
     (allowed can_read c.perm part.size part.start ≡ true)
     × (allowed can_write c.perm part.size part.start ≡ true)

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- A copy of at most 16 bytes.
 
@@ -8,7 +9,7 @@ from Rattle.assembler.specs.Assembler use Is, Placement
 from Rattle.assembler.specs.Follows use AllPass
 from Rattle.assembler.specs.Lemmas.Running use
     From, Goal, Runner, World, label_is_low, may_read, run, run_branch, same_address
-from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Loaded use IsUserEnd, Linked
 from Rattle.assembler.specs.Machine use
     Core, Flags, byte_count, effective, load, set_bytes, set_flags, set_register, stored
 from Rattle.x64_refinement.specs.Convention use word_bytes
@@ -30,7 +31,7 @@ from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 pub record CanLoad {image : Linked} {runner : Runner image} (w : World runner) (source size : ℕ)
     : Type 0 where
   pub can_read : (a : ℕ) → source ≤ a → a < source + size → may_read w a ≡ true
-  pub is_low : 0 < size → IsUserAddress (source + size)
+  pub is_low : 0 < size → IsUserEnd (source + size)
 
 pub run_load :
     {at : Placement} {runner : Runner at.image} {goal : Goal runner} {w : World runner}
@@ -60,7 +61,7 @@ mod _ (at : Placement) {runner : Runner at.image} (goal : Goal runner) (w : Worl
         → target ≤ a
         → a < target + size
         → is_writable runner.setting w.memory w.touched a ≡ true)
-      × (0 < size → IsUserAddress (target + size)))
+      × (0 < size → IsUserEnd (target + size)))
     (returns : (t : Core) (from to : ℕ)
       → Is Ret at from to
       → kept t ≡ record (kept first) { bytes = t.bytes }
@@ -89,7 +90,7 @@ mod _ (at : Placement) {runner : Runner at.image} (goal : Goal runner) (w : Worl
         refl (subst⁻¹ (λ a. From goal w to (set_bytes more a (s.register r) s)) is_target rest)
 
   is_last : (r : Register) (more base : ℕ) (s : Core)
-      → (more ≤ size) × IsUserAddress (base + size)
+      → (more ≤ size) × IsUserEnd (base + size)
       → s.register r ≡ base + size
       → effective (below r more) s ≡ base + (size - more)
   is_last r more _ s fits is_end =
@@ -148,7 +149,7 @@ mod _ (at : Placement) {runner : Runner at.image} (goal : Goal runner) (w : Worl
             let fits : (more ≤ size) × (0 < size) =
               omega only ((ltb-eq-false_iff (first.register Rdx) more).0 does_fit, places,
                 byte_count-range width) in
-            let are_low : IsUserAddress (target + size) × IsUserAddress (source + size) =
+            let are_low : IsUserEnd (target + size) × IsUserEnd (source + size) =
               (can_store.1 fits.1, can_load.is_low fits.1) in
             let front =
               written_more

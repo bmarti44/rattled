@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- How the assembly's state shows in the processor's, during one call of the runtime.
 
@@ -236,7 +237,7 @@ mod _ (it : Entry) where
   reads_constant tables {bytes} {count} {address} valid constant = record {
     is_allowed = record {
       each = λ other above under. grind_qf only (constant.is_there other above under);
-      is_low = constant.is_mapped.1;
+      is_low = omega only constant.is_mapped.1;
     };
     value =
         load_cong count address address _ bytes (λ i inside. ap (◌% 256) (

@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: a target says how its code makes a request.
+-- The target says where addresses end.
 
 -- The routine for `clock_gettime` calls the address in the settings, unless that is zero.
 
@@ -247,7 +248,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
                       each = λ a above below.
                           grind_qf only
                             (above, bounds, frame.is_scratch a (omega only above) below);
-                      is_low = frame.is_low.1;
+                      is_low = omega only frame.is_low.1;
                     })
                       ∙ it.keeps_return)).from
                   code.rest.first in

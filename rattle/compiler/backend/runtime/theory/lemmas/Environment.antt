@@ -119,7 +119,7 @@ mod _ (readable : ℕ → Bool) (ram : ℕ → ℕ) where
       → AllPass readable (range address (suc (length front)))
   front_passes _ _ [] _ it = record {
     each = λ _ above below. ap readable (omega only (above, below)) ∙ it.0;
-    is_low = it.1;
+    is_low = omega only it.1;
   }
   front_passes address _ (next ∷ front) rest it =
       let later = front_passes (address + 1) next front rest it.3 in

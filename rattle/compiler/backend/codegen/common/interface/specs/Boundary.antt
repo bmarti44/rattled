@@ -1,11 +1,12 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The processor's state where a function of Mid starts, calls and returns. Lowering and the back
 -- end meet here.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Loaded use IsUserAddress, IsUserEnd
 from Rattle.assembler.specs.Machine use Core, load, wrap
 from Rattle.o3_interface.specs.Frame use
     CpuOf, Frame, HasNoSpill, IsPlaced, KeepsSpills, Scene, Shows, core, top
@@ -116,7 +117,7 @@ mod _ {scene : Scene} (frame : Frame scene) where
     pub record CanAccess (size : ℕ) : Type 0 where
       pub is_aligned : get_or words 0 0 % size ≡ 0
       pub has_no_spill : HasNoSpill frame (get_or words 0 0) size
-      pub is_low : IsUserAddress (get_or words 0 0 + size)
+      pub is_low : IsUserEnd (get_or words 0 0 + size)
 
     -- The next instruction makes the access, whatever other threads have written.
     abbrev pub IsAtAtomic : Atomic → (size : ℕ) → CpuOf scene → Type 0

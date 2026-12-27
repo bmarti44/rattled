@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target comes from its own file, `RattleTarget.Target`.
+-- The target says where addresses end.
 
 -- The end of the prologue, which allocates the buffers and copies in what came by address.
 
@@ -61,7 +62,7 @@ from RattleLanguage.Value use Value
 from RattleLists.Elements use at_below
 from RattleMachine.Thread use Computation
 from RattleTables.Stored use Tables
-from RattleTarget.Target use the_target
+from RattleTarget.Target use address_end, the_target
 from native.Bool use ltb
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true
@@ -191,7 +192,7 @@ mod _ {linked : Linked} (this : Activation linked) where
         × (home_address this local + home_size (local_repr this.plan local) + 16 ≤ frame_base this)
         × (k.rbp ≡ frame_base this)
         × (frame_base this + 16 ≤ arguments_top this)
-        × (arguments_top this < 2 ^ 47)
+        × (arguments_top this ≤ address_end)
   home_limits {local} set_up exists = omega only (bounds this, set_up.has_registers,
       set_up.fits_stack, home_bounds this this.plan set_up.fits_stack local exists,
       depth_after-suc this.plan local, stack_grows this 0 local omega, stack_is_aligned this local)
@@ -271,7 +272,7 @@ mod _ {linked : Linked} (this : Activation linked) where
         (arguments_top this ≤ address)
         × (address + padded (value_size (the_declarations this) value)
             ≤ end_of this.host.setting.stack)
-        × (address < 2 ^ 47)
+        × (address ≤ address_end)
     pub is_hidden : (a : ℕ)
         → (address ≤ a) × (a < address + padded (value_size (the_declarations this) value))
         → is_private this.host.setting this.start.memory a ≡ true

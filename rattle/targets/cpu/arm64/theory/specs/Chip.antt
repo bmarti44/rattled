@@ -99,7 +99,7 @@ IsInOrder _ (Processor.atomic access) _ i _ = is_ordered access i ≡ true
 
 -- What an instruction with this access may do. One without any has nothing to align or to order.
 -- On Linux and macOS the processor ignores the top byte of a data address, and the model doesn't. `Allows` has every
--- access end below 2 ^ 47, where that byte is 0, so the two never differ here.
+-- access end at `address_end` or below, and that byte is 0 in each address below it, so the two never differ here.
 abbrev pub MayAccess : Rights → Instr → Registers → Option Access → Type 0
 MayAccess rights _ _ none = Allows rights none
 MayAccess rights i registers (some access) =

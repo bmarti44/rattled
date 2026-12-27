@@ -14,7 +14,7 @@ from Rattle.object.types use
     symbol-Symbol as Symbol
 from RattleLemmas.Quantifiers use All
 from RattleLemmas.Tests use if◌then◌else◌
-pub from RattleTables.Format use IsUserAddress
+pub from RattleTables.Format use IsUserAddress, IsUserEnd
 from native.Bool use ltb
 from native.List use get_or, length
 from std.Bool use Bool, false, true

@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own;
--- an instruction may take a processor several steps.
+-- an instruction may take a processor several steps. The target says where addresses end.
 
 -- The two instructions that use a word of the cache while other threads may be changing it.
 
@@ -11,7 +11,7 @@ from Rattle.assembler.specs.Follows use Allows, Suits
 from Rattle.assembler.specs.Lemmas.Bytes use load_cong, stored_writes
 from Rattle.assembler.specs.Lemmas.Running use
     From, forget_flags, run_quietly, state_of, the_processor
-from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Loaded use IsUserEnd
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, MayGive, access_of, compute, destination, effective, execute, load,
     set_register, stored
@@ -180,7 +180,7 @@ mod _ (it : Entry) where
       → IsCacheWord it.caller address
       → (is_cache_word it.host.setting.image (reads (range place 8)) ≡ true)
         × (place % 8 ≡ 0)
-        × IsUserAddress (place + 8)
+        × IsUserEnd (place + 8)
   is_a_word address place same inside =
       let linked = it.caller.is_linked in
       (rw (it.host.has_runtime.cache, it.host.has_runtime.shortcut_words)

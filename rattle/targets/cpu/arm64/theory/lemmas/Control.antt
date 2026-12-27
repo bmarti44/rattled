@@ -86,7 +86,7 @@ reads_word {address = address} {word} bytes has_image it =
 mod _ {image : Image} (readable writable : (address : ℕ) → Bool) where
   pub may_read_word : {address word : ℕ}
       → ReadsImage image (plain readable writable)
-      → address + 4 < 2 ^ 47
+      → address + 4 ≤ address_end
       → HasWord image address word
       → Allows (plain readable writable) (some (reads (range address 4)))
   may_read_word {address} reads_image is_low it = record {

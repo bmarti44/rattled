@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Bytes outside the frame's locals, where the code builds a value in several steps.
 
-from Prim.Native.Nat use max, min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, min, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Is, Placement
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use Core, effective, load, set_register, wrap
@@ -31,6 +32,7 @@ from RattleMachine.Thread use Computation
 from RattleMemory.Memory use Block, Memory, access, store_bytes, write_block
 from RattleMemory.Result use Result, done, require, ◌>>=◌, ◌>>◌
 from RattleTables.Proofs.View use same_view
+from RattleTarget.Target use address_end
 from native.Bool use eqb, ltb
 from native.List use set
 from std.Bool use Bool, cond, false, true
@@ -63,7 +65,7 @@ mod _ {linked : Linked} {this : Activation linked} (h : Heap) (scope : Scope thi
         → in_range (local_place scope local) a ≡ true
         → (a < start) ⊎ (start + size ≤ a)
     pub can_write : CanWrite this h start size
-    pub is_low : start + size < 2 ^ 47
+    pub is_low : start + size ≤ address_end
 
 mod _ {linked : Linked} {this : Activation linked} {h : Heap} {scope : Scope this} {locals : Locals}
     (site : Site h scope locals) (rsp : ℕ) where

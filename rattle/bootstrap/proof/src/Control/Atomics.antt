@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- Atomics and fences.
 
@@ -510,7 +511,7 @@ mod _ {linked : Linked} (this : Activation linked) (scope : Scope this) (target 
                       (from_done _ _ performed)
                       (record {
                         can_execute = tt;
-                        is_allowed = (refl, omega, limits.1);
+                        is_allowed = (refl, omega, omega only limits.1);
                         is_hidden = is_hidden frame.is_laid_out is_sound;
                         frame = λ _.
                             subst⁻¹ (IsFrame this scope locals before)

@@ -1,6 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: atomic loads and release stores have instructions of their own.
+-- The target says where addresses end.
+-- The target says where addresses end.
 
 -- One instruction makes each atomic operation.
 
@@ -9,7 +11,7 @@ from Rattle.assembler.specs.Assembler use Is, Placement
 from Rattle.assembler.specs.Follows use Allows, Suits, range_of
 from Rattle.assembler.specs.Lemmas.Bytes use load-lt, stored_writes
 from Rattle.assembler.specs.Lemmas.Running use From, same_address
-from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Loaded use IsUserEnd, Linked
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, MayGive, access_of, byte_count, destination, effective, execute, load, stored
 from Rattle.x64_refinement.specs.Convention use word_bytes
@@ -268,7 +270,7 @@ mod _ {linked : Linked} {this : Activation linked} {scope : Scope this} {locals 
   pub old_bytes : (old : Bytes)
       → load_bytes shared.memory pointer size size ≡ done old
       → (pointer.address % size ≡ 0)
-        × IsUserAddress (pointer.address + size)
+        × IsUserEnd (pointer.address + size)
         × Spells
             (Encodes (DescribedIn this shared.tables) shared.memory)
             size old
@@ -487,7 +489,7 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} (h : Heap) 
                       it.access (refl,
                         subst⁻¹ (λ (part : Range). part.start % part.size ≡ 0) it.has_range
                           is_aligned,
-                        subst⁻¹ (λ part. IsUserAddress (end_of part)) it.has_range is_low);
+                        subst⁻¹ (λ part. IsUserEnd (end_of part)) it.has_range is_low);
                 is_hidden = hidden;
                 frame = λ result.
                     subst⁻¹ (IsFrame scope locals (record before { memory = changed }))

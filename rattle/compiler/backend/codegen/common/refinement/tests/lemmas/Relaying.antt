@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an atomic load has an instruction of its own; what needs one step
--- for each instruction asks for that.
+-- for each instruction asks for that. The target says where addresses end.
 
 -- The code for `relay` does what `relaying` does.
 
@@ -201,7 +201,7 @@ mod _ (own : Scene) (takes_one_step : TakesOneStep own.host.chip) (other : Funct
     mod _ (pointer : ℕ) (bytes : Bytes) (cpu : CpuOf scene)
         (inside : Inside code.again pointer bytes cpu) (sane : IsSane own.host.setting cpu.bytes)
         (seen : Bytes) (are_bytes : Run.AreBytes seen) (is_aligned : pointer % 8 ≡ 0)
-        (is_low : pointer + 8 < 2 ^ 47) where
+        (is_low : pointer + 8 ≤ 2 ^ 47) where
       abbrev rights : Processor.Rights
       rights = Processor.atomic (Processor.reads (range pointer 8))
 

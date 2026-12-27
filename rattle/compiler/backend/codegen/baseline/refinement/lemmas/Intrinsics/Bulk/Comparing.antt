@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The routine that finds the first byte that differs, for any caller.
 
@@ -10,7 +11,7 @@ from Rattle.assembler.specs.Lemmas.Bytes use load-lt
 from Rattle.assembler.specs.Lemmas.Running use
     From, Goal, Runner, World, assume_words, forget_instruction, label_is_low, may_read, run,
     run_any, run_branch, run_jump, same_address
-from Rattle.assembler.specs.Loaded use IsUserAddress
+from Rattle.assembler.specs.Loaded use IsUserAddress, IsUserEnd
 from Rattle.assembler.specs.Machine use
     Core, byte_count, effective, load, negate, quarter, same_quarters, top_bits, wrap
 from Rattle.x64_refinement.specs.Convention use word_bytes
@@ -519,7 +520,7 @@ mod _ (at : Placement) {runner : Runner at.image} (goal : Goal runner) (w : Worl
                               }))))))))
 
     is_last : (r : Register) (base : ℕ) (s : Core)
-        → (8 ≤ size) × IsUserAddress (base + size)
+        → (8 ≤ size) × IsUserEnd (base + size)
         → s.register r ≡ base + size
         → effective (below r 8) s ≡ base + (size - 8)
     is_last r _ s fits is_end =

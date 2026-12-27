@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- The code that copies an intrinsic's two results from temporaries into the fields of a local.
 
@@ -46,6 +47,7 @@ from RattleLanguage.Syntax use IntTy, Local
 from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use Value, aggregate, fits, int, to_values
 from RattleMachine.Thread use Computation
+from RattleTarget.Target use address_end
 from native.List use get_elem?
 from std.Bool use Bool, false, not, true
 from std.List use List, [], ◌∷◌
@@ -58,7 +60,7 @@ mod _ (at : Placement) {this : Activation at.image} {aim : Aim this} {tree : Com
       → CopyWord w into out_of index at from to
       → Place this h Rbp (frame_base this) out_of p size
       → s.register Rbp ≡ frame_base this
-      → (index * 8 + 8 ≤ size) × (q + index * 8 < 2 ^ 47)
+      → (index * 8 + 8 ≤ size) × (q + index * 8 ≤ address_end)
       → load 8 (p + index * 8) s.bytes ≡ number
       → HasBase Rdi into
       → effective into s ≡ q

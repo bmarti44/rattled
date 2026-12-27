@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an atomic access needs an instruction that orders it.
+-- The target says where addresses end.
 
 -- What it means for a processor to do as `Machine.antt` says.
 
@@ -8,7 +9,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Is, Placement
 from Rattle.assembler.specs.Instructions use
     Address, Instruction, LoadAcquire, Locked, LockedOp, Register, StoreRelease, Width, Xmm
-from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Loaded use IsUserEnd, Linked
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, Flags, MayGive, access_of, byte_count, destination, effective, execute,
     unknown_flags
@@ -21,7 +22,7 @@ from std.Path use ◌≡◌
 -- The bytes pass the test, and don't wrap around.
 pub record AllPass (allows : (address : ℕ) → Bool) (part : Range) : Type 0 where
   pub each : (address : ℕ) → part.start ≤ address → address < end_of part → allows address ≡ true
-  pub is_low : IsUserAddress (end_of part)
+  pub is_low : IsUserEnd (end_of part)
 
 abbrev pub range_of : Access → Range
 range_of (reads part) = part
@@ -35,7 +36,7 @@ Allows (plain _ writable) (some (writes part)) = AllPass writable part
 Allows (atomic only) (some made) =
     (made ≡ only)
     × ((range_of made).start % (range_of made).size ≡ 0)
-    × IsUserAddress (end_of (range_of made))
+    × IsUserEnd (end_of (range_of made))
 Allows _ _ = ⊥
 
 -- Only these instructions make an atomic access. A plain load or store wouldn't be ordered on every

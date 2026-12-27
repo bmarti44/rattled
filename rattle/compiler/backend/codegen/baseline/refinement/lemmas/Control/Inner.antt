@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the target says where addresses end.
 
 -- How a scope's frame relates to the one around it.
 
@@ -49,6 +50,7 @@ from RattleLanguage.Value use Value
 from RattleLists.Elements use at_below, at_front
 use RattleTables.Proofs.Lists as TableLists
 from RattleTables.Proofs.View use same_view, ◌then◌
+from RattleTarget.Target use address_end
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, length, length-append
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -339,7 +341,7 @@ mod _ {linked : Linked} {this : Activation linked} {stage : Stage (base_of this)
       × (outer.bottom ≤ outer.places.bottom)
       × (outer.places.bottom + this.plan.greatest_depth ≤ frame_base this)
       × (frame_base this + 16 ≤ arguments_top this)
-      × (arguments_top this < 2 ^ 47)
+      × (arguments_top this ≤ address_end)
   room_order = omega only (frame_order frame, it.fits, bounds this, outer.places.has_locals,
       frame.is_scope.has_bottom.0, same_depth it (local_count this) (omega only),
       depth_after-zero this.plan, depth_grows this.plan 0 (local_count this) (omega only),

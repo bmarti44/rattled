@@ -4,7 +4,7 @@
 
 -- The code that builds a struct, enum or array in a local, a field at a time.
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Fragment, Is, Placement, ◌▹◌
 from Rattle.assembler.specs.Machine use
     Core, byte_count, effective, immediate_word, is_known, set_bytes, set_flags, set_register,
@@ -290,7 +290,7 @@ mod _ (at : Placement) {this : Activation at.image} (aim : Aim this) (tree : Com
       → IsWellFormed this.host.setting h.shared.memory s.bytes
       → offset + size ≤ type_size (the_declarations this) ty
       → CanWrite this h (start + offset) size
-        × (start + offset + size < 2 ^ 47)
+        × (start + offset + size ≤ address_end)
         × (offset + size ≤ (local_place scope target).size)
   part_is_writable _ offset size is_housed ready well_formed does_fit =
       let is_inside =

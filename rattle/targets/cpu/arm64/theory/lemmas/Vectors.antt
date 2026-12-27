@@ -134,7 +134,7 @@ by_sign : (base ahead : ℕ) (n : ℤ)
     → IsI32 n
     → is_near_wide (record { base = Rax; offset = n }) ≡ true
     → ahead ≤ 16
-    → Small.wrap (base + immediate_word n) + 32 < 2 ^ 47
+    → Small.wrap (base + immediate_word n) + 32 ≤ address_end
     → wrap (base + Execute.signed 9 ((low_bits n + ahead) % 2 ^ 9))
       ≡ Small.wrap (base + immediate_word n) + ahead
 by_sign base ahead (pos n) fits is_near is_ahead is_low = grind_qf only (fits, is_near, is_ahead, is_low)
@@ -144,7 +144,7 @@ pub wide_address : {pc : ℕ} {s : Core} {now : Cpu Registers} (a : Address) (ah
     → IsI32 a.offset
     → is_near_wide a ≡ true
     → ahead ≤ 16
-    → effective a s + 32 < 2 ^ 47
+    → effective a s + 32 ≤ address_end
     → Stands no_hole s pc now
     → Execute.access_address Arm64.Decode.unscaled (number a.base) ((low_bits a.offset + ahead) % 2 ^ 9)
         now.registers
@@ -551,7 +551,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → words_of i ≡ wide_access opcode orders first second a ++ rest
       → more ≡ 4 * length rest
       → IsI32 a.offset
-      → effective a s + 32 < 2 ^ 47
+      → effective a s + 32 ≤ address_end
       → Site image readable writable i pc to s now
       → Continues i a to s opcode orders first second more rest
       → Does i to s now

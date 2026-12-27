@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: the target has its own file, `RattleTarget.Target`, and atomic
--- loads and release stores have instructions of their own.
+-- loads and release stores have instructions of their own. The target says where addresses end.
 
 -- One call of a function, and the claim that it goes on to reach a goal.
 
@@ -14,7 +14,7 @@ from Rattle.assembler.specs.Lemmas.Running use
     forget_instruction, has_aborted, has_faulted, label_is_low, may_read, pass_reserves, past_frame,
     past_table, rights_of, run_any, run_branch, run_call, run_jump, same_address, same_core,
     symbol_is_low, the_processor
-from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Loaded use IsUserEnd, Linked
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, MayGive, access_of, byte_count, destination, execute, is_known, push,
     set_register, source_access, test
@@ -505,7 +505,7 @@ mod _ {linked : Linked} (this : Activation linked) (h : Heap) {bytes : ℕ → �
         λ is_not. grind_qf only (is_not, can_write a is_above is_below)
 
   pub readable_is_low :
-      (address size : ℕ) → CanRead this h address size → 0 < size → IsUserAddress (address + size)
+      (address size : ℕ) → CanRead this h address size → 0 < size → IsUserEnd (address + size)
   readable_is_low address size can_read is_some_byte =
       let last = address + size - 1 in
       omega only (is_some_byte,
