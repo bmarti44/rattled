@@ -8,7 +8,7 @@
 //! `r14` points to it.
 //!
 //! No theorem speaks of the child. std has to put all that its orders say into the block, and only a test can check
-//! that. std has none for macOS yet, since its calls are Linux's.
+//! that. None does yet.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };

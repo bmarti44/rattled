@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: one of its files differs for ARM64.
+# Changed by the Rattled project: one of its files differs for ARM64, and more for macOS.
 
 load("//bazel:rules.bzl", "rattle_library")
 
@@ -9,6 +9,8 @@ rattle_library(
     arm64 = "//targets/cpu/arm64/std",
     const_eval = True,
     large = True,
+    macos = "//targets/os/macos/std",
+    macos_by = "library", # a compiler for macOS is built on Linux, with Linux's
     needs_type_depth = 9,
     sliced = True,
     unproved = [

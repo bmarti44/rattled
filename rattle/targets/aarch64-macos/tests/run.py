@@ -10,7 +10,7 @@ Each way runs again with all signals blocked. A process inherits that, and a pan
 
 No run shows these yet, and only their contracts fix them: that a thread is detached, that the page below the room for
 libSystem's functions can't be used, how large that room is, that a mapping can't grow, that a status is cut to 8 bits,
-and that a wait with a limit ends in time. Starting a program and the calls of std need std for macOS first.
+and that a wait with a limit ends in time. Nor does one start another program, or try std's own calls.
 """
 
 import errno
