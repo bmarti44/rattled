@@ -14,6 +14,9 @@ doesn't allow. `compare` checks that too: it runs each stricter machine on the s
 **One thing it can't show: that a store which isn't whole may write a byte several times** (`AreItsBytes`). Arm's manual says so of
 an instruction that an exception interrupts and that then runs again (DDI 0487, B2.2.1), but `aarch64.cat` has no such
 exception. So "none refused" says nothing about it, and `Machine` writes each byte once.
+
+**Run this again when src/Order.antt changes.** No workflow does. The last comparison was run 52144701549, with herd7's revision
+42ebda15f16d: 3,990 of 4,028 programs, and none refused. The other 38 took longer than their 60 seconds.
 """
 
 import argparse

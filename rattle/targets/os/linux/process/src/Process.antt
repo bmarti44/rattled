@@ -13,6 +13,10 @@
 -- that the thread can't read or write, an access that its pages don't allow, one below the stack, which could make it
 -- grow, and an instruction that the model doesn't have, or of which the processor leaves open what it does.
 --
+-- **It takes for granted that Linux can bring each page of the process when it needs one for a call.** In a memory cgroup that
+-- may kill nobody it can't always, and then `rt_sigaction`, `getrlimit`, `sysinfo` and the probe answer EFAULT for a page that is
+-- there.
+--
 -- It was written from the sources of Linux 6.18. What macOS's process says in the same way is as in `os/macos/process`.
 
 from LinuxCalls.Table use Form, Row, flags_of, rows, status_of, status_size
