@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: `Loaded` is in place of `Linux`.
+-- Changed by the Rattled project: `Loaded` is in place of `Linux`, and `FromLinker` is new.
 
 pub mod Lists
+pub mod FromLinker
 pub mod Linked
 pub mod Filling
 pub mod Loaded

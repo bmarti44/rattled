@@ -1,0 +1,48 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A process that has the linker's image has an `Image`, whichever system loaded it.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.arm64_loading.specs.Image use Image, Inputs
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Loading use Rights
+from Rattle.link.specs.Memory use HasImage
+from Rattle.object.specs.Object use Object
+from native.List use get_or, length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- `reads` is what `has` says of the bytes in memory.
+abbrev pub image_in : {has : ℕ → Rights → Bytes → Type 0} {starts_at : ℕ → Type 0} {objects : List Object}
+    (ram : (address : ℕ) → ℕ)
+    → ((address : ℕ) → ram address < 256)
+    → ((address : ℕ) (rights : Rights) (bytes : Bytes)
+        → has address rights bytes
+        → (i : ℕ) → i < length bytes → ram (address + i) ≡ get_or bytes i 0)
+    → HasImage has starts_at objects
+    → Inputs
+    → Image objects
+image_in ram are_bytes reads image inputs = record {
+  base = image.base;
+  offset = image.offset;
+  ram = ram;
+  are_bytes = are_bytes;
+  has_bounds = image.has_bounds;
+  has_items = λ k default inside.
+      let it = image.has_items k default inside in
+      record {
+        has_size = it.has_size;
+        has_bytes = λ i within. reads _ _ _ it.has_bytes i (omega only (within, it.has_size));
+        is_aligned = it.is_aligned;
+        base_is_aligned = it.base_is_aligned;
+        starts_a_slot = it.starts_a_slot;
+        is_in_range = it.is_in_range;
+        reaches = it.reaches;
+      };
+  are_disjoint = image.are_disjoint;
+  has_labels = image.has_labels;
+  has_text = image.has_text;
+  has_cache = image.has_cache;
+  inputs = inputs;
+}
