@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it finds the library of the chosen target, and a list of crates can have comments.
+# Changed by the Rattled project: it finds the libraries and crates of the chosen target, and a list of crates can have comments.
 
 # claim.sh PROGRAM FOLDER: lays out the claim, and the crates that it cites under the names that the prover uses.
 
@@ -10,8 +10,12 @@ shopt -s inherit_errexit
 
 here=$(dirname "$(realpath "$0")") root=$(realpath "$here/../..") out=$(realpath "$2")
 export LC_ALL=C
+# A target's own program may cite other crates.
+cited=$here/claims/$1.$(basename "$(realpath "$root/targets/chosen")").crates
+[ -e "$cited" ] || cited=$here/claims/$1.crates
 
-libraries=$(find -L "$root"/{logic,compiler,targets/chosen,antt/lib,antt/port} -name antt-project.json -not -path '*/tests/*' |
+libraries=$(find -L "$root"/{logic,compiler,targets/chosen,targets/cpu,targets/os,antt/lib,antt/port} -name antt-project.json -not -path '*/tests/*' \
+  -not -path '*/os/macos/calls/*' | # for-target.sh lays it out in the place of Linux's
   while read -r file; do
     printf '"%s": "%s",\n' "$(grep -om1 '"name": *"[^"]*' "$file" | sed 's/.*"//')" "${file%/*}"
   done)
@@ -19,7 +23,7 @@ libraries=$(find -L "$root"/{logic,compiler,targets/chosen,antt/lib,antt/port} -
 # library NAME SOURCES: it mounts the crates before it, and the libraries that its files name.
 library() {
   local named
-  named=$(grep -RhoE '\b(Rattle[A-Za-z0-9]+|X86|X86User|std|native|text|reals|mathlib|seplogic)\.[A-Z]' "$2" | sed 's/..$//' | sort -u || :)
+  named=$(grep -RhoE '\b(Rattle[A-Za-z0-9]+|Arm64|LinuxProcess|MacosProcess|X86|X86User|std|native|text|reals|mathlib|seplogic)\.[A-Z]' "$2" | sed 's/..$//' | sort -u || :)
   mkdir -p "$out/$1"
   printf '{"name": "%s", "src": "%s", "mounts": {\n%s%s}, "native-extensions": ["nat", "char", "string"]}\n' "$1" "$2" \
     "$(for it in $named; do grep "^\"$it\"" <<< "$libraries" || :; done)" "$below" > "$out/$1/antt-project.json"
@@ -47,7 +51,7 @@ while read -r crate folder; do
   [ ! -d "$root/$folder/lemmas" ] || cp -rLT "$root/$folder/lemmas" "$out/Rattle-$crate-specs/src/Lemmas"
   crate_library "$crate" specs
   written "$crate" crate-declarations
-done < <(tac "$here/claims/$1.crates" | grep -v '^#')
+done < <(tac "$cited" | grep -v '^#')
 
 mkdir -p "$out/Claim/src"
 cp "$here/claims/$1.antt" "$out/Claim/src/Wanted.antt"

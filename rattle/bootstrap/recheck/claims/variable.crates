@@ -1,0 +1,3 @@
+variable tests/programs/inputs/variable
+std library/std
+core library/core

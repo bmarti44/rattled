@@ -19,6 +19,7 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 here=$(dirname "$(realpath "$0")") root=$(realpath "$here/../..")
+tree=$root
 program=$1 output=$(realpath -- "$2") caches=()
 for cache in "${@:3}"; do caches+=("$(realpath "$cache")"); done
 verdict=${caches[-1]}

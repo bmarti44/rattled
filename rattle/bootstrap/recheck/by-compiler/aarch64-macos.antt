@@ -1,0 +1,83 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the recheck shows of a program for macOS: its claim is proved of these crates, and every file that `verified` makes
+-- of them meets it. `Compiles` is what `verified` claims of its output, by `../claims/verified.antt`.
+
+from Build.Crates use value as crates
+from Build.Main use limits, main
+from MacosProcess.Claim use MeetsClaim
+from MacosProcess.Proofs.Claim use executable_meets_claim
+from MacosProcess.Theorem use IsCompiledFrom
+from Prim.Native.Nat use ℕ
+from Rattle.codegen.specs.Closed use IsClosed
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Lemmas.Closed use correct_is_closed
+from Rattle.codegen.specs.Merged use code_of, program_of
+from Rattle.encoding.specs.File use read_file
+use Rattle.verified.specs.Compiling as compiling
+from RattleBehavior.Budget use RuntimeConfig
+from RattleBehavior.Proofs.Main use has_main
+from RattleDenotation.Program use Program
+from RattleGuarantees.Crates use CrateCode, link
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Target use x86_64
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from RattleMacos.SystemCalls use macos_calls
+from RattleSpecs.ThisTarget use targeting
+from RattleTarget.Target use the_target
+from std.List use List, map
+from std.Option use some, some-injective
+from std.Path use fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What `verified` claims, of itself as a program for x86-64. In `../claims/verified.antt` it stands at the same instance.
+abbrev pub Compiles : (input output : List ℕ) → Type 0
+Compiles = compiling.Compiles {1} ⦃this_target = targeting x86_64⦄
+
+abbrev pub program : Program
+program = link the_target limits macos_calls crates
+
+-- `is_read` and `are_these` say that the file which `verified` read has these crates. Nothing proves that. It is trusted of
+-- `compiler/cli/listing` and `quote.awk`, which wrote `crates` from the same file.
+abbrev pub Wanted : (Inputs → Claim {0, 0}) → Type 0
+Wanted claim =
+    IsVerified the_target limits macos_calls linux_loader crates main claim
+    × ((input output hints : List ℕ) (mir : List Crate)
+      → (is_read : read_file (compiling.mir_file {1} ⦃this_target = targeting x86_64⦄) input ≡ some ((limits, main), (mir, hints)))
+      → (are_these : map code_of mir ≡ crates)
+      → Compiles input output
+      → (config : RuntimeConfig) × compiling.IsUsual {1} ⦃this_target = targeting x86_64⦄ config × MeetsClaim config program main claim output)
+
+-- What `verified` read is those limits, that `main` and that MIR, so it compiled this program.
+abbrev FileOf : Type 0
+FileOf = (CompilationConfig × ℕ) × (List Crate × List ℕ)
+
+abbrev IsCompiledIf : RuntimeConfig → CompilationConfig → ℕ → List CrateCode → List ℕ → Type 0
+IsCompiledIf config limits main crates output =
+    IsClosed (program_of limits crates)
+    → (f : Function) × ((program_of limits crates).functions main ≡ some f)
+    → IsCompiledFrom config (program_of limits crates) main output
+
+pub result : (proved claim : Inputs → Claim {0, 0})
+    → proved ≡ claim
+    → IsVerified the_target limits macos_calls linux_loader crates main proved
+    → Wanted claim
+result _ claim same verified =
+    let moved = subst (IsVerified the_target limits macos_calls linux_loader crates main) same verified in
+    (moved, λ input output hints mir is_read are_these compiled.
+      let config = compiled.config in
+      let one_file : Path FileOf ((compiled.limits, compiled.main), (compiled.crates, compiled.hints)) ((limits, main), (mir, hints)) =
+        some-injective _ _ (sym compiled.is_mir ∙ is_read) in
+      let of_mir : IsCompiledIf config limits main (map code_of mir) output =
+        subst (λ (file : FileOf). IsCompiledIf config (file.0).0 (file.0).1 (map code_of (file.1).0) output) one_file
+          compiled.is_compiled in
+      let of_these : IsCompiledIf config limits main crates output =
+        subst (λ these. IsCompiledIf config limits main these output) are_these of_mir in
+      let closed = correct_is_closed limits macos_calls crates moved.typed moved.loads in
+      (config, compiled.is_usual, executable_meets_claim moved output (of_these closed (has_main refl moved.correct))))
+
+pub for_each_input : (a b : Inputs → Claim {0, 0}) → ((inputs : Inputs) → a inputs ≡ b inputs) → a ≡ b
+for_each_input _ _ = fun_ext

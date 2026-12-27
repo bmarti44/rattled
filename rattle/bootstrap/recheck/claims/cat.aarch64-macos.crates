@@ -1,0 +1,4 @@
+# By the Rattled project.
+cat tests/programs/cat
+std library/std
+core library/core

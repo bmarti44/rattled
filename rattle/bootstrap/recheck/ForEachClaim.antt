@@ -1,0 +1,36 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The executable that the backend makes of these crates meets every claim that is proved of them.
+--
+-- `IsProved` has the limits and `main` of `Build.Main`, and the backend reads `Build.Whole`. `result` is accepted only if
+-- they are the same, and if what the backend reads is made of them and of these indices.
+
+from Build.Crates use value as crates
+from Build.Indices use value as indices
+from Build.Joint use IsProved
+from Build.Statics use value as statics
+from Build.Whole use limits, main, value as source
+from RattleGuarantees.Guarantee use Claim
+from RattleLinuxInputs.Inputs use Inputs
+from RattleMini.Index use find, source_of
+from RattleMini.Linker.Directory use Hints
+from RattleMiniProof.Index use AreIndices, Meets, meets_claim
+from std.Path use refl, ◌≡◌
+
+are_indices : AreIndices limits crates indices main statics
+unfolding find
+are_indices =
+    record { types = refl; impls = refl; functions = refl; thread_locals = refl; statics = refl }
+
+abbrev pub Wanted : Type 1
+Wanted =
+    (source ≡ source_of limits indices main)
+    × ((claim : Inputs → Claim {0, 0})
+      → IsProved claim
+      → (hints : Hints) → Meets limits crates indices main statics hints claim)
+
+pub result : Wanted
+result =
+    (refl, λ claim proved hints.
+      meets_claim limits crates indices main statics are_indices hints claim proved)

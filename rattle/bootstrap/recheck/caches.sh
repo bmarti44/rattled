@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # caches.sh FOLDER: lists, in order, the caches that `bazel build //FOLDER` left as it proved that program.
-# Changed by the Rattled project: it also works for programs that aren't the compiler, and ends with an error if the proof of a
-# crate isn't there.
+# Changed by the Rattled project: it also works for programs that aren't the compiler, and for another target in the tree
+# that for-target.sh lays out, with BIN. It ends with an error if the proof of a crate isn't there.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -12,16 +12,16 @@ cd "$(dirname "$0")/../.."
 source bootstrap/steps.sh
 bin=$(realpath "${BIN:-bazel-bin}")
 
-# Most programs use no logic beside the shared one, so none of these has to be there. The kernels refuse a proof that uses
+# Most programs use no logic beside the shared one, so none of these has to be there. antt-core refuses a proof that uses
 # one which is missing.
 shopt -s nullglob
-printf '%s\n' "$bin"/bazel/checked_linux_logic "$bin"/compiler/*logic
+printf '%s\n' "$bin"/bazel/checked_linux_logic "$bin"/compiler/*logic "$bin"/targets/*/*/*logic "$bin"/targets/*/*/*/*logic
 
 listed=$(crates "$1")
 for crate in $listed; do
   own=$bin/${crate%:*}/$(name "$crate")
   # `crates` also takes what BUILD.bazel names for another target or another case. Such a crate has no cache at all, and gets
-  # only a note. If the program does use it, the kernels refuse the proof.
+  # only a note. If the program does use it, antt-core refuses the proof.
   [ "$crate" = "$1" ] || compgen -G "$own.*.cache" > /dev/null || { echo "note: no proof of $crate in $bin" >&2; continue; }
   # No other crate reads a program's contracts and types, so its theorem and its verdict check them. A verdict also type
   # checks its own part of each sliced crate.

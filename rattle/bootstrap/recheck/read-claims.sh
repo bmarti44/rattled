@@ -12,12 +12,26 @@ export LC_ALL=C ANTT=${ANTT:-antt}
 "$here/../mounts/generate.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for file in "$here"/claims/*.antt; do
-  program=$(basename "$file" .antt)
-  mkdir "$work/$program" "$work/$program.cache"
-  "$here/claim.sh" "$program" "$work/$program"
-  ANTT_CACHE_DIR=$work/$program.cache "$ANTT" check --step-limit 400000000000 --memory-limit 256GiB \
-    "$work/$program/Claim/src/All.antt" > "$work/log" 2>&1 ||
-    { cat "$work/log" >&2; echo "error: the recheck of $program couldn't read its claim" >&2; exit 1; }
-  echo "The claim of $program can be read."
-done
+
+# read_claims TARGET TREE PROGRAM...
+read_claims() {
+  local target=$1 tree=$2 program folder
+  for program in "${@:3}"; do
+    folder=$work/$target/$program
+    mkdir -p "$folder" "$folder.cache"
+    "$tree/bootstrap/recheck/claim.sh" "$program" "$folder"
+    ANTT_CACHE_DIR=$folder.cache "$ANTT" check --step-limit 400000000000 --memory-limit 256GiB \
+      "$folder/Claim/src/All.antt" > "$work/log" 2>&1 ||
+      { cat "$work/log" >&2; echo "error: the recheck of $program for $target couldn't read its claim" >&2; exit 1; }
+    echo "The claim of $program for $target can be read."
+  done
+}
+
+mapfile -t programs < <(basename -s .antt "$here"/claims/*.antt)
+read_claims x86_64-linux "$here/../.." "${programs[@]}"
+
+# The small compiler runs on x86-64 Linux whatever it writes for, so its tree is another than the other programs'.
+"$here/for-target.sh" aarch64-macos linux "$work/verified"
+read_claims aarch64-macos "$work/verified/rattle" verified
+"$here/for-target.sh" aarch64-macos macos "$work/others"
+read_claims aarch64-macos "$work/others/rattle" $(printf '%s\n' "${programs[@]}" | grep -vx verified)

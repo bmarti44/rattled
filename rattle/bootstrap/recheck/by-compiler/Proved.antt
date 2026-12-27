@@ -1,0 +1,18 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the session of the compiler's own proof shows: its claim is proved of these crates.
+
+from Build.Joint use IsProved
+from RattleGuarantees.Guarantee use Claim
+from RattleLinuxInputs.Inputs use Inputs
+from std.Path use fun_ext, subst, ◌≡◌
+
+abbrev pub Wanted : (Inputs → Claim {0, 0}) → Type 0
+Wanted = IsProved
+
+pub result : (proved claim : Inputs → Claim {0, 0}) → proved ≡ claim → IsProved proved → Wanted claim
+result _ _ same = subst IsProved same
+
+pub for_each_input : (a b : Inputs → Claim {0, 0}) → ((inputs : Inputs) → a inputs ≡ b inputs) → a ≡ b
+for_each_input _ _ = fun_ext

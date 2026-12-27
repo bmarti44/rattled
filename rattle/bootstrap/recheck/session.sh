@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: these steps came out of recheck.sh, and every recheck takes them.
 
-# The steps of a session of AnTT. A recheck sources this. It has set $here, $root, $program, $output, $verdict and
-# the array caches.
+# The steps of a session of AnTT. A recheck sources this. It has set $here, $root, $program, $output, $verdict, the
+# array caches, and $tree, which is $root or, for another target, what for-target.sh laid out.
 
 # Checks what was given, and builds antt-core if ANTT_CORE names none.
 prepare() {
@@ -63,7 +63,7 @@ project() {
 
 # claim_from_source PROGRAM: leaves claim.cache, claim.core.antt and claim.listing.
 claim_from_source() {
-  "$here/claim.sh" "$1" claim
+  "$tree/bootstrap/recheck/claim.sh" "$1" claim
   check claim.cache claim/Claim/src/All.antt
   mention claim 1 '"RattleLinuxInputs.Inputs.Inputs" → "RattleGuarantees.Guarantee.Claim" {0, 0}' '"Claim.Wanted.claim"' > claim.core.antt
   core --show Listing.claim claim.cache claim.core.antt > claim.listing
@@ -112,6 +112,20 @@ mir_as_modules() {
     { echo "error: the proof isn't for a type depth of $depth; MAX_TYPE_DEPTH chooses another" >&2; exit 1; }
 }
 
+# Writes the module Main, for a session without the small backend.
+main_module() {
+  cat > src/Main.antt << END
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Limits use CompilationConfig
+
+abbrev pub limits : CompilationConfig
+limits = record { max_type_depth = $(number max_type_depth) }
+
+abbrev pub main : ℕ
+main = $(number '\)\)')
+END
+}
+
 # Writes what the small backend reads beside those modules: Whole and Statics.
 as_source() {
   cat > src/Whole.antt << END
@@ -142,6 +156,22 @@ assemble() {
   ANTT_CACHE_DIR=$PWD/build.cache "$root/bootstrap/assemble.sh" made
   [ "$sum" = "$(program_sum)" ] || { echo "error: the program has changed" >&2; exit 1; }
   mv made "$output"
+}
+
+# hashes_of NAME TYPE TERM OUTPUT CACHE...: lists all that this term mentions in those caches, directly or not, each with the
+# hashes of its statement and body. A hash covers other items by name, so two listings agree only if every line does.
+hashes_of() {
+  mention "$1" 1 "$2" "$3" > "$1.core.antt"
+  core --hashes --show "Listing.$1" "${@:5}" "$1.core.antt" > "$1.listing"
+  # Before that line come the axioms of all the caches, whether this term mentions them or not.
+  sed '1,/^native extensions enabled/d' "$1.listing" | grep -E '^-- (content hash of|also mentioned)' | sort > "$4"
+  grep -q "^-- content hash of the statement of \"Listing\.$1\":" "$4" || { echo "error: $1 has no listing" >&2; exit 1; }
+}
+
+# compiles_of OUTPUT CACHE...: lists what a compiler for another target claims of an output, at the instance of ../claims/verified.antt.
+compiles_of() {
+  hashes_of compiles '"std.List.Defs.List" {0} "Prim.Native.Nat.ℕ" → "std.List.Defs.List" {0} "Prim.Native.Nat.ℕ" → Type 0' \
+    '"Rattle-verified-specs.Compiling.Compiles" {1} ("RattleSpecs.ThisTarget.targeting" "RattleLanguage.Target.x86_64")' "$@"
 }
 
 # rests_on_nothing COUNT: the kernels have shown so many theorems in final.listing, and none has an axiom.

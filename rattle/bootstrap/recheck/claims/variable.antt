@@ -1,0 +1,22 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `tests/programs/inputs/variable` claims: it does no IO, never panics, and ends, under the usual assumptions. If it
+-- exits, its status is the first byte of `MODE`, or 0 if there is none.
+
+from Rattle.variable.specs use first_byte, mode
+from RattleGuarantees.Guarantee use Claim, NoIo, usual_assumptions
+from RattleLinuxInputs.Inputs use Inputs
+from std.Bool use false
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+abbrev pub claim : Inputs → Claim {0, 0}
+claim inputs = record {
+  always = NoIo;
+  ensures = λ status _. status ≡ first_byte (mode inputs.environment);
+  may_panic = false;
+  total = some usual_assumptions;
+  detaches = false;
+  limit = none;
+}

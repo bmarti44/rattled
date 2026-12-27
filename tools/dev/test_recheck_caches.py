@@ -44,8 +44,8 @@ class Caches(unittest.TestCase):
         folders = [*LOGIC, *CORE, *STD, *made("tests/programs/cat", "theorem", "verdict")]
         self.assertEqual(self.listed("tests/programs/cat", folders), folders)
 
-    def test_logic_of_the_compiler(self):
-        logic = [*LOGIC, "compiler/logic"]
+    def test_logic_of_the_compiler_and_of_a_target(self):
+        logic = [*LOGIC, "compiler/logic", "targets/system/program/logic", "targets/os/system/loads/logic"]
         folders = [*logic, *CORE, *STD, *made("tests/programs/cat", "theorem", "verdict")]
         self.assertEqual(self.listed("tests/programs/cat", folders), folders)
 
