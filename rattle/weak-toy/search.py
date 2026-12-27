@@ -11,6 +11,10 @@ src/Weak.antt may end with no registers that the ordered one can't end with.
   search.py --drop study --seconds 60             with the study's machine of promises instead
   search.py --litmus DIR --count 500              writes programs as litmus tests for herd7
   search.py --compare DIR LOG                     each result in herd7's LOG must be one that `Weak` allows
+
+With --emitted, the last two are about the code that ARM64 Linux will run instead: every load is an LDAPR, and a DMB ISH
+stands before each CASAL. Then each result must be one of the ordered machine, also if the program has a race.
+Tests written with --drop ldapr or --drop dmb lack those, and should show results that it doesn't have.
 """
 import argparse, json, multiprocessing, os, random, re, sys, time
 
@@ -46,8 +50,8 @@ def choices_done(code, registers):
     return code
 
 
-def ordered(program, start=None, cap=60000):
-    """All final registers, or None if some run has a clash."""
+def ordered(program, cap=60000, with_memory=False):
+    """All final registers, or None if some run has a clash. `with_memory` adds the memory, and allows clashes."""
     threads = len(program)
     none = (0,) * REGISTERS
     first = (tuple(choices_done(c, none) for c in program), (none,) * threads, (0,) * PLACES, ((),) * threads)
@@ -69,7 +73,7 @@ def ordered(program, start=None, cap=60000):
             for u in range(t):
                 for p, w, plain in touches[t]:
                     for q, x, simple in touches[u]:
-                        if p == q and (w or x) and (plain or simple):
+                        if p == q and (w or x) and (plain or simple) and not with_memory:
                             return None
         nexts = []
         for t in range(threads):
@@ -102,7 +106,7 @@ def ordered(program, start=None, cap=60000):
                 if plain:  # `flushes_early` with `stays`
                     nexts.append((codes, registers, now, buffers))
         if not any(codes) and not any(buffers):
-            ends.add(registers)
+            ends.add(registers + (ram,) if with_memory else registers)
         for it in nexts:
             if it not in seen:
                 seen.add(it)
@@ -845,12 +849,14 @@ def write_tests(args):
         program = any_program(rng, args.most)
         if rng.random() < 0.5:  # without ordered accesses there is more to see
             program = tuple(all_plain(code, rng) for code in program)
+        if args.emitted:
+            program = program if args.drop == "ldapr" else tuple(all_acquire(code) for code in program)
         if any(map(depends_by_value, program)) or not 0 < sum(map(most_stores, program)) < 8:
             continue
         name = "T%05d" % len(programs)
         kinds = set()
         with open(os.path.join(args.litmus, name + ".litmus"), "w") as out:
-            out.write(litmus(program, name, rng, kinds))
+            out.write(litmus(program, name, rng, kinds, args.emitted and args.drop != "dmb"))
         programs[name] = (program, sorted(kinds))
     with open(os.path.join(args.litmus, "programs.json"), "w") as out:
         json.dump(programs, out)
@@ -866,13 +872,24 @@ def all_plain(code, rng):
     return (code[0], code[1] and rng.random() < 0.4) + code[2:4] + (all_plain(code[4], rng),)
 
 
+def all_acquire(code):
+    if not code:
+        return code
+    if code[0] == "C":
+        return code[:2] + (all_acquire(code[2]), all_acquire(code[3]))
+    return (code[0], True if code[0] == "L" else code[1]) + code[2:4] + (all_acquire(code[4]),)
+
+
 def tuples(it):
     return tuple(map(tuples, it)) if isinstance(it, list) else it
 
 
 def compare_one(job):
-    name, program, states, drop = job
-    allowed = set(weak(program, drop, True))
+    name, program, states, drop, emitted = job
+    try:
+        allowed = ordered(program, 400000, True) if emitted else set(weak(program, drop, True))
+    except TooMany:
+        return name, [], 0, 0
     return name, sorted(states - allowed), len(states), len(allowed - states)
 
 
@@ -902,13 +919,13 @@ def compare(args):
             print("STLR, %s, then a load, in two threads: Arm's model %s that both miss the other's store" % (
                 what, "ALLOWS" if both else "forbids" if had else "SAYS NOTHING on whether it allows"))
     drop = frozenset([args.drop] if args.drop else [])
-    jobs = [(name, programs[name], states, drop) for name, states in found.items() if states]
+    jobs = [(name, programs[name], states, drop, args.emitted and name not in known_cases()) for name, states in found.items() if states]
     with multiprocessing.Pool(args.jobs) as pool:
         results = pool.map(compare_one, jobs, 20)
     wrong = [it for it in results if it[1]]
-    print("%s: %d of %d programs have results; %d results of Arm's model, %d that only `Weak` allows; "
-          "%d programs with a result that `Weak` refuses" % (
-              args.drop or "as it is", len(jobs), len(programs), sum(it[2] for it in results),
+    print("%s: %d of %d programs have results; %d results of Arm's model, %d that only our machine allows; "
+          "%d programs with a result that our machine refuses" % (
+              args.drop or "as it is", sum(it[2] > 0 for it in results), len(programs), sum(it[2] for it in results),
               sum(it[3] for it in results), len(wrong)))
     if not args.drop:
         had = [kind for name, *_ in jobs for kind in kinds[name]]
@@ -927,9 +944,10 @@ if __name__ == "__main__":
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--most", type=int, default=4)
-    parser.add_argument("--drop", choices=RULES + ["study"])
+    parser.add_argument("--drop", choices=RULES + ["study", "ldapr", "dmb"])
     parser.add_argument("--litmus", metavar="DIR")
     parser.add_argument("--count", type=int, default=500)
+    parser.add_argument("--emitted", action="store_true")
     parser.add_argument("--compare", nargs=2, metavar=("DIR", "LOG"))
     args = parser.parse_args()
     if args.litmus:

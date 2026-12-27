@@ -1,16 +1,16 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# A trial: compares `Weak` in rattle/weak-toy with Arm's model, on random programs.
-name: Weak toy herd
+# A trial: compares the code that ARM64 Linux will run with threads, under Arm's model, with the ordered machine.
+name: Row F herd
 on:
   push:
-    branches: [weak-toy]
+    branches: [row-f-order]
     paths: [.github/workflows/weak-toy-herd.yml, rattle/weak-toy/search.py]
 permissions:
   contents: read
 concurrency:
-  group: weak-toy-herd
+  group: row-f-herd
   cancel-in-progress: true
 defaults:
   run:
@@ -46,26 +46,29 @@ jobs:
       - name: Compare
         run: |
           set +o pipefail
-          cd rattle/weak-toy
-          python3 -B search.py --litmus "$RUNNER_TEMP/tests" --count 4000 --seed 5
-          cd "$RUNNER_TEMP"
-          opam exec --switch=herd -- herd7 -model aarch64.cat tests/K00.litmus tests/K11.litmus
-          find tests -name '*.litmus' | sort | timeout 3000 xargs -P 4 -n 25 sh -c \
-            'opam exec --switch=herd -- timeout 600 herd7 -model aarch64.cat "$@" > "out.$$" 2> "err.$$"' sh || true
-          cat out.* > log
-          echo "Warnings:"; cat err.* | sed -E 's/T[0-9]{5}/T/; s/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -12 | cut -c1-300
-          cd "$GITHUB_WORKSPACE/rattle/weak-toy"
-          status=0
-          python3 -B search.py --compare "$RUNNER_TEMP/tests" "$RUNNER_TEMP/log" --jobs 4 || status=$?
-          for rule in chosen handed latest bounds known acquired "loads wait"; do
-            python3 -B search.py --compare "$RUNNER_TEMP/tests" "$RUNNER_TEMP/log" --jobs 4 --drop "$rule" || true
-          done
-          exit $status
+          compare() {
+            tests=$RUNNER_TEMP/$1; mkdir "$tests.out"
+            cd "$GITHUB_WORKSPACE/rattle/weak-toy"
+            python3 -B search.py --emitted --litmus "$tests" --count "$2" --seed 7 ${3:+--drop $3}
+            cd "$tests.out"
+            find "$tests" -name '*.litmus' | sort | timeout "$4" xargs -P 4 -n 25 sh -c \
+              'opam exec --switch=herd -- timeout 600 herd7 -model aarch64.cat "$@" > "out.$$" 2> "err.$$"' sh || true
+            cat out.* > "$tests.log"
+            echo "Warnings:"; cat err.* | sed -E 's/T[0-9]{5}/T/; s/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -8 | cut -c1-300
+            cd "$GITHUB_WORKSPACE/rattle/weak-toy"
+            echo "== $1"
+            python3 -B search.py --emitted --compare "$tests" "$tests.log" --jobs 4
+          }
+          compare without-dmb 600 dmb 500 && bad="no result without DMB ISH that the ordered machine lacks"
+          compare without-ldapr 600 ldapr 500 && bad="no result without LDAPR that the ordered machine lacks"
+          compare emitted 4000 "" 2700 || bad="the emitted code shows a result that the ordered machine lacks"
+          echo "${bad:-as it should be}"
+          [ -z "$bad" ]
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: herd
           path: |
-            ${{ runner.temp }}/log
-            ${{ runner.temp }}/tests/programs.json
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/*/programs.json
           retention-days: 14
