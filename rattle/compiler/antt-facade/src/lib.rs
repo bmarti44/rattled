@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: application.rs is new, and it lists a model's binders and
-// antt's own names.
+// antt's own names, and gives its build.
 
 //! antt for a host in another language: plain functions over opaque types, numbers and slices.
 //!
@@ -52,6 +52,7 @@ pub use library::Files;
 pub use module::Fingerprint;
 pub use module::Module;
 pub use outline::Names;
+pub use outline::build;
 pub use outline::built_in_names;
 pub use outline::given_fields;
 pub use outline::named_paths;

@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: what tells an operator's word from an argument, `describe`,
-// a model's binders and antt's own names.
+// a model's binders, antt's own names and its build.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or ends the process. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -488,6 +488,10 @@ unsafe extern "Rust" {
         panics_only_if { AnttMayPanic };
 
     pub type Names;
+
+    pub safe fn build() -> Names
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
 
     pub safe fn built_in_names() -> Names
         total_if { ⊤ }
