@@ -168,6 +168,20 @@ def notices(tree):
     ]
 
 
+def merged(tree):
+    """What a merge can leave behind without a word: Git's markers, a second notice, and both forms of one change."""
+    wrong, page = [], "docs/CHANGES.md"
+    for file in sorted({*tree.changed} & {*tree.files}):
+        text = tree.read(file)
+        if re.search(r"^(<{7}|>{7}|\|{7})( |$)", text, re.MULTILINE):
+            wrong.append(f"{file}: has the markers of a merge that somebody has to finish")
+        if text[:3000].count("Changed by the Rattled project") > 1:
+            wrong.append(f"{file}: has two lines 'Changed by the Rattled project'. Make them one")
+    rows = [line.split("|") for line in tree.read(page).splitlines() if line.startswith("| ")]
+    starts = Counter(row[2].strip()[:60] for row in rows if len(row) > 2)
+    return wrong + [f"{page}: two rows start with {start!r}. Keep the newer one" for start, count in starts.items() if count > 1]
+
+
 def owner(tree):
     """Only the owner changes INTENT.md. If they ask an agent to, its commit quotes them."""
     if not tree.lines("ls-tree", "--name-only", tree.base, "INTENT.md"):
@@ -220,7 +234,7 @@ def generated(tree):
     return tree.run(command) if same else []
 
 
-RULES = [python, shell, rust, workflows, root, links, problems, notices, owner, short, private, quiet, generated]
+RULES = [python, shell, rust, workflows, root, links, problems, notices, merged, owner, short, private, quiet, generated]
 
 
 # ---- The tests

@@ -1,7 +1,6 @@
-<!-- Changed by the Rattled project: what a closure, a block or a returned type gives counts. -->
+<!-- Changed by the Rattled project: what a closure, a block or a returned type gives counts, and what a pin does to later
+assignments. -->
 # The borrow checker
-
-<!-- Changed by the Rattled project: what a pin does to later assignments. -->
 
 It checks one typed body's moves, mutability, loans and lifetimes, and changes nothing. It isn't trusted: a mistake here costs a good program or a missing proof, never a false theorem. `specs/` has the rules, which the code isn't proved to follow, and `src/lib.rt` the interface.
 

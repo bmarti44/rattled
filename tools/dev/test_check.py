@@ -120,6 +120,22 @@ class PlantedFaults(unittest.TestCase):
         self.append("antt/lib/src/Algebra.antt", "-- x\n")
         self.assertEqual(self.check(), "FAIL notices")
 
+    def test_marker_of_a_merge(self):
+        self.append("ROADMAP.md", "<" * 7 + " HEAD\n")
+        self.assertEqual(self.check(), "FAIL merged")
+
+    def test_second_notice(self):
+        page = self.copy / "antt/README.md"
+        text = page.read_text(encoding="utf-8")
+        page.write_text("<!-- Changed by the Rattled project: one. -->\n" * 2 + text, encoding="utf-8")
+        self.assertEqual(self.check(), "FAIL merged")
+
+    def test_two_forms_of_one_change(self):
+        page = self.copy / "docs/CHANGES.md"
+        row = page.read_text(encoding="utf-8").splitlines()[6]
+        self.append("docs/CHANGES.md", row.replace(" |", ", and more |") + "\n")
+        self.assertEqual(self.check(), "FAIL merged")
+
     def test_changed_result_of_a_test(self):
         for name in ["rattle/tests/errors/bindings/async_clauses.stderr", "rattle/tests/language/patterns/keys/stdout"]:
             self.append(name, "x\n")
