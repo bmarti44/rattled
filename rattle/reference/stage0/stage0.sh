@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: a step loads only the newest crate's indexes, and does more at once.
+# Changed by the Rattled project: a step loads only the newest crate's indexes, and does more at once. The MIR of a crate
+# begins as soon as it has its names.
 
 # stage0.sh --unproved CRATES OUTPUT: compiles crates to an executable, with nothing but antt.
 #
@@ -116,17 +117,22 @@ ls Syntax*.list | sed 's/\.list$//' | each parse
 # newest are of use, and they get a module of their own.
 named() {
   evaluate "Named_$1" Named "${@:2}"
-  tr -d '\n' < "Named_$1" |
-    sed 's/ {s = [^{}]*}//g; s/^record {failures = \[\]; own = //; s/; indexes = /\n/; s/}$//' > "Halves_$1"
-  head -n 1 "Halves_$1" | with_strings | define "Crate_$1" Own
-  tail -n 1 "Halves_$1" | define "Indexes_$1" 'Delayed Items'
+  tr -d '\n' < "Named_$1" | sed 's/ {s = [^{}]*}//g; s/; own = /\n/; s/; indexes = /\n/; s/}$//' > "Fields_$1"
+  sed -n 2p "Fields_$1" | with_strings | define "Crate_$1" Own
+  sed -n 3p "Fields_$1" | define "Indexes_$1" 'Delayed Items'
 }
 
-# Names, a crate at a time.
+translate() {
+  echo "translate_batch Seen_$3 $1 $2" | step "Mir$1" Translated "Seen_$3"
+}
+export -f step translate
+
+# Names, a crate at a time, each in one process. Meanwhile, the crates before it go to MIR in batches of items.
 limits="(record { max_type_depth = ${MAX_TYPE_DEPTH:-DEFAULT_TYPE_DEPTH} })"
 effort="(record { search_depth = ${SEARCH_DEPTH:-DEFAULT_SEARCH_DEPTH};
   max_macro_depth = ${MAX_MACRO_DEPTH:-DEFAULT_MACRO_DEPTH} })"
 every='(λ _. no_item)' items="(no_items $limits $effort)" crates=() indexes=
+declare -A below
 while read -r name root dependencies || [ "$name" ]; do
   echo "names: $name" >&2
   syntax=$(ls Syntax???_"$name".list | sed 's/\.list$//') parts=
@@ -150,35 +156,19 @@ while read -r name root dependencies || [ "$name" ]; do
 
   crates+=("Crate_$name") indexes=Indexes_$name
   every="(then_named $every Crate_$name)" items="(items_of $every $indexes)"
-done < "$manifest"
-echo "$items" | define Every Items "${crates[@]}" $indexes
+  echo "$items" | define Every Items "${crates[@]}" $indexes
 
-# MIR, in batches of items.
-translate() {
-  echo "translate_batch Seen_$3 $1 $2" | step "Mir$1" Translated "Seen_$3"
-}
-export -f step translate
-
-echo "batch_ends ${SOURCE_BYTES:-24000} Every" | evaluate Ends 'List ℕ' Every
-cuts=(0 $(grep -oE '[0-9]+' Ends))
-echo "MIR: $((${#cuts[@]} - 1)) batches" >&2
-
-# A process pays for each module that it imports, so a batch gets only the crates below its own.
-declare -A below starts
-while read -r name root dependencies || [ "$name" ]; do
+  # A process pays for each module that it imports, so a batch gets only the crates below its own.
   wanted=" ${crates[0]} Crate_$name $(for it in $dependencies; do echo -n "${below[$it]} "; done)"
-  every='(λ _. no_item)' below[$name]=
+  near='(λ _. no_item)' below[$name]=
   for crate in "${crates[@]}"; do
-    if [[ $wanted = *" $crate "* ]]; then every="(then_named $every $crate)" below[$name]+=" $crate"; fi
+    if [[ $wanted = *" $crate "* ]]; then near="(then_named $near $crate)" below[$name]+=" $crate"; fi
   done
-  echo "items_of $every Indexes_$name" | define "Seen_$name" Items ${below[$name]} "Indexes_$name"
-  starts[$(head -c 200 "Halves_$name" | sed -En 's/^record \{count = ([0-9]+).*/\1/p')]=$name
-done < "$manifest"
-
-for ((i = 1; i < ${#cuts[@]}; i++)); do
-  name=${starts[${cuts[i - 1]}]:-$name}
-  echo "${cuts[i - 1]} ${cuts[i]} $name"
-done | each translate
+  echo "items_of $near $indexes" | define "Seen_$name" Items ${below[$name]} $indexes
+  cuts=($(head -n 1 "Fields_$name" | grep -oE '[0-9]+'))
+  for ((i = 1; i < ${#cuts[@]}; i++)); do echo "${cuts[i - 1]} ${cuts[i]} $name"; done
+done < "$manifest" | tee batches | each translate
+cuts=($(cut -d' ' -f1 batches))
 
 # Each line has a skipped item's id, its path and the reason.
 { grep -ho 'skipped = [^[][^;]*' src/Mir*.antt || [ $? = 1 ]; } | sed -E 's/\(([0-9]+),/\n\1/g' | awk '
@@ -197,8 +187,8 @@ search() {
 echo "built_in_traits Every" | step BuiltIn 'List (List ℕ × ℕ)' Every
 echo "definers Every" | step Definers 'List (ℕ × ℕ)' Every
 echo "main_id Every" | evaluate Main ℕ Every
-echo "program_of $limits BuiltIn Definers $(cat Main) (λ id. $(search 0 $((${#cuts[@]} - 1))))" |
-  define Whole Source BuiltIn Definers $(printf 'Mir%s ' "${cuts[@]:0:${#cuts[@]}-1}")
+echo "program_of $limits BuiltIn Definers $(cat Main) (λ id. $(search 0 ${#cuts[@]}))" |
+  define Whole Source BuiltIn Definers $(printf 'Mir%s ' "${cuts[@]}")
 
 # The program has every static, even one that only uncompiled code names. The backend wants their ids out of order.
 { grep -oh 'of_static record {id = [0-9]*' src/Mir*.antt || [ $? = 1 ]; } |

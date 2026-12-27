@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a step loads only the newest crate's indexes.
+-- Changed by the Rattled project: a step loads only the newest crate's indexes, and a crate's names say its batches.
 
 -- The steps of `stage0.sh`. Each runs in a process of its own, and prints a value for later ones.
 
@@ -90,6 +90,7 @@ pub record Own : Type 0 where
 
 pub record Named : Type 0 where
   pub failures : List Failure
+  pub batches : List Id  -- where each batch of its items starts, and where the last one ends
   pub own : Own
   pub indexes : Delayed Items  -- of this crate and all before it
 
@@ -154,15 +155,32 @@ read_part count earlier crate files parts =
       }
     ]
 
+abbrev weight : Item → ℕ
+weight it = 5 * length it.generics.bounds ^ 2 + elim it.kind [
+  | a_function f ↦ elim f.body [ written source ↦ 100 + length source | _ ↦ 300 ]
+  | a_constant _ value ↦ elim value [ some (Ast.borrow _ _) ↦ 100000 | _ ↦ 100 ]  -- a table
+  | _ ↦ 50
+]
+
+-- The first id of each batch but the first, which has `so_far` already.
+abbrev cuts : (so_far : ℕ) → List Item → List Id
+cuts _ [] = []
+cuts so_far (first ∷ rest) = elim (so_far + weight first < 24000) [
+  | true ↦ cuts (so_far + weight first) rest
+  | false ↦ first.id ∷ cuts (weight first) rest
+]
+
 abbrev saved : (earlier : Items) → Result Items → Named
 saved earlier result = elim (result tt) [
   | accepted (items, _) ↦ record {
     failures = [];
+    batches = earlier.count ∷ std.List.◌++◌ (cuts 0 (since earlier.count items)) [ items.count ];
     own = record { count = earlier.count; items = λ _. items.table };
     indexes = λ _. record items { table = empty; earlier = λ _. no_item };
   }
   | refused why ↦ record {
     failures = [ why ];
+    batches = [];
     own = record { count = 0; items = λ _. empty };
     indexes = λ _. no_items earlier.limits earlier.effort;
   }
@@ -208,25 +226,6 @@ then_named earlier own =
 
 abbrev pub items_of : (Id → Item) → (newest : Delayed Items) → Items
 items_of every newest = record (newest tt) { earlier = every }
-
-abbrev weight : Item → ℕ
-weight it = 5 * length it.generics.bounds ^ 2 + elim it.kind [
-  | a_function f ↦ elim f.body [ written source ↦ 100 + length source | _ ↦ 300 ]
-  | a_constant _ value ↦ elim value [ some (Ast.borrow _ _) ↦ 100000 | _ ↦ 100 ]  -- a table
-  | _ ↦ 50
-]
-
-abbrev cuts : (limit so_far : ℕ) → List Item → List Id
-cuts _ _ [] = []
-cuts limit so_far (first ∷ rest) =
-    elim (so_far + weight first < limit && (first.id == 0 || first.crate < first.id)) [
-      | true ↦ cuts limit (so_far + weight first) rest
-      | false ↦ first.id ∷ cuts limit (weight first) rest
-    ]
-
--- Where each batch of items ends.
-abbrev pub batch_ends : (limit : ℕ) → Items → List Id
-batch_ends limit items = std.List.◌++◌ (cuts limit 0 (listed items)) [ items.count ]
 
 pub record Translated : Type 0 where
   pub failures : List (Id × Failure)
