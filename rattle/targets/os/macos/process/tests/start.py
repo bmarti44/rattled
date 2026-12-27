@@ -10,7 +10,8 @@ It reads the file by the same rules as `executable_of` there, written again here
 nothing is mapped below the image, that each slot holds the address of the function that its name binds, the arguments, the
 environment, the stack and SP. It runs with addresses chosen at random, as programs do.
 
-Without lldb, it also finds the longest arguments and environment with which macOS starts the program.
+Without lldb, it also finds the longest arguments and environment with which macOS starts the program, and has `above.c`
+say where such lists lie.
 """
 
 import ctypes
@@ -20,6 +21,7 @@ import re
 import resource
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # This module works only with Apple's own Python, which is the one named above.
@@ -303,8 +305,14 @@ def starts_with(path, arguments, environment):
     return True
 
 
-def check_most_strings(path):
-    """`strings_fit`: macOS takes lists up to about the bound, and none above it."""
+def check_above(program, shape, arguments, environment):
+    """`IsAbove`, by a program in C, since lldb would take minutes to read lists as long as these."""
+    ran = subprocess.run(arguments, executable=program, env=environment, capture_output=True, text=True, timeout=60)
+    check(ran.returncode == 0, f"{shape}: the lists and strings lie from {ran.stdout or ran}")
+
+
+def check_most_strings(path, above):
+    """`strings_fit`: macOS takes lists up to about the bound, and none above it. `IsAbove`: wherever they end, SP is below."""
     shapes = {
         "one long argument": lambda n: (["p", "x" * n], {}),
         "arguments of one byte": lambda n: (["p"] + ["x"] * (n // 10), {}),
@@ -325,12 +333,18 @@ def check_most_strings(path):
         arguments, environment = lists(taken)
         most = strings_size(arguments) + strings_size(f"{name}={value}" for name, value in environment.items())
         check(MOST_STRINGS - PAGE < most <= MOST_STRINGS, f"{shape}: macOS takes at most {most} bytes, of {MOST_STRINGS}")
+        check_above(above, shape, *lists(taken - PAGE))
+    check_above(above, "no environment", ["p"], {})
+    check_above(above, "variables for dyld", ["p"], {"DYLD_LIBRARY_PATH": "/nowhere", "DYLD_PRINT_NOTHING": "1", "A": "b"})
 
 
 def main():
     path = Path(sys.argv[1]).resolve()
     check_names()
-    check_most_strings(path)
+    with tempfile.TemporaryDirectory() as out:
+        above = Path(out) / "above"
+        subprocess.run(["clang", "-O1", "-Wall", "-o", above, HERE / "above.c"], check=True)
+        check_most_strings(path, above)
     file = Executable(path)
     file.name = path.name
     arguments = [str(path), "one", "two words", ""]
