@@ -199,6 +199,37 @@ jobs:
           shasum -a 256 build/first/* build/rattle.dylib
           diff -r build/first build/whole
 
+  tests:
+    needs: library
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [programs 1/4, programs 2/4, programs 3/4, programs 4/4]
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: library
+          path: rattle/build
+      - name: Run the tests
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          chmod +x rattle/build/rattle
+          echo "NAME=mac-${PART//[ \/]/-}" >> "$GITHUB_ENV"
+          read -ra words <<< "$PART"
+          rattle/targets/aarch64-linux/tests/run.py "${words[@]}"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ env.NAME }}
+          path: results-*.json
+
   # Programs that call C and Rust.
   foreign:
     needs: compiler

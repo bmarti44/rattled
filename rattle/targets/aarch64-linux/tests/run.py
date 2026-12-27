@@ -2,7 +2,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Has Bazel build and run its tests on ARM64, where build/rattle is the whole compiler for ARM64.
+"""Has Bazel build and run its tests on ARM64, where build/rattle is the whole compiler for ARM64. It may be a Mac too.
 
 run.py GROUP PART/PARTS    writes results-GROUP-PART.json
 
@@ -15,10 +15,12 @@ GROUP is one of these:
 No program gets a verdict for ARM64. So all but a few programs are built as if none asked for one, which saves days of
 proofs. It changes the rules in this checkout for that. Once Phase 8 gives programs for ARM64 a verdict, that goes.
 
-ARM64 may order the accesses of threads otherwise each time, so a test that starts one runs 200 times.
+ARM64 may order the accesses of threads otherwise each time, so on Linux a test that starts one runs 200 times. A Mac
+has nothing that tells which those are, so there each test runs once.
 
-What can't pass is in missing.txt, with the reason, and an error if it passes now. Where the reason begins with `error: `,
-some test of this part that can't pass has to say that. Any failure will do for the others. Whatever else fails is an error.
+What can't pass is in missing.txt, or in ../../aarch64-macos/tests/missing.txt for a Mac, with the reason, and an error if
+it passes now. Where the reason begins with `error: `, some test of this part that can't pass has to say that. Any
+failure will do for the others. Whatever else fails is an error.
 """
 
 import json
@@ -32,6 +34,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
 from tests import OTHER_TARGETS, RATTLE, WEIGHT, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
 
+ON_MACOS = sys.platform == "darwin"
+MISSING = HERE.parents[1] / "aarch64-macos/tests/missing.txt" if ON_MACOS else HERE / "missing.txt"
 # tests.yml proves the others, on x86-64, which takes less time.
 ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
 FOLDERS = ("//targets/aarch64-linux/tests", "//tests/", "//library/", "//examples/")
@@ -56,7 +60,7 @@ NEVER_IN = "all in "
 def missing():
     """The reason for each test of the list, and the folders whose tests never run here."""
     found, folders, reason = {}, [], None
-    for line in (HERE / "missing.txt").read_text(encoding="utf-8").splitlines():
+    for line in MISSING.read_text(encoding="utf-8").splitlines():
         if line.startswith("== "):
             reason = line[3:]
         elif line.startswith(NEVER_IN):
@@ -132,7 +136,7 @@ def main(group, which):
         sys.exit(f"error: no machine would run {min(lost)}, which needs this one, but missing.txt leaves it out")
     rules = {label: rule for label, rule in rules.items() if not label.startswith(folders)}
     if gone := listed.keys() - rules.keys():
-        sys.exit(f"error: missing.txt names {min(gone)}, which is no test")
+        sys.exit(f"error: {MISSING.relative_to(RATTLE)} names {min(gone)}, which is no test")
     if group == "programs":
         without_verdicts()
         rules = {label: rule for label, rule in rules.items() if runs_program(rule)}
@@ -147,7 +151,7 @@ def main(group, which):
     chosen, options = part_of(weights, [], part, parts), []
     if group == "variants":
         rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which}"]
-    if any("needs_gdb" in value(rules[label], "tags") for label in chosen):
+    if not ON_MACOS and any("needs_gdb" in value(rules[label], "tags") for label in chosen):
         get_gdb()
 
     expected = [label for label in chosen if label not in listed]
@@ -157,7 +161,7 @@ def main(group, which):
     # The slowest program takes 19 minutes without the optimizer.
     found = test(proofs) | test(rest, "--norun_validations", "--test_timeout=3600,3600,10800,14400", *options)
 
-    in_question = [label for label in expected if may_have_threads(rules[label]) and is_good(found[label])]
+    in_question = [label for label in expected if not ON_MACOS and may_have_threads(rules[label]) and is_good(found[label])]
     print(f"== which of {len(in_question)} start a thread", flush=True)
     traced = test(in_question, "--norun_validations", "--test_output=summary", f"--run_under={HERE / 'thread.sh'}")
     # One that only fails under strace may start one too.
