@@ -126,6 +126,11 @@ jobs:
           name: compiler
           path: rattle/build
       - run: chmod +x rattle/build/rattle && rattle/targets/aarch64-macos/tests/foreign.sh build foreign
+      - name: Build a program of our own, which starts and ends in many ways
+        run: |
+          cd rattle
+          bazelisk build --noshow_progress --define=target=aarch64-macos --define=library=macos //targets/aarch64-macos/tests/start
+          cp -L bazel-bin/targets/aarch64-macos/tests/start/start ../foreign/start
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: foreign
@@ -148,6 +153,9 @@ jobs:
           name: foreign
           path: foreign
       - run: rattle/targets/aarch64-macos/tests/foreign.sh run foreign
+      - name: Start our own with blocked signals, closed descriptors, long arguments and too many threads
+        if: ${{ !cancelled() }}
+        run: rattle/targets/aarch64-macos/tests/run.py foreign/start
 
   # The proved programs have two jobs of their own, so that one which lost its proof doesn't stop the checks above.
   prove:
