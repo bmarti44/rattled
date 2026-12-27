@@ -271,9 +271,9 @@ esac
         with mock.patch.object(tests, "query", return_value=[]) as query:
             tests.all_targets([])
             tests.all_targets(["//a:a_test"])
-        # In brackets, since Bazel's `a except b + c` has all of `c`.
-        left_out = f"(//... except ({' + '.join([*tests.OTHER_TARGETS, tests.ONLY_ARM64])}))"
-        self.assertEqual([left_out in call.args[0] for call in query.call_args_list], [True, False])
+        # In brackets, since Bazel's `a except b + c` has all of `c`. And last, since a test_suite may name some of them.
+        left_out = f") except ({' + '.join([*tests.OTHER_TARGETS, tests.ONLY_ARM64])})"
+        self.assertEqual([call.args[0].endswith(left_out) for call in query.call_args_list], [True, False])
         job = jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0]
         for targets in tests.OTHER_TARGETS:
             self.assertIn(targets, job)  # the whole folder, so that no later test in it is forgotten

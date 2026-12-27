@@ -69,10 +69,12 @@ def all_targets(targets):
     skipped = f"attr(tags, '\\bmanual\\b', $wanted) + kind('^(filegroup|alias) ', $wanted) except {named}"
     chosen = f"tests($wanted) + (kind(' rule$', $wanted) except ({skipped}) except kind('^test_suite ', $wanted))"
     # It would be too long for a command with a list of hundreds of targets in each place.
-    wanted = f"set({' '.join(targets)})" if targets else f"(//... except ({' + '.join([*OTHER_TARGETS, ONLY_ARM64])}))"
+    wanted = f"set({' '.join(targets)})" if targets else "//..."
     chosen = f"let wanted = {wanted} in {chosen}"
     if not targets:
         chosen += " + labels(srcs, //compiler:verdicts)"  # upstream's second command, and some are in nothing else
+        # At the very end, since a test_suite may name some of these, and `tests` takes all that one names.
+        chosen = f"({chosen}) except ({' + '.join([*OTHER_TARGETS, ONLY_ARM64])})"
     rules = [json.loads(line)["rule"] for line in query(chosen, "--output=streamed_jsonproto")]
     return {rule["name"]: rule for rule in sorted(rules, key=lambda rule: rule["name"])}
 
