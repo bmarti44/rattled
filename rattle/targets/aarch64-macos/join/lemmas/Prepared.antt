@@ -47,7 +47,6 @@ use Rattle.macos_join.specs.Lemmas.Routines as Routines
 from Rattle.macos_join.specs.Lemmas.Routines use CallThere, HasRoutines, at_of, spot_of
 from Rattle.macos_join.specs.Lemmas.Serving use Knows, Own, macos_has_kernel
 use Rattle.macos_loaded.specs.Lemmas.Claimed as Claimed
-from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, list_length
 from Rattle.macos_loaded.specs.Lemmas.Mapped use MacosProgram, copy_is_placed, mapped_of, stack_is_beyond
 from Rattle.macos_loaded.specs.Lemmas.Started use is_same_image
 use Rattle.macos_loaded.specs.Lemmas.Statics as Statics
@@ -60,6 +59,7 @@ from Rattle.runtime_routines.specs.Lemmas.Bridge use At, HoldsImage
 from Rattle.runtime_routines.specs.Lemmas.Early use CanRunTables
 from Rattle.runtime_routines.specs.Lemmas.Filled use
     Entry, Space, filled_in, launched_ram, load_address, main_region
+from Rattle.runtime_routines.specs.Lemmas.Inputs use bounds_are_placed, list_length
 from Rattle.runtime_routines.specs.Lemmas.MainThread use calls_main, main_begins
 from Rattle.runtime_routines.specs.Lemmas.Memory.Finished use IsFinished
 from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory use has_first_memory

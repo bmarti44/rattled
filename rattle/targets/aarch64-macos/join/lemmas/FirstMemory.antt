@@ -29,11 +29,11 @@ from Rattle.linked.specs.Program use HoldsProgram
 from Rattle.macos_hosted.specs.Lemmas.Copied use same_size
 from Rattle.macos_hosted.specs.Lemmas.Start use strings-take
 from Rattle.macos_join.specs.Lemmas.Following use HasMemory
-from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, list_length
 from Rattle.object.specs.Object use Definition, Object
 from Rattle.object.types use LocalsEnd, Marker, Runtime, Start
 from Rattle.runtime.specs.Inputs use IsInputBounds
 from Rattle.runtime_routines.specs.Lemmas.Bounds use HoldsEach, addresses_count, addresses_from
+from Rattle.runtime_routines.specs.Lemmas.Inputs use bounds_are_placed, list_length
 from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory use has_first_memory
 from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory.Strings use with_strings_at
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped, linked_of

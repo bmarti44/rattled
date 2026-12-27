@@ -21,10 +21,11 @@ from Rattle.link.specs.Loading use Rights
 from Rattle.macos_hosted.specs.Lemmas.Claiming use claimed_top
 from Rattle.macos_hosted.specs.Start use HasCopied, stack_start
 from Rattle.macos_loaded.specs.Lemmas.Has use with_has
-from Rattle.macos_loaded.specs.Lemmas.Inputs use bounds_are_placed, lists_are_held, strings_are_held
+from Rattle.macos_loaded.specs.Lemmas.Inputs use lists_are_held, strings_are_held
 from Rattle.object.specs.Object use Definition, Object
 from Rattle.object.types use LocalsEnd, Marker
 from Rattle.runtime.specs.Inputs use IsInputBounds
+from Rattle.runtime_routines.specs.Lemmas.Inputs use bounds_are_placed
 from Rattle.runtime_routines.specs.Lemmas.Memory.FirstMemory.Strings use with_strings_at
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use Mapped
 from Rattle.runtime_routines.specs.Lemmas.Memory.Lists use IsIn
