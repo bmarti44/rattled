@@ -259,6 +259,8 @@ Since generic code may lay out its types at run time, it can abort if a type is 
 
 A plain `Mutex` doesn't need any proofs, but it may deadlock. To rule this out, use a `Mutex<T, Leveled>`, which gives each lock a numeric level. You then prove that your code takes locks from the highest level to the lowest and releases every guard. Rattle only proves a program free of deadlocks if its `main` is `#[total]`, which means that it can't read or write. Unlike in Rust, and in Rattle's Rust dialect, `lock()` and `join()` don't need an `unwrap()`.
 
+[The example `handout`](../examples/handout/README.md) proves that threads which share a queue take each item exactly once. It also says which lock to choose if you have to know who did what, and which if you have to know that the program ends.
+
 Dropping a `JoinHandle` detaches its thread, and `Relaxed` atomics behave like acquires or releases.
 
 ### Pinning and async
