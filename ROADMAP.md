@@ -173,7 +173,7 @@ That a start exists is proved beside the theorem, as upstream does on x86-64 Lin
 
 Prove what the ARM theorem still assumes there: start-up code, loading an ARM64 Linux file, Linux's system calls on ARM64, and the step from single functions to a whole process. Phase 7 shares part of the routines' proof. The part that is Linux's own, its clock included, still has to hold on ARM64.
 
-The proofs also ask that every address is below 2^47, as on x86-64 Linux and macOS. ARM64 Linux usually has addresses up to 2^48, and puts a program's code and stack near the top. So until this bound is the target's own, no theorem covers an ordinary process there.
+Where memory ends is each target's own in the proofs. x86-64 Linux and macOS keep a program below 2^47. ARM64 Linux usually has addresses up to 2^48, and puts a program's code and stack near the top.
 
 Each verdict for ARM64 Linux names the point on open files of Phase 7.
 
