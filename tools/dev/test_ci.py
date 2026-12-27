@@ -273,7 +273,7 @@ esac
         job = jobs.partition("\n  arm64:\n")[2].partition("\n  all-tests:\n")[0]
         for targets in tests.OTHER_TARGETS:
             self.assertIn(targets, job)  # the whole folder, so that no later test in it is forgotten
-        self.assertRegex(jobs.partition("\n  all-tests:\n")[2], r"\n    needs: \[.*\barm64\b.*\]")
+        self.assertRegex(jobs.partition("\n  all-tests:\n")[2], r"\n    needs: \[.*\bmacos-std, arm64\]")
 
     def test_the_workflow_for_arm64_takes_what_needs_that_machine(self):
         """run.py leaves out what the job above takes, and never a test that only this machine can run."""

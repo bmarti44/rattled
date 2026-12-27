@@ -24,7 +24,7 @@ rattle_binary(
 )
 
 # The whole compiler, with the image that whole.sh has put into build/. It runs where that does. What stands before the
-# dot is the name of its last crate.
+# dot is the name of its last crate. The job `macos-std` of tests.yml takes it with another target.
 rattle_join(
     name = "rattle.whole",
     crate = "//compiler/cli/rattle:rattle.crate",
