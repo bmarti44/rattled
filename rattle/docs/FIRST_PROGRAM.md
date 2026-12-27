@@ -136,10 +136,10 @@ Then put `midpoint(3, 5)` back.
 
 ## Before you rely on it
 
-`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It builds a program of a Bazel module from your last commit, so it needs Git, [Bazelisk](https://bazel.build/install/bazelisk), and a network for what Bazel downloads. Make `midpoint` such a module:
+`rattle-run` makes a development build. For a verdict on the program, use [`rattle/verdict.sh`](THREAT_MODEL.md#which-build-counts). It builds a program of a Bazel module from your last commit, so it needs Git, which has to know your name and address, [Bazelisk](https://bazel.build/install/bazelisk), and a network for what Bazel downloads. Make `midpoint` such a module:
 
 ```sh
-rattle=$(realpath ~/.local/share/rattled/current/rattle) # or this folder of a checkout
+rattle=$(realpath "${XDG_DATA_HOME:-$HOME/.local/share}/rattled/current/rattle") # or this folder of a checkout
 cd midpoint
 cp "$rattle/tests/outside/.bazelversion" .
 echo '/bazel-*' > .gitignore

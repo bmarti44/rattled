@@ -48,6 +48,7 @@ class Scripts(unittest.TestCase):
         good, bad = {"//a:b": {"status": "BUILT"}}, {"//a:b": {"status": "NO RESULT"}}
         may_differ = {"differs": "our rule", "lost": ["//a:b"]}
         not_there = {projects.NOT_THERE: {"status": "NOT BUILT"}}
+        half_read = {**good, "bazelisk query": {"status": "EXIT CODE 3"}}
         for listed, upstream, ours, expected in [
             ({}, good, good, True),
             ({}, good, bad, False),
@@ -68,7 +69,13 @@ class Scripts(unittest.TestCase):
             (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 1"}}, bad, True),
             (may_differ, good, {**bad, "bazelisk test": {"status": "EXIT CODE 3"}}, True),
             (may_differ, good, {**bad, "bazelisk test": {"status": "EXIT CODE 36"}}, False),
+            (may_differ, good, {**bad, "bazelisk test": {"status": "KILLED TWICE"}}, False),
             ({}, good, {**good, projects.TWICE: {"status": "DONE"}}, True),
+            ({}, half_read, half_read, False),
+            ({"unread": "its own fault"}, half_read, half_read, True),
+            ({"unread": "our rule"}, good, half_read, True),
+            ({"unread": "its own fault"}, good, good, False),
+            ({"unread": "its own fault"}, {**good, "bazelisk query": {"status": "EXIT CODE 124"}}, half_read, False),
             ({"skipped": "too large"}, {}, {}, True),
         ]:
             project = {"repository": "x/y", **listed}
@@ -81,25 +88,31 @@ class Scripts(unittest.TestCase):
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
     def test_what_was_killed_has_a_second_build(self):
-        for said, codes in [
-            ("failed: (Killed)", [1, 3]),
-            ("failed: (Killed)", [124, 124]),
-            ("Server terminated abruptly", [37, 1]),
-            ("failed: (Exit 1)", [1]),
+        killed, left = "failed: (Killed)", "failed: (Exit 1)"
+        for query, builds, status in [
+            (0, [(killed, 1), (left, 3)], "EXIT CODE 3"),
+            (0, [(killed, 1), (killed, 3)], "KILLED TWICE"),
+            (0, [(killed, 124), (killed, 124)], "KILLED TWICE"),
+            (0, [("Server terminated abruptly", 37), (left, 1)], "EXIT CODE 1"),
+            (0, [("Server terminated abruptly", 37)] * 2, "KILLED TWICE"),
+            (3, [(left, 1)], "EXIT CODE 1"),
         ]:
-            ended = [mock.Mock(stdout="x_test rule //a:b\n"), *(mock.Mock(returncode=code) for code in codes)]
+            ended = [("", mock.Mock(stdout="x_test rule //a:b\n", returncode=query))]
+            ended += [(said, mock.Mock(returncode=code)) for said, code in builds]
 
-            def bazel(folder, log, *words, said=said, ended=ended, **options):
+            def bazel(folder, log, *words, ended=ended, **options):
+                said, result = ended.pop(0)
                 print(said, file=log, flush=True)
-                return ended.pop(0)
+                return result
 
             with tempfile.TemporaryDirectory() as work, mock.patch.object(projects.subprocess, "run"):
                 Path(work, "results").mkdir()
                 with mock.patch.object(projects, "bazel", side_effect=bazel) as called:
                     found = projects.build(work, Path(work), Path(work), "x")
-            self.assertEqual((ended, found["bazelisk test"]["status"]), ([], f"EXIT CODE {codes[-1]}"))
-            self.assertEqual("--jobs=1" in called.call_args.args, len(codes) == 2)
-            self.assertEqual(projects.TWICE in found, len(codes) == 2)
+            self.assertEqual((ended, found["bazelisk test"]["status"]), ([], status))
+            self.assertEqual("--jobs=1" in called.call_args.args, len(builds) == 2)
+            self.assertEqual(projects.TWICE in found, len(builds) == 2)
+            self.assertEqual(found.get("bazelisk query"), {"status": "EXIT CODE 3"} if query else None)
 
     def test_a_project_is_fetched_again_if_github_does_not_answer(self):
         silent = subprocess.CalledProcessError(128, "git")
@@ -280,11 +293,18 @@ esac
         with tempfile.TemporaryDirectory() as folder:
             home, store = Path(folder), Path(folder, "share/rattled")
             for version in ("1.0.0", "2.0.0"):
-                (store / version / "rattle/build").mkdir(parents=True)
+                (store / version / "rattle/build/release").mkdir(parents=True)
+                for file in ("rattle-run", "build/antt", "build/antt-core", "build/release/crates"):
+                    (store / version / "rattle" / file).touch()
                 (store / version / "rattle/build/rattle").write_text(f"#!/bin/sh\necho rattled {version} for x\n")
                 (store / version / "rattle/build/rattle").chmod(0o755)
             (store / "3.0.0").mkdir()
             shutil.copytree(store / "2.0.0", store / "4.0.0")  # it says that it is another
+            for number, file in enumerate(("rattle-run", "build/antt", "build/release/crates")):  # half deleted
+                shutil.copytree(store / "1.0.0", store / f"5.0.{number}")
+                (store / f"5.0.{number}/rattle" / file).unlink()
+                compiler = store / f"5.0.{number}/rattle/build/rattle"
+                compiler.write_text(compiler.read_text().replace("1.0.0", f"5.0.{number}"))
 
             def use(version):
                 command = ["bash", CI / "install.sh", "--use", version]
@@ -296,6 +316,10 @@ esac
             self.assertIn("Installed: rattled 2.0.0", use("2.0.0")[2])
             self.assertEqual(use("3.0.0")[:2], (False, "2.0.0"))
             self.assertEqual(use("4.0.0")[:2], (False, "2.0.0"))
+            self.assertIn("1.0.0/ isn't installed", use("1.0.0/")[2])
+            for number in range(3):
+                self.assertIn("isn't whole: it has no rattle/", use(f"5.0.{number}")[2])
+            self.assertEqual(os.readlink(store / "current"), "2.0.0")
             (home / ".local/bin/antt").unlink()
             (home / ".local/bin/antt").touch()
             self.assertEqual(use("1.0.0")[:2], (False, "2.0.0"))

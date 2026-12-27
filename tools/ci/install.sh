@@ -8,8 +8,8 @@
 #
 # Each release has a folder of its own in ~/.local/share/rattled, and ~/.local/bin gets links to the commands of the
 # current one. Which one that is changes last, so an update that fails leaves the release before it in place. To remove
-# a release, go to another one first, and then delete its folder. If an installation was killed, a folder .new.* is left
-# there, which can go too.
+# a release, go to another one first. Then rename its folder to .old, so that nobody can go to half of it, and delete that.
+# If an installation was killed, a folder .new.* is left there, which can go too.
 
 set -euo pipefail
 
@@ -17,23 +17,26 @@ version='' sum='' # pack-release fills them in
 
 # All is in a function, so a download that is cut off runs nothing.
 main() {
-  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin command said
+  local home=${XDG_DATA_HOME:-$HOME/.local/share}/rattled bin=$HOME/.local/bin file said
+  local commands=(rattle-run build/rattle build/antt build/antt-core)
   if [ "${1:-}" = --use ] && [ $# = 2 ]; then
     version=$2
-    [[ $version == [0-9]* && -d $home/$version ]] || stop "$version isn't installed. These are: $(cd "$home" && echo [0-9]*)"
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ && -d $home/$version ]] ||
+      stop "$version isn't installed. These are: $(cd "$home" && echo [0-9]*)"
   elif [ $# != 0 ] || [ -z "$version" ]; then
     stop "usage: install.sh [--use VERSION]"
   fi
-  for command in rattle-run rattle antt antt-core; do ours "$bin/$command"; done
+  for file in "${commands[@]}"; do ours "$bin/${file#build/}"; done
   [ -d "$home/$version" ] || install_it "$home"
 
   said=$("$home/$version/rattle/build/rattle" --version) || stop "the compiler of $version doesn't run here"
-  [[ $said == "rattled $version for "* ]] || stop "$home/$version isn't whole, so delete it. Its compiler says: $said"
+  [[ $said == "rattled $version for "* ]] || stop "$home/$version isn't that release. Its compiler says: $said"
+  for file in "${commands[@]}" build/release/crates; do
+    [ -e "$home/$version/rattle/$file" ] || stop "$home/$version isn't whole: it has no rattle/$file"
+  done
 
   mkdir -p "$bin"
-  for command in rattle-run build/rattle build/antt build/antt-core; do
-    point "$bin/${command#build/}" "$home/current/rattle/$command"
-  done
+  for file in "${commands[@]}"; do point "$bin/${file#build/}" "$home/current/rattle/$file"; done
   point "$home/current" "$version"
   echo "Installed: $said, with \`rattle\`, \`rattle-run\`, \`antt\` and \`antt-core\`"
   [[ :$PATH: == *":$bin:"* ]] || echo "Add $bin to your PATH to call them."

@@ -7,8 +7,9 @@
     projects.py compare FOLDER                           says what differs in the results below FOLDER
 
 UPSTREAM and OURS are checkouts with their compiler in rattle/build/rattle. Each project is at the commit in the list,
-and only Rattle itself is replaced. In the list, "skipped" says why a project isn't built, and "differs" why it may differ.
-Beside that, "lost" names the targets that only upstream's compiler gets right, and another one is a fault.
+and only Rattle itself is replaced. In the list, "skipped" says why a project isn't built, "differs" why it may differ, and
+"unread" why Bazel can't read each of its packages. Beside "differs", "lost" names the targets that only upstream's compiler
+gets right, and another one is a fault.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -31,7 +32,8 @@ from tests import is_good, results
 HERE = Path(__file__).resolve().parent
 SIDES = ("upstream", "ours")
 NOT_THERE = "the project"  # in place of its targets, if it couldn't be fetched
-ENDED = ("EXIT CODE 1", "EXIT CODE 3")  # Bazel's, if a build or a test failed. With any other it broke off, or was stopped.
+# Bazel's, if a build or a test failed, or a query left something out. With any other it broke off, or was stopped.
+ENDED = ("EXIT CODE 1", "EXIT CODE 3")
 BROKE_OFF = 37  # Bazel's exit code if its own server was killed
 TWICE = "a second build"  # beside the targets, if a proof or that server was killed in the first
 MINUTES = 90  # for one project with one compiler
@@ -62,12 +64,17 @@ def build(folder, checkout, work, name):
         # What is killed for lack of memory is chance. So what is left then builds again, one step at a time.
         for alone in [], ["--jobs=1"]:
             events.write_text("", encoding="utf-8")
+            said = Path(log.name).stat().st_size
             left = MINUTES - int((time.monotonic() - before) / 60)
             ended = bazel(folder, log, rattle, max(left, 1), verb, *options, *alone, stdout=log).returncode
-            said = Path(log.name).read_text(encoding="utf-8", errors="replace")
-            if ended != BROKE_OFF and "failed: (Killed)" not in said:
+            killed = ended == BROKE_OFF or b"failed: (Killed)" in Path(log.name).read_bytes()[said:]
+            if not killed:
                 break
     found = results(events, hoped, ended)
+    if killed:
+        found["bazelisk test"] = {"status": "KILLED TWICE"}
+    if query.returncode:
+        found["bazelisk query"] = {"status": f"EXIT CODE {query.returncode}"}
     if alone:
         found[TWICE] = {"status": "DONE"}
     subprocess.run(["bazelisk", "clean", "--expunge"], cwd=folder, capture_output=True)
@@ -157,8 +164,10 @@ def compare(folder):
         only = sorted(good[0] ^ good[1])
         kind = "upstream can't" if not good[0] else "differs" if only else "same"
         targets = [{label for label in side if label.startswith("//")} for side in (old, new)]
-        codes = {side["bazelisk test"]["status"] for side in (old, new) if "bazelisk test" in side}
-        if NOT_THERE in {*old, *new} or targets[0] != targets[1] or not targets[0] or codes - {*ENDED}:
+        codes = {side[step]["status"] for side in (old, new) for step in ("bazelisk query", "bazelisk test") if step in side}
+        unread = "bazelisk query" in {*old, *new}
+        whole = targets[0] == targets[1] and targets[0] and unread == ("unread" in project)
+        if NOT_THERE in {*old, *new} or not whole or codes - {*ENDED}:
             kind, only, good = "not finished", [], [set(), set()]
         kinds[kind].append(f"{name}: upstream {count(old)}, ours {count(new)}")
         kinds[kind] += [f"    only {SIDES[label in good[1]]}: {label}" for label in only[:10]]
