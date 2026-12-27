@@ -19,7 +19,8 @@ signature, so that it isn't the signature that macOS objects to.
 
 GitHub's Macs have System Integrity Protection off, and so they start even a program with a changed byte under the old
 signature. So these runs don't show that a Mac with the protection on starts our programs. For the signature there is only
-`codesign`'s word, which has to refuse that changed byte.
+`codesign`'s word, which has to refuse that changed byte. The eight programs of run 52173117419 started once on a Mac with the
+protection on, by hand, and all of them did what they should (macOS 26.7.3, 2026-12-27).
 """
 
 import hashlib
