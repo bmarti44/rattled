@@ -7,6 +7,7 @@
 #
 # The compiler runs on x86-64 Linux. FOLDER gets `verified`, its SHA-256, and what its claim says of an output, by hashes, for
 # recheck.sh here to compare. MIR, LISTING, RUN_UNDER, KERNEL and the limits are as for ../recheck.sh. MIR has to be set.
+# WORK, if set, has to name a new folder or an empty one.
 #
 # Its claim is about TARGET, and the small backend's proof about x86-64, so each has a session, with the library
 # `RattleTarget` of its own. ../Joint.antt is what one shows and the other takes. It has to mean the same in both.

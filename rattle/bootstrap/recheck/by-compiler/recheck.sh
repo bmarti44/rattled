@@ -7,6 +7,7 @@
 # COMPILER is the folder that compiler.sh left for the same target. The other variables are as for ../recheck.sh, and MIR
 # has to be set, since the compiler reads that file. SAME_AS names the executable that `rattle` made with the verdict. If that
 # differs in one byte from the one made here, there is no OUTPUT. With OUTPUT set to -, it only checks the proof.
+# WORK, if set, has to name a new folder or an empty one.
 #
 # This trusts more than ../recheck.sh: the compiler is proved, but here it runs, on this machine, where the kernels have only
 # computed the small backend. So its one run is trusted to go as the models of x86-64 and Linux say. The comparison is a

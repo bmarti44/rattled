@@ -54,7 +54,7 @@ The small backend writes only for x86-64 Linux, so [`by-compiler/`](by-compiler)
 - For a claim, `prove_claim` in `session.sh` has the kernels print it with all that it mentions, once from the source and once from the caches, and compares each line. Every recheck does that, for x86-64 Linux too. The claim of `verified` mentions `Compiles`, so in `compiler.sh` this covers `Compiles` over the files of the compiler's proof.
 - `compiler.sh` also writes down the hashes of `Compiles` and of all that it mentions, from the source with `types/`. `by-compiler/recheck.sh` compares those with the hashes of `Compiles` over the files of the program's caches, which `by-compiler/TARGET.antt` is checked with.
 
-`for-target.sh` lays out the tree as it is for a target, since these scripts know only the shared folders. `layout.py` compares the libraries, crates and files that they take there with what Bazel builds for that target.
+`for-target.sh` lays out the tree as it is for a target, since these scripts know only the shared folders. For the programs that it names, `layout.py` compares the libraries, crates and files that they take there with what Bazel builds for that target. It can't compare the sources that a rule makes, and fails on one that it doesn't know.
 
 **One file comes from Bazel and not from the sources here.** To make the compiler's MIR, run `generate_sources` of `../steps.sh` in the tree that `for-target.sh` laid out, put Bazel's `compiler/cli/source-hash/src/lib.rt` in the place of its own below `build/`, and run `mir.sh` there:
 
@@ -77,6 +77,7 @@ It has one constant, a hash of the compiler's sources and of their names. Bazel 
 For [another target](#programs-for-macos) also:
 
 - The one run of the small compiler, on the machine that rechecks. If it went wrong, the file could do anything, and only the comparison with `rattle`'s would tell.
+- The folder that `compiler.sh` left, from then on. The hash in it finds damage, not an exchange.
 - `cli/listing` and `quote.awk`, for giving AnTT the same MIR that the compiler reads. Otherwise the proof could be of another program than the file.
 - That `IsProved` in `Joint.antt` has the same content hashes in both sessions of `compiler.sh`. Otherwise the first could prove less than the second takes from it, and nothing would say that the compiler keeps its claim.
 - That `Compiles` has the same content hashes in `compiler.sh` and in `recheck.sh`. Otherwise the compiler could be proved for another meaning of a right file, such as another target's, than the one that `by-compiler/TARGET.antt` uses.
