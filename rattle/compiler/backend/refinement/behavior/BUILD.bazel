@@ -1,12 +1,14 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: it finds the library of the chosen target.
+# Changed by the Rattled project: it finds the library of the chosen target, and has the proofs about claims.
 
 load("//bazel:antt.bzl", "antt_library")
 
 antt_library(
     name = "behavior",
     deps = [
+        "//logic/guarantees",
+        "//logic/linux/descriptors",
         "//logic/linux/inputs",
         "//logic/semantics/denotation",
         "//logic/semantics/ieee",

@@ -1,20 +1,22 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: only where its imports are.
 
 -- What `main`'s limit says beyond a snapshot: why a process ends, and which calls a filter may ban.
 
 from Prim.Native.Nat use ℕ
 from Rattle.linux.specs.Claim use source_of
 from Rattle.linux.specs.Executable use IsAlwaysNeeded, IsCallFor, NeedsCall
-from Rattle.linux.specs.Lemmas.Claim use is_safe, when_launched
-from Rattle.linux.specs.Lemmas.Traces use either_way, logs_request, names_request
+from Rattle.linux.specs.Lemmas.Claim use when_launched
 from Rattle.linux.specs.Settings use config_at, inputs_of, launched
 from RattleBehavior.Behavior use
     Behavior, Explanation, HangingCalls, IsSafe, MayReach, Shows, Source, StartsIn, Status,
     as_loaded, is_deadlocked, next_operation
 from RattleBehavior.Budget use RuntimeConfig
 from RattleBehavior.Proofs.Behavior use last_step, steps_to
+from RattleBehavior.Proofs.Claim use is_safe
 from RattleBehavior.Proofs.Statics use same_steps
+from RattleBehavior.Proofs.Traces use either_way, logs_request, names_request
 from RattleDenotation.Operations use Builtin, abort, system_call
 from RattleDenotation.Platform use Event, SystemRequest, requested
 from RattleDenotation.Program use Program

@@ -2,9 +2,11 @@
   "name": "RattleBehavior",
   "mounts": {
     "RattleDenotation": "../../../../logic/semantics/denotation",
+    "RattleGuarantees": "../../../../logic/guarantees",
     "RattleIeee": "../../../../logic/semantics/ieee",
     "RattleIntegers": "../../../../logic/semantics/integers",
     "RattleLanguage": "../../../../logic/semantics/language",
+    "RattleLinuxDescriptors": "../../../../logic/linux/descriptors",
     "RattleLinuxInputs": "../../../../logic/linux/inputs",
     "RattleMachine": "../../../../logic/semantics/machine",
     "RattleMemory": "../../../../logic/semantics/memory",

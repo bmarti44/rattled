@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Traces` and `Claim` were in `linux/specs/Lemmas`.
 
 -- Lemmas about the definitions.
 
@@ -7,3 +8,5 @@ pub mod Behavior
 pub mod Locals
 pub mod Statics
 pub mod Arrays
+pub mod Traces
+pub mod Claim

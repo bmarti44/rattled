@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Traces` is in `RattleBehavior.Proofs` now.
 
 -- How to prove `IsExecutableOf`, and what follows from it.
 
@@ -14,7 +15,6 @@ pub mod Reports
 pub mod Rights
 pub mod Executable
 pub mod Instances
-pub mod Traces
 pub mod Placement
 pub mod Inputs
 pub mod Claim
