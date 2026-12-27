@@ -20,6 +20,7 @@ AARCH64_MACOS = target(
         "//compiler/backend/link": "//targets/aarch64-macos/link",
         "//compiler/backend/runtime": "//targets/aarch64-macos/runtime",
         "//compiler/cli/executable:executable_file": "//targets/aarch64-macos/executable",
+        "//compiler/interpreter": "//targets/aarch64-macos/interpreter",
         "//compiler/proving/prover": "//targets/aarch64-macos/prover",
         "//compiler/syntax/expand:expansion": "//targets/aarch64-macos/expand",
     },
