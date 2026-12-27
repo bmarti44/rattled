@@ -42,7 +42,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 |---|---|---|---|
 | `implements` | the backend | `IsBacked.implements`, from `arm64_implements` | same |
 | `stubs` | `routines`, `linux_routines` | The shared `does_map`, `does_unmap`, `does_remap` and `does_report` over `kernel_by` of `routines`. Wait and wake: `Futexes` of `linux_routines`. Calls and exit: `routines`. The whole: `has-stubs` | same frame |
-| `is_laid_out`, `region_fits` | shared | `is_laid_out`, and the system's `regions_fit`, with `Fits`. On Linux it is of every size that a spawn may name | the same, but its rule ignores named sizes until `bytes_for` has the limit for 16 KiB pages |
+| `is_laid_out`, `region_fits` | shared | `is_laid_out`, and `regions-fit` with `Fits`, for every size that a spawn may name | the same, since `user_end` is a whole number of its pages |
 | `is_x86`, `same_calls` | the backend | `IsBacked.is_for_target`, `has_calls` | same |
 | `ignores_refusals` | `linux_routines` | `rows_ignore_trace` | same but for the table |
 
@@ -140,4 +140,4 @@ Left out of macOS's relation, since no piece of Linux's needs it: `binds`, `apar
 
 - **Word for word, but for the model of a process:** `Beside.antt`, and `Stands`. Of macOS's `Runs.antt` all but the phase before the machine starts, which Linux doesn't need.
 - **Naming no system at all:** `StandsFor`, `nothing`, `first_with`, `IsWithin`'s fields, and all of `Machine.antt`.
-- **A new thread's region and the descriptors** (`starts-are`, `has-descriptors` in `cpu/arm64/backed`): of any system, so macOS takes them as they are once its region rule is the code's.
+- **A new thread's region and the descriptors** (`starts-are`, `has-descriptors` in `cpu/arm64/backed`): of any system, so macOS takes them as they are.

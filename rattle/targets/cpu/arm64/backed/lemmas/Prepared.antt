@@ -32,7 +32,7 @@ from Rattle.linked.specs.Statics use HoldsStatics
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol, symbol-Symbol as Symbols
 from Rattle.runtime.specs.Routines use FillsTables
 from Rattle.runtime_routines.specs.Kernel use HasKernel
-from Rattle.runtime_routines.specs.Layout use first_local
+from Rattle.runtime_routines.specs.Layout use first_local, region_size_for
 from Rattle.runtime_routines.specs.Lemmas.Bridge use At, HoldsImage
 from Rattle.runtime_routines.specs.Lemmas.Early use CanRunTables
 from Rattle.runtime_routines.specs.Lemmas.Filled use Entry, Space, main_region
@@ -207,7 +207,7 @@ mod _ {system : System} {mapped : Mapped} {loading : Loading.Image mapped.object
     own_arm64 = arm64 space is_space
 
     abbrev region_size : (asked : ℕ) → ℕ
-    region_size = system.region_size_for space.stack_size (least_size source mapped)
+    region_size = region_size_for space.stack_size (least_size source mapped)
 
     -- The stack that `main` gets.
     abbrev pub own_stack : Stack
