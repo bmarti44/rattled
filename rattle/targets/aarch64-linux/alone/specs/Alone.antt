@@ -7,6 +7,9 @@
 -- That holds as long as the program doesn't ask for a thread and has no `LDAPUR`, neither of which the model without threads
 -- describes (`IsPlain`). Stores may wait for a while in the model with threads, and it takes several steps where the other takes
 -- one. A state of either has one of the other that shows the same.
+--
+-- **It speaks of each state that can be reached, not of runs.** Nothing here compares which runs are fair, or what happens at
+-- some time. And of a program built with `--define=loads=ordered` it says nothing, once that gets to an `LDAPUR`.
 
 from Arm64.Decode use Instr, decode
 from LinuxProcess.Process use needs_more
@@ -46,14 +49,21 @@ abbrev pub StaysPlain : One.Process → Type 0
 StaysPlain start =
     (one : One.Process) → OneRuns.Reachable start one → one.activity ≡ One.Activity.running → IsPlain one
 
+-- They show the same, and either is `undefined` only if the other is. A snapshot doesn't say that: there an undefined process
+-- has crashed, like one that a broken pipe killed.
+pub record IsAlike (one : One.Process) (now : Process) : Type 0 where
+  pub shows : One.snapshot one ≡ snapshot now
+  pub is_undefined : one.activity ≡ One.Activity.undefined → now.fate ≡ Fate.undefined
+  pub was_undefined : now.fate ≡ Fate.undefined → one.activity ≡ One.Activity.undefined
+
 abbrev pub ShowsNothingNew : Type 0
 ShowsNothingNew =
     (p : Process) → Begins p → StaysPlain (view p 0)
     → (now : Process) → Reachable p now
-    → (one : One.Process) × OneRuns.Reachable (view p 0) one × (One.snapshot one ≡ snapshot now)
+    → (one : One.Process) × OneRuns.Reachable (view p 0) one × IsAlike one now
 
 abbrev pub ShowsAll : Type 0
 ShowsAll =
     (p : Process) → Begins p → StaysPlain (view p 0)
     → (one : One.Process) → OneRuns.Reachable (view p 0) one
-    → (now : Process) × Reachable p now × (snapshot now ≡ One.snapshot one)
+    → (now : Process) × Reachable p now × IsAlike one now

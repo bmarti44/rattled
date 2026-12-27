@@ -24,7 +24,7 @@ from Rattle.linux_alone.specs.Lemmas.Together use
     answered-pair, asks-pair, doing-pair, ended-pair, killed-pair, landed-pair, loaded-pair, ran, replied-pair, returned-pair,
     runs-pair, served-pair, shows-view, sleeps-pair, view-shown
 from Rattle.linux_alone.specs.Lemmas.Relation use
-    CanReturn, InPlace, IsLoading, IsLone, IsServing, Shows, activity_as, acts_as, assigned-other, can_go_on, same-snapshot
+    CanReturn, InPlace, IsLoading, IsLone, IsServing, Shows, activity_as, acts_as, assigned-other, can_go_on, is-alike
 from Rattle.linux_alone.specs.Lemmas.Rules use
     Futex, alone, answer-written, apart, can-run, fills-are-short, is-zero, lends_nothing, mover-is-zero, none-filled, no-race, none-waits,
     own-kind, updates-wait
@@ -583,4 +583,4 @@ pub shows-nothing-new : ShowsNothingNew
 shows-nothing-new p begins plain now (n, path) =
     let (lone, shows) = begins-lone begins in
     let (lone_now, one, reached, shows_now) = along lone shows plain n path in
-    (one, reached, same-snapshot now one lone_now shows_now)
+    (one, reached, is-alike now one lone_now shows_now)

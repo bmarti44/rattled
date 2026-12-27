@@ -12,7 +12,7 @@ from LinuxThreads.Order use is_whole
 from LinuxThreads.Process use
     Doing, Fate, Process, Thread, all_below, doing_of, is_served, is_stuck, is_sure, registers_of, snapshot, stores_waiting, view
 from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
-from Rattle.linux_alone.specs.Alone use IsLow
+from Rattle.linux_alone.specs.Alone use IsAlike, IsLow
 from Rattle.linux_alone.specs.Lemmas.Memory use AreShort
 from RattleBehavior.Behavior use Status
 from RattleBehavior.Budget use Resource
@@ -20,7 +20,7 @@ from RattleLanguage.Bytes use range
 from RattleMemory.Memory use ThreadId
 from RattleThreads.Buffers use Patch, Store, assigned
 from native.Bool use eqb, eqb-eq-false_iff
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
 from std.List use List, []
 from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -150,7 +150,7 @@ and-true : (b : Bool) → b && true ≡ b
 and-true true = refl
 and-true false = refl
 
-pub same-snapshot : (p : Process) (one : One.Process) → IsLone p → Shows p one → One.snapshot one ≡ snapshot p
+same-snapshot : (p : Process) (one : One.Process) → IsLone p → Shows p one → One.snapshot one ≡ snapshot p
 same-snapshot p one lone shows =
     ap One.snapshot shows.is
     ∙ (λ i. record {
@@ -185,3 +185,28 @@ same-snapshot p one lone shows =
     same-status (Fate.exited _) _ _ = refl
     same-status (Fate.signalled _) _ _ = refl
     same-status Fate.undefined _ _ = refl
+
+pub is-alike : (p : Process) (one : One.Process) → IsLone p → Shows p one → IsAlike one p
+is-alike p one lone shows =
+    let its : one.activity ≡ activity_as p.fate (doing_of p 0) = ap (λ (one : One.Process). one.activity) shows.is in
+    record {
+      shows = same-snapshot p one lone shows;
+      is_undefined = λ is. only-so p.fate (doing_of p 0) (sym its ∙ is);
+      was_undefined = λ is. its ∙ ap (λ fate. activity_as fate (doing_of p 0)) is;
+    }
+  where
+    is_lost : One.Activity → Bool
+    is_lost = elim [ One.Activity.undefined ↦ true | _ ↦ false ]
+
+    only-so : (fate : Fate) (doing : Doing) → activity_as fate doing ≡ One.Activity.undefined → fate ≡ Fate.undefined
+    only-so Fate.undefined _ _ = refl
+    only-so (Fate.exited _) _ is = absurd (false≢true (ap is_lost is))
+    only-so (Fate.signalled _) _ is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on Doing.running is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on (Doing.loading _) is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on (Doing.serving _) is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on (Doing.calling _ _) is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on (Doing.sleeping _ true) is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on (Doing.sleeping _ false) is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on Doing.woken is = absurd (false≢true (ap is_lost is))
+    only-so Fate.goes_on Doing.absent is = absurd (false≢true (ap is_lost is))

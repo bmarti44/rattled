@@ -24,7 +24,7 @@ from Rattle.linux_alone.specs.Lemmas.Memory use AreShort
 from Rattle.linux_alone.specs.Lemmas.Together use
     answered-pair, asks-pair, doing-pair, ended-pair, killed-pair, loaded-pair, ran, replied-pair, returned-pair, runs-pair,
     served-pair, sleeps-pair, view-shown
-from Rattle.linux_alone.specs.Lemmas.Relation use InPlace, IsLone, IsServing, Shows, activity_as, acts_as, same-snapshot
+from Rattle.linux_alone.specs.Lemmas.Relation use InPlace, IsLone, IsServing, Shows, activity_as, acts_as, is-alike
 from Rattle.linux_alone.specs.Lemmas.Rules use
     Futex, alone, answer-written, answers-go-on, apart, can-run, fills-are-short, lends_nothing, none-filled, no-race, none-waits, own-kind
 from Rattle.linux_alone.specs.Lemmas.ToOne use
@@ -527,4 +527,4 @@ beside begins plain (suc n) (OneRuns.Path.further {q = one} path step) =
 pub shows-all : ShowsAll
 shows-all p begins plain one (n, path) =
     let met = beside begins plain n path in
-    (met.now, met.reached, sym (same-snapshot met.now one met.is_lone met.shows))
+    (met.now, met.reached, is-alike met.now one met.is_lone met.shows)
