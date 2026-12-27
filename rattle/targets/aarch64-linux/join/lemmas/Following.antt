@@ -13,7 +13,7 @@ from Rattle.linux_join.specs.Lemmas.Growing use grows-stack, had-stack, refuses-
 from Rattle.linux_join.specs.Lemmas.Quiet use
     has-yielded, keeps-pages, refuses-move, refuses-pages, sets-signals, stops-waiting, takes-advice, tells-limit,
     tells-memory, wakes-nobody
-from Rattle.linux_join.specs.Pieces use IsLow, MachineDoes, ReachesWith
+from Rattle.linux_join.specs.Pieces use MachineDoes, ReachesWith
 from Rattle.linux_join.specs.Relation use Agrees, is_known
 from Rattle.linux_serving.specs.Lemmas.Keeping use written-outside
 from Rattle.linux_serving.specs.Serving use Does, Holds
@@ -25,7 +25,7 @@ from std.Bool use true, ◌||◌
 from std.Path use ap, ◌∙◌, ◌≡◌
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {now : Middle (processor_of arm64_program abi)}
-    {p : Process} (is_low : IsLow) {before : Registers} (sound : IsSound host now 0) (it : Agrees host now p) where
+    {p : Process} {before : Registers} (sound : IsSound host now 0) (it : Agrees host now p) where
   -- The thread may write where it wants an answer, so that is memory of its own.
   place-known : {size : Size} {place : ℕ}
       → now.tasks 0 ≡ in_kernel before (reads_size size place) entered
@@ -43,12 +43,12 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → Does p service result effect
       → Holds host.image effect
       → ReachesWith host now before service (answered result) effect
-  by-case at (Does.maps_pages first some_page low free) holds = maps-pages it sound first is_low at some_page low free holds
+  by-case at (Does.maps_pages first some_page low free) holds = maps-pages it sound first at some_page low free holds
   by-case at (Does.refuses_pages error) holds = refuses-pages it error at holds
   by-case at (Does.removes_pages is_start) holds = removes-pages it sound at is_start holds
   by-case at (Does.keeps_pages error) holds = keeps-pages it error at holds
   by-case at (Does.moves_pages first is_start grows some_page low free) holds =
-      moves-pages it sound first is_low at is_start grows some_page low free holds
+      moves-pages it sound first at is_start grows some_page low free holds
   by-case at (Does.refuses_move error) holds = refuses-move it error at holds
   by-case at (Does.takes_advice result) holds = takes-advice it result at holds
   by-case at (Does.discards_bytes result bytes _ others) holds = discards-bytes it sound result bytes at others holds
@@ -72,4 +72,4 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   by-case at Does.refuses_stack _ = refuses-stack it sound at
 
 pub machine-does : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) → MachineDoes host
-machine-does _ _ _ _ _ _ _ is_low at sound it _ did holds = by-case is_low sound it at did holds
+machine-does _ _ _ _ _ _ _ at sound it _ did holds = by-case sound it at did holds

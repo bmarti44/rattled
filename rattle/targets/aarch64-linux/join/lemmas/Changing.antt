@@ -17,7 +17,7 @@ from Rattle.linux_join.specs.Lemmas.Agreeing use at-phase, one-step, two-steps
 from Rattle.linux_join.specs.Lemmas.Pages use
     bounds-of, either, has-page, isn't-so, keeps-false, kept, kept-page, mapped-page, neither, not-free, off-new, off-pages,
     on-new, or-left, or-right, other-page, outside-new, right-of, same-right
-from Rattle.linux_join.specs.Pieces use IsLow, ReachesWith
+from Rattle.linux_join.specs.Pieces use ReachesWith
 from Rattle.linux_join.specs.Relation use Agrees, is_known, is_known_writable
 from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
 from Rattle.linux_serving.specs.Serving use Holds
@@ -78,14 +78,13 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   }
 
   pub maps-pages : {size : ℕ} (first : ℕ)
-      → IsLow
       → IsAt (maps size)
       → 0 < first
       → (first + pages_for size) * page_bytes ≤ user_end
       → AreFree p first (pages_for size)
       → Holds host.image (with_new size first)
       → ReachesWith host now before (maps size) (answered (pos (first * page_bytes))) (with_new size first)
-  maps-pages {size} first is_low at some_page low free holds =
+  maps-pages {size} first at some_page low free holds =
       let count = pages_for size in
       let start = first * page_bytes in
       let claimed : now.has_stack ≡ true = sound.has_stack (ap (λ task. changes_pages (service_of task)) at) in
@@ -174,7 +173,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             limit = it.limit;
           } in
       two-steps it.goes_on at {after = with_task grown 0 task} KernelStep.reserves_pages it.goes_on
-        (KernelStep.grants_pages start (omega only tt) (omega only some_page) (omega only (low, is_low)) was_free)
+        (KernelStep.grants_pages start (omega only tt) (omega only some_page) (omega only low) was_free)
         (at-phase there task)
 
   -- ## Pages that go
@@ -362,7 +361,6 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   }
 
   pub moves-pages : {part : Range} {size : ℕ} (first : ℕ)
-      → IsLow
       → IsAt (remaps part size)
       → part.start % page_bytes ≡ 0
       → part.size ≤ size
@@ -371,7 +369,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → AreFree (record p { pages = unmap_pages p.pages (part.start / page_bytes) (pages_for part.size) }) first (pages_for size)
       → Holds host.image (moved part size first)
       → ReachesWith host now before (remaps part size) (answered (pos (first * page_bytes))) (moved part size first)
-  moves-pages {part} {size} first is_low at is_start grows some_page low free holds =
+  moves-pages {part} {size} first at is_start grows some_page low free holds =
       let count = pages_for size in
       let old_first = part.start / page_bytes in
       let old_count = pages_for part.size in
@@ -459,7 +457,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             memory = moved_memory (whole_pages part) new_part now.memory;
           } in
       one-step it.goes_on at {after = after}
-        (KernelStep.moves_pages start (omega only tt) (omega only some_page) (omega only (low, is_low)) was_free)
+        (KernelStep.moves_pages start (omega only tt) (omega only some_page) (omega only low) was_free)
         (record {
           alone = it.alone;
           drained = λ id. ap (map (moved_store (whole_pages part) new_part)) (it.drained id);

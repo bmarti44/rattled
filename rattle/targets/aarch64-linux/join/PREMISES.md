@@ -2,20 +2,16 @@
 
 *By the Rattled project.*
 
-**`ProgramsRun` says nothing about a program yet, though it is proved.** It takes two premises that nothing gives:
+**`ProgramsRun` says nothing about a program yet, though it is proved.** It takes `IsGiven`, which is what the backend, the linker and the runtime's start have to give. Nothing gives all of it for a file yet.
 
-- `IsLow` is false for every program. It says `user_end + 4096 ≤ 2 ^ 47`, and `user_end` is 2^48. It goes with the bound.
-- `IsGiven` is what the backend, the linker and the runtime's start have to give. Nothing gives all of it for a file yet.
+Every name in the first column is in [specs](specs). What stands under "By" is from reading, but for the rows that name a run. **This crate's own proofs are green** in run 52136121720: `SoundPermits`, `MachineDoes`, `RequestsHaveRows`, `MatchesStands`, `OwesInstructions`, `OwesPieces`, `FollowersRun` and `StartsMatching`, over the five of `Machine.antt`. `ProgramsRun` itself (`Whole.antt`) is green in run 52138138119 at `ba9fbd1585`, and all of it in 52139610046 at `abe0b39167`. Those runs have the room of `Stack.antt` before it ended at SP. They also took `IsLow`, a bound of 2^47 that was false. Without it, all of it is green in 52156524967 at `7997401686`, with `linux_start_test` and `linux_serving_test`. "macOS" says whether macOS's `join` has the same statement, so that the two could share it later.
 
-Every name in the first column is in [specs](specs). What stands under "By" is from reading, but for the rows that name a run. **This crate's own proofs are green** in run 52136121720: `SoundPermits`, `MachineDoes`, `RequestsHaveRows`, `MatchesStands`, `OwesInstructions`, `OwesPieces`, `FollowersRun` and `StartsMatching`, over the five of `Machine.antt`. `ProgramsRun` itself (`Whole.antt`) is green in run 52138138119 at `ba9fbd1585`, and all of it in 52139610046 at `abe0b39167`. Those runs have the room of `Stack.antt` before it ended at SP. They take the premises below, and `IsLow` is false. "macOS" says whether macOS's `join` has the same statement, so that the two could share it later.
-
-Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed`, `program` and `join` are in `targets/aarch64-linux`, `arm64_backed` is `targets/cpu/arm64/backed`, and `loads`, `loaded` and `process` are in `targets/os/linux`. `linux_routines` and `runtime_routines` are shared with x86-64. "The bound" is the change of each `2 ^ 47` to the end of Linux's own addresses.
+Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed`, `program` and `join` are in `targets/aarch64-linux`, `arm64_backed` is `targets/cpu/arm64/backed`, and `loads`, `loaded` and `process` are in `targets/os/linux`. `program` is still to come. `linux_routines` and `runtime_routines` are shared with x86-64. "The bound" is the change of each `2 ^ 47` to the end of Linux's own addresses.
 
 ## Premises with no proof in sight
 
 | Premise | What is missing | State |
 |---|---|---|
-| `IsLow`, in `ProgramsRun`, `OwesPieces`, `MachineDoes` | It is false: `user_end` is 2^48 | The bound removes it. `KernelStep.grants_pages`, `moves_pages` and `MayRemap.stays_low` have to say `user_end` |
 | `stubs` for ARM64 Linux | Nothing but the assembly with `IsBacked`. `has-stubs` in `targets/aarch64-linux/routines/lemmas/Stubbed.antt` is proved by run 52137792926 at `82328b1171`, by its author's report. It takes `is_placed`, that each routine's code is at its symbol, and `is_entry`, that the image has each routine there | `routines`, `program` |
 | `IsBacked` for ARM64 Linux | Written for any system in `targets/cpu/arm64/backed`, and for Linux in `targets/aarch64-linux/backed`. Both proved by run 52143172183 at `e07ef4449f`, by their author's report | `arm64_backed`, `backed` |
 | `IsCompiledFrom` for a file, from `ProgramsRun` | macOS's `program/lemmas/{Theorem,Verified}.antt` | `program`, after macOS's recheck |
@@ -59,7 +55,7 @@ Under "By", a name is a crate: `kernel`, `routines`, `serving`, `start`, `backed
 | `has_code`, `code_is_fixed`, `writable_is_loaded` | `program` | From `holds`, `image_is_loaded`, `is_writable` | same |
 | `requests_are_not_run` | `kernel` | `requests-are-not-run`, with `is-map` | same frame |
 | `placement`, `statics`, `is_initial` | `loaded`, `runtime_routines` | `has_first_memory` over the process's own `mapped_of`, as x86-64 has it. macOS invents an image, and needs a bound on the strings for it. Here the strings stay where Linux put them | no |
-| `prepares` | `start` | The strings: `keeps_first_stack` and `finds_strings`, with `has_strings` of `loaded`. The claim: `linux_routines`. The pointers and tables: x86-64's and macOS's `Prepared` | same frame |
+| `prepares` | `start` | The strings: `keeps_first_stack` and `finds_strings`, with `has_strings` of `loaded`. The claim: `linux_routines`. The pointers and tables: `Prepared.antt` of `arm64_backed` | same frame |
 
 ### `prepares`, field by field
 
@@ -80,7 +76,7 @@ What the shared proof takes (`CanPrepare`):
 | `has_settings`, `has_bounds` | `loads` | `HasSegments`: both lie in the writable segment | the 112 and 48 bytes there |
 | `has_sizes` | shared | `can_link` | |
 | `end`, `has_strings` | `loaded` | `path_end`, `has_strings`, green in run 52135101191 at `f4ef5d522c`, over `finds_strings`, which that run proves too | `./hello` with one argument |
-| `has_room` | `process` | `tops` and `claims_from`, with `most` = `max_stack`. That is less than `largest_stack`, the most that the model of Linux allows. The room ends at SP. SP has to be below 2^47 until the bound | 8 MB below the seen top |
+| `has_room` | `process` | `tops` and `claims_from`, with `most` = `max_stack`. That is less than `largest_stack`, the most that the model of Linux allows. The room ends at SP, which `Starts.has_stack` puts below `user_end` | 8 MB below the seen top |
 | `has_clock`, `looks_up` | `looks-for-none` | `has_clock` is `wants_clock wanted`. ARM64 Linux reads a clock by a call, so `RecordsClock` is no code there, and the start does nothing either way | a program that reads the clock, and one that doesn't |
 
 What it asks back once the claim has succeeded (`CanFinish`, `IsFinal`), and what `Then` = `IsPreparedIn host layouts` needs:
@@ -126,7 +122,7 @@ Left out of macOS's relation, since no piece of Linux's needs it: `binds`, `apar
 | `Sleeps`, `Ends`, `Requests`, `IsReplied`, `Copies` in `Machine.antt` | `KernelStep` alone. They name no system, processor or process | could use the same |
 | `RequestsHaveRows` | It asks that the row accepts what the request shows, `(request_for it …).sent`, since `MayReply` looks at that. Until `673bdb2f5f` it said `sent_from` instead, which has a report's list of buffers too. `transfer_asked` and `linux_calls` look a name up in the same list, and `allows` has asked for `accepts`. This crate proves it, as macOS's `Asks.row-is-named` | same frame |
 | `IsReplied.result_fits`, `moves_pages`' first premise | `serving`, green in run 52130155504 at `efae95fc80` | |
-| `does-its-service`, `goes-on`, `takes-the-reply` | `serving`, green in run 52133818645, on the tree of `8571225826`. `does-its-service` has the claim of the stack too, with `probe_goes_on` and `probe_claims` of `process`. `words-run` takes `IsUserAddress` up to `user_end`, which is false until the bound | |
+| `does-its-service`, `goes-on`, `takes-the-reply` | `serving`, green in run 52133818645, on the tree of `8571225826`. `does-its-service` has the claim of the stack too, with `probe_goes_on` and `probe_claims` of `process`. | |
 
 ## Which real case applies each lemma that is green
 

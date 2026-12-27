@@ -11,7 +11,6 @@ from MacosProcess.Calls use bytes_at, written
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_chip
 from Rattle.assembler.specs.Follows use AllPass, Runs
-from Rattle.assembler.specs.Loaded use IsUserAddress
 from Rattle.linux_kernel.specs.Kernel use Resumes, call, service_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use Served, plain as as_plain
 from Rattle.linux_kernel.specs.Lemmas.Rewriting use GivesStatus, comes-back-with-status, gives-status
@@ -82,7 +81,6 @@ is-at-place GivesStatus.of_file at is_place = at.is_asking.passes 2 omega ∙ so
 is-at-place GivesStatus.of_path at is_place = at.is_asking.passes 2 omega ∙ some-injective _ _ is_place
 
 translates : {image : Image} {number : ℕ} {before now : Registers} {answer left place : ℕ}
-    → ((address : ℕ) → address ≤ user_end → IsUserAddress address)
     → (bytes : Bytes)
     → AtCall image number before now
     → status_place number before ≡ some place
@@ -94,13 +92,13 @@ translates : {image : Image} {number : ℕ} {before now : Registers} {answer lef
           Resumes (call number) before (from_bits i64 answer) after.registers
           × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 place bytes)) place bytes) bytes))
         (record { registers = answered now answer left; bytes = bytes })
-translates {image} {number} {before} {now} {answer} {left} {place} is_user bytes at is_place low small is_word =
+translates {image} {number} {before} {now} {answer} {left} {place} bytes at is_place low small is_word =
     let gives = gives-status number (gives-one number before place is_place) in
     let same_place : value now 2 ≡ place = is-at-place gives at is_place in
     let part : Range = range place 144 in
     let all_mine : AllPass (in_range part) part = record {
       each = λ address above below. (and-eq-true_iff _ _).1 ((leb-eq-true_iff _ _).1 above, (ltb-eq-true_iff _ _).1 below);
-      is_low = omega only (is_user (place + 144) low);
+      is_low = low;
     } in
     let there : AllPass (in_range part) (range (value now 2) 144) =
       subst (λ a. AllPass (in_range part) (range a 144)) (sym same_place) all_mine in
@@ -112,11 +110,9 @@ translates {image} {number} {before} {now} {answer} {left} {place} is_user bytes
       (comes-back-with-status {readable = in_range part} {writable = in_range part} answer left bytes gives at.is_there at.fits
         at.is_asking is_word small (λ _. (there, there)))
 
--- **The words of each call,** as a process runs them. The premise goes once `AllPass.is_low` takes an end
--- of `user_end` itself: until then the proofs about the processor know only addresses below 2^47, and Linux puts a program
--- above that too.
-pub words-run : {image : Image} → ((address : ℕ) → address ≤ user_end → IsUserAddress address) → WordsRun image
-words-run {image} is_user = record {
+-- **The words of each call,** as a process runs them.
+pub words-run : {image : Image} → WordsRun image
+words-run {image} = record {
   IsServed = Served;
   is_served = λ {number} {s} {service} found. served {image = image} {number = number} {s = s} {service = service} found;
   IsAsking = AtCall image;
@@ -124,5 +120,5 @@ words-run {image} is_user = record {
   is_request = is-request;
   passes = passes;
   resumes = λ at no_status is_word _. resumes at no_status is_word;
-  translates = λ bytes at is_place low small is_word _. translates is_user bytes at is_place low small is_word;
+  translates = λ bytes at is_place low small is_word _. translates bytes at is_place low small is_word;
 }

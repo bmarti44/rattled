@@ -29,7 +29,7 @@ from RattleTarget.Target use address_end
 from native.List use length
 from std.Bool use Bool
 from std.List use List, [], ◌∷◌
-from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, subst, sym, ◌≡◌
 
 abbrev first_words : List ℕ
 first_words = [ 0x9100_03E3, 0x9100_03E4 ]

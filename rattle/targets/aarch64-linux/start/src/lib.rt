@@ -1,7 +1,5 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the start's own words do on ARM64 Linux, and what its calls ask for.
-//!
-//! **It isn't finished, even if its test passes.** `keeps_first_stack` takes that SP is an `IsUserAddress`, below 2^47. Linux puts
-//! it above that on most machines. Until then the crate stays out of `//targets/aarch64-linux:proofs`.
+//! What the runtime's start does on ARM64 Linux: its own words, what its calls ask for, and, in `lemmas/Prepared.antt`, that it
+//! brings a process from its first instruction to `main`. The crate isn't in `//targets/aarch64-linux:proofs` yet.

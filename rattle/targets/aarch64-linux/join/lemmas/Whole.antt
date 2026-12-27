@@ -51,7 +51,7 @@ simulates {abi} host first own pieces = record {
         pieces labels now p q before matched (service, is) step alive
 
 pub programs-run : ProgramsRun
-programs-run file launch p starts new old may_hang stands given is_low plainly =
+programs-run file launch p starts new old may_hang stands given plainly =
     let first : Middle (processor_of arm64_program given.abi) = first_with p.registers p.bytes in
     let follows : FollowsSource given.host new first =
       threads_are_correct (processor_of arm64_program given.abi) given.host new given.layouts first given.are_linked
@@ -62,8 +62,8 @@ programs-run file launch p starts new old may_hang stands given is_low plainly =
       first = first;
       follows = follows;
       simulates =
-          simulates given.host first (owes-instructions given.host first new given.is_linux follows is_low plainly)
-            (owes-pieces given.host first new given.is_linux follows is_low plainly);
+          simulates given.host first (owes-instructions given.host first new given.is_linux follows plainly)
+            (owes-pieces given.host first new given.is_linux follows plainly);
       shows_nothing = record {
         status = refl;
         trace = refl;

@@ -4,12 +4,8 @@
 //! What a process of ARM64 Linux does in the runtime's words that answer a call. `specs/Serving.antt` has the statement.
 //! There is no Rattle code, and only a compiler for ARM64 Linux needs it.
 //!
-//! **It isn't finished, even if its test passes.** Two premises are left, and each has a name:
-//! - `words-run` in `lemmas/Given.antt` takes that every address up to `user_end` is an `IsUserAddress`. This is false for now:
-//!   `cpu/arm64/assembler/specs/Loaded.antt` says `< 2 ^ 47`, and `user_end` is 2^48. Only `AllPass.is_low` needs it, for the
-//!   end of a status. It goes once that takes an end of 2^48 itself, since Linux may put a buffer right below that.
-//!   Until then the crate stays out of `//targets/aarch64-linux:proofs`.
-//! - `takes-the-reply` in `lemmas/Replying.antt` takes that the build's loads are plain (`ORDERS_LOADS`), since the model of a
-//!   process doesn't describe `LDAPUR`. A plain build proves it by `refl`. It goes if the model gets that instruction.
+//! **It isn't finished, even if its test passes.** One premise is left: `takes-the-reply` in
+//! `lemmas/Replying.antt` takes that the build's loads are plain (`ORDERS_LOADS`), since the model of a process doesn't describe
+//! `LDAPUR`. A plain build proves it by `refl`. It goes if the model gets that instruction.
 
 #![total]

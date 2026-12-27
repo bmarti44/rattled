@@ -15,7 +15,7 @@ from Rattle.linux_join.specs.Lemmas.Permitting use sound-permits
 from Rattle.linux_join.specs.Lemmas.Returns use returns
 from Rattle.linux_join.specs.Lemmas.Through use Follows, on-the-way, through
 from Rattle.linux_join.specs.Lemmas.World use asks-world
-from Rattle.linux_join.specs.Pieces use IsLinux, IsLow, OwesPieces, PiecesFollow
+from Rattle.linux_join.specs.Pieces use IsLinux, OwesPieces, PiecesFollow
 from Rattle.linux_join.specs.Relation use Agrees
 from Rattle.linux_kernel.specs.Kernel use IsThere, Piece, service_of
 from Rattle.linux_kernel.specs.Lemmas.Finding use is-map, pieces_in
@@ -40,7 +40,7 @@ the-piece (some x) _ _ is = (x, refl, is)
 the-piece none _ it never = absurd (none-ne-some it never)
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {inner : Middle (processor_of arm64_program abi)}
-    {p : Process} (is_linux : IsLinux host) (is_low : IsLow) (plainly : ORDERS_LOADS ≡ false) (words : WordsRun host.image)
+    {p : Process} (is_linux : IsLinux host) (plainly : ORDERS_LOADS ≡ false) (words : WordsRun host.image)
     (sound : IsSound host inner 0) (it : Agrees host inner p) (is_running : p.activity ≡ Activity.running) where
   -- From each place where `linux_serving`'s run through the piece ends.
   ends-each : {piece : Piece} {service : Service} {f : Process}
@@ -54,7 +54,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
       → f.killed ≡ false
       → Follows host inner f
   ends-each is_piece is_service _ at _ permits (Served.returns did same back holds) alive =
-      returns is_linux is_low words sound it is_running is_piece is_service at permits did same back holds alive
+      returns is_linux words sound it is_running is_piece is_service at permits did same back holds alive
   ends-each _ _ _ at _ _ (Served.sleeps _ word same) _ = sleeps it sound at word same
   ends-each is_piece is_service is_asked at there lends (Served.asks {number} {w = w} found asks) _ =
       asks-world is_linux words sound it is_piece is_service is_asked at lends
@@ -63,7 +63,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
   ends-each _ is_service _ at there _ (Served.ends same shown no_step) _ = ends it is_service there at same shown no_step
 
 mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (first : Middle (processor_of arm64_program abi))
-    (source : Source) (is_linux : IsLinux host) (follows : FollowsSource host source first) (is_low : IsLow)
+    (source : Source) (is_linux : IsLinux host) (follows : FollowsSource host source first)
     (plainly : ORDERS_LOADS ≡ false) where
   pieces-follow : PiecesFollow host first
   pieces-follow labels now p q before it (service, asks) step alive =
@@ -83,7 +83,7 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (
       let (piece, is_piece, is_service) =
         the-piece (pieces_in host.image p.registers.pc) (λ (piece : Piece). service_of host.image piece p.registers) service
           (sym (ap (λ (kernel : Kernel (processor_of arm64_program abi)). kernel.service_at p.registers) is_linux.kernel) ∙ asks) in
-      let words : WordsRun host.image = words-run λ address below. omega only (below, is_low) in
+      let words : WordsRun host.image = words-run in
       let permits = sound-permits host inner p p.registers service is_linux asks at sound inner_agrees in
       let does =
         does-its-service words (pieces_in host.image) p piece service (is-map {image = host.image}) agrees.holds it.is_running
@@ -91,11 +91,11 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) (
       let (next, more, steps, beside) =
         through (λ f only. on-the-way inner_agrees it.is_running only)
           (λ f served up.
-            ends-each is_linux is_low plainly words sound inner_agrees it.is_running is_piece is_service asks at
+            ends-each is_linux plainly words sound inner_agrees it.is_running is_piece is_service asks at
               (is-map {image = host.image} p.registers.pc piece is_piece) permits served up)
           (does.1 q step) alive in
       (next, Label.advancing 0 ∷ more, ProcessSteps.then_steps 0 agrees.goes_on enters steps, beside, refl)
 
 pub owes-pieces : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
     (first : Middle (processor_of arm64_program abi)) (source : Source) → OwesPieces host first source
-owes-pieces host first source is_linux follows is_low plainly = pieces-follow host first source is_linux follows is_low plainly
+owes-pieces host first source is_linux follows plainly = pieces-follow host first source is_linux follows plainly

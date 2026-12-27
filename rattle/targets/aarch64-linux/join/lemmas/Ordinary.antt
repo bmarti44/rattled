@@ -336,4 +336,4 @@ mod _ {abi : Abi arm64_program} where
 pub owes-instructions : {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi))
     (first : Middle (processor_of arm64_program abi)) (source : Source)
     → OwesInstructions host first source
-owes-instructions _ _ _ _ follows _ unordered = instructions-follow follows unordered
+owes-instructions _ _ _ _ follows unordered = instructions-follow follows unordered

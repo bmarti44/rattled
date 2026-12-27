@@ -3,7 +3,7 @@
 
 -- **A process that ARM64 Linux starts of a linked program runs as the program's source says.** This is the statement, and all
 -- that it still takes. `../PREMISES.md` says who gives each part, and by which lemma. **It says nothing about a program yet,**
--- since `IsLow` is false.
+-- since nothing gives all of `IsGiven` for a file.
 --
 -- It speaks of any host with these fields. The one that the backend and the linker give is built of the linked program in
 -- memory (`Mapped`), as macOS's `join/lemmas/{Backed,Following,Supplied}.antt` build theirs.
@@ -16,7 +16,7 @@ from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.linux_join.specs.Pieces use IsLinux, IsLow
+from Rattle.linux_join.specs.Pieces use IsLinux
 from Rattle.linux_join.specs.Relation use Matches
 from Rattle.linux_join.specs.Runs use StandsFor, first_with
 from Rattle.linux_serving.specs.Serving use Holds
@@ -74,6 +74,5 @@ ProgramsRun =
     (may_hang : HangingCalls)
     → StandsFor new old
     → IsGiven starts new
-    → IsLow
     → ORDERS_LOADS ≡ false
     → RunsAs old may_hang p

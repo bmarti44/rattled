@@ -11,7 +11,7 @@ from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Lemmas.Following use machine-does
 from Rattle.linux_join.specs.Lemmas.Through use Follows, agrees-told, comes-back, on-the-way, resumes-by, then-goes, through
-from Rattle.linux_join.specs.Pieces use IsLinux, IsLow
+from Rattle.linux_join.specs.Pieces use IsLinux
 from Rattle.linux_join.specs.Relation use Agrees
 from Rattle.linux_kernel.specs.Kernel use call, service_of
 from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
@@ -87,7 +87,7 @@ gives-none image s number is no_request = elim (which image s number is) [
 ]
 
 mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {inner : Middle (processor_of arm64_program abi)}
-    {p : Process} (is_linux : IsLinux host) (is_low : IsLow) (words : WordsRun host.image) (sound : IsSound host inner 0)
+    {p : Process} (is_linux : IsLinux host) (words : WordsRun host.image) (sound : IsSound host inner 0)
     (it : Agrees host inner p) (is_running : p.activity ≡ Activity.running) where
   pub returns : {seen : ℕ → ℕ} {number : ℕ} {service : Service} {result : ℤ} {effect r : Process}
       → pieces_in host.image p.registers.pc ≡ some (call number)
@@ -106,7 +106,7 @@ mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} {
             at ∙ ap (λ (service : Service). in_kernel p.registers service entered) (plain.finds seen) in
       let holds_effect : Holds host.image effect = still-holds effect.registers (subst (Holds host.image) same holds) in
       let (next, labels, steps, there, agrees) =
-            machine-does host inner p effect p.registers service result is_low at_service sound it permits did holds_effect in
+            machine-does host inner p effect p.registers service result at_service sound it permits did holds_effect in
       let effect_runs : effect.activity ≡ Activity.running = plain.same_activity ∙ is_running in
       let runs : r.activity ≡ Activity.running = ap (λ (x : Process). x.activity) same ∙ effect_runs in
       let from_effect : (f : Process) → f ≡ record r { registers = f.registers }

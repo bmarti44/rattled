@@ -11,7 +11,6 @@
 from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from LinuxProcess.Process use Process, Step
-from Prim.Native.Nat use ◌+◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Running use Abi, processor_of
@@ -25,7 +24,6 @@ from RattleFunction.Processor use Image
 from RattleInstances.Behavior use Source
 from RattleIntegers.Integer use ℤ
 from RattleLinux.SystemCalls use linux_calls
-from RattleTarget.Target use user_end
 from RattleThreads.Kernel use Service, Transfer, finds_transfer, found_in, request_for, sent_from
 from RattleThreads.Machine use
     Host, Label, Phase, Process as Middle, answered, entered, in_kernel
@@ -34,11 +32,6 @@ from std.Bool use false, true
 from std.List use List
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
-
--- **TEMPORARY, and false:** `user_end` is 2^48. Threads' machine has 2^47 written into the steps that give pages. Once it says
--- `user_end` there, this goes.
-abbrev pub IsLow : Type 0
-IsLow = user_end + 4096 ≤ 2 ^ 47
 
 mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) where
   -- The host's kernel is Linux's, for the pieces that its own image has.
@@ -70,11 +63,11 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) w
     -- **What this crate proves, in two parts.** `FollowsSource` says that each state that threads' machine reaches is sound.
     abbrev pub OwesInstructions : Source → Type 1
     OwesInstructions source =
-        IsLinux → FollowsSource host source first → IsLow → ORDERS_LOADS ≡ false → InstructionsFollow
+        IsLinux → FollowsSource host source first → ORDERS_LOADS ≡ false → InstructionsFollow
 
     abbrev pub OwesPieces : Source → Type 1
     OwesPieces source =
-        IsLinux → FollowsSource host source first → IsLow → ORDERS_LOADS ≡ false → PiecesFollow
+        IsLinux → FollowsSource host source first → ORDERS_LOADS ≡ false → PiecesFollow
 
 -- ## Inside a piece
 
@@ -101,7 +94,6 @@ mod _ {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) w
   abbrev pub MachineDoes : Type 0
   MachineDoes =
       (now : Middle (processor_of arm64_program abi)) (p effect : Process) (before : Registers) (service : Service) (result : ℤ)
-      → IsLow
       → now.tasks 0 ≡ in_kernel before service entered
       → IsSound host now 0
       → Agrees host now p
