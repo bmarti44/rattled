@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Sends signals to programs, and to all that they started. Linux can signal a group only from version 6.9 on. Before
-//! that, this expects the error that says so, and stops the group by the program `kill`. Standard error tells which.
+//! that, this expects the error that says so, and stops the group by the program `kill`, which is safe only while the
+//! program that leads the group still runs, as it does here. Standard error tells which.
 
 use std::fs;
 use std::io::{self, ErrorKind, Read};
@@ -33,7 +34,6 @@ fn main() -> io::Result<()> {
     a_group_ends_cleanly(signals_groups)?;
     at_once(signals_groups)?;
     without_a_group()?;
-    by_the_program_kill()?;
     Ok(())
 }
 
@@ -118,7 +118,7 @@ fn only_these_signals() -> io::Result<()> {
     Ok(())
 }
 
-/// By the library if Linux can, and otherwise as `ChildExt` says to.
+/// By the library if Linux can, and otherwise by the group's number.
 #[unconfined]
 fn stop_group(child: &mut Child, signals_groups: bool) -> io::Result<()> {
     let answer = child.kill_process_group();
@@ -223,16 +223,5 @@ fn without_a_group() -> io::Result<()> {
     child.kill()?;
     child.wait()?;
     println!("another's: {:?}", Command::new("/bin/true").process_group(1).status().map_err(|error| error.kind()));
-    Ok(())
-}
-
-/// What the documentation tells for Linux before 6.9 works on any.
-#[unconfined]
-fn by_the_program_kill() -> io::Result<()> {
-    let mut child = shell("sleep 300 & echo ready; sleep 300; true").process_group(0).spawn()?;
-    println!("{}", ready(&mut child)?);
-    kill_by_program(&child)?;
-    println!("by the program: {:?}", child.wait()?.signal());
-    println!("all of it has ended: {:?}", rest(&mut child)?);
     Ok(())
 }

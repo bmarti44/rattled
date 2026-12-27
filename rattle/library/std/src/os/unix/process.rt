@@ -37,15 +37,8 @@ impl CommandExt for Command {
 /// A program may handle SIGTERM or ignore it, so wait with a limit after it, and then use SIGKILL.
 ///
 /// Linux can signal a group only from version 6.9 on. Before that, the methods for one give an error of the kind
-/// `Unsupported` and stop nothing. The program `kill` can do it there, for a child of `process_group(0)` that nothing
-/// has waited for yet:
-///
-/// ```
-/// Command::new("kill").arg("-KILL").arg("--").arg(format!("-{}", child.id())).status()?;
-/// child.wait()?;
-/// ```
-///
-/// After the wait, that number may be another group's.
+/// `Unsupported` and stop nothing. Don't stop a group by its number, as the program `kill` does: once the child has
+/// ended, it may be another group's, and `spawn` collects a child that ends at once.
 ///
 /// On macOS all of these give an error of the kind `Unsupported` for now. `Child::kill` works there.
 pub trait ChildExt {

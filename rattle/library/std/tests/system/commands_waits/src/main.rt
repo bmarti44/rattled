@@ -49,6 +49,12 @@ fn ended_before() -> io::Result<()> {
     println!("ended before: {:?}", child.wait_timeout(Duration::ZERO)?);
     println!("again: {:?} {:?} {:?}", child.wait_timeout(Duration::ZERO)?, child.try_wait()?, child.wait()?);
 
+    // Another program may still read this pipe, and waits for its end.
+    let mut child = shell("exit 7").stdin(Stdio::piped()).spawn()?;
+    thread::sleep(Duration::from_millis(300));
+    println!("ended before: {:?}, stdin is open: {}", child.try_wait()?, child.stdin.is_some());
+    println!("again: {:?}, stdin is open: {}", child.wait_timeout(Duration::ZERO)?, child.stdin.is_some());
+
     let mut child = with_pipes("echo out; echo err >&2")?;
     thread::sleep(Duration::from_millis(300));
     let (mut stdout, mut stderr) = (b"before, ".to_vec(), Vec::new());

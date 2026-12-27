@@ -97,6 +97,7 @@ impl Child {
         ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
     {
         if let Some(status) = self.ended {
+            self.stdin = None;
             return Ok(Some(status));
         }
         Err(no_limited_wait())

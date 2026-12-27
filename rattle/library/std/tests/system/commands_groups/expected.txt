@@ -18,6 +18,3 @@ no group: Err(InvalidInput)
 no group: Err(InvalidInput)
 it still runs: None
 another's: Err(Unsupported)
-ready
-by the program: Some(9)
-all of it has ended: ("", true)

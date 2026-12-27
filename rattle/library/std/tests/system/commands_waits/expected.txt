@@ -1,5 +1,7 @@
 ended before: Some(ExitStatus(unix_wait_status(1792)))
 again: Some(ExitStatus(unix_wait_status(1792))) Some(ExitStatus(unix_wait_status(1792))) ExitStatus(unix_wait_status(1792))
+ended before: Some(ExitStatus(unix_wait_status(1792))), stdin is open: true
+again: Some(ExitStatus(unix_wait_status(1792))), stdin is open: false
 ended before: Some(ExitStatus(unix_wait_status(0)))
   "before, out\n", "err\n"
 the pipes are closed: true

@@ -123,6 +123,7 @@ impl Child {
         ensures known { (status : _) → self.old.ended ≡ Some status → result ≡ Ok (Some status) }
         ensures kept { (status : _) → result ≡ Ok (Some status) → self.new.ended ≡ Some status }
     {
+        self.stdin = None;
         if let Some(status) = self.ended {
             return Ok(Some(status));
         }
