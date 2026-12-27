@@ -142,7 +142,7 @@ while read -r name root dependencies || [ "$name" ]; do
   # Expanding all of a crate's own macros in one process may take too much memory.
   if grep -qs macro_rules! "pieces/$name".*; then
     for ((part = 1; ; part++)); do
-      echo "read_part 600 $crate ($(list $parts))" | step "Part${part}_$name" Part $syntax $parts "${crates[@]}" $indexes
+      echo "read_part 2400 $crate ($(list $parts))" | step "Part${part}_$name" Part $syntax $parts "${crates[@]}" $indexes
       parts+=" Part${part}_$name"
       ! grep -q '^record {failures = \[\]; unread = none' "Part${part}_$name" || break
     done
