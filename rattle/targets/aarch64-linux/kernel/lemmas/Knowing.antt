@@ -1,0 +1,77 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each row of ARM64 Linux's table stands for in MIR, computed once. `logic/linux/calls` has x86-64 Linux's row of the
+-- same name, with its parameters written out, and the other files here use that.
+
+from LinuxCalls.Table use Row, rows
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.linux_kernel.specs.Lemmas.Giving use all_fit
+from Rattle.linux_kernel.specs.Transfers use entry_of
+from RattleCallTable.Abi.Sysno use Sysno
+from RattleCallTable.Linux.External.Signature use Result
+from RattleDenotation.Platform use SystemCall
+from RattleLanguage.Options use bind, find
+from RattleLinux.Proofs use Row as Meant, call_of, call_table, kinds_of, row, rows as all_meant
+from RattleLinux.SystemCalls use Entry, is_joined, kinds_named, meaning, same_name
+from RattleLinux.Translation use Kind
+from native.List use get_elem?, get_or
+from std.Bool use Bool, true
+from std.List use List, [], drop, map, ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, ◌≡◌
+
+-- Every row has one.
+abbrev pub meant_by : Row → Meant
+meant_by r = elim (find (λ (it : Meant). same_name it.name r.name) all_meant) [
+  | some it ↦ it
+  | none ↦ row "" Sysno.read 0 Result.wide []
+]
+
+abbrev pub entry_for : Row → Entry
+entry_for r = ((meant_by r).name, (meant_by r).call)
+
+abbrev Facts : Type 0
+Facts = Option Entry × List Kind × Option SystemCall × ((address : (index : ℕ) → ℕ) → Bool)
+
+abbrev computed : Row → Facts
+computed r =
+    (entry_of r, kinds_named r.name, bind (entry_of r) meaning, λ address. is_joined (meant_by r).call address)
+
+abbrev written_out : Row → Facts
+written_out r = (some (entry_for r), kinds_of (meant_by r), some (call_of (meant_by r)), λ _. true)
+
+each-computed : map computed rows ≡ map written_out rows
+unfolding call_table
+each-computed = refl
+
+each-fits : map (λ r. all_fit (kinds_of (meant_by r)) 0 (kinds_of (meant_by r))) rows ≡ map (λ _. true) rows
+each-fits = refl
+
+pub record Known (r : Row) : Type 0 where
+  pub has_entry : entry_of r ≡ some (entry_for r)
+  pub has_kinds : kinds_named r.name ≡ kinds_of (meant_by r)
+  pub has_meaning : bind (entry_of r) meaning ≡ some (call_of (meant_by r))
+  pub is_joined_too : (address : (index : ℕ) → ℕ) → is_joined (meant_by r).call address ≡ true
+  pub fits : all_fit (kinds_of (meant_by r)) 0 (kinds_of (meant_by r)) ≡ true
+
+-- Two lists that agree do so at each place.
+pub at-each : {A : Type 0} (f g : Row → A) (list : List Row) → map f list ≡ map g list
+    → (n : ℕ) (r : Row) → get_elem? list n ≡ some r → f r ≡ g r
+at-each _ _ [] _ _ r never = absurd (none-ne-some r never)
+at-each f g (first ∷ _) same zero r found =
+    let here : f first ≡ g first = ap (λ it. get_or it 0 (f first)) same in
+    subst (λ it. f it ≡ g it) (some-injective first r found) here
+at-each f g (_ ∷ rest) same (suc n) r found = at-each f g rest (ap (drop 1) same) n r found
+
+pub known : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → Known r
+known n r found =
+    let same : computed r ≡ written_out r = at-each computed written_out rows each-computed n r found in
+    record {
+      has_entry = ap (λ (it : Facts). it.0) same;
+      has_kinds = ap (λ (it : Facts). it.1) same;
+      has_meaning = ap (λ (it : Facts). it.2) same;
+      is_joined_too = λ address. ap (λ (it : Facts). it.3 address) same;
+      fits =
+          at-each (λ r. all_fit (kinds_of (meant_by r)) 0 (kinds_of (meant_by r))) (λ _. true) rows each-fits n r found;
+    }

@@ -12,3 +12,9 @@ pub mod Standing
 pub mod Finding
 pub mod Laying
 pub mod Unrunnable
+pub mod Giving
+pub mod Knowing
+pub mod Telling
+pub mod Digests
+pub mod Deriving
+pub mod Passing

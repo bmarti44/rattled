@@ -1,0 +1,114 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **No two rows of the table with one number can be meant at once.** The digests are written out, so that comparing each
+-- with each only compares numbers.
+
+from LinuxCalls.Table use rows
+from Rattle.linux_kernel.specs.Lemmas.Telling use Digest, are_apart, digest, source
+from RattleLinux.Proofs use call_table
+from std.Bool use false, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- In the table's order.
+abbrev digests : List Digest
+digests = [
+    (63, true, none, none, none, none), (64, true, none, none, none, none), (57, true, none, none, none, none),
+    (436, true, none, none, some (2, false, true, 4), none), (62, true, none, none, none, none),
+    (67, true, none, none, none, none), (68, true, none, none, none, none), (285, true, none, none, none, none),
+    (291, false, none, none, none, none), (78, false, none, none, none, none), (17, true, none, none, none, none),
+    (61, true, none, none, none, none), (34, false, none, none, none, none), (35, false, none, none, none, none),
+    (37, false, none, none, none, none), (36, false, none, none, none, none), (276, false, none, none, none, none),
+    (46, true, none, none, none, none), (52, true, none, none, none, none), (53, false, none, none, none, none),
+    (55, true, none, none, none, none), (54, false, none, none, none, none), (88, false, none, none, none, none),
+    (82, true, none, none, none, none), (83, true, none, none, none, none), (49, false, none, none, none, none),
+    (32, true, none, none, none, none), (25, true, none, some (1, false, true, 1030), none, none),
+    (29, true, none, some (1, false, true, 21505), none, none),
+    (29, true, none, some (1, false, true, 21531), none, none),
+    (29, true, none, some (1, false, true, 21537), none, none),
+    (29, true, none, some (1, false, true, 21521), none, none),
+    (135, true, some (0, false, true, 0), none, none, none),
+    (74, true, some (0, false, true, 4294967295), none, none, none), (198, true, none, none, none, none),
+    (199, true, none, none, none, none), (200, true, none, none, none, none), (201, true, none, none, none, none),
+    (203, true, none, none, none, none), (202, true, none, none, none, none),
+    (242, true, none, some (1, true, false, 1), none, none), (242, true, none, some (1, false, false, 0), none, none),
+    (204, true, none, none, none, none), (205, true, none, none, none, none), (206, true, none, none, none, none),
+    (207, true, none, none, none, some (4, true, false, 1)), (207, true, none, none, none, some (4, false, false, 0)),
+    (210, true, none, none, none, none), (208, true, none, some (1, false, true, 1), some (2, false, true, 2), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 6), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 9), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 20), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 21), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 1), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 7), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 8), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 15), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 4), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 5), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 6), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 12), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 18), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 44), none),
+    (208, true, none, some (1, false, true, 6), some (2, false, true, 45), none),
+    (208, true, none, some (1, false, true, 0), some (2, false, true, 2), none),
+    (208, true, none, some (1, false, true, 0), some (2, false, true, 33), none),
+    (208, true, none, some (1, false, true, 0), some (2, false, true, 34), none),
+    (208, true, none, some (1, false, true, 0), some (2, false, true, 35), none),
+    (208, true, none, some (1, false, true, 0), some (2, false, true, 36), none),
+    (208, true, none, some (1, false, true, 41), some (2, false, true, 16), none),
+    (208, true, none, some (1, false, true, 41), some (2, false, true, 18), none),
+    (208, true, none, some (1, false, true, 41), some (2, false, true, 19), none),
+    (208, true, none, some (1, false, true, 41), some (2, false, true, 20), none),
+    (208, true, none, some (1, false, true, 41), some (2, false, true, 21), none),
+    (208, true, none, some (1, false, true, 41), some (2, false, true, 26), none),
+    (208, true, none, some (1, false, true, 1), some (2, false, true, 13), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 2), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 3), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 4), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 6), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 9), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 17), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 20), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 21), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 1), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 7), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 8), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 13), none),
+    (209, true, none, some (1, false, true, 1), some (2, false, true, 15), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 4), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 5), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 6), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 11), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 12), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 18), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 44), none),
+    (209, true, none, some (1, false, true, 6), some (2, false, true, 45), none),
+    (209, true, none, some (1, false, true, 0), some (2, false, true, 2), none),
+    (209, true, none, some (1, false, true, 0), some (2, false, true, 33), none),
+    (209, true, none, some (1, false, true, 0), some (2, false, true, 34), none),
+    (209, true, none, some (1, false, true, 41), some (2, false, true, 16), none),
+    (209, true, none, some (1, false, true, 41), some (2, false, true, 18), none),
+    (209, true, none, some (1, false, true, 41), some (2, false, true, 19), none),
+    (209, true, none, some (1, false, true, 41), some (2, false, true, 26), none), (73, true, none, none, none, none),
+    (278, true, none, none, none, none), (113, true, none, none, none, none), (101, true, none, none, none, none),
+    (115, true, none, none, none, none), (174, true, none, none, none, none), (172, true, none, none, none, none),
+    (178, true, none, none, none, none), (167, true, some (0, false, true, 16), none, none, none),
+    (167, false, some (0, false, true, 15), none, none, none), (275, true, none, none, none, none),
+    (123, true, none, none, none, none), (95, true, none, none, none, none), (434, true, none, none, none, none),
+    (424, true, none, some (1, false, true, 9), none, none), (424, true, none, some (1, false, true, 15), none, none),
+    (56, false, none, none, none, none), (59, true, none, none, none, none), (80, true, none, none, none, none),
+    (79, false, none, none, none, none)
+]
+
+digests-are : map digest rows ≡ digests
+unfolding call_table digest source
+digests-are = refl
+
+these-apart : are_apart digests ≡ true
+unfolding are_apart
+these-apart = refl
+
+pub rows-apart : are_apart (map digest rows) ≡ true
+rows-apart = ap are_apart digests-are ∙ these-apart

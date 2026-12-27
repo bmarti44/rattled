@@ -1,0 +1,363 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Rows that share a number are told apart by the numbers that a call passes.** So a row that isn't the call's own leaves
+-- the decision to the next.
+--
+-- A command names what a call does, such as an option of `setsockopt`. For `accept4` and `recvfrom` it is whether there is
+-- room for an address.
+
+from Arm64.Execute use Bytes
+from LinuxCalls.Table use Row, rows
+from MacosProcess.Calls use buffer_at
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.linux_kernel.specs.Lemmas.Giving use Shown, show_all, show_one, then_after
+from Rattle.linux_kernel.specs.Lemmas.Knowing use entry_for, meant_by
+from Rattle.linux_kernel.specs.Shown use is_path, length_of_path
+from RattleCallTable.Abi.Sysno use Sysno
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Options use all, any, find
+from RattleLinux.Calls use Arguments, Vetted, command_index, vetted
+from RattleLinux.Proofs use kinds_of
+from RattleLinux.SystemCalls use
+    Entry, command_of, may_pass, may_pass_no_address, may_take, padded, passes_own_test, same_name,
+    starts_with
+from RattleLinux.Translation use
+    Kind, any_bytes, in_room, input, narrow, output, path, poll_entries, size_of_room, updated, wide
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff
+from native.List use drop, get_elem?, get_or
+from native.Nat use suc-add, zero-add
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## What a call shows as numbers
+
+-- Whether an operand shows as an argument, and then whether that says only if a pointer is null.
+abbrev pub part : Kind → Option Bool
+part narrow = some false
+part wide = some false
+part (input _ false) = some true
+part (output _ false) = some true
+part (updated _ any_bytes) = some true
+part _ = none
+
+abbrev pub seen : (is_mark : Bool) → (word : ℕ) → ℕ
+seen is_mark word = cond is_mark (cond (eqb word 0) 0 1) word
+
+abbrev piece : Option Bool → (word : ℕ) → List ℕ
+piece (some is_mark) word = [ seen is_mark word ]
+piece none _ = []
+
+unfoldable arguments_shown : (index : ℕ) → List Kind → (argument : ℕ → ℕ) → List ℕ
+arguments_shown _ [] _ = []
+arguments_shown index (kind ∷ kinds) argument =
+    piece (part kind) (argument index) ++ arguments_shown (suc index) kinds argument
+
+-- Which word an argument is read of.
+abbrev pub source_by :
+    Option Bool → (place index : ℕ) (later : (place : ℕ) → Option (ℕ × Bool)) → Option (ℕ × Bool)
+source_by (some is_mark) zero index _ = some (index, is_mark)
+source_by (some _) (suc place) _ later = later place
+source_by none place _ later = later place
+
+unfoldable pub source : (kinds : List Kind) (place index : ℕ) → Option (ℕ × Bool)
+source [] _ _ = none
+source (kind ∷ kinds) place index = source_by (part kind) place index λ place. source kinds place (suc index)
+
+mod _ (argument : ℕ → ℕ) where
+  source-by-part : (it : Option Bool) (kinds : List Kind) (place index : ℕ) (from : ℕ × Bool)
+      → ((place : ℕ) → source kinds place (suc index) ≡ some from
+          → get_or (arguments_shown (suc index) kinds argument) place 0 ≡ seen from.1 (argument from.0))
+      → source_by it place index (λ place. source kinds place (suc index)) ≡ some from
+      → get_or (piece it (argument index) ++ arguments_shown (suc index) kinds argument) place 0
+        ≡ seen from.1 (argument from.0)
+  source-by-part (some is_mark) _ zero index from _ is =
+      ap (λ (it : ℕ × Bool). seen it.1 (argument it.0)) (some-injective (index, is_mark) from is)
+  source-by-part (some _) _ (suc place) _ _ later is = later place is
+  source-by-part none _ place _ _ later is = later place is
+
+  source-gives : (kinds : List Kind) (place index : ℕ) (from : ℕ × Bool)
+      → source kinds place index ≡ some from
+      → get_or (arguments_shown index kinds argument) place 0 ≡ seen from.1 (argument from.0)
+  unfolding source arguments_shown
+  source-gives [] _ _ from never = absurd (none-ne-some from never)
+  source-gives (kind ∷ kinds) place index from is =
+      source-by-part (part kind) kinds place index from (λ place. source-gives kinds place (suc index) from) is
+
+  mod _ (bytes : Bytes) where
+    abbrev the_arguments : Shown → List ℕ
+    the_arguments it = it.arguments
+
+    abbrev by_null : (is_null : Bool) (found : Option Range) (add : List ℕ → Range → Shown) → Option Shown
+    by_null is_null found add =
+        cond is_null (some (record { arguments = [ 0 ]; sent = []; filled = [] }))
+          (elim found [ some own ↦ some (add [ 1 ] own) | none ↦ none ])
+
+    marked : (is_null : Bool) (found : Option Range) (add : List ℕ → Range → Shown) (x : Shown)
+        → ((shown : List ℕ) (own : Range) → (add shown own).arguments ≡ shown)
+        → by_null is_null found add ≡ some x
+        → x.arguments ≡ [ cond is_null 0 1 ]
+    marked true _ _ x _ is = ap the_arguments (sym (some-injective _ x is))
+    marked false (some own) add x plain is = ap the_arguments (sym (some-injective _ x is)) ∙ plain [ 1 ] own
+    marked false none _ x _ never = absurd (none-ne-some x never)
+
+    unmarked : (found : Option Range) (add : List ℕ → Range → Shown) (x : Shown)
+        → ((shown : List ℕ) (own : Range) → (add shown own).arguments ≡ shown)
+        → elim found as (λ _. Option Shown) [ some own ↦ some (add [] own) | none ↦ none ] ≡ some x
+        → x.arguments ≡ []
+    unmarked (some own) add x plain is = ap the_arguments (sym (some-injective _ x is)) ∙ plain [] own
+    unmarked none _ x _ never = absurd (none-ne-some x never)
+
+    one-shown : (kind : Kind) (word : ℕ) (x : Shown) → show_one kind word argument bytes ≡ some x
+        → x.arguments ≡ piece (part kind) word
+    one-shown narrow _ x is = ap the_arguments (sym (some-injective _ x is))
+    one-shown wide _ x is = ap the_arguments (sym (some-injective _ x is))
+    one-shown path word x is = go (length_of_path 4096 word bytes) is
+      where
+        go : (found : Option ℕ)
+            → elim found as (λ _. Option Shown) [
+                | some size ↦
+                    some (record { arguments = []; sent = [ range word size ]; filled = [] })
+                | none ↦ none
+              ] ≡ some x
+            → x.arguments ≡ []
+        go (some _) is = ap the_arguments (sym (some-injective _ x is))
+        go none never = absurd (none-ne-some x never)
+    one-shown (input extent false) word x is =
+        marked (eqb word 0) (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = [ own ]; filled = [] }) x (λ _ _. refl) is
+    one-shown (input extent true) word x is =
+        unmarked (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = [ own ]; filled = [] }) x (λ _ _. refl) is
+    one-shown (output extent false) word x is =
+        marked (eqb word 0) (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = []; filled = [ own ] }) x (λ _ _. refl) is
+    one-shown (output extent true) word x is =
+        unmarked (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = []; filled = [ own ] }) x (λ _ _. refl) is
+    one-shown (updated extent any_bytes) word x is =
+        marked (eqb word 0) (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = [ own ]; filled = [ own ] }) x (λ _ _. refl) is
+    one-shown (updated extent poll_entries) word x is =
+        unmarked (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = [ own ]; filled = [ own ] }) x (λ _ _. refl) is
+    one-shown (updated extent in_room) word x is =
+        unmarked (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = [ own ]; filled = [ own ] }) x (λ _ _. refl) is
+    one-shown (updated extent (size_of_room _)) word x is =
+        unmarked (buffer_at extent word argument)
+          (λ shown own. record { arguments = shown; sent = [ own ]; filled = [ own ] }) x (λ _ _. refl) is
+    one-shown Kind.unknown _ x never = absurd (none-ne-some x never)
+
+    both-shown : (a b : Option Shown) (last : Shown) → then_after a b ≡ some last
+        → (x : Shown) × (y : Shown) × (a ≡ some x) × (b ≡ some y) × (x.arguments ++ y.arguments ≡ last.arguments)
+    both-shown (some x) (some y) last is = (x, y, refl, refl, ap the_arguments (some-injective _ last is))
+    both-shown (some _) none last never = absurd (none-ne-some last never)
+    both-shown none _ last never = absurd (none-ne-some last never)
+
+    arguments-are : (kinds : List Kind) (index : ℕ) (x : Shown) → show_all index kinds argument bytes ≡ some x
+        → x.arguments ≡ arguments_shown index kinds argument
+    unfolding show_all arguments_shown
+    arguments-are [] _ x is = ap the_arguments (sym (some-injective _ x is))
+    arguments-are (kind ∷ kinds) index x is =
+        let (first, others, is_first, are_others, together) =
+          both-shown (show_one kind (argument index) argument bytes) (show_all (suc index) kinds argument bytes) x is in
+        sym together
+        ∙ ap (λ own. own ++ others.arguments) (one-shown kind (argument index) first is_first)
+        ∙ ap (λ own. piece (part kind) (argument index) ++ own) (arguments-are kinds (suc index) others are_others)
+
+    -- An argument by the word that it is read of.
+    pub argument-from : (kinds : List Kind) (place : ℕ) (from : ℕ × Bool) (x : Shown)
+        → source kinds place 0 ≡ some from
+        → show_all 0 kinds argument bytes ≡ some x
+        → get_or x.arguments place 0 ≡ seen from.1 (argument from.0)
+    argument-from kinds place from x is shown =
+        ap (λ own. get_or own place 0) (arguments-are kinds 0 x shown) ∙ source-gives kinds place 0 from is
+
+-- ## What a row's rule says of an argument
+
+abbrev pub rule_of : Option Vetted → Arguments
+rule_of (some it) = it.2
+rule_of none = Arguments.tested
+
+abbrev pub rule_for : Entry → Arguments
+rule_for it = rule_of (find (λ (own : Vetted). same_name own.0 it.0) vetted)
+
+abbrev passes_by : Arguments → Sysno → (six_arguments : List ℕ) → Bool
+passes_by Arguments.any_arguments _ _ = true
+passes_by Arguments.no_address call arguments = may_pass_no_address call arguments
+passes_by Arguments.tested call arguments = may_pass call arguments
+
+abbrev pub by_room : Arguments → Option ℕ
+by_room Arguments.no_address = some 0
+by_room Arguments.tested = some 1
+by_room Arguments.any_arguments = none
+
+-- Whether there is room for an address.
+abbrev pub room_at : Sysno → Arguments → (place : ℕ) → Option ℕ
+room_at Sysno.accept4 rule place = cond (eqb place 1) (by_room rule) none
+room_at Sysno.recvfrom rule place = cond (eqb place 3) (by_room rule) none
+room_at _ _ _ = none
+
+abbrev pub command_at : List ℕ → (index place : ℕ) → Option ℕ
+command_at command index place = cond (leb index place) (get_elem? command (place - index)) none
+
+-- The number that the call has to pass at this place, if its row names one.
+abbrev pub needs : Entry → (place : ℕ) → Option ℕ
+needs it place = elim (command_at (command_of it.0) (command_index it.1) place) [
+  | some code ↦ some code
+  | none ↦ room_at it.1 (rule_for it) place
+]
+
+by-rule : (it : Entry) (arguments : List ℕ) → passes_own_test it arguments ≡ passes_by (rule_for it) it.1 arguments
+by-rule it arguments = go (find (λ (own : Vetted). same_name own.0 it.0) vetted)
+  where
+    go : (found : Option Vetted)
+        → elim found as (λ _. (six_arguments : List ℕ) → Bool) [
+            | some (_, _, Arguments.any_arguments) ↦ λ _. true
+            | some (_, _, Arguments.no_address) ↦ may_pass_no_address it.1
+            | _ ↦ may_pass it.1
+          ] arguments
+          ≡ passes_by (rule_of found) it.1 arguments
+    go none = refl
+    go (some (_, _, Arguments.any_arguments)) = refl
+    go (some (_, _, Arguments.no_address)) = refl
+    go (some (_, _, Arguments.tested)) = refl
+
+both-true : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both-true = (and-eq-true_iff _ _).0
+
+equal : {a b : ℕ} → eqb a b ≡ true → a ≡ b
+equal = (eqb-eq-true_iff _ _).0
+
+by-room-of-accept4 : (rule : Arguments) (arguments : List ℕ) (code : ℕ)
+    → by_room rule ≡ some code → passes_by rule Sysno.accept4 (padded arguments) ≡ true
+    → get_or arguments 1 0 ≡ code
+by-room-of-accept4 Arguments.no_address _ code is passes = equal (both-true passes).0 ∙ some-injective 0 code is
+by-room-of-accept4 Arguments.tested _ code is passes = equal passes ∙ some-injective 1 code is
+by-room-of-accept4 Arguments.any_arguments _ code never _ = absurd (none-ne-some code never)
+
+by-room-of-recvfrom : (rule : Arguments) (arguments : List ℕ) (code : ℕ)
+    → by_room rule ≡ some code → passes_by rule Sysno.recvfrom (padded arguments) ≡ true
+    → get_or arguments 3 0 ≡ code
+by-room-of-recvfrom Arguments.no_address _ code is passes = equal (both-true passes).1 ∙ some-injective 0 code is
+by-room-of-recvfrom Arguments.tested _ code is passes = equal (both-true passes).1 ∙ some-injective 1 code is
+by-room-of-recvfrom Arguments.any_arguments _ code never _ = absurd (none-ne-some code never)
+
+at-one-place : (test : Bool) (it : Option ℕ) (code : ℕ) → cond test it none ≡ some code → (test ≡ true) × (it ≡ some code)
+at-one-place true _ _ is = (refl, is)
+at-one-place false _ code never = absurd (none-ne-some code never)
+
+room-says : (call : Sysno) (rule : Arguments) (arguments : List ℕ) (place code : ℕ)
+    → room_at call rule place ≡ some code → passes_by rule call (padded arguments) ≡ true
+    → get_or arguments place 0 ≡ code
+room-says Sysno.accept4 rule arguments place code is passes =
+    let (here, is_code) = at-one-place (eqb place 1) (by_room rule) code is in
+    ap (λ i. get_or arguments i 0) (equal here) ∙ by-room-of-accept4 rule arguments code is_code passes
+room-says Sysno.recvfrom rule arguments place code is passes =
+    let (here, is_code) = at-one-place (eqb place 3) (by_room rule) code is in
+    ap (λ i. get_or arguments i 0) (equal here) ∙ by-room-of-recvfrom rule arguments code is_code passes
+room-says _ _ _ _ code never _ = absurd (none-ne-some code never)
+
+command-says : (command list : List ℕ) (place code : ℕ) → get_elem? command place ≡ some code
+    → starts_with command list ≡ true → get_or list place 0 ≡ code
+command-says [] _ _ code never _ = absurd (none-ne-some code never)
+command-says (_ ∷ _) [] _ _ _ never = absurd (false≢true never)
+command-says (first ∷ _) (n ∷ _) zero code is starts = equal (both-true starts).0 ∙ some-injective first code is
+command-says (_ ∷ command) (_ ∷ list) (suc place) code is starts =
+    command-says command list place code is (both-true starts).1
+
+after-some : (list : List ℕ) (index place : ℕ) → get_or (drop index list) place 0 ≡ get_or list (index + place) 0
+after-some list zero place = ap (λ n. get_or list n 0) (sym (zero-add place))
+after-some [] (suc _) _ = refl
+after-some (first ∷ rest) (suc index) place =
+    after-some rest index place ∙ ap (λ n. get_or (first ∷ rest) n 0) (sym (suc-add index place))
+
+in-six : (arguments : List ℕ) (place : ℕ) → place ≤ 4 → get_or (padded arguments) place 0 ≡ get_or arguments place 0
+in-six _ zero _ = refl
+in-six _ (suc zero) _ = refl
+in-six _ (suc (suc zero)) _ = refl
+in-six _ (suc (suc (suc zero))) _ = refl
+in-six _ (suc (suc (suc (suc zero)))) _ = refl
+in-six _ (suc (suc (suc (suc (suc _))))) never = absurd (omega never)
+
+pub needs-so : (it : Entry) (arguments : List ℕ) (place code : ℕ) → place ≤ 4
+    → needs it place ≡ some code → may_take it arguments ≡ true
+    → get_or arguments place 0 ≡ code
+needs-so it arguments place code few is takes =
+    let (commanded, tested) = both-true takes in
+    let index = command_index it.1 in
+    let command = command_of it.0 in
+    go (leb index place) (get_elem? command (place - index)) refl refl commanded
+      (sym (by-rule it (padded arguments)) ∙ (both-true tested).1) is
+  where
+    go : (reaches : Bool) (found : Option ℕ)
+        → leb (command_index it.1) place ≡ reaches
+        → get_elem? (command_of it.0) (place - command_index it.1) ≡ found
+        → starts_with (command_of it.0) (drop (command_index it.1) (padded arguments)) ≡ true
+        → passes_by (rule_for it) it.1 (padded arguments) ≡ true
+        → elim (cond reaches found none) as (λ _. Option ℕ) [
+            | some code ↦ some code
+            | none ↦ room_at it.1 (rule_for it) place
+          ] ≡ some code
+        → get_or arguments place 0 ≡ code
+    go true (some own) reaches found starts _ is =
+        let past : command_index it.1 + (place - command_index it.1) ≡ place =
+          omega ((leb-eq-true_iff _ _).0 reaches) in
+        sym (in-six arguments place few)
+        ∙ ap (λ n. get_or (padded arguments) n 0) (sym past)
+        ∙ sym (after-some (padded arguments) (command_index it.1) (place - command_index it.1))
+        ∙ command-says (command_of it.0) (drop (command_index it.1) (padded arguments)) (place - command_index it.1) own
+            found starts
+        ∙ some-injective own code is
+    go true none _ _ _ passes is = room-says it.1 (rule_for it) arguments place code is passes
+    go false _ _ _ _ passes is = room-says it.1 (rule_for it) arguments place code is passes
+
+-- ## Two rows with one number
+
+-- At a place of the arguments: the word that it is read of, whether it says only if that is null, whether the word is a
+-- `u32`, and the number that the row needs.
+abbrev pub Tag : Type 0
+Tag = ℕ × Bool × Bool × ℕ
+
+abbrev pub is_narrow : Option Kind → Bool
+is_narrow (some narrow) = true
+is_narrow _ = false
+
+abbrev pub tag_by : List Kind → Option (ℕ × Bool) → Option ℕ → Option Tag
+tag_by kinds (some from) (some code) = some (from.0, from.1, is_narrow (get_elem? kinds from.0), code)
+tag_by _ _ _ = none
+
+abbrev pub tag_at : (place : ℕ) → Row → Option Tag
+tag_at place r = let kinds = kinds_of (meant_by r) in tag_by kinds (source kinds place 0) (needs (entry_for r) place)
+
+-- ARM64's number, whether no operand is a path, and the first four places.
+abbrev pub Digest : Type 0
+Digest = ℕ × Bool × Option Tag × Option Tag × Option Tag × Option Tag
+
+unfoldable pub digest : Row → Digest
+digest r =
+    (r.number, not (any is_path (kinds_of (meant_by r))), tag_at 0 r, tag_at 1 r, tag_at 2 r, tag_at 3 r)
+
+abbrev pub same_bool : Bool → Bool → Bool
+same_bool true other = other
+same_bool false other = not other
+
+-- The later row's number, seen as the first row sees it, isn't what the first needs.
+abbrev pub differ : Option Tag → Option Tag → Bool
+differ (some (index, is_mark, narrow_there, code)) (some (own_index, own_mark, own_narrow, own_code)) =
+    eqb index own_index && same_bool narrow_there own_narrow && not own_mark && not (eqb (seen is_mark own_code) code)
+differ _ _ = false
+
+abbrev pub tells : Digest → Digest → Bool
+tells first later =
+    first.1 && (differ first.2 later.2 || differ first.3 later.3 || differ first.4 later.4 || differ first.5 later.5)
+
+abbrev pub is_apart : Digest → Digest → Bool
+is_apart first later = not (eqb first.0 later.0) || tells first later
+
+unfoldable pub are_apart : List Digest → Bool
+are_apart [] = true
+are_apart (first ∷ rest) = all (is_apart first) rest && are_apart rest

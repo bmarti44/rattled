@@ -1,0 +1,489 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **For each row of the table, a call's words ask for what MIR's request stands for.** `Asking.antt` and `Rewriting.antt`
+-- have what the process does with those words.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxCalls.Table use Row, rows
+from MacosProcess.Calls use typed
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌≤◌
+from Rattle.linux_kernel.specs.Kernel use service_of_call
+from Rattle.linux_kernel.specs.Lemmas.Digests use rows-apart
+from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, listed-among, mapped
+from Rattle.linux_kernel.specs.Lemmas.Giving use
+    HoldsOperands, Shown, by_bool, gives, is_checked, no_footprint, no_forms, ranges_of, show_all, shown_of,
+    was_checked
+from Rattle.linux_kernel.specs.Lemmas.Knowing use Known, entry_for, known, meant_by
+from Rattle.linux_kernel.specs.Lemmas.Rows use each-right, is-listed, is_right, same-number
+from Rattle.linux_kernel.specs.Lemmas.Telling use
+    Digest, Tag, are_apart, argument-from, differ, digest, is_apart, is_narrow, needs, needs-so, same_bool, seen, source,
+    tag_at, tag_by, tells
+from Rattle.linux_kernel.specs.Services use Code, argument, own_service
+from Rattle.linux_kernel.specs.Shown use as_transfer, is_path
+from Rattle.linux_kernel.specs.Transfers use
+    allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, shown_by, transfer_asked
+from RattleCallTable.Abi.Sysno use number
+from RattleDenotation.Platform use Footprint, SystemCall
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Bytes as MirBytes
+from RattleLanguage.Options use all, any, bind, only_if
+from RattleLanguage.Value use Value
+from RattleLinux.Proofs use call_of, call_table, kinds_of
+from RattleLinux.SystemCalls use Entry, address_at, kinds_named, may_take, meaning
+from RattleLinux.Translation use Kind, add_operands, call_with, has_forms, keeps_apart
+from RattleMemory.Memory use Memory
+from RattleThreads.Kernel use Service, Transfer, finds_transfer, sent_from
+from RattleThreads.Machine use code_bytes
+from RattleThreads.Stubs use AllShared, transfer_of
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- x86-64 Linux's number for the row's call, by which the runtime has the words.
+abbrev pub number_of : Row → ℕ
+number_of r = number (meant_by r).call
+
+abbrev kinds_for : Row → List Kind
+kinds_for r = kinds_of (meant_by r)
+
+-- ## Tests
+
+both-true : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both-true = (and-eq-true_iff _ _).0
+
+one-true : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one-true true _ _ = inl refl
+one-true false _ is = inr is
+
+not-true : (a : Bool) → not a ≡ true → a ≡ false
+not-true true never = absurd (false≢true never)
+not-true false _ = refl
+
+after-not : (a : Bool) {b : Bool} → not a || b ≡ true → a ≡ true → b ≡ true
+after-not true is _ = is
+after-not false _ never = absurd (false≢true never)
+
+same-bools : (a b : Bool) → same_bool a b ≡ true → a ≡ b
+same-bools true true _ = refl
+same-bools true false never = absurd (false≢true never)
+same-bools false false _ = refl
+same-bools false true never = absurd (false≢true never)
+
+in-all : (test : Row → Bool) (list : List Row) (n : ℕ) (r : Row) → get_elem? list n ≡ some r → all test list ≡ true
+    → test r ≡ true
+in-all _ [] _ r never _ = absurd (none-ne-some r never)
+in-all test (first ∷ _) zero r found every =
+    subst (λ it. test it ≡ true) (some-injective first r found) (both-true every).0
+in-all test (_ ∷ rest) (suc n) r found every = in-all test rest n r found (both-true every).1
+
+in-any : (test : Row → Bool) (list : List Row) (n : ℕ) (r : Row) → get_elem? list n ≡ some r → test r ≡ true
+    → any test list ≡ true
+in-any _ [] _ r never _ = absurd (none-ne-some r never)
+in-any test (first ∷ rest) zero r found is =
+    ap (λ here. here || any test rest) (subst (λ it. test it ≡ true) (sym (some-injective first r found)) is)
+in-any test (first ∷ rest) (suc n) r found is =
+    by_bool (test first) (λ here. ap (λ is_so. is_so || any test rest) here)
+      λ not_here. ap (λ here. here || any test rest) not_here ∙ in-any test rest n r found is
+
+in-digests : (test : Digest → Bool) (list : List Row) (n : ℕ) (r : Row) → get_elem? list n ≡ some r
+    → all test (map digest list) ≡ true
+    → test (digest r) ≡ true
+in-digests _ [] _ r never _ = absurd (none-ne-some r never)
+in-digests test (first ∷ _) zero r found every =
+    subst (λ it. test (digest it) ≡ true) (some-injective first r found) (both-true every).0
+in-digests test (_ ∷ rest) (suc n) r found every = in-digests test rest n r found (both-true every).1
+
+-- ## What the model's functions are for a row
+
+mod _ (r : Row) (knows : Known r) where
+  shown-is : (s : Registers) (bytes : Bytes)
+      → shown_by r s bytes ≡ show_all 0 (kinds_for r) (typed (kinds_for r) (argument s)) bytes
+  shown-is s bytes = ap (λ kinds. show_all 0 kinds (typed kinds (argument s)) bytes) knows.has_kinds
+
+  numbers-are : (arguments : List ℕ) → has_its_numbers r arguments ≡ may_take (entry_for r) arguments
+  numbers-are arguments =
+      ap (λ (found : Option Entry). elim found as (λ _. Bool) [ some it ↦ may_take it arguments | none ↦ false ])
+        knows.has_entry
+
+  abbrev accepts-by : (sent : List (List ℕ)) → Option SystemCall → Bool
+  accepts-by sent found = elim found [ some call ↦ call.accepts sent | none ↦ false ]
+
+  allowed-is : (bytes : Bytes) (it : Shown)
+      → allows r bytes it
+        ≡ ((call_of (meant_by r)).accepts (sent_from bytes (as_transfer r.name it))
+          && keeps_apart (kinds_for r) it.filled)
+  allowed-is bytes it =
+      let sent = sent_from bytes (as_transfer r.name it) in
+      ap (λ accepted. accepted && keeps_apart (kinds_named r.name) it.filled)
+        (by-meaning sent (entry_of r) ∙ ap (accepts-by sent) knows.has_meaning)
+      ∙ ap (λ kinds. (call_of (meant_by r)).accepts sent && keeps_apart kinds it.filled) knows.has_kinds
+    where
+      by-meaning : (sent : List (List ℕ)) (found : Option Entry)
+          → elim found as (λ _. Bool) [
+              | some entry ↦ elim (meaning entry) [ some call ↦ call.accepts sent | none ↦ false ]
+              | none ↦ false
+            ]
+            ≡ accepts-by sent (bind found meaning)
+      by-meaning _ (some _) = refl
+      by-meaning _ none = refl
+
+  is-for-itself : is_for (number_of r) r ≡ true
+  is-for-itself =
+      ap (λ (found : Option Entry). elim found as (λ _. Bool) [
+        | some it ↦ eqb (number it.1) (number_of r)
+        | none ↦ false
+      ]) knows.has_entry
+      ∙ (eqb-eq-true_iff _ _).1 refl
+
+-- ## A row's own request
+
+mod _ (r : Row) (knows : Known r) (operands : List Value) (header list : MirBytes) (it : Footprint)
+    (asked : (call_of (meant_by r)).footprint header list operands ≡ some it) where
+  abbrev its_kinds : List Kind
+  its_kinds = kinds_for r
+
+  abbrev fits_all : Footprint → Bool
+  fits_all own = keeps_apart its_kinds (ranges_of own.filled) && may_take (entry_for r) own.arguments
+
+  abbrev its_call : SystemCall
+  its_call = call_with (may_take (entry_for r)) (meant_by r).result its_kinds
+
+  -- MIR adds up the operands, and then checks what they give.
+  pub checked :
+      (add_operands operands (length (kinds_of (meant_by r))) (kinds_of (meant_by r)) operands no_footprint ≡ some it)
+      × (keeps_apart (kinds_of (meant_by r)) (ranges_of it.filled) && may_take (entry_for r) it.arguments ≡ true)
+  checked =
+      was_checked fits_all it (add_operands operands (length its_kinds) its_kinds operands no_footprint)
+        (ap (λ is_joined. cond is_joined (its_call.footprint header list operands) none)
+            (sym (knows.is_joined_too (address_at operands)))
+          ∙ asked)
+
+mod _ (r : Row) (knows : Known r) (memory : Memory) (operands : List Value) (s : Registers)
+    (header list : MirBytes) (it : Footprint) (holds : HoldsOperands memory (argument s) operands)
+    (asked : (call_of (meant_by r)).footprint header list operands ≡ some it) where
+  own-request :
+      AllShared memory it.sent
+      × AllShared memory it.filled
+      × ((bytes : Bytes)
+          → has_forms (kinds_for r) (sent_from bytes (transfer_of r.name it)) ≡ true
+          → show_all 0 (kinds_for r) (typed (kinds_for r) (argument s)) bytes ≡ some (shown_of it))
+      × (may_take (entry_for r) it.arguments ≡ true)
+      × (keeps_apart (kinds_for r) (ranges_of it.filled) ≡ true)
+  own-request =
+      let (added, tested) = checked r knows operands header list it asked in
+      let (apart, has_numbers) = both-true tested in
+      let given =
+        gives memory operands (argument s) (kinds_for r) holds (kinds_for r) operands 0 (length (kinds_for r)) no_footprint it
+          (λ j k same. let at : k ≡ j = omega same in ap (get_elem? operands) at)
+          (λ j k same. let at : k ≡ j = omega same in ap (get_elem? (kinds_for r)) at) knows.fits added in
+      let is_own : given.own ≡ it = given.is_last in
+      let shared = subst (λ own. AllShared memory own.sent × AllShared memory own.filled) is_own given.shared in
+      (shared.0, shared.1,
+        λ bytes formed.
+          let own_formed =
+            subst (λ own. has_forms (kinds_for r) (sent_from bytes (transfer_of "" own)) ≡ true) (sym is_own) formed in
+          given.shows (λ k is_one. given.counts k k omega is_one) bytes own_formed
+          ∙ ap (λ own. some (shown_of own)) is_own,
+        has_numbers, apart)
+
+-- ## The rows before it
+
+typed-is : (kinds : List Kind) (word : ℕ → ℕ) (index : ℕ)
+    → typed kinds word index ≡ cond (is_narrow (get_elem? kinds index)) (word index % 2 ^ 32) (word index)
+typed-is kinds word index = go (get_elem? kinds index)
+  where
+    go : (kind : Option Kind)
+        → elim kind as (λ _. ℕ) [ some Kind.narrow ↦ word index % 2 ^ 32 | _ ↦ word index ]
+          ≡ cond (is_narrow kind) (word index % 2 ^ 32) (word index)
+    go none = refl
+    go (some Kind.narrow) = refl
+    go (some Kind.wide) = refl
+    go (some Kind.path) = refl
+    go (some (Kind.input _ _)) = refl
+    go (some (Kind.output _ _)) = refl
+    go (some (Kind.updated _ _)) = refl
+    go (some Kind.unknown) = refl
+
+record Differ (kinds own_kinds : List Kind) (from own_from : Option (ℕ × Bool)) (code own_code : Option ℕ)
+    : Type 0 where
+  first : ℕ × Bool
+  own : ℕ × Bool
+  first_code : ℕ
+  later_code : ℕ
+  is_first : from ≡ some first
+  is_own : own_from ≡ some own
+  is_code : code ≡ some first_code
+  is_own_code : own_code ≡ some later_code
+  same_word : first.0 ≡ own.0
+  same_width : is_narrow (get_elem? kinds first.0) ≡ is_narrow (get_elem? own_kinds own.0)
+  no_mark : own.1 ≡ false
+  differs : eqb (seen first.1 later_code) first_code ≡ false
+
+they-differ : (kinds own_kinds : List Kind) (from own_from : Option (ℕ × Bool)) (code own_code : Option ℕ)
+    → differ (tag_by kinds from code) (tag_by own_kinds own_from own_code) ≡ true
+    → Differ kinds own_kinds from own_from code own_code
+they-differ kinds own_kinds (some first) (some own) (some code) (some own_code) is =
+    let (all_but_last, last) = both-true is in
+    let (words, unmarked) = both-true all_but_last in
+    let (same, widths) = both-true words in
+    record {
+      first = first;
+      own = own;
+      first_code = code;
+      later_code = own_code;
+      is_first = refl;
+      is_own = refl;
+      is_code = refl;
+      is_own_code = refl;
+      same_word = (eqb-eq-true_iff _ _).0 same;
+      same_width = same-bools _ _ widths;
+      no_mark = not-true _ unmarked;
+      differs = not-true _ last;
+    }
+they-differ _ _ none _ _ _ never = absurd (false≢true never)
+they-differ _ _ (some _) _ none _ never = absurd (false≢true never)
+they-differ _ _ (some _) none (some _) _ never = absurd (false≢true never)
+they-differ _ _ (some _) (some _) (some _) none never = absurd (false≢true never)
+
+mod _ (r : Row) (s : Registers) (bytes : Bytes) (it : Footprint)
+    (is_shown : show_all 0 (kinds_for r) (typed (kinds_for r) (argument s)) bytes ≡ some (shown_of it))
+    (takes : may_take (entry_for r) it.arguments ≡ true) where
+  -- What the row's rule says of a register.
+  register-has : (place code : ℕ) (from : ℕ × Bool) → place ≤ 4
+      → source (kinds_for r) place 0 ≡ some from
+      → needs (entry_for r) place ≡ some code
+      → seen from.1 (typed (kinds_for r) (argument s) from.0) ≡ code
+  register-has place code from few is_from is_code =
+      sym (argument-from (typed (kinds_for r) (argument s)) bytes (kinds_for r) place from (shown_of it) is_from is_shown)
+      ∙ needs-so (entry_for r) it.arguments place code few is_code takes
+
+  mod _ (first : Row) (knows : Known first) (pathless : any is_path (kinds_for first) ≡ false) where
+    refuses-at : (place : ℕ) → place ≤ 4 → differ (tag_at place first) (tag_at place r) ≡ true
+        → (shown : Shown)
+        → shown_by first s bytes ≡ some shown
+        → has_its_numbers first shown.arguments ≡ false
+    refuses-at place few differs shown shows =
+        let it = they-differ (kinds_for first) (kinds_for r)
+          (source (kinds_for first) place 0) (source (kinds_for r) place 0)
+          (needs (entry_for first) place) (needs (entry_for r) place) differs in
+        let word = argument s in
+        let same_typed : typed (kinds_for first) word it.first.0 ≡ typed (kinds_for r) word it.own.0 =
+          typed-is (kinds_for first) word it.first.0
+          ∙ (λ i. cond (it.same_width i) (word (it.same_word i) % 2 ^ 32) (word (it.same_word i)))
+          ∙ sym (typed-is (kinds_for r) word it.own.0) in
+        let later_has : typed (kinds_for r) word it.own.0 ≡ it.later_code =
+          ap (λ is_mark. seen is_mark (typed (kinds_for r) word it.own.0)) (sym it.no_mark)
+          ∙ register-has place it.later_code it.own few it.is_own it.is_own_code in
+        by_bool (has_its_numbers first shown.arguments)
+          (λ passes.
+            let needed : get_or shown.arguments place 0 ≡ it.first_code =
+              needs-so (entry_for first) shown.arguments place it.first_code few it.is_code
+                (sym (numbers-are first knows shown.arguments) ∙ passes) in
+            let there : get_or shown.arguments place 0 ≡ seen it.first.1 it.later_code =
+              argument-from (typed (kinds_for first) word) bytes (kinds_for first) place it.first shown it.is_first
+                (sym (shown-is first knows s bytes) ∙ shows)
+              ∙ ap (seen it.first.1) (same_typed ∙ later_has) in
+            absurd (false≢true (sym it.differs ∙ (eqb-eq-true_iff _ _).1 (sym there ∙ needed))))
+          λ refuses. refuses
+
+    passes-over-by : (found : Option Shown)
+        → ((shown : Shown) → found ≡ some shown → has_its_numbers first shown.arguments ≡ false)
+        → (others : Option Transfer) → choose first bytes found others ≡ others
+    passes-over-by (some shown) refuses others =
+        ap (λ test. cond test (cond (allows first bytes shown) (some (as_transfer first.name shown)) none) others)
+          (refuses shown refl)
+    passes-over-by none _ others =
+        ap (λ test. cond test none others) (ap (any is_path) knows.has_kinds ∙ pathless)
+
+  passes-over : (first : Row) → Known first → tells (digest first) (digest r) ≡ true
+      → (others : Option Transfer) → choose first bytes (shown_by first s bytes) others ≡ others
+  unfolding digest
+  passes-over first knows is others =
+      let (no_path, which) = both-true is in
+      let pathless = not-true _ no_path in
+      let at = λ (place : ℕ) (few : place ≤ 4) (here : differ (tag_at place first) (tag_at place r) ≡ true).
+        passes-over-by first knows pathless (shown_by first s bytes) (refuses-at first knows pathless place few here)
+          others in
+      elim (one-true _ _ which) [
+        | inl one ↦ elim (one-true _ _ one) [
+          | inl one ↦ elim (one-true _ _ one) [
+            | inl here ↦ at 0 omega here
+            | inr here ↦ at 1 omega here
+          ]
+          | inr here ↦ at 2 omega here
+        ]
+        | inr here ↦ at 3 omega here
+      ]
+
+  mod _ (knows : Known r) (right : is_right r ≡ true)
+      (accepted : (call_of (meant_by r)).accepts (sent_from bytes (transfer_of r.name it)) ≡ true)
+      (apart : keeps_apart (kinds_for r) (ranges_of it.filled) ≡ true) where
+    chosen : (others : Option Transfer) → choose r bytes (shown_by r s bytes) others ≡ some (transfer_of r.name it)
+    chosen others =
+        ap (λ found. choose r bytes found others) (shown-is r knows s bytes ∙ is_shown)
+        ∙ ap (λ test. cond test (cond (allows r bytes (shown_of it)) (some (transfer_of r.name it)) none) others)
+            (numbers-are r knows it.arguments ∙ takes)
+        ∙ ap (λ test. cond test (some (transfer_of r.name it)) none)
+            (allowed-is r knows bytes (shown_of it) ∙ (and-eq-true_iff _ _).1 (accepted, apart))
+
+    abbrev by-turn : Row → (is_its : Bool) → (others : Option Transfer) → Option Transfer
+    by-turn first is_its others = cond is_its (choose first bytes (shown_by first s bytes) others) others
+
+    at-place : (list : List Row) (n : ℕ) → get_elem? list n ≡ some r
+        → ((k : ℕ) (own : Row) → get_elem? list k ≡ some own → Known own × (is_right own ≡ true))
+        → are_apart (map digest list) ≡ true
+        → asks_in list (number_of r) s bytes ≡ some (transfer_of r.name it)
+    unfolding asks_in are_apart digest
+    at-place [] _ never _ _ = absurd (none-ne-some r never)
+    at-place (first ∷ rest) zero found _ _ =
+        let others = asks_in rest (number_of r) s bytes in
+        ap (λ (row : Row). by-turn row (is_for (number_of r) row) others) (some-injective first r found)
+        ∙ ap (λ is_its. by-turn r is_its others) (is-for-itself r knows)
+        ∙ chosen others
+    at-place (first ∷ rest) (suc n) found each is_apart_list =
+        let (first_apart, rest_apart) = both-true is_apart_list in
+        let others = asks_in rest (number_of r) s bytes in
+        let (knows_first, right_first) = each 0 first refl in
+        let later = at-place rest n found (λ k own is_there. each (suc k) own is_there) rest_apart in
+        by_bool (is_for (number_of r) first)
+          (λ is_its.
+            let one_number : eqb first.number r.number ≡ true =
+              (eqb-eq-true_iff _ _).1
+                (sym (same-number (number_of r) first right_first is_its)
+                  ∙ same-number (number_of r) r right (is-for-itself r knows)) in
+            let tells_them = after-not (eqb first.number r.number)
+              (in-digests (is_apart (digest first)) rest n r found first_apart) one_number in
+            ap (λ is_its. by-turn first is_its others) is_its ∙ passes-over first knows_first tells_them others ∙ later)
+          λ is_not. ap (λ is_its. by-turn first is_its others) is_not ∙ later
+
+-- ## Every row
+
+pub record AsksAsMir (r : Row) (memory : Memory) (s : Registers) (it : Footprint) : Type 0 where
+  pub shares : AllShared memory it.sent × AllShared memory it.filled
+  -- These words ask for a transfer, whatever memory holds.
+  pub serves : (image : Image)
+      → service_of_call image (number_of r) s ≡ some (finds_transfer (transfer_asked (number_of r) s))
+  -- And it is the one that MIR says, if memory holds what the call accepts.
+  pub finds : (bytes : Bytes)
+      → (call_of (meant_by r)).accepts (sent_from bytes (transfer_of r.name it)) ≡ true
+      → transfer_asked (number_of r) s bytes ≡ some (transfer_of r.name it)
+
+-- These numbers are for the runtime's own calls.
+abbrev is_the_runtimes : (wanted : ℕ) → Bool
+is_the_runtimes n =
+    eqb n 9 || eqb n 11 || eqb n 13 || eqb n 24 || eqb n 25 || eqb n 28 || eqb n 97 || eqb n 99 || eqb n 202
+    || eqb n 231 || eqb n 328
+
+abbrev takes_zero_first : Option Tag → Bool
+takes_zero_first (some (index, is_mark, is_u32, code)) = eqb index 0 && not is_mark && is_u32 && eqb code 0
+takes_zero_first none = false
+
+-- `rt_sigprocmask` is the only call that the program and the runtime both make, and the program's has another operation.
+abbrev is_the_programs : Row → Bool
+is_the_programs r =
+    not (is_the_runtimes (number_of r))
+    && (not (eqb (number_of r) 14) || (not (any is_checked (kinds_for r)) && takes_zero_first (tag_at 0 r)))
+
+each-is-the-programs : all is_the_programs rows ≡ true
+unfolding call_table source
+each-is-the-programs = refl
+
+none-of : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+none-of false _ is = (refl, is)
+none-of true _ never = absurd (false≢true (sym never))
+
+isnt-owned : (code : Code) (s : Registers) (wanted : ℕ) → is_the_runtimes wanted ≡ false
+    → (eqb wanted 14 && eqb (argument s 0) 3) ≡ false
+    → own_service s code wanted ≡ none
+isnt-owned code s wanted is probe =
+    let u11 = eqb wanted 9 || eqb wanted 11 in
+    let u13 = u11 || eqb wanted 13 in
+    let u24 = u13 || eqb wanted 24 in
+    let u25 = u24 || eqb wanted 25 in
+    let u28 = u25 || eqb wanted 28 in
+    let u97 = u28 || eqb wanted 97 in
+    let u99 = u97 || eqb wanted 99 in
+    let u202 = u99 || eqb wanted 202 in
+    let u231 = u202 || eqb wanted 231 in
+    let (is, n328) = none-of u231 (eqb wanted 328) is in
+    let (is, n231) = none-of u202 (eqb wanted 231) is in
+    let (is, n202) = none-of u99 (eqb wanted 202) is in
+    let (is, n99) = none-of u97 (eqb wanted 99) is in
+    let (is, n97) = none-of u28 (eqb wanted 97) is in
+    let (is, n28) = none-of u25 (eqb wanted 28) is in
+    let (is, n25) = none-of u24 (eqb wanted 25) is in
+    let (is, n24) = none-of u13 (eqb wanted 24) is in
+    let (is, n13) = none-of u11 (eqb wanted 13) is in
+    let (n9, n11) = none-of (eqb wanted 9) (eqb wanted 11) is in
+    rw (n9, n11, n13, probe, n24, n25, n28, n97, n99, n202, n231, n328) refl
+
+zero-first : (kinds : List Kind) (from : Option (ℕ × Bool)) (code : Option ℕ)
+    → takes_zero_first (tag_by kinds from code) ≡ true
+    → (from ≡ some (0, false)) × (is_narrow (get_elem? kinds 0) ≡ true) × (code ≡ some 0)
+zero-first kinds (some (index, is_mark)) (some code) is =
+    let (but_code, no_code) = both-true is in
+    let (first_two, is_u32) = both-true but_code in
+    let (at_zero, unmarked) = both-true first_two in
+    let place : index ≡ 0 = (eqb-eq-true_iff _ _).0 at_zero in
+    ((λ i. some (place i, not-true is_mark unmarked i)),
+      subst (λ at. is_narrow (get_elem? kinds at) ≡ true) place is_u32, ap some ((eqb-eq-true_iff _ _).0 no_code))
+zero-first _ none _ never = absurd (false≢true never)
+zero-first _ (some _) none never = absurd (false≢true never)
+
+-- The runtime has words for each row's call.
+pub is-mapped : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r → is_among (number_of r) mapped ≡ true
+is-mapped n r found =
+    listed-among (number_of r) (
+      is-listed (number_of r) rows each-right
+        (in-any (is_for (number_of r)) rows n r found (is-for-itself r (known n r found))))
+
+pub asks-as-mir : (n : ℕ) (r : Row) → get_elem? rows n ≡ some r
+    → (memory : Memory) (operands : List Value) (s : Registers) (header list : MirBytes) (it : Footprint)
+    → HoldsOperands memory (argument s) operands
+    → (call_of (meant_by r)).footprint header list operands ≡ some it
+    → AsksAsMir r memory s it
+asks-as-mir n r found memory operands s header list it holds asked =
+    let knows = known n r found in
+    let right = λ (k : ℕ) (own : Row) (is_there : get_elem? rows k ≡ some own).
+      in-all is_right rows k own is_there each-right in
+    let own = own-request r knows memory operands s header list it holds asked in
+    let (not_theirs, or_zero) = both-true (in-all is_the_programs rows n r found each-is-the-programs) in
+    let isnt_probe : (eqb (number_of r) 14 && eqb (argument s 0) 3) ≡ false =
+      by_bool (eqb (number_of r) 14)
+        (λ is_14.
+          let (unchecked, has_zero) = both-true (after-not (eqb (number_of r) 14) or_zero is_14) in
+          let (is_from, is_u32, is_code) =
+            zero-first (kinds_for r) (source (kinds_for r) 0 0) (needs (entry_for r) 0) has_zero in
+          let bytes : Bytes = λ _. 0 in
+          let shown = own.2 bytes (no_forms (kinds_for r) (sent_from bytes (transfer_of r.name it)) unchecked) in
+          let is_zero : argument s 0 % 2 ^ 32 ≡ 0 =
+            ap (λ narrow. cond narrow (argument s 0 % 2 ^ 32) (argument s 0)) (sym is_u32)
+            ∙ sym (typed-is (kinds_for r) (argument s) 0)
+            ∙ register-has r s bytes it shown own.3 0 0 (0, false) omega is_from is_code in
+          ap (λ test. test && eqb (argument s 0) 3) is_14
+          ∙ by_bool (eqb (argument s 0) 3)
+              (λ is_three.
+                let never : argument s 0 ≡ 3 = (eqb-eq-true_iff _ _).0 is_three in
+                absurd (omega (is_zero, never)))
+              λ is_not. is_not)
+        λ is_not. ap (λ test. test && eqb (argument s 0) 3) is_not in
+    record {
+      shares = (own.0, own.1);
+      serves = λ image.
+          ap (λ (found : Option (Option Service)). elim found [
+              | some service ↦ service
+              | none ↦
+                  only_if (has_row (number_of r)) (finds_transfer (transfer_asked (number_of r) s))
+            ]) (isnt-owned (code_bytes image) s (number_of r) (not-true _ not_theirs) isnt_probe)
+          ∙ ap (λ test. only_if test (finds_transfer (transfer_asked (number_of r) s)))
+              (in-any (is_for (number_of r)) rows n r found (is-for-itself r knows));
+      finds = λ bytes accepted.
+          at-place r s bytes it (own.2 bytes (both-true accepted).1) own.3 knows (right n r found) accepted own.4 rows n
+            found (λ k own is_there. (known k own is_there, right k own is_there)) rows-apart;
+    }

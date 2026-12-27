@@ -1,0 +1,242 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **What the routine of a row passes to its request.** It clears the upper half of each argument that is 32 bits wide, and
+-- the rest it passes as it came. `asks-with` has `asks-as-mir` for those words.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+from LinuxCalls.Table use Row, rows
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.linux_kernel.specs.Kernel use service_of_call
+from Rattle.linux_kernel.specs.Lemmas.Deriving use AsksAsMir, asks-as-mir, checked, number_of
+from Rattle.linux_kernel.specs.Lemmas.Giving use HoldsOperands, IsHeldAs, by_bool
+from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known, meant_by
+from Rattle.linux_kernel.specs.Lemmas.Telling use is_narrow
+from Rattle.linux_kernel.specs.Services use argument
+from Rattle.linux_kernel.specs.Transfers use choose, is_for, shown_by, transfer_asked
+unfoldable pub from Rattle.linux_kernel.specs.Transfers use asks_in
+from RattleDenotation.Platform use Footprint
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes as MirBytes
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use u32
+from RattleLanguage.Value use Value, int
+from RattleLinux.Proofs use call_of, kinds_of
+from RattleLinux.Row use narrow_bits
+from RattleLinux.Translation use Kind, add_operands, input, narrow, output, path, updated, wide
+from RattleMemory.Memory use Memory
+from RattleThreads.Kernel use Transfer, finds_transfer
+from native.Bool use eqb
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## An argument of 32 bits
+
+mod _ (operands : List Value) where
+  the-rest : (t : ℕ) (kinds : List Kind) (values : List Value) (now : Option Footprint) {last : Footprint}
+      → bind now (add_operands operands t kinds values) ≡ some last
+      → (t : ℕ) × (now : Footprint) × (add_operands operands t kinds values now ≡ some last)
+  the-rest _ _ _ none {last} never = absurd (none-ne-some last never)
+  the-rest t _ _ (some now) found = (t, now, found)
+
+  -- The operands after the first add up too.
+  after-one : (s : ℕ) (kind : Kind) (kinds : List Kind) (first : Value) (values : List Value) (before last : Footprint)
+      → add_operands operands s (kind ∷ kinds) (first ∷ values) before ≡ some last
+      → (t : ℕ) × (now : Footprint) × (add_operands operands t kinds values now ≡ some last)
+  after-one s path kinds _ values _ _ found = the-rest (suc s) kinds values _ found
+  after-one s narrow kinds _ values _ _ found = the-rest s kinds values _ found
+  after-one s wide kinds _ values _ _ found = the-rest s kinds values _ found
+  after-one s (input _ _) kinds _ values _ _ found = the-rest s kinds values _ found
+  after-one s (output _ _) kinds _ values _ _ found = the-rest s kinds values _ found
+  after-one s (updated _ _) kinds _ values _ _ found = the-rest s kinds values _ found
+  after-one _ Kind.unknown _ _ _ _ last never = absurd (none-ne-some last never)
+
+  first-is-u32 : (s : ℕ) (kinds : List Kind) (first : Value) (values : List Value) (before last : Footprint)
+      → add_operands operands s (narrow ∷ kinds) (first ∷ values) before ≡ some last
+      → (n : ℕ) × (first ≡ int u32 (pos n))
+  first-is-u32 _ _ (int u32 (pos n)) _ _ _ _ = (n, refl)
+  first-is-u32 _ _ _ _ _ _ never = cc only never
+
+  -- MIR takes nothing but a `u32` there.
+  is-u32 : (s : ℕ) (kinds : List Kind) (values : List Value) (before last : Footprint)
+      → add_operands operands s kinds values before ≡ some last
+      → (k : ℕ) (it : Value) → get_elem? kinds k ≡ some narrow → get_elem? values k ≡ some it
+      → (n : ℕ) × (it ≡ int u32 (pos n))
+  is-u32 _ [] _ _ _ _ _ _ never _ = absurd (none-ne-some narrow never)
+  is-u32 _ (_ ∷ _) [] _ _ _ _ it _ never = absurd (none-ne-some it never)
+  is-u32 s (kind ∷ kinds) (first ∷ values) before last found zero it is_kind is_there =
+      let own = subst (λ kind. add_operands operands s (kind ∷ kinds) (first ∷ values) before ≡ some last)
+        (some-injective kind narrow is_kind) found in
+      let (n, is) = first-is-u32 s kinds first values before last own in
+      (n, sym (some-injective first it is_there) ∙ is)
+  is-u32 s (kind ∷ kinds) (first ∷ values) before last found (suc k) it is_kind is_there =
+      let (t, now, rest) = after-one s kind kinds first values before last found in
+      is-u32 t kinds values now last rest k it is_kind is_there
+
+-- ## The words
+
+abbrev pub bits_of : Row → ℕ
+bits_of r = narrow_bits (meant_by r).params
+
+abbrev lowered : (bits word : ℕ) → ℕ
+lowered bits word = cond (eqb (bits % 2) 1) (word % 2 ^ 32) word
+
+abbrev pub passed : (bits : ℕ) (word : ℕ → ℕ) → List ℕ
+passed bits word = [
+  cond (eqb (bits % 2) 1) (word 0 % 2 ^ 32) (word 0),
+  cond (eqb (bits / 2 % 2) 1) (word 1 % 2 ^ 32) (word 1),
+  cond (eqb (bits / 4 % 2) 1) (word 2 % 2 ^ 32) (word 2),
+  cond (eqb (bits / 8 % 2) 1) (word 3 % 2 ^ 32) (word 3),
+  cond (eqb (bits / 16 % 2) 1) (word 4 % 2 ^ 32) (word 4),
+  cond (eqb (bits / 32 % 2) 1) (word 5 % 2 ^ 32) (word 5)
+]
+
+-- Registers with these words where a call has its arguments.
+abbrev pub holding : Registers → (words : List ℕ) → Registers
+holding s words = record s {
+  x = λ n.
+      cond (eqb n 7) (get_or words 0 0) (cond (eqb n 6) (get_or words 1 0) (cond (eqb n 2) (get_or words 2 0) (
+      cond (eqb n 10) (get_or words 3 0) (cond (eqb n 8) (get_or words 4 0) (get_or words 5 0)))));
+}
+
+holds-word : (s : Registers) (words : List ℕ) (k : ℕ) → k < 6
+    → argument (holding s words) k ≡ get_or words k 0 % 2 ^ 64
+holds-word _ _ zero _ = refl
+holds-word _ _ (suc zero) _ = refl
+holds-word _ _ (suc (suc zero)) _ = refl
+holds-word _ _ (suc (suc (suc zero))) _ = refl
+holds-word _ _ (suc (suc (suc (suc zero)))) _ = refl
+holds-word _ _ (suc (suc (suc (suc (suc zero))))) _ = refl
+holds-word _ _ (suc (suc (suc (suc (suc (suc _)))))) few = absurd (omega few)
+
+-- A request's registers with those words are as good as these.
+pub same-arguments : (s other : Registers) (words : List ℕ)
+    → ((k : ℕ) → k < 6 → argument s k ≡ get_or words k 0)
+    → argument s ≡ argument (holding other words)
+same-arguments s other words has = fun_ext each
+  where
+    is-a-word : (k : ℕ) → argument s k % 2 ^ 64 ≡ argument s k
+    is-a-word _ = omega
+
+    few-of : (k : ℕ) → k < 6 → argument s k ≡ argument (holding other words) k
+    few-of k few = sym (is-a-word k) ∙ ap (λ word. word % 2 ^ 64) (has k few) ∙ sym (holds-word other words k few)
+
+    each : (k : ℕ) → argument s k ≡ argument (holding other words) k
+    each zero = few-of 0 omega
+    each (suc zero) = few-of 1 omega
+    each (suc (suc zero)) = few-of 2 omega
+    each (suc (suc (suc zero))) = few-of 3 omega
+    each (suc (suc (suc (suc zero)))) = few-of 4 omega
+    each (suc (suc (suc (suc (suc _))))) = few-of 5 omega
+
+asks-the-same : (s t : Registers) → argument s ≡ argument t → (list : List Row) (wanted : ℕ) (bytes : Bytes)
+    → asks_in list wanted s bytes ≡ asks_in list wanted t bytes
+unfolding asks_in
+asks-the-same _ _ _ [] _ _ = refl
+asks-the-same s t same (r ∷ rest) wanted bytes =
+    let shown : shown_by r s bytes ≡ shown_by r t bytes = by-arguments r same in
+    ap (λ (others : Option Transfer). cond (is_for wanted r) (choose r bytes (shown_by r s bytes) others) others)
+      (asks-the-same s t same rest wanted bytes)
+    ∙ ap (λ found. cond (is_for wanted r) (choose r bytes found (asks_in rest wanted t bytes)) (asks_in rest wanted t bytes))
+        shown
+  where
+    by-arguments : (r : Row) → argument s ≡ argument t → shown_by r s bytes ≡ shown_by r t bytes
+    by-arguments r same = grind_qf only same
+
+same-transfer : (s t : Registers) → argument s ≡ argument t → (wanted : ℕ)
+    → transfer_asked wanted s ≡ transfer_asked wanted t
+same-transfer s t same wanted = fun_ext (asks-the-same s t same rows wanted)
+
+-- ## Which are cleared
+
+abbrev has_bits : Row → List Bool
+has_bits r =
+    let bits = bits_of r in
+    [
+      eqb (bits % 2) 1, eqb (bits / 2 % 2) 1, eqb (bits / 4 % 2) 1, eqb (bits / 8 % 2) 1, eqb (bits / 16 % 2) 1,
+      eqb (bits / 32 % 2) 1
+    ]
+
+abbrev has_narrow : Row → List Bool
+has_narrow r =
+    let kinds = kinds_of (meant_by r) in
+    [
+      is_narrow (get_elem? kinds 0), is_narrow (get_elem? kinds 1), is_narrow (get_elem? kinds 2),
+      is_narrow (get_elem? kinds 3), is_narrow (get_elem? kinds 4), is_narrow (get_elem? kinds 5)
+    ]
+
+each-bit : map has_bits rows ≡ map has_narrow rows
+each-bit = refl
+
+mod _ (n : ℕ) (r : Row) (is_row : get_elem? rows n ≡ some r) where
+  -- The argument is cleared just if it is 32 bits wide.
+  by-width : (word : ℕ → ℕ) (k : ℕ) → k < 6
+      → get_or (passed (bits_of r) word) k 0
+        ≡ cond (is_narrow (get_elem? (kinds_of (meant_by r)) k)) (word k % 2 ^ 32) (word k)
+  by-width word k few =
+      let same = at-each has_bits has_narrow rows each-bit n r is_row in
+      elim k as (λ k. k < 6
+        → get_or (passed (bits_of r) word) k 0
+          ≡ cond (is_narrow (get_elem? (kinds_of (meant_by r)) k)) (word k % 2 ^ 32) (word k)) [
+        | zero ↦ λ _. ap (λ bits. cond (get_or bits 0 false) (word 0 % 2 ^ 32) (word 0)) same
+        | suc zero ↦ λ _. ap (λ bits. cond (get_or bits 1 false) (word 1 % 2 ^ 32) (word 1)) same
+        | suc (suc zero) ↦ λ _. ap (λ bits. cond (get_or bits 2 false) (word 2 % 2 ^ 32) (word 2)) same
+        | suc (suc (suc zero)) ↦ λ _. ap (λ bits. cond (get_or bits 3 false) (word 3 % 2 ^ 32) (word 3)) same
+        | suc (suc (suc (suc zero))) ↦ λ _. ap (λ bits. cond (get_or bits 4 false) (word 4 % 2 ^ 32) (word 4)) same
+        | suc (suc (suc (suc (suc zero)))) ↦ λ _. ap (λ bits. cond (get_or bits 5 false) (word 5 % 2 ^ 32) (word 5)) same
+        | suc (suc (suc (suc (suc (suc _))))) ↦ λ never. absurd (omega never)
+      ] few
+
+  is-some-narrow : (kind : Option Kind) → is_narrow kind ≡ true → kind ≡ some narrow
+  is-some-narrow (some narrow) _ = refl
+  is-some-narrow _ never = cc only never
+
+  -- `word` has the arguments as the routine got them, and `s` is any state but for them.
+  mod _ (memory : Memory) (operands : List Value) (word : ℕ → ℕ) (s : Registers) (header list : MirBytes) (it : Footprint)
+      (holds : HoldsOperands memory word operands) (are_words : (k : ℕ) → word k < 2 ^ 64)
+      (asked : (call_of (meant_by r)).footprint header list operands ≡ some it) where
+    abbrev at_request : Registers
+    at_request = holding s (passed (bits_of r) word)
+
+    still-holds : HoldsOperands memory (argument at_request) operands
+    still-holds k value few is_there =
+        let kinds = kinds_of (meant_by r) in
+        let added = (checked r (known n r is_row) operands header list it asked).0 in
+        let in_register : argument at_request k
+            ≡ cond (is_narrow (get_elem? kinds k)) (word k % 2 ^ 32) (word k) % 2 ^ 64 =
+          holds-word s (passed (bits_of r) word) k few ∙ ap (λ word. word % 2 ^ 64) (by-width word k few) in
+        by_bool (is_narrow (get_elem? kinds k))
+          (λ is_one.
+            let (value_is, same) = is-u32 operands (length kinds) kinds operands _ it added k value
+              (is-some-narrow (get_elem? kinds k) is_one) is_there in
+            let has : word k % 2 ^ 32 ≡ value_is =
+              subst (λ value. IsHeldAs memory (word k) value) same (holds k value few is_there) in
+            let cleared : argument at_request k ≡ word k % 2 ^ 32 % 2 ^ 64 =
+              in_register ∙ ap (λ test. cond test (word k % 2 ^ 32) (word k) % 2 ^ 64) is_one in
+            subst (λ value. IsHeldAs memory (argument at_request k) value) (sym same) (omega only (has, cleared)))
+          λ is_not.
+            let whole : argument at_request k ≡ word k =
+              in_register ∙ ap (λ test. cond test (word k % 2 ^ 32) (word k) % 2 ^ 64) is_not
+              ∙ small (word k) (are_words k) in
+            subst (λ word. IsHeldAs memory word value) (sym whole) (holds k value few is_there)
+      where
+        small : (word : ℕ) → word < 2 ^ 64 → word % 2 ^ 64 ≡ word
+        small _ fits = omega fits
+
+    -- **MIR's request, by what the routine passes.**
+    pub asks-with : AsksAsMir r memory at_request it
+    asks-with = asks-as-mir n r is_row memory operands at_request header list it still-holds asked
+
+    -- And a request with those arguments is for it.
+    pub serves-with : (image : Image) (now : Registers) → argument now ≡ argument at_request
+        → service_of_call image (number_of r) now ≡ some (finds_transfer (transfer_asked (number_of r) at_request))
+    serves-with image now same =
+        let holds_now : HoldsOperands memory (argument now) operands =
+          subst (λ (words : ℕ → ℕ). HoldsOperands memory words operands) (sym same) still-holds in
+        (asks-as-mir n r is_row memory operands now header list it holds_now asked).serves image
+        ∙ ap (λ find. some (finds_transfer find)) (same-transfer now at_request same (number_of r))
