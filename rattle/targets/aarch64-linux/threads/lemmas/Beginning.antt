@@ -1,0 +1,116 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The two match at the process's first instruction:** `StartsMatching`.
+--
+-- What the first thread's view and the machine agree on is `aarch64-linux/join`'s `starts-agreeing`. No store waits, so each
+-- thread sees the same memory. All others are absent (`Absent`).
+
+from LinuxProcess.Loading use File, Launch
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Doing, Process, doing_of, stores_waiting, view
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Lemmas.Starting use starts-agreeing
+from Rattle.linux_join.specs.Relation use Agrees as AgreesAsOne
+from Rattle.linux_join.specs.Theorem use HasProgram
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_threads.specs.Beside use Place
+from Rattle.linux_threads.specs.Lemmas.Absent use absent-place
+from Rattle.linux_threads.specs.Lemmas.Calls use absent-faces, back-faces
+from Rattle.linux_threads.specs.Relation use Agrees, AreBytes, Faces, is_calling
+from Rattle.linux_threads.specs.Started use StartsMatching, first_of
+from RattleBehavior.Budget use Resource
+from RattleFunction.Processor use Image
+from RattleInstances.Behavior use Source
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use through
+from RattleThreads.Machine use Host
+from std.Bool use false, false≢true, true
+from std.List use []
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## The start
+
+-- If no store waits, each thread sees what is in memory.
+sees-memory : (p : Process) (id : ThreadId) → stores_waiting p id ≡ [] → (view p id).bytes ≡ p.memory.ram
+sees-memory p _ empty = ap (λ stores. through stores p.memory.ram) empty
+
+holds-alike : {image : Image} {p : Process} (id : ThreadId) → (view p id).bytes ≡ (view p 0).bytes
+    → Holds image (view p 0) → Holds image (view p id)
+holds-alike id same holds = record {
+  are_bytes = λ a. subst (λ (n : ℕ). n < 256) (sym (ap (λ (bytes : ℕ → ℕ). bytes a) same)) (holds.are_bytes a);
+  has_byte = λ a byte found.
+      let has = holds.has_byte a byte found in
+      (ap (λ (bytes : ℕ → ℕ). bytes a) same ∙ has.0, has.1, has.2, has.3, has.4);
+  is_code = holds.is_code;
+}
+
+mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (source : Source) where
+  gone-but-first : (n : ℕ) → doing_of p (suc n) ≡ Doing.absent
+  gone-but-first n = starts.others (suc n) (λ never. absurd (omega only never))
+
+  mod _ {abi : Abi arm64_program} {host : Host (processor_of arm64_program abi)} (it : HasProgram starts.first source host) where
+    one : AgreesAsOne host (first_of p) (view p 0)
+    one = starts-agreeing starts.first source it
+
+    faces : (id : ThreadId) → Faces {processor = processor_of arm64_program abi} ((first_of p).tasks id) p id
+    faces zero = back-faces 0 starts.has_one.1 (starts.none_read 0) refl (λ _. refl)
+    faces (suc n) =
+        subst (λ task. Faces task p (suc n)) (sym (one.alone n))
+          (absent-faces (suc n) (gone-but-first n) (starts.none_read (suc n)))
+
+    asks-none : (id : ThreadId) → is_calling (doing_of p id) ≡ false
+    asks-none zero = ap is_calling starts.has_one.1
+    asks-none (suc n) = ap is_calling (gone-but-first n)
+
+    begins-agreeing : Agrees host (first_of p) p
+    begins-agreeing =
+        let (_, _, _, mapped, unmappings, _, _) = starts.first.is_new in
+        record {
+          count = sym starts.has_one.0;
+          unused = λ id beyond.
+              (starts.others id (λ is. absurd (omega only (is, beyond, starts.has_one.0))), starts.none_waits id);
+          faces = faces;
+          stores = λ id. sym (starts.none_waits id);
+          are_bytes = λ id. subst AreBytes (sym (starts.none_waits id)) tt;
+          goes_on = (refl, starts.goes_on);
+          is_alive = one.is_alive;
+          trace = one.trace;
+          ledger = record {
+            asked = elim [
+              | Resource.mapped_bytes ↦ omega only mapped
+              | Resource.unmappings ↦ omega only unmappings
+              | Resource.new_threads ↦ omega only starts.none_asked.0
+            ];
+            refused_maps = λ _. omega only tt;
+            refused_threads = omega only tt;
+          };
+          bytes = λ a _. ap (λ (bytes : ℕ → ℕ). bytes a) (sees-memory p 0 (starts.none_waits 0));
+          readable = one.readable;
+          writable = one.writable;
+          writable_loaded = one.writable_loaded;
+          low = one.low;
+          loaded_stays = one.loaded_stays;
+          can_unmap = one.can_unmap;
+          leaving = one.leaving;
+          off_stack = λ _ never. absurd (false≢true never);
+          holds = λ id.
+              holds-alike {p = p} id (sees-memory p id (starts.none_waits id) ∙ sym (sees-memory p 0 (starts.none_waits 0)))
+                one.holds;
+          image_is_loaded = one.image_is_loaded;
+          unclaimed = one.unclaimed;
+          ignores_pipes = one.ignores_pipes;
+          calls = λ id asks. absurd (false≢true (sym (asks-none id) ∙ asks));
+          limit = one.limit;
+        }
+
+  pub starts-matching : StartsMatching starts source
+  starts-matching it = record {
+    shared = begins-agreeing it.program;
+    places = elim [
+      | zero ↦ (false, Place.is_ready refl starts.has_one.1)
+      | suc n ↦ (false, absent-place (suc n) (gone-but-first n))
+    ];
+  }

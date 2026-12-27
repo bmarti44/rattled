@@ -1,0 +1,43 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A process with threads that ARM64 Linux starts of a linked program goes beside the machine with threads from its first
+-- instruction on.** This is the statement (`StartsMatching`), and what it takes of the program (`IsGiven`).
+--
+-- It starts with one thread. So what it has is `aarch64-linux/join`'s `HasProgram`, of that thread's view. Only the kernel is
+-- another: it starts threads.
+
+from LinuxProcess.Loading use File, Launch
+from LinuxThreads.Loading use Starts
+from LinuxThreads.Process use Process, registers_of, view
+from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.assembler.specs.Running use Abi, processor_of
+from Rattle.linux_join.specs.Runs use first_with
+from Rattle.linux_join.specs.Theorem use HasProgram
+from Rattle.linux_kernel.specs.Map use pieces_in
+from Rattle.linux_kernel.specs.Threads use threads_kernel
+from Rattle.linux_threads.specs.Beside use Matches
+from Rattle.linux_threads.specs.Relation use Agrees
+from RattleInstances.Behavior use Source
+from RattleLinux.SystemCalls use linux_calls
+from RattleThreads.Machine use Host, Process as Middle
+from std.Path use ◌≡◌
+
+-- The host's kernel is Linux's, for the pieces that its own image has.
+pub record IsLinux {abi : Abi arm64_program} (host : Host (processor_of arm64_program abi)) : Type 1 where
+  pub kernel : host.kernel ≡ threads_kernel host.image (pieces_in host.image)
+  pub calls : host.system_calls ≡ linux_calls
+
+-- The machine as it starts. Memory is what the first thread sees, and no store waits.
+abbrev pub first_of : {abi : Abi arm64_program} → Process → Middle (processor_of arm64_program abi)
+first_of p = first_with (registers_of p 0) (view p 0).bytes
+
+mod _ {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p) (source : Source) where
+  pub record IsGiven : Type 1 where
+    pub abi : Abi arm64_program
+    pub host : Host (processor_of arm64_program abi)
+    pub is_linux : IsLinux host
+    pub program : HasProgram starts.first source host
+
+  abbrev pub StartsMatching : Type 1
+  StartsMatching = (it : IsGiven) → Matches it.host (first_of p) (Agrees it.host) (first_of p) p
