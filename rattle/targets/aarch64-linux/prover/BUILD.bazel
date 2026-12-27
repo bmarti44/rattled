@@ -1,0 +1,8 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+# The prover's files that name the target of a theorem: for ARM64 Linux `aarch64_linux`, in ../src/Target.antt.
+
+load("//bazel:instead.bzl", "files_instead")
+
+files_instead(crate = "//compiler/proving/prover")

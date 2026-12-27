@@ -3,8 +3,8 @@
 
 load("//bazel:antt.bzl", "antt_library")
 
-# The backend's shared crates that have files of their own for ARM64, or whose proofs rest on those, and `expand`. Each
-# run of all tests proves them once more with `--define=target=aarch64-linux`, together with all of //targets/cpu/arm64.
+# The backend's shared crates that have files of their own for ARM64, or whose proofs rest on those, `expand` and
+# `prover`. Each run of all tests proves them once more with `--define=target=aarch64-linux`, together with all of //targets/cpu/arm64.
 # Seven more rest on them: `mir_library`, `link_versions`, `resolve`, `typeck`, `elaborate`, `driver` and `cli`. They are
 # proved only for x86-64, since a compiler that runs on ARM64 is built without proofs. `flat` has files of its own too,
 # but its proof needs what a build ensures of a whole process, and ARM64 has no such statement yet. The same
@@ -28,8 +28,18 @@ test_suite(
         "//compiler/backend/link:link_test",
         "//compiler/backend/runtime:runtime_test",
         "//compiler/backend/x86/assembler:assembler_test",
+        "//compiler/proving/prover:prover_test",
         "//compiler/syntax/expand:expansion_test",
     ],
+)
+
+# A test takes them for another target's (../../tests/prover/refusals.sh).
+exports_files(
+    [
+        "src/Lib.antt",
+        "src/Target.antt",
+    ],
+    visibility = ["//tests/prover:__pkg__"],
 )
 
 antt_library(

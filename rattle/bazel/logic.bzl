@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a library can also be in the base already.
 
 """The antt sources that the compiler reads when it proves a crate."""
 
@@ -32,6 +33,8 @@ def _logic_impl(ctx):
     base = ctx.attr.base[LogicInfo] if ctx.attr.base else None
     libraries = {}
     for target, name in ctx.attr.libraries.items():
+        if base and base.roots.get(name) == _root(target[AnttLibraryInfo].srcs):
+            continue # the same library
         if name in libraries or base and name in base.roots:
             fail("the logic already has a library named %s" % name)
         if not _is_plain(name):
@@ -67,7 +70,7 @@ logic = rule(
     implementation = _logic_impl,
     attrs = {
         "base": attr.label(doc = "A logic that this one adds to.", providers = [LogicInfo]),
-        "libraries": attr.label_keyed_string_dict(doc = "Each library with its name, after those that it imports."),
+        "libraries": attr.label_keyed_string_dict(doc = "Each library with its name, after those that it imports. The base may have it too."),
         "_script": attr.label(default = "//bazel:hash_library.sh", allow_single_file = True),
     },
 )

@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the tests `clauses`, `lookalikes` and `unmet`.
+# Changed by the Rattled project: the tests `clauses`, `lookalikes` and `unmet`, and what `refusals` reads.
 
 load("//bazel:logic.bzl", "logic_test")
 
@@ -40,7 +40,15 @@ _CORE = ["//library/core:core_files"]
         ("paths", "medium", _CORE),
         ("printing", "large", []),
         ("recorded", "medium", []),
-        ("refusals", "large", ["//bazel:hash_library.sh"]),
+        (
+            "refusals",
+            "large",
+            [
+                "//bazel:hash_library.sh",
+                "//targets/aarch64-linux:src/Lib.antt",
+                "//targets/aarch64-linux:src/Target.antt",
+            ],
+        ),
         ("slices", "medium", []),
         ("swapped", "medium", []),
         ("unmet", "medium", _CORE),

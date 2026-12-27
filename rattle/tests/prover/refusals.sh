@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: tests of a clause's variables, of an unproved module's name, of a
 # tactic in a clause or in specs/, of a folder that can't be read, of a triple about another call,
-# of what a constant calls, of texts with two meanings, of a static's false invariant, and of a
-# loop's turn that joins.
+# of what a constant calls, of texts with two meanings, of a static's false invariant, of a loop's
+# turn that joins, and of files made with another target's libraries.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -803,6 +803,8 @@ declare_edit() {
 
 # Each step refuses a library that isn't as declared. Declaring it doesn't help if it is the compiler's.
 is_the_compilers=true
+last=RattleSwapping
+! grep -q "^RattleTarget " "$LOGIC_HASHES" || last=RattleTarget # x86-64's compiler has none
 for library in $(cut -d ' ' -f 1 "$LOGIC_HASHES"); do
   edit_library "$library"
   for name in logic contracts theorem typing verdict; do
@@ -813,7 +815,7 @@ for library in $(cut -d ' ' -f 1 "$LOGIC_HASHES"); do
     declare_edit "$library"
     refuses verdict "built with another logic.*$library"
   fi
-  [[ $library != RattleSwapping ]] || is_the_compilers=false
+  [[ $library != "$last" ]] || is_the_compilers=false
 done
 
 # A step needs every library that is declared, and every one that is the compiler's.
@@ -955,6 +957,29 @@ use_real_logic
 refuses verdict "wasn't made in this logic" "$work/typing"
 refuses typing "wasn't made in this logic" "$work/theorem"
 refuses theorem "wasn't made in this logic" --contracts "$work/contracts" "$work/main.rt"
+
+# A build for ARM64 has the record of that target after the compiler's own libraries. This compiler can work with such a
+# list, but its own verdict takes nothing that was made with it. The theorem here still names x86-64's record, since it is
+# this compiler that states it.
+if [ $last = RattleSwapping ]; then
+  target=$(dirname "$0")/../../targets/aarch64-linux/src
+  for i in "${!real[@]}"; do [[ ${real[i]} != RattleSwapping=* ]] || after=$((i + 1)); done
+  logic=("${real[@]:0:after}" --logic "RattleTarget=$target" "${real[@]:after}") hashes=$work/hashes
+  {
+    sed '/^RattleSwapping /q' "$LOGIC_HASHES"
+    bash "$hash_library" RattleTarget "$target" Lib.antt Target.antt
+    sed '1,/^RattleSwapping /d' "$LOGIC_HASHES"
+  } > "$hashes"
+  step contracts
+  step theorem --contracts "$work/contracts"
+  run typing "$work/theorem"
+
+  use_real_logic
+  refuses verdict "wasn't made in this logic" "$work/typing"
+  refuses verdict "wasn't made in this logic" "$work/theorem"
+  refuses typing "wasn't made in this logic" "$work/theorem"
+  refuses theorem "wasn't made in this logic" --contracts "$work/contracts" "$work/main.rt"
+fi
 
 # All the steps for one program need the same limits, and a theorem says how much depth it needs.
 compile() {

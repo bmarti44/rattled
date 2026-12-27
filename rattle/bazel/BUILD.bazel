@@ -1,11 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: the folder that a release has, and the flag `antt`.
+# Changed by the Rattled project: the folder that a release has, the flag `antt`, and what a target adds to the logic.
 
 load(":limits.bzl", "LIMITS", "limit")
 load(":logic.bzl", "logic")
 load(":proofs.bzl", "checked_logic")
 load(":release.bzl", "release")
+load("//targets:stated.bzl", "STATED")
 
 # The compiler that the rules run.
 label_flag(
@@ -66,7 +67,8 @@ logic(
 )
 
 # What a verdict and a contract are stated with. The compiler accepts no others, and editing one rebuilds it.
-# The axioms about foreign code also cite linux/host's record, whose fields have to be the statement's.
+# The axioms about foreign code also cite linux/host's record, whose fields have to be the statement's. What a target adds
+# comes last, since a compiler takes any library after its own, and so it can prove the crates of a compiler for another.
 logic(
     name = "stated_logic",
     base = ":compiler_logic",
@@ -92,7 +94,7 @@ logic(
         "//logic/floats": "RattleFloats",
         "//logic/foreign": "RattleForeign",
         "//logic/swapping": "RattleSwapping",
-    },
+    } | STATED,
 )
 
 filegroup(
