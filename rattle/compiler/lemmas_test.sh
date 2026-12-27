@@ -38,7 +38,7 @@ others=$(grep -RlE '\bAnttMayPanic( :| =|[,}].* as )|as AnttMayPanic' compiler t
   { echo "Keep \`AnttMayPanic\` true and opaque."; exit 1; }
 
 trusted() {
-  find -L compiler targets tools ! -path '*/examples/*' "$@" \( -name '*.rt' -o -path '*/specs/*.antt' \) -print0 | xargs -0 cat
+  find -L compiler targets tools ! -path '*/examples/*' \( -name '*.rt' -o -path '*/specs/*.antt' \) -print0 | xargs -0 cat
 }
 
 whole='Rattle\.\w+\.specs\.Lemmas(\.[A-Z]\w*)+'
@@ -59,21 +59,8 @@ lists=$(awk -F. '{ path = $1; for (i = 2; i < NF; i++) print path = path "." $i 
 found=$(printf '%s\n' "$lists" "$paths" | sort | uniq -d)
 [ -z "$found" ] || { echo "Import a child of these by its whole path:"$'\n'"$found"; exit 1; }
 
-in_lemmas() {
-  { grep -oE "$whole" || true; } | awk -F. '{ path = $1; for (i = 2; i <= NF; i++) print path = path "." $i }' |
-    sort -u | comm -12 - <(echo "$lemmas")
-}
-
-# The one exception: `AllImplement` there names the proof by which the tables are linked, and with it most of its crate. So
-# that can't move, and docs/THREAT_MODEL_DETAILS.md says what to read for it. It names just these modules.
-excused=targets/cpu/arm64/loading/specs/Runs.antt
-modules='Rattle.arm64_linking.specs.Lemmas.Tables
-Rattle.arm64_linking.specs.Lemmas.Theorem
-Rattle.arm64_loading.specs.Lemmas.Mapping'
-found=$(in_lemmas < "$excused")
-[ "$found" = "$modules" ] || { echo "$excused names these of lemmas/ now, so change its exception:"$'\n'"$found"; exit 1; }
-
-found=$(trusted ! -path "$excused" | in_lemmas)
+named=$(echo "$paths" | awk -F. '{ path = $1; for (i = 2; i <= NF; i++) print path = path "." $i }' | sort -u)
+found=$(printf '%s\n' "$lemmas" "$named" | sort | uniq -d)
 [ -z "$found" ] || { echo "Move these to specs/Lemmas/, with what they import:"$'\n'"$found"; exit 1; }
 
 # The shared parts take the target from its own file. Only what is about x86-64 or Linux alone may name it.

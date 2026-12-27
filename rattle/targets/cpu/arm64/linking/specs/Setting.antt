@@ -1,0 +1,172 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: these stood in `lemmas/`, and a statement in `loading/specs/` needs them.
+
+-- A program in memory, as the generator's theorem and the tables' runtime see it.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
+from Rattle.arm64_linking.specs.Mapped use Mapped, is_fixed, place_of, settings_range, table_space
+from Rattle.arm64_linking.specs.Objects use Choices, system_call_id
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.object.specs.Object use Definition, symbol_of
+from Rattle.object.specs.Types.Contents use Contents
+from Rattle.object.types use
+    FirstLocal, contents-Contents as Kinds, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.table_linking.specs.Loaded use Loaded, executable_of
+use Rattle.x64_refinement.specs.Linking as Backend
+from Rattle.x64_refinement.specs.Linking use Growth, Linking
+use RattleBehavior.Behavior
+from RattleFunction.Processor use Image, Routine, Setting
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use any, bind, only_if
+from RattleLanguage.Syntax use StaticId
+from RattleLanguage.Value use Provenance, to_c_function, to_function
+from RattleTableCache.Instance use byte_of, is_filled, stays_filled
+from RattleTableRuntime.Protocol use Grows, first_tables
+from RattleTables.Encoding use IsLinked
+from RattleTables.Executable use Executable
+from RattleTarget.Target use address_end
+from RattleThreads.Build use Region
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+-- ## The image
+
+mod _ (mapped : Mapped) where
+  -- All that the linker placed: the program's, the runtime's and the tables' constants.
+  abbrev pub items : List Definition
+  items = mapped.layout.items
+
+  abbrev pub address_of : Symbol → ℕ
+  address_of = mapped.layout.address
+
+  abbrev pub cache_range : Range
+  cache_range = mapped.layout.cache
+
+  abbrev pub settings_at : Range
+  settings_at = settings_range mapped.layout
+
+  abbrev pub tables_at : Range
+  tables_at = table_space mapped.layout
+
+  -- An item lies there, and its contents pass the test.
+  unfoldable pub in_an_item : (test : Contents → Bool) (address : ℕ) → Bool
+  in_an_item test address =
+      any (λ (it : Definition). test it.contents && in_range (place_of mapped.layout it) address) items
+
+  -- Code, constants and the settings: once `main` starts, nothing changes them. The two words that do change stand just
+  -- after the 112 bytes of `settings_at`.
+  abbrev pub is_constant : (address : ℕ) → Bool
+  is_constant address = in_an_item is_fixed address || in_range settings_at address
+
+  -- The item is this thread local, with the size and the alignment that MIR gives it.
+  abbrev pub is_local : (id : StaticId) (size align : ℕ) → Definition → Bool
+  is_local id size align it = matches (symbol_of it) it.contents
+    where
+      matches : Symbol → Contents → Bool
+      matches (Symbols.ThreadLocal own) (Kinds.ThreadLocal own_size own_align) =
+          eqb own id && eqb own_size size && eqb own_align align
+      matches _ _ = false
+
+  abbrev pub image_of : (symbol_for : Routine → Option Symbol) → Image
+  image_of symbol_for = record {
+    -- A program can count only on what stays as it is.
+    bytes = λ address. only_if (is_constant address) (mapped.layout.ram address);
+    code = mapped.layout.text;
+    entry = λ routine. bind (symbol_for routine) λ symbol. some (address_of symbol);
+    static_address = λ id. address_of (Symbols.Static id);
+    -- From the thread pointer. `thread_pointer` below takes off where the first one stands.
+    thread_local_offset = λ id size align.
+        only_if (any (is_local id size align) items) (address_of (Symbols.ThreadLocal id));
+    cache_words = cache_range;
+    table_space = tables_at;
+    instance = mapped.layout.instances;
+  }
+
+  abbrev pub linked_of : Linked
+  linked_of = record {
+    text = λ address.
+        only_if (in_range mapped.layout.text address && in_an_item is_fixed address)
+          (mapped.layout.ram address);
+    address = address_of;
+    -- No symbol is on the first page, which is never mapped.
+    start = 4096;
+    -- The last address that a symbol can have, since `Mapped` puts each below `address_end`.
+    end = address_end - 1;
+    has_symbol = λ symbol. omega only (mapped.has_symbol symbol);
+    in_user_space = omega only;
+  }
+
+-- ## The generator's setting
+
+-- The pointers to functions that need no table: to a C function, or just past the one word of a descriptor in the image.
+abbrev pub IsConstantIn : Choices → Linked → Provenance → Type 0
+IsConstantIn choices linked (to_function origin callee) =
+    (origin ≡ linked.address (Symbols.Descriptors callee.id) + 8)
+    × (callee.generic_args ≡ [])
+    × (choices.tables.has_descriptor callee.id ≡ true)
+IsConstantIn _ linked (to_c_function origin id) = origin ≡ linked.address (Symbols.Function id)
+IsConstantIn _ _ _ = ⊥
+
+-- The symbol at which a routine starts, if it has code.
+abbrev pub symbols_in : Choices → Mapped → Routine → Option Symbol
+symbols_in choices mapped =
+    Backend.symbol_for system_call_id choices.tables.has_thunk
+      λ callee choice. get_elem? (callee.id ∷ mapped.layout.instances callee) choice
+
+abbrev pub image_in : Choices → Mapped → Image
+image_in choices mapped = image_of mapped (symbols_in choices mapped)
+
+mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) where
+  abbrev pub setting_at : Region → Setting
+  setting_at region = record {
+    program = source.program;
+    image = image_in choices mapped;
+    stack = region.stack;
+    -- A thread local's offset is its symbol's address, so this is where the thread's first local lies, less the address of
+    -- the marker `FirstLocal`, modulo 2^64.
+    thread_pointer =
+        region.first_local
+        + (2 ^ 64 - (linked_of mapped).address (Symbols.Marker FirstLocal));
+  }
+
+  -- What the tables' runtime reads of the program.
+  abbrev pub loaded_for : Loaded
+  loaded_for = record {
+    program = source.program;
+    linked = linked_of mapped;
+    cache = tables_at mapped;
+    shortcut_words = cache_range mapped;
+    byte = (image_in choices mapped).bytes;
+  }
+
+  abbrev pub executable_in : Executable
+  executable_in = record (executable_of loaded_for choices.tables (items mapped)) {
+    copies = mapped.layout.instances;
+  }
+
+  abbrev pub linking_for : Growth → Linking
+  linking_for growth = record {
+    declared = choices.declared;
+    executable = executable_in;
+    growth = growth;
+    IsConstant = IsConstantIn choices (linked_of mapped);
+    system_call_id = system_call_id;
+    has_thunk = choices.tables.has_thunk;
+  }
+
+-- ## The tables that it makes as it runs
+
+-- It starts with the file's own tables, and an update only adds some. A byte of a table stays once it is filled.
+abbrev pub cache_growth : {executable : Executable} → IsLinked executable → Growth
+cache_growth {executable} is_linked = record {
+  first = first_tables executable;
+  Update = Grows is_linked;
+  extends = λ _ _ update. update.extends;
+  bytes = byte_of executable;
+  is_fixed = is_filled executable;
+  stays_fixed = λ old new address update. stays_filled executable old new address update.extends;
+}

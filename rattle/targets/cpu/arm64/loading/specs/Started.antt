@@ -3,16 +3,18 @@
 
 -- What the start code has to do before `main`, and what it needs of the program for that.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.arm64_linking.specs.Mapped use is_fixed
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.arm64_linking.specs.Mapped use Layout, is_fixed
 from Rattle.arm64_loading.specs.Image use Image, address_in
 from Rattle.assembler.specs.Machine use load, stored
 from Rattle.link.specs.Link use CanLink, definitions_of
 from Rattle.object.specs.Contents use pointers_of, size_of
 from Rattle.object.specs.Object use Definition, Object, symbol_of
 from Rattle.object.types use
-    Settings, contents-Contents as Kinds, contents-Pointer as Pointer, symbol-Symbol as Symbol,
+    LocalsEnd, Marker, Settings, contents-Contents as Kinds, contents-Pointer as Pointer, symbol-Symbol as Symbol,
     symbol-Symbol as Symbols
+from RattleInstances.Program use Instances
+from RattleLanguage.Bytes use range
 from RattleTables.Table use IsIn
 from RattleTarget.Target use page_size
 from std.Bool use true
@@ -57,3 +59,18 @@ pub record Started {objects : List Object} (can : CanStart objects) (image : Ima
   pub told :
       let start = address_in image (Symbols.Runtime Settings) in
       (load 8 start ram ≡ start + 128) × (load 8 (start + 8) ram ≡ can.tables)
+
+-- The program in that memory, as `arm64_linking` describes one.
+abbrev pub layout_of : {objects : List Object} → CanStart objects → Image objects → (ram : (address : ℕ) → ℕ) → Instances
+    → Layout
+layout_of {objects} can image ram instances = record {
+  items = definitions_of objects;
+  address = address_in image;
+  base = image.base;
+  end = image.base + image.offset (Marker LocalsEnd);
+  text = range (image.base + image.has_text.start) (image.has_text.end - image.has_text.start);
+  cache = range (image.base + image.has_cache.start) (image.has_cache.end - image.has_cache.start);
+  tables = can.tables;
+  instances = instances;
+  ram = ram;
+}

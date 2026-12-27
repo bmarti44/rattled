@@ -140,4 +140,3 @@ Left out of macOS's relation, since no piece of Linux's needs it: `binds`, `apar
 
 - **Word for word, but for the model of a process:** `Beside.antt`, and `Stands`. Of macOS's `Runs.antt` all but the phase before the machine starts, which Linux doesn't need.
 - **Naming no system at all:** `StandsFor`, `nothing`, `first_with`, `IsWithin`'s fields, and all of `Machine.antt`.
-- **Over the host's image and `mapped_of`:** `IsBacked`, `Fits`, `IsClaimed`, `layouts`, `are-linked`, without macOS's page of functions.

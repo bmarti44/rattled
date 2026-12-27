@@ -11,10 +11,10 @@ from Rattle.arm64_loading.specs.Lemmas.Filling use fills_as_written, others_miss
 use Rattle.arm64_loading.specs.Lemmas.Linked
 from Rattle.arm64_loading.specs.Lemmas.Linked use IsLinked, item_is_linked, targets_are_linked
 from Rattle.arm64_loading.specs.Lemmas.Lists use IsAt, adjacent_at, at_index, holds_of, index_of
-from Rattle.arm64_loading.specs.Started use CanStart, Started
+from Rattle.arm64_loading.specs.Started use CanStart, Started, layout_of
 from Rattle.link.specs.Code use has_whole_words
 from Rattle.link.specs.Lemmas.Alignment use aligned-add
-from Rattle.link.specs.Link use IsPlaceable, definitions_of, is_cache, is_code, is_from_linux, suits
+from Rattle.link.specs.Link use IsPlaceable, definitions_of, is_code, is_from_linux, suits
 from Rattle.link.specs.Memory use bytes_at
 from Rattle.link.specs.Placement use IsInRange
 from Rattle.object.specs.Code use fill, relocate
@@ -23,18 +23,17 @@ from Rattle.object.specs.Lemmas.Relocate use relocate-shift
 from Rattle.object.specs.Object use Definition, Object, symbol_of
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use
-    LocalsEnd, LocalsStart, Marker, contents-Contents as Kinds, relocation-Relocation as Relocation,
-    symbol-Symbol as Symbol, symbol-Symbol as Symbols
+    LocalsEnd, Marker, contents-Contents as Kinds, relocation-Relocation as Relocation, symbol-Symbol as Symbol,
+    symbol-Symbol as Symbols
 from Rattle.x64_refinement.specs.Internal.StaticDefinitions use with_pointers
 from Rattle.x64_refinement.specs.Internal.Statics use with_references
 from RattleFunction.Proofs.Blocks use by_test
 from RattleInstances.Program use Instances
-from RattleLanguage.Bytes use range
 from RattleLemmas.Quantifiers use All
 from RattleTables.Table use IsIn
 from RattleTarget.Target use address_end
 from native.List use get_or, length
-from std.Bool use cond, true
+from std.Bool use true
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -134,18 +133,7 @@ mod _ {objects : List Object} (can : CanStart objects) (image : Image objects) w
 
   mod _ (ram : (address : ℕ) → ℕ) (started : Started can image ram) (instances : Instances) where
     abbrev pub layout : Layout
-    layout = record {
-      items = all;
-      address = address;
-      base = image.base;
-      end = end;
-      text = range (image.base + image.has_text.start) (image.has_text.end - image.has_text.start);
-      cache =
-          range (image.base + image.has_cache.start) (image.has_cache.end - image.has_cache.start);
-      tables = can.tables;
-      instances = instances;
-      ram = ram;
-    }
+    layout = layout_of can image ram instances
 
     -- The other items' pointers lie in those items.
     item_has : (it : Definition) (i : ℕ)

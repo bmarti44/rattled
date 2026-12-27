@@ -2,4 +2,5 @@
 
 pub mod Objects
 pub mod Mapped
+pub mod Setting
 pub mod Lemmas

@@ -4,11 +4,11 @@
 -- Whoever loads what the linker lays out, and starts it, it runs as its MIR says.
 
 from Prim.Native.Nat use ℕ, ◌<◌
-from Rattle.arm64_linking.specs.Lemmas.Serving use growth_for, serves_tables
+from Rattle.arm64_linking.specs.Lemmas.Serving use growth_for, serves_tables, tables_are_linked
 from Rattle.arm64_linking.specs.Lemmas.Tables use linking_for, setting_at
-from Rattle.arm64_linking.specs.Lemmas.Theorem use arm64_implements
+from Rattle.arm64_linking.specs.Lemmas.Theorem use implements_with
 from Rattle.arm64_linking.specs.Lemmas.Valid use HasRoom, first_bytes, input_memory, is_valid
-from Rattle.arm64_linking.specs.Mapped use Mapped
+from Rattle.arm64_linking.specs.Mapped use Layout, Mapped
 from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode, HoldsForeign
 from Rattle.arm64_loading.specs.Image use Image
 from Rattle.arm64_loading.specs.Lemmas.Mapping use mapped
@@ -26,7 +26,7 @@ from RattleLanguage.Value use Byte
 from RattleThreads.Build use Region
 from std.Bool use Bool
 from std.List use List
-from std.Path use refl
+from std.Path use ap, refl, subst, sym, ◌≡◌
 
 mod _ (source : Behavior.Source) (choices : Choices) {objects : List Object}
     (holds : HoldsCode source.program choices (definitions_of objects)) (fits : FitsBackend source)
@@ -34,10 +34,18 @@ mod _ (source : Behavior.Source) (choices : Choices) {objects : List Object}
     (foreign : HoldsForeign uses_avx512 source.program.foreign (definitions_of objects))
     (can : CanStart objects) (region : Region) where
   pub image_implements :
-      (image : Image objects) → AllImplement source choices holds fits can region image
-  image_implements image ram started =
-      arm64_implements source choices (mapped can image ram started choices.tables.copies) holds fits
-        refl region foreign
+      (image : Image objects) → AllImplement source choices can region image
+  image_implements image = record {
+    gets_ready = λ ram started.
+        let at = mapped can image ram started choices.tables.copies in
+        record { at = at; has_layout = refl; is_linked = tables_are_linked source choices at fits holds refl };
+    implements = λ ram ready.
+        let same : definitions_of objects ≡ ready.at.layout.items =
+          sym (ap (λ (it : Layout). it.items) ready.has_layout) in
+        implements_with source choices ready.at (subst (HoldsCode source.program choices) same holds) fits
+          (sym (ap (λ (it : Layout). it.instances) ready.has_layout)) region ready.is_linked
+          (subst (HoldsForeign uses_avx512 source.program.foreign) same foreign);
+  }
 
   -- What `AllImplement` assumes of a state can be true. Its conditions are on the places that the system chose for the
   -- inputs, so this fails if `address_in` puts them anywhere else.

@@ -25,16 +25,14 @@
 -- under ARM64.
 
 from Prim.Native.Nat use ℕ
-from Rattle.arm64_linking.specs.Lemmas.Tables use setting_at
-from Rattle.arm64_linking.specs.Lemmas.Theorem use arm64_host
-from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend, HoldsCode
+from Rattle.arm64_linking.specs.Mapped use Mapped
+from Rattle.arm64_linking.specs.Objects use Choices, FitsBackend
+from Rattle.arm64_linking.specs.Setting use cache_growth, executable_in, linking_for, setting_at
 from Rattle.arm64_loading.specs.Image use Image, Inputs
-from Rattle.arm64_loading.specs.Lemmas.Mapping use mapped
-from Rattle.arm64_loading.specs.Started use CanStart, Started
+from Rattle.arm64_loading.specs.Started use CanStart, Started, layout_of
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.base.specs.Text use Bytes
-from Rattle.link.specs.Link use definitions_of
 from Rattle.link.specs.Loading use WhenLoaded
 from Rattle.link.specs.Memory use HasProgram
 from Rattle.link.specs.Shape use LaidOut
@@ -45,23 +43,30 @@ use RattleBehavior.Behavior
 from RattleFunction.Function use Implements
 from RattleInstances.Program use Instances
 from RattleLanguage.Syntax use FunctionId
+from RattleTables.Encoding use IsLinked
 from RattleThreads.Build use Region
 from std.List use List
-from std.Path use refl, ◌≡◌
+from std.Path use ◌≡◌
 
-mod _ (source : Behavior.Source) (choices : Choices) {objects : List Object}
-    (holds : HoldsCode source.program choices (definitions_of objects)) (fits : FitsBackend source)
-    (can : CanStart objects) (region : Region) where
-  -- Every function's code does what its MIR does, wherever the image is.
-  abbrev pub AllImplement : Image objects → Type 1
-  AllImplement image =
-      (ram : ℕ → ℕ) (started : Started can image ram) (id : FunctionId)
-      → let at = mapped can image ram started choices.tables.copies in
-        Implements
-          (processor_of arm64_program
-            (abi_of arm64_program (arm64_host source choices at holds fits refl region).linking))
-          (setting_at source choices at region)
-          id
+mod _ (source : Behavior.Source) (choices : Choices) {objects : List Object} (can : CanStart objects) (region : Region)
+    (image : Image objects) where
+  -- With this memory, the program lies where the image has it, and its tables are linked as their runtime assumes.
+  pub record IsReady (ram : (address : ℕ) → ℕ) : Type 0 where
+    pub at : Mapped
+    pub has_layout : at.layout ≡ layout_of can image ram choices.tables.copies
+    pub is_linked : IsLinked (executable_in source choices at)
+
+  pub record AllImplement : Type 1 where
+    -- The next field speaks of something: a memory that is `Started` is ready.
+    pub gets_ready : (ram : (address : ℕ) → ℕ) → Started can image ram → IsReady ram
+    -- Every function's code does what its MIR does, wherever the image is. It says so of any `IsReady`, whatever proves
+    -- that one, and also of memory that no start code left. So it claims more than is needed, and not less.
+    pub implements : (ram : (address : ℕ) → ℕ) (ready : IsReady ram) (id : FunctionId)
+        → Implements
+            (processor_of arm64_program
+              (abi_of arm64_program (linking_for source choices ready.at (cache_growth ready.is_linked))))
+            (setting_at source choices ready.at region)
+            id
 
 pub record HasCodeOf (source : Behavior.Source) (instances : Instances) (bytes : Bytes) : Type 1 where
   pub objects : List Object
@@ -83,4 +88,4 @@ pub record HasCodeOf (source : Behavior.Source) (instances : Instances) (bytes :
         × Started can_start image ram
   pub implements :
       (region : Region) (image : Image objects)
-      → AllImplement source program.choices program.code fits can_start region image
+      → AllImplement source program.choices can_start region image

@@ -3,14 +3,15 @@
 
 -- What a layout says of each item, and the image that the generator's theorem is about.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.arm64_linking.specs.Mapped use
-    AreApart, IsPlaced, Mapped, is_cache, is_code, is_fixed, place_of, runs, settings_range,
-    settings_start, table_space
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.arm64_linking.specs.Mapped use IsPlaced, Mapped, is_cache, is_code, is_fixed, place_of, runs, settings_start
 from Rattle.arm64_linking.specs.Objects use Defines, DefinesCode, DefinesLabel
+pub from Rattle.arm64_linking.specs.Setting use
+    address_of, cache_range, image_of, is_constant, is_local, items, linked_of, settings_at, tables_at
+unfoldable pub from Rattle.arm64_linking.specs.Setting use in_an_item
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Lemmas.Detours use all_direct, loaded_directly, one_is_near
-from Rattle.assembler.specs.Loaded use HasBytesOf, HasText, IsLoaded, Linked
+from Rattle.assembler.specs.Loaded use HasBytesOf, HasText, IsLoaded
 from Rattle.object.specs.Code use Code, has_near, relocate
 from Rattle.object.specs.Contents use relocations_of, size_of
 from Rattle.object.specs.Lemmas.Relocate use near_field_is_inside
@@ -18,15 +19,14 @@ from Rattle.object.specs.Object use Definition, symbol_of
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use
     contents-Contents as Kinds, symbol-Symbol as Symbol, symbol-Symbol as Symbols
-from RattleFunction.Processor use Image, Routine
-from RattleLanguage.Bytes use Range, end_of, in_range, range
-from RattleLanguage.Options use any, bind, is_some, only_if
+from RattleFunction.Processor use Routine
+from RattleLanguage.Bytes use end_of, in_range
+from RattleLanguage.Options use any, is_some
 from RattleLanguage.Syntax use StaticId
 from RattleTables.Table use IsIn
-from RattleTarget.Target use address_end, user_end
-from native.Bool use eqb
+from RattleTarget.Target use user_end
 from native.List use length
-from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -52,51 +52,32 @@ one_passes test _ (_ ∷ _) (inl same) passes = grind_qf only (ap test same, pas
 one_passes test it (_ ∷ rest) (inr later) passes = grind_qf only (one_passes test it rest later passes)
 
 mod _ (mapped : Mapped) where
-  abbrev pub items : List Definition
-  items = mapped.layout.items
-
-  abbrev pub address_of : Symbol → ℕ
-  address_of = mapped.layout.address
-
-  abbrev pub cache_range : Range
-  cache_range = mapped.layout.cache
-
-  abbrev pub settings_at : Range
-  settings_at = settings_range mapped.layout
-
-  abbrev pub tables_at : Range
-  tables_at = table_space mapped.layout
-
-  unfoldable pub in_an_item : (test : Contents → Bool) (address : ℕ) → Bool
-  in_an_item test address =
-      any (λ (it : Definition). test it.contents && in_range (place_of mapped.layout it) address) items
-
   pub record Owns (it : Definition) (address : ℕ) : Type 0 where
-    pub is_item : IsIn it items
+    pub is_item : IsIn it (items mapped)
     pub is_inside :
         ((place_of mapped.layout it).start ≤ address)
         × (address < end_of (place_of mapped.layout it))
 
   pub which_item : (test : Contents → Bool) (address : ℕ)
-      → in_an_item test address ≡ true
+      → in_an_item mapped test address ≡ true
       → (it : Definition) × Owns it address × (test it.contents ≡ true)
   unfolding in_an_item
   which_item test address found =
       let (it, is_item, passes) =
         which_passes
           (λ (it : Definition). test it.contents && in_range (place_of mapped.layout it) address)
-          items found in
+          (items mapped) found in
       (it, record { is_item = is_item; is_inside = grind_qf only passes }, grind_qf only passes)
 
   pub is_in_item : (it : Definition) (address : ℕ) (test : Contents → Bool)
       → Owns it address
       → test it.contents ≡ true
-      → in_an_item test address ≡ true
+      → in_an_item mapped test address ≡ true
   unfolding in_an_item
   is_in_item it address test owns passes =
       one_passes
         (λ (own : Definition). test own.contents && in_range (place_of mapped.layout own) address) it
-        items owns.is_item (grind_qf only (passes, owns.is_inside))
+        (items mapped) owns.is_item (grind_qf only (passes, owns.is_inside))
 
   pub same_owner : (a b : Definition) (address : ℕ) → Owns a address → Owns b address → a ≡ b
   same_owner a b _ first second = elim (mapped.are_apart a b first.is_item second.is_item) [
@@ -107,9 +88,9 @@ mod _ (mapped : Mapped) where
   pub not_in_other_item : (it : Definition) (address : ℕ) (test : Contents → Bool)
       → Owns it address
       → test it.contents ≡ false
-      → in_an_item test address ≡ false
+      → in_an_item mapped test address ≡ false
   not_in_other_item it address test owns fails =
-      let never : ¬ (in_an_item test address ≡ true) = λ found.
+      let never : ¬ (in_an_item mapped test address ≡ true) = λ found.
         let (other, also_owns, passes) = which_item test address found in
         cc only
           (ap (λ (own : Definition). test own.contents) (same_owner it other address owns also_owns),
@@ -126,7 +107,7 @@ mod _ (mapped : Mapped) where
       let (is_item, has_symbol, has_contents) = mapped.has_settings in
       record {
         is_item = is_item;
-        is_inside = omega only (inside, ap address_of has_symbol, ap size_of has_contents);
+        is_inside = omega only (inside, ap (address_of mapped) has_symbol, ap size_of has_contents);
       }
 
   pub settings_are_inside :
@@ -137,71 +118,35 @@ mod _ (mapped : Mapped) where
       let (is_item, has_symbol, has_contents) = mapped.has_settings in
       let placed = mapped.is_placed mapped.settings is_item in
       omega only (placed.is_inside, rw (has_symbol, has_contents) at placed.is_aligned,
-        ap address_of has_symbol, ap size_of has_contents)
+        ap (address_of mapped) has_symbol, ap size_of has_contents)
 
   -- ## The image
 
-  abbrev pub is_constant : (address : ℕ) → Bool
-  is_constant address = in_an_item is_fixed address || in_range settings_at address
-
-  abbrev pub is_local : (id : StaticId) (size align : ℕ) → Definition → Bool
-  is_local id size align it = matches (symbol_of it) it.contents
-    where
-      matches : Symbol → Contents → Bool
-      matches (Symbols.ThreadLocal own) (Kinds.ThreadLocal own_size own_align) =
-          eqb own id && eqb own_size size && eqb own_align align
-      matches _ _ = false
-
-  abbrev pub image_of : (symbol_for : Routine → Option Symbol) → Image
-  image_of symbol_for = record {
-    bytes = λ address. only_if (is_constant address) (mapped.layout.ram address);
-    code = mapped.layout.text;
-    entry = λ routine. bind (symbol_for routine) λ symbol. some (address_of symbol);
-    static_address = λ id. address_of (Symbols.Static id);
-    thread_local_offset = λ id size align.
-        only_if (any (is_local id size align) items) (address_of (Symbols.ThreadLocal id));
-    cache_words = cache_range;
-    table_space = tables_at;
-    instance = mapped.layout.instances;
-  }
-
-  abbrev pub linked_of : Linked
-  linked_of = record {
-    text = λ address.
-        only_if (in_range mapped.layout.text address && in_an_item is_fixed address)
-          (mapped.layout.ram address);
-    address = address_of;
-    start = 4096;
-    end = address_end - 1;
-    has_symbol = λ symbol. omega only (mapped.has_symbol symbol);
-    in_user_space = omega only;
-  }
-
   mod _ (symbol_for : Routine → Option Symbol) where
-    pub image_has_code : HasCode (image_of symbol_for) linked_of
+    pub image_has_code : HasCode (image_of mapped symbol_for) (linked_of mapped)
     image_has_code _ _ found = grind_qf only found
 
     pub constant_is_in_image : (it : Definition) (address : ℕ)
         → Owns it address
         → is_fixed it.contents ≡ true
-        → (image_of symbol_for).bytes address ≡ some (mapped.layout.ram address)
+        → (image_of mapped symbol_for).bytes address ≡ some (mapped.layout.ram address)
     constant_is_in_image it address owns fixed =
         grind_qf only (is_in_item it address is_fixed owns fixed)
 
     pub settings_are_in_image : (address : ℕ)
-        → in_range settings_at address ≡ true
-        → (image_of symbol_for).bytes address ≡ some (mapped.layout.ram address)
+        → in_range (settings_at mapped) address ≡ true
+        → (image_of mapped symbol_for).bytes address ≡ some (mapped.layout.ram address)
     settings_are_in_image _ inside = grind_qf only inside
 
     pub image_has_bytes :
-        (address n : ℕ) → (image_of symbol_for).bytes address ≡ some n → mapped.layout.ram address ≡ n
+        (address n : ℕ) → (image_of mapped symbol_for).bytes address ≡ some n → mapped.layout.ram address ≡ n
     image_has_bytes _ _ found = grind_qf only found
 
     owner : (address : ℕ)
-        → is_some ((image_of symbol_for).bytes address) ≡ true
+        → is_some ((image_of mapped symbol_for).bytes address) ≡ true
         → (it : Definition) × Owns it address × (is_cache it.contents ≡ false)
     owner address found =
-        let cases : (in_an_item is_fixed address ≡ true) ⊎ (in_range settings_at address ≡ true) =
+        let cases : (in_an_item mapped is_fixed address ≡ true) ⊎ (in_range (settings_at mapped) address ≡ true) =
           grind_qf only found in
         let fixed_is_other : (contents : Contents)
             → is_fixed contents ≡ true
@@ -216,27 +161,27 @@ mod _ (mapped : Mapped) where
         ]
 
     pub image_is_inside : (address : ℕ)
-        → is_some ((image_of symbol_for).bytes address) ≡ true
+        → is_some ((image_of mapped symbol_for).bytes address) ≡ true
         → (mapped.layout.base ≤ address) × (address < mapped.layout.end)
     image_is_inside address found =
         let (it, owns, _) = owner address found in
         omega only (owns.is_inside, (mapped.is_placed it owns.is_item).is_inside)
 
     pub image_is_low : (address : ℕ)
-        → is_some ((image_of symbol_for).bytes address) ≡ true
+        → is_some ((image_of mapped symbol_for).bytes address) ≡ true
         → (4096 ≤ address) × (address < user_end)
     image_is_low address found = omega only (image_is_inside address found, mapped.is_low)
 
     pub image_is_not_cache : (address : ℕ)
-        → is_some ((image_of symbol_for).bytes address) ≡ true
-        → in_range cache_range address ≡ false
+        → is_some ((image_of mapped symbol_for).bytes address) ≡ true
+        → in_range (cache_range mapped) address ≡ false
     image_is_not_cache address found =
         let (it, owns, is_other) = owner address found in
         grind_qf only (owns.is_inside, (mapped.is_placed it owns.is_item).if_other is_other)
 
     pub tables_are_not_in_image : (address : ℕ)
-        → in_range tables_at address ≡ true
-        → (image_of symbol_for).bytes address ≡ none
+        → in_range (tables_at mapped) address ≡ true
+        → (image_of mapped symbol_for).bytes address ≡ none
     tables_are_not_in_image address inside =
         let owns = owns_settings address (grind_qf only inside) in
         let is_other =
@@ -245,19 +190,19 @@ mod _ (mapped : Mapped) where
         grind_qf only (inside, is_other)
 
     pub local_has_offset : (it : Definition) (id : StaticId) (size align : ℕ)
-        → IsIn it items
+        → IsIn it (items mapped)
         → symbol_of it ≡ Symbols.ThreadLocal id
         → it.contents ≡ Kinds.ThreadLocal size align
-        → (image_of symbol_for).thread_local_offset id size align
-          ≡ some (address_of (Symbols.ThreadLocal id))
+        → (image_of mapped symbol_for).thread_local_offset id size align
+          ≡ some (address_of mapped (Symbols.ThreadLocal id))
     local_has_offset it id size align is_item has_symbol has_contents =
-        let is_one : is_local id size align it ≡ true =
+        let is_one : is_local mapped id size align it ≡ true =
           rw (has_symbol, has_contents) (grind_qf only tt) in
-        rw (one_passes (is_local id size align) it items is_item is_one)
+        rw (one_passes (is_local mapped id size align) it (items mapped) is_item is_one)
 
   pub tables_are_apart : (address : ℕ)
-      → in_range tables_at address ≡ true
-      → ¬ (in_range cache_range address ≡ true)
+      → in_range (tables_at mapped) address ≡ true
+      → ¬ (in_range (cache_range mapped) address ≡ true)
   tables_are_apart address inside in_cache =
       let owns = owns_settings address (grind_qf only inside) in
       grind_qf only (owns.is_inside, in_cache,
@@ -265,26 +210,26 @@ mod _ (mapped : Mapped) where
 
   -- ## Definitions
 
-  pub placed : {symbol : Symbol} {contents : Contents} (it : Defines items symbol contents)
+  pub placed : {symbol : Symbol} {contents : Contents} (it : Defines (items mapped) symbol contents)
       → IsPlaced mapped.layout it.it
   placed it = mapped.is_placed it.it it.is_listed
 
-  pub owns : {symbol : Symbol} {contents : Contents} (it : Defines items symbol contents)
+  pub owns : {symbol : Symbol} {contents : Contents} (it : Defines (items mapped) symbol contents)
       (address : ℕ)
-      → (address_of symbol ≤ address) × (address < address_of symbol + size_of contents)
+      → (address_of mapped symbol ≤ address) × (address < address_of mapped symbol + size_of contents)
       → Owns it.it address
   owns it address inside = record {
     is_item = it.is_listed;
-    is_inside = omega only (inside, ap address_of it.has_symbol, ap size_of it.has_contents);
+    is_inside = omega only (inside, ap (address_of mapped) it.has_symbol, ap size_of it.has_contents);
   }
 
   has_text : (it : Definition) (code : Code)
-      → IsIn it items
+      → IsIn it (items mapped)
       → it.contents ≡ Kinds.Code code
-      → let base = address_of (symbol_of it) in
-        HasText linked_of.text base (relocate address_of base code.relocations code.bytes)
+      → let base = address_of mapped (symbol_of it) in
+        HasText (linked_of mapped).text base (relocate (address_of mapped) base code.relocations code.bytes)
   has_text it code is_item has_contents =
-      let base = address_of (symbol_of it) in
+      let base = address_of mapped (symbol_of it) in
       let placed = mapped.is_placed it is_item in
       let size : size_of it.contents ≡ length code.bytes = ap size_of has_contents in
       let (_, _, starts, ends) = placed.if_code (ap is_code has_contents) in
@@ -303,36 +248,36 @@ mod _ (mapped : Mapped) where
 
   -- This is true of recipes too.
   pub bytes_are_loaded : {symbol : Symbol} {code : Code}
-      → Defines items symbol (Kinds.Code code)
-      → HasBytesOf linked_of (address_of symbol) code
+      → Defines (items mapped) symbol (Kinds.Code code)
+      → HasBytesOf (linked_of mapped) (address_of mapped symbol) code
   bytes_are_loaded {code = code} it =
-      let base = address_of (symbol_of it.it) in
-      subst (λ own. HasBytesOf linked_of (address_of own) code) it.has_symbol (record {
+      let base = address_of mapped (symbol_of it.it) in
+      subst (λ own. HasBytesOf (linked_of mapped) (address_of mapped own) code) it.has_symbol (record {
         detours = λ _. none;
         is_inside =
             omega only
               ((mapped.is_placed it.it it.is_listed).is_inside, ap size_of it.has_contents,
                 mapped.is_low, mapped.ends_low);
         has_text =
-            subst⁻¹ (λ all. HasText linked_of.text base (relocate address_of base all code.bytes))
+            subst⁻¹ (λ all. HasText (linked_of mapped).text base (relocate (address_of mapped) base all code.bytes))
               (all_direct base code.relocations)
               (has_text it.it code it.is_listed it.has_contents);
       })
 
   pub is_loaded : {symbol : Symbol} {code : Code}
-      → Defines items symbol (Kinds.Code code)
+      → Defines (items mapped) symbol (Kinds.Code code)
       → runs symbol ≡ true
-      → IsLoaded linked_of (address_of symbol) code
+      → IsLoaded (linked_of mapped) (address_of mapped symbol) code
   is_loaded {code = code} it can_run =
-      let base = address_of (symbol_of it.it) in
+      let base = address_of mapped (symbol_of it.it) in
       let placed = mapped.is_placed it.it it.is_listed in
       let size : size_of it.it.contents ≡ length code.bytes = ap size_of it.has_contents in
       let (is_aligned, is_words, _, _) = placed.if_code (ap is_code it.has_contents) in
       let words = is_words (ap runs it.has_symbol ∙ can_run) in
       let (has_size, _) = rw it.has_contents at placed.holds in
       let targets = rw it.has_contents at placed.has_targets in
-      subst (λ own. IsLoaded linked_of (address_of own) code) it.has_symbol (
-        loaded_directly {image = linked_of} {base = base} code
+      subst (λ own. IsLoaded (linked_of mapped) (address_of mapped own) code) it.has_symbol (
+        loaded_directly {image = linked_of mapped} {base = base} code
           (omega only (placed.is_inside, size, mapped.is_low, mapped.ends_low))
           (is_aligned, omega only (words, size)) (has_text it.it code it.is_listed it.has_contents)
           λ k default is_index near.
@@ -341,40 +286,40 @@ mod _ (mapped : Mapped) where
                 (ap (λ contents. has_near (relocations_of contents)) it.has_contents
                   ∙ one_is_near code.relocations k default is_index near) in
             omega only (is_small, targets k default is_index, placed.is_inside, size,
-              near_field_is_inside address_of base code.relocations code.bytes (omega only has_size)
+              near_field_is_inside (address_of mapped) base code.relocations code.bytes (omega only has_size)
                 k default is_index near))
 
   pub are_apart : {a b : Symbol} {first second : Contents}
-      → Defines items a first
-      → Defines items b second
+      → Defines (items mapped) a first
+      → Defines (items mapped) b second
       → (a ≡ b)
-        ⊎ ((address_of a + size_of first ≤ address_of b)
-            ⊎ (address_of b + size_of second ≤ address_of a))
+        ⊎ ((address_of mapped a + size_of first ≤ address_of mapped b)
+            ⊎ (address_of mapped b + size_of second ≤ address_of mapped a))
   are_apart x y = elim (mapped.are_apart x.it y.it x.is_listed y.is_listed) [
     | inl same ↦ inl (sym x.has_symbol ∙ ap symbol_of same ∙ y.has_symbol)
     | inr apart ↦ inr (
-        omega only (apart, ap address_of x.has_symbol, ap address_of y.has_symbol,
+        omega only (apart, ap (address_of mapped) x.has_symbol, ap (address_of mapped) y.has_symbol,
           ap size_of x.has_contents, ap size_of y.has_contents))
   ]
 
-  pub label_is_at : {a b : Symbol} (next : DefinesCode items b)
-      → DefinesLabel items a next.is_defined.it
-      → address_of b ≡ address_of a
+  pub label_is_at : {a b : Symbol} (next : DefinesCode (items mapped) b)
+      → DefinesLabel (items mapped) a next.is_defined.it
+      → address_of mapped b ≡ address_of mapped a
   label_is_at next label =
       let starts =
         mapped.has_labels label.it next.is_defined.it label.comes_before
           (ap is_code label.is_empty.0) (ap size_of label.is_empty.0 ∙ label.is_empty.1)
           (ap is_code next.is_defined.has_contents) in
-      omega only (starts, ap address_of label.has_symbol, ap address_of next.is_defined.has_symbol)
+      omega only (starts, ap (address_of mapped) label.has_symbol, ap (address_of mapped) next.is_defined.has_symbol)
 
   pub is_in_cache : {symbol : Symbol} {size align : ℕ}
-      → Defines items symbol (Kinds.Cache size align)
-      → (cache_range.start ≤ address_of symbol)
-        × (address_of symbol + size ≤ end_of cache_range)
-        × (address_of symbol % align ≡ 0)
+      → Defines (items mapped) symbol (Kinds.Cache size align)
+      → ((cache_range mapped).start ≤ address_of mapped symbol)
+        × (address_of mapped symbol + size ≤ end_of (cache_range mapped))
+        × (address_of mapped symbol % align ≡ 0)
   is_in_cache it =
       let lies = (placed it).if_cache (ap is_cache it.has_contents) in
-      let starts = ap address_of it.has_symbol in
+      let starts = ap (address_of mapped) it.has_symbol in
       let takes = ap size_of it.has_contents in
       (omega only (lies, starts), omega only (lies, starts, takes),
         rw (it.has_contents, it.has_symbol) at (placed it).is_aligned)
