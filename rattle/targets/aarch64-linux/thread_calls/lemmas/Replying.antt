@@ -1,0 +1,149 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The world's reply to a thread.** What Linux wrote is new stores of the thread that asked.
+
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+use LinuxProcess.Process as One
+from LinuxProcess.Process use Asked, IsAnswered, MayReply, Wrote
+from LinuxThreads.Order use each_byte, with_stores
+from LinuxThreads.Process use
+    AreWritten, Doing, Fate, Mover, Next, Process, Step, after_call, doing_of, is_active, registers_of, view
+from MacosProcess.Calls use filled_in, received_fit
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.linux_serving.specs.Lemmas.Fills use are-low, filled-is, fits-both
+from Rattle.linux_serving.specs.Serving use WordsRun, answered, form_of
+from Rattle.linux_thread_calls.specs.ThreadCalls use HasReply, TakesItsReply
+from RattleDenotation.Platform use Event, Exchange
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Proofs.Value use fits-from_bits
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Transfer, filled_with, in_ranges
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## A thread that waits for the world
+
+abbrev is_calling : Doing → Bool
+is_calling (Doing.calling _ _) = true
+is_calling _ = false
+
+abbrev asked_in : (otherwise : Asked) → Doing → Asked
+asked_in _ (Doing.calling asked _) = asked
+asked_in otherwise _ = otherwise
+
+abbrev reads_in : Doing → List Range
+reads_in (Doing.calling _ reads) = reads
+reads_in _ = []
+
+mod _ {q : Process} {id : ThreadId} {asked : Asked} {reads : List Range} (at : doing_of q id ≡ Doing.calling asked reads) where
+  not-calling : {other : Doing} → doing_of q id ≡ other → is_calling other ≡ false → ⊥
+  not-calling is isn't = false≢true (sym isn't ∙ ap is_calling (sym is ∙ at))
+
+  no-move : {r : Process} → Next q id r → ⊥
+  no-move (Next.runs _ running _ _) = not-calling running refl
+  no-move (Next.loads_byte _ _ _ _ _ either _ _ _ _ _) = elim either [
+    | inl loading ↦ not-calling loading refl
+    | inr begins ↦ not-calling begins.0 refl
+  ]
+  no-move (Next.has_loaded _ _ _ _ loading _ _ _) = not-calling loading refl
+  no-move (Next.panics running _) = not-calling running refl
+  no-move (Next.overflows running _) = not-calling running refl
+  no-move (Next.asks _ _ _ running _ _ _ _) = not-calling running refl
+  no-move (Next.reports _ running _ _ _) = not-calling running refl
+  no-move (Next.enters _ running _ _ _ _) = not-calling running refl
+  no-move (Next.serves _ _ serving _ _ _ _) = not-calling serving refl
+  no-move (Next.answers _ _ _ serving _ _ _ _) = not-calling serving refl
+  no-move (Next.starts_thread _ _ _ running _ _ _ _ _) = not-calling running refl
+  no-move (Next.refuses_thread _ _ running _ _ _ _) = not-calling running refl
+  no-move (Next.ends _ running _ _ _ _) = not-calling running refl
+  no-move (Next.sleeps _ running _ _ _ _) = not-calling running refl
+  no-move (Next.returns_from_wait _ _ running _ _ _ _) = not-calling running refl
+  no-move (Next.times_out _ _ _ sleeping _ _) = not-calling sleeping refl
+  no-move (Next.wakes_up _ woken _) = not-calling woken refl
+  no-move (Next.wakes _ _ _ running _ _ _ _) = not-calling running refl
+
+-- ## The reply
+
+-- The process with threads after a reply that left the thread's view as `one`.
+abbrev replied : Process → ThreadId → (reads : List Range) → (writes : List (ℕ × ℕ)) → Exchange → One.Process → Process
+replied q id reads writes reply one = record (after_call q id reads one) {
+  memory = with_stores q.memory id (each_byte writes);
+  trace = q.trace ++ [ Event.replied id reply ];
+}
+
+from-reply : {image : Image} (words : WordsRun image) (q : Process) (id : ThreadId) (before : Registers) (number : ℕ)
+    (it : Transfer) (asked : Asked) (reply : Exchange) (writes : List (ℕ × ℕ)) {one : One.Process}
+    → words.IsAsking number before (registers_of q id)
+    → asked.fills ≡ it.filled
+    → asked.form ≡ form_of number
+    → ((address : ℕ) → in_ranges it.filled address ≡ true → address < user_end)
+    → q.fate ≡ Fate.goes_on
+    → MayReply asked.request q.trace reply
+    → IsAnswered (view q id) asked reply one
+    → AreWritten asked.fills (seen_by q.memory id) one.bytes writes
+    → HasReply words q id before number it asked (replied q id it.sent writes reply one)
+from-reply words q id before number it asked reply writes {one} asking fills form low going may has are =
+    let fits_wrote : received_fit it.filled has.wrote ≡ true =
+      subst (λ parts. received_fit parts has.wrote ≡ true) fills has.fits in
+    let fills_them : filled_in it.filled has.wrote (seen_by q.memory id) ≡ some has.bytes =
+      subst (λ parts. filled_in parts has.wrote (seen_by q.memory id) ≡ some has.bytes) fills has.fills in
+    let now_filled : has.bytes ≡ filled_with it.filled has.wrote (seen_by q.memory id) =
+      filled-is it.filled has.wrote (seen_by q.memory id) has.bytes fits_wrote (are-low it.filled low)
+        fills_them in
+    let same_bytes : one.bytes ≡ has.bytes = ap (λ (p : One.Process). p.bytes) has.is_after in
+    record {
+      reply = reply;
+      is_its_reply = has.is_its_reply;
+      is_allowed = may;
+      result_fits = subst⁻¹ (λ n. fits i64 n ≡ true) has.result (fits-from_bits i64 has.answer has.is_word);
+      now = answered (registers_of q id) has.answer has.number;
+      is_back = record {
+        now = registers_of q id;
+        is_asking = asking;
+        answer = has.answer;
+        left = has.number;
+        are_words = (has.is_word, has.is_number);
+        is_result = has.result;
+        registers = refl;
+      };
+      wrote = has.wrote;
+      is_written = subst (λ f. Wrote f has.answer reply.received has.wrote) form has.is_written;
+      has_room = fits-both it.filled has.wrote fits_wrote;
+      fits_them = fits_wrote;
+      fills_them = fills_them ∙ ap (λ (bytes : Bytes). some bytes) now_filled;
+      writes = writes;
+      are_written =
+        subst (λ parts. AreWritten parts (seen_by q.memory id) (filled_with it.filled has.wrote (seen_by q.memory id)) writes)
+          fills
+          (subst (λ (bytes : Bytes). AreWritten asked.fills (seen_by q.memory id) bytes writes) (same_bytes ∙ now_filled) are);
+      is_after =
+        ap (replied q id it.sent writes reply) has.is_after
+        ∙ ap (λ fate. record (replied q id it.sent writes reply
+            (One.with_number (One.returned (view q id) has.answer) has.number)) { fate = fate }) (sym going);
+    }
+
+pub takes-its-reply : {image : Image} (words : WordsRun image) → TakesItsReply words
+takes-its-reply words q r id before number it asked asking fills form low going at step = by r step
+  where
+    by : (r : Process) → Step q (Mover.by_thread id) r → HasReply words q id before number it asked r
+    by _ (Step.moves _ _ next) = absurd (no-move at next)
+    by _ (Step.is_lost _ _ active _ _) = absurd (false≢true (sym (ap is_active at) ∙ active))
+    by _ (Step.races _ _ _ serving _ _ _) = absurd (not-calling {q = q} {id = id} at serving refl)
+    by _ (Step.replies _ asked' reads' reply writes {one} _ there may has are) =
+        let same_asked : asked' ≡ asked = ap (asked_in asked) (sym there ∙ at) in
+        let same_reads : it.sent ≡ reads' = ap reads_in (sym at ∙ there) in
+        subst (λ reads. HasReply words q id before number it asked (replied q id reads writes reply one)) same_reads
+          (from-reply words q id before number it asked reply writes asking fills form low going
+            (subst (λ (a : Asked). MayReply a.request q.trace reply) same_asked may)
+            (subst (λ a. IsAnswered (view q id) a reply one) same_asked has)
+            (subst (λ (a : Asked). AreWritten a.fills (seen_by q.memory id) one.bytes writes) same_asked are))

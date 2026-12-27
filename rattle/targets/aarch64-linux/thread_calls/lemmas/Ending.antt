@@ -1,0 +1,234 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **One thread ends the process,** by `exit_group` or by a trap.
+
+from Arm64.Decode use Instr, decode
+from Arm64.State use Registers, reg
+use LinuxProcess.Process as One
+from LinuxProcess.Process use IsAtWord, IsRequest, Own, call_word
+from LinuxThreads.Process use
+    CanRun, Doing, Fate, Mover, Next, Process, Step, after_call, doing_of, gives_answer, reads_for, registers_of, shown_as,
+    snapshot, takes_pages, view, with_fate
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌*◌
+from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.linux_kernel.specs.Kernel use IsThere, call, trap, words_of
+from Rattle.linux_serving.specs.Lemmas.Finding use IsOwn, both, only-some, which
+from Rattle.linux_serving.specs.Lemmas.Owning use Answers
+from Rattle.linux_serving.specs.Lemmas.Stepping use
+    Ends, at-word, overflow-unknown, overflows, panic-unknown, panics, same-word, unlike
+from Rattle.linux_serving.specs.Serving use Holds, Served, WordsRun, own_number
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use elsewhere
+from Rattle.linux_thread_calls.specs.Lemmas.Rules use is-done, not-serving, same-number
+from Rattle.linux_thread_calls.specs.Lemmas.Serving use no-futex, not-asked, other-service, still, the-answers
+from Rattle.linux_thread_calls.specs.ThreadCalls use EndsAll, EndsAtTraps, HasEnded, ends, from_start
+from Rattle.runtime.specs.Kernel use same
+from RattleBehavior.Behavior use Status, overflowed, panicked
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service, advises, discards, ends_process
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev lives : Fate → Bool
+lives Fate.goes_on = true
+lives _ = false
+
+has-stopped : {fate other : Fate} → fate ≡ other → lives other ≡ false → fate ≡ Fate.goes_on → ⊥
+has-stopped is dead goes_on = false≢true (sym dead ∙ ap lives (sym is ∙ goes_on))
+
+-- ## `exit_group`
+
+no-advice : (b : Bool) {part other : Range} → ends (cond b (discards part) (advises other)) ≡ false
+no-advice true = refl
+no-advice false = refl
+
+is-exit : {image : Image} {before : Registers} {service : Service} {number : ℕ}
+    → ends service ≡ true
+    → IsOwn image before service number
+    → own_number number ≡ 94
+unfolding same
+is-exit last (IsOwn.is_map is) = absurd (other-service ends last (only-some _ is).1 refl)
+is-exit last (IsOwn.is_unmap is) = absurd (other-service ends last (only-some _ is).1 refl)
+is-exit last (IsOwn.is_ignore is) = absurd (other-service ends last (only-some _ is).1 refl)
+is-exit last (IsOwn.is_claim _ is) = absurd (other-service ends last (only-some _ is).1 refl)
+is-exit last (IsOwn.is_yield is) = absurd (other-service ends last (some-injective _ _ is) refl)
+is-exit last (IsOwn.is_remap is) = absurd (other-service ends last (only-some _ is).1 refl)
+is-exit last (IsOwn.is_advice is) = absurd (other-service ends last (only-some _ is).1 (no-advice _))
+is-exit last (IsOwn.is_limit is) = absurd (other-service ends last (only-some _ is).1 refl)
+is-exit last (IsOwn.is_memory is) = absurd (other-service ends last (only-some _ is).1 refl)
+is-exit {before = before} last (IsOwn.is_futex is) =
+    absurd (no-futex {before = before} ends last (λ _ _ _. refl) (λ _ _. refl) is)
+is-exit _ (IsOwn.is_exit _) = refl
+
+takes-none : {before after : One.Process} {own : ℕ} → own ≡ 94 → takes_pages own before after ≡ true → ⊥
+takes-none {before} {after} is takes =
+    false≢true (both (subst (λ n. takes_pages n before after ≡ true) is takes)).1
+
+abbrev exited_from : One.Process → One.Process
+exited_from p = One.with_activity p (One.Activity.exited (reg p.registers 0 % 256))
+
+only-exits : {p one : One.Process} → Own p 94 one → one ≡ exited_from p
+only-exits Own.exits = refl
+
+shown : {image : Image} (words : WordsRun image) {p r : One.Process} {number : ℕ} {status : Status}
+    → Served words p (call number) (ends_process status) r
+    → One.shown_as r ≡ status
+shown _ (Served.returns never _ _ _) = elim never [ ]
+shown _ (Served.ends _ shows _) = shows
+
+pub ends-all : {image : Image} (words : WordsRun image) → EndsAll words
+ends-all {image} words q id before number status is_service asking holds going at =
+    elim (which image before number is_service) [
+      | inl own ↦ by-own own
+      | inr asked ↦ absurd (not-asked {service = ends_process status} refl asked)
+    ]
+  where
+    by-own : IsOwn image before (ends_process status) number
+        → ((r : Process) × Step q (Mover.by_thread id) r)
+          × ((r : Process) → Step q (Mover.by_thread id) r → HasEnded q status r)
+    by-own own = ((goes.0, Step.moves id going goes.1), each)
+      where
+        is : own_number number ≡ 94
+        is = is-exit refl own
+
+        answers : Answers words number (from_start q id before) (registers_of q id) asking
+            (still words q id before number (ends_process status) own asking holds tt) refl (own_number number)
+            (ends_process status)
+        answers = the-answers words q id before number (ends_process status) own asking holds tt
+
+        plainly : gives_answer (own_number number) ≡ false
+        plainly = ap gives_answer is
+
+        goes : (r : Process) × Next q id r
+        goes =
+            let one = answers.some_answer.0 in
+            (_, Next.serves (own_number number) 0 at plainly answers.some_answer.1
+              (λ takes. absurd (takes-none {before = view q id} {after = one} is takes)) omega)
+
+        each : (r : Process) → Step q (Mover.by_thread id) r → HasEnded q status r
+        each r (Step.moves _ _ next) = elim (is-done at next) [
+          | inl (_, done) ↦
+              let exits : done.one ≡ exited_from (view q id) =
+                only-exits (subst (λ n. Own (view q id) n done.one) is done.does) in
+              let left_by = λ (one : One.Process).
+                record (after_call q id (reads_for (own_number number) (view q id)) (One.with_number one done.left)) {
+                  memory = record q.memory { ram = one.bytes };
+                } in
+              let after : r ≡ left_by (exited_from (view q id)) = done.is_after ∙ ap left_by exits in
+              let code = reg (registers_of q id) 0 % 256 in
+              let shows : Status.exited code ≡ status =
+                subst (λ (one : One.Process). One.shown_as (One.with_number one done.left) ≡ status) exits
+                  (shown words (answers.each done.one done.does done.left done.is_word)) in
+              record {
+                has_stopped = has-stopped (ap (λ (p : Process). p.fate) after) refl;
+                shows = ap snapshot after ∙ ap (λ status. record (snapshot q) { status = status }) shows;
+                still_alive = ap (λ (p : Process). p.killed) after;
+              }
+          | inr (in_memory, _) ↦ absurd (false≢true (sym plainly ∙ in_memory))
+        ]
+        each _ (Step.is_lost _ _ _ never _) = absurd (never _ goes.1)
+        each _ (Step.races _ other {one} _ there _ takes _) =
+            absurd (takes-none {before = view q id} {after = one} (same-number (sym there ∙ at) ∙ is) takes)
+        each _ (Step.replies _ _ _ _ _ _ calling _ _ _) = absurd (not-serving at calling refl)
+
+-- ## A trap
+
+no-call : {word signal : ℕ} → Ends word signal → word ≡ call_word → ⊥
+no-call panics never = omega never
+no-call overflows never = omega never
+
+unknown : {word signal : ℕ} → Ends word signal → decode word ≡ none
+unknown panics = panic-unknown
+unknown overflows = overflow-unknown
+
+same-end : {word signal other other_signal : ℕ} → Ends word signal → word ≡ other → Ends other other_signal
+    → signal ≡ other_signal
+same-end panics _ panics = refl
+same-end overflows _ overflows = refl
+same-end panics never overflows = absurd (omega never)
+same-end overflows never panics = absurd (omega never)
+
+mod _ {q : Process} {id : ThreadId} {word signal : ℕ} (running : doing_of q id ≡ Doing.running)
+    (at : IsAtWord (view q id) word) (is_trap : Ends word signal) where
+  no-instruction : {i : Instr} → CanRun q id i → ⊥
+  no-instruction can = unlike {p = view q id} can.is_there can.means at (unknown is_trap)
+
+  no-request : {number : ℕ} → IsRequest (view q id) number → ⊥
+  no-request asks = no-call is_trap (same-word {p = view q id} at asks.0)
+
+  only-ends : {r : Process} → Next q id r → r ≡ with_fate q (Fate.signalled signal)
+  only-ends (Next.runs _ _ can _) = absurd (no-instruction can)
+  only-ends (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = absurd (no-instruction can)
+  only-ends (Next.has_loaded _ _ _ _ loading _ _ _) = absurd (elsewhere running loading refl)
+  only-ends (Next.panics _ there) =
+      ap (λ n. with_fate q (Fate.signalled n)) (sym (same-end is_trap (same-word {p = view q id} at there) panics))
+  only-ends (Next.overflows _ there) =
+      ap (λ n. with_fate q (Fate.signalled n)) (sym (same-end is_trap (same-word {p = view q id} at there) overflows))
+  only-ends (Next.asks _ _ _ _ asks _ _ _) = absurd (no-request asks.0)
+  only-ends (Next.reports _ _ asks _ _) = absurd (no-request asks.0)
+  only-ends (Next.enters _ _ asks _ _ _) = absurd (no-request asks.0)
+  only-ends (Next.serves _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-ends (Next.answers _ _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-ends (Next.starts_thread _ _ _ _ asks _ _ _ _) = absurd (no-request asks.0.0)
+  only-ends (Next.refuses_thread _ _ _ asks _ _ _) = absurd (no-request asks.0.0)
+  only-ends (Next.ends _ _ there _ _ _) = absurd (no-request there)
+  only-ends (Next.sleeps _ _ asks _ _ _) = absurd (no-request asks.0.0)
+  only-ends (Next.returns_from_wait _ _ _ asks _ _ _) = absurd (no-request asks.0.0)
+  only-ends (Next.times_out _ _ _ sleeping _ _) = absurd (elsewhere running sleeping refl)
+  only-ends (Next.wakes_up _ woken _) = absurd (elsewhere running woken refl)
+  only-ends (Next.wakes _ _ _ _ asks _ _ _) = absurd (no-request asks.0.0)
+
+starts-end : {q : Process} {id : ThreadId} {word signal : ℕ} → doing_of q id ≡ Doing.running → IsAtWord (view q id) word
+    → Ends word signal
+    → Next q id (with_fate q (Fate.signalled signal))
+starts-end running at panics = Next.panics running at
+starts-end running at overflows = Next.overflows running at
+
+by-trap : {image : Image} {q : Process} {id : ThreadId} {word signal : ℕ} (status : Status)
+    → Ends word signal
+    → IsThere image (registers_of q id).pc (trap status)
+    → get_elem? (words_of (trap status)) 0 ≡ some word
+    → Holds image (view q id)
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.running
+    → shown_as (with_fate q (Fate.signalled signal)) ≡ status
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → HasEnded q status r)
+by-trap {image} {q} {id} {word} {signal} status is_trap there is_word holds going running shows =
+    ((_, Step.moves id going goes), each)
+  where
+    at : IsAtWord (view q id) word
+    at =
+        let first : (registers_of q id).pc + 4 * 0 ≡ (registers_of q id).pc = omega in
+        at-word holds there.is_aligned (subst (λ a. HasWord image a word) first (there.is_word 0 word is_word))
+
+    goes : Next q id (with_fate q (Fate.signalled signal))
+    goes = starts-end running at is_trap
+
+    each : (r : Process) → Step q (Mover.by_thread id) r → HasEnded q status r
+    each _ (Step.moves _ _ next) =
+        let is = only-ends running at is_trap next in
+        record {
+          has_stopped = has-stopped (ap (λ (p : Process). p.fate) is) refl;
+          shows = ap snapshot is ∙ ap (λ status. record (snapshot q) { status = status }) shows;
+          still_alive = ap (λ (p : Process). p.killed) is;
+        }
+    each _ (Step.is_lost _ _ _ never _) = absurd (never _ goes)
+    each _ (Step.races _ _ _ serving _ _ _) = absurd (elsewhere running serving refl)
+    each _ (Step.replies _ _ _ _ _ _ calling _ _ _) = absurd (elsewhere running calling refl)
+
+pub ends-at-traps : {image : Image} → EndsAtTraps image
+ends-at-traps q id panicked there holds going alive running =
+    by-trap panicked panics there refl holds going running (rw alive refl)
+ends-at-traps q id overflowed there holds going alive running =
+    by-trap overflowed overflows there refl holds going running (rw alive refl)
+ends-at-traps _ _ Status.running there _ _ _ _ = absurd (omega (there.has_words))
+ends-at-traps _ _ (Status.exited _) there _ _ _ _ = absurd (omega (there.has_words))
+ends-at-traps _ _ Status.crashed there _ _ _ _ = absurd (omega (there.has_words))
+ends-at-traps _ _ Status.deadlocked there _ _ _ _ = absurd (omega (there.has_words))

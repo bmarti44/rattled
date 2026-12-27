@@ -1,0 +1,105 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **The words that touch no memory, for one thread among others.** `serving` has it for one thread alone.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Access, access_of, execute
+from Arm64.State use Registers
+use LinuxProcess.Process as One
+from LinuxProcess.Process use IsAtWord
+from LinuxThreads.Order use Acts, waits_for_stores
+from LinuxThreads.Process use
+    CanRun, Doing, Mover, Process, Step, after_instruction, doing_of, registers_of, stores_waiting, view
+from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Chip use IsNext
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes
+from Rattle.assembler.specs.Follows use settles, waits
+from Rattle.linux_kernel.specs.Lemmas.Ordered use no-access
+from Rattle.linux_serving.specs.Lemmas.Stepping use at-word
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-start, step-does
+from Rattle.linux_thread_calls.specs.ThreadCalls use RunsQuietly
+from RattleFunction.Processor use Cpu, Image
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, seen_by
+from std.Bool use Bool, false, false≢true, true
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use none, none-ne-some, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ## A thread that runs
+
+abbrev pub runs_now : Doing → Bool
+runs_now Doing.running = true
+runs_now _ = false
+
+pub elsewhere : {doing other : Doing} → doing ≡ Doing.running → doing ≡ other → runs_now other ≡ false → ⊥
+elsewhere running is isn't = false≢true (sym isn't ∙ ap runs_now (sym is ∙ running))
+
+-- In the step from `q` to `r` it ran this instruction, which touches no memory.
+pub record Ran (q : Process) (id : ThreadId) (i : Instr) (r : Process) : Type 0 where
+  pub landed : waits_for_stores i ≡ true → stores_waiting q id ≡ []
+  pub is_after : r ≡ after_instruction q id i (seen_by q.memory id) q.memory
+
+-- **So this is what its next step is.**
+pub one-step : {image : Image} {q : Process} {id : ThreadId} {i : Instr} {r : Process}
+    → IsNext image (registers_of q id) i
+    → access_of i (registers_of q id) ≡ none
+    → Holds image (view q id)
+    → doing_of q id ≡ Doing.running
+    → Step q (Mover.by_thread id) r
+    → Ran q id i r
+one-step {q = q} {id} {i} {r} next made holds running step =
+    by (step-does at next.means IsBusy.runs running (can-start can running) step)
+  where
+    at : IsAtWord (view q id) next.word
+    at = at-word holds next.is_aligned next.has_word
+
+    can : CanRun q id i
+    can = record {
+      word = next.word;
+      is_there = at;
+      means = next.means;
+      is_certain = rw (next.is_predictable, made) refl;
+      may_access = rw made tt;
+      is_in_order = rw made tt;
+      is_apart = rw made tt;
+    }
+
+    no-load : {access : Access} → access_of i (registers_of q id) ≡ some access → ⊥
+    no-load {access} is = none-ne-some access (sym made ∙ is)
+
+    acted : {memory : Buffered} → Acts i (registers_of q id) q.memory id memory
+        → Ran q id i (after_instruction q id i (seen_by q.memory id) memory)
+    acted (Acts.computes _ landed) = record { landed = landed; is_after = refl }
+    acted (Acts.loads _ _ is _) = absurd (no-load is)
+    acted (Acts.stores _ _ is _) = absurd (no-load is)
+    acted (Acts.stores_bytes _ _ _ is _ _) = absurd (no-load is)
+    acted (Acts.updates _ _ is _) = absurd (no-load is)
+
+    by : {after : Process} → Does q id i after → Ran q id i after
+    by (Does.whole _ _ acts) = acted acts
+    by (Does.one_byte _ _ _ _ _ is _ _ _) = absurd (no-load is)
+    by (Does.all_bytes _ _ _ _ is _) = absurd (no-load is)
+
+pub runs-quietly : {image : Image} → RunsQuietly image
+runs-quietly Then q r id (settles there) _ _ _ _ = inl there
+runs-quietly {image} Then q r id (waits may _ after) holds _ running step =
+    let nothing : ℕ → Bool = λ _. false in
+    let s = registers_of q id in
+    let bytes = seen_by q.memory id in
+    let (i, next, access) = may nothing nothing bytes in
+    let made : access_of i s ≡ none = no-access i s (access_of i s) (access-has_bytes i s) access in
+    let ran = one-step next made holds running step in
+    let done = execute i (record { registers = s; bytes = bytes }) in
+    let left : Cpu Registers = record { registers = done.registers; bytes = done.bytes } in
+    inr (record {
+      instruction = i;
+      is_next = next;
+      has_landed = ran.landed;
+      now = left.registers;
+      is_after = ran.is_after;
+      rest = after nothing nothing bytes left (i, next, refl);
+    })

@@ -1,0 +1,88 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread goes on behind a call's `svc`,** in a build whose loads are ordered. The full barrier there is a step of its own:
+-- only from then on may others change what Linux read for the call.
+
+from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Richer use decode_richer
+from Arm64.State use Registers
+from LinuxThreads.Process use Doing, Mover, Process, Step, doing_of, registers_of, view
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Steps use is_next
+from Rattle.assembler.specs.Encoding use after_all
+from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.linux_kernel.specs.Kernel use Resumes, call, words_of_call
+from Rattle.linux_kernel.specs.Lemmas.Asking use
+    Served, gives_status, gives_status_of_path, makes_pipe, opens, plain as as_plain, words_before
+from Rattle.linux_kernel.specs.Lemmas.Straight use barrier-left, few-barriers, for_all, next
+from Rattle.linux_serving.specs.Lemmas.Words use resumes
+from Rattle.linux_serving.specs.Serving use Holds, answered, status_place
+from Rattle.linux_thread_calls.specs.Lemmas.Arriving use IsBetween, past_all, passes-one
+from RattleFunction.Processor use Cpu, Image
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from native.List use length
+from std.Bool use Bool, false
+from std.Option use none
+from std.Path use ap, refl, subst, subst⁻¹, ◌≡◌
+
+-- More words come behind the `svc` than the barrier, and all of them are near.
+pub record IsInside (number : ℕ) : Type 0 where
+  pub has_more : words_before number + 1 < length (words_of_call number)
+  pub is_near : words_before number ≤ 20
+
+pub is-inside : {number : ℕ} → Served number → IsInside number
+is-inside opens = record { has_more = omega; is_near = omega few-barriers }
+is-inside makes_pipe = record { has_more = omega; is_near = omega few-barriers }
+is-inside gives_status = record { has_more = omega; is_near = omega few-barriers }
+is-inside gives_status_of_path = record { has_more = omega; is_near = omega few-barriers }
+is-inside (as_plain own words before _ _ _ _) = record {
+  has_more = omega (ap length words, before);
+  is_near = omega (before, few-barriers);
+}
+
+mod _ {image : Image} {number : ℕ} {before now : Registers} (at : IsBetween image number before now) (answer left : ℕ) where
+  pub is-low : now.pc + 8 < 2 ^ 64
+  is-low = omega (at.is_at.is_asking.is_at, (is-inside at.is_at.is_served).is_near, at.is_at.fits)
+
+  -- Linux has answered, and the thread is at the barrier.
+  pub is-next : IsNext image (answered now answer left) Instr.dmb_ish
+  unfolding decode decode_more decode_richer
+  is-next =
+      let back = answered now answer left in
+      let on : now.pc + 4 ≡ back.pc = omega is-low in
+      is_next {registers = back}
+        (subst (λ a. HasWord image a after_all) on at.is_behind)
+        (omega (on, at.is_at.is_asking.is_aligned)) refl refl
+
+  -- **Its next step takes it past that,** whatever call it was.
+  pub leaves-barrier : {q r : Process} {id : ThreadId}
+      → registers_of q id ≡ answered now answer left
+      → Holds image (view q id)
+      → doing_of q id ≡ Doing.running
+      → Step q (Mover.by_thread id) r
+      → r ≡ past_all q id
+  leaves-barrier {q} {id = id} is holds running step =
+      let low : (answered now answer left).pc + 4 < 2 ^ 64 = omega is-low in
+      (passes-one (subst⁻¹ (λ s. IsNext image s Instr.dmb_ish) is is-next)
+        (subst⁻¹ (λ (s : Registers). s.pc + 4 < 2 ^ 64) is low) holds running step).1
+
+  -- **From there it gets to the end of the call's words,** if the call has no status. `runs-quietly` takes it along.
+  pub goes-back : status_place number before ≡ none
+      → answer < 2 ^ 64
+      → Quietly arm64_chip image (Resumes (call number) before (from_bits i64 answer)) (next (answered now answer left))
+  goes-back no_status is_word = behind (resumes at.is_at no_status is_word)
+    where
+      behind : Quietly arm64_chip image (Resumes (call number) before (from_bits i64 answer)) (answered now answer left)
+          → Quietly arm64_chip image (Resumes (call number) before (from_bits i64 answer)) (next (answered now answer left))
+      behind (settles there) =
+          absurd (omega (there.goes_on, at.is_at.is_asking.is_at, (is-inside at.is_at.is_served).has_more, is-low))
+      behind (waits _ _ after) =
+          let bytes : ℕ → ℕ = λ _. 0 in
+          let nothing : ℕ → Bool = λ _. false in
+          subst (λ (cpu : Cpu Registers). Quietly arm64_chip image (Resumes (call number) before (from_bits i64 answer)) cpu.registers)
+            (barrier-left for_all (answered now answer left) bytes (omega is-low))
+            (after nothing nothing bytes _ (Instr.dmb_ish, is-next, refl))

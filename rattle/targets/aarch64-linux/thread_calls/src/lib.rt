@@ -1,0 +1,9 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a thread's call does on ARM64 Linux while other threads run, from what `serving` proves for one thread.
+//! `specs/ThreadCalls.antt` has the statement. There is no Rattle code.
+//!
+//! **It isn't finished, even if its test passes.** So far it has the step in which Linux does one of the runtime's own calls.
+
+#![total]

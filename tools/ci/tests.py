@@ -46,6 +46,7 @@ OTHER_TARGETS = (
     "//targets/aarch64-linux/alone/...",
     "//targets/aarch64-linux/threads/...",
     "//targets/aarch64-linux/verified/...",
+    "//targets/aarch64-linux/thread_calls/...",
     "//targets/os/linux/process/...",
     "//targets/os/linux/threads/...",
     "//targets/os/linux/loads/...",

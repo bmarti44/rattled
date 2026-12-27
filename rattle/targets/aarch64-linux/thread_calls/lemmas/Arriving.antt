@@ -1,0 +1,143 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread comes to the `svc` of a call with none of its own stores waiting.** This needs a build whose loads are ordered: only
+-- there comes a full barrier right before each `svc`, and another right behind it.
+
+from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Execute use wrap
+from Arm64.Richer use decode_richer
+from Arm64.State use Registers, with_pc
+use LinuxProcess.Process as One
+from LinuxThreads.Order use is_full_barrier
+from LinuxThreads.Process use Asks, Doing, HasNext, Mover, Process, Step, doing_of, registers_of, stores_waiting, view
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, arm64_chip
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_all
+from Rattle.assembler.specs.Follows use Quietly, settles, waits
+from Rattle.linux_kernel.specs.Kernel use IsThere, call
+from Rattle.linux_kernel.specs.Lemmas.Asking use IsNear, Served, comes-to-barrier, own_of
+from Rattle.linux_kernel.specs.Lemmas.Straight use barrier-left, for_all, next
+from Rattle.linux_serving.specs.Lemmas.Stepping use at-word
+from Rattle.linux_serving.specs.Lemmas.Words use AtCall, is-request
+from Rattle.linux_serving.specs.Serving use Holds
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use one-step
+from RattleFunction.Processor use Cpu, Image
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use assigned, seen_by
+from std.Bool use true
+from std.List use []
+from std.Logic use inl
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+-- The registers `s` are at the barrier before the `svc` of a call that began with `before`.
+pub record IsBefore (image : Image) (number : ℕ) (before s : Registers) : Type 0 where
+  pub is_near : IsNear image number before s
+  pub is_served : Served number
+  pub is_there : IsThere image before.pc (call number)
+  pub fits : before.pc + 160 < 2 ^ 64
+
+-- They are at the `svc`, and the word behind it is a barrier too.
+pub record IsBetween (image : Image) (number : ℕ) (before s : Registers) : Type 0 where
+  pub is_at : AtCall image number before s
+  pub is_behind : HasWord image (s.pc + 4) after_all
+  pub is_low : s.pc + 4 < 2 ^ 64
+
+weaken : {image : Image} {First Then : Registers → Type 0} {s : Registers}
+    → ((now : Registers) → First now → Then now)
+    → Quietly arm64_chip image First s
+    → Quietly arm64_chip image Then s
+weaken less (settles there) = settles (less _ there)
+weaken less (waits may keeps after) =
+    waits may keeps (λ readable writable bytes left step. weaken less (after readable writable bytes left step))
+
+-- `runs-quietly` takes a thread along this way.
+pub gets-before : {image : Image} {number : ℕ} {before : Registers}
+    → ORDERS_LOADS ≡ true
+    → Served number
+    → IsThere image before.pc (call number)
+    → before.pc + 160 < 2 ^ 64
+    → Quietly arm64_chip image (IsBefore image number before) before
+gets-before {before = before} ordered served there fits =
+    weaken (λ s near. record { is_near = near; is_served = served; is_there = there; fits = fits })
+      (comes-to-barrier before ordered served there fits)
+
+-- The process after a thread's full barrier. What Linux read for its earlier calls, others may change from now on.
+abbrev pub past_all : Process → ThreadId → Process
+past_all q id = record q {
+  threads = assigned q.threads id (record {
+    registers = next (registers_of q id);
+    doing = Doing.running;
+    kernel_read = [];
+  });
+}
+
+pub passes-one : {image : Image} {q r : Process} {id : ThreadId}
+    → IsNext image (registers_of q id) Instr.dmb_ish
+    → (registers_of q id).pc + 4 < 2 ^ 64
+    → Holds image (view q id)
+    → doing_of q id ≡ Doing.running
+    → Step q (Mover.by_thread id) r
+    → (stores_waiting q id ≡ []) × (r ≡ past_all q id)
+passes-one {q = q} {id = id} is_barrier low holds running step =
+    let ran = one-step is_barrier refl holds running step in
+    (ran.landed refl,
+     ran.is_after ∙ ap (λ (cpu : Cpu Registers). record q {
+       threads = assigned q.threads id (record {
+         registers = cpu.registers;
+         doing = Doing.running;
+         kernel_read = [];
+       });
+     }) (barrier-left for_all (registers_of q id) (seen_by q.memory id) low))
+
+-- The thread's step from `q` to `r` took it past the barrier.
+pub record HasPassed (image : Image) (number : ℕ) (before : Registers) (q : Process) (id : ThreadId) (r : Process)
+    : Type 0 where
+  pub is_after : r ≡ past_all q id
+  pub has_landed : stores_waiting q id ≡ []
+  pub is_between : IsBetween image number before (next (registers_of q id))
+
+pub passes-barrier : {image : Image} {number : ℕ} {before : Registers} {q r : Process} {id : ThreadId}
+    → IsBefore image number before (registers_of q id)
+    → Holds image (view q id)
+    → doing_of q id ≡ Doing.running
+    → Step q (Mover.by_thread id) r
+    → HasPassed image number before q id r
+passes-barrier {image} {q = q} {id = id} at holds running step =
+    let near = at.is_near in
+    let passed = passes-one near.is_barrier (omega (near.is_low)) holds running step in
+    let behind : (registers_of q id).pc + 8 ≡ (registers_of q id).pc + 4 + 4 = omega in
+    record {
+      is_after = passed.1;
+      has_landed = passed.0;
+      is_between = record {
+        is_at = record {
+          is_served = at.is_served;
+          is_there = at.is_there;
+          fits = at.fits;
+          is_asking = near.asks_then;
+        };
+        is_behind = subst (λ a. HasWord image a after_all) behind near.is_behind;
+        is_low = omega (near.is_low);
+      };
+    }
+
+-- **There it asks Linux, as the process with threads demands it.** None of its stores can wait again before it goes on.
+pub asks-linux : {image : Image} {number : ℕ} {before : Registers} {q : Process} {id : ThreadId}
+    → IsBetween image number before (registers_of q id)
+    → Holds image (view q id)
+    → stores_waiting q id ≡ []
+    → Asks q id (own_of number)
+unfolding decode decode_more decode_richer
+asks-linux {image} {q = q} {id} at holds landed =
+    let s = registers_of q id in
+    let (aligned, here, is_number) = is-request at.is_at in
+    let on : s.pc + 4 ≡ wrap (s.pc + 4) = omega (at.is_low) in
+    let after : One.Process = record (view q id) { registers = with_pc (wrap (s.pc + 4)) s } in
+    let moved : Holds image after =
+        record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code } in
+    let behind : HasNext q id is_full_barrier =
+        (after_all, Instr.dmb_ish,
+         at-word {p = after} moved (omega (aligned, on)) (subst (λ a. HasWord image a after_all) on at.is_behind),
+         refl, refl) in
+    ((at-word holds aligned here, is_number), landed, inl behind)

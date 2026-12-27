@@ -1,0 +1,269 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Linux's step at `getrlimit` and `sysinfo`.** The answer in memory is new stores of the thread, one for each byte.
+
+from Arm64.Execute use Bytes, stored, wrap
+from Arm64.State use Registers, reg
+use LinuxProcess.Process as One
+from LinuxProcess.Process use Own
+from LinuxThreads.Order use AreItsBytes, each_byte, with_stores
+from LinuxThreads.Process use
+    AreWritten, Doing, Fate, Mover, Next, Process, Step, after_call, answer_for, gives_answer, is_among, reads_for,
+    registers_of, takes_pages, view
+from LinuxThreads.Proofs.Stores use all-once, bytes-land, once_each
+from MacosProcess.Calls use written
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-bytes, stored-outside
+from Rattle.linux_kernel.specs.Kernel use call
+from Rattle.linux_serving.specs.Lemmas.Finding use IsOwn, both, only-some, which
+from Rattle.linux_serving.specs.Lemmas.Keeping use written-bytes, written-outside
+from Rattle.linux_serving.specs.Lemmas.Owning use Answers
+from Rattle.linux_serving.specs.Serving use Does, Holds, IsBack, Served, WordsRun, own_number
+from Rattle.linux_thread_calls.specs.Lemmas.Rules use is-done, not-serving, same-number
+from Rattle.linux_thread_calls.specs.Lemmas.Serving use no-futex, not-asked, other-service, still, the-answers
+from Rattle.linux_thread_calls.specs.ThreadCalls use
+    IsTold, TellsItsAnswer, after_telling, comes_back, from_start, takes_two_steps, tells
+from Rattle.runtime.specs.Kernel use same
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, seen_by
+from RattleThreads.Kernel use Service, Size, advises, discards, reads_size
+from native.Bool use
+    eqb, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Any bytes can be written
+
+are-small : (part : Range) (new : Bytes) → ((address : ℕ) → new address < 256)
+    → (writes : List (ℕ × ℕ))
+    → all (λ (it : ℕ × ℕ). in_range part it.0 && eqb it.1 (new it.0)) writes ≡ true
+    → all (λ (it : ℕ × ℕ). is_among (part ∷ []) it.0 && ltb it.1 256) writes ≡ true
+are-small _ _ _ [] _ = refl
+are-small part new small (it ∷ rest) are =
+    let (first, others) = both are in
+    let (within, is_new) = both first in
+    let byte_is : it.1 ≡ new it.0 = (eqb-eq-true_iff _ _).0 is_new in
+    let below : ltb it.1 256 ≡ true = (ltb-eq-true_iff _ _).1 (omega (byte_is, small it.0)) in
+    (and-eq-true_iff _ _).1
+      ((and-eq-true_iff (is_among (part ∷ []) it.0) _).1 (rw within refl, below), are-small part new small rest others)
+
+can-be-written : (part : Range) (new old : Bytes)
+    → ((address : ℕ) → new address < 256)
+    → ((address : ℕ) → in_range part address ≡ false → new address ≡ old address)
+    → AreWritten (part ∷ []) old new (once_each part.size part.start new)
+can-be-written part new old small same =
+    let are : AreItsBytes part new (once_each part.size part.start new) = all-once part new in
+    record {
+      are_inside = are-small part new small _ are.are_new;
+      end_as = λ address. ap (λ (bytes : Bytes). bytes address) (bytes-land part new old _ same are);
+    }
+
+is-outside : (start size address : ℕ) → in_range (range start size) address ≡ false
+    → (address < start) ⊎ (start + size ≤ address)
+is-outside start size address outside = cond-split (leb start address)
+    (λ from. cond-split (ltb address (start + size))
+      (λ to. absurd (false≢true (sym outside ∙ (and-eq-true_iff _ _).1 (from, to))))
+      (λ past. inr ((ltb-eq-false_iff _ _).0 past)))
+    (λ before. inl ((leb-eq-false_iff _ _).0 before))
+
+is-last : (start size : ℕ) → 0 < size → (address : ℕ) → address + 1 ≡ start + size
+    → is_among (range start size ∷ []) address ≡ true
+is-last start size some address at =
+    let within : in_range (range start size) address ≡ true =
+      (and-eq-true_iff _ _).1
+        ((leb-eq-true_iff start address).1 (omega (some, at)), (ltb-eq-true_iff address (start + size)).1 (omega at)) in
+    rw within refl
+
+-- ## The two answers
+
+abbrev CanTell : One.Process → (own : ℕ) → One.Process → Type 0
+CanTell p own one = (writes : List (ℕ × ℕ)) × AreWritten (answer_for own p) p.bytes one.bytes writes
+
+abbrev IsLow : One.Process → (own : ℕ) → Type 0
+IsLow p own = (address : ℕ) → is_among (answer_for own p) address ≡ true → address < 2 ^ 64
+
+tells-limit : {p one : One.Process} → ((address : ℕ) → p.bytes address < 256) → IsLow p 163 → Own p 163 one → CanTell p 163 one
+tells-limit {p} small low (Own.gives_limit _ _) =
+    let place = reg p.registers 1 in
+    let first = stored 8 place p.stack_limit.0 p.bytes in
+    let ends : place + 15 < 2 ^ 64 = low (place + 15) (is-last place 16 omega (place + 15) omega) in
+    let second : wrap (place + 8) ≡ place + 8 = omega ends in
+    (_, can-be-written (range place 16) (stored 8 (wrap (place + 8)) p.stack_limit.1 first) p.bytes
+      (λ address. stored-bytes 8 (wrap (place + 8)) p.stack_limit.1 first address
+        (λ a. stored-bytes 8 place p.stack_limit.0 p.bytes a small))
+      (λ address outside.
+        let off = is-outside place 16 address outside in
+        stored-outside 8 (wrap (place + 8)) p.stack_limit.1 first address (omega (off, second))
+        ∙ stored-outside 8 place p.stack_limit.0 p.bytes address (omega off)))
+
+tells-memory : {p one : One.Process} → ((address : ℕ) → p.bytes address < 256) → IsLow p 179 → Own p 179 one
+    → CanTell p 179 one
+tells-memory {p} small low (Own.describes_machine it has_size _ _) =
+    let place = reg p.registers 0 in
+    let ends : place + 111 < 2 ^ 64 = low (place + 111) (is-last place 112 omega (place + 111) omega) in
+    (_, can-be-written (range place 112) (written it place p.bytes) p.bytes (written-bytes it place p.bytes small)
+      (λ address outside.
+        let off = is-outside place 112 address outside in
+        written-outside it place p.bytes address (omega ends)
+          (λ i inside here. absurd (omega (off, inside, has_size, ends, here)))))
+
+is-one : (own : ℕ) → gives_answer own ≡ true → (own ≡ 163) ⊎ (own ≡ 179)
+is-one own answers = cond-split (eqb own 163)
+    (λ is. inl ((eqb-eq-true_iff own 163).0 is))
+    (λ isn't.
+      let last : eqb own 179 ≡ true = rw isn't at answers in
+      inr ((eqb-eq-true_iff own 179).0 last))
+
+can-tell : {p one : One.Process} (own : ℕ) → gives_answer own ≡ true → ((address : ℕ) → p.bytes address < 256)
+    → IsLow p own → Own p own one
+    → CanTell p own one
+can-tell {p} {one} own answers small low does = elim (is-one own answers) [
+  | inl is ↦
+      subst⁻¹ (λ n. CanTell p n one) is
+        (tells-limit small (subst (IsLow p) is low) (subst (λ n. Own p n one) is does))
+  | inr is ↦
+      subst⁻¹ (λ n. CanTell p n one) is
+        (tells-memory small (subst (IsLow p) is low) (subst (λ n. Own p n one) is does))
+]
+
+takes-none : {before after : One.Process} (own : ℕ) → gives_answer own ≡ true → takes_pages own before after ≡ true → ⊥
+takes-none {before} {after} own answers takes = elim (is-one own answers) [
+  | inl is ↦ false≢true (both (subst (λ n. takes_pages n before after ≡ true) is takes)).1
+  | inr is ↦ false≢true (both (subst (λ n. takes_pages n before after ≡ true) is takes)).1
+]
+
+-- ## The step
+
+no-advice : (b : Bool) {part other : Range} → tells (cond b (discards part) (advises other)) ≡ false
+no-advice true = refl
+no-advice false = refl
+
+abbrev IsReading : Service → Type 0
+IsReading service = (size : Size) × (place : ℕ) × (reads_size size place ≡ service)
+
+says-something : {image : Image} {before : Registers} {service : Service} {number : ℕ}
+    → tells service ≡ true
+    → IsOwn image before service number
+    → (gives_answer (own_number number) ≡ true) × IsReading service
+unfolding same
+says-something told (IsOwn.is_map is) = absurd (other-service tells told (only-some _ is).1 refl)
+says-something told (IsOwn.is_unmap is) = absurd (other-service tells told (only-some _ is).1 refl)
+says-something told (IsOwn.is_ignore is) = absurd (other-service tells told (only-some _ is).1 refl)
+says-something told (IsOwn.is_claim _ is) = absurd (other-service tells told (only-some _ is).1 refl)
+says-something told (IsOwn.is_yield is) = absurd (other-service tells told (some-injective _ _ is) refl)
+says-something told (IsOwn.is_remap is) = absurd (other-service tells told (only-some _ is).1 refl)
+says-something told (IsOwn.is_advice is) = absurd (other-service tells told (only-some _ is).1 (no-advice _))
+says-something _ (IsOwn.is_limit is) = (refl, (_, _, (only-some _ is).1))
+says-something _ (IsOwn.is_memory is) = (refl, (_, _, (only-some _ is).1))
+says-something {before = before} told (IsOwn.is_futex is) =
+    absurd (no-futex {before = before} tells told (λ _ _ _. refl) (λ _ _. refl) is)
+says-something told (IsOwn.is_exit is) = absurd (other-service tells told (some-injective _ _ is) refl)
+
+-- The process with threads after a call that left the view as `one`, and memory as `memory`.
+abbrev left_with : Process → ThreadId → (own : ℕ) → Buffered → One.Process → Process
+left_with q id own memory one = record (after_call q id (reads_for own (view q id)) one) { memory = memory }
+
+abbrev told_as : Process → ThreadId → Registers → (own : ℕ) → List (ℕ × ℕ) → Process
+told_as q id s own writes =
+    after_telling q id
+      (record {
+        registers = s;
+        doing = Doing.running;
+        kernel_read = (q.threads id).kernel_read ++ reads_for own (view q id);
+      })
+      writes
+
+-- Such a call changes nothing but memory and its thread.
+went-on : (q : Process) (id : ThreadId) (s : Registers) (own : ℕ) (writes : List (ℕ × ℕ))
+    → q.fate ≡ Fate.goes_on
+    → record (told_as q id s own writes) { fate = Fate.goes_on } ≡ told_as q id s own writes
+went-on q id s own writes going = ap (λ fate. record (told_as q id s own writes) { fate = fate }) (sym going)
+
+changes-memory : (q : Process) (id : ThreadId) (before s : Registers) (own : ℕ) (writes : List (ℕ × ℕ)) {size : Size} {place : ℕ}
+    {result : ℤ} {effect : One.Process}
+    → q.fate ≡ Fate.goes_on
+    → Does (from_start q id before) (reads_size size place) result effect
+    → left_with q id own (with_stores q.memory id (each_byte writes)) (record effect { registers = s })
+      ≡ told_as q id s own writes
+changes-memory q id before s own writes going Does.tells_limit = went-on q id s own writes going
+changes-memory q id before s own writes going (Does.tells_memory _ _ _) = went-on q id s own writes going
+
+pub tells-its-answer : {image : Image} (words : WordsRun image) → TellsItsAnswer words
+tells-its-answer {image} words q id before number service is_service told asking holds permits going at low =
+    elim (which image before number is_service) [
+      | inl own ↦ by-own own
+      | inr asked ↦ absurd (not-asked {service = service} in_two_steps asked)
+    ]
+  where
+    in_two_steps : takes_two_steps service ≡ true
+    in_two_steps = cond-split (comes_back service) (λ comes. rw comes refl) (λ stays. rw (stays, told) refl)
+
+    from-served : {it : Service} {one : One.Process} {writes : List (ℕ × ℕ)} {r : Process}
+        → tells it ≡ true
+        → IsReading it
+        → Served words (from_start q id before) (call number) it one
+        → AreWritten (answer_for (own_number number) (view q id)) (seen_by q.memory id) one.bytes writes
+        → r ≡ left_with q id (own_number number) (with_stores q.memory id (each_byte writes)) one
+        → IsTold words q id before number it r
+    from-served {one = one} {writes = writes} _ (_, _, is_reading)
+        (Served.returns {result = result} {effect = effect} does same back still_holds) are is =
+        let memory = with_stores q.memory id (each_byte writes) in
+        record {
+          now = one.registers;
+          result = result;
+          effect = effect;
+          does = does;
+          writes = writes;
+          are_written =
+            subst (λ (left : One.Process).
+              AreWritten (answer_for (own_number number) (view q id)) (seen_by q.memory id) left.bytes writes) same are;
+          is_after =
+            is ∙ ap (left_with q id (own_number number) memory) same
+            ∙ changes-memory q id before one.registers (own_number number) writes going
+                (subst⁻¹ (λ service. Does (from_start q id before) service result effect) is_reading does);
+          is_back = subst (IsBack words number (from_start q id before) result) same back;
+          holds = subst (Holds image) same still_holds;
+        }
+    from-served never _ (Served.sleeps _ _ _) _ _ = absurd (false≢true never)
+    from-served never _ (Served.asks _ _) _ _ = absurd (false≢true never)
+    from-served never _ (Served.ends _ _ _) _ _ = absurd (false≢true never)
+
+    by-own : IsOwn image before service number
+        → ((r : Process) × Step q (Mover.by_thread id) r)
+          × ((r : Process) → Step q (Mover.by_thread id) r → IsTold words q id before number service r)
+    by-own own = ((goes.0, Step.moves id going goes.1), each)
+      where
+        answers : Answers words number (from_start q id before) (registers_of q id) asking
+            (still words q id before number service own asking holds permits) refl (own_number number) service
+        answers = the-answers words q id before number service own asking holds permits
+
+        in_memory : gives_answer (own_number number) ≡ true
+        in_memory = (says-something told own).0
+
+        some : CanTell (view q id) (own_number number) answers.some_answer.0
+        some = can-tell (own_number number) in_memory holds.are_bytes low answers.some_answer.1
+
+        goes : (r : Process) × Next q id r
+        goes = (_, Next.answers (own_number number) 0 some.0 at in_memory answers.some_answer.1 some.1 omega)
+
+        each : (r : Process) → Step q (Mover.by_thread id) r → IsTold words q id before number service r
+        each _ (Step.moves _ _ next) = elim (is-done at next) [
+          | inl (plainly, _) ↦ absurd (false≢true (sym plainly ∙ in_memory))
+          | inr (_, it) ↦
+              from-served told (says-something told own).1 (answers.each it.one it.does it.left it.is_word) it.are_written
+                it.is_after
+        ]
+        each _ (Step.is_lost _ _ _ never _) = absurd (never _ goes.1)
+        each _ (Step.races _ other {one} _ there _ takes _) =
+            let is : other ≡ own_number number = same-number (sym there ∙ at) in
+            absurd (takes-none {before = view q id} {after = one} (own_number number) in_memory
+              (subst (λ n. takes_pages n (view q id) one ≡ true) is takes))
+        each _ (Step.replies _ _ _ _ _ _ calling _ _ _) = absurd (not-serving at calling refl)

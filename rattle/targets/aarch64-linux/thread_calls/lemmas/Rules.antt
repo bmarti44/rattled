@@ -1,0 +1,127 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which rules of a process with threads apply while Linux is at one of the runtime's own calls.
+
+use LinuxProcess.Process as One
+from LinuxProcess.Process use Own, with_number
+from LinuxThreads.Order use each_byte, with_stores
+from LinuxThreads.Process use
+    AreWritten, Doing, IsRace, Next, NoneWaits, Process, after_call, answer_for, doing_of, gives_answer, reads_for,
+    takes_pages, view
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_serving.specs.Lemmas.Finding use both
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## An outcome that takes no pages
+
+-- The call has one, so the thread never needs to wait for other threads' stores.
+abbrev pub Calm : One.Process → (number : ℕ) → Type 0
+Calm p number = (after : One.Process) × Own p number after × (takes_pages number p after ≡ false)
+
+calm-unmap : {p after : One.Process} → Own p 215 after → Calm p 215
+calm-unmap (Own.unmaps pages) = (_, Own.refuses_unmap 12 pages omega omega, refl)
+calm-unmap (Own.refuses_unmap _ pages _ _) = (_, Own.refuses_unmap 12 pages omega omega, refl)
+
+calm-remap : {p after : One.Process} → Own p 216 after → Calm p 216
+calm-remap (Own.remaps _ asks pages stays _ _ _) = (_, Own.refuses_remap 12 asks (inl (pages, stays)) omega omega, refl)
+calm-remap (Own.refuses_remap _ asks either _ _) = (_, Own.refuses_remap 12 asks either omega omega, refl)
+
+pub calm : {p after : One.Process} {number : ℕ} → Own p number after → Calm p number
+calm {p} {after} {number} does = cond-split (takes_pages number p after)
+    (λ takes. by-number (both takes).1)
+    (λ takes_none. (after, does, takes_none))
+  where
+    remaps-too : {moved : Bool} → eqb number 216 && moved ≡ true → Calm p number
+    remaps-too is =
+        let same : number ≡ 216 = (eqb-eq-true_iff _ _).0 (both is).0 in
+        subst (Calm p) (sym same) (calm-remap (subst (λ n. Own p n after) same does))
+
+    by-number : {moved : Bool} → eqb number 215 || eqb number 216 && moved ≡ true → Calm p number
+    by-number {moved} is = cond-split (eqb number 215)
+      (λ unmaps.
+        let same : number ≡ 215 = (eqb-eq-true_iff _ _).0 unmaps in
+        subst (Calm p) (sym same) (calm-unmap (subst (λ n. Own p n after) same does)))
+      (λ other. remaps-too {moved = moved} (subst (λ (b : Bool). b || eqb number 216 && moved ≡ true) other is))
+
+-- ## Linux is at one of its calls
+
+abbrev serves_now : Doing → Bool
+serves_now (Doing.serving _) = true
+serves_now _ = false
+
+abbrev number_in : Doing → ℕ
+number_in (Doing.serving number) = number
+number_in _ = 0
+
+pub same-number : {a b : ℕ} → Doing.serving a ≡ Doing.serving b → a ≡ b
+same-number same = ap number_in same
+
+pub not-serving : {number : ℕ} {doing other : Doing} → doing ≡ Doing.serving number → doing ≡ other
+    → serves_now other ≡ false → ⊥
+not-serving at is isn't = false≢true (sym isn't ∙ ap serves_now (sym is ∙ at))
+
+-- What the thread's step is then.
+pub record Done (q : Process) (id : ThreadId) (own : ℕ) (r : Process) : Type 0 where
+  pub one : One.Process
+  pub left : ℕ
+  pub does : Own (view q id) own one
+  pub leaves_alone : takes_pages own (view q id) one ≡ true → NoneWaits q id × (IsRace q id → ⊥)
+  pub is_word : left < 2 ^ 64
+  pub is_after : r ≡ record (after_call q id (reads_for own (view q id)) (with_number one left)) {
+    memory = record q.memory { ram = one.bytes };
+  }
+
+-- Or if it answers in memory.
+pub record Tells (q : Process) (id : ThreadId) (own : ℕ) (r : Process) : Type 0 where
+  pub one : One.Process
+  pub left : ℕ
+  pub writes : List (ℕ × ℕ)
+  pub does : Own (view q id) own one
+  pub are_written : AreWritten (answer_for own (view q id)) (seen_by q.memory id) one.bytes writes
+  pub is_word : left < 2 ^ 64
+  pub is_after : r ≡ record (after_call q id (reads_for own (view q id)) (with_number one left)) {
+    memory = with_stores q.memory id (each_byte writes);
+  }
+
+abbrev pub Either : (q : Process) (id : ThreadId) (own : ℕ) (r : Process) → Type 0
+Either q id own r = ((gives_answer own ≡ false) × Done q id own r) ⊎ ((gives_answer own ≡ true) × Tells q id own r)
+
+pub is-done : {q : Process} {id : ThreadId} {own : ℕ} {r : Process}
+    → doing_of q id ≡ Doing.serving own
+    → Next q id r
+    → Either q id own r
+is-done at (Next.runs _ running _ _) = absurd (not-serving at running refl)
+is-done at (Next.loads_byte _ _ _ _ _ either _ _ _ _ _) = absurd (elim either [
+  | inl loading ↦ not-serving at loading refl
+  | inr begins ↦ not-serving at begins.0 refl
+])
+is-done at (Next.has_loaded _ _ _ _ loading _ _ _) = absurd (not-serving at loading refl)
+is-done at (Next.panics running _) = absurd (not-serving at running refl)
+is-done at (Next.overflows running _) = absurd (not-serving at running refl)
+is-done at (Next.asks _ _ _ running _ _ _ _) = absurd (not-serving at running refl)
+is-done at (Next.reports _ running _ _ _) = absurd (not-serving at running refl)
+is-done at (Next.enters _ running _ _ _ _) = absurd (not-serving at running refl)
+is-done {q} {id} {own} {r} at (Next.serves number left there plainly does alone is_word) =
+    subst (λ n. Either q id n r) (same-number (sym there ∙ at)) (inl (plainly, record {
+      one = _; left = left; does = does; leaves_alone = alone; is_word = is_word; is_after = refl;
+    }))
+is-done {q} {id} {own} {r} at (Next.answers number left writes there answers does written is_word) =
+    subst (λ n. Either q id n r) (same-number (sym there ∙ at)) (inr (answers, record {
+      one = _; left = left; writes = writes; does = does; are_written = written; is_word = is_word; is_after = refl;
+    }))
+is-done at (Next.starts_thread _ _ _ running _ _ _ _ _) = absurd (not-serving at running refl)
+is-done at (Next.refuses_thread _ _ running _ _ _ _) = absurd (not-serving at running refl)
+is-done at (Next.ends _ running _ _ _ _) = absurd (not-serving at running refl)
+is-done at (Next.sleeps _ running _ _ _ _) = absurd (not-serving at running refl)
+is-done at (Next.returns_from_wait _ _ running _ _ _ _) = absurd (not-serving at running refl)
+is-done at (Next.times_out _ _ _ sleeping _ _) = absurd (not-serving at sleeping refl)
+is-done at (Next.wakes_up _ woken _) = absurd (not-serving at woken refl)
+is-done at (Next.wakes _ _ _ running _ _ _ _) = absurd (not-serving at running refl)

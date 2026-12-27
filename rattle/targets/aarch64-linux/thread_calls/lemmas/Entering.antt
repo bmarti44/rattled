@@ -1,0 +1,72 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Linux begins one of the runtime's own calls.** At the `svc` no other step has a rule.
+
+from Arm64.Decode use Instr
+use LinuxProcess.Process as One
+from LinuxProcess.Process use IsRequest, Own, call_in
+from LinuxThreads.Process use
+    AreApart, Asks, CanRun, Doing, Fate, Mover, Next, Process, Step, doing_of, fills_for, is_served, reads_for, registers_of,
+    view, with_doing
+from Prim.Native.Nat use ℕ
+from Rattle.linux_serving.specs.Lemmas.Rows use own-has-no-row
+from Rattle.linux_serving.specs.Lemmas.Stepping use call-unknown, same-word, unlike
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use elsewhere
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from std.Bool use false, false≢true, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {q : Process} {id : ThreadId} {number : ℕ} {one : One.Process} (running : doing_of q id ≡ Doing.running)
+    (request : IsRequest (view q id) number) (served : is_served number ≡ true) (own : Own (view q id) number one) where
+  same-call : {other : ℕ} → IsRequest (view q id) other → other ≡ number
+  same-call there = sym there.1 ∙ request.1
+
+  no-instruction : {i : Instr} → CanRun q id i → ⊥
+  no-instruction can = unlike {p = view q id} can.is_there can.means request.0 call-unknown
+
+  no-rule : {other : ℕ} → IsRequest (view q id) other → is_served other ≡ false → ⊥
+  no-rule there isn't = false≢true (sym isn't ∙ ap is_served (same-call there) ∙ served)
+
+  only-enters : {r : Process} → Next q id r → r ≡ with_doing q id (Doing.serving number)
+  only-enters (Next.runs _ _ can _) = absurd (no-instruction can)
+  only-enters (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = absurd (no-instruction can)
+  only-enters (Next.has_loaded _ _ _ _ loading _ _ _) = absurd (elsewhere running loading refl)
+  only-enters (Next.panics _ there) = absurd (omega only (same-word {p = view q id} there request.0))
+  only-enters (Next.overflows _ there) = absurd (omega only (same-word {p = view q id} there request.0))
+  only-enters (Next.asks _ row it _ asks found _ _) =
+      absurd (own-has-no-row own (row, it)
+        (ap (λ n. call_in _ n (registers_of q id) (seen_by q.memory id)) (sym (same-call asks.0)) ∙ found))
+  only-enters (Next.reports _ _ asks _ _) = absurd (no-rule asks.0 refl)
+  only-enters (Next.enters _ _ asks _ _ _) = ap (λ n. with_doing q id (Doing.serving n)) (same-call asks.0)
+  only-enters (Next.serves _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-enters (Next.answers _ _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-enters (Next.starts_thread _ _ _ _ asks _ _ _ _) = absurd (no-rule asks.0.0 refl)
+  only-enters (Next.refuses_thread _ _ _ asks _ _ _) = absurd (no-rule asks.0.0 refl)
+  only-enters (Next.ends _ _ there _ _ _) = absurd (no-rule there refl)
+  only-enters (Next.sleeps _ _ asks _ _ _) = absurd (no-rule asks.0.0 refl)
+  only-enters (Next.returns_from_wait _ _ _ asks _ _ _) = absurd (no-rule asks.0.0 refl)
+  only-enters (Next.times_out _ _ _ sleeping _ _) = absurd (elsewhere running sleeping refl)
+  only-enters (Next.wakes_up _ woken _) = absurd (elsewhere running woken refl)
+  only-enters (Next.wakes _ _ _ _ asks _ _ _) = absurd (no-rule asks.0.0 refl)
+
+pub begins : {q : Process} {id : ThreadId} {number : ℕ} {one : One.Process}
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.running
+    → Asks q id number
+    → is_served number ≡ true
+    → Own (view q id) number one
+    → AreApart q id (reads_for number (view q id)) (fills_for number (view q id))
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → r ≡ with_doing q id (Doing.serving number))
+begins {q} {id} {number} going running asks served own apart = ((_, Step.moves id going goes), each)
+  where
+    goes : Next q id (with_doing q id (Doing.serving number))
+    goes = Next.enters number running asks served own apart
+
+    each : (r : Process) → Step q (Mover.by_thread id) r → r ≡ with_doing q id (Doing.serving number)
+    each _ (Step.moves _ _ next) = only-enters running asks.0 served own next
+    each _ (Step.is_lost _ _ _ never _) = absurd (never _ goes)
+    each _ (Step.races _ _ _ serving _ _ _) = absurd (elsewhere running serving refl)
+    each _ (Step.replies _ _ _ _ _ _ calling _ _ _) = absurd (elsewhere running calling refl)

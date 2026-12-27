@@ -1,0 +1,68 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How many bytes a load in pieces still has to get. With each byte that it gets, it's one fewer.
+
+from LinuxThreads.Order use with_byte
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from RattleLanguage.Options use is_some
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use Buffered, Patch, seen_by
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+abbrev pub one_if_none : Option ℕ → ℕ
+one_if_none it = cond (is_some it) 0 1
+
+pub missing : (count first : ℕ) → Patch → ℕ
+missing zero _ _ = 0
+missing (suc count) first got = one_if_none (got first) + missing count (first + 1) got
+
+abbrev pub HasMore : Patch → Patch → Type 0
+HasMore got new = (address : ℕ) → is_some (got address) ≡ true → is_some (new address) ≡ true
+
+no-more-here : (got new : Option ℕ) → (is_some got ≡ true → is_some new ≡ true) → one_if_none new ≤ one_if_none got
+no-more-here none none _ = omega
+no-more-here none (some _) _ = omega
+no-more-here (some _) none has = absurd (false≢true (has refl))
+no-more-here (some _) (some _) _ = omega
+
+no-more : (count first : ℕ) (got new : Patch) → HasMore got new → missing count first new ≤ missing count first got
+unfolding missing
+no-more zero _ _ _ _ = omega
+no-more (suc count) first got new has =
+    omega only (no-more-here (got first) (new first) (has first), no-more count (first + 1) got new has)
+
+one-fewer : (got new : Option ℕ) → got ≡ none → is_some new ≡ true → suc (one_if_none new) ≤ one_if_none got
+one-fewer none none _ never = absurd (false≢true never)
+one-fewer none (some _) _ _ = omega
+one-fewer (some n) _ never _ = absurd (false≢true (sym (ap is_some never)))
+
+pub fewer : (count first address : ℕ) (got new : Patch) → HasMore got new
+    → first ≤ address → address < first + count
+    → got address ≡ none → is_some (new address) ≡ true
+    → suc (missing count first new) ≤ missing count first got
+unfolding missing
+fewer zero _ _ _ _ _ low high _ _ = absurd (omega only (low, high))
+fewer (suc count) first address got new has low high was is = cond-split (ltb first address)
+    (λ is_above.
+      let above : first < address = (ltb-eq-true_iff _ _).0 is_above in
+      omega only (no-more-here (got first) (new first) (has first),
+        fewer count (first + 1) address got new has (omega only above) (omega only high) was is))
+    (λ isn't.
+      let below : address ≤ first = (ltb-eq-false_iff _ _).0 isn't in
+      let same : address ≡ first = omega only (low, below) in
+      omega only (
+        one-fewer (got first) (new first)
+          (subst (λ a. got a ≡ none) same was) (subst (λ a. is_some (new a) ≡ true) same is),
+        no-more count (first + 1) got new has))
+
+pub more-with : (memory : Buffered) (id : ThreadId) (got : Patch) (address : ℕ) → HasMore got (with_byte memory id got address)
+more-with memory id got address other = by_test (eqb other address) (seen_by memory id address)
+  where
+    by_test : (b : Bool) (byte : ℕ) → is_some (got other) ≡ true → is_some (cond b (some byte) (got other)) ≡ true
+    by_test true _ _ = refl
+    by_test false _ has = has

@@ -1,0 +1,318 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a call of the runtime's does in a process of ARM64 Linux with threads. `serving` says it for one thread, and this takes
+-- that over: the thread that calls sees a process with one thread (`view`), and does there what its service says.
+--
+-- **Only the moment counts at which Linux does the call.** Other threads run between the call's words, and may change memory and
+-- pages before then. So all this speaks of the process as it is at that step, and of the registers that the thread had when it
+-- began the piece.
+--
+-- Nothing here is trusted, and it names no machine.
+
+from Arm64.Decode use Instr
+from Arm64.Execute use Bytes
+from Arm64.State use Registers
+use LinuxProcess.Process as One
+from LinuxProcess.Process use Asked, MayReply, Own, Wrote
+from LinuxThreads.Process use
+    AreApart, AreWritten, Asks, Doing, Fate, IsRace, Mover, NoneWaits, Process, Step, Thread, answer_for, asks_world,
+    doing_of, fills_for, is_among, reads_for, registers_of, snapshot, stores_waiting, takes_pages, view, with_doing
+from LinuxThreads.Order use each_byte, is_barrier, waits_for_stores, with_stores
+from MacosProcess.Calls use filled_in, received_fit
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Chip use IsNext, arm64_chip
+from Rattle.assembler.specs.Follows use Quietly
+from Rattle.linux_kernel.specs.Kernel use IsThere, service_of_call, trap
+from Rattle.linux_serving.specs.Serving use CanLend, Does, Holds, IsBack, Permits, WordsRun, form_of, own_number
+from RattleBehavior.Behavior use Status
+from RattleDenotation.Platform use Event, Exchange
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use fits
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Buffers use assigned, seen_by
+from RattleThreads.Kernel use
+    Service, Transfer, advises, claims_stack, discards, ends_process, filled_with, finds_transfer, fits_buffers, in_ranges,
+    maps, reads_size, remaps, request_for, sent_from, sets_up, unmaps, yields
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+-- ## Linux does a call
+
+-- The process as this thread sees it, with the registers that it began the piece with.
+abbrev pub from_start : Process → ThreadId → (before : Registers) → One.Process
+from_start q id before = record (view q id) { registers = before }
+
+-- The process after a call that did to the thread's view what `one` shows. This thread is `own` then. All others are as they
+-- were, and so are all stores that wait.
+abbrev pub after_own : Process → ThreadId → (own : Thread) → (one : One.Process) → Process
+after_own q id own one = record q {
+  threads = assigned q.threads id own;
+  memory = record q.memory { ram = one.bytes };
+  pages = one.pages;
+  can_unmap = one.can_unmap;
+  system = one.system;
+  stack_start = one.stack_start;
+  stack_limit = one.stack_limit;
+  ignores_broken_pipes = one.ignores_broken_pipes;
+  fate = Fate.goes_on;
+  mapped = one.mapped;
+  unmappings = one.unmappings;
+  refused = one.refused;
+}
+
+-- Linux does these in one step, after which the thread goes on. The others have rules of their own: a wait, a wake, an end and a
+-- request of the world.
+abbrev pub comes_back : Service → Bool
+comes_back (maps _) = true
+comes_back (unmaps _) = true
+comes_back (remaps _ _) = true
+comes_back (advises _) = true
+comes_back (discards _) = true
+comes_back yields = true
+comes_back (sets_up _) = true
+comes_back (claims_stack _) = true
+comes_back _ = false
+
+-- And these too, but what Linux writes is the thread's own, so others see it late.
+abbrev pub tells : Service → Bool
+tells (reads_size _ _) = true
+tells _ = false
+
+abbrev pub ends : Service → Bool
+ends (ends_process _) = true
+ends _ = false
+
+-- Linux begins them in one step, and is done in another.
+abbrev pub takes_two_steps : Service → Bool
+takes_two_steps service = comes_back service || tells service || ends service
+
+-- No outcome of this call that takes pages takes one that another thread's call is using. The machine with threads gives it.
+abbrev pub TakesNoneInUse : Process → ThreadId → (own : ℕ) → Type 0
+TakesNoneInUse q id own =
+    (one : One.Process) → Own (view q id) own one → takes_pages own (view q id) one ≡ true → IsRace q id → ⊥
+
+-- In the step from `q` to `r`, Linux did the service that the call `number` asks for. `before` are the registers at the
+-- piece's first word.
+pub record IsServed {image : Image} (words : WordsRun image) (q : Process) (id : ThreadId) (before : Registers) (number : ℕ)
+    (service : Service) (r : Process) : Type 0 where
+  pub now : Registers
+  pub result : ℤ
+  pub effect : One.Process
+  pub does : Does (from_start q id before) service result effect
+  pub is_after : r ≡ after_own q id
+      (record {
+        registers = now;
+        doing = Doing.running;
+        kernel_read = (q.threads id).kernel_read ++ reads_for (own_number number) (view q id);
+      })
+      effect
+  pub is_back : IsBack words number (from_start q id before) result (record effect { registers = now })
+  pub holds : Holds image (record effect { registers = now })
+  -- If it took pages, no other thread had a store waiting for them.
+  pub none_waited : takes_pages (own_number number) (view q id) (record effect { registers = now }) ≡ true → NoneWaits q id
+
+-- **Where Linux is at such a call, the thread can take a step, and each step that it takes is the service.** So it's never lost
+-- there, whatever other threads have stored or asked for.
+abbrev pub ServesItsCall : {image : Image} → WordsRun image → Type 0
+ServesItsCall {image} words =
+    (q : Process) (id : ThreadId) (before : Registers) (number : ℕ) (service : Service)
+    → service_of_call image number before ≡ some service
+    → comes_back service ≡ true
+    → words.IsAsking number before (registers_of q id)
+    → Holds image (view q id)
+    → Permits (from_start q id before) service
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.serving (own_number number)
+    → TakesNoneInUse q id (own_number number)
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → IsServed words q id before number service r)
+
+-- The process after a call that left all as it was, but for these new stores of the thread.
+abbrev pub after_telling : Process → ThreadId → (own : Thread) → (writes : List (ℕ × ℕ)) → Process
+after_telling q id own writes = record q {
+  threads = assigned q.threads id own;
+  memory = with_stores q.memory id (each_byte writes);
+}
+
+-- In the step from `q` to `r`, Linux gave the answer that the call `number` asks for.
+pub record IsTold {image : Image} (words : WordsRun image) (q : Process) (id : ThreadId) (before : Registers) (number : ℕ)
+    (service : Service) (r : Process) : Type 0 where
+  pub now : Registers
+  pub result : ℤ
+  pub effect : One.Process
+  pub does : Does (from_start q id before) service result effect
+  pub writes : List (ℕ × ℕ)
+  pub are_written : AreWritten (answer_for (own_number number) (view q id)) (seen_by q.memory id) effect.bytes writes
+  pub is_after : r ≡ after_telling q id
+      (record {
+        registers = now;
+        doing = Doing.running;
+        kernel_read = (q.threads id).kernel_read ++ reads_for (own_number number) (view q id);
+      })
+      writes
+  pub is_back : IsBack words number (from_start q id before) result (record effect { registers = now })
+  pub holds : Holds image (record effect { registers = now })
+
+-- **The same of such an answer.**
+abbrev pub TellsItsAnswer : {image : Image} → WordsRun image → Type 0
+TellsItsAnswer {image} words =
+    (q : Process) (id : ThreadId) (before : Registers) (number : ℕ) (service : Service)
+    → service_of_call image number before ≡ some service
+    → tells service ≡ true
+    → words.IsAsking number before (registers_of q id)
+    → Holds image (view q id)
+    → Permits (from_start q id before) service
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.serving (own_number number)
+    -- Its place doesn't go round the end of memory.
+    → ((address : ℕ) → is_among (answer_for (own_number number) (view q id)) address ≡ true → address < 2 ^ 64)
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → IsTold words q id before number service r)
+
+-- The process has ended with all its threads. It shows this, and else what it showed before.
+pub record HasEnded (q : Process) (status : Status) (r : Process) : Type 0 where
+  pub has_stopped : r.fate ≡ Fate.goes_on → ⊥
+  pub shows : snapshot r ≡ record (snapshot q) { status = status }
+  -- The world didn't do it.
+  pub still_alive : r.killed ≡ q.killed
+
+-- **The same of the end,** with `exit_group`.
+abbrev pub EndsAll : {image : Image} → WordsRun image → Type 0
+EndsAll {image} words =
+    (q : Process) (id : ThreadId) (before : Registers) (number : ℕ) (status : Status)
+    → service_of_call image number before ≡ some (ends_process status)
+    → words.IsAsking number before (registers_of q id)
+    → Holds image (view q id)
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.serving (own_number number)
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → HasEnded q status r)
+
+-- **And with the word of a panic or of an overflow,** which is no call.
+abbrev pub EndsAtTraps : Image → Type 0
+EndsAtTraps image =
+    (q : Process) (id : ThreadId) (status : Status)
+    → IsThere image (registers_of q id).pc (trap status)
+    → Holds image (view q id)
+    → q.fate ≡ Fate.goes_on
+    → q.killed ≡ false
+    → doing_of q id ≡ Doing.running
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → HasEnded q status r)
+
+-- **Where the thread asks Linux for such a call, it can take a step, and each step that it takes begins the call.** From then on
+-- `ServesItsCall`, `TellsItsAnswer` or `EndsAll` speaks of it. The machine with threads says that no other thread is using what this call uses.
+abbrev pub EntersItsCall : {image : Image} → WordsRun image → Type 0
+EntersItsCall {image} words =
+    (q : Process) (id : ThreadId) (before : Registers) (number : ℕ) (service : Service)
+    → service_of_call image number before ≡ some service
+    → takes_two_steps service ≡ true
+    → words.IsAsking number before (registers_of q id)
+    → Holds image (view q id)
+    → Permits (from_start q id before) service
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.running
+    → Asks q id (own_number number)
+    → AreApart q id (reads_for (own_number number) (view q id)) (fills_for (own_number number) (view q id))
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → r ≡ with_doing q id (Doing.serving (own_number number)))
+
+abbrev pub is_transfer : Service → Bool
+is_transfer (finds_transfer _) = true
+is_transfer _ = false
+
+-- In the step from `q` to `r`, the thread asked the world for this.
+pub record HasAsked (q : Process) (id : ThreadId) (number : ℕ) (it : Transfer) (r : Process) : Type 0 where
+  pub asked : Asked
+  pub is_request : asked.request ≡ request_for it (sent_from (seen_by q.memory id) it)
+  pub fills : asked.fills ≡ it.filled
+  pub has_form : asked.form ≡ form_of number
+  pub is_after : r ≡ asks_world q id asked it.sent
+
+-- **Where the thread asks for a transfer, it can take a step, and each step that it takes asks the world for it.**
+abbrev pub AsksTheWorld : {image : Image} → WordsRun image → Type 0
+AsksTheWorld {image} words =
+    (q : Process) (id : ThreadId) (before : Registers) (number : ℕ) (find : Bytes → Option Transfer)
+    → service_of_call image number before ≡ some (finds_transfer find)
+    → words.IsAsking number before (registers_of q id)
+    → Holds image (view q id)
+    → (lends : CanLend (from_start q id before) find)
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.running
+    → Asks q id (own_number number)
+    → AreApart q id lends.transfer.sent lends.transfer.filled
+    → ((r : Process) × Step q (Mover.by_thread id) r)
+      × ((r : Process) → Step q (Mover.by_thread id) r → HasAsked q id number lends.transfer r)
+
+-- In the step from `q` to `r`, the world replied. Its buffers get what Linux wrote as new stores of the thread, so others see
+-- that late.
+pub record HasReply {image : Image} (words : WordsRun image) (q : Process) (id : ThreadId) (before : Registers) (number : ℕ)
+    (it : Transfer) (asked : Asked) (r : Process) : Type 0 where
+  pub reply : Exchange
+  pub is_its_reply : reply.request ≡ asked.request
+  pub is_allowed : MayReply asked.request q.trace reply
+  pub result_fits : fits i64 reply.result ≡ true
+  pub now : Registers
+  pub is_back : IsBack words number (from_start q id before) reply.result (from_start q id now)
+  -- For `fstat` and `newfstatat` this is ARM64's status, which the words after the `svc` still have to change.
+  pub wrote : List (List ℕ)
+  pub is_written : Wrote (form_of number) is_back.answer reply.received wrote
+  pub has_room : fits_buffers it.filled wrote ≡ true
+  -- The same as `serving` takes it.
+  pub fits_them : received_fit it.filled wrote ≡ true
+  pub fills_them : filled_in it.filled wrote (seen_by q.memory id) ≡ some (filled_with it.filled wrote (seen_by q.memory id))
+  pub writes : List (ℕ × ℕ)
+  pub are_written : AreWritten it.filled (seen_by q.memory id) (filled_with it.filled wrote (seen_by q.memory id)) writes
+  pub is_after : r ≡ record (after_telling q id
+      (record { registers = now; doing = Doing.running; kernel_read = (q.threads id).kernel_read ++ it.sent }) writes) {
+    trace = q.trace ++ [ Event.replied id reply ];
+  }
+
+-- **While the thread waits for the world, its only step is a reply.** Nothing says that one comes.
+abbrev pub TakesItsReply : {image : Image} → WordsRun image → Type 0
+TakesItsReply {image} words =
+    (q r : Process) (id : ThreadId) (before : Registers) (number : ℕ) (it : Transfer) (asked : Asked)
+    → words.IsAsking number before (registers_of q id)
+    → asked.fills ≡ it.filled
+    → asked.form ≡ form_of number
+    → ((address : ℕ) → in_ranges it.filled address ≡ true → address < user_end)
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.calling asked it.sent
+    → Step q (Mover.by_thread id) r
+    → HasReply words q id before number it asked r
+
+-- ## The words around it
+
+-- In the step from `q` to `r`, the thread ran an instruction that touches no memory, and `Then` is still ahead.
+pub record IsQuiet (image : Image) (Then : Registers → Type 0) (q : Process) (id : ThreadId) (r : Process) : Type 0 where
+  pub instruction : Instr
+  pub is_next : IsNext image (registers_of q id) instruction
+  -- A `DMB ISH` runs only once the thread's own stores have landed.
+  pub has_landed : waits_for_stores instruction ≡ true → stores_waiting q id ≡ []
+  pub now : Registers
+  pub is_after : r ≡ record q {
+    threads = assigned q.threads id (record {
+      registers = now;
+      doing = Doing.running;
+      kernel_read = cond (is_barrier instruction) [] (q.threads id).kernel_read;
+    });
+  }
+  pub rest : Quietly arm64_chip image Then now
+
+-- **Where the processor gets to `Then` without touching memory, so does the thread,** whatever others do between its steps.
+abbrev pub RunsQuietly : Image → Type 1
+RunsQuietly image =
+    (Then : Registers → Type 0) (q r : Process) (id : ThreadId)
+    → Quietly arm64_chip image Then (registers_of q id)
+    → Holds image (view q id)
+    → q.fate ≡ Fate.goes_on
+    → doing_of q id ≡ Doing.running
+    → Step q (Mover.by_thread id) r
+    → Then (registers_of q id) ⊎ IsQuiet image Then q id r

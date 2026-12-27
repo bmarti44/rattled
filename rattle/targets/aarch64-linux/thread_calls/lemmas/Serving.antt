@@ -1,0 +1,209 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **Linux's step at one of the runtime's own calls does its service,** from what `serving` proves for one thread.
+
+from Arm64.State use Registers
+use LinuxProcess.Process as One
+from LinuxProcess.Process use Own
+from LinuxThreads.Process use
+    Fate, IsRace, Mover, Next, NoneWaits, Process, Step, after_call, fate_after, gives_answer, is_served, reads_for,
+    registers_of, takes_pages, view
+from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
+from Rattle.linux_kernel.specs.Kernel use call
+from Rattle.linux_kernel.specs.Services use argument, futex_service, least_woken
+from Rattle.linux_serving.specs.Lemmas.Calling use own-answers
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
+from Rattle.linux_serving.specs.Lemmas.Owning use Answers
+from Rattle.linux_serving.specs.Serving use Does, Holds, IsBack, Permits, Served, WordsRun, own_number
+from Rattle.linux_thread_calls.specs.Lemmas.Entering use begins
+from Rattle.linux_thread_calls.specs.Lemmas.Rules use Calm, calm, is-done, not-serving, same-number
+from Rattle.linux_thread_calls.specs.ThreadCalls use EntersItsCall, IsServed, ServesItsCall, comes_back, from_start, takes_two_steps
+from Rattle.runtime.specs.Kernel use same
+from RattleFunction.Processor use Image
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Options use only_if
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Kernel use Service, waits, wakes
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr
+from std.Option use Option, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Which services come back
+
+pub other-service : (test : Service → Bool) {service other : Service} → test service ≡ true → other ≡ service
+    → test other ≡ false → ⊥
+other-service test passes is never = false≢true (sym never ∙ ap test is ∙ passes)
+
+-- A test that no wait and no wake passes.
+pub no-futex : {before : Registers} {service : Service} (test : Service → Bool)
+    → test service ≡ true
+    → ((address expected : ℕ) (timeout : Option Range) → test (waits address expected timeout) ≡ false)
+    → ((address : ℕ) (count : Option ℕ) → test (wakes address count) ≡ false)
+    → futex_service before ≡ some service
+    → ⊥
+no-futex {before} {service} test passes no_wait no_wake found = cond-split (eqb (argument before 1) 128)
+    (λ is_wait.
+      let is_it : some (waits (argument before 0) (argument before 2 % 2 ^ 32)
+            (only_if (ltb 0 (argument before 3)) (range (argument before 3) 16))) ≡ some service =
+        rw is_wait at found in
+      other-service test passes (some-injective _ _ is_it) (no_wait _ _ _))
+    (λ not_wait.
+      let left : only_if (eqb (argument before 1) 129) (wakes (argument before 0) (least_woken (argument before 2 % 2 ^ 32)))
+            ≡ some service =
+        rw not_wait at found in
+      other-service test passes (only-some _ left).1 (no_wake _ _))
+
+mod _ {before : Registers} {service : Service} (goes : takes_two_steps service ≡ true) where
+  pub not-asked : {number : ℕ} → IsAsked before service number → ⊥
+  not-asked (IsAsked.is_report is) = other-service takes_two_steps goes (only-some _ is).1 refl
+  not-asked (IsAsked.is_row _ is) = other-service takes_two_steps goes is refl
+
+  has-rule : {image : Image} {number : ℕ} → IsOwn image before service number → is_served (own_number number) ≡ true
+  unfolding same
+  has-rule (IsOwn.is_map _) = refl
+  has-rule (IsOwn.is_unmap _) = refl
+  has-rule (IsOwn.is_ignore _) = refl
+  has-rule (IsOwn.is_claim _ _) = refl
+  has-rule (IsOwn.is_yield _) = refl
+  has-rule (IsOwn.is_remap _) = refl
+  has-rule (IsOwn.is_advice _) = refl
+  has-rule (IsOwn.is_limit _) = refl
+  has-rule (IsOwn.is_memory _) = refl
+  has-rule (IsOwn.is_futex is) =
+      absurd (no-futex {before = before} takes_two_steps goes (λ _ _ _. refl) (λ _ _. refl) is)
+  has-rule (IsOwn.is_exit _) = refl
+
+says-nothing : {image : Image} {before : Registers} {service : Service} {number : ℕ}
+    → comes_back service ≡ true
+    → IsOwn image before service number
+    → gives_answer (own_number number) ≡ false
+unfolding same
+says-nothing _ (IsOwn.is_map _) = refl
+says-nothing _ (IsOwn.is_unmap _) = refl
+says-nothing _ (IsOwn.is_ignore _) = refl
+says-nothing _ (IsOwn.is_claim _ _) = refl
+says-nothing _ (IsOwn.is_yield _) = refl
+says-nothing _ (IsOwn.is_remap _) = refl
+says-nothing _ (IsOwn.is_advice _) = refl
+says-nothing comes (IsOwn.is_limit is) = absurd (other-service comes_back comes (only-some _ is).1 refl)
+says-nothing comes (IsOwn.is_memory is) = absurd (other-service comes_back comes (only-some _ is).1 refl)
+says-nothing _ (IsOwn.is_futex _) = refl
+says-nothing _ (IsOwn.is_exit _) = refl
+
+-- ## What `serving` says of the thread's view
+
+does-go-on : {p effect : One.Process} {service : Service} {result : ℤ} → Does p service result effect
+    → effect.activity ≡ p.activity
+does-go-on (Does.maps_pages _ _ _ _) = refl
+does-go-on (Does.refuses_pages _) = refl
+does-go-on (Does.removes_pages _) = refl
+does-go-on (Does.keeps_pages _) = refl
+does-go-on (Does.moves_pages _ _ _ _ _ _) = refl
+does-go-on (Does.refuses_move _) = refl
+does-go-on (Does.takes_advice _) = refl
+does-go-on (Does.discards_bytes _ _ _ _) = refl
+does-go-on (Does.stops_waiting _) = refl
+does-go-on (Does.wakes_nobody _) = refl
+does-go-on Does.has_yielded = refl
+does-go-on Does.sets_signals = refl
+does-go-on Does.tells_limit = refl
+does-go-on (Does.tells_memory _ _ _) = refl
+does-go-on (Does.has_stack _) = refl
+does-go-on (Does.grows_stack _) = refl
+does-go-on Does.refuses_stack = refl
+
+-- The process with threads after a call that left the view as `one`.
+abbrev left_as : Process → ThreadId → (own : ℕ) → One.Process → Process
+left_as q id own one =
+    record (after_call q id (reads_for own (view q id)) one) { memory = record q.memory { ram = one.bytes } }
+
+from-served : {image : Image} (words : WordsRun image) {q r : Process} {id : ThreadId} {before : Registers} {number : ℕ}
+    {service : Service} {one : One.Process}
+    → comes_back service ≡ true
+    → Served words (from_start q id before) (call number) service one
+    → (takes_pages (own_number number) (view q id) one ≡ true → NoneWaits q id × (IsRace q id → ⊥))
+    → r ≡ left_as q id (own_number number) one
+    → IsServed words q id before number service r
+from-served {image} words {q} {r} {id} {before} {number} {one = one} _
+    (Served.returns {result = result} {effect = effect} does same back holds) alone is =
+    let going : fate_after effect.activity ≡ Fate.goes_on = ap fate_after (does-go-on does) in
+    record {
+      now = one.registers;
+      result = result;
+      effect = effect;
+      does = does;
+      is_after =
+        is ∙ ap (left_as q id (own_number number)) same
+        ∙ ap (λ fate. record (left_as q id (own_number number) (record effect { registers = one.registers })) { fate = fate })
+            going;
+      is_back = subst (IsBack words number (from_start q id before) result) same back;
+      holds = subst (Holds image) same holds;
+      none_waited = λ takes. (alone takes).0;
+    }
+from-served _ comes (Served.sleeps _ _ _) _ _ = absurd (false≢true comes)
+from-served _ comes (Served.asks _ _) _ _ = absurd (false≢true comes)
+from-served _ comes (Served.ends _ _ _) _ _ = absurd (false≢true comes)
+
+-- ## The steps
+
+mod _ {image : Image} (words : WordsRun image) (q : Process) (id : ThreadId) (before : Registers) (number : ℕ)
+    (service : Service) (own : IsOwn image before service number) (asking : words.IsAsking number before (registers_of q id))
+    (holds : Holds image (view q id)) (permits : Permits (from_start q id before) service) where
+  pub still : Holds image (from_start q id before)
+  still = record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code }
+
+  pub the-answers : Answers words number (from_start q id before) (registers_of q id) asking still refl (own_number number) service
+  the-answers = own-answers words (from_start q id before) (registers_of q id) own permits asking still refl
+
+pub enters-its-call : {image : Image} (words : WordsRun image) → EntersItsCall words
+enters-its-call {image} words q id before number service is_service goes asking holds permits going running asks apart =
+    elim (which image before number is_service) [
+      | inl own ↦ begins going running asks (has-rule goes own)
+          (the-answers words q id before number service own asking holds permits).some_answer.1 apart
+      | inr asked ↦ absurd (not-asked goes asked)
+    ]
+
+pub serves-its-call : {image : Image} (words : WordsRun image) → ServesItsCall words
+serves-its-call {image} words q id before number service is_service comes asking holds permits going at none_in_use =
+    elim (which image before number is_service) [
+      | inl own ↦ by-own own
+      | inr asked ↦ absurd (not-asked {service = service} (rw comes refl) asked)
+    ]
+  where
+    by-own : IsOwn image before service number
+        → ((r : Process) × Step q (Mover.by_thread id) r)
+          × ((r : Process) → Step q (Mover.by_thread id) r → IsServed words q id before number service r)
+    by-own own = ((goes.0, Step.moves id going goes.1), each)
+      where
+        answers : Answers words number (from_start q id before) (registers_of q id) asking
+            (still words q id before number service own asking holds permits) refl (own_number number) service
+        answers = the-answers words q id before number service own asking holds permits
+
+        plainly : gives_answer (own_number number) ≡ false
+        plainly = says-nothing comes own
+
+        quiet : Calm (view q id) (own_number number)
+        quiet = calm answers.some_answer.1
+
+        goes : (r : Process) × Next q id r
+        goes = (_, Next.serves (own_number number) 0 at plainly quiet.1
+          (λ takes. absurd (false≢true (sym quiet.2 ∙ takes))) omega)
+
+        each : (r : Process) → Step q (Mover.by_thread id) r → IsServed words q id before number service r
+        each _ (Step.moves _ _ next) = elim (is-done at next) [
+          | inl (_, done) ↦
+              from-served words comes (answers.each done.one done.does done.left done.is_word) done.leaves_alone
+                done.is_after
+          | inr (answers_too, _) ↦ absurd (false≢true (sym plainly ∙ answers_too))
+        ]
+        each _ (Step.is_lost _ _ _ never _) = absurd (never _ goes.1)
+        each _ (Step.races _ other {one} _ there does takes race) =
+            let is : other ≡ own_number number = same-number (sym there ∙ at) in
+            absurd (none_in_use one (subst (λ n. Own (view q id) n one) is does)
+              (subst (λ n. takes_pages n (view q id) one ≡ true) is takes) race)
+        each _ (Step.replies _ _ _ _ _ _ calling _ _ _) = absurd (not-serving at calling refl)

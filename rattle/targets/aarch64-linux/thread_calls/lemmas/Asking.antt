@@ -1,0 +1,202 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread asks the world for just what its service says.** What it asks for is `serving`'s. Here are the rules of a process
+-- with threads.
+
+from Arm64.Decode use Instr
+from Arm64.State use Registers, reg
+from LinuxCalls.Table use Form, Row, rows
+use LinuxProcess.Process as One
+from LinuxProcess.Process use Asked, IsRequest, Own, asked_by, call_in
+from LinuxThreads.Process use
+    AreApart, Asks, CanRun, Doing, Mover, Next, Process, Step, asks_world, doing_of, registers_of, view
+from MacosProcess.Calls use Reading
+from Prim.Native.Nat use ℕ
+from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
+from Rattle.linux_serving.specs.Lemmas.Rows use no-row, own-has-no-row
+from Rattle.linux_serving.specs.Lemmas.Stepping use call-unknown, same-word, unlike
+from Rattle.linux_serving.specs.Lemmas.Transfers use AsksAs, AsksFor, asks-as, no-own-message
+from Rattle.linux_serving.specs.Serving use Holds, WordsRun, own_number
+from Rattle.linux_thread_calls.specs.Lemmas.Quiet use elsewhere
+from Rattle.linux_thread_calls.specs.Lemmas.Serving use no-futex, other-service
+from Rattle.linux_thread_calls.specs.ThreadCalls use AsksTheWorld, HasAsked, from_start, is_transfer
+from RattleFunction.Processor use Image
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Options use any
+from RattleMemory.Memory use ThreadId
+from RattleThreads.Buffers use seen_by
+from RattleThreads.Kernel use Service, advises, discards, finds_transfer
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The rules at such an `svc`
+
+is-request : {p : One.Process} {asked : Asked} {reads : List Range} → AsksFor p asked reads → (number : ℕ) × IsRequest p number
+is-request (AsksFor.by_row {number} request _ _ _ _) = (number, request)
+is-request (AsksFor.by_message request _ _ _) = (287, request)
+
+-- None of them is a call that has a rule of its own.
+is-the-world's : {p : One.Process} {asked : Asked} {reads : List Range} (asks : AsksFor p asked reads)
+    → (own : ℕ) → IsRequest p own
+    → any (λ (row : Row). eqb row.number own) rows ≡ false
+    → eqb own 287 ≡ false
+    → ⊥
+is-the-world's {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) own there no_row _ =
+    no-row rows own p no_row (row, it) (ap (λ n. call_in rows n p.registers p.bytes) (sym there.1 ∙ request.1) ∙ found)
+is-the-world's (AsksFor.by_message request _ _ _) own there _ no_message =
+    (eqb-eq-false_iff own 287).0 no_message (sym there.1 ∙ request.1)
+
+not-own : {p one : One.Process} {asked : Asked} {reads : List Range} {own : ℕ} → AsksFor p asked reads → IsRequest p own
+    → Own p own one
+    → ⊥
+not-own {p} (AsksFor.by_row {number} {row} {it} request found _ _ _) there does =
+    own-has-no-row does (row, it) (ap (λ n. call_in rows n p.registers p.bytes) (sym there.1 ∙ request.1) ∙ found)
+not-own (AsksFor.by_message request _ _ _) there does = no-own-message does (sym there.1 ∙ request.1)
+
+-- What a panic's message asks.
+abbrev told_by : Reading → Asked
+told_by text = record {
+  request = record { name = "report"; arguments = text.arguments; sent = text.sent };
+  fills = [];
+  form = Form.plain;
+}
+
+mod _ {q : Process} {id : ThreadId} {asked : Asked} {reads : List Range} (running : doing_of q id ≡ Doing.running)
+    (asks : AsksFor (view q id) asked reads) where
+  no-instruction : {i : Instr} → CanRun q id i → ⊥
+  no-instruction can = unlike {p = view q id} can.is_there can.means (is-request asks).1.0 call-unknown
+
+  may-ask : (number : ℕ) → Asks q id number → AreApart q id reads asked.fills → Next q id (asks_world q id asked reads)
+  may-ask number at apart = by asks apart
+    where
+      by : {given : Asked} {lent : List Range} → AsksFor (view q id) given lent → AreApart q id lent given.fills
+          → Next q id (asks_world q id given lent)
+      by (AsksFor.by_row {number = own} {row = row} {it = it} request found lends same_asked same_reads) free =
+          let is : number ≡ own = sym at.0.1 ∙ request.1 in
+          subst (λ given. AreApart q id _ given.fills → Next q id (asks_world q id given _)) same_asked
+            (subst (λ lent. AreApart q id lent it.fills → Next q id (asks_world q id (asked_by row it) lent)) same_reads
+              (Next.asks own row it running (subst (Asks q id) is at) found lends)) free
+      by (AsksFor.by_message {text} request reports same_asked same_reads) free =
+          let is : number ≡ 287 = sym at.0.1 ∙ request.1 in
+          subst (λ given. AreApart q id _ given.fills → Next q id (asks_world q id given _)) same_asked
+            (subst (λ lent. AreApart q id lent [] → Next q id (asks_world q id (told_by text) lent)) same_reads
+              (Next.reports text running (subst (Asks q id) is at) reports)) free
+
+  by-row : (number : ℕ) (row : Row) (it : Reading)
+      → IsRequest (view q id) number
+      → call_in rows number (registers_of q id) (seen_by q.memory id) ≡ some (row, it)
+      → asks_world q id (asked_by row it) it.reads ≡ asks_world q id asked reads
+  by-row other row' it' there found' = by asks
+    where
+      by : {given : Asked} {lent : List Range} → AsksFor (view q id) given lent
+          → asks_world q id (asked_by row' it') it'.reads ≡ asks_world q id given lent
+      by (AsksFor.by_row {number} {row} {it} request found _ same_asked same_reads) =
+          let same_call : (row', it') ≡ (row, it) =
+            some-injective _ _
+              (sym found' ∙ ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym there.1 ∙ request.1)
+               ∙ found) in
+          ap (λ (pair : Row × Reading). asks_world q id (asked_by pair.0 pair.1) pair.1.reads) same_call
+          ∙ ap (λ given. asks_world q id given it.reads) same_asked ∙ ap (asks_world q id _) same_reads
+      by (AsksFor.by_message request _ _ _) =
+          absurd (no-row rows 287 (view q id) refl (row', it')
+            (ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym request.1 ∙ there.1) ∙ found'))
+
+  by-message : (text : Reading)
+      → IsRequest (view q id) 287
+      → One.Reports (view q id) text
+      → asks_world q id (told_by text) (range (reg (registers_of q id) 1) 16 ∷ text.reads) ≡ asks_world q id asked reads
+  by-message text' there also = by asks
+    where
+      by : {given : Asked} {lent : List Range} → AsksFor (view q id) given lent
+          → asks_world q id (told_by text') (range (reg (registers_of q id) 1) 16 ∷ text'.reads) ≡ asks_world q id given lent
+      by (AsksFor.by_row {number} {row} {it} request found _ _ _) =
+          absurd (no-row rows 287 (view q id) refl (row, it)
+            (ap (λ n. call_in rows n (registers_of q id) (seen_by q.memory id)) (sym there.1 ∙ request.1) ∙ found))
+      by (AsksFor.by_message {text} _ reports same_asked same_reads) =
+          let same_text : text' ≡ text = some-injective _ _ (sym also.is_text ∙ reports.is_text) in
+          ap (λ (it : Reading).
+              asks_world q id (told_by it) (range (reg (registers_of q id) 1) 16 ∷ it.reads)) same_text
+          ∙ ap (λ given. asks_world q id given _) same_asked ∙ ap (asks_world q id _) same_reads
+
+  only-asks : {r : Process} → Next q id r → r ≡ asks_world q id asked reads
+  only-asks (Next.runs _ _ can _) = absurd (no-instruction can)
+  only-asks (Next.loads_byte _ _ _ _ _ _ can _ _ _ _) = absurd (no-instruction can)
+  only-asks (Next.has_loaded _ _ _ _ loading _ _ _) = absurd (elsewhere running loading refl)
+  only-asks (Next.panics _ there) = absurd (omega only (same-word {p = view q id} there (is-request asks).1.0))
+  only-asks (Next.overflows _ there) = absurd (omega only (same-word {p = view q id} there (is-request asks).1.0))
+  only-asks (Next.asks number row it _ at found _ _) = by-row number row it at.0 found
+  only-asks (Next.reports text _ at reports _) = by-message text at.0 reports
+  only-asks (Next.enters _ _ at _ own _) = absurd (not-own asks at.0 own)
+  only-asks (Next.serves _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-asks (Next.answers _ _ _ serving _ _ _ _) = absurd (elsewhere running serving refl)
+  only-asks (Next.starts_thread _ _ _ _ at _ _ _ _) = absurd (is-the-world's asks 220 at.0.0 refl refl)
+  only-asks (Next.refuses_thread _ _ _ at _ _ _) = absurd (is-the-world's asks 220 at.0.0 refl refl)
+  only-asks (Next.ends _ _ there _ _ _) = absurd (is-the-world's asks 93 there refl refl)
+  only-asks (Next.sleeps _ _ at _ _ _) = absurd (is-the-world's asks 98 at.0.0 refl refl)
+  only-asks (Next.returns_from_wait _ _ _ at _ _ _) = absurd (is-the-world's asks 98 at.0.0 refl refl)
+  only-asks (Next.times_out _ _ _ sleeping _ _) = absurd (elsewhere running sleeping refl)
+  only-asks (Next.wakes_up _ woken _) = absurd (elsewhere running woken refl)
+  only-asks (Next.wakes _ _ _ _ at _ _ _) = absurd (is-the-world's asks 98 at.0.0 refl refl)
+
+-- ## The step
+
+no-advice : (b : Bool) {part other : Range} → is_transfer (cond b (discards part) (advises other)) ≡ false
+no-advice true = refl
+no-advice false = refl
+
+-- None of the runtime's own calls but a message asks for a transfer.
+no-transfer : {image : Image} {before : Registers} {service : Service} {number : ℕ}
+    → is_transfer service ≡ true
+    → IsOwn image before service number
+    → ⊥
+no-transfer asks (IsOwn.is_map is) = other-service is_transfer asks (only-some _ is).1 refl
+no-transfer asks (IsOwn.is_unmap is) = other-service is_transfer asks (only-some _ is).1 refl
+no-transfer asks (IsOwn.is_ignore is) = other-service is_transfer asks (only-some _ is).1 refl
+no-transfer asks (IsOwn.is_claim _ is) = other-service is_transfer asks (only-some _ is).1 refl
+no-transfer asks (IsOwn.is_yield is) = other-service is_transfer asks (some-injective _ _ is) refl
+no-transfer asks (IsOwn.is_remap is) = other-service is_transfer asks (only-some _ is).1 refl
+no-transfer asks (IsOwn.is_advice is) = other-service is_transfer asks (only-some _ is).1 (no-advice _)
+no-transfer asks (IsOwn.is_limit is) = other-service is_transfer asks (only-some _ is).1 refl
+no-transfer asks (IsOwn.is_memory is) = other-service is_transfer asks (only-some _ is).1 refl
+no-transfer {before = before} asks (IsOwn.is_futex is) =
+    no-futex {before = before} is_transfer asks (λ _ _ _. refl) (λ _ _. refl) is
+no-transfer asks (IsOwn.is_exit is) = other-service is_transfer asks (some-injective _ _ is) refl
+
+pub asks-the-world : {image : Image} (words : WordsRun image) → AsksTheWorld words
+asks-the-world {image} words q id before number find is_service asking holds lends going running at apart =
+    elim (which image before number is_service) [
+      | inl own ↦ absurd (no-transfer {service = finds_transfer find} refl own)
+      | inr asked ↦ by-asked asked
+    ]
+  where
+    by-asked : IsAsked before (finds_transfer find) number
+        → ((r : Process) × Step q (Mover.by_thread id) r)
+          × ((r : Process) → Step q (Mover.by_thread id) r → HasAsked q id number lends.transfer r)
+    by-asked is_asked = ((_, Step.moves id going goes), each)
+      where
+        still : Holds image (from_start q id before)
+        still = record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code }
+
+        how : AsksAs (from_start q id before) number lends.transfer (registers_of q id)
+        how = asks-as words (from_start q id before) (registers_of q id) is_asked asking still lends
+
+        goes : Next q id (asks_world q id how.asked lends.transfer.sent)
+        goes = may-ask running how.asks (own_number number) at
+          (subst⁻¹ (λ fills. AreApart q id lends.transfer.sent fills) how.fills apart)
+
+        each : (r : Process) → Step q (Mover.by_thread id) r → HasAsked q id number lends.transfer r
+        each _ (Step.moves _ _ next) = record {
+          asked = how.asked;
+          is_request = how.is_request;
+          fills = how.fills;
+          has_form = how.has_form;
+          is_after = only-asks running how.asks next;
+        }
+        each _ (Step.is_lost _ _ _ never _) = absurd (never _ goes)
+        each _ (Step.races _ _ _ serving _ _ _) = absurd (elsewhere running serving refl)
+        each _ (Step.replies _ _ _ _ _ _ calling _ _ _) = absurd (elsewhere running calling refl)

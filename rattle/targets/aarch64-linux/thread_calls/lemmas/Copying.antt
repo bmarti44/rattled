@@ -1,0 +1,501 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- **A thread runs words that load and store,** in a build whose loads are ordered, and only in a buffer that nobody else uses.
+-- `fstat` and `newfstatat` have such words: they make x86-64's status of ARM64's.
+--
+-- Such a load can take several steps, one for each byte. Other threads run between any two, and may change all but the buffer.
+
+from Arm64.Decode use Instr, decode, decode_more
+from Arm64.Execute use Access, Bytes, access_of, execute, next_pc, set_bytes, wrap
+from Arm64.Richer use decode_richer
+from Arm64.State use Registers, with_pc
+from LinuxCalls.Table use status_of
+use LinuxProcess.Process as One
+from LinuxProcess.Process use has_right
+from LinuxThreads.Order use Acts, bytes_of, each_byte, is_barrier, is_whole, releases, with_byte, with_stores
+from LinuxThreads.Process use
+    CanRun, Doing, HasNext, IsApart, IsFilled, IsInOrder, IsRead, Mover, Process, Step, after_instruction, doing_of,
+    registers_of, view, with_doing
+from LinuxThreads.Proofs.Stores use bytes-land, is-inside, update-lands
+from MacosProcess.Calls use bytes_at, written
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, cond-split, keeps-bytes, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Frame use reads_at, same-reads, same-writes
+from Rattle.assembler.specs.Encoding use ORDERS_LOADS, after_loads
+from Rattle.assembler.specs.Follows use Runs, advances, arrives
+from Rattle.linux_kernel.specs.Kernel use Resumes, call
+from Rattle.linux_kernel.specs.Lemmas.Ordered use HasBarrier, ordered_chip
+from Rattle.linux_kernel.specs.Lemmas.Straight use barrier-left, for_all, next
+from Rattle.linux_serving.specs.Lemmas.Given use translates-in-order
+from Rattle.linux_serving.specs.Lemmas.Status use suits
+from Rattle.linux_serving.specs.Lemmas.Stepping use at-word
+from Rattle.linux_serving.specs.Serving use Holds, answered, status_place
+from Rattle.linux_thread_calls.specs.Lemmas.Arriving use IsBetween
+from Rattle.linux_thread_calls.specs.Lemmas.Leaving use is-inside as has-more, is-low, is-next
+from Rattle.linux_thread_calls.specs.Lemmas.Missing use fewer, missing, more-with
+from Rattle.linux_thread_calls.specs.Lemmas.Moving use Does, IsBusy, can-load, can-start, step-does
+from RattleFunction.Processor use Cpu, Image, plain
+from RattleLanguage.Bytes use Range, in_range, range
+from RattleLanguage.Options use all, is_some
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMemory.Memory use ThreadId
+from RattleTarget.Target use user_end
+from RattleThreads.Buffers use Buffered, Patch, Store, assigned, no_patch, patched, seen_by, through
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Where the thread is
+
+-- The processor goes on from here with rights to the buffer alone.
+abbrev pub Ahead : Image → Range → (Then : Cpu Registers → Type 0) → Cpu Registers → Type 0
+Ahead image part Then = Runs ordered_chip image (plain (in_range part) (in_range part)) Then
+
+-- With such registers and such a buffer, and doing this. In the middle of a load, `got` are the bytes that it has.
+pub data IsAmid (image : Image) (part : Range) (Then : Cpu Registers → Type 0) (cpu : Cpu Registers) : Doing → Type 0 where
+  at_word : Ahead image part Then cpu → IsAmid image part Then cpu Doing.running
+  in_load : {got : Patch} (i : Instr) (start size : ℕ)
+      → IsNext image cpu.registers i
+      → access_of i cpu.registers ≡ some (Access.reads start size)
+      → is_whole (range start size) ≡ false
+      → MayAccess (plain (in_range part) (in_range part)) i cpu.registers (access_of i cpu.registers)
+      → HasBarrier image cpu.registers (access_of i cpu.registers)
+      → Ahead image part Then (cpu_of (execute i (machine_of cpu)))
+      → ((address n : ℕ) → got address ≡ some n → n ≡ cpu.bytes address)
+      → IsAmid image part Then cpu (Doing.loading got)
+
+-- ## How far it is to the end
+
+abbrev lacks : Option Access → Patch → ℕ
+lacks (some (Access.reads start size)) got = missing size start got
+lacks _ _ = 0
+
+-- An instruction's own steps, if its access has got these bytes, and those behind it.
+abbrev with_rest : Instr → Registers → Patch → (rest : ℕ) → ℕ
+with_rest i s got rest = lacks (access_of i s) got + rest + 1
+
+words_left : {image : Image} {part : Range} {Then : Cpu Registers → Type 0} {cpu : Cpu Registers} → Ahead image part Then cpu → ℕ
+words_left (arrives _) = 0
+words_left {cpu = cpu} (advances (i, is_next, _, _) after) =
+    with_rest i cpu.registers no_patch (words_left (after (cpu_of (execute i (machine_of cpu))) (i, is_next, refl)))
+
+-- No more steps than this lead to the end.
+pub steps_left : {image : Image} {part : Range} {Then : Cpu Registers → Type 0} {cpu : Cpu Registers} {doing : Doing}
+    → IsAmid image part Then cpu doing → ℕ
+steps_left (IsAmid.at_word ahead) = words_left ahead
+steps_left {cpu = cpu} (IsAmid.in_load {got} i _ _ _ _ _ _ _ ahead _) = with_rest i cpu.registers got (words_left ahead)
+
+-- It isn't at the end yet.
+abbrev pub IsOnWay : {image : Image} {part : Range} {Then : Cpu Registers → Type 0} {cpu : Cpu Registers} {doing : Doing}
+    → IsAmid image part Then cpu doing → Type 0
+IsOnWay (IsAmid.at_word (arrives _)) = ⊥
+IsOnWay _ = Unit
+
+pub is-over : {image : Image} {part : Range} {Then : Cpu Registers → Type 0} {cpu : Cpu Registers} {doing : Doing}
+    (amid : IsAmid image part Then cpu doing)
+    → (Then cpu × (doing ≡ Doing.running)) ⊎ IsOnWay amid
+is-over (IsAmid.at_word (arrives there)) = inl (there, refl)
+is-over (IsAmid.at_word (advances _ _)) = inr tt
+is-over (IsAmid.in_load _ _ _ _ _ _ _ _ _ _) = inr tt
+
+-- The thread may read and write there, and no call uses it.
+pub record IsFree (part : Range) (q : Process) (id : ThreadId) : Type 0 where
+  pub rights : (address : ℕ) → in_range part address ≡ true
+      → (has_right (λ it. it.write) q.pages address ≡ true) × (has_right (λ it. it.read) q.pages address ≡ true)
+        × (address < user_end)
+  pub is_unused : (address : ℕ) → in_range part address ≡ true → (IsFilled q address → ⊥) × (IsRead q id address → ⊥)
+
+-- These stores write bytes, and only there.
+abbrev pub AreInside : Range → List Store → Type 0
+AreInside _ [] = Unit
+AreInside part (it ∷ rest) =
+    ((address n : ℕ) → it.patch address ≡ some n → (in_range part address ≡ true) × (n < 256)) × AreInside part rest
+
+-- What a step from `q` to `r` leaves: other registers, some new stores of the thread, and the rest of the words.
+pub record HasMoved (image : Image) (part : Range) (Then : Cpu Registers → Type 0) (q : Process) (id : ThreadId) (r : Process)
+    : Type 0 where
+  pub now : Cpu Registers
+  pub doing : Doing
+  pub stores : List Store
+  pub are_inside : AreInside part stores
+  pub is_after : r ≡ record q {
+    threads = assigned q.threads id (record { registers = now.registers; doing = doing; kernel_read = [] });
+    memory = with_stores q.memory id stores;
+  }
+  -- In the buffer the thread sees what the processor alone would find.
+  pub sees : (address : ℕ) → in_range part address ≡ true
+      → through stores (seen_by q.memory id) address ≡ now.bytes address
+  pub is_amid : IsAmid image part Then now doing
+
+-- ## Small facts
+
+no-new-stores : (memory : Buffered) (id : ThreadId) → with_stores memory id [] ≡ memory
+no-new-stores memory id = ap (λ (buffers : ThreadId → List Store). record memory { buffers = buffers }) (fun_ext at)
+  where
+    at : (other : ThreadId) → assigned memory.buffers id (memory.buffers id ++ []) other ≡ memory.buffers other
+    at other = cond-split (eqb other id)
+      (λ same.
+        let is : other ≡ id = (eqb-eq-true_iff _ _).0 same in
+        ap (λ b. cond b (memory.buffers id ++ []) (memory.buffers other)) same ∙ append-nil (memory.buffers id)
+        ∙ ap memory.buffers (sym is))
+      (λ differs. ap (λ b. cond b (memory.buffers id ++ []) (memory.buffers other)) differs)
+
+is-empty : (b : Bool) {reads : List Range} → reads ≡ [] → cond b [] reads ≡ []
+is-empty true _ = refl
+is-empty false none_read = none_read
+
+-- ## One instruction
+
+mod _ {image : Image} {part : Range} {q : Process} {id : ThreadId} {i : Instr} (ordered : ORDERS_LOADS ≡ true)
+    (is_next : IsNext image (registers_of q id) i)
+    (may : MayAccess (plain (in_range part) (in_range part)) i (registers_of q id) (access_of i (registers_of q id)))
+    (follows : HasBarrier image (registers_of q id) (access_of i (registers_of q id)))
+    (holds : Holds image (view q id)) (free : IsFree part q id) where
+  abbrev state : Registers
+  state = registers_of q id
+
+  abbrev mine : ℕ → Bool
+  mine = in_range part
+
+  -- The barrier behind a load.
+  has-barrier : HasWord image (state.pc + 4) after_loads → HasNext q id is_barrier
+  unfolding decode decode_more decode_richer
+  has-barrier behind =
+      let first : (state.pc + 4 + 0) ≡ state.pc + 4 = omega in
+      let there = holds.has_byte (state.pc + 4 + 0) _ (behind.byte 0 omega) in
+      let is_low : state.pc + 4 < 2 ^ 64 = omega (there.4) in
+      let on : state.pc + 4 ≡ wrap (state.pc + 4) = omega is_low in
+      let after : One.Process = record (view q id) { registers = with_pc (wrap (state.pc + 4)) state } in
+      let moved : Holds image after =
+          record { are_bytes = holds.are_bytes; has_byte = holds.has_byte; is_code = holds.is_code } in
+      (after_loads, Instr.dmb_ishld,
+       at-word {p = after} moved (omega (is_next.is_aligned, on)) (subst (λ a. HasWord image a after_loads) on behind),
+       refl, refl)
+
+  in-order : (made : Option Access) → MayAccess (plain mine mine) i state made → HasBarrier image state made
+      → IsInOrder q id i made
+  in-order none _ _ = tt
+  in-order (some (Access.reads _ _)) _ (inl plainly) = absurd (false≢true (sym plainly ∙ ordered))
+  in-order (some (Access.reads _ _)) _ (inr behind) = inr (inl (has-barrier behind))
+  in-order (some (Access.writes _ _)) _ _ = tt
+  in-order (some (Access.updates _ _)) never _ = absurd never.0
+
+  is-apart : (made : Option Access) → MayAccess (plain mine mine) i state made → IsApart q id i made
+  is-apart none _ = tt
+  is-apart (some (Access.reads start size)) allowed = λ a inside filled.
+      let (above, below) = is-inside start size a inside in
+      (free.is_unused a (allowed.0.each a above below)).0 filled
+  is-apart (some (Access.writes start size)) allowed = λ a inside.
+      let (above, below) = is-inside start size a inside in
+      free.is_unused a (allowed.0.each a above below)
+  is-apart (some (Access.updates _ _)) never = absurd never.0
+
+  can-run : CanRun q id i
+  can-run =
+      let suit = suits {pages = q.pages} part free.rights i state (access_of i state) (access-has_bytes i state) may in
+      record {
+        word = is_next.word;
+        is_there = at-word holds is_next.is_aligned is_next.has_word;
+        means = is_next.means;
+        is_certain = rw is_next.is_predictable suit.is_aligned;
+        may_access = suit.may;
+        is_in_order = in-order (access_of i state) may follows;
+        is_apart = is-apart (access_of i state) may;
+      }
+
+-- What it reads is in the buffer.
+reads-inside : (part : Range) (i : Instr) (s : Registers) (made : Option Access)
+    → MayAccess (plain (in_range part) (in_range part)) i s made
+    → (address : ℕ) → reads_at made address ≡ true → in_range part address ≡ true
+reads-inside _ _ _ none _ _ never = absurd (false≢true never)
+reads-inside part _ _ (some (Access.reads start size)) allowed a inside =
+    let (above, below) = is-inside start size a inside in allowed.0.each a above below
+reads-inside _ _ _ (some (Access.writes _ _)) _ _ never = absurd (false≢true never)
+reads-inside _ _ _ (some (Access.updates _ _)) never _ _ = absurd never.0
+
+mod _ {image : Image} {part : Range} {Then : Cpu Registers → Type 0} (q : Process) (id : ThreadId) (i : Instr) (bytes : Bytes)
+    (may : MayAccess (plain (in_range part) (in_range part)) i (registers_of q id) (access_of i (registers_of q id)))
+    (alike : (address : ℕ) → in_range part address ≡ true → seen_by q.memory id address ≡ bytes address)
+    (none_read : (q.threads id).kernel_read ≡ []) (holds : Holds image (view q id)) where
+  abbrev s : Registers
+  s = registers_of q id
+
+  abbrev seen : Bytes
+  seen = seen_by q.memory id
+
+  abbrev start_cpu : Cpu Registers
+  start_cpu = record { registers = s; bytes = bytes }
+
+  abbrev last : Cpu Registers
+  last = cpu_of (execute i (machine_of start_cpu))
+
+  -- With fewer steps left than `limit`.
+  abbrev Moved : (limit : ℕ) → Process → Type 0
+  Moved limit r = (moved : HasMoved image part Then q id r) × (steps_left moved.is_amid < limit)
+
+  -- It has run, and found these bytes in memory.
+  has-run : (limit : ℕ) (found : Bytes) (stores : List Store)
+      → ((address : ℕ) → reads_at (access_of i s) address ≡ true → found address ≡ bytes address)
+      → AreInside part stores
+      → ((address : ℕ) → in_range part address ≡ true → through stores seen address ≡ last.bytes address)
+      → (ahead : Ahead image part Then last)
+      → words_left ahead < limit
+      → Moved limit (after_instruction q id i found (with_stores q.memory id stores))
+  unfolding steps_left
+  has-run limit found stores reads are_inside sees ahead is_less =
+      let same : (execute i (record { registers = s; bytes = found })).registers ≡ last.registers =
+          ap (with_pc (next_pc i s)) (same-reads i s found bytes reads) in
+      let left_by = λ (registers : Registers) (reads : List Range). record q {
+            threads = assigned q.threads id (record { registers = registers; doing = Doing.running; kernel_read = reads });
+            memory = with_stores q.memory id stores;
+          } in
+      let moved : HasMoved image part Then q id (after_instruction q id i found (with_stores q.memory id stores)) = record {
+        now = last;
+        doing = Doing.running;
+        stores = stores;
+        are_inside = are_inside;
+        is_after =
+          ap (λ registers. left_by registers (cond (is_barrier i) [] (q.threads id).kernel_read)) same
+          ∙ ap (left_by last.registers) (is-empty (is_barrier i) none_read);
+        sees = sees;
+        is_amid = IsAmid.at_word ahead;
+      } in
+      (moved, is_less)
+
+  -- The same if it stored nothing.
+  only-registers : (limit : ℕ) (found : Bytes)
+      → ((address : ℕ) → reads_at (access_of i s) address ≡ true → found address ≡ bytes address)
+      → ((address : ℕ) → reaches (access_of i s) address ≡ false)
+      → (ahead : Ahead image part Then last)
+      → words_left ahead < limit
+      → Moved limit (after_instruction q id i found q.memory)
+  only-registers limit found reads reaches_none ahead is_less =
+      subst (λ memory. Moved limit (after_instruction q id i found memory)) (no-new-stores q.memory id)
+        (has-run limit found [] reads tt
+          (λ a inside. alike a inside ∙ sym (set_bytes-outside i s bytes a (reaches_none a))) ahead is_less)
+
+  alike-reads : (address : ℕ) → reads_at (access_of i s) address ≡ true → seen address ≡ bytes address
+  alike-reads a reads = alike a (reads-inside part i s (access_of i s) may a reads)
+
+  -- What a store leaves in the thread's view.
+  abbrev new : Bytes
+  new = set_bytes i s seen
+
+  new-alike : (address : ℕ) → in_range part address ≡ true → new address ≡ last.bytes address
+  new-alike a inside = cond-split (reaches (access_of i s) a)
+      (λ reached. same-writes i s seen bytes alike-reads a reached)
+      (λ kept. set_bytes-outside i s seen a kept ∙ alike a inside ∙ sym (set_bytes-outside i s bytes a kept))
+
+  mod _ {start size : ℕ} (made : access_of i s ≡ some (Access.writes start size)) where
+    kept : (address : ℕ) → in_range (range start size) address ≡ false → new address ≡ seen address
+    kept a out = set_bytes-outside i s seen a (ap (λ made. reaches made a) made ∙ out)
+
+    in-buffer : (address : ℕ) → in_range (range start size) address ≡ true → (in_range part address ≡ true) × (new address < 256)
+    in-buffer a inside =
+        let (above, below) = is-inside start size a inside in
+        let allowed = subst (MayAccess (plain (in_range part) (in_range part)) i s) made may in
+        (allowed.0.each a above below, keeps-bytes i s seen a holds.are_bytes)
+
+    whole-inside : (address n : ℕ) → bytes_of (range start size) new address ≡ some n
+        → (in_range part address ≡ true) × (n < 256)
+    whole-inside a n is = by (in_range (range start size) a) refl is
+      where
+        by : (b : Bool) → in_range (range start size) a ≡ b → cond b (some (new a)) none ≡ some n
+            → (in_range part a ≡ true) × (n < 256)
+        by true inside same =
+            let (there, small) = in-buffer a inside in (there, subst (λ n. n < 256) (some-injective _ _ same) small)
+        by false _ never = absurd (none-ne-some n never)
+
+    one-inside : (at byte : ℕ) → in_range (range start size) at ≡ true → byte ≡ new at
+        → (address n : ℕ) → cond (eqb address at) (some byte) none ≡ some n
+        → (in_range part address ≡ true) × (n < 256)
+    one-inside at byte inside is_new address n is = by (eqb address at) refl is
+      where
+        by : (b : Bool) → eqb address at ≡ b → cond b (some byte) none ≡ some n → (in_range part address ≡ true) × (n < 256)
+        by true here same =
+            let (there, small) = in-buffer at inside in
+            (subst⁻¹ (λ a. in_range part a ≡ true) ((eqb-eq-true_iff _ _).0 here) there,
+             subst (λ n. n < 256) (sym is_new ∙ some-injective _ _ same) small)
+        by false _ never = absurd (none-ne-some n never)
+
+    each-inside : (writes : List (ℕ × ℕ))
+        → all (λ (it : ℕ × ℕ). in_range (range start size) it.0 && eqb it.1 (new it.0)) writes ≡ true
+        → AreInside part (each_byte writes)
+    each-inside [] _ = tt
+    each-inside ((at, byte) ∷ rest) are_new =
+        let (first, others) = (and-eq-true_iff _ _).0 are_new in
+        let (inside, same) = (and-eq-true_iff (in_range (range start size) at) (eqb byte (new at))).0 first in
+        (one-inside at byte inside ((eqb-eq-true_iff _ _).0 same), each-inside rest others)
+
+  has-acted : {memory : Buffered} (limit : ℕ) → Acts i s q.memory id memory
+      → (ahead : Ahead image part Then last)
+      → words_left ahead < limit
+      → Moved limit (after_instruction q id i seen memory)
+  has-acted limit (Acts.computes made _) ahead is_less =
+      only-registers limit seen alike-reads (λ a. ap (λ made. reaches made a) made) ahead is_less
+  has-acted limit (Acts.loads _ _ made _) ahead is_less =
+      only-registers limit seen alike-reads (λ a. ap (λ made. reaches made a) made) ahead is_less
+  has-acted limit (Acts.stores start size made _) ahead is_less =
+      let one : Store = record { patch = bytes_of (range start size) new; is_unordered = not (releases i) } in
+      has-run limit seen (one ∷ []) alike-reads (whole-inside made, tt)
+        (λ a inside. ap (λ (b : Bytes). b a) (update-lands (range start size) new seen (kept made)) ∙ new-alike a inside)
+        ahead is_less
+  has-acted limit (Acts.stores_bytes start size writes made _ are) ahead is_less =
+      has-run limit seen (each_byte writes) alike-reads (each-inside made writes are.are_new)
+        (λ a inside. ap (λ (b : Bytes). b a) (bytes-land (range start size) new seen writes (kept made) are)
+          ∙ new-alike a inside)
+        ahead is_less
+  has-acted _ (Acts.updates _ _ made _) _ _ =
+      absurd (subst (MayAccess (plain (in_range part) (in_range part)) i s) made may).0
+
+  -- What a load has got so far, and what it gets now.
+  abbrev Gets : Patch → Type 0
+  Gets got = (address n : ℕ) → got address ≡ some n → n ≡ bytes address
+
+  gets-more : (got : Patch) (address : ℕ) → Gets got → in_range part address ≡ true → Gets (with_byte q.memory id got address)
+  gets-more got address before inside other n is = by (eqb other address) refl is
+    where
+      by : (b : Bool) → eqb other address ≡ b → cond b (some (seen address)) (got other) ≡ some n → n ≡ bytes other
+      by true here same =
+          sym (some-injective _ _ same) ∙ alike address inside ∙ ap bytes (sym ((eqb-eq-true_iff _ _).0 here))
+      by false _ same = before other n same
+
+  finds : (got : Patch) (address : ℕ) → Gets got → seen address ≡ bytes address → patched got seen address ≡ bytes address
+  finds got address gets same = by (got address) refl
+    where
+      by : (found : Option ℕ) → got address ≡ found → elim found [ some n ↦ n | none ↦ seen address ] ≡ bytes address
+      by none _ = same
+      by (some n) is = gets address n is
+
+  -- `held` is what a load has got before this step.
+  does-move : {r : Process} (held : Patch)
+      → IsNext image s i
+      → HasBarrier image s (access_of i s)
+      → (ahead : Ahead image part Then last)
+      → ((got : Patch) → (doing_of q id ≡ Doing.loading got) ⊎ ((doing_of q id ≡ Doing.running) × (got ≡ no_patch)) → got ≡ held)
+      → Gets held
+      → Does q id i r
+      → Moved (with_rest i s held (words_left ahead)) r
+  unfolding steps_left
+  does-move held _ _ ahead _ _ (Does.whole _ _ acts) =
+      has-acted (with_rest i s held (words_left ahead)) acts ahead omega
+  does-move held is_next follows ahead is_held gets (Does.one_byte start size address got doing made parts inside is_new) =
+      let there : in_range part address ≡ true =
+          reads-inside part i s (access_of i s) may address (ap (λ made. reads_at made address) made ∙ inside) in
+      let same : got ≡ held = is_held got doing in
+      let more : Patch = with_byte q.memory id got address in
+      let has_more : Gets more = gets-more got address (subst Gets (sym same) gets) there in
+      let left_by = λ (reads : List Range) (memory : Buffered). record q {
+            threads = assigned q.threads id (record { registers = s; doing = Doing.loading more; kernel_read = reads });
+            memory = memory;
+          } in
+      let moved : HasMoved image part Then q id (with_doing q id (Doing.loading more)) = record {
+        now = start_cpu;
+        doing = Doing.loading more;
+        stores = [];
+        are_inside = tt;
+        is_after =
+          ap (λ reads. left_by reads q.memory) none_read ∙ ap (left_by []) (sym (no-new-stores q.memory id));
+        sees = alike;
+        is_amid = IsAmid.in_load i start size is_next made parts may follows ahead has_more;
+      } in
+      let (above, below) = is-inside start size address inside in
+      let is_there : is_some (more address) ≡ true =
+          ap (λ b. is_some (cond b (some (seen address)) (got address))) ((eqb-eq-true_iff address address).1 refl) in
+      let is_fewer : suc (missing size start more) ≤ missing size start got =
+          fewer size start address got more (more-with q.memory id got address) above below is_new is_there in
+      let lacks_now : lacks (access_of i s) more ≡ missing size start more = ap (λ made. lacks made more) made in
+      let lacked : lacks (access_of i s) held ≡ missing size start got =
+          ap (λ made. lacks made held) made ∙ ap (missing size start) (sym same) in
+      (moved, omega (is_fewer, lacks_now, lacked))
+  does-move held _ _ ahead is_held gets (Does.all_bytes start size got loads made _) =
+      only-registers (with_rest i s held (words_left ahead)) (patched got seen)
+        (λ a reads. finds got a (subst Gets (sym (is_held got (inl loads))) gets) (alike-reads a reads))
+        (λ a. ap (λ made. reaches made a) made) ahead omega
+
+-- ## The step
+
+abbrev got_in : Doing → Patch
+got_in (Doing.loading got) = got
+got_in _ = no_patch
+
+abbrev runs_now : Doing → Bool
+runs_now Doing.running = true
+runs_now _ = false
+
+nothing-got : {doing : Doing} → doing ≡ Doing.running
+    → (got : Patch) → (doing ≡ Doing.loading got) ⊎ ((doing ≡ Doing.running) × (got ≡ no_patch)) → got ≡ no_patch
+nothing-got running _ (inl loads) = absurd (false≢true (ap runs_now (sym loads ∙ running)))
+nothing-got _ _ (inr (_, is_empty)) = is_empty
+
+same-got : {doing : Doing} {before : Patch} → doing ≡ Doing.loading before
+    → (got : Patch) → (doing ≡ Doing.loading got) ⊎ ((doing ≡ Doing.running) × (got ≡ no_patch)) → got ≡ before
+same-got loads _ (inl is) = ap got_in (sym is ∙ loads)
+same-got loads _ (inr (running, _)) = absurd (false≢true (ap runs_now (sym loads ∙ running)))
+
+-- **The thread's next step takes it on along these words,** and nearer to their end. It's never lost there. `bytes` is what the
+-- processor alone would have in memory. It counts only in the buffer.
+pub takes-along : {image : Image} {part : Range} {Then : Cpu Registers → Type 0} {doing : Doing} {q r : Process} {id : ThreadId}
+    (bytes : Bytes)
+    → ORDERS_LOADS ≡ true
+    → doing_of q id ≡ doing
+    → (amid : IsAmid image part Then (record { registers = registers_of q id; bytes = bytes }) doing)
+    → IsOnWay amid
+    → ((address : ℕ) → in_range part address ≡ true → seen_by q.memory id address ≡ bytes address)
+    → (q.threads id).kernel_read ≡ []
+    → Holds image (view q id)
+    → IsFree part q id
+    → Step q (Mover.by_thread id) r
+    → (moved : HasMoved image part Then q id r) × (steps_left moved.is_amid < steps_left amid)
+unfolding steps_left words_left
+takes-along _ _ _ (IsAmid.at_word (arrives _)) never _ _ _ _ _ = absurd never
+takes-along {q = q} {id = id} bytes ordered is (IsAmid.at_word (advances (i, is_next, may, follows) after)) _ alike none_read
+    holds free step =
+    let can = can-run ordered is_next may follows holds free in
+    let here : Cpu Registers = record { registers = registers_of q id; bytes = bytes } in
+    let ahead = after (cpu_of (execute i (machine_of here))) (i, is_next, refl) in
+    does-move q id i bytes may alike none_read holds no_patch is_next follows ahead (nothing-got is)
+      (λ _ n never. absurd (none-ne-some n never))
+      (step-does can.is_there can.means IsBusy.runs is (can-start can is) step)
+takes-along {q = q} {id = id} bytes ordered is (IsAmid.in_load {got} i start size is_next made parts may follows ahead gets) _
+    alike none_read holds free step =
+    let can = can-run ordered is_next may follows holds free in
+    does-move q id i bytes may alike none_read holds got is_next follows ahead (same-got is) gets
+      (step-does can.is_there can.means IsBusy.loads is (can-load can start size got is made parts) step)
+
+-- ## A status
+
+-- The end of the call's words, with x86-64's status in memory.
+abbrev pub HasStatus : (number : ℕ) (before : Registers) (answer place : ℕ) → Bytes → Cpu Registers → Type 0
+HasStatus number before answer place bytes after =
+    Resumes (call number) before (from_bits i64 answer) after.registers
+    × (after.bytes ≡ cond (eqb answer 0) (written (status_of (bytes_at 128 place bytes)) place bytes) bytes)
+
+-- **Behind the barrier after the `svc`, such words turn the status round,** and lead to the end of the call.
+pub turns-status : {image : Image} {number : ℕ} {before now : Registers} {place : ℕ}
+    (at : IsBetween image number before now) (answer left : ℕ) (bytes : Bytes)
+    → status_place number before ≡ some place
+    → place + 144 ≤ user_end
+    → ((address : ℕ) → bytes address < 256)
+    → answer < 2 ^ 64
+    → Ahead image (range place 144) (HasStatus number before answer place bytes)
+        (record { registers = next (answered now answer left); bytes = bytes })
+turns-status {image} {number} {before} {now} {place} at answer left bytes is_place low small is_word =
+    behind (translates-in-order bytes at.is_at is_place low small is_word)
+  where
+    behind : Ahead image (range place 144) (HasStatus number before answer place bytes)
+          (record { registers = answered now answer left; bytes = bytes })
+        → Ahead image (range place 144) (HasStatus number before answer place bytes)
+          (record { registers = next (answered now answer left); bytes = bytes })
+    behind (arrives there) =
+        absurd (omega (there.0.goes_on, at.is_at.is_asking.is_at, (has-more at.is_at.is_served).has_more, is-low at answer left))
+    behind (advances _ after) =
+        subst (Ahead image (range place 144) (HasStatus number before answer place bytes))
+          (barrier-left for_all (answered now answer left) bytes (omega (is-low at answer left)))
+          (after _ (Instr.dmb_ish, is-next at answer left, refl))
