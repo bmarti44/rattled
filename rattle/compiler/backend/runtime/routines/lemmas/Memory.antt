@@ -1,0 +1,8 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The memory of a loaded program, whichever system loaded it.
+
+pub mod Lists
+pub mod Pointers
+pub mod Locals

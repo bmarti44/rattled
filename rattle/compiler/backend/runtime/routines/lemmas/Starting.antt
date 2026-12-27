@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it was in `runtime_theory`, and is the same for all targets.
 
 -- Running the table runtime before MIR has begun.
 --
@@ -15,8 +16,8 @@ use Rattle.assembler.specs.Running
 from Rattle.assembler.specs.Running use
     Abi, From, Runner, World, already, processor_of, the_processor
 from Rattle.object.types use symbol-Symbol as Symbols
-from Rattle.runtime_theory.specs.Lemmas.Bridge use At, Changes
-pub from Rattle.runtime_theory.specs.Lemmas.Theorem.Early use CanRunTables, HasTables, is_scratch
+from Rattle.runtime_routines.specs.Lemmas.Bridge use At, Changes
+from Rattle.runtime_routines.specs.Lemmas.Early use CanRunTables, HasTables, is_scratch
 from Rattle.x64_refinement.specs.Instructions use Rax, Rdi, Rsi
 from Rattle.x64_refinement.specs.Internal.Generic use starting
 from Rattle.x64_refinement.specs.Internal.Startup use IsStartup

@@ -1,34 +1,35 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: what comes after the claim is in `runtime_routines`.
 
 -- Finding the top of the stack and its size, and claiming it.
 
 from Prim.Native.Nat use max, min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use
-    Fragment, Label, When, from_far, from_near, label_address, ◌▹◌
+    Binds, Fragment, Label, When, label_address, ◌▹◌
 from Rattle.assembler.specs.Follows use AllPass
-from Rattle.assembler.specs.Lemmas.Running use starts_low
 from Rattle.assembler.specs.Loaded use IsUserAddress
 from Rattle.assembler.specs.Machine use Core, load, set_register, wrap
 from Rattle.assembler.types use
     R10, R12, R13, R14, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp, Syscall
-from Rattle.object.types use Overflow, symbol-Symbol as Symbol, symbol-Symbol as Symbols
+from Rattle.object.types use symbol-Symbol as Symbol
 from Rattle.runtime.specs.Inputs use bounds_symbol
 from Rattle.runtime.specs.Launch use
     GivesUp, KeepsHighest, Probes, ReadsAddress, ReadsByte, Retries, SkipsString, StartCode,
     UsesLimit, UsesMemory, UsesStack, max_stack
+from Rattle.runtime.specs.Routines use RunsMain
 from Rattle.runtime.specs.Vdso use RecordsClock
+pub from Rattle.runtime_routines.specs.Lemmas.Entering use IsOverflow, overflows
+from Rattle.runtime_routines.specs.Lemmas.Entering use HasRecorded, records_settings, word_passes
 from Rattle.runtime_theory.specs.Built use settings_address
 from Rattle.runtime_theory.specs.Lemmas.Bounds use Bounds, with_bounds
 from Rattle.runtime_theory.specs.Lemmas.Environment use EndsAt, HasStrings, HasText, Rises
 from Rattle.runtime_theory.specs.Lemmas.Requests use Goal, task_of
 from Rattle.runtime_theory.specs.Lemmas.Runs use
-    Performs, RunsFrom, Site, Task, adds, branches, branches_to, clears_low_bits, finds, goes_on,
-    halves, here, jumps, jumps_to, labeled, labeled_first, later, loads, loads_far, loads_part,
-    looking_ahead, marks, plainly, regroups, selects, stops, stores, subtracts, symbol_is_low,
-    takes_address, within, ◌◁◌
-from Rattle.runtime_theory.specs.Lemmas.Start use
-    HasRecorded, Space, records_settings, with_settings, word_passes
+    Performs, RunsFrom, Site, Task, adds, branches, branches_to, clears_low_bits, finds, halves,
+    here, jumps, labeled, labeled_first, later, loads, loads_part, looking_ahead, marks, plainly,
+    regroups, selects, stops, stores, subtracts, takes_address, within, ◌◁◌
+from Rattle.runtime_theory.specs.Lemmas.Start use Space, with_settings
 from Rattle.runtime_theory.specs.Linux use IsAt, Names
 from RattleIntegers.Integer use pos
 from RattleLanguage.Bytes use range
@@ -165,24 +166,6 @@ mod _ (task : Task) (first : Core) (Rest : Fragment) where
       ◁ marks next λ again.
         reads_bytes next again text start _ has_text has keeps
           λ last ends. afterwards last (omega only (ends, is_end))
-
-abbrev pub IsOverflow : Site → (pc : ℕ) → Type 0
-IsOverflow site pc = pc ≡ site.at.image.address (Symbols.Runtime Overflow)
-
-pub overflows : {task : Task} {s : Core}
-    → ((pc : ℕ) (last : Core) → IsOverflow task.site pc → task.Then pc last)
-    → Performs task GivesUp s
-overflows {task} done =
-    let is_low = symbol_is_low task.site.at.image (Symbols.Runtime Overflow) in
-    record {
-      from = elim [
-        | from_near (_, is, target) ↦
-            goes_on task.site.has_code is (rw target is_low) tt λ _. stops (done _ _ target)
-        | from_far far ↦ jumps_to task far.leaves (starts_low far.goes_on.first) (
-            loads_far task far.goes_on.first
-              (goes_on task.site.has_code far.goes_on.rest is_low tt λ _. stops (done _ _ refl)))
-      ];
-    }
 
 -- At or above the top of a stack whose strings end here.
 abbrev pub top_above : (end : ℕ) → ℕ
@@ -569,7 +552,7 @@ mod _ (site : Site) (main : Symbol) (Fills : Fragment) (default tables reserve r
           → s.register Rax ≡ 2 ^ 64 - 22
           → Performs
               (task_of site writable (
-                HasRecorded site main Fills reserve
+                HasRecorded site (RunsMain main (pos reserve) Fills)
                   [ s.register Rbx, s.register Rsp ]
                   (with_settings at space s.bytes)))
               (AfterProbe loop.again loop.claimed loop.failed)
@@ -587,6 +570,7 @@ mod _ (site : Site) (main : Symbol) (Fills : Fragment) (default tables reserve r
               ◁ plainly
               ◁ selects space.stack_size refl (grind_qf only (has.0, has.3, is_space.2))
               ◁ rw is_space.1 (
-                  records_settings site main Fills reserve loop.failed writable _ space may_write
+                  records_settings site (RunsMain main (pos reserve) Fills)
+                    (Binds loop.failed ▹ GivesUp) writable _ space may_write
                     (is_space.0, refl)))
             λ never. absurd (grind_qf only (never, is_granted))

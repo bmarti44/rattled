@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the strings' addresses come from `Bounds.antt`.
 
 -- MIR's first memory: the program's own statics, and then its inputs.
 
@@ -12,9 +13,9 @@ from Rattle.object.specs.Contents use size_of
 from Rattle.object.specs.Object use Definition, symbol_of
 from Rattle.object.specs.Types.Contents use Contents
 from Rattle.object.types use symbol-Symbol as Symbols
-from Rattle.runtime_theory.specs.Lemmas.Bounds use HoldsEach, holds_bounds
+from Rattle.runtime_theory.specs.Lemmas.Bounds use HoldsEach, addresses_from, holds_bounds
 from Rattle.runtime_theory.specs.Lemmas.Environment use
-    addresses_from, bounds_of, holds_lists, holds_strings, lists_are_below, lists_start,
+    bounds_of, holds_lists, holds_strings, lists_are_below, lists_start,
     pointer_is_high, ram_of, strings_are_above, strings_are_below, strings_start, top_is_low
 from Rattle.runtime_theory.specs.Lemmas.Memory.Finished use
     IsFinished, finished_bounds, finished_item, finished_strings

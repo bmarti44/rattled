@@ -7,7 +7,6 @@
 pub mod Vdso
 pub mod Memory
 pub mod Startup
-pub mod Starting
 pub mod Process
 pub mod Routines
 pub mod Vectored

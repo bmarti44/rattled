@@ -1,0 +1,52 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it was in `runtime_theory`, and is the same for all targets.
+
+-- What the tables' runtime needs before `main`.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Running use Runner, the_processor
+from RattleBehavior.Behavior use overflowed
+from RattleFunction.Agreement use IsWellFormed
+from RattleFunction.Cache use Updates
+from RattleFunction.Processor use Processor, Setting, in_cache, overflow
+from RattleFunction.Simulation use HoldsTables, the_cache
+from RattleLanguage.Bytes use Range, in_range
+from RattleLanguage.Options use is_some
+from RattleThreads.Kernel use ends_process
+from RattleThreads.Machine use Host
+from RattleThreads.Start use HasSameCode
+from std.Bool use Bool, true, ◌||◌
+from std.List use []
+from std.Option use some
+from std.Path use ◌≡◌
+
+mod _ {processor : Processor} (host : Host processor) (pages : Range) (setting : Setting) where
+  pub record CanRunTables : Type 0 where
+    pub same_code : HasSameCode processor host.image setting.image
+    pub overflows : (registers : processor.Registers)
+        → setting.image.entry overflow ≡ some (processor.program_counter registers)
+        → host.kernel.service_at registers ≡ some (ends_process overflowed)
+    pub has_image :
+        (address : ℕ) → is_some (setting.image.bytes address) ≡ true → host.is_loaded address ≡ true
+    pub has_cache : (address : ℕ)
+        → in_cache setting.image address ≡ true
+        → (host.is_loaded address ≡ true) × (host.is_loaded_writable address ≡ true)
+    pub has_stack :
+        (address : ℕ) → in_range setting.stack address ≡ true → in_range pages address ≡ true
+
+-- All that the table runtime may write.
+abbrev pub is_scratch : Setting → (address : ℕ) → Bool
+is_scratch setting address = in_range setting.stack address || in_cache setting.image address
+
+mod _ {linked : Linked} (runner : Runner linked) where
+  pub record HasTables (tables : runner.abi.Tables) (bytes : ℕ → ℕ) : Type 0 where
+    pub well_formed : IsWellFormed runner.setting [] bytes
+    pub is_reachable :
+        Updates
+          (the_cache (the_processor runner) runner.setting)
+          (λ _. true)
+          (the_cache (the_processor runner) runner.setting).empty
+          tables
+    pub holds_tables : HoldsTables (the_processor runner) runner.setting tables bytes
