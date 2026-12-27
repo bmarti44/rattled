@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: some theorems about pruning are in the crate `pruned_on_linux`.
 
 -- Pruning first, in a program that has foreign code.
 
@@ -15,8 +16,8 @@ from Rattle.object.specs.Object use Definition
 from Rattle.pruned.specs.Lemmas.Closed use
     KeepsRoots, adds_no_locals, from_main, has_same_rest, is_still_closed, keeps_main
 from Rattle.pruned.specs.Lemmas.Crates use are_pruned
-from Rattle.pruned.specs.Lemmas.Theorem use replaced_executable
 from Rattle.pruned.specs.Pruned use Prunes
+from Rattle.pruned_on_linux.specs.Lemmas.Theorem use replaced_executable
 from RattleBehavior.Budget use RuntimeConfig
 from RattleGuarantees.Crates use CrateCode
 from RattleLanguage.Limits use CompilationConfig

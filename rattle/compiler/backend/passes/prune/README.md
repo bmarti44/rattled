@@ -1,8 +1,10 @@
+<!-- Changed by the Rattled project: what follows for Linux's process is in a crate of its own. -->
+
 # Dropping what `main` can't reach
 
 An executable built from a pruned copy of some MIR is `IsBuiltFrom` the original. It can come before or after any other pass.
 
-`pass` has the pass, which `../../build` runs on a whole program.
+`pass` has the pass, which `../../build` runs on a whole program. `executable` has its contract, for every target, and `linux` has what follows for Linux's process.
 
 ## What goes
 
@@ -20,14 +22,14 @@ An executable built from a pruned copy of some MIR is `IsBuiltFrom` the original
 | Theorem | Where | What it says |
 |---|---|---|
 | `pruning_composes` | `theory/src/Proofs/Theorem.antt` | On any target, if the original is safe then so is the copy, and the original allows all that the copy does |
-| `pruned_build` | `executable/lemmas/Theorem.antt` | `ArePruned` carries `IsBuiltFrom` back to the original |
-| `hollowing_composes`, `hollowing_builds` | `theory/src/Proofs/Theorem.antt`, `executable/lemmas/Hollowed.antt` | The same two, for a copy with emptied functions |
+| `pruned_build` | `linux/lemmas/Theorem.antt` | `ArePruned` carries `IsBuiltFrom` back to the original |
+| `hollowing_composes`, `hollowing_builds` | `theory/src/Proofs/Theorem.antt`, `linux/lemmas/Hollowed.antt` | The same two, for a copy with emptied functions |
 | `hollow` | `pass/src/emptying.rt` | It doesn't panic, and what it gives meets `Hollows` |
-| `vacating_composes`, `vacating_builds` | `theory/src/Proofs/Theorem.antt`, `executable/lemmas/Vacated.antt` | The same two, for a copy with emptied statics |
+| `vacating_composes`, `vacating_builds` | `theory/src/Proofs/Theorem.antt`, `linux/lemmas/Vacated.antt` | The same two, for a copy with emptied statics |
 | `vacate` | `pass/src/vacating.rt` | What it gives meets `Vacates` |
 | `prune` | `pass/src/walk.rt` | It doesn't panic, and gives crates that meet `Prunes`, unless an id is used twice |
 
-`Prunes` is in `executable/specs/Pruned.antt`, and `pruning_builds` carries `IsBuiltFrom` back through it.
+`Prunes` is in `executable/specs/Pruned.antt`, and `pruning_builds`, in `linux/lemmas/Theorem.antt`, carries `IsBuiltFrom` back through it.
 
 The tests have a safe program that reaches functions through a witness, a `dyn`, a static, a pointer and a shared generic. Without any one of them, or without the impl, it faults. A copy that keeps too much, changes `main` or a method, or drops a type is only shown to break the relation.
 

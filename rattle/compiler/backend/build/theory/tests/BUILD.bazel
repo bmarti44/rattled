@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: some theorems about pruning are in the crate `pruned_on_linux`.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -18,6 +19,7 @@ rattle_library(
         "//compiler/backend/passes/common/executable:inlined",
         "//compiler/backend/passes/optimize/rewrite",
         "//compiler/backend/passes/prune/executable:pruned",
+        "//compiler/backend/passes/prune/linux:pruned_on_linux",
         "//compiler/backend/refinement/linux",
         "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/mir",

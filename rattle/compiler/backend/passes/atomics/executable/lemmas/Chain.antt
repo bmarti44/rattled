@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: some theorems about pruning are in the crate `pruned_on_linux`.
 
 -- Pruning, plain accesses, and the optimizer.
 
@@ -13,7 +14,7 @@ from Rattle.linux.specs.Executable use IsCompiledFrom, IsExecutableOf
 from Rattle.linux.specs.Lemmas.Claim use executable_meets_claim
 from Rattle.one_thread.specs.Lemmas.Closed use stays_closed
 from Rattle.one_thread.specs.Plain use AreMadePlainAndOptimized, WholeChain
-from Rattle.pruned.specs.Lemmas.Theorem use pruned_build, replaced_executable
+from Rattle.pruned_on_linux.specs.Lemmas.Theorem use pruned_build, replaced_executable
 from RattleBehavior.Behavior use Source
 from RattleBehavior.Budget use RuntimeConfig
 from RattleDenotation.Program use Program

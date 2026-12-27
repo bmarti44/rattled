@@ -1,10 +1,8 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: the theorems about the executable are in the crate `pruned_on_linux`.
 
--- From the backend's theorem about the pruned MIR to one about the original.
+-- What pruned MIR is, for every target.
 
-pub mod Hollowed
-pub mod Vacated
-pub mod Theorem
 pub mod Crates
 pub mod Closed

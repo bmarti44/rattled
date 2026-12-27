@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it comes from the crate `pruned`.
 
 -- The backend's theorem, composed with the pass that empties methods.
 
@@ -13,8 +14,9 @@ from Rattle.link.specs.Loading use file_of
 from Rattle.linux.specs.Executable use IsCompiledFrom
 from Rattle.mir.specs.Items use function_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as Stored
-from Rattle.pruned.specs.Hollowed use HollowingBuilds, Hollows, IsHollow, IsPassedOver, IsReplaced
-from Rattle.pruned.specs.Lemmas.Theorem use replaced_executable
+from Rattle.pruned.specs.Hollowed use Hollows, IsHollow, IsPassedOver, IsReplaced
+from Rattle.pruned_on_linux.specs.Builds use HollowingBuilds
+from Rattle.pruned_on_linux.specs.Lemmas.Theorem use replaced_executable
 from RattleDenotation.Program use Program
 from RattleGuarantees.Crates use CrateCode, all_code, with_id
 from RattleInstances.Program use Instances, IsAmong, no_instances

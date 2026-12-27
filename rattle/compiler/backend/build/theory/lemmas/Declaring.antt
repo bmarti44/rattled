@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: some theorems about pruning are in the crate `pruned_on_linux`.
 
 -- The passes' theorems in the order of a build, where the link declares instances.
 
@@ -29,8 +30,8 @@ from Rattle.pruned.specs.Hollowed use Hollows
 from Rattle.pruned.specs.Lemmas.Closed use
     KeepsRoots, adds_no_locals, has_same_rest, is_still_closed, same_if_kept
 from Rattle.pruned.specs.Lemmas.Crates use code_kept
-use Rattle.pruned.specs.Lemmas.Hollowed
-from Rattle.pruned.specs.Lemmas.Theorem use replaced_executable
+use Rattle.pruned_on_linux.specs.Lemmas.Hollowed
+from Rattle.pruned_on_linux.specs.Lemmas.Theorem use replaced_executable
 from Rattle.pruning.specs.Roots use PrunesFrom
 use Rattle.recurred.specs.Lemmas.Closed as Recurred
 from Rattle.recurred.specs.Lemmas.Outcomes use outcomes_suffice

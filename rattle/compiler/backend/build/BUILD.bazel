@@ -32,6 +32,7 @@ rattle_library(
         "//compiler/backend/passes/optimize/rewrite",
         "//compiler/backend/passes/optimize:mir_optimizer",
         "//compiler/backend/passes/prune/executable:pruned",
+        "//compiler/backend/passes/prune/linux:pruned_on_linux",
         "//compiler/backend/passes/prune/pass:pruning",
         "//compiler/backend/passes/quick-specialize:specializer",
         "//compiler/backend/passes/recursion/executable:recurred",

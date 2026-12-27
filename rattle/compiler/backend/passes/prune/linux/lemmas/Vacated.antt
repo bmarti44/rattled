@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it comes from the crate `pruned`.
 
 -- What the pass that empties statics gives the theorems.
 
@@ -10,8 +11,9 @@ from Rattle.codegen.specs.Crate use Crate
 from Rattle.codegen.specs.Program use code_of
 from Rattle.link.specs.Loading use file_of
 from Rattle.linux.specs.Executable use IsCompiledFrom
-from Rattle.pruned.specs.Lemmas.Theorem use replaced_executable
-from Rattle.pruned.specs.Vacated use Vacates, VacatingBuilds, whole
+from Rattle.pruned.specs.Vacated use Vacates, whole
+from Rattle.pruned_on_linux.specs.Builds use VacatingBuilds
+from Rattle.pruned_on_linux.specs.Lemmas.Theorem use replaced_executable
 from RattleDenotation.Context use Context
 from RattleDenotation.Program use Program
 from RattleGuarantees.Crates use with_id

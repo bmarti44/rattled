@@ -1,0 +1,5 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it is for the crate `pruned_on_linux`.
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

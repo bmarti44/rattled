@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: some theorems about pruning are in the crate `pruned_on_linux`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Passes {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -7,8 +8,8 @@ use Rattle.backend.crate.needs {𝓁} as goal
 from Rattle.backend.specs.Lemmas.Pruning use pruned_beside
 from Rattle.backend.specs.Lemmas.Stages use and_then, stands_alone
 from Rattle.folded.specs.Lemmas.Theorem use keeps_build
-from Rattle.pruned.specs.Lemmas.Hollowed use hollowing_builds
-from Rattle.pruned.specs.Lemmas.Vacated use vacating_builds
+from Rattle.pruned_on_linux.specs.Lemmas.Hollowed use hollowing_builds
+from Rattle.pruned_on_linux.specs.Lemmas.Vacated use vacating_builds
 
 pub passes-run-loop-pass-init : goal.passes-run-loop-pass-init-goal
 passes-run-loop-pass-init known = stands_alone

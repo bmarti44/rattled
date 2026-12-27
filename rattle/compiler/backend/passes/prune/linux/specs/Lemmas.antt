@@ -1,0 +1,9 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it comes from the crate `pruned`.
+
+-- From the backend's theorem about the pruned MIR to one about the original.
+
+pub mod Hollowed
+pub mod Vacated
+pub mod Theorem

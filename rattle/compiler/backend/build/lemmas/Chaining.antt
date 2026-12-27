@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: some theorems about pruning are in the crate `pruned_on_linux`.
 
 -- The passes' theorems, in the order of a build.
 
@@ -14,7 +15,7 @@ from Rattle.codegen.specs.Program use code_of
 from Rattle.folded.specs.Folded use AreFolded
 from Rattle.folded.specs.Lemmas.Theorem use keeps_alone
 from Rattle.object.specs.Object use Definition
-from Rattle.pruned.specs.Lemmas.Theorem use rooted_build
+from Rattle.pruned_on_linux.specs.Lemmas.Theorem use rooted_build
 from Rattle.pruning.specs.Lemmas.Roots use keeps_roots
 from Rattle.pruning.specs.Roots use PrunesFrom
 from Rattle.recurred.specs.Lemmas.Outcomes use outcomes_suffice

@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: it comes from the crate `pruned`.
 
 -- The backend's theorem, composed with pruning.
 
 from Prim.Native.Nat use ℕ
 from Rattle.codegen.specs.Closed use IsClosed
 from Rattle.codegen.specs.Lemmas.Closed use correct_is_closed
-from Rattle.codegen.specs.Program use IsBuiltFrom, program_of
+from Rattle.codegen.specs.Program use IsBuiltFrom, code_of, program_of
 from Rattle.inlined.specs.Lemmas.Hosts use still_hosts
 from Rattle.link.specs.Loading use file_of
 from Rattle.linux.specs.Executable use IsCompiledFrom, IsExecutableOf
@@ -15,7 +16,8 @@ from Rattle.linux.specs.Lemmas.Instances use runs_as_old
 from Rattle.linux.specs.Settings use launched
 from Rattle.pruned.specs.Lemmas.Closed use
     KeepsRoots, adds_no_locals, from_main, has_same_rest, is_still_closed, keeps_main
-from Rattle.pruned.specs.Pruned use PrunedBuild
+from Rattle.pruned.specs.Lemmas.Crates use are_pruned
+from Rattle.pruned.specs.Pruned use PrunedBuild, PruningBuilds
 from RattleBehavior.Behavior use Source
 from RattleBehavior.Budget use RuntimeConfig
 from RattleBehavior.Proofs.Locals use HasNoMoreLocals
@@ -31,7 +33,7 @@ from RattlePruning.Pruned use MayReplace, items_of, starting_at
 from RattlePruning.Reaching use is_main
 from X86User.Abi.Elf use File
 from X86User.Linux.Execve.Loaded use Launch
-from std.List use List
+from std.List use List, map
 from std.Path use refl, subst, ◌∙◌, ◌≡◌
 
 pub replaced_executable : (new old : Source) (file : File)
@@ -108,3 +110,8 @@ rooted_build limits config old new main bytes it built = record {
 pub pruned_build : PrunedBuild
 pruned_build limits config old new main bytes it =
     rooted_build limits config old new main bytes (from_main limits old new main it)
+
+pub pruning_builds : PruningBuilds
+pruning_builds limits config old new main bytes it =
+    pruned_build limits config (map code_of old) (map code_of new) main bytes
+      (are_pruned limits old new main it)

@@ -1,0 +1,4 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a build from pruned MIR is for the original one, on Linux.
