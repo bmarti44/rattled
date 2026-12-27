@@ -4,11 +4,11 @@
 
 """Starts a program on machines that lack something it needs, on ARM64: ../runtime/src/checks.rt has to refuse them.
 
-starting.py FOLDER [ordered]
+starting.py PROGRAM [ordered]
 
-FOLDER is from compile.py, of the part that has PROGRAM, and `ordered` says that its compiler has
-`--define=loads=ordered`. A program reads what its processor has, and how large a page is, from the words that Linux
-puts above its first stack pointer. This stops the program before its first instruction and changes them.
+PROGRAM is `hello.baseline` beside this file, and `ordered` says that its compiler has `--define=loads=ordered`. A program
+reads what its processor has, and how large a page is, from the words that Linux puts above its first stack pointer. This
+stops the program before its first instruction and changes them.
 """
 
 import ctypes
@@ -17,8 +17,6 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
-
-PROGRAM = "targets/aarch64-linux/tests/hello/hello.baseline"
 
 PTRACE_TRACEME, PTRACE_DETACH, PTRACE_GETREGSET, NT_PRSTATUS = 0, 17, 0x4204, 1
 AT_PAGESZ, AT_HWCAP = 6, 16
@@ -90,11 +88,10 @@ def start(program, key, new):
     return child.returncode, output, errors
 
 
-def main(folder, loads="plain"):
+def main(name, loads="plain"):
     is_ordered = {"plain": False, "ordered": True}[loads]
     needed, lacks = (ATOMICS | FLAGM | ILRCPC, LACKS_ORDERED) if is_ordered else (ATOMICS | FLAGM, LACKS)
-    program = Path(folder).resolve() / PROGRAM
-    program.chmod(0o755)
+    program = Path(name).resolve()
     starts = (0, "Hello from Rattled\n", "")
     cases = [
         ("as it is", AT_HWCAP, lambda it: it, starts),

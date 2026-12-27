@@ -11,6 +11,12 @@ source "$(dirname "$(realpath "$0")")/common.sh"
 
 package=tests/prover/axioms/classical # a small program whose proof uses three axioms
 
+# A compiler for ARM64 gives none.
+if [ "$(uname -m)" = aarch64 ]; then
+  refused "it isn't for x86-64, and on other processors nothing is proved of a whole program" ""
+  exit
+fi
+
 # The program's own verdict, after which the executable is there and runs.
 passes() {
   gives "//$package" "axioms: Postulates.digit Prim.Axiom.ac Prim.Axiom.lem"

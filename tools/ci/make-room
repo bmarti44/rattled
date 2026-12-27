@@ -3,7 +3,7 @@
 
 set -euo pipefail
 
-grep -m1 'model name' /proc/cpuinfo
+lscpu | grep 'Model name'
 nproc
 sudo swapoff -a
 sudo fallocate -l "$1G" /mnt/more-swap

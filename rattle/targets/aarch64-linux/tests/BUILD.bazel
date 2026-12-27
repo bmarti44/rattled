@@ -1,7 +1,7 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-load("//bazel:rules.bzl", "rattle_binary")
+load("//bazel:rules.bzl", "rattle_binary", "rattle_join")
 
 # The smallest compiler (../../../compiler/cli/bootstrap): it has no optimizer and no prover. With
 # `--define=target=aarch64-linux` it runs on x86-64 and writes programs for ARM64. No theorem covers it.
@@ -21,4 +21,24 @@ rattle_binary(
         "//compiler/pool",
         "//library/std",
     ],
+)
+
+# The whole compiler, with the image that whole.sh has put into build/. It runs where that does. What stands before the
+# dot is the name of its last crate.
+rattle_join(
+    name = "rattle.whole",
+    crate = "//compiler/cli/rattle:rattle.crate",
+    image = ":image",
+    is_compiler = True,
+    tags = ["manual"],
+    unchecked = True,
+)
+
+genrule(
+    name = "image",
+    srcs = ["//:build/image"],
+    outs = ["image.copy"],
+    cmd = "cp $< $@",
+    executable = True,
+    tags = ["manual"],
 )

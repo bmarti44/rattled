@@ -97,6 +97,8 @@ take "$here" "$work/rattled"
 rattled=$work/rattled/rattle ours=$commit
 mkdir "$rattled/build"
 cp -L "$here/build/rattle" "$rattled/build" || refuse "it needs the compiler in build/rattle"
+other_target="it isn't for x86-64, and on other processors nothing is proved of a whole program"
+[[ $("$rattled/build/rattle" --version) != *" for aarch64-"* ]] || refuse "$other_target"
 
 # The checker is built in our own module, which chooses its Rust compiler.
 cd "$rattled"
@@ -151,7 +153,7 @@ made=$("${bazel[@]}" info "${options[@]}" bazel-bin)/$package/$program
 [ -f "$made.verdict.rests_on" ] || refuse "it is built with \`proved = False\`"
 # A compiler for another target proves less. An ELF file names its processor at byte 18, and x86-64 is 62.
 [ "$(od -An -tu2 -j18 -N2 "$made" | tr -d ' ')" = 62 ] ||
-  refuse "it isn't for x86-64, and on other processors nothing is proved of a whole program"
+  refuse "$other_target"
 mapfile -t rests_on < "$made.verdict.rests_on"
 # What the rules of the program and of the crates in it chose. No option can, since this command takes none.
 settings=$(sed 's/^/  /' "$made.verdict.settings") || refuse "the rules don't say which settings the crates have"

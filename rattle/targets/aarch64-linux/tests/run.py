@@ -2,123 +2,174 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Runs the tests that compile.py put into a folder, on ARM64, as Bazel does on x86-64.
+"""Has Bazel build and run its tests on ARM64, where build/rattle is the whole compiler for ARM64.
 
-run.py once FOLDER              runs each test that starts no thread, and lists the others in FOLDER/threaded.txt
-run.py threaded FOLDER TIMES    runs each test of that list so many times, or until it fails, and one of SLOW once
+run.py GROUP PART/PARTS    writes results-GROUP-PART.json
 
-ARM64 may order the accesses of threads otherwise each time. strace says which tests start one, in a run of its own that
-doesn't count: every program has the code that would. Each test is in one group of those printed at the end, and has
-really run if it is among the passed. Anything else than that is an error, and so is a run of nothing.
+GROUP is one of these:
+  programs    each test that runs a program, those of the compiler's own crates and of the tools too
+  others      the other tests of FOLDERS, which run the compiler or prove something, and all that need this machine.
+              What proves the compiler isn't here.
+  variants    the longest of those others, alone. Each part takes some of its programs
+
+No program gets a verdict for ARM64. So the programs are built as if none asked for one, which saves days of proofs. It
+changes the rules in this checkout for that. Once Phase 8 gives programs for ARM64 a verdict, that goes.
+
+ARM64 may order the accesses of threads otherwise each time, so a test that starts one runs 200 times.
+
+What can't pass is in missing.txt, with the reason, and an error if it passes now. Anything else that fails is one too.
 """
 
 import json
 import os
-import signal
-import subprocess
+import re
 import sys
-import tempfile
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from subprocess import run
 
-SECONDS = 300
-# What takes longer without the optimizer, and its seconds. This one took 19 minutes with a machine of its own.
-SLOW = {"//examples/ray_tracer/demo:run_test": 3600}
-LATE = "it ran out of time, after this many seconds: "
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
+from tests import OTHER_TARGETS, RATTLE, WEIGHT, get_gdb, is_good, part_of, query, report, results, value  # noqa: E402
 
-
-def run(folder, test, under=(), seconds=SECONDS):
-    """What went wrong, or None."""
-    with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as said:
-        env = {"PATH": os.environ["PATH"], "TEST_TMPDIR": scratch}
-        # What a test leaves behind could hold a pipe open for ever, so this one writes to a file, and has a group.
-        started = subprocess.Popen(
-            [*under, "sh", test["script"]],
-            cwd=folder,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=said,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        try:
-            status = started.wait(seconds)
-        except subprocess.TimeoutExpired:
-            os.killpg(started.pid, signal.SIGKILL)
-            started.wait()
-            status = LATE
-        if status == 0:
-            return None
-        said.seek(0)
-        text = (f"{LATE}{seconds}\n" if status == LATE else "").encode() + said.read()[-3000:]
-        for name in ("output", "errors"):
-            if Path(scratch, name).exists():
-                text += f"\n{name}:\n".encode() + Path(scratch, name).read_bytes()[-1500:]
-        return text.decode(errors="replace")
+# tests.yml proves the others, on x86-64, which takes less time.
+ALL = f"//... except ({' + '.join(OTHER_TARGETS)})"
+FOLDERS = ("//targets/aarch64-linux/tests", "//tests/", "//library/", "//examples/")
+# What these prove is what they test. For the others Bazel would prove much that they don't.
+PROOFS = ("_theorem_test", "_checked_test", "_proves_test", "_verdict_test")
+# This compares a program that `rattle verdict` makes with Bazel's, so Bazel has to make it so too.
+AS_PROVED = "//tests/release:run_test"
+# On one machine this takes three hours.
+LONG = "//tests/programs:variants_test"
+TIMES = 200
+SLOW = 30  # seconds. A test that takes longer runs once.
+NEVER = "never run here: "
+NEVER_IN = "all in "
 
 
-def under_strace(folder, test):
-    """Whether it starts a thread, and what went wrong."""
-    with tempfile.NamedTemporaryFile() as calls:
-        under = ["strace", "-f", "-qq", "-e", "trace=clone,clone3", "-e", "signal=none", "-o", calls.name]
-        why = run(folder, test, under)
-        return b"CLONE_THREAD" in calls.read(), why
+def missing():
+    """The reason for each test of the list, and the folders whose tests never run here."""
+    found, folders, reason = {}, [], None
+    for line in (HERE / "missing.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("== "):
+            reason = line[3:]
+        elif line.startswith(NEVER_IN):
+            folders.append(line.removeprefix(NEVER_IN).removesuffix("..."))
+        elif line.startswith("//"):
+            found[line] = reason
+    return found, tuple(folders)
 
 
-def main(mode, name, often="1"):
-    folder = Path(name).resolve()
-    tests = json.loads((folder / "tests.json").read_text(encoding="utf-8"))["tests"]
-    listed = folder / "threaded.txt"
-    times = int(often)
-    wrong = {}
-    ran = Counter()
-    groups = {"passed": [], "failed": [], "out of time": []}
+def runs_program(rule):
+    if rule["name"] == AS_PROVED:
+        return False
+    return rule["ruleClass"] in ("_run_test", "_crate_test", "interpreter_test") or "runs_program" in value(rule, "tags")
 
-    def run_unless_failed(name):
-        if name in wrong:
-            return
-        why = run(folder, tests[name], seconds=SLOW.get(name, SECONDS))
-        if why is None:
-            ran[name] += 1
-        elif wrong.setdefault(name, why) is why:
-            print(f"== {name} went wrong after it had passed {ran[name]} times\n{why}\n", flush=True)
 
-    for test in tests.values():
-        for program in test["programs"]:
-            (folder / program).chmod(0o755)
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
-        if mode == "once":
-            traced = dict(zip(tests, pool.map(lambda test: under_strace(folder, test), tests.values())))
-            groups["threaded, so not run here"] = [name for name in tests if traced[name][0]]
-            listed.write_text("".join(name + "\n" for name in tests if traced[name][0]), encoding="utf-8")
-            chosen = [name for name in tests if not traced[name][0]]
-        else:
-            chosen = listed.read_text(encoding="utf-8").split()
-        needed = {name: min(times, 1) if name in SLOW else times for name in chosen}
-        list(pool.map(run_unless_failed, [name for name in chosen for _ in range(needed[name])]))
+def is_ours(label, rule):
+    """It is of FOLDERS, or no other machine can run it. tests.py leaves those to this."""
+    return label.startswith(FOLDERS) or any("cpu:aarch64" in it for it in value(rule, "target_compatible_with"))
 
-    # One that only passes without strace may have a thread that strace didn't get to see.
-    groups["left out, since it failed under strace only"] = left_out = []
-    for name in chosen:
-        if name in wrong:
-            groups["out of time" if wrong[name].startswith(LATE) else "failed"].append(name)
-        elif mode == "once" and traced[name][1] is not None:
-            left_out.append(name)
-        elif ran[name] == needed[name] > 0:
-            groups["passed"].append(name)
-    for group, names in groups.items():
-        print(f"{group}: {len(names)}", *names, sep="\n  ")
-    total = len(tests) if mode == "once" else len(chosen)
-    print(" + ".join(f"{len(names)} {group}" for group, names in groups.items()), "=", total, "tests, each run", times, "times")
-    if times > 1 and (slow := sorted(SLOW.keys() & needed.keys())):
-        print("but once, since they are slow:", *slow)
-    adds_up = sorted(name for names in groups.values() for name in names) == sorted(tests if mode == "once" else chosen)
-    if not adds_up:
-        print("ERROR: these groups don't add up to the tests")
-    if not ran:
-        print("ERROR: nothing ran")
-    sys.exit(not adds_up or not ran or bool(wrong) or bool(left_out))
+
+def may_have_threads(rule):
+    """Not the compiler's own threads, which a script or an interpreter_test would start."""
+    return rule["ruleClass"] in ("_run_test", "_crate_test", "sh_test") and runs_program(rule)
+
+
+def change(file, old, new):
+    text = (RATTLE / file).read_text(encoding="utf-8")
+    if old not in text:
+        sys.exit(f"error: {file} has no `{old}` any more\n  Correct without_verdicts in {Path(__file__).name}")
+    (RATTLE / file).write_text(text.replace(old, new), encoding="utf-8")
+
+
+def without_verdicts():
+    """Changes the rules in this checkout: what would get a verdict is only linked, and takes the baseline generator."""
+    change("bazel/rules.bzl", "    if ctx.attr.proved:\n        checks = ", "    if False:\n        checks = ")
+    change("bazel/rules.bzl", 'words.append("--no-fallback")', "pass")
+    # A program without a verdict says why it ends, in words that differ. One with axioms still gets a proof, and says nothing.
+    silent = '"//tests:silent.txt" if kwargs.get("proved", True)'
+    change("tests/defs.bzl", silent, silent.replace(" if", ' if kwargs.get("axioms") else None if', 1))
+
+
+def test(labels, *options):
+    """Each test's result, and each build that failed."""
+    if not labels:
+        return {}
+    names, events = Path("targets").resolve(), Path("events.json").resolve()
+    names.write_text("\n".join(labels), encoding="utf-8")
+    events.write_text("", encoding="utf-8")
+    command = ["bazelisk", "test", "--noshow_progress", *options]
+    ended = run([*command, f"--target_pattern_file={names}", f"--build_event_json_file={events}"], cwd=RATTLE).returncode
+    return results(events, dict.fromkeys(labels, "PASSED"), ended)
+
+
+def why_not(label, reason, found):
+    """What is wrong with a test of the list, or None."""
+    if is_good(found[label]):
+        return "IT PASSES, so take it off missing.txt"
+    if reason.startswith("error: "):
+        words = re.escape(reason).replace(re.escape("`..`"), "`[^`]*`")
+        said = [line for result in found.values() for line in result.get("log", [])]
+        if not any(re.search(words, line) for line in said):
+            return "FAILED for another reason than missing.txt says"
+    return None
+
+
+def main(group, which):
+    part, parts = map(int, which.split("/"))
+    rules = [json.loads(line)["rule"] for line in query(f"kind('_test rule$', {ALL})", "--output=streamed_jsonproto")]
+    rules = {rule["name"]: rule for rule in rules}
+    listed, folders = missing()
+    rules = {label: rule for label, rule in rules.items() if not label.startswith(folders)}
+    if gone := listed.keys() - rules.keys():
+        sys.exit(f"error: missing.txt names {min(gone)}, which is no test")
+    if group == "programs":
+        without_verdicts()
+        rules = {label: rule for label, rule in rules.items() if runs_program(rule)}
+    else:
+        rules = {label: rule for label, rule in rules.items() if not runs_program(rule) and is_ours(label, rule)}
+        long = rules.pop(LONG)
+    weights = {label: WEIGHT[value(rule, "timeout") or "short"] for label, rule in rules.items()}
+    chosen, options = part_of(weights, [], part, parts), []
+    if group == "variants":
+        rules, chosen, options = {LONG: long}, [LONG], [f"--test_env=VARIANTS={which}"]
+    if any("needs_gdb" in value(rules[label], "tags") for label in chosen):
+        get_gdb()
+
+    expected = [label for label in chosen if label not in listed]
+    print(f"== {len(expected)} tests", flush=True)
+    proofs = [label for label in expected if rules[label]["ruleClass"] in PROOFS]
+    rest = [label for label in expected if label not in proofs]
+    # The slowest program takes 19 minutes without the optimizer.
+    found = test(proofs) | test(rest, "--norun_validations", "--test_timeout=3600,3600,10800,14400", *options)
+
+    in_question = [label for label in expected if may_have_threads(rules[label]) and is_good(found[label])]
+    print(f"== which of {len(in_question)} start a thread", flush=True)
+    traced = test(in_question, "--norun_validations", "--test_output=summary", f"--run_under={HERE / 'thread.sh'}")
+    # One that only fails under strace may start one too.
+    threaded = [label for label in in_question if not is_good(traced[label])]
+    slow = [label for label in threaded if found[label]["seconds"] > SLOW]
+    often = [label for label in threaded if label not in slow]
+    print(f"== {len(often)} tests, {TIMES} times each", flush=True)
+    found |= test(often, "--norun_validations", f"--runs_per_test={TIMES}")
+
+    bad = [label for label in chosen if label in listed and not listed[label].startswith(NEVER)]
+    print(f"== {len(bad)} tests that can't pass", flush=True)
+    refused = test(bad, "--norun_validations")
+    for label in bad:
+        if wrong := why_not(label, listed[label], refused):
+            found[label] = refused[label] | {"status": wrong}
+
+    Path(f"results-{group}-{part}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    lines = report(found)
+    lines.append(f"{len(often)} of them ran {TIMES} times, since they start threads")
+    lines += [f"{label} starts threads too, but ran once, since it takes {found[label]['seconds']} seconds" for label in slow]
+    lines.append(f"{len(bad)} others can't pass, as missing.txt says")
+    print("\n".join(lines))
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as file:
+            file.write(f"## {group} {which}\n" + "\n".join(lines) + "\n")
+    sys.exit(lines[0].startswith("FAIL"))
 
 
 if __name__ == "__main__":

@@ -1,49 +1,18 @@
 By the Rattled project.
 SPDX-License-Identifier: Apache-2.0
 
-The tests that run programs and that compile.py leaves out for ARM64, and why. It is an error if it leaves out another
-one, or if one of these compiles now.
-
-This is about the folders that the workflow `ARM64 Linux` names: targets/aarch64-linux/tests, tests, library and examples.
-It takes no tests of compiler and tools. Most of those in compiler/backend need a source that Bazel generates, which
-compile.py can't get yet.
-
-Nine that run only when named can't be linked for ARM64 at all, since each takes over 2 GiB (L53 in
-docs/known-problems.csv): the two in tests/ffi/large, the three of `large_data` in tests/config, and the four of `4_gib` in
-tests/alignment. compile.py doesn't get as far as that with the first five, and doesn't look at the last four.
+The tests that can't pass on ARM64 Linux, and why. run.py runs each and takes it as an error if one passes, or if no
+error is what stands here. Those that are never run take hours or over 50 GB of disk, or are about what only x86-64 has.
 
 == error: `..` is too far from what it refers to: a program for ARM64 has to take less than 2 GiB
 //tests/arrays/large:large.baseline_test
+//tests/arrays/large:large_test
 
-== error: `..` passes a `..` by value to or from foreign code, but C's compilers and Rust's can disagree on where that goes, because of an array without elements in it; pass a pointer to it, or leave that array out
-//tests/ffi/empty_arrays:main.baseline_test
-//tests/ffi/empty_arrays:same.baseline_test
-
-== error: the program makes the system call `..`, which Rattled can't make on this target yet
-//tests/programs/linux/others:others.baseline_test
-
-== it is about x86-64
-//examples/exprc/cli:run_test
-//tests/starting:processor_test
-
-== it needs AVX-512
-//tests/programs/assembly/avx512:avx512.baseline_test
-//tests/programs/assembly/avx512:avx512.o3_crates_test
-//tests/programs/assembly/avx512:avx512.o3_test
-//tests/programs/assembly/avx512:avx512_test
-//tests/programs/assembly/avx512_copies:avx512_copies.baseline_test
-//tests/programs/assembly/avx512_copies:avx512_copies.o3_crates_test
-//tests/programs/assembly/avx512_copies:avx512_copies.o3_test
-//tests/programs/assembly/avx512_copies:avx512_copies_test
-//tests/programs/assembly/avx512_instructions:avx512_instructions.baseline_test
-//tests/programs/assembly/avx512_instructions:avx512_instructions_test
-//tests/programs/assembly/floats:floats.baseline_test
-//tests/programs/assembly/floats:floats_test
-
-== it needs a file that Bazel generates
-//tests/programs/quadratic/solve:solve.baseline_test
-
-== it runs only when named, since it takes too much memory or disk
+== never run here: its program takes over 2 GiB, which can't be linked for ARM64
+//tests/alignment:foreign_4_gib_test
+//tests/alignment:hosted_4_gib_test
+//tests/alignment:library_4_gib_test
+//tests/alignment:standalone_4_gib_test
 //tests/config:large_code.baseline_test
 //tests/config:large_code_optimized_test
 //tests/config:large_code_test
@@ -52,35 +21,72 @@ tests/alignment. compile.py doesn't get as far as that with the first five, and 
 //tests/config:large_data_test
 //tests/ffi/large:large.baseline_test
 //tests/ffi/large:large_test
-//tests/ffi/large_values:large_values.baseline_test
-//tests/ffi/large_values:large_values_test
 
-== it tests that a proved program says nothing, and here none is proved
-//tests/running_out:proved.baseline_test
-//tests/running_out:proved.o3_crates_test
-//tests/running_out:proved.o3_test
-//tests/running_out:proved_test
+== error: `..` passes a `..` by value to or from foreign code, but C's compilers and Rust's can disagree on where that goes, because of an array without elements in it; pass a pointer to it, or leave that array out
+//tests/ffi/empty_arrays:main.baseline_test
+//tests/ffi/empty_arrays:main_test
+//tests/ffi/empty_arrays:same.baseline_test
+//tests/ffi/empty_arrays:same_test
 
-== its foreign code has axioms, so only a proof builds it
-//tests/ffi/forged:forged.baseline_test
-//tests/ffi/forged:forged_test
-//tests/ffi/rust/handles:handles.baseline_test
-//tests/ffi/rust/handles:handles_test
-//tests/ffi/verdict:verdict.baseline_test
-//tests/ffi/verdict:verdict.o3_crates_test
-//tests/ffi/verdict:verdict.o3_test
-//tests/ffi/verdict:verdict_test
-//tests/programs/assuming:assuming.baseline_test
-//tests/programs/assuming:assuming.o3_test
-//tests/programs/assuming:assuming_test
-//tests/running_out:conditional.baseline_test
-//tests/running_out:conditional.o3_crates_test
-//tests/running_out:conditional.o3_test
-//tests/running_out:conditional_test
-//tests/running_out:conditional_type.baseline_test
-//tests/running_out:conditional_type.o3_crates_test
-//tests/running_out:conditional_type.o3_test
-//tests/running_out:conditional_type_test
+== error: the program makes the system call `..`, which Rattled can't make on this target yet
+//tests/programs/linux/others:others.baseline_test
+//tests/programs/linux/others:others_test
 
-== only the optimizer builds it
-//tests/unproved/arguments:arguments_test
+== error: the program isn't an executable for x86-64
+//tools/tracer/tests/relay:relay.baseline_test
+//tools/tracer/tests/relay:relay.o3_test
+//tools/tracer/tests/relay:relay_test
+
+== it is about x86-64's instructions
+//tests/starting:processor_test
+//tools/gdb/tests:callers_test
+
+== error: the machine code of an `asm fn` is x86-64's, and this target is another
+//examples/ray_tracer/claim:verdict_test
+//examples/ray_tracer/demo:verdict_test
+
+== never run here: it is about what verdict.sh says of a program in another module, and command_test shows that no program gets a verdict
+//tests/verdict:other_module_test
+
+== they expect x86-64's code of the baseline generator, the assembler, the runtime or the linker
+//compiler/backend/abi/ffi/hosted/tests:hosted_tests_run
+//compiler/backend/codegen/baseline/tests/eights:x64_eights_tests_run
+//compiler/backend/codegen/baseline/tests/placed:x64_placed_tests_run
+//compiler/backend/codegen/baseline/tests/switches:x64_switch_tests_run
+//compiler/backend/codegen/baseline/tests/tags:x64_tag_tests_run
+//compiler/backend/codegen/tests:codegen_tests_run
+//compiler/backend/link/tests:link_tests_run
+//compiler/backend/runtime/tests/starts:starts_test
+//compiler/backend/runtime/tests:runtime_example_run
+//compiler/backend/x86/assembler/tests:assembler_tests_run
+
+== the example is a compiler of its own, which writes programs for x86-64
+//examples/exprc/cli:run_test
+
+== they need a function that one of the two faster generators compiles, and ARM64 has neither yet
+//compiler/backend/build/objects/tests/hooks:object_hooks_test
+//compiler/backend/build/specializing/tests:specializing_tests_test
+//compiler/backend/build/tests/executables/beside:optimized_beside_test
+//compiler/backend/build/tests/executables/copies:optimized_copies_test
+//compiler/backend/build/tests/executables/fixed:fixed_runs_test
+//compiler/backend/build/tests/executables/floor:optimized_floor_test
+//compiler/backend/build/tests/executables/larger:larger_runs_test
+//compiler/backend/build/tests/executables/lower:optimized_lower_test
+//compiler/backend/build/tests/executables/retries:backend_retries_test
+//compiler/backend/build/tests/executables/runs:optimized_runs_test
+//compiler/backend/build/tests/executables/sizes:optimized_sizes_test
+//compiler/backend/build/tests:backend_tests_test
+//compiler/backend/passes/quick-specialize/tests/apart:specialized_apart_test
+//compiler/backend/passes/quick-specialize/tests/broken:specializer_broken_test
+//compiler/backend/passes/quick-specialize/tests/corpus:specialized_floor_test
+//compiler/backend/passes/quick-specialize/tests/unaligned:specialized_unaligned_test
+//compiler/backend/tests/caps:caps_tests_run
+//compiler/backend/tests/conversions:conversions_tests_run
+//compiler/backend/tests/frames:frames_test
+//compiler/backend/tests/openings:openings_tests_run
+//compiler/backend/tests/pause:pause_tests_run
+//compiler/backend/tests/switches:switches_tests_run
+
+== never run here: they are about the two faster generators, which ARM64 gets in Phase 10. Then these come back
+all in //compiler/backend/codegen/optimizing/...
+all in //compiler/backend/codegen/quick/...
