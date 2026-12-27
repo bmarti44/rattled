@@ -41,6 +41,23 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+# ARM64 may do a load before an earlier one, which a proof about threads can't allow. `--define=loads=ordered` builds a
+# compiler whose programs load in order, at some cost, and `plain` one for programs with a single thread. One of the two
+# refuses what the other compiled, as every compiler does with another's files. Elsewhere it changes nothing.
+choice(
+    name = "loads",
+    values = [
+        "plain",
+        "ordered",
+    ],
+)
+
+config_setting(
+    name = "orders_loads",
+    flag_values = {":loads": "ordered"},
+    visibility = ["//visibility:public"],
+)
+
 # What only the system decides (../bazel/instead.bzl).
 config_setting(
     name = "macos",

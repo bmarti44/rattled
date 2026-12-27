@@ -71,6 +71,22 @@ pub encode-divide-returns : goal.encode-divide-returns-goal
 unfolding code_bytes
 encode-divide-returns known = grind (usual, encoding, code_bytes-append)
 
+pub encode-barrier-returns : goal.encode-barrier-returns-goal
+unfolding code_bytes
+encode-barrier-returns known = grind (usual, encoding, code_bytes-append, append-nil)
+
+pub encode-pop-returns : goal.encode-pop-returns-goal
+unfolding code_bytes
+encode-pop-returns known = grind (usual, encoding, code_bytes-append)
+
+pub encode-load-returns : goal.encode-load-returns-goal
+unfolding code_bytes
+encode-load-returns known = grind (usual, encoding, code_bytes-append)
+
+pub encode-ordered_load-returns : goal.encode-ordered_load-returns-goal
+unfolding code_bytes
+encode-ordered_load-returns known = grind (usual, encoding, code_bytes-append)
+
 pub encode-access-returns : goal.encode-access-returns-goal
 unfolding code_bytes
 encode-access-returns known = grind (usual, encoding, code_bytes-append)

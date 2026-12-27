@@ -6,6 +6,10 @@
 
 ghost { use Rattle.assembler.specs.Encoding as spec };
 
+mod order;
+
+pub use order::ORDERS_LOADS;
+
 use crate::instruction::{Address, Condition, Precision, Register, ShiftOp, Width, Xmm};
 
 /// How many bytes a jump has.
@@ -78,6 +82,15 @@ pub fn memory_word(opcode: u32, width: Width, t: u8, address: Address) -> u32
         + offset * 4096
         + number(address.base) as u32 * 32
         + t as u32
+}
+
+/// The same, from any register, with the offset's 9 bits.
+#[inline(always)]
+pub fn offset_word(opcode: u32, width: Width, t: u8, n: u8, offset: u32) -> u32
+    requires { (opcode ≤ 0x38400000) × (t < 32) × (n < 32) × (offset < 512) }
+    ensures { result ≡ spec.offset_word opcode width t n offset }
+{
+    opcode + size_code(width) as u32 * 0x4000_0000 + offset * 4096 + n as u32 * 32 + t as u32
 }
 
 /// What to add to a float instruction's opcode for doubles.
@@ -210,4 +223,33 @@ pub fn is_near_base(address: Address) -> bool
 {
     let offset = low_bits(address.offset);
     offset < 256 || offset >= 0xFFFF_FF00
+}
+
+/// Takes the bits of `n` that are 0 where the width divides it, but for a byte.
+#[inline(always)]
+pub fn remainder_word(width: Width, n: u8) -> u32
+    requires { n < 32 }
+    ensures { result ≡ spec.remainder_word width n }
+{
+    let opcode = match width {
+        Width::Bits8 | Width::Bits16 => 0xD340_0011,
+        Width::Bits32 => 0xD340_0411,
+        Width::Bits64 => 0xD340_0811,
+    };
+    opcode + n as u32 * 32
+}
+
+/// Whether an ordered load has room for the offset, and a base that is as well aligned as the address.
+#[inline(always)]
+pub fn is_even_base(width: Width, address: Address) -> bool
+    ensures { result ≡ spec.is_even_base width address }
+{
+    let offset = low_bits(address.offset);
+    let is_even = match width {
+        Width::Bits8 => true,
+        Width::Bits16 => offset % 2 == 0,
+        Width::Bits32 => offset % 4 == 0,
+        Width::Bits64 => offset % 8 == 0,
+    };
+    is_near_base(address) && is_even
 }

@@ -23,6 +23,11 @@ def _laid_out_impl(ctx):
         if _path(file) in ctx.attr.without:
             fail("%s has %s, and leaves it out" % (ctx.label, _path(file)))
         chosen[_path(file)] = file
+    for file in ctx.files.choice:
+        if _path(file) in chosen:
+            chosen[_path(file)] = file
+        elif _path(file).startswith(tuple(ctx.attr.folders)):
+            fail("%s has no %s to be replaced" % (ctx.label, _path(file)))
 
     links = []
     for path, file in chosen.items():
@@ -33,6 +38,7 @@ def _laid_out_impl(ctx):
 _laid_out = rule(
     implementation = _laid_out_impl,
     attrs = {
+        "choice": attr.label_list(allow_files = True),
         "folders": attr.string_list(mandatory = True),
         "is_other": attr.bool(),
         "only": attr.string_list(),
@@ -47,7 +53,7 @@ def _root_impl(ctx):
 
 _root = rule(implementation = _root_impl, attrs = {"srcs": attr.label()})
 
-def files_instead(crate, over = None, without = [], only = None):
+def files_instead(crate, over = None, without = [], only = None, choice = []):
     """This package's files, and beside them those of the crate at other paths.
 
     Args:
@@ -55,12 +61,14 @@ def files_instead(crate, over = None, without = [], only = None):
       over: another package with `files_instead` for the crate, such as the processor's for a system. Its files come first
         for the paths that this package doesn't have.
       without: the paths in the crate's folder that this processor or system has no use for.
+      choice: files that come in place of this package's own, if a `select` takes them.
       only: the only paths there that it does have a use for, if it does the whole crate in another way.
     """
     label = native.package_relative_label(over or crate)
     for name, folders in {"proofs": ["proofs/"], "specs": ["specs/", "lemmas/"], "src": ["src/"]}.items():
         _laid_out(
             name = name,
+            choice = choice,
             folders = folders,
             is_other = only != None,
             only = only or [],

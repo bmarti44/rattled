@@ -17,6 +17,9 @@ use crate::instruction::{Address, AluOp, BitsOp, FloatOp, Instruction, LockedOp,
 const X16: u8 = 16;
 const X17: u8 = 17;
 
+/// The small machine's stack pointer.
+const X4: u8 = 4;
+
 /// The zero register.
 const XZR: u8 = 31;
 
@@ -29,6 +32,12 @@ const PUSH: u32 = 0xF81F_8C90;
 /// `LDR X16, [X4], #8`
 const POP: u32 = 0xF840_8490;
 
+/// `DMB ISHLD`: nothing after it comes before a load ahead of it.
+const AFTER_LOADS: u32 = 0xD503_39BF;
+
+/// `DMB ISH`: no access after it comes before one ahead of it.
+const AFTER_ALL: u32 = 0xD503_3BBF;
+
 /// Returns whether the instruction has an encoding, and they all do.
 pub fn encode(out: &mut Vec<u8>, instruction: Instruction) -> bool
     ensures bytes { out.new ≡ out.old ++ spec.encode instruction }
@@ -37,14 +46,14 @@ pub fn encode(out: &mut Vec<u8>, instruction: Instruction) -> bool
 {
     match instruction {
         Mov(r, Reg(from)) => move_word(out, number(r), number(from)),
-        Mov(r, Mem(from)) => access(out, 0x3840_0000, Bits64, number(r), from),
+        Mov(r, Mem(from)) => load(out, Bits64, number(r), from),
         Mov(r, Imm(n)) => constant(out, number(r), sign_extended(n)),
         MovAbs(r, n) => constant(out, number(r), n),
         Lea(r, address) => {
             constant(out, X16, sign_extended(address.offset));
             word(out, three_registers(0x8B00_0000, number(r), number(address.base), X16));
         }
-        Load(r, width, from) => access(out, 0x3840_0000, width, number(r), from),
+        Load(r, width, from) => load(out, width, number(r), from),
         Store(width, to, r) => access(out, 0x3800_0000, width, number(r), to),
         LoadAcquire(r, width, from) => ordered(out, 0x08DF_FC00, width, number(r), from),
         StoreRelease(width, to, r) => ordered(out, 0x089F_FC00, width, number(r), to),
@@ -120,6 +129,7 @@ pub fn encode(out: &mut Vec<u8>, instruction: Instruction) -> bool
         Locked(LockedOp::CompareSwap, width, to, r) => {
             address(out, to);
             word(out, 0xD340_0011 + last_bit(width) as u32 * 1024);
+            barrier(out, ORDERS_LOADS, AFTER_ALL);
             word(out, atomic_word(0x08E0_FC00, width, 0, number(r)));
             word(out, three_registers(0xEB00_0000, XZR, 0, X17));
         }
@@ -159,10 +169,10 @@ pub fn encode(out: &mut Vec<u8>, instruction: Instruction) -> bool
             word(out, three_registers(0x1E22_C000, xmm_number(x), xmm_number(y), 0));
         }
 
-        LoadWide(from) => wide_access(out, 0x3CC0_0000, 16, 17, from),
-        StoreWide(to) => wide_access(out, 0x3C80_0000, 16, 17, to),
+        LoadWide(from) => wide_access(out, 0x3CC0_0000, ORDERS_LOADS, 16, 17, from),
+        StoreWide(to) => wide_access(out, 0x3C80_0000, false, 16, 17, to),
         EqualWide(with) => {
-            wide_access(out, 0x3CC0_0000, 18, 19, with);
+            wide_access(out, 0x3CC0_0000, ORDERS_LOADS, 18, 19, with);
             word(out, three_registers(0x6EE0_8C00, 16, 16, 18));
             word(out, three_registers(0x6EE0_8C00, 17, 17, 19));
         }
@@ -186,11 +196,14 @@ pub fn encode(out: &mut Vec<u8>, instruction: Instruction) -> bool
         }
         JumpIndirect(r) => word(out, 0xD61F_0000 + number(r) as u32 * 32),
         Ret => {
-            word(out, POP);
+            pop(out);
             word(out, JUMP);
         }
         Ud2 => word(out, 0),
-        Syscall => word(out, 0xD63F_0380),
+        Syscall => {
+            barrier(out, ORDERS_LOADS, AFTER_ALL);
+            word(out, 0xD63F_0380);
+        }
     }
     true
 }
@@ -201,8 +214,65 @@ fn source(out: &mut Vec<u8>, from: Source)
 {
     match from {
         Reg(r) => move_word(out, X17, number(r)),
-        Mem(address) => access(out, 0x3840_0000, Bits64, X17, address),
+        Mem(address) => load(out, Bits64, X17, address),
         Imm(n) => constant(out, X17, sign_extended(n)),
+    }
+}
+
+/// Nothing, or one word that keeps accesses in order.
+fn barrier(out: &mut Vec<u8>, orders: bool, kind: u32)
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.barrier orders kind) }
+{
+    if orders {
+        word(out, kind);
+    }
+}
+
+/// Puts the return address in X16, and moves the stack pointer past it.
+fn pop(out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.pop_words spec.ORDERS_LOADS) }
+{
+    if ORDERS_LOADS {
+        ordered_load(out, Bits64, X16, X4, 0);
+        word(out, 0xD280_0111);
+        word(out, 0x8B11_0084);
+    } else {
+        word(out, POP);
+    }
+}
+
+fn load(out: &mut Vec<u8>, width: Width, t: u8, from: Address)
+    requires { t < 32 }
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.load_words spec.ORDERS_LOADS width t from) }
+{
+    if ORDERS_LOADS {
+        if is_even_base(width, from) {
+            ordered_load(out, width, t, number(from.base), low_bits(from.offset) % 512);
+        } else {
+            address(out, from);
+            ordered_load(out, width, t, X16, 0);
+        }
+    } else {
+        access(out, 0x3840_0000, width, t, from);
+    }
+}
+
+/// A load that nothing after it comes before. `LDAPUR` is one, and traps at an address that isn't aligned, where a
+/// plain load and a barrier do.
+fn ordered_load(out: &mut Vec<u8>, width: Width, t: u8, n: u8, offset: u32)
+    requires { (t < 32) × (n < 32) × (offset < 512) }
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.ordered_load_words width t n offset) }
+{
+    match width {
+        Width::Bits8 => word(out, offset_word(0x1940_0000, width, t, n, offset)),
+        _ => {
+            word(out, remainder_word(width, n));
+            word(out, 0xB500_0071);
+            word(out, offset_word(0x1940_0000, width, t, n, offset));
+            word(out, 0x1400_0003);
+            word(out, offset_word(0x3840_0000, width, t, n, offset));
+            word(out, AFTER_LOADS);
+        }
     }
 }
 
@@ -228,17 +298,21 @@ fn ordered(out: &mut Vec<u8>, opcode: u32, width: Width, t: u8, at: Address)
     word(out, opcode + size_code(width) as u32 * 0x4000_0000 + 512 + t as u32);
 }
 
-fn wide_access(out: &mut Vec<u8>, opcode: u32, first: u8, second: u8, at: Address)
+fn wide_access(out: &mut Vec<u8>, opcode: u32, orders: bool, first: u8, second: u8, at: Address)
     requires { (opcode ≤ 0x3CC00000) × (first < 32) × (second < 32) }
-    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.wide_access opcode first second at) }
+    ensures { out.new ≡ out.old ++ spec.code_bytes (spec.wide_access opcode orders first second at) }
 {
     if is_near_wide(at) {
         word(out, wide_word(opcode, first, 0, at));
+        barrier(out, orders, AFTER_LOADS);
         word(out, wide_word(opcode, second, 16, at));
+        barrier(out, orders, AFTER_LOADS);
     } else {
         address(out, at);
         word(out, opcode + 512 + first as u32);
+        barrier(out, orders, AFTER_LOADS);
         word(out, opcode + 65536 + 512 + second as u32);
+        barrier(out, orders, AFTER_LOADS);
     }
 }
 

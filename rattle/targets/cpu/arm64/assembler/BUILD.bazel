@@ -6,6 +6,10 @@
 load("//bazel:instead.bzl", "files_instead")
 
 files_instead(
+    choice = select({
+        "//targets:orders_loads": ["//targets/cpu/arm64/assembler/ordered"],
+        "//conditions:default": [],
+    }),
     crate = "//compiler/backend/x86/assembler",
     without = ["lemmas/Stubs.antt"],
 )

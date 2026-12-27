@@ -4,13 +4,17 @@
 
 -- Every instruction has at least one word, and at most 15.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Encoding use
-    access_words, address_words, alu_words, code_bytes, is_near_base, is_near_wide, memory_word, place_word, wide_access,
-    wide_place, wide_word, double_bit, float_words, xmm_number, encode, number, relative_opcode, relative_words, source_words,
+    ORDERS_LOADS, access_words, address_words, after_loads, alu_words, barrier, code_bytes, is_even_base, is_near_base,
+    load_words, low_bits, ordered_load_words, is_near_wide, memory_word, place_word, wide_access,
+    wide_place, wide_word, after_all, atomic_word, double_bit, jump_word, last_bit, pop_words, float_words,
+    xmm_number, encode, number, relative_opcode, relative_words, source_words,
     three_registers, words_of
 from Rattle.assembler.specs.Instructions use
-    Address, Alu, AluOp, Bits, Bits64, EqualWide, Load, LoadAcquire, LoadWide, Mem, Store, StoreRelease, StoreWide, Width, Float, FloatOp, FloatToFloat, FromXmm, Imul, Instruction, Jump, Locked, LockedOp, Mov, Or, Popcnt, Reg, Relative, RelativeOp, Single, Source, TiesEven
+    Address, Alu, AluOp, Bits, Bits64, Bits8, EqualWide, Load, LoadAcquire, LoadWide, Mem, Store, StoreRelease,
+    StoreWide, Width, Float, FloatOp, FloatToFloat, FromXmm, Imul, Instruction, Jump, Locked, LockedOp, Mov, Or,
+    Popcnt, Reg, Relative, RelativeOp, Ret, Single, Source, Syscall, TiesEven
 from Rattle.object.specs.Code use little_endian
 from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 from native.List use length, length-append
@@ -35,21 +39,45 @@ few_access opcode w t a = by_near (is_near_base a)
     by_near true = (omega, omega)
     by_near false = (omega, omega)
 
-few_wide : (opcode first second : ℕ) (a : Address)
-    → (0 < length (wide_access opcode first second a)) × (length (wide_access opcode first second a) ≤ 7)
-few_wide opcode first second a = by_near (is_near_wide a)
-  where
-    by_near : (b : Bool)
-        → let words =
-            cond b [ wide_word opcode first 0 a, wide_word opcode second 16 a ]
-              (address_words a ++ [ wide_place opcode first 0, wide_place opcode second 16 ]) in
-          (0 < length words) × (length words ≤ 7)
-    by_near true = (omega, omega)
-    by_near false = (omega, omega)
+few_ordered : (w : Width) (t n offset : ℕ)
+    → (0 < length (ordered_load_words w t n offset)) × (length (ordered_load_words w t n offset) ≤ 6)
+few_ordered Bits8 _ _ _ = (omega, omega)
+few_ordered _ _ _ _ = (omega, omega)
 
-few_source : (from : Source) → length (source_words from) ≤ 6
+pub few_load : (orders : Bool) (w : Width) (t : ℕ) (a : Address)
+    → (0 < length (load_words orders w t a)) × (length (load_words orders w t a) ≤ 11)
+few_load false w t a = omega only (few_access 0x38400000 w t a)
+few_load true w t a = by_even (is_even_base w a)
+  where
+    by_even : (b : Bool)
+        → let words =
+            cond b (ordered_load_words w t (number a.base) (low_bits a.offset % 2 ^ 9))
+              (address_words a ++ ordered_load_words w t 16 0) in
+          (0 < length words) × (length words ≤ 11)
+    by_even true = omega only (few_ordered w t (number a.base) (low_bits a.offset % 2 ^ 9))
+    by_even false = omega only (few_ordered w t 16 0, length-append (address_words a) (ordered_load_words w t 16 0))
+
+few_wide : (opcode : ℕ) (orders : Bool) (first second : ℕ) (a : Address)
+    → (0 < length (wide_access opcode orders first second a))
+      × (length (wide_access opcode orders first second a) ≤ 9)
+few_wide opcode orders first second a = by_near (is_near_wide a) orders
+  where
+    by_near : (b orders : Bool)
+        → let words =
+            cond b
+              (wide_word opcode first 0 a ∷ barrier orders after_loads
+                ++ wide_word opcode second 16 a ∷ barrier orders after_loads)
+              (address_words a ++ wide_place opcode first 0 ∷ barrier orders after_loads
+                ++ wide_place opcode second 16 ∷ barrier orders after_loads) in
+          (0 < length words) × (length words ≤ 9)
+    by_near true true = (omega, omega)
+    by_near true false = (omega, omega)
+    by_near false true = (omega, omega)
+    by_near false false = (omega, omega)
+
+few_source : (from : Source) → length (source_words from) ≤ 11
 few_source (Reg _) = omega
-few_source (Mem a) = (few_access 0x38400000 Bits64 17 a).1
+few_source (Mem a) = (few_load ORDERS_LOADS Bits64 17 a).1
 few_source _ = omega
 
 few_relative : (op : RelativeOp) → length (relative_words op) ≤ 5
@@ -67,17 +95,38 @@ one_float (FloatOp.Round TiesEven) _ _ _ = (omega, omega)
 one_float (FloatOp.Round _) _ _ _ = (omega, omega)
 one_float _ _ _ _ = (omega, omega)
 
+few_exchange : (orders : Bool) (w : Width) (a : Address) (r : ℕ)
+    → let words =
+        address_words a
+        ++ (0xD3400011 + last_bit w * 2 ^ 10) ∷ barrier orders after_all
+        ++ [ atomic_word 0x08E0FC00 w 0 r, three_registers 0xEB000000 31 0 17 ] in
+      (0 < length words) × (length words ≤ 15)
+few_exchange true _ _ _ = (omega, omega)
+few_exchange false _ _ _ = (omega, omega)
+
+few_return : (orders : Bool)
+    → let words = pop_words orders ++ [ jump_word ] in
+      (0 < length words) × (length words ≤ 15)
+few_return true = (omega, omega)
+few_return false = (omega, omega)
+
+few_call : (orders : Bool)
+    → let words = barrier orders after_all ++ [ 0xD63F0380 ] in
+      (0 < length words) × (length words ≤ 15)
+few_call true = (omega, omega)
+few_call false = (omega, omega)
+
 pub few_words : (i : Instruction) → (0 < length (words_of i)) × (length (words_of i) ≤ 15)
 few_words (Mov _ (Reg _)) = (omega, omega)
-few_words (Mov r (Mem a)) = omega only (few_access 0x38400000 Bits64 (number r) a)
-few_words (Load r w a) = omega only (few_access 0x38400000 w (number r) a)
+few_words (Mov r (Mem a)) = omega only (few_load ORDERS_LOADS Bits64 (number r) a)
+few_words (Load r w a) = omega only (few_load ORDERS_LOADS w (number r) a)
 few_words (Store w a r) = omega only (few_access 0x38000000 w (number r) a)
 few_words (LoadAcquire _ _ _) = (omega, omega)
 few_words (StoreRelease _ _ _) = (omega, omega)
-few_words (LoadWide a) = omega only (few_wide 0x3CC00000 16 17 a)
-few_words (StoreWide a) = omega only (few_wide 0x3C800000 16 17 a)
-few_words (EqualWide a) = omega only (few_wide 0x3CC00000 18 19 a,
-    length-append (wide_access 0x3CC00000 18 19 a)
+few_words (LoadWide a) = omega only (few_wide 0x3CC00000 ORDERS_LOADS 16 17 a)
+few_words (StoreWide a) = omega only (few_wide 0x3C800000 false 16 17 a)
+few_words (EqualWide a) = omega only (few_wide 0x3CC00000 ORDERS_LOADS 18 19 a,
+    length-append (wide_access 0x3CC00000 ORDERS_LOADS 18 19 a)
       [ three_registers 0x6EE08C00 16 16 18, three_registers 0x6EE08C00 17 17 19 ])
 few_words (Alu op r (Reg from)) = omega only (few_alu op (number r))
 few_words (Alu op r from) = omega only (few_alu op (number r), few_source from,
@@ -85,7 +134,10 @@ few_words (Alu op r from) = omega only (few_alu op (number r), few_source from,
 few_words (Imul r from) = omega only (few_source from,
     length-append (source_words from) [ three_registers 0x9B007C00 (number r) (number r) 17 ])
 few_words (Locked LockedOp.Swap _ _ _) = (omega, omega)
-few_words (Locked _ _ _ _) = (omega, omega)
+few_words (Locked LockedOp.Add _ _ _) = (omega, omega)
+few_words (Locked LockedOp.CompareSwap w a r) = few_exchange ORDERS_LOADS w a (number r)
+few_words Ret = few_return ORDERS_LOADS
+few_words Syscall = few_call ORDERS_LOADS
 few_words (Float op p x y) = one_float op (double_bit p) (xmm_number x) (xmm_number y)
 few_words (FloatToFloat Single _ _) = (omega, omega)
 few_words (FloatToFloat _ _ _) = (omega, omega)

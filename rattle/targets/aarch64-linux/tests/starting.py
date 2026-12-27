@@ -4,11 +4,11 @@
 
 """Starts a program on machines that lack something it needs, on ARM64: ../runtime/src/checks.rt has to refuse them.
 
-starting.py FOLDER
+starting.py FOLDER [ordered]
 
-FOLDER is from compile.py, of the part that has PROGRAM. A program reads what its processor has, and how large a page
-is, from the words that Linux puts above its first stack pointer. This stops the program before its first instruction
-and changes them.
+FOLDER is from compile.py, of the part that has PROGRAM, and `ordered` says that its compiler has
+`--define=loads=ordered`. A program reads what its processor has, and how large a page is, from the words that Linux
+puts above its first stack pointer. This stops the program before its first instruction and changes them.
 """
 
 import ctypes
@@ -22,9 +22,10 @@ PROGRAM = "targets/aarch64-linux/tests/hello/hello.baseline"
 
 PTRACE_TRACEME, PTRACE_DETACH, PTRACE_GETREGSET, NT_PRSTATUS = 0, 17, 0x4204, 1
 AT_PAGESZ, AT_HWCAP = 6, 16
-ATOMICS, FLAGM = 1 << 8, 1 << 27
+ATOMICS, FLAGM, ILRCPC = 1 << 8, 1 << 27, 1 << 26
 
 LACKS = "this program needs a processor with ARM64's atomic instructions (LSE) and flag instructions (FlagM)\n"
+LACKS_ORDERED = LACKS.replace(" and flag instructions (FlagM)", ", flag instructions (FlagM) and ordered loads (LRCPC2)")
 PAGES = "this program needs a system whose pages have 4 KiB\n"
 
 libc = ctypes.CDLL(None, use_errno=True)
@@ -89,15 +90,18 @@ def start(program, key, new):
     return child.returncode, output, errors
 
 
-def main(folder):
+def main(folder, loads="plain"):
+    is_ordered = {"plain": False, "ordered": True}[loads]
+    needed, lacks = (ATOMICS | FLAGM | ILRCPC, LACKS_ORDERED) if is_ordered else (ATOMICS | FLAGM, LACKS)
     program = Path(folder).resolve() / PROGRAM
     program.chmod(0o755)
     starts = (0, "Hello from Rattled\n", "")
     cases = [
         ("as it is", AT_HWCAP, lambda it: it, starts),
-        ("with only what it needs", AT_HWCAP, lambda _: ATOMICS | FLAGM, starts),
-        ("without LSE", AT_HWCAP, lambda it: it & ~ATOMICS, (127, "", LACKS)),
-        ("without FlagM", AT_HWCAP, lambda it: it & ~FLAGM, (127, "", LACKS)),
+        ("with only what it needs", AT_HWCAP, lambda _: needed, starts),
+        ("without LSE", AT_HWCAP, lambda it: it & ~ATOMICS, (127, "", lacks)),
+        ("without FlagM", AT_HWCAP, lambda it: it & ~FLAGM, (127, "", lacks)),
+        ("without LRCPC2", AT_HWCAP, lambda it: it & ~ILRCPC, (127, "", lacks) if is_ordered else starts),
         ("with pages of 16 KiB", AT_PAGESZ, lambda _: 1 << 14, (127, "", PAGES)),
         ("with pages of 64 KiB", AT_PAGESZ, lambda _: 1 << 16, (127, "", PAGES)),
     ]

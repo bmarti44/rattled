@@ -13,8 +13,8 @@ use assembler::AluOp::{And, Cmp};
 use assembler::Instruction::{Alu, Cmov, Lea, Mov};
 use assembler::Register::{R8, R9, R12, R13, Rax, Rcx, Rdi, Rdx};
 use assembler::RelativeOp::{Jump, JumpIf};
-use assembler::Source::{Imm, Mem, Reg};
-use assembler::{Assembler, Condition};
+use assembler::Source::{Imm, Reg};
+use assembler::{Assembler, Condition, ORDERS_LOADS};
 use object::{Code, Symbol, foreign_id};
 
 const AT_PAGESZ: i32 = 6;
@@ -23,6 +23,9 @@ const AT_HWCAP: i32 = 16;
 
 /// `HWCAP_ATOMICS`, for `CAS`, `SWP` and `LDADD`, and `HWCAP_FLAGM`, for `CFINV`.
 const NEEDED: i32 = 1 << 8 | 1 << 27;
+
+/// `HWCAP_ILRCPC`, for `LDAPUR`.
+const NEEDED_FOR_ORDERED_LOADS: i32 = 1 << 26;
 
 const PAGE_SIZE: i32 = 4096;
 
@@ -42,16 +45,26 @@ pub fn check_processor(asm: &mut Assembler, starter: Starter)
     let done = asm.new_label();
     let to_done = done.label();
 
-    asm.emit(Alu(And, R8, Imm(NEEDED)));
-    asm.emit(Alu(Cmp, R8, Imm(NEEDED)));
+    let needed = if ORDERS_LOADS {
+        NEEDED | NEEDED_FOR_ORDERED_LOADS
+    } else {
+        NEEDED
+    };
+    asm.emit(Alu(And, R8, Imm(needed)));
+    asm.emit(Alu(Cmp, R8, Imm(needed)));
     asm.jump(JumpIf(Condition::NotEqual), to_missing);
     asm.emit(Alu(Cmp, R9, Imm(PAGE_SIZE)));
     asm.jump(JumpIf(Condition::Equal), to_done);
     asm.jump(Jump, to_other_pages);
 
     asm.bind(missing);
-    let line = b"this program needs a processor with ARM64's atomic instructions (LSE) and flag instructions (FlagM)\n";
-    report::say(asm, line, &report::exit());
+    if ORDERS_LOADS {
+        let line = b"this program needs a processor with ARM64's atomic instructions (LSE), flag instructions (FlagM) and ordered loads (LRCPC2)\n";
+        report::say(asm, line, &report::exit());
+    } else {
+        let line = b"this program needs a processor with ARM64's atomic instructions (LSE) and flag instructions (FlagM)\n";
+        report::say(asm, line, &report::exit());
+    }
     asm.bind(other_pages);
     let line = b"this program needs a system whose pages have 4 KiB\n";
     report::say(asm, line, &report::exit());
@@ -76,8 +89,9 @@ fn read_list(asm: &mut Assembler)
     skip_list(asm);
 
     let next = asm.label_here();
-    asm.emit(Mov(Rax, Mem(at(Rdi, 0))));
-    asm.emit(Mov(Rcx, Mem(at(Rdi, 8))));
+    load_word(asm);
+    // `ldur x1, [x7, #8]`
+    asm.append(&Code::new(vec![0xe1, 0x80, 0x40, 0xf8], Vec::new()));
     asm.emit(Lea(Rdi, at(Rdi, 16)));
     asm.emit(Alu(Cmp, Rax, Imm(0)));
     asm.jump(JumpIf(Condition::Equal), to_found);
@@ -105,12 +119,20 @@ fn ask_libc(asm: &mut Assembler)
     asm.emit(Mov(Rdx, Reg(R13)));
 }
 
+/// Loads the word at `rdi` into `rax`: `ldur x0, [x7]`. An ordered load could be an instruction that this processor
+/// lacks, and the program would end before it could say so.
+fn load_word(asm: &mut Assembler)
+    ensures settles { SettlesWithin asm.old asm.new (15 * SIZE_FACTOR) }
+{
+    asm.append(&Code::new(vec![0xe0, 0x00, 0x40, 0xf8], Vec::new()));
+}
+
 /// Moves `rdi` past the next null.
 fn skip_list(asm: &mut Assembler)
     ensures settles { SettlesWithin asm.old asm.new (128 * SIZE_FACTOR) }
 {
     let next = asm.label_here();
-    asm.emit(Mov(Rax, Mem(at(Rdi, 0))));
+    load_word(asm);
     asm.emit(Lea(Rdi, at(Rdi, 8)));
     asm.emit(Alu(Cmp, Rax, Imm(0)));
     asm.jump(JumpIf(Condition::NotEqual), next);
