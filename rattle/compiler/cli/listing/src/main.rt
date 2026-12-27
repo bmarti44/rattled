@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: its maps have fixed seeds.
+// Changed by the Rattled project: its maps have fixed seeds, and a crate's declarations keep the order that the MIR has.
 
 //! `bootstrap`'s steps, and three for rechecking a verdict. `bootstrap/recheck/listing.sh` builds it with antt.
 //!
@@ -8,7 +8,9 @@
 //!     listing file|terms CRATES < MIR
 //!
 //! The first is `verified`'s own. The others cut a file of MIR down to the items that a verdict lists, and
-//! write that as a file or as antt's terms. Each line of CRATES has the ids of one crate's items, in order.
+//! write that as a file or as antt's terms. Each line of CRATES has the ids of one crate's items: its types, then its
+//! impls, functions, statics and thread locals, each of these in order. A verdict doesn't say how those kinds were mixed.
+//! The backend's output shows it, so declarations keep the order that they have in the MIR.
 
 #![targets("64-bit")]
 
@@ -100,25 +102,30 @@ fn choose(crates: &[Unit], wanted: &str) -> Result<Vec<Unit>, String> {
             functions.insert(it.id().to_bits(), it);
         }
         for it in unit.declarations() {
-            declarations.insert(it.id().to_bits(), it);
+            let place = declarations.len();
+            declarations.insert(it.id().to_bits(), (place, it));
         }
     }
 
     let mut chosen = Vec::new();
     for line in wanted.lines() {
-        let (mut own_functions, mut own_declarations) = (Vec::new(), Vec::new());
+        let (mut own_functions, mut own_declarations) = (Vec::new(), BTreeMap::new());
         for word in line.split_whitespace() {
             let Ok(id) = word.parse::<u64>() else {
                 return Err(format!("error: `{word}` isn't an id"));
             };
             if let Some(it) = functions.get(&id) {
                 own_functions.push(Named::new(it.id(), it.name().clone(), it.item().clone()));
-            } else if let Some(it) = declarations.get(&id) {
-                own_declarations.push(Named::new(it.id(), it.name().clone(), it.item().clone()));
+            } else if let Some((place, it)) = declarations.get(&id) {
+                own_declarations.insert(
+                    *place,
+                    Named::new(it.id(), it.name().clone(), it.item().clone()),
+                );
             } else {
                 return Err(format!("error: the MIR has no item {id}"));
             }
         }
+        let own_declarations = own_declarations.into_values().collect();
         chosen.push(Unit::new(own_functions, own_declarations));
     }
     Ok(chosen)
