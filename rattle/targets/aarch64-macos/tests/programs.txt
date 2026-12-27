@@ -1,0 +1,26 @@
+By the Rattled project.
+SPDX-License-Identifier: Apache-2.0
+
+Tests of proved programs. The workflow macos.yml builds each for macOS, on Linux and with the program's proofs, and then
+starts it on Macs. Each program has to give the output and the status that its test expects on Linux too.
+
+Below a line with `==` stand programs that can't be built with their proofs for macOS, and that line is a part of what
+the compiler says. It is an error if one can be built, or if the compiler says something else.
+
+//tests/programs/hello:hello_test
+//tests/programs/ended:ended_test
+//tests/programs/inputs/variable:variable_test
+//tests/programs/vec/app:app_test
+
+Its test names only one file, so it says that with its status, and copies nothing.
+//tests/programs/cp/whole:whole_test
+
+macOS writes and reads at most 2^31 - 1 bytes at once, and this program's proofs don't know that yet.
+== (Reads 0 (min (length known.loop-count.buffer) 2147483647) known.loop-count.io)
+//tests/programs/cat:cat_test
+
+The model of a macOS process has neither of these yet.
+== makes the system call `readv`, which a verdict for this target doesn't allow
+//tests/programs/cat/vectored:vectored_test
+== starts a thread, which a verdict for this target doesn't allow
+//tests/programs/counter:counter_test
