@@ -15,7 +15,7 @@
 --
 -- It was written from the sources of Linux 6.18. What macOS's process says in the same way is as in `os/macos/process`.
 
-from LinuxProcess.Table use Form, Row, flags_of, rows, status_of, status_size
+from LinuxCalls.Table use Form, Row, flags_of, rows, status_of, status_size
 from MacosProcess.Calls use Reading, filled_in, nothing_read, read_all, received_fit, typed, written
 from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, Bytes, Machine, access_of, execute, is_predictable, load, stored, wrap

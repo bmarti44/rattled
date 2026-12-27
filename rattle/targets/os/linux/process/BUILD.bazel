@@ -18,6 +18,7 @@ antt_library(
         "//logic/semantics/machine",
         "//targets:chosen",
         "//targets/cpu/arm64/model",
+        "//targets/os/linux/calls",
         "//targets/os/macos/process",
     ],
 )

@@ -1,0 +1,10 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:antt.bzl", "antt_library")
+
+# Trusted: which calls ARM64 Linux has, by MIR's names. It's a library of its own, so that the compiler's proofs can take
+# the names without the model of a process, `../process`.
+antt_library(
+    name = "calls",
+)

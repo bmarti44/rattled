@@ -2,6 +2,7 @@
   "name": "LinuxProcess",
   "mounts": {
     "Arm64": "../../../../targets/cpu/arm64/model",
+    "LinuxCalls": "../calls",
     "MacosProcess": "../../../../targets/os/macos/process",
     "RattleBehavior": "../../../../compiler/backend/refinement/behavior",
     "RattleCallTable": "../../../../logic/linux/table",
