@@ -71,6 +71,11 @@ fn still_running() -> io::Result<()> {
     let start = Instant::now();
     println!("still runs: {:?}", child.wait_timeout(SHORT)?);
     println!("it waited: {}", start.elapsed() >= SHORT);
+
+    let (start, limit) = (Instant::now(), Duration::from_millis(1100));
+    println!("for over a second: {:?}", child.wait_timeout(limit)?);
+    let took = start.elapsed();
+    println!("it waited: {}, and no second more: {}", took >= limit, took < Duration::from_secs(2));
     println!("without waiting: {:?}", child.wait_timeout(Duration::ZERO)?);
     child.kill()?;
     // No clock reaches this limit.

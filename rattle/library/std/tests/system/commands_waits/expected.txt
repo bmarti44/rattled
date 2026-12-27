@@ -7,6 +7,8 @@ again: Some(ExitStatus(unix_wait_status(0)))
   "before, out\n", "err\n"
 still runs: None
 it waited: true
+for over a second: None
+it waited: true, and no second more: true
 without waiting: None
 killed: Some(ExitStatus(unix_wait_status(9)))
 cat: Some(ExitStatus(unix_wait_status(0)))
