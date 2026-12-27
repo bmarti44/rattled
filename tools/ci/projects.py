@@ -9,7 +9,7 @@
 UPSTREAM and OURS are checkouts with their compiler in rattle/build/rattle. Each project is at the commit in the list,
 and only Rattle itself is replaced. In the list, "skipped" says why a project isn't built, "differs" why it may differ, and
 "unread" why Bazel can't read each of its packages. Beside "differs", "lost" names the targets that only upstream's compiler
-gets right, and another one is a fault.
+gets right, or didn't get to before its build broke off. Another one is a fault.
 
 This runs other people's code, so it belongs on a machine that nobody needs afterwards. What that code writes goes to
 files, since GitHub obeys some lines that a step prints. It can still change the results, its own and those of others, so
@@ -156,15 +156,20 @@ def compare(folder):
     built = [json.loads(file.read_text(encoding="utf-8")) for file in Path(folder).rglob("[0-9]*.json")]
     found = {result["repository"]: result for result in built}
     kinds, ours, wrong = {"same": [], "differs": [], "upstream can't": [], "not finished": []}, Counter(), []
-    twice = []
+    twice, broke_off = [], []
     for project in listed():
         name = project["repository"]
         old, new = (found.get(name, {}).get(side, {}) for side in SIDES)
-        good = [{label for label in side if label.startswith("//") and is_good(side[label])} for side in (old, new)]
+        targets = [{label for label in side if label.startswith("//")} for side in (old, new)]
+        good = [{label for label in labels if is_good(side[label])} for labels, side in zip(targets, (old, new))]
+        # What upstream's compiler had no time or memory for may be right with it, so ours has to answer for that too.
+        if old.get("bazelisk test", {"status": ENDED[0]})["status"] not in ENDED:
+            broke_off.append(name)
+            good[0] = targets[0]
         only = sorted(good[0] ^ good[1])
         kind = "upstream can't" if not good[0] else "differs" if only else "same"
-        targets = [{label for label in side if label.startswith("//")} for side in (old, new)]
-        codes = {side[step]["status"] for side in (old, new) for step in ("bazelisk query", "bazelisk test") if step in side}
+        steps = (old, "bazelisk query"), (new, "bazelisk query"), (new, "bazelisk test")
+        codes = {side[step]["status"] for side, step in steps if step in side}
         unread = "bazelisk query" in {*old, *new}
         whole = targets[0] == targets[1] and targets[0] and unread == ("unread" in project)
         if NOT_THERE in {*old, *new} or not whole or codes - {*ENDED}:
@@ -181,6 +186,7 @@ def compare(folder):
         f"{number} {error}" for error, number in ours.most_common()
     ]
     kinds["built twice, since a proof or Bazel itself was killed"] = twice
+    kinds["broken off with upstream's compiler, so each target of theirs has to be right with ours or in the list"] = broke_off
     kinds["skipped"] = [f"{project['repository']}: {project['skipped']}" for project in listed(skipped=True)]
     kinds["not as projects.json says"] = wrong
     for kind, lines in kinds.items():
