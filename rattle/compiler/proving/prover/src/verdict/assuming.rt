@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a call says that it takes only slices.
+// Changed by the Rattled project: a call says that it takes only slices, and a file for each system names its host.
 
 //! The last step for a program that calls foreign code. Its theorem has each import's contract as a hypothesis.
 
@@ -18,7 +18,7 @@ use crate::link::routines::{STAND_INS, stand_in_theorem};
 use crate::link::slices::{add_slices, cut_to_slices};
 use crate::link::{code_module, code_of};
 use crate::select::find_missing;
-use crate::target::{all_for_the_build, build_target, for_the_build};
+use crate::target::{all_for_the_build, build_target, for_the_build, system};
 use crate::theorem::foreign::foreign_library;
 use crate::{Error, Prover, Theorem};
 use antt::{Fields, Module, Project, StoredInterface, Term};
@@ -332,7 +332,7 @@ fn define_axioms(
     imports: &[Import],
     limits: CompilationConfig,
 ) {
-    let host = || cite("RattleLinuxHost", "Host", "linux_host").apply(staged::quote_limits(limits));
+    let host = || system::host().apply(staged::quote_limits(limits));
     let (mut contracts, mut fields, mut each) = (
         Vec::new(),
         Fields::Empty,
@@ -393,7 +393,7 @@ fn statement(code: Term, main_crate: &str, limits: CompilationConfig) -> Term {
         .apply(Term::Innermost(1))
         .apply(build_target())
         .apply(staged::quote_limits(limits))
-        .apply(cite("RattleLinux", "SystemCalls", "linux_calls"))
+        .apply(system::calls())
         .apply(cite("RattleLinuxInputs", "Inputs", "linux_loader"))
         .apply(code)
         .apply(quote_id(main_of(main_crate)))

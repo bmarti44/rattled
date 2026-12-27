@@ -125,7 +125,11 @@ logic(
 logic(
     name = "linux_logic",
     base = ":logic",
-    libraries = {"//logic/linux/host": "RattleLinuxHost"},
+    # Linux's has the loader for every system.
+    libraries = {"//logic/linux/host": "RattleLinuxHost"} | select({
+        "//targets:runs_on_macos": {"//logic/macos/host": "RattleMacosHost"},
+        "//conditions:default": {},
+    }),
     visibility = ["//visibility:public"],
 )
 

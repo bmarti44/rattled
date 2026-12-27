@@ -1,0 +1,10 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The table of calls that a theorem about a program for macOS names.
+
+from Rattle.antt.specs.Term use Term
+from Rattle.quote.specs.Basic use item
+
+abbrev pub build_calls : Term
+build_calls = item "RattleMacos" "SystemCalls" "macos_calls"

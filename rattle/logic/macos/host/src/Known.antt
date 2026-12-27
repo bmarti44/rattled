@@ -1,0 +1,91 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- macOS has what crates ask of a host. Most of that is in the record `aarch64_macos`, and this is why each field holds:
+--
+-- - **A pointer's size, the alignments:** the compiler's own layouts have them, on every target. macOS sees only pointers,
+--   of 8 bytes, as in the arguments' list (`HoldsStrings` in `targets/os/macos/process/src/Loading.antt`).
+-- - **`endianness`:** `load` in `targets/cpu/arm64/model/src/Execute.antt`, which is trusted.
+-- - **`page_size`:** `page_bytes` in `targets/os/macos/process/src/Process.antt`, which is trusted. `IsCompiledFrom` beside
+--   it asks for that same number.
+-- - **`max_atomic_size`:** every atomic access is an `LDAR`, `STLR`, `SWPAL`, `LDADDAL` or `CASAL` of at most 8 bytes, on an
+--   aligned address (`words_of` in `targets/cpu/arm64/assembler/specs/Encoding.antt`). Arm's manual (DDI 0487, B2.2.1,
+--   "Requirements for single-copy atomicity") makes one step of an aligned load or store of one general-purpose register,
+--   and of what an atomic instruction reads and writes. It is assumed, since no proof here has two threads.
+-- - **`has_fetch`:** it is false for all, which claims nothing: a `fetch` may be a loop.
+-- - **`has_system_calls`:** the table is `macos_calls`, which is trusted.
+-- - **`has_mapping`:** `maps`, `refuses_map` and `unmaps` in `Process.antt`, which are trusted. macOS can't move pages.
+--   MIR lets any such request be refused, and the runtime always refuses it (`targets/aarch64-macos/runtime/src/kernel.rt`).
+-- - **`has_thread_locals`:** they are the compiler's own. The first thread's are in the program's image.
+-- - **`has_threads`:** **nothing here shows it.** The runtime uses `pthread_create` and `os_sync_wait_on_address`, but
+--   `Process.antt` has no step for starting a thread. So this is about MIR, and no theorem covers the file of a program
+--   that starts one.
+
+mod Known {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Linking.HostFacts {𝓁} use
+    Has64BitPointers, HasSystemCall, HasTarget, Supports, SupportsAtomicPointers, SupportsMapping,
+    SupportsSystemCalls, SupportsThreads, fact_for_call
+from RattleDescriptions.Use {𝓁} use Host
+from RattleLanguage.Limits use CompilationConfig
+from RattleLinuxHost.Loading {𝓁} use known_linux_loader
+from RattleMacosHost.Host {𝓁} use macos_host
+from RattleMacosHost.Pages use with_pages
+from RattleMacosHost.Proofs use Described, all_names, described
+from RattleOwnership.Values use IsValidTarget
+from RattleSpecs.ThisTarget use targeting
+from RattleStatements.Linking.Programs {𝓁} use HostFact, KnownHost, nothing_foreign
+from RattleTarget.Target use aarch64_macos
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl
+
+abbrev Offers : (name : String) → Option (Described name) → Host → Type 0
+Offers name (some it) = HasSystemCall name it.0
+Offers _ none = λ _. Unit {0}
+
+pub offered : (limits : CompilationConfig) (name : String) (found : Option (Described name))
+    → Offers name found (macos_host limits)
+offered _ _ (some it) = with_pages aarch64_macos.page_size it.1
+offered _ _ none = tt
+
+abbrev call_fact : (limits : CompilationConfig) (name : String) → HostFact (macos_host limits)
+call_fact limits name = record {
+  id = fact_for_call name;
+  Holds = Offers name (described name);
+  proof = offered limits name (described name);
+}
+
+pub is_valid : IsValidTarget aarch64_macos
+is_valid = record {
+  pointer_align = (3, refl);
+  int_max_align = (4, refl);
+  max_atomic_size = (3, refl);
+  page_size = (14, refl);
+  pointers_fit = omega;
+  has_futexes = omega;
+}
+
+pub supports_core : (limits : CompilationConfig) → Supports (macos_host limits)
+supports_core _ = record { aligns_atomics = omega; aligns_pages = refl }
+
+pub supports_atomic_pointers : (limits : CompilationConfig) → SupportsAtomicPointers (macos_host limits)
+supports_atomic_pointers _ = record { aligned = refl; wide = omega; aligns_words = omega }
+
+abbrev pub known_macos : (limits : CompilationConfig) → KnownHost (macos_host limits)
+known_macos limits = record {
+  valid = is_valid;
+  foreign = nothing_foreign;
+  loading = known_linux_loader;
+  facts =
+      [
+        record { id = 0; Holds = Supports; proof = supports_core limits },
+        record { id = 1; Holds = SupportsAtomicPointers; proof = supports_atomic_pointers limits },
+        record { id = 2; Holds = Has64BitPointers; proof = record { size = refl } },
+        record { id = 3; Holds = HasTarget (targeting aarch64_macos); proof = record { it = refl } },
+        record { id = 4; Holds = SupportsMapping; proof = record { it = refl } },
+        record { id = 5; Holds = SupportsThreads; proof = record { it = refl } },
+        record { id = 6; Holds = SupportsSystemCalls; proof = record { it = refl } },
+      ]
+      ++ map (call_fact limits) all_names;
+}

@@ -8,6 +8,9 @@ from RattleLanguage.Target use Target, x86_64
 
 -- A theorem about a program for macOS names this record. Its sizes, alignments and byte order are those of x86-64, and
 -- the semantics asks for nothing else but the size of a page.
+--
+-- Such a theorem also names `linux_loader`, as on Linux. That says only that a program finds its arguments and its
+-- environment in read-only statics. It says nothing of how Linux loads a program, or of its auxiliary vector.
 abbrev pub aarch64_macos : Target
 aarch64_macos = record x86_64 { page_size = 16384 }
 

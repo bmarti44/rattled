@@ -1,0 +1,30 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! macOS as a program's theorem and its proof name it.
+
+ghost { from Rattle.antt.specs.Term use term_of };
+ghost { from Rattle.prover.specs.BuildSystem use build_calls };
+
+use antt::Term;
+use quote::cite;
+
+/// The table of calls, which the theorem names.
+#[never_panics]
+pub fn calls() -> Term
+    ensures { term_of result ≡ build_calls }
+{
+    cite("RattleMacos", "SystemCalls", "macos_calls")
+}
+
+/// `CompilationConfig → Host`, which only the proof names.
+#[never_panics]
+pub fn host() -> Term {
+    cite("RattleMacosHost", "Host", "macos_host")
+}
+
+/// `(limits : CompilationConfig) → KnownHost (host limits)`
+#[never_panics]
+pub fn known_host() -> Term {
+    cite("RattleMacosHost", "Known", "known_macos")
+}

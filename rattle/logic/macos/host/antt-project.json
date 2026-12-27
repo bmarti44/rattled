@@ -20,6 +20,7 @@
     "RattleSep": "../../sep",
     "RattleSpecs": "../../specs",
     "RattleStatements": "../../statements",
+    "RattleTarget": "../../../targets/chosen",
     "RattleTriples": "../../triples",
     "native": "../../../antt/lib/native",
     "std": "../../../antt/lib"

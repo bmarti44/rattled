@@ -26,5 +26,6 @@ antt_library(
         "//logic/specs",
         "//logic/statements",
         "//logic/triples",
+        "//targets/aarch64-macos:target",
     ],
 )

@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the host itself comes with macOS's target.
+-- Changed by the Rattled project: the host itself, which macOS's target gives its record.
 
 pub mod Agrees
+pub mod Host
+pub mod Known
 pub mod Pages
 pub mod Proofs

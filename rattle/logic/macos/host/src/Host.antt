@@ -1,0 +1,13 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- macOS on ARM64, as the logic sees it. A program's theorem names only its target, limits and table.
+
+mod Host {𝓁} where
+from RattleDescriptions.Use {𝓁} use Host
+from RattleLanguage.Limits use CompilationConfig
+from RattleMacos.SystemCalls use macos_calls
+from RattleTarget.Target use aarch64_macos
+
+abbrev pub macos_host : CompilationConfig → Host
+macos_host limits = record { target = aarch64_macos; limits = limits; system_calls = macos_calls }

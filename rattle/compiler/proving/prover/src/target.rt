@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `is_declaration` has another name, and the name of the target's record is in a file of its own.
+// Changed by the Rattled project: `is_declaration` has another name, and the names of the target's record and of its system are in files of their own.
 
 //! Contracts and goals take the target as an instance. What is checked for just the build's target gives that one.
 
@@ -8,6 +8,7 @@ ghost { from Rattle.antt.specs.Term use term_of };
 ghost { from Rattle.prover.specs.Verdict use for_the_build };
 
 mod record;
+pub mod system;
 
 use crate::contracts::owed::names_a_declaration;
 use crate::headers::crate_attribute;

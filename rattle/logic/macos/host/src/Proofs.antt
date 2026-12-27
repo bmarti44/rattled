@@ -28,7 +28,7 @@ from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
--- For x86-64, the only target here so far. macOS's own target has to prove this again for itself.
+-- For x86-64, whose lemmas these are. `Pages` takes each to macOS's own target.
 abbrev pub Described : (name : String) → Type 0
 Described name =
     (signature : CallSignature) × HasCallAs (is_report name) x86_64 macos_calls name signature

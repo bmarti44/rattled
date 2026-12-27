@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the name of the target's record is in a file of its own.
+-- Changed by the Rattled project: the names of the target's record and of its system are in files of their own.
 
 -- What antt accepted before there is a `Verdict`.
 
@@ -12,6 +12,7 @@ from Rattle.base.specs.Item use Path, item_id
 from Rattle.base.specs.Text use Text
 from Rattle.codegen.specs.Crate use Crate
 from Rattle.core.specs.Text.Utf8 use encode_all
+from Rattle.prover.specs.BuildSystem use build_calls
 from Rattle.prover.specs.BuildTarget use build_target
 from Rattle.prover.specs.Code {𝓁} use Quotes
 from Rattle.quote.specs.Basic use item, quote_bool, quote_list, record_of
@@ -45,7 +46,7 @@ statement_of routines limits code main_crate =
     claim_of routines
     · build_target
     · quote_limits limits
-    · item "RattleLinux" "SystemCalls" "linux_calls"
+    · build_calls
     · item "RattleLinuxInputs" "Inputs" "linux_loader"
     · code
     · number (item_id [ main_crate, codes "main" ])

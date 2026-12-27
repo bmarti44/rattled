@@ -26,7 +26,10 @@ antt_library(
     name = "target",
     # Every target's library is laid out here, so what mounts it needn't know which one was chosen.
     folder = "targets/chosen",
-    visibility = ["//targets:__pkg__"],
+    visibility = [
+        "//logic/macos/host:__pkg__",
+        "//targets:__pkg__",
+    ],
     deps = [
         "//logic/semantics/ieee",
         "//logic/semantics/integers",

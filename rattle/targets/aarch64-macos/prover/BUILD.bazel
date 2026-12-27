@@ -1,7 +1,8 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
 
-# The prover's files that name the target of a theorem: for macOS `aarch64_macos`, in ../src/Target.antt.
+# The prover's files that name the target and the system of a theorem: for macOS `aarch64_macos`, in ../src/Target.antt,
+# and the host in ../../../logic/macos/host.
 
 load("//bazel:instead.bzl", "files_instead")
 
