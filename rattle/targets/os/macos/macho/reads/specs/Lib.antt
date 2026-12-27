@@ -3,4 +3,5 @@
 -- Changed by the Rattled project: it has `Reads`.
 
 pub mod Reads
+pub mod Image
 pub mod Lemmas

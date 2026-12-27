@@ -1,0 +1,55 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `MacHas` compares bytes exactly, and the statement is new.
+
+-- The linker's program in a macOS process.
+
+from MacosProcess.Loading use BindsAll, Launch, Starts
+from MacosProcess.Process use Process, Rights as PageRights, page_bytes
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_macho.specs use texts
+from Rattle.arm64_macho.specs.Linked use IsMadeOf
+from Rattle.arm64_macho_reads.specs.Reads use read_only, slots
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Loading use Rights
+from Rattle.link.specs.Memory use HasImage
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use LocalsEnd, Marker
+from RattleOwnership.References use RefValue
+from native.List use get_or, length
+from std.Bool use true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- A page's rights, of the linker's: each page can be read.
+abbrev pub page_rights : Rights → PageRights
+page_rights rights = record { read = true; write = rights.may_write; execute = rights.may_execute }
+
+-- The process has these bytes at `address`, on pages with these rights.
+abbrev pub MacHas : Process → (address : ℕ) → Rights → Bytes → Type 0
+MacHas p address rights bytes =
+    (i : ℕ) → i < length bytes
+    → (p.bytes (address + i) ≡ get_or bytes i 0)
+      × (p.pages ((address + i) / page_bytes) ≡ some (page_rights rights))
+
+-- **What it proves of a linked program,** as `linked-as-meant` in `../lemmas/Image.antt`: if the linker laid these objects
+-- out in a file, the writer made a macOS file of it, and macOS started that, then the process has the linker's image, as
+-- `HasImage` says it for each system: every item at its place with its bytes and rights, and the program at its start.
+-- The image is 16 KiB past the header, and the table of macOS's functions starts where the image ends, on a page that can
+-- only be read.
+--
+-- The linker's file is a list of numbers here, so that they are bytes is a premise. `Rope` promises it of each file.
+--
+-- It says nothing of whether the writer succeeds, and rests on `Starts`.
+abbrev pub LinkedAsMeant : Type 0
+LinkedAsMeant =
+    (objects : List Object) (linked : List ℕ) (imports : List (RefValue (List ℕ))) (name : ℕ) (file : List ℕ)
+    (launch : Launch) (frame_room : ℕ) (p : Process)
+    → LaidOut objects linked → ((i : ℕ) → get_or linked i 0 < 256) → IsMadeOf linked imports name file → (st : Starts file launch frame_room p)
+    → (image : HasImage (MacHas p) (λ address. p.registers.pc ≡ address) objects)
+      × (image.base ≡ 2 ^ 32 + st.slide + 16384)
+      × BindsAll p (2 ^ 32) st.slide (slots (16384 + image.offset (Marker LocalsEnd)) 0 (texts imports))
+      × ((i : ℕ) → i < page_bytes
+          → p.pages ((2 ^ 32 + st.slide + (16384 + image.offset (Marker LocalsEnd)) + i) / page_bytes) ≡ some read_only)

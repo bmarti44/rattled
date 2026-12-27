@@ -26,6 +26,9 @@ rattle_library(
     threads = 8,
     deps = [
         "//compiler/lemmas/goals:goal_lemmas",
+        "//compiler/backend/link",
+        "//compiler/backend/object",
+        "//compiler/base",
         "//library/std",
         "//targets/os/macos/macho:arm64_macho",
     ],

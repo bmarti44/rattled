@@ -1,0 +1,282 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `Maps` is part of it, and each section is found in the one segment that has it.
+
+-- The linker's image in a process that macOS starts of the file that the writer makes of the linker's.
+
+from MacosProcess.Loading use BindsAll, Launch, Starts
+from MacosProcess.Process use Process, Rights as PageRights
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_macho.specs use pages, texts
+from Rattle.arm64_macho.specs.Linked use IsMadeOf, between, read_le
+from Rattle.arm64_macho.types use Placed
+from Rattle.arm64_macho_reads.specs.Image use LinkedAsMeant, MacHas, page_rights
+from Rattle.arm64_macho_reads.specs.Lemmas.Elf use laid-align, laid-loads
+from Rattle.arm64_macho_reads.specs.Lemmas.Lies use cond-split
+from Rattle.arm64_macho_reads.specs.Lemmas.Memory use in-user-space, starts-as-meant
+from Rattle.arm64_macho_reads.specs.Reads use Shows, code_only, data_only, read_only, slots
+from Rattle.base.specs.Text use Bytes
+from Rattle.link.specs.Internal.Elf use MapsImage, body_of, bounds_of, rights_in
+from Rattle.link.specs.Internal.Layout use address_in
+from Rattle.link.specs.Internal.Sections use in_pages, size_in, start_of
+from Rattle.link.specs.Lemmas.Alignment use aligned_for_less
+from Rattle.link.specs.Lemmas.Program use can_write, has_image, has_image-places
+from Rattle.link.specs.Loading use Rights, executable, read_only as linked_read_only, writable
+from Rattle.link.specs.Shape use LaidOut
+from Rattle.link.types use Bss, Data, Pointers, Rodata, Tables, Text, ThreadLocals, section-Section as Section
+from Rattle.object.specs.Object use Object
+from Rattle.object.types use LocalsEnd, Marker, Runtime, Start
+from RattleOwnership.References use RefValue
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, get_or-drop, get_or-eq_default, get_or-take, length, length-take_of_le, take
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The first bytes of a list of bytes, with zeros after them, are bytes.
+pub take-bytes : (n : ℕ) (l : List ℕ) → ((i : ℕ) → get_or l i 0 < 256) → (i : ℕ) → get_or (take n l) i 0 < 256
+take-bytes zero l small i = omega
+take-bytes (suc n) [] small i = omega
+take-bytes (suc n) (x ∷ l) small zero = small zero
+take-bytes (suc n) (x ∷ l) small (suc i) = take-bytes n l (λ k. small (suc k)) i
+
+-- A part of the image that lies in one segment, `lo` bytes into the image, of which the file has the linker's bytes up
+-- to `end`. `all` is the linker's file up to the end of the last segment's bytes.
+pub part-held : (p : Process) (linked all part : List ℕ) (base lo end size start : ℕ) (rights : Rights)
+    → Shows p (base + lo) size (page_rights rights) (between linked lo end)
+    → lo ≤ start → start + length part ≤ lo + size
+    → ((a : ℕ) → a < lo + size → get_or (take end linked) a 0 ≡ get_or all a 0)
+    → ((i : ℕ) → i < length part → get_or all (start + i) 0 ≡ get_or part i 0)
+    → ((a : ℕ) → p.bytes a < 256) → ((a : ℕ) → get_or all a 0 < 256)
+    → MacHas p (base + start) rights part
+part-held p linked all part base lo end size start rights shows after before agrees same held_small all_small i early =
+    let k = start + i - lo in
+    let got = shows k (omega (after, before, early)) in
+    let there : base + start + i ≡ base + lo + k = omega after in
+    let back : lo + k ≡ start + i = omega after in
+    let byte : get_or (between linked lo end) k 0 ≡ get_or part i 0 =
+        get_or-drop lo (take end linked) k 0 ∙ ap (λ n. get_or (take end linked) n 0) back
+        ∙ agrees (start + i) (omega (before, early)) ∙ same i early in
+    let equal : p.bytes (base + start + i) % 256 ≡ get_or part i 0 % 256 =
+        ap (λ a. p.bytes a % 256) there ∙ got.0 ∙ ap (λ b. b % 256) byte in
+    let small : get_or part i 0 < 256 = subst (λ b. b < 256) (same i early) (all_small (start + i)) in
+    (omega only (equal, small, held_small (base + start + i)), ap (λ a. p.pages (a / 16384)) there ∙ got.1)
+
+pub shows-move : (p : Process) (at size at' size' : ℕ) (rights : PageRights) (bytes : List ℕ)
+    → at ≡ at' → size ≡ size' → Shows p at size rights bytes → Shows p at' size' rights bytes
+shows-move p at size at' size' rights bytes there sized shows =
+    subst (λ n. Shows p at' n rights bytes) sized (subst (λ a. Shows p a size rights bytes) there shows)
+
+mod _ (objects : List Object) (linked : List ℕ) (laid : LaidOut objects linked) where
+  abbrev body : Bytes
+  body = body_of laid.layout.sizes laid.pointers laid.rodata laid.text laid.variables
+
+  -- Where the code, the variables and the zeros start, and where the image ends.
+  abbrev T : ℕ
+  T = (bounds_of laid.layout.sizes).text
+
+  abbrev D : ℕ
+  D = (bounds_of laid.layout.sizes).variables
+
+  abbrev Z : ℕ
+  Z = (bounds_of laid.layout.sizes).zeros
+
+  abbrev E : ℕ
+  E = (bounds_of laid.layout.sizes).end
+
+  abbrev entry : ℕ
+  entry = address_in laid.layout (Runtime Start)
+
+  body-size : 16384 + length body ≡ Z
+  body-size = (can_write objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables).size
+
+  -- Past its first page the linker's file has the body, and then nothing.
+  pub body-lies : (a : ℕ) → 16384 ≤ a → get_or (take Z linked) a 0 ≡ get_or body (a - 16384) 0
+  body-lies a past =
+      let long : Z ≤ length linked = omega only (laid.has_body.fits, body-size) in
+      cond-split (ltb a Z)
+        (λ inside.
+          let below : a < Z = (ltb-eq-true_iff _ _).0 inside in
+          let shifted : a ≡ 16384 + (a - 16384) = omega past in
+          get_or-take Z linked a 0 below ∙ ap (λ n. get_or linked n 0) shifted
+          ∙ laid.has_body.byte (a - 16384) (omega only (below, past, body-size)))
+        (λ outside.
+          let above : Z ≤ a = (ltb-eq-false_iff _ _).0 outside in
+          let ends : length (take Z linked) ≤ a = omega only (above, length-take_of_le Z linked long) in
+          let body_ends : length body ≤ a - 16384 = omega only (above, body-size) in
+          get_or-eq_default (take Z linked) 0 ends ∙ sym (get_or-eq_default body 0 body_ends))
+
+  -- All of these are in whole pages.
+  pub whole-bounds :
+      (pages (max T 1) ≡ T) × (pages (max (D - T) 1) ≡ D - T) × (pages (max (E - D) 1) ≡ E - D)
+      × (16384 ≤ T) × (T ≤ D) × (D ≤ Z) × (Z ≤ E)
+  whole-bounds = (omega, omega, omega, omega, omega, omega, omega)
+
+  -- The three segments that the writer finds in the linker's file.
+  abbrev ro : Placed
+  ro = record { address = 0; size = T; offset = 0; stored = T }
+
+  abbrev tx : Placed
+  tx = record { address = T; size = D - T; offset = T; stored = D - T }
+
+  abbrev wr : Placed
+  wr = record { address = D; size = E - D; offset = D; stored = Z - D }
+
+  mod _ (imports : List (RefValue (List ℕ))) (name : ℕ) (file : List ℕ) (launch : Launch) (frame_room : ℕ) (p : Process)
+      (made : IsMadeOf linked imports name file) (st : Starts file launch frame_room p)
+      (are_bytes : (i : ℕ) → get_or linked i 0 < 256) where
+
+    -- The process's memory, if these are the segments, by the image's own addresses.
+    abbrev Memory : Placed → Placed → Placed → Type 0
+    Memory c k v =
+        let base = 2 ^ 32 + st.slide in
+        let code = 16384 + pages (max c.size 1) in
+        let variables = code + pages (max k.size 1) in
+        Shows p (base + 16384) (pages (max c.size 1)) read_only (between linked c.offset (c.offset + c.stored))
+        × Shows p (base + code) (pages (max k.size 1)) code_only (between linked k.offset (k.offset + k.stored))
+        × Shows p (base + variables) (pages (max v.size 1)) data_only (between linked v.offset (v.offset + v.stored))
+        × (p.registers.pc ≡ base + 16384 + (read_le linked 24 8 - c.address))
+        × (base + (variables + pages (max v.size 1)) + 16384 ≤ 2 ^ 47)
+        × BindsAll p (2 ^ 32) st.slide (slots (variables + pages (max v.size 1)) 0 (texts imports))
+        × ((i : ℕ) → i < 16384 → p.pages ((base + (variables + pages (max v.size 1)) + i) / 16384) ≡ some read_only)
+
+    memory-found : Memory made.0 made.1 made.2
+    memory-found =
+        let c = made.0 in let k = made.1 in let v = made.2 in
+        let bytes : Placed → List ℕ = λ it. between linked it.offset (it.offset + it.stored) in
+        let started = starts-as-meant (bytes c) (bytes k) (bytes v) c.size k.size v.size (read_le linked 24 8 - c.address) name
+              (texts imports) file launch frame_room p made.4 st in
+        let user = in-user-space (bytes c) (bytes k) (bytes v) c.size k.size v.size (read_le linked 24 8 - c.address) name
+              (texts imports) file launch frame_room p made.4 st in
+        (started.0, started.1, started.2, started.5, user, started.3, started.4)
+
+    memory : Memory ro tx wr
+    memory =
+        let three : made.0 ∷ made.1 ∷ made.2 ∷ [] ≡ ro ∷ tx ∷ wr ∷ [] = sym made.3 ∙ (laid-loads objects linked laid).1 in
+        let c_is : made.0 ≡ ro = ap (λ l. get_or l 0 ro) three in
+        let k_is : made.1 ≡ tx = ap (λ l. get_or l 1 ro) three in
+        let v_is : made.2 ≡ wr = ap (λ l. get_or l 2 ro) three in
+        subst (λ v. Memory ro tx v) v_is (subst (λ k. Memory ro k made.2) k_is (subst (λ c. Memory c made.1 made.2) c_is memory-found))
+
+    -- Where the image is.
+    abbrev base : ℕ
+    base = 2 ^ 32 + st.slide + 16384
+
+    -- Its three segments, each at its place in the image.
+    constants-shown : Shows p (base + 0) T read_only (between linked 0 (0 + T))
+    constants-shown =
+        shows-move p (2 ^ 32 + st.slide + 16384) (pages (max T 1)) (base + 0) T read_only (between linked 0 (0 + T)) omega whole-bounds.0
+          memory.0
+
+    code-shown : Shows p (base + T) (D - T) code_only (between linked T (T + (D - T)))
+    code-shown =
+        shows-move p (2 ^ 32 + st.slide + (16384 + pages (max T 1))) (pages (max (D - T) 1)) (base + T) (D - T) code_only
+          (between linked T (T + (D - T))) (omega only (whole-bounds.0)) whole-bounds.1 memory.1
+
+    variables-shown : Shows p (base + D) (E - D) data_only (between linked D (D + (Z - D)))
+    variables-shown =
+        let w = whole-bounds in
+        shows-move p (2 ^ 32 + st.slide + (16384 + pages (max T 1) + pages (max (D - T) 1))) (pages (max (E - D) 1)) (base + D) (E - D) data_only
+          (between linked D (D + (Z - D))) (omega only (w.0, w.1, w.4)) w.2 memory.2
+
+    -- What a part of the body is in the linker's file.
+    in-file : (start : ℕ) (part : Bytes) → 16384 ≤ start
+        → ((i : ℕ) → i < length part → get_or body (start - 16384 + i) 0 ≡ get_or part i 0)
+        → (i : ℕ) → i < length part → get_or (take Z linked) (start + i) 0 ≡ get_or part i 0
+    in-file start part past same i early =
+        let shifted : start + i - 16384 ≡ start - 16384 + i = omega past in
+        body-lies (start + i) (omega past) ∙ ap (λ n. get_or body n 0) shifted ∙ same i early
+
+    -- A part of each segment.
+    in-constants : (start : ℕ) (part : Bytes) → 16384 ≤ start → start + length part ≤ T
+        → ((i : ℕ) → i < length part → get_or body (start - 16384 + i) 0 ≡ get_or part i 0)
+        → MacHas p (base + start) linked_read_only part
+    in-constants start part past before same =
+        let w = whole-bounds in
+        part-held p linked (take Z linked) part base 0 (0 + T) T start linked_read_only constants-shown omega (omega only (before))
+          (λ a below.
+            get_or-take (0 + T) linked a 0 below ∙ sym (get_or-take Z linked a 0 (omega only (below, w.4, w.5))))
+          (in-file start part past same) st.holds_bytes (take-bytes Z linked are_bytes)
+
+    in-code : (start : ℕ) (part : Bytes) → T ≤ start → start + length part ≤ D
+        → ((i : ℕ) → i < length part → get_or body (start - 16384 + i) 0 ≡ get_or part i 0)
+        → MacHas p (base + start) executable part
+    in-code start part past before same =
+        let w = whole-bounds in
+        part-held p linked (take Z linked) part base T (T + (D - T)) (D - T) start executable code-shown past (omega only (before, w.4))
+          (λ a below.
+            get_or-take (T + (D - T)) linked a 0 below ∙ sym (get_or-take Z linked a 0 (omega only (below, w.4, w.5))))
+          (in-file start part (omega only (past, w.3)) same) st.holds_bytes (take-bytes Z linked are_bytes)
+
+    in-variables : (start : ℕ) (part : Bytes) → D ≤ start → start + length part ≤ E
+        → ((i : ℕ) → i < length part → get_or body (start - 16384 + i) 0 ≡ get_or part i 0)
+        → MacHas p (base + start) writable part
+    in-variables start part past before same =
+        let w = whole-bounds in
+        let ends : D + (Z - D) ≡ Z = omega only (w.5) in
+        part-held p linked (take Z linked) part base D (D + (Z - D)) (E - D) start writable variables-shown past
+          (omega only (before, w.5, w.6))
+          (λ a _. ap (λ n. get_or (take n linked) a 0) ends)
+          (in-file start part (omega only (past, w.3, w.4)) same) st.holds_bytes (take-bytes Z linked are_bytes)
+
+    -- A part of each section, which is in one of the segments.
+    in-section : (section : Section) (start : ℕ) (part : Bytes) → start_of laid.layout.sizes section ≤ start
+        → start + length part ≤ start_of laid.layout.sizes section + in_pages (size_in laid.layout.sizes section)
+        → ((i : ℕ) → i < length part → get_or body (start - 16384 + i) 0 ≡ get_or part i 0)
+        → MacHas p (base + start) (rights_in section) part
+    in-section Pointers start part after before = in-constants start part (omega after) (omega before)
+    in-section Rodata start part after before = in-constants start part (omega after) (omega before)
+    in-section Text start part after before = in-code start part (omega after) (omega before)
+    in-section Data start part after before = in-variables start part (omega after) (omega before)
+    in-section Bss start part after before = in-variables start part (omega after) (omega before)
+    in-section Tables start part after before = in-variables start part (omega after) (omega before)
+    in-section ThreadLocals start part after before = in-variables start part (omega after) (omega before)
+
+    starts-there : p.registers.pc ≡ base + entry
+    starts-there =
+        let read : read_le linked 24 8 ≡ entry = (laid-loads objects linked laid).0 in
+        memory.3 ∙ ap (λ n. base + (n - 0)) read ∙ omega
+
+    -- The table is right after the image.
+    table-bound : BindsAll p (2 ^ 32) st.slide (slots (16384 + E) 0 (texts imports))
+    table-bound =
+        let w = whole-bounds in
+        let there : 16384 + pages (max T 1) + pages (max (D - T) 1) + pages (max (E - D) 1) ≡ 16384 + E =
+            omega only (w.0, w.1, w.2, w.4, w.5, w.6) in
+        subst (λ t. BindsAll p (2 ^ 32) st.slide (slots t 0 (texts imports))) there memory.5
+
+    table-read : (i : ℕ) → i < 16384 → p.pages ((2 ^ 32 + st.slide + (16384 + E) + i) / 16384) ≡ some read_only
+    table-read =
+        let w = whole-bounds in
+        let there : 16384 + pages (max T 1) + pages (max (D - T) 1) + pages (max (E - D) 1) ≡ 16384 + E =
+            omega only (w.0, w.1, w.2, w.4, w.5, w.6) in
+        subst (λ t. (i : ℕ) → i < 16384 → p.pages ((2 ^ 32 + st.slide + t + i) / 16384) ≡ some read_only) there memory.6
+
+    -- So macOS maps the image as the linker asks of a loader.
+    maps : MapsImage (MacHas p) (λ address. p.registers.pc ≡ address) laid.layout.sizes entry body
+    maps =
+        let sizes = laid.layout.sizes in
+        let w = whole-bounds in
+        let whole : base % 16384 ≡ 0 = omega only (st.slides_by_pages) in
+        record {
+          base = base;
+          is_aligned =
+              (whole, aligned_for_less base sizes.align 16384 sizes.aligns.0 (omega, refl) (laid-align objects linked laid made.8) whole);
+          is_above_null = omega;
+          in_user_space = omega only (memory.4, w.0, w.1, w.2, w.3, w.4, w.5, w.6);
+          has_part = in-section;
+          starts = starts-there;
+        }
+
+pub linked-as-meant : LinkedAsMeant
+unfolding maps address_in
+linked-as-meant objects linked imports name file launch frame_room p laid are_bytes made st =
+    let mapped = maps objects linked laid imports name file launch frame_room p made st are_bytes in
+    let places = has_image-places objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables laid.reaches mapped in
+    (has_image objects laid.is_layout laid.is_pointers laid.is_rodata laid.is_text laid.is_variables laid.reaches mapped,
+     places.0,
+     subst (λ offset. BindsAll p (2 ^ 32) st.slide (slots (16384 + offset (Marker LocalsEnd)) 0 (texts imports))) (sym places.1)
+       (table-bound objects linked laid imports name file launch frame_room p made st are_bytes),
+     subst (λ offset. (i : ℕ) → i < 16384
+             → p.pages ((2 ^ 32 + st.slide + (16384 + offset (Marker LocalsEnd)) + i) / 16384) ≡ some read_only) (sym places.1)
+       (table-read objects linked laid imports name file launch frame_room p made st are_bytes))

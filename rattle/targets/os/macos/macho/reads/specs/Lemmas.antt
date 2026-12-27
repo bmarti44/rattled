@@ -11,3 +11,5 @@ pub mod Parse
 pub mod Layout
 pub mod Loads
 pub mod Memory
+pub mod Elf
+pub mod Image
