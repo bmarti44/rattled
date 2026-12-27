@@ -8,7 +8,7 @@ use Arm64.Execute
 from Arm64.Execute use execute, holds, signed, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use HasWord, arm64_chip, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Chip use HasWord, arm64_program, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use
     is_add, is_br, is_branch_if, is_call_load, is_distance_load, is_next_word, is_orr, is_pop, is_push,
     is_skip, number-lt
@@ -49,7 +49,7 @@ pub arrives_at : {image : Image} {readable writable : (address : ℕ) → Bool} 
     → Small.MayGive i s 0
     → Small.execute i to 0 s ≡ core
     → Stands no_hole core (Small.destination i to s) after
-    → Runs arm64_chip image (plain readable writable) (HasExecuted arm64_chip i to s) after
+    → Runs arm64_program image (plain readable writable) (HasExecuted arm64_program i to s) after
 arrives_at i to s {core} gives same stands = Runs.arrives (finished i to s core gives same stands)
 
 -- ## Distances
@@ -128,7 +128,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           → after.registers.x 16 ≡ to
           → after.registers.x 17 ≡ signed 32 distance
           → HasWords image (pc + 4 + 4) more
-          → Runs arm64_chip image (plain readable writable) Then after)
+          → Runs arm64_program image (plain readable writable) Then after)
       → Goes image (plain readable writable) Then now
   with_distance {s = s} {now} pc to gap distance is_adr is_load sizes (has_image, reads_image)
         (then first (then second more)) last old rest =
@@ -145,8 +145,8 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       let two = moves_on 17
         (signed 32 (Execute.load 4 (wrap (wrap (now.registers.pc + 4) + signed 21 (4 * gap))) now.bytes))
         (aside 17 (omega only)) (omega only sizes) one in
-      first_step (word_at here first) (omega only (here, sizes)) is_adr refl tt (on (
-        first_step (word_at one.is_at second) (omega only (one.is_at, sizes)) is_load refl
+      first_step (word_at here first) (omega only (here, sizes)) is_adr refl refl tt (on (
+        first_step (word_at one.is_at second) (omega only (one.is_at, sizes)) is_load refl refl
           (subst⁻¹ (λ at. Allows (plain readable writable) (some (reads (range at 4)))) place
             (may_read_word readable writable reads_image (omega only sizes) last), refl, tt)
           (rest _ two near (ap (signed 32) word) more)))
@@ -180,9 +180,9 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             rw (base, offset, sign_same distance) (omega only) in
           let summed = moves_on 16 sum (scratch_isn't_ours (omega only)) (omega only sizes) stands in
           first_step (word_at stands.is_at third) (omega only (stands.is_at, sizes))
-            (is_add 16 16 17 (omega only)) refl tt (on (
+            (is_add 16 16 17 (omega only)) refl refl tt (on (
               first_step (word_at summed.is_at fourth) (omega only (summed.is_at, sizes))
-                (is_br 16 (omega only)) refl tt
+                (is_br 16 (omega only)) refl refl tt
                 (arrives_at i to s gives same (
                   goes_to (Small.destination i to s) (sum % 2 ^ 64) (is_target ∙ sym goes) summed))))
 
@@ -215,8 +215,8 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_test : (b : Bool)
           → test c s.flags ≡ b
           → HasWords image (pc + 4) (relative_words Jump ++ [ distance ])
-          → Runs arm64_chip image (plain readable writable)
-              (HasExecuted arm64_chip (Relative (JumpIf c) distance) to s)
+          → Runs arm64_program image (plain readable writable)
+              (HasExecuted arm64_program (Relative (JumpIf c) distance) to s)
               (record { registers = with_pc next now.registers; bytes = now.bytes })
       by_test true holds words =
           on (jumps (Relative (JumpIf c) distance) (pc + 4) to distance tt refl (rw holds refl) (omega only sizes) images words
@@ -230,7 +230,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_words : HasWords image pc (words_of (Relative (JumpIf c) distance))
           → Does (Relative (JumpIf c) distance) to s now
       by_words (then first rest) =
-          first_step (word_at here first) (omega only (here, sizes)) (is_branch_if c) refl tt
+          first_step (word_at here first) (omega only (here, sizes)) (is_branch_if c) refl refl tt
             (by_test (test c s.flags) refl rest)
 
   pub does_load_address : (r : Register) (distance pc to : ℕ) (s : Core) (now : Cpu Registers)
@@ -256,8 +256,8 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let summed : Stands no_hole (set_register r (displace to distance) s) (pc + 4 + 4 + 4) _ =
             sets r (displace to distance) sum refl (omega only sizes) is_target stands in
           first_step (word_at stands.is_at third) (omega only (stands.is_at, sizes))
-            (is_add (number r) 16 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (on (
-              first_step (word_at summed.is_at fourth) (omega only (summed.is_at, sizes)) is_skip refl tt
+            (is_add (number r) 16 17 (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl tt (on (
+              first_step (word_at summed.is_at fourth) (omega only (summed.is_at, sizes)) is_skip refl refl tt
                 (arrives_at (Relative (LoadAddress r) distance) to s tt refl (
                   goes_to to (wrap (wrap (after.registers.pc + 4) + signed 28 (4 * 2)))
                     (grind_qf only (stands.is_at, sizes)) summed))))
@@ -315,7 +315,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_words : HasWords image pc (words_of (JumpIndirect r)) → Goings (JumpIndirect r) to s now
       by_words (then first _) =
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes))
-            (is_br (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
+            (is_br (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl tt
             (arrives_at (JumpIndirect r) to s tt refl
               (goes_to (s.register r) (reg now.registers (number r))
                 (reads_register r (is_no_hole r) site.stands) site.stands))
@@ -352,9 +352,9 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
               (rw stack (grind_qf only site.allowed.is_low)) site.stands in
           let loaded = writes_aside 16 target (wrap (now.registers.pc + 4)) (scratch_isn't_ours (omega only)) popped in
           let next : wrap (now.registers.pc + 4) ≡ pc + 4 = omega only (here, site.ends, site.sizes) in
-          first_step (word_at here first) (omega only (here, site.sizes)) is_pop refl
+          first_step (word_at here first) (omega only (here, site.sizes)) is_pop refl refl
             (subst⁻¹ (λ at. Allows (plain readable writable) (some (reads (range at 8)))) stack site.allowed, refl, tt)
-            (on (first_step (word_at next second) (omega only (next, site.sizes)) (is_br 16 (omega only)) refl tt
+            (on (first_step (word_at next second) (omega only (next, site.sizes)) (is_br 16 (omega only)) refl refl tt
               (arrives_at Ret to s tt refl (
                 goes_to (Small.load 8 (s.register Rsp) s.bytes) (target % 2 ^ 64) is_target loaded))))
 
@@ -382,13 +382,13 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let has_room = site.can_execute.1 in
           let called = pushes to (omega only sizes) (omega only (base, sizes)) has_room summed in
           first_step (word_at stands.is_at third) (omega only (stands.is_at, sizes))
-            (is_add 17 16 17 (omega only)) refl tt (on (
-              first_step (word_at summed.is_at fourth) (omega only (summed.is_at, sizes)) is_push refl
+            (is_add 17 16 17 (omega only)) refl refl tt (on (
+              first_step (word_at summed.is_at fourth) (omega only (summed.is_at, sizes)) is_push refl refl
                 (subst⁻¹ (λ at. Allows (plain readable writable) (some (writes (range at 8))))
                   (push_address summed has_room) site.allowed, refl, tt)
                 (on (
                   first_step (word_at called.is_at fifth) (omega only (called.is_at, sizes))
-                    (is_br 17 (omega only)) refl tt
+                    (is_br 17 (omega only)) refl refl tt
                     (arrives_at (Relative Call distance) to s tt refl (
                       goes_to (displace to distance) (sum % 2 ^ 64) is_target called))))))
 
@@ -430,13 +430,13 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let has_room = site.can_execute.1 in
           let called = pushes to (omega only sizes) (omega only (is_next, sizes)) has_room two in
           first_step (word_at here first) (omega only (here, sizes))
-            (is_orr 17 31 (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt (on (
-              first_step (word_at one.is_at second) (omega only (one.is_at, sizes)) is_next_word.0 refl tt (on (
-                first_step (word_at two.is_at third) (omega only (two.is_at, sizes)) is_push refl
+            (is_orr 17 31 (number r) (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl tt (on (
+              first_step (word_at one.is_at second) (omega only (one.is_at, sizes)) is_next_word.0 refl refl tt (on (
+                first_step (word_at two.is_at third) (omega only (two.is_at, sizes)) is_push refl refl
                   (subst⁻¹ (λ at. Allows (plain readable writable) (some (writes (range at 8))))
                     (push_address two has_room) site.allowed, refl, tt)
                   (on (
                     first_step (word_at called.is_at fourth) (omega only (called.is_at, sizes))
-                      (is_br 17 (omega only)) refl tt
+                      (is_br 17 (omega only)) refl refl tt
                       (arrives_at (CallIndirect r) to s tt refl (
                         goes_to (s.register r) (target % 2 ^ 64) is_target called))))))))

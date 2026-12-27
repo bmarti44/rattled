@@ -11,7 +11,7 @@ from Rattle.arm64_linking.specs.Lemmas.Items use
 from Rattle.arm64_linking.specs.Lemmas.Tables use linking_for, setting_at, symbols_in
 from Rattle.arm64_linking.specs.Mapped use Layout, Mapped
 from Rattle.arm64_linking.specs.Objects use Choices
-from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.base.specs.Item use input_bytes_id, input_pointers_id
 from Rattle.object.types use symbol-Symbol as Symbols
@@ -66,7 +66,7 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) (growth :
   setting = setting_at source choices mapped region
 
   abbrev processor : Processor
-  processor = processor_of arm64_chip (abi_of arm64_chip (linking_for source choices mapped growth))
+  processor = processor_of arm64_program (abi_of arm64_program (linking_for source choices mapped growth))
 
   abbrev strings : Range
   strings = range (address_of mapped (Symbols.Static input_bytes_id)) strings_size

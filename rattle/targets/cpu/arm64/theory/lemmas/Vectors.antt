@@ -8,7 +8,7 @@ use Arm64.Execute
 from Arm64.Execute use access_of, execute, same_halves, wrap
 from Arm64.State use Registers, reg, vector, with_pc, with_reg, with_vector
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use MayAccess, arm64_chip, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Chip use MayAccess, arm64_program, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use
     is_cmeq, is_dup, is_extr, is_from_double, is_from_single, is_movz, is_nop, is_to_xmm, is_umov,
     load_q, number-lt, store_q
@@ -19,7 +19,7 @@ from Rattle.arm64_theory.specs.Lemmas.Registers use DoesIn, Site, after_write, s
 use Rattle.arm64_theory.specs.Lemmas.Steps
 from Rattle.arm64_theory.specs.Lemmas.Steps use
     Goes, HasWords, Stands, can_use, ends, fills, first_step, is_below_x18, is_no_hole, is_no_stack,
-    isn't_x18, no_hole, on, opens, reads_register, register-lt, shows, word_at
+    isn't_x18, no_hole, on, opens, reads_register, register-lt, shows, sp_of, word_at
 from Rattle.assembler.specs.Encoding use
     IsI32, address_words, is_near_wide, low_bits, number, part_word, three_registers, top_word, wide_access, wide_place, wide_word, words_of, xmm_number
 from Rattle.assembler.specs.Follows use AllPass, HasExecuted, Runs
@@ -361,11 +361,11 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → Stands no_hole core pc now
       → (HasWords image (pc + 4) rest
           → Stands no_hole (set_wide (wide_in (vector_aside d value now)) core) (pc + 4) (vector_aside d value now)
-          → Runs arm64_chip image (plain readable writable) Then (vector_aside d value now))
+          → Runs arm64_program image (plain readable writable) Then (vector_aside d value now))
       → Goes image (plain readable writable) Then now
   goes_vector {Then} d value is_high means predicts allowed does sizes (Steps.then first more) stands goes =
-      first_step (word_at stands.is_at first) (omega only (stands.is_at, sizes)) means predicts allowed
-        (subst⁻¹ (Runs arm64_chip image (plain readable writable) Then) does
+      first_step (word_at stands.is_at first) (omega only (stands.is_at, sizes)) means predicts (ap sp_of does) allowed
+        (subst⁻¹ (Runs arm64_program image (plain readable writable) Then) does
           (goes more (moves_vector d value is_high sizes.1 stands)))
 
   -- An instruction is done, once the processor stands for what it gives.
@@ -375,7 +375,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       → (Small.destination i to s ≡ to) × (Small.execute i to result s ≡ core)
       → to ≡ at
       → Stands no_hole core at after
-      → Runs arm64_chip image (plain readable writable) (HasExecuted arm64_chip i to s) after
+      → Runs arm64_program image (plain readable writable) (HasExecuted arm64_program i to s) after
   done i to s {core} {after} result gives goes is_end stands =
       let there =
         subst⁻¹ (λ at. Stands no_hole (Small.execute i to result s) at after) goes.0
@@ -398,7 +398,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
 
       by_words : HasWords image pc [ code ] → Does i to s now
       by_words (Steps.then first _) =
-          first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes)) means refl tt
+          first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes)) means refl refl tt
             (done i to s result gives (goes_on, same) refl (record {
               is_at = omega only (site.stands.is_at, is_end, site.sizes);
               register = site.stands.register;
@@ -445,7 +445,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       by_words : HasWords image pc (words_of (ToXmm x r)) → Does (ToXmm x r) to s now
       by_words (Steps.then first _) =
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, site.sizes))
-            (is_to_xmm (xmm_number x) (number r) (omega only (xmm-lt x, number-lt r))) (rw (isn't_x18 r) refl) tt
+            (is_to_xmm (xmm_number x) (number r) (omega only (xmm-lt x, number-lt r))) (rw (isn't_x18 r) refl) refl tt
             (done (ToXmm x r) to s 0 tt (refl, refl) refl (record {
               is_at = omega only (site.stands.is_at, site.ends, site.sizes);
               register = site.stands.register;
@@ -591,10 +591,10 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
             record { registers = with_pc (wrap (now.registers.pc + 4)) now.registers; bytes = bytes } in
           let here = it.stands.is_at in
           let next_at : wrap (now.registers.pc + 4) ≡ pc + 4 = omega only (here, it.sizes) in
-          first_step (word_at here first) (omega only (here, it.sizes)) (means.0 ∙ store_q 16 base low (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+          first_step (word_at here first) (omega only (here, it.sizes)) (means.0 ∙ store_q 16 base low (omega only numbers)) (rw (is_below_x18 numbers.0) refl) refl
             (half_pass place 0 _ it.low_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt)
             (on (first_step {now = next} (word_at next_at second) (omega only (next_at, it.sizes))
-              (means.1 ∙ store_q 17 base high (omega only numbers)) (rw (is_below_x18 numbers.0) refl)
+              (means.1 ∙ store_q 17 base high (omega only numbers)) (rw (is_below_x18 numbers.0) refl) refl
               (half_pass place 16 _ it.high_at (omega only) site.allowed, is_no_stack base (omega only numbers.0), tt)
               (done (StoreWide a) to s 0 tt (refl, refl) refl (record {
                 is_at = omega only (next_at, it.sizes);
@@ -653,7 +653,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           → reg next.registers (number r)
             ≡ Small.bit (leb (2 ^ 63) (vector now.registers v / 2 ^ (64 * half) % 2 ^ 64)) + 2 * k
           → next.registers.q ≡ now.registers.q
-          → Runs arm64_chip image (plain readable writable) Then next)
+          → Runs arm64_program image (plain readable writable) Then next)
       → Goes image (plain readable writable) Then now
   adds_sign {now = now} r opcode v half pc k means sizes k_is (Steps.then first (Steps.then second more)) old rest =
       let word = vector now.registers v / 2 ^ (64 * half) % 2 ^ 64 in
@@ -668,9 +668,9 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
       let doubled = moves_on (number r) value (λ _ is_other. is_other) (omega only sizes) moved in
       let own : eqb (number r) (number r) ≡ true = grind_qf only in
       let no_zero : eqb (number r) 31 ≡ false = grind_qf only (number-lt r) in
-      first_step (word_at old.is_at first) (omega only (old.is_at, sizes)) means refl tt (on (
+      first_step (word_at old.is_at first) (omega only (old.is_at, sizes)) means refl refl tt (on (
         first_step (word_at moved.is_at second) (omega only (moved.is_at, sizes))
-          (is_extr (number r) (number r) 16 (omega only (number-lt r))) (rw (isn't_x18 r) refl) tt
+          (is_extr (number r) (number r) 16 (omega only (number-lt r))) (rw (isn't_x18 r) refl) refl tt
           (rest _ more doubled (rw (no_zero, own, rw no_zero at still) (shifts_in word k (omega only) sizes.2)) refl)))
 
   pub does_signs : (r : Register) (pc to : ℕ) (s : Core) (now : Cpu Registers)
@@ -701,7 +701,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
           let own : eqb (number r) (number r) ≡ true = grind_qf only in
           let no_zero : eqb (number r) 31 ≡ false = grind_qf only (number-lt r) in
           first_step (word_at site.stands.is_at first) (omega only (site.stands.is_at, sizes))
-            (is_movz (number r) 0 is_number) (rw (isn't_x18 r) refl) tt (on (
+            (is_movz (number r) 0 is_number) (rw (isn't_x18 r) refl) refl tt (on (
               adds_sign r 0x4E183C00 17 1 (pc + 4) 0 (is_umov 16 17 (omega only)).1 (omega only sizes)
                 (rw (no_zero, own) refl) more one λ n2 more two k2 q2.
               on (adds_sign r 0x4E083C00 17 0 (pc + 4 + 4 + 4) (top 17 1 + 2 * 0) (is_umov 16 17 (omega only)).0

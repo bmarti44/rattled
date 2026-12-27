@@ -14,7 +14,7 @@ from Rattle.arm64_loading.specs.Image use Image
 from Rattle.arm64_loading.specs.Lemmas.Mapping use mapped
 from Rattle.arm64_loading.specs.Runs use AllImplement
 from Rattle.arm64_loading.specs.Started use CanStart, Started
-from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.link.specs.Link use definitions_of
 from Rattle.object.specs.Object use Object
@@ -53,7 +53,7 @@ mod _ (source : Behavior.Source) (choices : Choices) {objects : List Object}
         → HasRoom at.layout region.stack (range image.inputs.strings strings_size)
             (range image.inputs.lists lists_size)
         → ((address : ℕ) → others address < 256)
-        → (now : State (processor_of arm64_chip (abi_of arm64_chip (linking_for source choices at growth))))
+        → (now : State (processor_of arm64_program (abi_of arm64_program (linking_for source choices at growth))))
         → let serves = serves_tables source choices at fits holds refl in
           IsValid _ (setting_at source choices at region)
             (record now {

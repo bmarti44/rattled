@@ -9,7 +9,7 @@ from Arm64.State use Registers, reg, with_pc, with_reg
 from Arm64.Traps use base_of, has_stack, names, takes_any_address
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use
-    HasWord, IsNext, IsOrdered, MayAccess, arm64_chip, cpu_of, is_ordered, machine_of
+    HasWord, IsNext, IsOrdered, MayAccess, arm64_program, cpu_of, is_ordered, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use number-lt
 from Rattle.assembler.specs.Encoding use code_bytes, condition_code, number, xmm_number
 from Rattle.assembler.specs.Follows use Allows, HasCode, Runs, Shows, advances
@@ -118,18 +118,21 @@ pub no_access : (readable writable : (address : ℕ) → Bool) (i : Instr) (regi
 no_access readable writable i registers has_none =
     subst⁻¹ (λ made. MayAccess (plain readable writable) i registers made) has_none tt
 
+abbrev pub sp_of : Cpu Registers → ℕ
+sp_of now = now.registers.sp
+
 -- It runs, and takes at least one step.
 abbrev pub Goes :
     (image : Image) → Rights → (Then : Cpu Registers → Type 0) → Cpu Registers → Type 0
 Goes image rights Then now =
-    arm64_chip.MayRun image rights now
+    arm64_program.MayRun image rights now
     × ((after : Cpu Registers)
-        → arm64_chip.Step image rights now after
-        → Runs arm64_chip image rights Then after)
+        → arm64_program.Step image rights now after
+        → Runs arm64_program image rights Then after)
 
 pub on : {image : Image} {rights : Rights} {Then : Cpu Registers → Type 0} {now : Cpu Registers}
     → Goes image rights Then now
-    → Runs arm64_chip image rights Then now
+    → Runs arm64_program image rights Then now
 on goes = advances goes.0 goes.1
 
 -- What the chip asks of an instruction, wherever it runs.
@@ -161,7 +164,7 @@ mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word 
   }
 
   pub goes_one_way : (after : Cpu Registers)
-      → arm64_chip.Step image rights now after
+      → arm64_program.Step image rights now after
       → after ≡ cpu_of (execute i (machine_of now))
   goes_one_way after (other, next, same) =
       let same_instr : other ≡ i =
@@ -169,16 +172,19 @@ mod _ {image : Image} {rights : Rights} {now : Cpu Registers} {i : Instr} {word 
       same ∙ ap (λ it. cpu_of (execute it (machine_of now))) same_instr
 
   pub may_run :
-      MayAccess rights i now.registers (access_of i now.registers) → arm64_chip.MayRun image rights now
-  may_run allowed = (i, is_next, allowed)
+      (execute i (machine_of now)).registers.sp ≡ now.registers.sp
+      → MayAccess rights i now.registers (access_of i now.registers)
+      → arm64_program.MayRun image rights now
+  may_run keeps_sp allowed = (i, is_next, keeps_sp, allowed)
 
   -- The first step of a few.
   pub first_step : {Then : Cpu Registers → Type 0}
+      → (execute i (machine_of now)).registers.sp ≡ now.registers.sp
       → MayAccess rights i now.registers (access_of i now.registers)
-      → Runs arm64_chip image rights Then (cpu_of (execute i (machine_of now)))
+      → Runs arm64_program image rights Then (cpu_of (execute i (machine_of now)))
       → Goes image rights Then now
-  first_step {Then} allowed rest = (may_run allowed, λ after went.
-      subst⁻¹ (Runs arm64_chip image rights Then) (goes_one_way after went) rest)
+  first_step {Then} keeps_sp allowed rest = (may_run keeps_sp allowed, λ after went.
+      subst⁻¹ (Runs arm64_program image rights Then) (goes_one_way after went) rest)
 
 -- ## Between steps
 
@@ -202,7 +208,7 @@ no_hole = 31
 
 pub shows : {s : Core} {pc : ℕ} {now : Cpu Registers}
     → Stands no_hole s pc now
-    → Shows arm64_chip now.registers pc s
+    → Shows arm64_program now.registers pc s
 shows stands = record {
   is_at = stands.is_at;
   register = fun_ext λ r. stands.register r (grind_qf only (number-lt r));
@@ -212,7 +218,7 @@ shows stands = record {
 }
 
 pub stands : {s : Core} {pc : ℕ} {registers : Registers}
-    → Shows arm64_chip registers pc s
+    → Shows arm64_program registers pc s
     → Stands no_hole s pc (record { registers = registers; bytes = s.bytes })
 stands shows = record {
   is_at = shows.is_at;

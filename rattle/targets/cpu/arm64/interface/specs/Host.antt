@@ -5,7 +5,7 @@
 
 -- The processor that a compiled program runs on.
 
-from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Assembler use HasFragment
 from Rattle.assembler.specs.Follows use Follows
 from Rattle.assembler.specs.Loaded use Linked
@@ -20,7 +20,7 @@ from std.Bool use Bool
 
 -- The `Host` of the target, whose chip is ARM64's.
 pub record TargetHost (linked : Linked) : Type 1 where
-  pub follows : Follows arm64_chip
+  pub follows : Follows arm64_program
   pub linking : Linking
   pub setting : Setting
   pub is_linked : IsLinked linking linked setting
@@ -33,11 +33,11 @@ pub record TargetHost (linked : Linked) : Type 1 where
   pub has_remainder_routine :
       HasFragment linked (linked.address (Symbol.Runtime Runtime.Remainder)) RemainderRoutine
   pub has_table_runtime :
-      HasTableRuntime linked arm64_chip follows linking setting is_linked.has_code
+      HasTableRuntime linked arm64_program follows linking setting is_linked.has_code
 
 abbrev pub host_of : {linked : Linked} → TargetHost linked → Host linked
 host_of it = record {
-  chip = arm64_chip;
+  chip = arm64_program;
   follows = it.follows;
   linking = it.linking;
   setting = it.setting;

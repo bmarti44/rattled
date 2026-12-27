@@ -8,7 +8,7 @@ use Arm64.Execute
 from Arm64.Execute use access_of, byte_count, execute, wrap
 from Arm64.State use Registers, reg, with_pc, with_reg
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, cpu_of, machine_of
+from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_program, cpu_of, machine_of
 from Rattle.arm64_theory.specs.Lemmas.Decoding use
     is_load, is_load_there, is_store, is_store_there, number-lt, size_for
 from Rattle.arm64_theory.specs.Lemmas.Operands use near_address, run_address, same_load, same_store, there
@@ -37,10 +37,10 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 -- The processor does the whole instruction in one step, under any rights.
 abbrev pub DoesAtOnce : Image → Rights → (i : Instruction) (to : ℕ) (s : Core) → Cpu Registers → Type 0
 DoesAtOnce image rights i to s now =
-    arm64_chip.MayRun image rights now
+    arm64_program.MayRun image rights now
     × ((after : Cpu Registers)
-        → arm64_chip.Step image rights now after
-        → HasExecuted arm64_chip i to s after)
+        → arm64_program.Step image rights now after
+        → HasExecuted arm64_program i to s after)
 
 pub at_once : {image : Image} {rights : Rights} {i : Instruction} {to : ℕ} {s : Core}
     {now : Cpu Registers} {j : Instr} {word : ℕ}
@@ -48,12 +48,13 @@ pub at_once : {image : Image} {rights : Rights} {i : Instruction} {to : ℕ} {s 
     → now.registers.pc % 4 ≡ 0
     → decode word ≡ some j
     → can_use j ≡ true
+    → (execute j (machine_of now)).registers.sp ≡ now.registers.sp
     → MayAccess rights j now.registers (access_of j now.registers)
-    → HasExecuted arm64_chip i to s (cpu_of (execute j (machine_of now)))
+    → HasExecuted arm64_program i to s (cpu_of (execute j (machine_of now)))
     → DoesAtOnce image rights i to s now
-at_once {rights = rights} {i = i} {to} {s} {now} has_word is_aligned means is_usable allowed done =
-    (may_run {now = now} has_word is_aligned means is_usable allowed, λ after went.
-      subst⁻¹ (HasExecuted arm64_chip i to s)
+at_once {rights = rights} {i = i} {to} {s} {now} has_word is_aligned means is_usable keeps_sp allowed done =
+    (may_run {now = now} has_word is_aligned means is_usable keeps_sp allowed, λ after went.
+      subst⁻¹ (HasExecuted arm64_program i to s)
         (goes_one_way {rights = rights} {now = now} has_word is_aligned means is_usable after went) done)
 
 -- Whatever the processor has come to stand for, if that is what the instruction gives.
@@ -61,7 +62,7 @@ pub finished : (i : Instruction) (to : ℕ) (s core : Core) {after : Cpu Registe
     → Small.MayGive i s 0
     → Small.execute i to 0 s ≡ core
     → Stands no_hole core (Small.destination i to s) after
-    → HasExecuted arm64_chip i to s after
+    → HasExecuted arm64_program i to s after
 finished i to s core {after} gives same stands =
     let there =
       subst⁻¹ (λ it. Stands no_hole it (Small.destination i to s) after) same stands in
@@ -102,6 +103,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   loads_there i r w a n imm9 code {pc} {to} {s} {now} means accesses gives goes place =
       at_once {rights = plain readable writable} {i = i} {to = to} {s = s} (word_at place.stands.is_at place.word)
         (omega only (place.stands.is_at, place.sizes)) means (rw (isn't_x18 r, is_below_x18 place.is_low) refl)
+        refl
         (rw (same_count w, place.address) (subst (Allows (plain readable writable)) accesses place.allowed),
           is_no_stack n (omega only place.is_low), tt)
         (finished i to s _ gives goes.1
@@ -129,6 +131,7 @@ mod _ {image : Image} {readable writable : (address : ℕ) → Bool} where
   stores_there w a r n imm9 code {pc} {to} {s} {now} means place =
       at_once {rights = plain readable writable} {i = Store w a r} {to = to} {s = s} (word_at place.stands.is_at place.word)
         (omega only (place.stands.is_at, place.sizes)) means (rw (isn't_x18 r, is_below_x18 place.is_low) refl)
+        refl
         (rw (same_count w, place.address) place.allowed, is_no_stack n (omega only place.is_low), tt)
         (finished (Store w a r) to s _ tt refl (record {
           is_at = omega only (place.stands.is_at, place.sizes);
@@ -273,6 +276,6 @@ does_access {image} {readable} {writable} i a pc to s now access fits site =
         → Stands no_hole s last after
         → after.registers.x 16 % 2 ^ 64 ≡ effective a s
         → HasWords image last [ far_code i ]
-        → Runs arm64_chip image (plain readable writable) (HasExecuted arm64_chip i to s) after
+        → Runs arm64_program image (plain readable writable) (HasExecuted arm64_program i to s) after
     lands is_end after last is_last stands address (then word _) =
         on (in_one (does_there {readable = readable} {writable = writable} last to s after access word (omega only (is_end, is_last, site.sizes)) site.allowed stands address))

@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: an access has to be aligned where the processor asks for it, and ordered where
--- it is atomic, and no instruction uses X18.
+-- it is atomic, no instruction uses X18, and `arm64_program` is new.
 
 -- An arm64 processor, by the model in `../model`, as a `Chip`.
 --
@@ -71,7 +71,7 @@ MayAccess rights _ _ none = Allows rights none
 MayAccess rights i registers (some access) =
     Allows rights (wanted (some access)) × (aligns i registers access ≡ true) × IsOrdered rights i
 
--- ## The chip
+-- ## The chips
 
 abbrev pub machine_of : Cpu Registers → Machine
 machine_of cpu = record { registers = cpu.registers; bytes = cpu.bytes }
@@ -79,6 +79,7 @@ machine_of cpu = record { registers = cpu.registers; bytes = cpu.bytes }
 abbrev pub cpu_of : Machine → Cpu Registers
 cpu_of now = record { registers = now.registers; bytes = now.bytes }
 
+-- The processor itself, for the runtime's own words, which may move the stack pointer.
 abbrev pub arm64_chip : Chip
 arm64_chip = record {
   Registers = Registers;
@@ -93,4 +94,14 @@ arm64_chip = record {
   wide = λ registers. registers.q 16 % 2 ^ 128 + 2 ^ 128 * (registers.q 17 % 2 ^ 128);
   HasFlags = λ registers flags.
       (c : Condition) → is_known c flags ≡ true → holds (condition_code c) registers ≡ test c flags;
+}
+
+-- The processor as a program's code may use it: every instruction leaves the stack pointer as it was, so that what the
+-- system keeps there is out of the program's way. The program's own stack pointer is X4.
+abbrev pub arm64_program : Chip
+arm64_program = record arm64_chip {
+  MayRun = λ image rights cpu.
+      (i : Instr) × IsNext image cpu.registers i
+      × ((execute i (machine_of cpu)).registers.sp ≡ cpu.registers.sp)
+      × MayAccess rights i cpu.registers (access_of i cpu.registers);
 }

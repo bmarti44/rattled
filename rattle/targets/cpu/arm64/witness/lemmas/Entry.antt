@@ -14,7 +14,7 @@ from Rattle.arm64_linking.specs.Lemmas.Theorem use arm64_implements
 from Rattle.arm64_linking.specs.Lemmas.Valid use
     HasRoom, each_of_two, first_bytes, input_memory, is_valid
 from Rattle.arm64_linking.specs.Mapped use Layout, Mapped
-from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_witness.specs.Lemmas.Function use add_checked_code, is_compiled
 use Rattle.arm64_witness.specs.Lemmas.Layout as Slots
 from Rattle.arm64_witness.specs.Lemmas.Layout use is_laid_out, lists_slot, mapped, strings_slot
@@ -63,7 +63,7 @@ abbrev growth : Growth
 growth = growth_for source choices program fits laid_out has_copies
 
 abbrev pub processor : Processor
-processor = processor_of arm64_chip (abi_of arm64_chip (linking_for source choices program growth))
+processor = processor_of arm64_program (abi_of arm64_program (linking_for source choices program growth))
 
 abbrev pub setting : Setting
 setting = setting_at source choices program region
@@ -230,7 +230,7 @@ abbrev signature : Signature
 signature = record { parameters = [ in_word, in_word ]; result = in_word }
 
 abbrev start : Core
-start = core_of arm64_chip started.cpu
+start = core_of arm64_program started.cpu
 
 abbrev Stands : Encoding
 Stands = encoding processor setting started
