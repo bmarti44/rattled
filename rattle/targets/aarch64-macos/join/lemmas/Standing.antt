@@ -8,11 +8,11 @@ from Arm64.Execute use wrap
 from MacosProcess.Calls use in_frame
 from MacosProcess.Process use Callee, Own, Process, can_write, page_bytes
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use ReadsImage
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Calling use IsSlotLoad, either
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
 from Rattle.macos_hosted.specs.Lemmas.Fragments use BlockLayout

@@ -15,6 +15,7 @@ from Rattle.arm64_linux_routines.specs.Built use IsBuilt, RowCode, call_address,
 from Rattle.arm64_linux_routines.specs.Lemmas.Serving use
     AreNamed, IsRequest, MeansHere, at-word, by-number, exits, gets-to-own, lets-others-run, linux_has_kernel,
     sleeps-and-wakes, wait-means, wake-means, yield-means
+from Rattle.arm64_operands.specs.Lemmas.Giving use HoldsOperands, IsHeldAs as IsHeldHere, by_bool
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.arm64_theory.specs.Lemmas.Follows use arm64_follows
 from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Nothing, When, ◌▹◌
@@ -25,7 +26,6 @@ from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use R8, R9, Rcx, Rdi, Rdx, Rsi
 from Rattle.linux_kernel.specs.Lemmas.Deriving use is-mapped, number_of
 from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, mapped
-from Rattle.linux_kernel.specs.Lemmas.Giving use HoldsOperands, IsHeldAs as IsHeldHere, by_bool
 from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known, meant_by
 from Rattle.linux_kernel.specs.Lemmas.Passing use
     asks-with, bits_of, holding, passed, same-arguments, serves-with

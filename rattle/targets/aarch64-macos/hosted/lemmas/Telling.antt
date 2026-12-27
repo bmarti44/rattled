@@ -10,12 +10,12 @@ from MacosProcess.Process use
     Activity, MayReply, Own, Pages, Process, Writable, can_read, can_write, is_described, report_reading, report_row,
     running_with, with_activity, word_from
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.macos_hosted.specs.Kernel use Resumes, block
 from Rattle.macos_hosted.specs.Lemmas.Answer use nothing_gone, readable-described, with-errno-outside, writable-described
 from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, finishes, reaches-function
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Calling use after_save, save-outside
 from Rattle.macos_hosted.specs.Lemmas.Errors use errno-described
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-exit, calls-handle, calls-stack-limit, report-asks, report-hears

@@ -11,8 +11,6 @@ pub mod Known
 pub mod Permitting
 pub mod Rows
 pub mod Standing
-pub mod Frame
-pub mod Retire
 pub mod Ordinary
 pub mod WholeRuns
 pub mod Starting

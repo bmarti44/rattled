@@ -1,0 +1,7 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a system call's operands show, for any system on ARM64: MIR's values, the words that a program passes, and what the
+//! model of a process reads of them are the same. There is no Rattle code here.
+
+#![total]

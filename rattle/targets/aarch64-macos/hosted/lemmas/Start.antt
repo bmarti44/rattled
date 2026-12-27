@@ -10,10 +10,10 @@ from Arm64.Execute use wrap
 from MacosProcess.Loading use File, HoldsString, HoldsStrings, IsAbove, Launch, Starts, ends, next, strings_size
 from MacosProcess.Process use Pages, Process, can_execute, can_read, can_write, in_system, page_bytes
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.arm64_theory.specs.Lemmas.Operands use same_load
 from Rattle.assembler.specs.Follows use AllPass, HasImage
 from Rattle.assembler.specs.Machine use load
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees
 from Rattle.macos_hosted.specs.Lemmas.Strings use HasText, HasTexts, size_of_texts
 from RattleFunction.Processor use Image, plain

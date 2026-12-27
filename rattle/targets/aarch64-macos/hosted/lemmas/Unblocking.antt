@@ -9,11 +9,11 @@ from Arm64.Execute use Bytes, signed, stored, wrap
 from Arm64.State use Registers, base, reg
 from MacosProcess.Process use Own, Process, running_with
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside
 from Rattle.assembler.specs.Assembler use Fragment, Placement, ◌▹◌
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.assembler.types use R13, Rbx, Rdi, Rdx, Rsi
 from Rattle.macos_hosted.specs.Lemmas.Asking use asks
-from Rattle.macos_hosted.specs.Lemmas.Bridge use stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Calling use
     IsSlotLoad, Means, after_all, all-pc, all-run, and_then, no_more, save-outside, stack-aligned
 from Rattle.macos_hosted.specs.Lemmas.Carry use

@@ -10,12 +10,12 @@ from Arm64.Execute use Bytes, stored, wrap
 from Arm64.State use Registers
 from MacosProcess.Process use Activity, Callee, Process, Step, running_with, with_activity
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, outside, stored-bytes, stored-outside
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use HasResult, Piece, Resumes
 from Rattle.macos_hosted.specs.Lemmas.Blocks use Passed, Sleeps
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, outside, stored-bytes, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Host use Stays
 from Rattle.macos_hosted.specs.Lemmas.Memory use load4-same
 from Rattle.macos_hosted.specs.Lemmas.Telling use HasIgnored, HasTold, ignoring, limits_at

@@ -12,8 +12,8 @@ from MacosProcess.Calls use
 from MacosProcess.Process use MayReply, call_in, keeps_rules
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Request use load8-small
 from Rattle.macos_hosted.specs.Services use transfer_with
 from Rattle.macos_join.specs.Lemmas.Agree use or-right

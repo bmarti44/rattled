@@ -11,11 +11,11 @@ from LinuxProcess.Process use
 from LinuxProcess.Proofs.Stack use Claims, MayClaim, new_pages_are_free, probe_claims, probe_goes_on
 from MacosProcess.Calls use written
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-bytes
 from Rattle.linux_kernel.specs.Kernel use call
 from Rattle.linux_kernel.specs.Services use
     advice_service, argument, futex_service, has_constant, ignore_service, is_probe, least_woken, limit_service, map_service,
     memory_service, probe_service, remap_service, unmap_service
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, stored-bytes
 from Rattle.linux_serving.specs.Lemmas.Finding use both, only-some
 from Rattle.linux_serving.specs.Lemmas.Keeping use
     holds-discarded, holds-grown, holds-mapped, holds-moved, holds-unmapped, holds-written, in-whole, own-pages,

@@ -14,19 +14,19 @@ from Arm64.Traps use aligns
 from LinuxProcess.Process use MayAccess, Process, has_tag, is_sure, needs_more
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccessInOrder, arm64_program, is_in_build, wanted
+from Rattle.arm64_theory.specs.Lemmas.Bridge use
+    access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, of-reads, reads_at
+from Rattle.arm64_theory.specs.Lemmas.Retire use
+    action_of, allows-of, may-retire, read-of, read_patch, write_patch, written-of
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use Allows
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Beside use Beside
-from Rattle.linux_join.specs.Lemmas.Frame use in-reads, of-reads, reads_at
 from Rattle.linux_join.specs.Lemmas.Known use readable-part, writable-known, writable-part
 from Rattle.linux_join.specs.Lemmas.Pages use isn't-so, neither
-from Rattle.linux_join.specs.Lemmas.Retire use
-    action_of, allows-of, may-retire, read-of, read_patch, write_patch, written-of
 from Rattle.linux_join.specs.Pieces use InstructionsFollow, OwesInstructions
 from Rattle.linux_join.specs.Relation use Agrees, Matches, is_known, is_known_writable
-from Rattle.linux_serving.specs.Lemmas.Bridge use
-    access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
 from Rattle.linux_serving.specs.Lemmas.Stepping use executed, one-step
 from Rattle.linux_serving.specs.Serving use Holds
 from RattleFunction.Processor use Processor, Rights, atomic, plain

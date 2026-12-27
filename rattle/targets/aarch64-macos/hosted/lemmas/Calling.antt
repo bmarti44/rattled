@@ -11,6 +11,7 @@ from Arm64.Richer use Place, Richer, Transfer
 from Arm64.State use Registers, base, reg
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use HasWord, MayAccess, arm64_chip, cpu_of, machine_of, wanted
+from Rattle.arm64_theory.specs.Lemmas.Bridge use richer-stored-outside, stored-outside
 from Rattle.arm64_theory.specs.Lemmas.Control use may_read_word, reads_word
 from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, Stands, can_use, ends, no_hole, then, word_at
@@ -20,7 +21,6 @@ from Rattle.assembler.specs.Instructions use Instruction, Register, RelativeOp
 from Rattle.assembler.specs.Loaded use displace, sign_extend
 from Rattle.assembler.specs.Machine use Core, set_register
 from Rattle.assembler.types use R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp
-from Rattle.macos_hosted.specs.Lemmas.Bridge use richer-stored-outside, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Memory use
     load-outside, load-stored8, load8-same, richer-load-outside, richer-load-stored8, richer-load8
 from Rattle.runtime.specs.Kernel use arguments, restore, save

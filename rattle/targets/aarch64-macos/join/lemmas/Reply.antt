@@ -10,9 +10,9 @@ from Arm64.State use Registers
 from MacosProcess.Calls use Answers, Reading, in_frame
 from MacosProcess.Process use MayReply
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Lemmas.Answer use with-errno-outside
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_join.specs.Lemmas.Fills use AreLow, filled-is
 from Rattle.macos_join.specs.Lemmas.Relation use program_chip
 from RattleDenotation.Platform use Event, Exchange, SystemCall

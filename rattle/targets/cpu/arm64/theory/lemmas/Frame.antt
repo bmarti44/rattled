@@ -1,7 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what an access writes is `reaches` of `linux_serving`. It is macOS's
--- `join/lemmas/Frame.antt` but for that import and `ldapur`, and names no system, so both could have one.
+-- Changed by the Rattled project: it is in a folder for all of ARM64's systems, and what an access writes is `reaches`.
 
 -- An instruction's registers, and what it writes, depend only on the bytes of memory that it reads (`access_of`). The machine
 -- with threads asks for that (`MayRetire`): run alone on any bytes that hold what it read, it does the same.
@@ -9,14 +8,12 @@
 from Arm64.Decode use Instr, Logic, Sum, unscaled
 from Arm64.Execute use Access, access_address, access_of, byte_count, load, set_bytes, set_registers
 from Arm64.Richer use Richer, Transfer
-from Arm64.State use base, reg
 from Arm64.RicherRuns use address_of, bytes_after, load_bytes, set_richer
-from Arm64.State use Registers
+from Arm64.State use Registers, base, reg
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, reaches
 from native.Bool use eqb, eqb-eq-false_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
-from std.Bool use Bool, false, true, ◌&&◌
-from std.Bool use and-eq-true_iff, false≢true
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, reaches
+from std.Bool use Bool, and-eq-true_iff, false, false≢true, true, ◌&&◌
 from std.Option use Option, some
 from std.Path use refl, ◌≡◌
 

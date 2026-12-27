@@ -30,6 +30,7 @@ rattle_library(
         "//compiler/backend/x86/assembler",
         "//compiler/lemmas/goals:goal_lemmas",
         "//library/std",
+        "//targets/cpu/arm64/operands:arm64_operands",
         "//targets/cpu/arm64/theory:arm64_theory",
     ],
 )

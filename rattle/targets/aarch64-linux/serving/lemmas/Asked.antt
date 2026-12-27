@@ -12,13 +12,13 @@ from LinuxProcess.Process use
     keeps_rules, reading_of
 from MacosProcess.Calls use Reading, nothing_read, typed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_operands.specs.Lemmas.Matching use Follows, all_follow, all_read, are_near
+from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_kernel.specs.Services use argument
-from Rattle.linux_kernel.specs.Shown use Shown, as_transfer, is_path
 from Rattle.linux_kernel.specs.Transfers use
     allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, shown_by, transfer_asked
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_serving.specs.Lemmas.Finding use both
-from Rattle.linux_serving.specs.Lemmas.Matching use Follows, all_follow, all_read, are_near
 from Rattle.linux_serving.specs.Serving use CanLend, Holds, form_of, operands, own_number
 from Rattle.runtime.specs.Kernel use same
 from RattleCallTable.Abi.Sysno use number

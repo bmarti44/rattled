@@ -17,9 +17,9 @@ from MacosProcess.Process use
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess, arm64_chip, cpu_of, machine_of as chip_machine, wanted
-from Rattle.assembler.specs.Follows use Allows, Runs, range_of
-from Rattle.macos_hosted.specs.Lemmas.Bridge use
+from Rattle.arm64_theory.specs.Lemmas.Bridge use
     access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
+from Rattle.assembler.specs.Follows use Allows, Runs, range_of
 from RattleDenotation.Platform use Event, Exchange
 from RattleFunction.Processor use Cpu, Image, Rights, atomic, plain
 from RattleLanguage.Bytes use in_range, range

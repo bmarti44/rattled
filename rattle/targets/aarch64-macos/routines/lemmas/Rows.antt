@@ -9,6 +9,7 @@
 
 from Arm64.State use Registers
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64_operands.specs.Lemmas.Giving use HoldsOperands, IsHeldAs
 from Rattle.arm64_theory.specs.Chip use arm64_program
 from Rattle.assembler.specs.Lemmas.Appends use split_text
 from Rattle.assembler.specs.Assembler use HasFragment, Placement
@@ -18,10 +19,9 @@ from Rattle.assembler.specs.Loaded use HasText, Linked
 from Rattle.assembler.specs.Running use processor_of
 from Rattle.assembler.types use Ret
 from Rattle.macos_hosted.specs.Kernel use Piece, Pieces, macos_kernel, size_of
-from Rattle.macos_hosted.specs.Lemmas.Asked use HoldsOperands, IsHeldAs, words
 from Rattle.macos_hosted.specs.Lemmas.Derived use asks-as-mir
 from Rattle.macos_hosted.specs.Lemmas.Fragments use row-ends, row-layout
-from Rattle.macos_hosted.specs.Transfers use transfer_asked
+from Rattle.macos_hosted.specs.Transfers use transfer_asked, words
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all, number-of
 from Rattle.macos_join.specs.Lemmas.Routines use call_address
 from Rattle.macos_join.specs.Lemmas.Tabled use slot_for

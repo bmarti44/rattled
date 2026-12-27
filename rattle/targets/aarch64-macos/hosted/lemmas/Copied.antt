@@ -4,9 +4,9 @@
 -- What the copy of a list of strings holds: the address of each, a null, and the strings with their zeros.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Lemmas.Bytes use load-stored, load_cong, stored_writes
 from Rattle.assembler.specs.Machine use load, stored
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Strings use HasText, HasTexts, put_text, put_texts, size_of_texts
 from Rattle.macos_hosted.specs.Start use HasStrings, addresses_from
 from RattleLanguage.Options use all

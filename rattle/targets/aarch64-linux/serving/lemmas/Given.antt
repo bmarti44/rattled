@@ -10,13 +10,13 @@ from LinuxCalls.Table use status_of
 from MacosProcess.Calls use bytes_at, written
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Follows use AllPass, Runs
 from Rattle.linux_kernel.specs.Kernel use Resumes, call, service_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use Served, plain as as_plain
 from Rattle.linux_kernel.specs.Lemmas.Rewriting use GivesStatus, comes-back-with-status, gives-status
 from Rattle.linux_kernel.specs.Lemmas.Rows use serves-row
 from Rattle.linux_kernel.specs.Services use argument, value
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, which
 from Rattle.linux_serving.specs.Lemmas.Words use AtCall, asks, is-request, passes, resumes
 from Rattle.linux_serving.specs.Serving use WordsRun, answered, status_place

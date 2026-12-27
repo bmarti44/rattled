@@ -9,11 +9,11 @@
 from MacosProcess.Process use page_bytes
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.base.specs.Item use item_id
 from Rattle.macos_hosted.specs.Kernel use Pieces, macos_host
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_join.specs.Lemmas.Refusals use macos-ignores-trace
 from Rattle.macos_join.specs.Lemmas.Regions use in_whole_pages, region_size_for, regions-fit
 from Rattle.macos_join.specs.Lemmas.Relation use program_chip

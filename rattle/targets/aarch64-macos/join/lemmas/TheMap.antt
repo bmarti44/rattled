@@ -9,8 +9,8 @@ from MacosProcess.Process use Callee, overflow_word, panic_word
 from Prim.Native.Nat use ℕ, ◌%◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Pieces
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_join.specs.Lemmas.ByWord use finds-word, has_word, with_traps, word-found
 from Rattle.macos_join.specs.Lemmas.Laid use IsAt, one-piece
 from Rattle.macos_join.specs.Lemmas.Map use Entry, finds, is-laid, pieces_of

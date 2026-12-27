@@ -15,10 +15,10 @@ from MacosProcess.Process use
     Callee, Own, Process, is_described, is_own, machine_of, page_bytes, reads_errno, running_with, word_from, Writable
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use IsNext, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, word_at
 from Rattle.assembler.specs.Follows use ReadsImage, Runs
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Calling use left, slot_load, split
 from Rattle.macos_hosted.specs.Lemmas.Host use calls-error
 from Rattle.macos_hosted.specs.Lemmas.Memory use stored-at

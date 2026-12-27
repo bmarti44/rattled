@@ -18,12 +18,12 @@ from MacosProcess.Process use
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-outside
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
 from Rattle.assembler.specs.Follows use ReadsImage, Runs
 from Rattle.macos_hosted.specs.Kernel use Resumes, answer_size, keeps, row, size_of
 from Rattle.macos_hosted.specs.Lemmas.Answer use
     Misses, answered-agrees, filled-misses, with-errno-outside, writable-described
-from Rattle.macos_hosted.specs.Lemmas.Bridge use stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Calling use slot_load
 from Rattle.macos_hosted.specs.Lemmas.Found use call-same
 from Rattle.macos_hosted.specs.Lemmas.Gives use

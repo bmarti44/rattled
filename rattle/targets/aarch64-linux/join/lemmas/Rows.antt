@@ -9,13 +9,13 @@ from Arm64.State use Registers
 from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
+from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_join.specs.Pieces use RequestsHaveRows
 from Rattle.linux_kernel.specs.Kernel use Piece, call, service_of, trap
 from Rattle.linux_kernel.specs.Services use find_report
-from Rattle.linux_kernel.specs.Shown use Shown, as_transfer, is_path
 from Rattle.linux_kernel.specs.Transfers use
     allows, asks_in, choose, entry_of, has_its_numbers, is_for, shown_by
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, both, only-some, which
 from RattleDenotation.Platform use SystemCall
 from RattleFunction.Processor use Image

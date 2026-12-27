@@ -13,11 +13,11 @@ from MacosProcess.Process use
     Callee, Own, Process, Returns, Writable, int_from, is_described, machine_of, reads_errno, running_with, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use IsNext, arm64_chip, wanted
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_next, word_at
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use Allows, HasCode, HasImage, ReadsImage, Runs
 from Rattle.assembler.types use R11
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Calling use
     IsSlotLoad, Means, after_slot_call, all-pc, all-run, and_then, chip-then, left, no_more, runs-word, slot-call-pc,
     slot-call-runs, slot-call-x30, split

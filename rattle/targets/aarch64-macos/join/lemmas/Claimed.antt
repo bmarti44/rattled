@@ -9,11 +9,11 @@
 from Arm64.Execute use wrap
 from MacosProcess.Process use Callee, Process, can_execute, can_read, can_write, page_bytes, running_with, without_rights
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, outside
 from Rattle.assembler.specs.Assembler use Label, Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Resumes, is_granted, is_refused
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, outside
 from Rattle.macos_hosted.specs.Lemmas.Calling use either
 from Rattle.macos_hosted.specs.Lemmas.Claiming use HasClaimed, IsWithout, claimed_top, protected_by, without_page
 from Rattle.macos_join.specs.Lemmas.Agree use known-off-errno

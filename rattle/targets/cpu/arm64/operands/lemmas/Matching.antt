@@ -3,17 +3,14 @@
 
 -- What the model of a process reads of a call's operands is what MIR reads, where the arguments are the same and what is sent
 -- is plain memory.
---
--- It is the first half of `aarch64-macos/hosted/lemmas/Modelled.antt`, whose crate holds only for macOS. Once both are on
--- `main`, one place will do.
 
 from Arm64.Execute use Bytes, wrap
 from MacosProcess.Calls use
     Reading, buffer_at, bytes_at, read_all, read_one, string_at, with_argument, with_filled, with_sent
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.linux_kernel.specs.Shown use
+from Rattle.arm64_operands.specs.Shown use
     Shown, both, is_path, length_of_path, number, show_all, show_one, then_after
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use any

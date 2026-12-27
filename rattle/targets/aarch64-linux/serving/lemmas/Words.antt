@@ -8,6 +8,7 @@ from LinuxCalls.Table use Form, flags_of
 from LinuxProcess.Process use argument as passed, call_word
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use HasWord, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Follows use Quietly, settles, waits
 from Rattle.linux_kernel.specs.Kernel use IsThere, Resumes, call, words_of_call
 from Rattle.linux_kernel.specs.Lemmas.Asking use
@@ -15,7 +16,6 @@ from Rattle.linux_kernel.specs.Lemmas.Asking use
     words_before
 from Rattle.linux_kernel.specs.Lemmas.Resuming use comes-back
 from Rattle.linux_kernel.specs.Services use argument, value
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_serving.specs.Serving use answered, form_of, operands, status_place
 from Rattle.runtime.specs.Kernel use same
 from RattleFunction.Processor use Image

@@ -2,9 +2,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What MIR shows of a call's operands, read of a program's registers and memory as MIR reads them.
---
--- It is word for word what `aarch64-macos/hosted/specs/Transfers.antt` has, whose crate holds only for macOS. Once both are
--- on `main`, one place will do.
 
 from Arm64.Execute use Bytes
 from MacosProcess.Calls use buffer_at

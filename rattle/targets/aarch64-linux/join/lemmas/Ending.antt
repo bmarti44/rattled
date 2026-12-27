@@ -8,6 +8,7 @@ from Arm64.State use Registers
 from LinuxProcess.Process use Activity, Process, Step, shown_as
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use in-part
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Beside use Stands
 from Rattle.linux_join.specs.Lemmas.Machine use ends-there, falls-asleep
@@ -15,7 +16,6 @@ from Rattle.linux_join.specs.Lemmas.Through use Follows, goes-inside, is_undefin
 from Rattle.linux_join.specs.Machine use IsQuiet
 from Rattle.linux_join.specs.Relation use Agrees, is_known
 from Rattle.linux_kernel.specs.Kernel use IsThere, Piece, call, service_of, trap
-from Rattle.linux_serving.specs.Lemmas.Bridge use in-part
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, IsOwn, only-some, which
 from RattleBehavior.Behavior use Status
 from RattleFunction.Processor use Image

@@ -9,19 +9,19 @@ from Arm64.State use Registers
 from LinuxCalls.Table use Row, rows
 from MacosProcess.Calls use typed
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌≤◌
+from Rattle.arm64_operands.specs.Lemmas.Giving use
+    HoldsOperands, Shown, by_bool, gives, is_checked, no_footprint, no_forms, ranges_of, show_all, shown_of,
+    was_checked
+from Rattle.arm64_operands.specs.Shown use as_transfer, is_path
 from Rattle.linux_kernel.specs.Kernel use service_of_call
 from Rattle.linux_kernel.specs.Lemmas.Digests use rows-apart
 from Rattle.linux_kernel.specs.Lemmas.Finding use is_among, listed-among, mapped
-from Rattle.linux_kernel.specs.Lemmas.Giving use
-    HoldsOperands, Shown, by_bool, gives, is_checked, no_footprint, no_forms, ranges_of, show_all, shown_of,
-    was_checked
 from Rattle.linux_kernel.specs.Lemmas.Knowing use Known, entry_for, known, meant_by
 from Rattle.linux_kernel.specs.Lemmas.Rows use each-right, is-listed, is_right, same-number
 from Rattle.linux_kernel.specs.Lemmas.Telling use
     Digest, Tag, are_apart, argument-from, differ, digest, is_apart, is_narrow, needs, needs-so, same_bool, seen, source,
     tag_at, tag_by, tells
 from Rattle.linux_kernel.specs.Services use Code, argument, own_service
-from Rattle.linux_kernel.specs.Shown use as_transfer, is_path
 from Rattle.linux_kernel.specs.Transfers use
     allows, asks_in, choose, entry_of, has_its_numbers, has_row, is_for, shown_by, transfer_asked
 from RattleCallTable.Abi.Sysno use number

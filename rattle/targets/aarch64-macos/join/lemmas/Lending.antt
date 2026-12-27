@@ -7,7 +7,7 @@
 from Arm64.Execute use wrap
 from MacosProcess.Process use AllReadable, AllWritable, Pages, can_read, can_write
 from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Steps use inside
 from Rattle.macos_join.specs.Lemmas.Agree use or-right
 from Rattle.macos_join.specs.Lemmas.Fills use AreLow, Starts

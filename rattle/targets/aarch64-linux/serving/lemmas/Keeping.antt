@@ -9,7 +9,7 @@ from LinuxProcess.Process use
     AreFree, Pages, Process, Rights, Writable, has_right, in_pages, map_pages, page_bytes, pages_for, unmap_pages, zeroed
 from MacosProcess.Calls use written
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, stored-bytes, stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-bytes, stored-outside
 from Rattle.linux_serving.specs.Serving use AreItsOwn, Holds
 from RattleFunction.Processor use Image
 from RattleLanguage.Bytes use Range, in_range, range

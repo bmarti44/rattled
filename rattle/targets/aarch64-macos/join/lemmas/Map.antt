@@ -8,8 +8,8 @@
 -- and nothing has to say that the routines lie apart.
 
 from Prim.Native.Nat use ℕ
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Kernel use Piece, Pieces
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from RattleLemmas.Proofs.Quantifiers use Contains-cons_cases
 from RattleLemmas.Quantifiers use Contains
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff

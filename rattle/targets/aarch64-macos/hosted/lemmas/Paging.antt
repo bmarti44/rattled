@@ -9,13 +9,13 @@ from MacosProcess.Process use
     AreFree, Own, Pages, Process, Returns, Writable, can_read, can_write, in_pages, in_system, map_pages,
     page_bytes, pages_for, running, running_with, unmap_pages, word_from, zeroed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode, ReadsImage
 from Rattle.macos_hosted.specs.Kernel use Resumes, block
 from Rattle.macos_hosted.specs.Lemmas.Answer use
     Leaves, Same, nothing_gone, readable-described, returned-byte, still-writes
 from Rattle.macos_hosted.specs.Lemmas.Blocks use StandsAt, finishes, reaches-function
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Calling use HasBytes, after_save, save-outside
 from Rattle.macos_hosted.specs.Lemmas.Errors use errno-says
 from Rattle.macos_hosted.specs.Lemmas.Host use Came, Stays, calls-map, calls-unmap

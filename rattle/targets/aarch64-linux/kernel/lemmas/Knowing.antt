@@ -6,7 +6,7 @@
 
 from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use suc, zero, ℕ
-from Rattle.linux_kernel.specs.Lemmas.Giving use all_fit
+from Rattle.arm64_operands.specs.Lemmas.Giving use all_fit
 from Rattle.linux_kernel.specs.Transfers use entry_of
 from RattleCallTable.Abi.Sysno use Sysno
 from RattleCallTable.Linux.External.Signature use Result

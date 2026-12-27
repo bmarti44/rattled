@@ -7,9 +7,9 @@ from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from MacosProcess.Process use Activity, Callee, Process, Step, running_with
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Steps use ProcRuns
 from Rattle.macos_hosted.specs.Lemmas.Telling use ignoring
 from Rattle.macos_hosted.specs.Services use Block

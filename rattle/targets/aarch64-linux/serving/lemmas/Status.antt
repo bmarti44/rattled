@@ -13,15 +13,15 @@ from LinuxProcess.Process use
     Activity, MayAccess, Process, Readable, Writable, Wrote, has_right, has_tag, is_sure, needs_more
 from MacosProcess.Calls use bytes_at, filled_in, received_fit, typed, written
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_operands.specs.Shown use Shown, number as shown_number, show_all, then_after
 from Rattle.arm64_theory.specs.Chip use IsNext, MayAccess as ChipMayAccess, arm64_chip, is_in_build
+from Rattle.arm64_theory.specs.Lemmas.Bridge use
+    access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Follows use Runs
 from Rattle.linux_kernel.specs.Services use argument
-from Rattle.linux_kernel.specs.Shown use Shown, number as shown_number, show_all, then_after
 from Rattle.linux_kernel.specs.Transfers use allows, asks_in, choose, has_its_numbers, shown_by, transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Asked use part-may
-from Rattle.linux_serving.specs.Lemmas.Bridge use
-    access-has_bytes, cond-split, has_bytes, keeps-bytes, reaches, set_bytes-outside
 from Rattle.linux_serving.specs.Lemmas.Fills use all-same, written-after, written-before, written-is
 from Rattle.linux_serving.specs.Lemmas.Stepping use executed, one-step
 from Rattle.linux_serving.specs.Serving use Goes, Holds, OnlyWrites

@@ -2,9 +2,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- **What MIR's operands show, a call's words show too.** Nothing here is about a system.
---
--- It is what `Asked.antt` beside macOS's kernel proves of its own `Shown`, and it also takes a buffer that a call reads and
--- fills and that may be null, which no row of macOS's has. Once both are on `main`, one place will do.
 
 from Arm64.Execute use Bytes
 from MacosProcess.Calls use buffer_at, typed
@@ -30,8 +27,8 @@ from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, not, true, �
 from std.List use List, [], append-nil, append_assoc, drop, map, ◌++◌, ◌∷◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-pub from Rattle.linux_kernel.specs.Shown use Shown, after, both, number, show_buffer, show_one, then_after
-unfoldable pub from Rattle.linux_kernel.specs.Shown use length_of_path, show_all
+pub from Rattle.arm64_operands.specs.Shown use Shown, after, both, number, show_buffer, show_one, then_after
+unfoldable pub from Rattle.arm64_operands.specs.Shown use length_of_path, show_all
 
 -- A register holds the operand. The upper half of a `u32`'s may be anything.
 abbrev pub IsHeldAs : Memory → (word : ℕ) → Value → Type 0

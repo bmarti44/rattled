@@ -14,10 +14,10 @@ from MacosProcess.Process use
     word_from, zeroed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Answer use
     Leaves, Misses, Same, answered-agrees, filled-misses, leaves-all, nothing_gone, returned-agrees, returned-byte,
     readable-described, with-errno-outside, writable-described
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Own use
     AsksMap, AsksProtect, AsksUnmap, HoldsValue, MapGranted, MapRefused, Plain, ReadsWord, after_protect, after_unmap,
     error-leaves, error-step, exit-leaves, exit-step, fresh-kept, handle-leaves, handle-step, map-leaves, map-step, own_code,

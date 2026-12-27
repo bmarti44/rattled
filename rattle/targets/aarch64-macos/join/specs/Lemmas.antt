@@ -6,8 +6,6 @@ pub mod Beside
 pub mod Runs
 pub mod Relation
 pub mod Pieces
-pub mod Frame
-pub mod Retire
 pub mod Agree
 pub mod Ordinary
 pub mod Traps

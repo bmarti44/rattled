@@ -12,13 +12,13 @@ from LinuxProcess.Process use
     asks_world, call_in, has_right, report_kinds, text_at
 from MacosProcess.Calls use Reading, bytes_at, nothing_read, read_all
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64_operands.specs.Lemmas.Matching use bytes-seen
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, in-part
 from Rattle.linux_kernel.specs.Kernel use call
 from Rattle.linux_kernel.specs.Services use argument, find_report, report_service
 from Rattle.linux_kernel.specs.Transfers use has_row, transfer_asked
 from Rattle.linux_serving.specs.Lemmas.Asked use finds-call, is-plain, model-lends, part-may
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
 from Rattle.linux_serving.specs.Lemmas.Finding use IsAsked, both, only-some
-from Rattle.linux_serving.specs.Lemmas.Matching use bytes-seen
 from Rattle.linux_serving.specs.Lemmas.Rows use no-row, own-has-no-row
 from Rattle.linux_serving.specs.Lemmas.Stepping use
     at-word, overflow-unknown, panic-unknown, call-unknown, same-word, step-next, still-holds, unlike, with_registers

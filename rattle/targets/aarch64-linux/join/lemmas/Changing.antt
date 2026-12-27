@@ -12,6 +12,7 @@ from LinuxProcess.Process use
     AreFree, Process, in_pages, map_pages, page_bytes, pages_for, unmap_pages, zeroed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, in-part
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Lemmas.Agreeing use at-phase, one-step, two-steps
 from Rattle.linux_join.specs.Lemmas.Pages use
@@ -19,7 +20,6 @@ from Rattle.linux_join.specs.Lemmas.Pages use
     on-new, or-left, or-right, other-page, outside-new, right-of, same-right
 from Rattle.linux_join.specs.Pieces use ReachesWith
 from Rattle.linux_join.specs.Relation use Agrees, is_known, is_known_writable
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
 from Rattle.linux_serving.specs.Serving use Holds
 from RattleBehavior.Budget use Resource, bytes_for
 from RattleIntegers.Integer use pos, ℤ

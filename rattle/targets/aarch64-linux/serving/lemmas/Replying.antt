@@ -9,11 +9,11 @@ from LinuxCalls.Table use Form
 from LinuxProcess.Process use Activity, Asked, IsAnswered, MayReply, Process, Step, Wrote, asks_world, has_right
 from MacosProcess.Calls use filled_in, received_fit
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, in-part
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.linux_kernel.specs.Kernel use Resumes, call, service_of
 from Rattle.linux_kernel.specs.Services use argument
 from Rattle.linux_kernel.specs.Transfers use transfer_asked
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, in-part
 from Rattle.linux_serving.specs.Lemmas.Fills use are-low, filled-bytes, filled-is, filled_with-outside, fits-both
 from Rattle.linux_serving.specs.Lemmas.Status use carries-on, fills-of-file, fills-of-path, is-shown
 from Rattle.linux_serving.specs.Lemmas.Stepping use not-running, quietly-goes, still-holds, weaken-goes, with_registers

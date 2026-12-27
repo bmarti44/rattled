@@ -8,7 +8,7 @@
 from Arm64.Execute use Bytes, stored, wrap
 from MacosProcess.Calls use filled_in, received_fit, written
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use all as all_of
 from RattleThreads.Kernel use filled_with, fits_buffers

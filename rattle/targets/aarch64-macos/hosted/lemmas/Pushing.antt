@@ -9,6 +9,7 @@ from Arm64.State use Registers, base, reg
 from MacosProcess.Process use Process, running_with
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, richer-stored-outside, stored-outside
 from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, is_no_hole
 from Rattle.assembler.specs.Assembler use Fragment, Is, Label, Placement, RefersToLabel, label_address, ◌▹◌
 from Rattle.assembler.specs.Encoding use number
@@ -17,7 +18,6 @@ from Rattle.assembler.specs.Lemmas.Runs use Performs, branches_to, plainly, stop
 from Rattle.assembler.specs.Machine use Core
 from Rattle.assembler.types use
     Alu, Cmp, Imm, JumpIf, NotEqual, Rsi, Sub, instruction-Register as Register
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, richer-stored-outside, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Calling use
     MayAll, Means, after_all, all-pc, all-run, and_then, no_more, saves, stack-aligned, store-may, stores-outside
 from Rattle.macos_hosted.specs.Lemmas.Memory use richer-stored-at, stored-at

@@ -12,8 +12,8 @@ from Arm64.State use Registers
 from LinuxCalls.Table use Row, rows
 from MacosProcess.Calls use typed
 from Prim.Native.Nat use ℕ
+from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all
 from Rattle.linux_kernel.specs.Services use argument
-from Rattle.linux_kernel.specs.Shown use Shown, as_transfer, is_path, show_all
 from RattleCallTable.Abi.Sysno use number
 from RattleLanguage.Options use any, find
 from RattleLinux.SystemCalls use Entry, allowed, kinds_named, may_take, meaning, same_name

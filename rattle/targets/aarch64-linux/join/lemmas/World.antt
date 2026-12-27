@@ -7,6 +7,7 @@
 from LinuxProcess.Process use Activity, MayReply, Process
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use in-part
 from Rattle.assembler.specs.Encoding use ORDERS_LOADS
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Beside use Stands
@@ -23,7 +24,6 @@ from Rattle.linux_join.specs.Pieces use IsLinux
 from Rattle.linux_join.specs.Relation use Agrees, is_known
 from Rattle.linux_kernel.specs.Kernel use IsThere, call, service_of
 from Rattle.linux_kernel.specs.Lemmas.Finding use pieces_in
-from Rattle.linux_serving.specs.Lemmas.Bridge use in-part
 from Rattle.linux_serving.specs.Lemmas.Fills use filled-bytes, filled_with-outside
 from Rattle.linux_serving.specs.Lemmas.Replying use takes-the-reply
 from Rattle.linux_serving.specs.Serving use Asks, CanLend, Holds, IsReplied, WordsRun

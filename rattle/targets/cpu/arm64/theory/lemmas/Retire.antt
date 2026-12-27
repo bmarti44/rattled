@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: what our chip asks of an access has more parts than its rights. It is macOS's
--- `join/lemmas/Retire.antt` but for its imports and `allows-of`, and names no system, so both could have one.
+-- Changed by the Rattled project: it is in a folder for all of ARM64's systems, and what our chip asks of an access has more
+-- parts than its rights.
 
 -- An instruction of the program as the machine with threads runs it: one action, which is its read, its write or both, and
 -- the registers that the model's `execute` leaves. It does the same under any rights and from any bytes that hold what it
@@ -11,22 +11,22 @@ from Arm64.Decode use Instr, decode
 from Arm64.Execute use Access, access_of, set_bytes, set_registers, next_pc
 from Arm64.State use Registers, with_pc
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split, reaches, set_bytes-outside
-from Rattle.linux_join.specs.Lemmas.Frame use in-reads, reads_at, same-reads, same-writes
 from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccessInOrder, arm64_program, wanted
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, reads_at, same-reads, same-writes
 from Rattle.assembler.specs.Follows use AllPass, Allows
 from Rattle.assembler.specs.Running use Abi, processor_of
 from RattleFunction.Processor use Image, Rights, atomic, plain
 from RattleLanguage.Bytes use in_range, range
+from RattleLanguage.Options use is_some
 from RattleThreads.Buffers use
     Action, Covers, IsWithin, Patch, Permits, locks, loads, no_patch, read_by, replayed, stores, written_by
 from RattleThreads.Machine use Host as Executable, MayRetire
 from native.Bool use leb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, false≢true
-from std.Option use Option, none, some, some-injective
-from RattleLanguage.Options use is_some
-from std.Path use ap, fun_ext, refl, subst, sym, ◌≡◌, ◌∙◌
 from std.List use [], ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, sym, ◌≡◌, ◌∙◌
 
 -- What the chip allows has its bytes in the rights.
 pub allows-of : (image : Image) (rights : Rights) (i : Instr) (s : Registers) (made : Option Access)

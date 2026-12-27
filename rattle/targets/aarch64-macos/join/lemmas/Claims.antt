@@ -8,10 +8,10 @@
 from Arm64.State use Registers
 from MacosProcess.Process use Callee, Own, Pages, Process, can_read, page_bytes, without_rights
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Follows use ReadsImage
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Claim, Piece, Resumes, is_granted, is_refused
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Calling use either
 from Rattle.macos_hosted.specs.Lemmas.Carry use Reaches
 from Rattle.macos_hosted.specs.Lemmas.Claiming use

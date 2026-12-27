@@ -7,7 +7,7 @@
 from MacosProcess.Calls use Answer, answer_of
 from Prim.Native.Nat use ℕ, ◌-◌
 from Prim.Native.String use String
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Rows use kind_of_form
 from Rattle.macos_join.specs.Lemmas.Asks use IsIn, in-all
 from Rattle.runtime.specs.Calls use form_of

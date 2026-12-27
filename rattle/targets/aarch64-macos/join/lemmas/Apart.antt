@@ -10,8 +10,8 @@ from MacosProcess.Process use overflow_word, panic_word
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.arm64_theory.specs.Chip use HasWord
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Kernel use Claim, Piece
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Unrunnable use one-word
 from Rattle.macos_hosted.specs.Services use Block, answer_of, changes_of, slot_of
 from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Answer

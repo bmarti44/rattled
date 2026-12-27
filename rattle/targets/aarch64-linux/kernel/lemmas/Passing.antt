@@ -8,9 +8,9 @@ from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from LinuxCalls.Table use Row, rows
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_operands.specs.Lemmas.Giving use HoldsOperands, IsHeldAs, by_bool
 from Rattle.linux_kernel.specs.Kernel use service_of_call
 from Rattle.linux_kernel.specs.Lemmas.Deriving use AsksAsMir, asks-as-mir, checked, number_of
-from Rattle.linux_kernel.specs.Lemmas.Giving use HoldsOperands, IsHeldAs, by_bool
 from Rattle.linux_kernel.specs.Lemmas.Knowing use at-each, known, meant_by
 from Rattle.linux_kernel.specs.Lemmas.Telling use is_narrow
 from Rattle.linux_kernel.specs.Services use argument

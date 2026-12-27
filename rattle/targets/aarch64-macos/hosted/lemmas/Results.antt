@@ -7,7 +7,7 @@ from Arm64.Execute use signed
 from Arm64.RicherRuns use extended
 from MacosProcess.Calls use Answer, result_of
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Steps use and-false
 from RattleIntegers.Integer use neg_ℤ, negsuc, pos
 from RattleLanguage.Syntax use i32, i64

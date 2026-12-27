@@ -14,6 +14,7 @@ from MacosProcess.Process use
     Callee, Own, Pages, Process, Writable, can_write, is_own, page_bytes, running, running_with, without_rights, word_from
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.assembler.specs.Assembler use
     Fragment, Is, Label, Placement, RefersToLabel, label_address, ◌▹◌
 from Rattle.assembler.specs.Encoding use number
@@ -26,7 +27,6 @@ from Rattle.assembler.types use
     instruction-Register as Register
 from Rattle.macos_hosted.specs.Kernel use Claim, Resumes, claim, is_granted, is_refused
 from Rattle.macos_hosted.specs.Lemmas.Answer use Leaves, own-if, still-writes
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Calling use
     HasBytes, IsSlotLoad, Means, after_all, all-pc, after_save, all-run, and_then, no_more, save-outside, stack-aligned
 from Rattle.macos_hosted.specs.Lemmas.Carry use

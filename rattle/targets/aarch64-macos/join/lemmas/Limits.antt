@@ -6,7 +6,7 @@
 
 from Arm64.Execute use load, stored, wrap
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.macos_hosted.specs.Lemmas.Bridge use stored-bytes, stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Bridge use stored-bytes, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Memory use load-stored8, load8-same
 from RattleThreads.Machine use long_at, word_at
 from std.Logic use inl

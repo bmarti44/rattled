@@ -16,11 +16,11 @@ from MacosProcess.Process use
     running_with, with_activity
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
 from Rattle.macos_hosted.specs.Lemmas.Answer use Misses, readable-described
 from Rattle.macos_hosted.specs.Lemmas.Asked use IsPlain
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Calling use either
 from Rattle.macos_hosted.specs.Lemmas.Exit use MayExit, exit-ends
 from Rattle.macos_hosted.specs.Lemmas.Fragments use answer-layout

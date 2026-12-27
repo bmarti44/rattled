@@ -1,7 +1,6 @@
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 
-pub mod Bridge
 pub mod Memory
 pub mod Steps
 pub mod Answer

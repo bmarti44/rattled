@@ -12,7 +12,7 @@ from MacosProcess.Process use
     AllWritable, CanLend, Pages, Process, Returns, Writable, can_execute, can_read, can_write, in_system,
     is_described, page_bytes, running
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-bytes, stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-bytes, stored-outside
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, HasRoom, answered, may_read, may_write
 from RattleDenotation.Platform use Exchange
 from RattleFunction.Processor use Image, Rights

@@ -10,7 +10,7 @@ from Arm64.Execute use Bytes, stored, wrap
 from LinuxProcess.Process use All
 from MacosProcess.Calls use filled_in, received_fit, written
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from RattleLanguage.Bytes use Range, in_range, range
 from RattleLanguage.Options use all as all_of, any
 from RattleTarget.Target use user_end

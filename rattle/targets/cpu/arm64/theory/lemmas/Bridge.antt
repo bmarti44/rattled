@@ -1,20 +1,19 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 
--- Changed by the Rattled project: a copy of `aarch64-macos/hosted/lemmas/Bridge.antt`, whose crate holds only for macOS. Once
--- that is on `main`, one place will do.
+-- Changed by the Rattled project: it is in a folder for all of ARM64's systems, and `in-part` is new.
 
 -- What one instruction of the model may change of memory: only the bytes of its own write.
 
 from Arm64.Decode use Instr, Size, unscaled
 from Arm64.Execute use Access, access_address, byte_count, access_of, load, set_bytes, stored
-from Arm64.RicherRuns use address_of, bytes_after
 from Arm64.Richer use Richer, Transfer
+from Arm64.RicherRuns use address_of, bytes_after
 from Arm64.State use Registers, base, reg, vector
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleLanguage.Bytes use in_range, range
 from native.Bool use eqb, eqb-eq-false_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.Bool use Bool, and-eq-true_iff, false, true, ◌&&◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌

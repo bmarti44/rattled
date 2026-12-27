@@ -7,10 +7,11 @@ from Arm64.Execute use Bytes
 from Arm64.State use Registers
 from MacosProcess.Calls use buffer_at, typed
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.macos_hosted.specs.Lemmas.Asked use
-    AsksAsMir, HoldsOperands, Shown, all_fit, allows, as_transfer, asks_in, by_bool, by_kind, choose, gives,
-    has_its_numbers, is_path, no_footprint, ranges_of, rows_fit, show_all, show_one, shown_by, shown_of, then_after,
-    was_checked, words
+from Rattle.arm64_operands.specs.Lemmas.Giving use
+    HoldsOperands, all_fit, by_bool, by_kind, gives, no_footprint, ranges_of, shown_of, was_checked
+from Rattle.arm64_operands.specs.Shown use Shown, as_transfer, is_path, show_all, show_one, then_after
+from Rattle.macos_hosted.specs.Lemmas.Asked use AsksAsMir, rows_fit
+from Rattle.macos_hosted.specs.Transfers use allows, asks_in, choose, has_its_numbers, shown_by, words
 from RattleCallTable.Linux.External.Signature use Extent
 from RattleDenotation.Platform use Footprint
 from RattleLanguage.Bytes use Bytes as MirBytes, Range, range

@@ -13,11 +13,11 @@ from MacosProcess.Calls use Reading, argument, nothing_read, read_all, request_o
 from MacosProcess.Process use Activity, AllWritable, Callee, Process, report_reading, report_row, running_with, with_activity
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Follows use HasCode
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.macos_hosted.specs.Kernel use Piece, Resumes
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Calling use either
 from Rattle.macos_hosted.specs.Lemmas.Report use LendsMessage, listed
 from Rattle.macos_hosted.specs.Lemmas.Steps use answered, asked

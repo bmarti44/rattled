@@ -11,8 +11,8 @@ from MacosProcess.Process use
     Activity, AreFree, Own, OwnStep, Process, Readable, Returns, Writable, in_pages, int_from, is_apart, is_own, map_pages,
     page_bytes, pages_for, running, trap_signals, unmap_pages, with_activity, without_rights, word_from, zeroed
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, stored-bytes
 from Rattle.macos_hosted.specs.Lemmas.Answer use Same, back, nothing_gone, plain-return, returned-as
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, stored-bytes
 from RattleBehavior.Budget use bytes_for
 from RattleLanguage.Bytes use range
 from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff

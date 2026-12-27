@@ -10,20 +10,20 @@ from Arm64.Execute use Access, access_of, execute, set_bytes
 from Arm64.State use Registers
 from MacosProcess.Process use Callee, Process, Step, machine_of, running_with
 from Prim.Native.Nat use suc, ℕ, ◌<◌
-from Rattle.arm64_theory.specs.Chip use IsNext, IsOrdered, MayAccess, wanted
+from Rattle.arm64_theory.specs.Chip use IsNext, IsOrdered, MayAccess, MayAccessInOrder, wanted
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches, set_bytes-outside
+from Rattle.arm64_theory.specs.Lemmas.Frame use in-reads, of-reads, reads_at, same-reads
+from Rattle.arm64_theory.specs.Lemmas.Retire use
+    action_of, may-retire, read-of, read_patch, write_patch, written-of
 from Rattle.assembler.specs.Follows use Allows
 from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split, keeps-bytes, reaches, set_bytes-outside
 from Rattle.macos_hosted.specs.Lemmas.Steps use allows-of, may_read, may_write, step-cases
 from Rattle.macos_join.specs.Lemmas.Agree use matches-agrees
 from Rattle.macos_join.specs.Lemmas.Beside use Beside
-from Rattle.macos_join.specs.Lemmas.Frame use in-reads, of-reads, reads_at, same-reads
 from Rattle.macos_join.specs.Lemmas.Pieces use InstructionsFollow
 from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip
-from Rattle.macos_join.specs.Lemmas.Retire use
-    action_of, may-retire, read-of, read_patch, without-order, write_patch, written-of
 from Rattle.macos_join.specs.Lemmas.Runs use steps-append
-from RattleFunction.Processor use Rights, atomic, plain, updates
+from RattleFunction.Processor use Image, Rights, atomic, plain, updates
 from RattleInstances.Behavior use Source
 from RattleLanguage.Bytes use range
 from RattleThreads.Buffers use Action, CanAct, assigned, lets_read, lets_write, patched, through, written_by
@@ -38,6 +38,14 @@ from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## Rights to run it with
+
+-- The system's own proof about an instruction doesn't ask whether other threads see its load in order.
+without-order : (image : Image) (rights : Rights) (i : Instr) (s : Registers) (made : Option Access)
+    → MayAccessInOrder image rights i s made
+    → MayAccess rights i s made
+without-order _ _ _ _ none may = may
+without-order _ (plain _ _) _ _ (some _) may = (may.0, may.1, tt)
+without-order _ (atomic _) _ _ (some _) may = may
 
 -- What an instruction may read, its rights let it read, and likewise for what it writes.
 pub reads-allowed : (rights : Rights) (made : Option Access) (a : ℕ)

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: Bases, Raw and Ordered are new.
+-- Changed by the Rattled project: Bases, Raw, Ordered and the last three are new.
 
 pub mod Bases
 pub mod Decoding
@@ -20,3 +20,6 @@ pub mod Floats
 pub mod Division
 pub mod Popcount
 pub mod Follows
+pub mod Bridge
+pub mod Frame
+pub mod Retire

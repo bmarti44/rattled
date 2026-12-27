@@ -5,7 +5,7 @@
 
 from Arm64.Execute use load, stored
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.macos_hosted.specs.Lemmas.Bridge use richer-stored-outside, stored-outside
+from Rattle.arm64_theory.specs.Lemmas.Bridge use richer-stored-outside, stored-outside
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from std.Bool use false, true
 from std.Logic use inl, inr, ◌⊎◌

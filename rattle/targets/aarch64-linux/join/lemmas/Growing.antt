@@ -10,12 +10,12 @@ from LinuxProcess.Proofs.Stack use
     HasGrown, MayClaim, claimed, claimed_is_free, claimed_is_stack, grown_to, had_grown, has_grown, probe_is_between, room
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Lemmas.Agreeing use one-step
 from Rattle.linux_join.specs.Lemmas.Pages use either, has-page, or-left, right-of, same-right
 from Rattle.linux_join.specs.Pieces use ReachesWith
 from Rattle.linux_join.specs.Relation use Agrees, is_known
-from Rattle.linux_serving.specs.Lemmas.Bridge use cond-split
 from Rattle.linux_serving.specs.Serving use Holds
 from RattleIntegers.Integer use negsuc
 from RattleLanguage.Bytes use Range, end_of, in_range, is_inside, range

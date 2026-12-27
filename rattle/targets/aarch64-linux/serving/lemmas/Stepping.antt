@@ -15,8 +15,8 @@ from LinuxProcess.Process use
 from MacosProcess.Calls use Reading
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use HasWord, IsNext, MayAccess as ChipMayAccess, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Bridge use access-has_bytes, has_bytes
 from Rattle.assembler.specs.Follows use Quietly, settles, waits
-from Rattle.linux_serving.specs.Lemmas.Bridge use access-has_bytes, has_bytes
 from Rattle.linux_serving.specs.Serving use Goes, Holds, OnlyRegisters
 from RattleFunction.Processor use Cpu, Image, plain
 from native.Bool use leb-eq-true_iff, ltb-eq-true_iff

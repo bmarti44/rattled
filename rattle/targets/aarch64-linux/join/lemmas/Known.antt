@@ -6,10 +6,10 @@
 from LinuxProcess.Process use Process, Readable, Writable, has_right
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌^◌
 from Rattle.arm64_theory.specs.Chip use arm64_program
+from Rattle.arm64_theory.specs.Lemmas.Bridge use in-part
 from Rattle.assembler.specs.Running use Abi, processor_of
 from Rattle.linux_join.specs.Lemmas.Pages use either, or-left, or-right
 from Rattle.linux_join.specs.Relation use Agrees, is_known, is_known_writable
-from Rattle.linux_serving.specs.Lemmas.Bridge use in-part
 from RattleLanguage.Bytes use Range, in_range
 from RattleThreads.Machine use Host, Process as Middle
 from std.Bool use true

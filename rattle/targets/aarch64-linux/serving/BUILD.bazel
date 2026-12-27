@@ -32,6 +32,7 @@ rattle_library(
         "//compiler/lemmas/goals:goal_lemmas",
         "//library/std",
         "//targets/aarch64-linux/kernel:linux_kernel",
+        "//targets/cpu/arm64/operands:arm64_operands",
         "//targets/cpu/arm64/theory:arm64_theory",
     ],
 )

@@ -7,8 +7,8 @@
 from Arm64.Execute use wrap
 from MacosProcess.Process use Callee, Process, can_execute, can_read, can_write, page_bytes
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Lemmas.Bridge use cond-split
 from Rattle.assembler.specs.Running use Abi, processor_of
-from Rattle.macos_hosted.specs.Lemmas.Bridge use cond-split
 from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, may_read, may_write
 from Rattle.macos_join.specs.Lemmas.Relation use Matches, is_known, is_known_writable, program_chip, room_start
 from RattleFunction.Processor use Rights
