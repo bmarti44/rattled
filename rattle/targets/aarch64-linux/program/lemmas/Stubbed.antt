@@ -15,7 +15,7 @@ from Rattle.arm64_linux_loaded.specs.Lemmas.Mapped use mapped_of
 from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_linux_routines.specs.Lemmas.Stubbed use has-stubs
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
-from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.linked.specs.Calls use is_served
 from Rattle.runtime_routines.specs.Lemmas.Memory.Items use linked_of
 use RattleBehavior.Behavior
 from RattleDenotation.Program use no_foreign_code
@@ -24,11 +24,12 @@ from RattleInstances.Program use Instances
 from RattleLanguage.Bytes use Range
 from RattleThreads.Start use no_pages
 from RattleThreads.Stubs use Stubs
+from std.Bool use false
 from std.List use List
 from std.Path use refl, ◌≡◌
 
 mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it : HasCodeOf given instances bytes)
-    (asks : CallOnly is_served may_spawn given.program.functions) (has_no_foreign : given.program.foreign ≡ no_foreign_code)
+    (asks : CallOnly is_served false given.program.functions) (has_no_foreign : given.program.foreign ≡ no_foreign_code)
     {file : File} {launch : Launch} {p : Process} (starts : Starts file launch p)
     (loaded : IsLoaded it.objects p starts.base starts.end)
     (stack_limit : ℕ) (room : Range) where

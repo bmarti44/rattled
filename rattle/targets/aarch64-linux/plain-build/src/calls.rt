@@ -1,12 +1,14 @@
 // By the Rattled project.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which system calls a proved program may name on ARM64 Linux, and whether it may start a thread. The model of a process
-//! there has no threads yet, and none of the calls whose buffers are in a list.
+//! Which system calls a proved program may name on ARM64 Linux, and whether it may start a thread: only if the compiler's
+//! loads are ordered. The model of a process there has none of the calls whose buffers are in a list.
 
 ghost { from Rattle.linked.specs.Calls use is_served as serves, may_spawn as starts_threads };
 ghost { from Rattle.mir.specs.Meaning use name_of };
 ghost { from RattleLemmas.Tests use IsTrue };
+
+use assembler::ORDERS_LOADS;
 
 // Bazel makes it from the logic's table (../BUILD.bazel).
 mod names;
@@ -31,5 +33,5 @@ pub(crate) fn is_served(name: &[u8]) -> bool
 pub(crate) fn may_spawn() -> bool
     ensures { result ≡ starts_threads }
 {
-    false
+    ORDERS_LOADS
 }

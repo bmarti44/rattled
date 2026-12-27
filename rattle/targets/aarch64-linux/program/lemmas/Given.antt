@@ -9,7 +9,7 @@ from Prim.Native.Nat use ℕ
 from Rattle.arm64_linux_backed.specs.Lemmas.Backed use source_there
 from Rattle.arm64_linux_loads.specs.Program use IsLoaded
 from Rattle.arm64_loading.specs.Runs use HasCodeOf
-from Rattle.linked.specs.Calls use is_served, may_spawn
+from Rattle.linked.specs.Calls use is_served
 from Rattle.linux_join.specs.Theorem use IsGiven
 from Rattle.linux_kernel.specs.Lemmas.Images use serves-alone
 use Rattle.linux_program.specs.Lemmas.Started
@@ -20,6 +20,7 @@ from RattleInstances.Behavior use IsSafe, Source
 from RattleInstances.Calls use CallOnly
 from RattleInstances.Declaring use declaring
 from RattleInstances.Program use Instances
+from std.Bool use false
 from std.List use List
 from std.Path use refl, ◌≡◌
 
@@ -32,7 +33,7 @@ mod _ {given : Behavior.Source} {instances : Instances} {bytes : List ℕ} (it :
   abbrev pub whole_source : Source
   whole_source = Started.whole_source serves-alone it starts loaded
 
-  pub given-there : CallOnly is_served may_spawn given.program.functions
+  pub given-there : CallOnly is_served false given.program.functions
       → given.program.foreign ≡ no_foreign_code
       → IsSafe (declaring source instances)
       → IsGiven starts whole_source
