@@ -8,13 +8,16 @@
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//bazel:choice.bzl", "choice")
 
-# The default is the machine's own target, since a release's compiler runs on the target that it writes for. An ARM64
-# machine takes no other, as we have no compiler that runs there and writes for x86-64.
+# The default is the machine's own target, since a release's compiler runs on the target that it writes for (../.bazelrc
+# gives a Mac's). An ARM64 machine takes no other, as we have no compiler that runs there and writes for x86-64.
 # If the compiler in build/rattle runs on x86-64 and writes for another target, always give the option: without it the
 # files are x86-64's, and in a build without proofs nothing says so.
 choice(
     name = "target",
-    only_on = {"aarch64": "aarch64-linux"},
+    only_on = {
+        "aarch64": "aarch64-linux",
+        "darwin_arm64": "aarch64-macos",
+    },
     values = [
         "x86_64-linux",
         "aarch64-linux",

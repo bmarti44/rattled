@@ -3,7 +3,7 @@
 
 # Changed by the Rattled project: //tests/config tests bootstrap.sh, //tests/release tests rattle-run,
 # //tests/first_programs/midpoint tests a guide, //bazel:antt may be the proof checker in build/,
-# and build/image goes into the compiler for ARM64.
+# build/image goes into the compiler for ARM64, and one that runs on macOS starts where it is.
 
 exports_files([
     "bootstrap.sh",
@@ -14,11 +14,23 @@ exports_files([
 ])
 
 # Download build/rattle first, or run ./bootstrap.sh, as README.md says.
+#
+# On macOS it loads a library that lies beside it, so there this starts it where it is. With the checksum of both, a new
+# one counts as a change.
 genrule(
     name = "bootstrapped",
-    srcs = ["build/rattle"],
+    srcs = ["build/rattle"] + select({
+        "@platforms//os:macos": ["build/rattle.dylib"],
+        "//conditions:default": [],
+    }),
     outs = ["rattle"],
-    cmd = "cp $< $@",
+    cmd = select({
+        "@platforms//os:macos": """
+            sum=$$(cat $(SRCS) | sha256sum)
+            printf '#!/bin/sh\n# %s\nexec "%s" "$$@"\n' "$$sum" "$$(realpath $(location build/rattle))" > $@
+        """,
+        "//conditions:default": "cp $< $@",
+    }),
     executable = True,
     visibility = ["//visibility:public"],
 )

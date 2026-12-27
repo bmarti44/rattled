@@ -111,6 +111,62 @@ jobs:
           name: compiler
           path: rattle/build/rattle
 
+  # The whole compiler as a program for macOS, all but its library.
+  whole:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/make-room 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: rattle/build
+      - run: chmod +x rattle/build/rattle && tools/ci/measure.py whole rattle/targets/aarch64-macos/tests/whole.sh build
+      - name: Build a program here too
+        working-directory: rattle
+        run: |
+          bazelisk build --noshow_progress --define=target=aarch64-macos --define=library=macos --output_groups=+verdict //tests/programs/hello:hello
+          cp -L bazel-bin/tests/programs/hello/hello build/whole/hello
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: whole
+          path: rattle/build/whole
+
+  # The library, and with it the compiler at work on a Mac.
+  itself:
+    needs: whole
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whole
+          path: rattle/build/whole
+      - name: Show the machine
+        run: sw_vers; sysctl -n hw.ncpu hw.memsize; df -h .
+      - name: Build the library
+        run: time rattle/targets/aarch64-macos/tests/whole.sh library
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler-for-macos
+          path: |
+            rattle/build/rattle
+            rattle/build/rattle.dylib
+      - name: Start it
+        run: rattle/build/rattle --version
+      - name: Build a program with its proofs, which has to give the same file as on Linux
+        working-directory: rattle
+        run: |
+          time bazelisk test --noshow_progress --output_groups=+verdict //tests/programs/hello:hello //tests/programs/hello:hello_test
+          cmp bazel-bin/tests/programs/hello/hello build/whole/hello
+
   # Programs that call C and Rust.
   foreign:
     needs: compiler

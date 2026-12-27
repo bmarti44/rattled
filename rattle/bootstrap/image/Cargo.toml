@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a dynamic library for macOS.
 
 # antt, the facade over it and musl, as one static image. `rattle link --image` joins the compiler to it.
 # lay_out_image in ../steps.sh puts this beside the folders that it names.
@@ -16,6 +17,12 @@ path = "facade/src/lib.rs"
 [[bin]]
 name = "image"
 path = "main.rs"
+
+# The same as a dynamic library, for macOS.
+[[example]]
+name = "rattle"
+path = "library.rs"
+crate-type = ["cdylib"]
 
 [dependencies]
 antt-elab = { path = "antt/crates/antt-elab" }
