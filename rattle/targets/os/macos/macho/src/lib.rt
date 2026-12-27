@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it is for every target with 64 bits, the image ends before Apple's
-// libraries, a library's path has no zero, and nothing here reads the linker's file.
+// libraries, a library's path has no zero, and only `linked` reads the linker's file.
 
 #![targets("64-bit")]
 
@@ -27,7 +27,10 @@
 //! for macOS's functions first, and then for those of one other library, if the program calls foreign code. The
 //! signature has no identity, as Apple's linker's hasn't.
 
+mod linked;
 mod sha256;
+
+pub use linked::from_linked;
 
 /// macOS's pages.
 pub const PAGE: u64 = 0x4000;
@@ -198,7 +201,7 @@ pub struct Placed {
 }
 
 #[total]
-fn in_pages(size: u64) -> Option<u64>
+pub(crate) fn in_pages(size: u64) -> Option<u64>
     ensures { (m : ℕ) → result ≡ Some m → m ≡ specs.pages size }
 {
     size.div_ceil(PAGE).checked_mul(PAGE)

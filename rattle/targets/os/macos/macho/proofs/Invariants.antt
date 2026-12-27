@@ -1,10 +1,11 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: nothing reads the linker's file.
+-- Changed by the Rattled project: `loads_of` reads the linker's file, in a module of its own.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.arm64_macho.crate.given use add_imports-given, chain-given, has_zero-given, put-given, put_big-given, put_wide-given
+from Rattle.arm64_macho.crate.given use add_imports-given, chain-given, has_zero-given, linked-loads_of-given, put-given, put_big-given, put_wide-given
+from Rattle.arm64_macho.specs.Linked use aligns_fit, loads_of
 from Rattle.arm64_macho.specs use big_words, chain_words, names_fit, name_bytes, import_names, import_words, texts, wides, words
 from native.List use length
 from std.List use ◌++◌
@@ -45,4 +46,11 @@ add_imports = record {
 abbrev pub has_zero {𝓁} : has_zero-given {𝓁, _}
 has_zero = record {
   loop-b = λ now. loops.Yielded now.b-iterator-initial now.b-iterator λ done. name_bytes done ≡ true;
+}
+
+-- The loads among the headers before `k`.
+abbrev pub linked-loads_of {𝓁} : linked-loads_of-given {𝓁, _}
+linked-loads_of = record {
+  loop-k = λ now. (now.parts ≡ loads_of now.args.program.now now.table 0 now.k)
+      × (aligns_fit now.args.program.now now.table 0 now.k ≡ true);
 }

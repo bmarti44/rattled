@@ -1,0 +1,141 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Makes the executable of what the linker wrote. This is from roscopeco's port.
+//!
+//! The linker lays a program out as an ELF file with three loaded segments, and its proof is about those. The Mach-O
+//! file has the same three, with the same bytes at the same distances, a page past its own headers.
+
+ghost { from Rattle.arm64_macho.specs.Linked use IsMadeOf, aligns_fit, between, get_or, loads_of, read_le };
+
+use crate::{Image, PAGE, Placed, Segment, in_pages, write};
+
+/// Of an ELF file: where its entry's address is, where its table of program headers starts, and how many it has.
+const ENTRY: usize = 24;
+
+const TABLE: usize = 32;
+
+const COUNT: usize = 56;
+
+const PROGRAM_HEADER_BYTES: usize = 56;
+
+const PT_LOAD: u64 = 1;
+
+/// Gives nothing if the file isn't laid out as the linker does it for pages of 16 KiB, if an item asks for a larger
+/// alignment than a page, or if [`write`] gives nothing. `imports` are macOS's functions, in the order of the table
+/// that follows the image.
+#[total]
+pub fn from_linked(program: &[u8], imports: &[&str], name: &str) -> Option<Vec<u8>>
+    ensures {
+        (file : List ℕ) → result ≡ Some file → IsMadeOf program.now imports.now (length name.now) file
+    }
+{
+    let parts = loads_of(program)?;
+    if parts.len() != 3 {
+        return None;
+    }
+    let c = *parts.get(0)?;
+    let k = *parts.get(1)?;
+    let v = *parts.get(2)?;
+    if !is_whole(c) || !is_whole(k) || !is_whole(v) {
+        return None;
+    }
+    if k.address != c.address.checked_add(in_pages(c.size.max(1))?)? {
+        return None;
+    }
+    if v.address != k.address.checked_add(in_pages(k.size.max(1))?)? {
+        return None;
+    }
+
+    let entry = u64_at(program, ENTRY)?.checked_sub(c.address)?;
+    let image = Image {
+        constants: Segment { bytes: bytes_of(program, c)?, size: c.size },
+        code: Segment { bytes: bytes_of(program, k)?, size: k.size },
+        variables: Segment { bytes: bytes_of(program, v)?, size: v.size },
+        entry,
+        imports,
+        library: None,
+        foreign: &[],
+        name,
+    };
+    write(&image)
+}
+
+/// A segment that starts at a page in the file and in memory, with no more bytes than memory.
+#[total]
+fn is_whole(part: Placed) -> bool {
+    part.offset % PAGE == 0 && part.address % PAGE == 0 && part.stored <= part.size
+}
+
+/// The segments that are loaded, in the file's order. It gives nothing if one asks for an alignment larger than a
+/// page, since macOS moves an executable by whole pages.
+#[total]
+fn loads_of(program: &[u8]) -> Option<Vec<Placed>>
+    ensures {
+        (some : _) → result ≡ Some some
+        → (some ≡ loads_of program.now (read_le program.now 32 8) 0 (read_le program.now 56 4 % 65536))
+          × (aligns_fit program.now (read_le program.now 32 8) 0 (read_le program.now 56 4 % 65536) ≡ true)
+    }
+{
+    let table = usize::try_from(u64_at(program, TABLE)?).ok()?;
+    let count = u32_at(program, COUNT)? as usize % 0x10000;
+    let mut parts = Vec::new();
+    for k in 0..count {
+        let at = table.checked_add(k.checked_mul(PROGRAM_HEADER_BYTES)?)?;
+        if u32_at(program, at)? != PT_LOAD {
+            continue;
+        }
+        if u64_at(program, at.checked_add(48)?)? > PAGE {
+            return None;
+        }
+        parts.push(Placed {
+            offset: u64_at(program, at.checked_add(8)?)?,
+            address: u64_at(program, at.checked_add(16)?)?,
+            stored: u64_at(program, at.checked_add(32)?)?,
+            size: u64_at(program, at.checked_add(40)?)?,
+        });
+    }
+    Some(parts)
+}
+
+/// What the file holds of a segment, if it has all of it.
+#[total]
+fn bytes_of(program: &[u8], part: Placed) -> Option<&[u8]>
+    ensures {
+        (some : _) → result ≡ Some some → some.now ≡ between program.now part.offset (part.offset + part.stored)
+    }
+{
+    let start = usize::try_from(part.offset).ok()?;
+    let end = start.checked_add(usize::try_from(part.stored).ok()?)?;
+    program.get(start..end)
+}
+
+/// A number of 64 bits, low byte first.
+#[total]
+fn u64_at(bytes: &[u8], at: usize) -> Option<u64>
+    ensures { (x : ℕ) → result ≡ Some x → x ≡ read_le bytes.now at 8 }
+{
+    let low = u32_at(bytes, at)?;
+    let high = u32_at(bytes, at.checked_add(4)?)?;
+    Some(low + (1 << 32) * high)
+}
+
+/// The same of 32 bits.
+#[total]
+fn u32_at(bytes: &[u8], at: usize) -> Option<u64>
+    ensures { (x : ℕ) → result ≡ Some x → (x ≡ read_le bytes.now at 4) × (x < 2 ^ 32) }
+{
+    let a = byte_at(bytes, at)?;
+    let b = byte_at(bytes, at.checked_add(1)?)?;
+    let c = byte_at(bytes, at.checked_add(2)?)?;
+    let d = byte_at(bytes, at.checked_add(3)?)?;
+    Some(a + 256 * (b + 256 * (c + 256 * d)))
+}
+
+#[total]
+fn byte_at(bytes: &[u8], at: usize) -> Option<u64>
+    ensures { (x : ℕ) → result ≡ Some x → (at < length bytes.now) × (x ≡ get_or bytes.now at 0) × (x < 256) }
+{
+    let it = bytes.get(at)?;
+    Some(*it as u64)
+}

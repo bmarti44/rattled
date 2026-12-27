@@ -1,0 +1,66 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the executable is of the file that the linker wrote. This is from roscopeco's port.
+
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.arm64_macho.specs use Writes, pages, texts
+from Rattle.arm64_macho.types use Placed
+from RattleOwnership.References use RefValue
+pub from Rattle.core.specs.Sequences.Slice use between
+from native.Bool use eqb, leb
+pub from native.List use get_or
+from std.Bool use Bool, cond, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none
+from std.Path use ◌≡◌
+
+-- A number of so many bytes from `at`, low byte first.
+abbrev pub read_le : List ℕ → (at count : ℕ) → ℕ
+read_le _ _ zero = 0
+read_le bytes at (suc count) = get_or bytes at 0 + 256 * read_le bytes (at + 1) count
+
+-- The program header at `at`: where its bytes are, where it goes, and how much of it the file has and memory takes.
+abbrev pub part_at : List ℕ → ℕ → Placed
+part_at bytes at = record {
+  address = read_le bytes (at + 16) 8;
+  size = read_le bytes (at + 40) 8;
+  offset = read_le bytes (at + 8) 8;
+  stored = read_le bytes (at + 32) 8;
+}
+
+-- The headers of kind `PT_LOAD`, from the `k`th of the table at `table`, with `left` more after it.
+abbrev pub loads_of : List ℕ → (table k left : ℕ) → List Placed
+loads_of _ _ _ zero = []
+loads_of bytes table k (suc left) =
+    cond (eqb (read_le bytes (table + 56 * k) 4) 1) (part_at bytes (table + 56 * k) ∷ loads_of bytes table (suc k) left)
+      (loads_of bytes table (suc k) left)
+
+-- Whether each header of kind `PT_LOAD` among them asks for an alignment of at most a page, which macOS keeps, as
+-- it slides an executable by whole pages.
+abbrev pub aligns_fit : List ℕ → (table k left : ℕ) → Bool
+aligns_fit _ _ _ zero = true
+aligns_fit bytes table k (suc left) =
+    (not (eqb (read_le bytes (table + 56 * k) 4) 1) || leb (read_le bytes (table + 56 * k + 48) 8) 16384)
+    && aligns_fit bytes table (suc k) left
+
+-- The loaded segments of an ELF file, from its header: where the table is, and how many it has.
+abbrev pub segments_of : List ℕ → List Placed
+segments_of file = loads_of file (read_le file 32 8) 0 (read_le file 56 4 % 65536)
+
+-- What `write` gives of the bytes of the file's three segments. Each starts where the last one's memory ends, in
+-- whole pages, and the program starts at the same place of the image.
+abbrev pub IsMadeOf :
+    (linked : List ℕ) (imports : List (RefValue (List ℕ))) (name : ℕ) (file : List ℕ) → Type 0
+IsMadeOf linked imports name file =
+    (c k v : Placed)
+    × (segments_of linked ≡ [ c, k, v ])
+    × Writes
+        (between linked c.offset (c.offset + c.stored)) c.size
+        (between linked k.offset (k.offset + k.stored)) k.size
+        (between linked v.offset (v.offset + v.stored)) v.size
+        (read_le linked 24 8 - c.address) (texts imports) [] none name file
+    × (k.address ≡ c.address + pages (max c.size 1))
+    × (v.address ≡ k.address + pages (max k.size 1))
+    × (c.address ≤ read_le linked 24 8)
+    × (aligns_fit linked (read_le linked 32 8) 0 (read_le linked 56 4 % 65536) ≡ true)

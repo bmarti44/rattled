@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: the oldest macOS is 15.0, `Writes` says more of what `write` checked, and nothing
--- here is about the linker's file.
+-- Changed by the Rattled project: the oldest macOS is 15.0, `Writes` says more of what `write` checked, and what
+-- is about the linker's file is in `Linked`.
 
 -- What the writer puts in a file.
 
@@ -18,6 +18,7 @@ from std.Path use ◌≡◌
 from std.List use List, [], ◌++◌, ◌∷◌
 
 pub mod Allows
+pub mod Linked
 
 -- So many zeros.
 abbrev pub zeros : ℕ → List ℕ
