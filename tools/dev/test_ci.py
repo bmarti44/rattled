@@ -68,6 +68,7 @@ class Scripts(unittest.TestCase):
             (may_differ, {**good, "bazelisk test": {"status": "EXIT CODE 1"}}, bad, True),
             (may_differ, good, {**bad, "bazelisk test": {"status": "EXIT CODE 3"}}, True),
             (may_differ, good, {**bad, "bazelisk test": {"status": "EXIT CODE 36"}}, False),
+            ({}, good, {**good, projects.TWICE: {"status": "DONE"}}, True),
             ({"skipped": "too large"}, {}, {}, True),
         ]:
             project = {"repository": "x/y", **listed}
@@ -76,6 +77,7 @@ class Scripts(unittest.TestCase):
                 Path(folder, "0.json").write_text(json.dumps({**project, "upstream": upstream, "ours": ours}))
                 with contextlib.redirect_stdout(io.StringIO()) as said:
                     self.assertIs(projects.compare(folder), expected, (listed, upstream, ours))
+                self.assertEqual("1 built twice" in said.getvalue(), projects.TWICE in ours)
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
     def test_a_killed_proof_has_a_second_build(self):
@@ -92,6 +94,7 @@ class Scripts(unittest.TestCase):
                     found = projects.build(work, Path(work), Path(work), "x")
             self.assertEqual((ended, found["bazelisk test"]["status"]), ([], f"EXIT CODE {codes[-1]}"))
             self.assertEqual("--jobs=1" in called.call_args.args, len(codes) == 2)
+            self.assertEqual(projects.TWICE in found, len(codes) == 2)
 
     def test_the_largest_process(self):
         with tempfile.TemporaryDirectory() as proc:
