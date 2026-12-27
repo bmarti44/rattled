@@ -3,7 +3,7 @@
 
 //! That a process of ARM64 Linux with threads does what the machine with threads allows, so what MIR allows.
 //!
-//! **So far it has the statements only.** `specs/Beside.antt` says how the two go beside each other, `specs/Relation.antt` what
-//! they agree on, and `specs/Runs.antt` what follows for a program. There is no Rattle code.
+//! `specs/Beside.antt` says how the two go beside each other, `specs/Relation.antt` what they agree on, and `specs/Runs.antt` what
+//! follows for a program. `lemmas/` proves it, one file for each kind of step, and isn't complete yet. There is no Rattle code.
 
 #![total]
