@@ -1,0 +1,215 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a file of its own, for every slot at once, up to the process at the function's first instruction.
+
+-- A call through the table of macOS's functions (`CallsSlot` of `aarch64-macos/runtime/specs/Kernel.antt`): the table's
+-- address in X11, the function's from its slot in X16, and the call.
+
+from Arm64.Decode use decode
+from Arm64.Execute use Bytes, access_of, load
+from Arm64.State use Registers
+from MacosProcess.Calls use in_frame
+from MacosProcess.Process use Process, is_described, running_with
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64_theory.specs.Chip use MayAccess, arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Raw use first_step, on
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords, word_at
+from Rattle.assembler.specs.Follows use HasImage, ReadsImage, Runs
+from Rattle.assembler.types use R10, R11, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Rsi, Rsp
+from Rattle.macos_hosted.specs.Lemmas.Calling use LoadsTable, call_x16, chip-then, is_call_x16, left, slot_load, split
+from Rattle.macos_hosted.specs.Lemmas.Memory use richer-load8
+from Rattle.macos_hosted.specs.Lemmas.Request use SlotHolds, slot-loads
+from Rattle.macos_hosted.specs.Lemmas.Steps use Agrees, ProcRuns, bridge-keeps, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Words use cpu_at, set_x, words_at
+from Rattle.macos_hosted.specs.Services use value
+from RattleFunction.Processor use Cpu, Image, Rights, plain
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The table's address
+
+-- The registers that it leaves alone, of those that have a name in the program.
+pub loads-keeps : {image : Image} {rights : Rights} {table land : ℕ} {before loaded : Cpu Registers}
+    → LoadsTable image rights table land before loaded
+    → (n : ℕ) → n < 11 → value loaded.registers n ≡ value before.registers n
+loads-keeps it zero _ = it.stands.register Rax refl
+loads-keeps it (suc zero) _ = it.stands.register Rcx refl
+loads-keeps it (suc (suc zero)) _ = it.stands.register Rdx refl
+loads-keeps it (suc (suc (suc zero))) _ = it.stands.register Rbx refl
+loads-keeps it (suc (suc (suc (suc zero)))) _ = it.stands.register Rsp refl
+loads-keeps it (suc (suc (suc (suc (suc zero))))) _ = it.stands.register Rbp refl
+loads-keeps it (suc (suc (suc (suc (suc (suc zero)))))) _ = it.stands.register Rsi refl
+loads-keeps it (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = it.stands.register Rdi refl
+loads-keeps it (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = it.stands.register R8 refl
+loads-keeps it (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = it.stands.register R9 refl
+loads-keeps it (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ = it.stands.register R10 refl
+loads-keeps it (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n))))))))))) far = absurd (omega far)
+
+pub loads-table : {image : Image} {rights : Rights} {table land : ℕ} {before loaded : Cpu Registers}
+    → LoadsTable image rights table land before loaded → value loaded.registers 11 ≡ table
+loads-table it = it.stands.register R11 refl
+
+abbrev pub slot_word : (slot : ℕ) → ℕ
+slot_word slot = 0xF940_0170 + slot * 1024
+
+-- The registers at the function's first instruction.
+abbrev pub calling : (function : ℕ) → Registers → Registers
+calling function s = record s { x = set_x 30 (s.pc + 8) (set_x 16 function s.x); pc = function }
+
+-- What the two words leave.
+slot-call-left : (slot function : ℕ) (s : Registers) (bytes : Bytes) → s.pc + 8 < 2 ^ 64 → function < 2 ^ 64
+    → load 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ≡ function
+    → left call_x16 (left (slot_load slot) (cpu_at s bytes)) ≡ cpu_at (calling function s) bytes
+slot-call-left slot function s bytes low small holds =
+    let word : Arm64.RicherRuns.load_bytes 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ≡ function =
+        richer-load8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ∙ holds in
+    let back : ((s.pc + 4) % 2 ^ 64 + 4) % 2 ^ 64 ≡ s.pc + 8 = omega low in
+    let there : function % 2 ^ 64 ≡ function = omega small in
+    ap (λ w. cpu_at (record s { x = set_x 30 (((s.pc + 4) % 2 ^ 64 + 4) % 2 ^ 64) (set_x 16 w s.x); pc = w % 2 ^ 64 }) bytes) word
+    ∙ ap (λ a. cpu_at (record s { x = set_x 30 a (set_x 16 function s.x); pc = function % 2 ^ 64 }) bytes) back
+    ∙ ap (λ a. cpu_at (record s { x = set_x 30 (s.pc + 8) (set_x 16 function s.x); pc = a }) bytes) there
+
+pub slot-call-runs : {image : Image} {readable writable : ℕ → Bool} {Then : Cpu Registers → Type 0}
+    (table slot function : ℕ) (s : Registers) (bytes : Bytes)
+    → decode (slot_word slot) ≡ some (slot_load slot)
+    → HasWords image s.pc [ slot_word slot, 0xD63F_0200 ]
+    → value s 11 ≡ table → s.pc % 4 ≡ 0 → s.pc + 8 < 2 ^ 47
+    → table + 8 * slot + 8 < 2 ^ 47
+    → ((a : ℕ) → table + 8 * slot ≤ a → a < table + 8 * slot + 8 → readable a ≡ true)
+    → load 8 (table + 8 * slot) bytes ≡ function → function < 2 ^ 64
+    → Runs arm64_chip image (plain readable writable) Then (cpu_at (calling function s) bytes)
+    → Runs arm64_chip image (plain readable writable) Then (cpu_at s bytes)
+slot-call-runs {image} {readable} {writable} {Then} table slot function s bytes decodes words is_table aligned low table_low may
+    holds small rest =
+    let R = Runs arm64_chip image (plain readable writable) Then in
+    let (first, others) = split words in
+    let (second, _) = split others in
+    let at : (value s 11 + 8 * slot) % 2 ^ 64 ≡ table + 8 * slot = omega (is_table, table_low) in
+    let next : (s.pc + 4) % 2 ^ 64 ≡ s.pc + 4 = omega low in
+    let allowed : MayAccess (plain readable writable) (slot_load slot) s (access_of (slot_load slot) s) =
+        (record { each = λ a above below. may a (omega (at, above)) (omega (at, below)); is_low = omega (at, table_low) },
+         refl, tt) in
+    let held : load 8 ((value s 11 + 8 * slot) % 2 ^ 64) bytes ≡ function = ap (λ a. load 8 a bytes) at ∙ holds in
+    on (first_step first aligned decodes refl allowed
+      (on (first_step (word_at next second) (omega (next, aligned)) is_call_x16 refl tt
+        (subst⁻¹ R (slot-call-left slot function s bytes (omega low) small held) rest))))
+
+-- ## As a step of the process
+
+-- What the thread has after it ran some of the runtime's words: SP as it was, and memory but for what is below it, where a
+-- function may have had its frame.
+pub record Kept (a b : Process) : Type 0 where
+  pub stack : b.registers.sp % 2 ^ 64 ≡ a.registers.sp % 2 ^ 64
+  pub memory : (c : ℕ) → is_described a c ≡ true → in_frame (a.registers.sp % 2 ^ 64) a.frame_room c ≡ false
+      → b.bytes c ≡ a.bytes c
+  pub same : b ≡ running_with a b.registers b.bytes
+
+pub kept-then : {a b c : Process} → Kept a b → Kept b c → Kept a c
+kept-then {a} {b} {c} one two = record {
+  stack = two.stack ∙ one.stack;
+  memory = λ at described outside.
+      two.memory at (ap (λ p. is_described p at) one.same ∙ described)
+        (ap (λ sp. in_frame sp b.frame_room at) one.stack
+          ∙ ap (λ p. in_frame (a.registers.sp % 2 ^ 64) p.frame_room at) one.same ∙ outside)
+      ∙ one.memory at described outside;
+  same = two.same ∙ ap (λ p. running_with p c.registers c.bytes) one.same;
+}
+
+-- `Along` holds of the process with whatever registers and memory, and so at each of the runtime's words from here on.
+abbrev pub Steady : (Along : Process → Type 0) → Process → Type 0
+Steady Along a = (registers : Registers) (bytes : Bytes) → Along (running_with a registers bytes)
+
+pub steady-same : {Along : Process → Type 0} {a b : Process} → b ≡ running_with a b.registers b.bytes
+    → Steady Along a → Steady Along b
+steady-same {Along} {a} {b} same along registers bytes =
+    subst⁻¹ (λ p. Along (running_with p registers bytes)) same (along registers bytes)
+
+pub steady-here : {image : Image} {rights : Rights} {Along : Process → Type 0} {a : Process} → Agrees image rights a
+    → Steady Along a → Along a
+steady-here {Along = Along} {a = a} agrees along =
+    subst⁻¹ Along (ap (λ now. record a { activity = now }) agrees.is_running) (along a.registers a.bytes)
+
+-- A run of the chip that leaves SP and memory as they were.
+pub words-run : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (a : Process) (to : Cpu Registers)
+    → Agrees image (plain readable writable) a → Steady Along a
+    → Runs arm64_chip image (plain readable writable) (λ c. c ≡ to) (view a)
+    → to.registers.sp % 2 ^ 64 ≡ a.registers.sp % 2 ^ 64 → to.bytes ≡ a.bytes
+    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × (view b ≡ to) × Kept a b) a
+words-run a to agrees along runs stack bytes =
+    weaken-runs (λ b arrived.
+        let (agrees_b, is, same) = arrived in
+        (agrees_b, is, record {
+          stack = ap (λ c. c.registers.sp % 2 ^ 64) is ∙ stack;
+          memory = λ at _ _. ap (λ c. c.bytes at) is ∙ ap (λ f. f at) bytes;
+          same = same;
+        }))
+      (bridge-keeps (view a) runs a refl agrees along)
+
+-- The image holds the address that macOS bound to a slot, and nothing changes the image.
+abbrev pub HoldsSlot : Image → (table slot function : ℕ) → Type 0
+HoldsSlot image table slot = SlotHolds image (table + 8 * slot)
+
+pub image-in-memory : {image : Image} {rights : Rights} {p : Process} → Agrees image rights p → HasImage image p.bytes
+image-in-memory agrees a n holds = omega (agrees.code a n holds, agrees.holds_bytes a)
+
+-- From these five words on, in whatever state, the table's address gets into X11.
+abbrev pub FindsTable : Image → Rights → (table from : ℕ) → Type 0
+FindsTable image rights table from =
+    (before : Cpu Registers) → before.registers.pc ≡ from → HasImage image before.bytes
+    → (loaded : Cpu Registers) × LoadsTable image rights table (from + 20) before loaded
+
+-- At a function's first instruction, called from the words that end at `back`.
+pub record AtFunction (function back : ℕ) (a b : Process) : Type 0 where
+  pub is_at : b.registers.pc ≡ function
+  pub returns : b.registers.x 30 ≡ back
+  pub arguments : (n : ℕ) → n < 11 → value b.registers n ≡ value a.registers n
+  pub stack : b.registers.sp ≡ a.registers.sp
+  pub bytes : b.bytes ≡ a.bytes
+  pub kept : Kept a b
+
+calling-keeps : (function : ℕ) (s : Registers) (n : ℕ) → n < 11 → (calling function s).x n ≡ s.x n
+calling-keeps function s n early =
+    let not30 : eqb n 30 ≡ false = (eqb-eq-false_iff _ _).1 (omega early) in
+    let not16 : eqb n 16 ≡ false = (eqb-eq-false_iff _ _).1 (omega early) in
+    ap (λ b. cond b (s.pc + 8) (set_x 16 function s.x n)) not30 ∙ ap (λ b. cond b function (s.x n)) not16
+
+pub calls-slot : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (table slot function from : ℕ)
+    (a : Process) → Agrees image (plain readable writable) a → Steady Along a → ReadsImage image (plain readable writable)
+    → HoldsSlot image table slot function
+    → decode (slot_word slot) ≡ some (slot_load slot)
+    → FindsTable image (plain readable writable) table from
+    → HasWords image (from + 20) [ slot_word slot, 0xD63F_0200 ]
+    → a.registers.pc ≡ from → from % 4 ≡ 0 → from + 28 < 2 ^ 47
+    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × AtFunction function (from + 28) a b) a
+calls-slot {image} {readable} {writable} table slot function from a agrees along reads slot_is decodes finds words at aligned low =
+    let R = plain readable writable in
+    let (loaded, loads) = finds (view a) at (image-in-memory agrees) in
+    let land : loaded.registers.pc ≡ from + 20 = loads.stands.is_at in
+    let to = cpu_at (calling function loaded.registers) loaded.bytes in
+    let Q = λ (c : Cpu Registers). c ≡ to in
+    let may : (b : ℕ) → table + 8 * slot ≤ b → b < table + 8 * slot + 8 → readable b ≡ true = λ b above below.
+        let k = b - (table + 8 * slot) in
+        subst (λ n. readable n ≡ true) {x = table + 8 * slot + k} (omega above) (reads _ _ (slot_is.byte k (omega (above, below)))) in
+    let holds : load 8 (table + 8 * slot) loaded.bytes ≡ function =
+        ap (load 8 (table + 8 * slot)) loads.bytes ∙ slot-loads a.bytes (image-in-memory agrees) slot_is in
+    let runs : Runs arm64_chip image R Q (view a) = chip-then loads.runs (λ d is.
+        subst⁻¹ (Runs arm64_chip image R Q) is
+          (slot-call-runs {image = image} {readable = readable} {writable = writable} {Then = Q} table slot function loaded.registers loaded.bytes decodes
+            (words_at (sym land) words) (loads-table loads) (omega (land, aligned)) (omega (land, low)) slot_is.is_low may holds
+            slot_is.is_word (Runs.arrives refl))) in
+    weaken-runs (λ b arrived.
+        let (agrees_b, is, kept) = arrived in
+        (agrees_b, record {
+          is_at = ap (λ c. c.registers.pc) is;
+          returns = ap (λ c. c.registers.x 30) is ∙ omega land;
+          arguments = λ n early.
+              ap (λ c. value c.registers n) is ∙ ap (λ v. v % 2 ^ 64) (calling-keeps function loaded.registers n early)
+              ∙ loads-keeps loads n early;
+          stack = ap (λ c. c.registers.sp) is ∙ loads.sp;
+          bytes = ap (λ c. c.bytes) is ∙ loads.bytes;
+          kept = kept;
+        }))
+      (words-run a to agrees along runs (ap (λ sp. sp % 2 ^ 64) loads.sp) loads.bytes)

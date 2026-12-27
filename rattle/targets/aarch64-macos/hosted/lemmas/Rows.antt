@@ -1,0 +1,493 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: one proof for every slot, form and symbol, in terms of `Services` and `Kernel`.
+
+-- A row of the table of calls (`Kernel.row`): from its first word the process asks what `transfer_of` says, and from any
+-- answer that the model of macOS allows, it gets to the piece's end as `Resumes` says.
+--
+-- `recvmsg` and the five calls with lists of buffers (`listing` in `Calls`) have no row here. The model leaves them
+-- undefined, so a program that can reach one of them gets no theorem.
+
+from Arm64.Decode use decode
+from Arm64.Execute use Bytes, load, stored
+from Arm64.State use Registers
+from MacosProcess.Calls use Answer, Answers, Reading, answer_of as answer_of_result, in_frame, result_of
+from MacosProcess.Process use
+    CanLend, Callee, Own, Process, Step, Writable, call_for, can_write, is_described, running_with
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.arm64_theory.specs.Chip use arm64_chip
+from Rattle.arm64_theory.specs.Lemmas.Steps use HasWords
+from Rattle.assembler.specs.Follows use ReadsImage, Runs
+from Rattle.macos_hosted.specs.Kernel use Resumes, answer_size, keeps, row, size_of
+from Rattle.macos_hosted.specs.Lemmas.Answer use
+    Misses, answered-agrees, filled-misses, with-errno-outside, writable-described
+from Rattle.macos_hosted.specs.Lemmas.Bridge use stored-outside
+from Rattle.macos_hosted.specs.Lemmas.Calling use slot_load
+from Rattle.macos_hosted.specs.Lemmas.Found use call-same
+from Rattle.macos_hosted.specs.Lemmas.Gives use
+    ErrorWords, Gives, HearsErrno, errno-described, int-answer, load-same, load-stored4, long-answer, unsigned-answer
+from Rattle.macos_hosted.specs.Lemmas.Memory use load-outside, load-stored8, load8-same
+from Rattle.macos_hosted.specs.Lemmas.Results use result-low
+from Rattle.macos_hosted.specs.Lemmas.Routine use
+    Left, MayEnter, changes-length, changes-run, enter-runs, entered, entered-called, leave-runs, leave_words, row-sp,
+    row_changes, row_sp
+from Rattle.macos_hosted.specs.Lemmas.Steps use
+    Agrees, HasRoom, ProcRuns, answered, asked, asks-cases, bridge-keeps, then-runs, view, weaken-runs
+from Rattle.macos_hosted.specs.Lemmas.Table use FindsTable, HoldsSlot, Steady, calls-slot, slot_word, steady-same
+from Rattle.macos_hosted.specs.Lemmas.Words use cpu_at, moved_all, words_at
+from Rattle.macos_hosted.specs.Services use
+    answer_of_form, called_bytes, called_registers, passed_on_stack, saved_by_row, transfer_of, transfer_with, value
+from Rattle.runtime.specs.Vdso use enter
+from Rattle.runtime.types use Any, Int, Long, kernel-Answer as Form
+from RattleDenotation.Platform use Exchange
+from RattleFunction.Processor use Image, Rights, plain
+from RattleLanguage.Bytes use range
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use i64
+from RattleLanguage.Value use from_bits
+from RattleMacos.Calls use Row
+from RattleThreads.Kernel use Transfer
+from native.Bool use eqb, ltb, ltb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Where its words are
+
+abbrev pub change_size : (form : ℕ) → ℕ
+change_size form = 4 * length (row_changes form)
+
+-- The words after the call, by what `answer_of_form` says of them.
+abbrev pub AnswerWords : Image → Rights → (table : ℕ) → Option Form → (at : ℕ) → Type 0
+AnswerWords image rights table (some Long) at = ErrorWords image rights table at
+AnswerWords image rights table (some Int) at =
+    HasWords image at [ 0x9340_7C00 ] × ErrorWords image rights table (at + 4)
+AnswerWords image rights table (some Any) at = ⊥
+AnswerWords image rights table none at = HasWords image at [ 0x2A00_03E0 ]
+
+-- `CallCode slot form` at `start`, but for its last two words.
+pub record RowWords (image : Image) (rights : Rights) (table slot form start : ℕ) : Type 0 where
+  pub decodes : decode (slot_word slot) ≡ some (slot_load slot)
+  pub enters : HasWords image start enter
+  pub changes : HasWords image (start + 52) (row_changes form)
+  pub finds : FindsTable image rights table (start + 52 + change_size form)
+  pub calls : HasWords image (start + 72 + change_size form) [ slot_word slot, 0xD63F_0200 ]
+  pub answers : AnswerWords image rights table (answer_of_form form) (start + 80 + change_size form)
+  pub leaves :
+      HasWords image (start + 80 + change_size form + answer_size (answer_of_form form)) leave_words
+
+change-size-by : (three four : Bool)
+    → 4 * length {A = ℕ} (cond three [ 0xF900_03E2, 0xF900_07E3 ] (cond four [ 0xF900_03E3, 0xF900_07E4 ] [])) ≡ cond (three || four) 8 0
+change-size-by true _ = refl
+change-size-by false true = refl
+change-size-by false false = refl
+
+row-size : (symbol : String) (form : ℕ)
+    → size_of (row symbol form) ≡ 112 + change_size form + answer_size (answer_of_form form)
+row-size symbol form =
+    ap (λ n. 112 + n + answer_size (answer_of_form form)) (sym (change-size-by (eqb form 3) (eqb form 4)))
+
+answer-size-small : (form : ℕ) → (answer_size (answer_of_form form) ≤ 48) × (answer_size (answer_of_form form) % 4 ≡ 0)
+answer-size-small form = go (eqb form 0) (eqb form 2)
+  where
+    go : (none_needed never : Bool)
+        → let size = answer_size (cond none_needed (some Long) (cond never none (some Int))) in (size ≤ 48) × (size % 4 ≡ 0)
+    go true _ = (omega, refl)
+    go false true = (omega, refl)
+    go false false = (omega, refl)
+
+-- ## The request
+
+-- What the thread needs at a row's first word.
+pub record MayAsk (image : Image) (readable writable : ℕ → Bool) (table slot form function : ℕ) (p : Process) : Type 0 where
+  pub agrees : Agrees image (plain readable writable) p
+  pub reads : ReadsImage image (plain readable writable)
+  pub words : RowWords image (plain readable writable) table slot form p.registers.pc
+  -- The row ends there, as `Kernel.size_of` has it.
+  pub low : p.registers.pc + 112 + change_size form + answer_size (answer_of_form form) < 2 ^ 47
+  pub enters : MayEnter writable p.registers
+  pub slot_is : HoldsSlot image table slot function
+
+-- Nothing has happened since but in registers and memory.
+abbrev pub Beside : Process → Process → Type 0
+Beside p q = q ≡ running_with p q.registers q.bytes
+
+-- The process at the function's first instruction. `Services` says what its registers and memory are.
+pub record Called (form function : ℕ) (p q : Process) : Type 0 where
+  pub is_at : q.registers.pc ≡ function
+  pub returns : q.registers.x 30 ≡ p.registers.pc + 80 + change_size form
+  pub stack : q.registers.sp ≡ (called_registers p.registers).sp
+  pub arguments : (n : ℕ) → n < 11 → value q.registers n ≡ value (called_registers p.registers) n
+  pub bytes : q.bytes ≡ called_bytes form p.registers p.bytes
+  pub same : q ≡ running_with p q.registers q.bytes
+
+pub row-arrives : {image : Image} {readable writable : ℕ → Bool} (table slot form function : ℕ) (p : Process)
+    → MayAsk image readable writable table slot form function p
+    → ProcRuns (Beside p) (λ q. Agrees image (plain readable writable) q × Called form function p q) p
+unfolding moved_all
+row-arrives {image} {readable} {writable} table slot form function p may =
+    let R = plain readable writable in
+    let s = p.registers in
+    let at = s.pc in
+    let words = may.words in
+    let few = changes-length form in
+    let S : row_sp s ≡ s.sp % 2 ^ 64 - 96 = row-sp s may.enters.deep in
+    let bytes = called_bytes form s p.bytes in
+    let to = cpu_at (record (entered s) { pc = at + 52 + change_size form }) bytes in
+    let aligned = may.enters.aligned in
+    let low = may.low in
+    let entering : Runs arm64_chip image R (λ c. c ≡ to) (view p) =
+        enter-runs {image = image} {readable = readable} {writable = writable} s p.bytes words.enters may.enters (omega low)
+          (changes-run {image = image} {readable = readable} {writable = writable} form (entered s) (saved_by_row s (row_sp s) p.bytes) words.changes
+            (omega aligned) (omega low) (omega (S, may.enters.stack, may.enters.deep)) (omega (S, may.enters.high, may.enters.deep))
+            (λ a above below. may.enters.room a (omega (S, above)) (omega (S, below, may.enters.deep)))
+            (Runs.arrives refl)) in
+    then-runs (bridge-keeps (view p) entering p refl may.agrees (λ _ _. refl)) (λ a arrived.
+      let (agrees_a, is, same_a) = arrived in
+      let there : at + 52 + change_size form + 20 ≡ at + 72 + change_size form = omega in
+      weaken-runs (λ q finished.
+          let (agrees_q, it) = finished in
+          (agrees_q, record {
+            is_at = it.is_at;
+            returns = it.returns ∙ omega;
+            stack = it.stack ∙ ap (λ c. c.registers.sp) is;
+            arguments = λ n early.
+                it.arguments n early ∙ ap (λ c. value c.registers n) is ∙ entered-called s n early;
+            bytes = it.bytes ∙ ap (λ c. c.bytes) is;
+            same = it.kept.same ∙ ap (λ x. running_with x q.registers q.bytes) same_a;
+          }))
+        (calls-slot table slot function (at + 52 + change_size form) a agrees_a
+          (steady-same {Along = Beside p} {a = p} {b = a} same_a (λ _ _. refl)) may.reads may.slot_is words.decodes words.finds
+          (subst⁻¹ (λ n. HasWords image n [ slot_word slot, 0xD63F_0200 ]) there words.calls)
+          (ap (λ c. c.registers.pc) is) (omega aligned) (omega (low, few))))
+
+-- The call that `transfer_of` finds, from the transfer.
+pub transfer-found : (symbol : String) (form : ℕ) (s : Registers) (bytes : Bytes) (transfer : Transfer)
+    → transfer_of symbol form s bytes ≡ some transfer
+    → (r : Row) × (it : Reading) × (call_for symbol (called_registers s) (called_bytes form s bytes) ≡ some (r, it))
+      × (transfer ≡ transfer_with r it)
+transfer-found symbol form s bytes transfer =
+    go (call_for symbol (called_registers s) (called_bytes form s bytes))
+  where
+    go : (found : Option (Row × Reading))
+        → bind found (λ it. some (transfer_with it.0 it.1)) ≡ some transfer
+        → (r : Row) × (it : Reading) × (found ≡ some (r, it)) × (transfer ≡ transfer_with r it)
+    go (some (r, it)) is = (r, it, refl, sym (some-injective _ _ is))
+    go none is = absurd (none-ne-some transfer is)
+
+-- The process while the function runs, as far as the model's rules for a call look at it.
+abbrev pub lending : Process → Process
+lending p = running_with p (called_registers p.registers) p.bytes
+
+called-lends : {form function : ℕ} {p q : Process} {it : Reading} → Called form function p q → CanLend (lending p) it → CanLend q it
+called-lends {p = p} {q = q} {it = it} called lends =
+    subst⁻¹ (λ x. CanLend x it) called.same
+      (subst⁻¹ (λ sp. CanLend (running_with p (record q.registers { sp = sp }) q.bytes) it) called.stack lends)
+
+pub room-at : {p q : Process} → q.registers.sp ≡ (called_registers p.registers).sp → q ≡ running_with p q.registers q.bytes
+    → HasRoom (lending p) → HasRoom q
+room-at {p} {q} stack same room =
+    subst⁻¹ HasRoom same (subst⁻¹ (λ sp. HasRoom (running_with p (record q.registers { sp = sp }) q.bytes)) stack room)
+
+called-room : {form function : ℕ} {p q : Process} → Called form function p q → HasRoom (lending p) → HasRoom q
+called-room {p = p} {q = q} called = room-at {p = p} {q = q} called.stack called.same
+
+-- **A row's request.** From its first word the process asks what `service_of` finds there, having shown nothing.
+pub row-asks : {image : Image} {readable writable : ℕ → Bool} (table slot form function : ℕ) (symbol : String) (r : Row)
+    (it : Reading) (p : Process)
+    → MayAsk image readable writable table slot form function p
+    → call_for symbol (called_registers p.registers) (called_bytes form p.registers p.bytes) ≡ some (r, it)
+    → p.bound function ≡ some (Callee.system symbol)
+    → CanLend (lending p) it → HasRoom (lending p)
+    → ProcRuns (Beside p) (λ w. (q : Process) × Agrees image (plain readable writable) q × Called form function p q × (w ≡ asked q r it)) p
+row-asks table slot form function symbol r it p may found bound lends room =
+    then-runs (row-arrives table slot form function p may) (λ q arrived.
+      let (agrees_q, called) = arrived in
+      let found_q : call_for symbol q.registers q.bytes ≡ some (r, it) =
+          ap (call_for symbol q.registers) called.bytes
+          ∙ call-same q.registers (called_registers p.registers) called.stack (λ n early. called.arguments n (omega early))
+              (called_bytes form p.registers p.bytes) symbol
+          ∙ found in
+      let bound_q : q.bound q.registers.pc ≡ some (Callee.system symbol) =
+          ap q.bound called.is_at ∙ ap (λ x. x.bound function) called.same ∙ bound in
+      let lends_q = called-lends {p = p} {q = q} {it = it} called lends in
+      let there = ProcRuns.arrives (q, agrees_q, called, refl) in
+      ProcRuns.advances called.same
+        (asked q r it, Step.calls symbol r it agrees_q.is_running bound_q found_q lends_q)
+        (λ w step. asks-cases symbol r it agrees_q.is_running bound_q found_q lends_q (called-room called room) there step))
+
+-- ## The answer
+
+-- How the words after the call read X0.
+abbrev pub kind_of_form : (form : ℕ) → Answer
+kind_of_form form = elim (answer_of_form form) [ some Long ↦ Answer.long | some Int ↦ Answer.int | _ ↦ Answer.unsigned ]
+
+abbrev kind_by : Option Form → Answer
+kind_by answer = elim answer [ some Long ↦ Answer.long | some Int ↦ Answer.int | _ ↦ Answer.unsigned ]
+
+answer-runs : {image : Image} {readable writable : ℕ → Bool} {Along : Process → Type 0} (table error at : ℕ)
+    (answer : Option Form) (a : Process) → Agrees image (plain readable writable) a → Steady Along a → ReadsImage image (plain readable writable)
+    → HearsErrno image table error a → AnswerWords image (plain readable writable) table answer at
+    → a.registers.pc ≡ at → at % 4 ≡ 0 → at + answer_size answer < 2 ^ 47
+    → ProcRuns Along (λ b. Agrees image (plain readable writable) b × Gives (kind_by answer) (at + answer_size answer) a b) a
+answer-runs table error at (some Long) a agrees along reads hears words pc aligned low =
+    long-answer table error at a agrees along reads hears words pc aligned low
+answer-runs table error at (some Int) a agrees along reads hears words pc aligned low =
+    int-answer table error at a agrees along reads hears words.0 words.1 pc aligned low
+answer-runs table error at (some Any) a agrees along reads hears words pc aligned low = absurd words
+answer-runs table error at none a agrees along reads hears words pc aligned low =
+    unsigned-answer at a agrees along words pc aligned low
+
+-- ## What ENTER saved
+
+-- A load at one offset, after a store at one that is higher.
+below-store : (sp at higher word : ℕ) (bytes : Bytes) → at + 8 ≤ higher
+    → load 8 (sp + at) (stored 8 (sp + higher) word bytes) ≡ load 8 (sp + at) bytes
+below-store sp at higher word bytes apart = load-outside 8 (sp + higher) word (sp + at) 8 bytes (inl (omega apart))
+
+at-store : (s : Registers) (address r : ℕ) (bytes : Bytes) → load 8 address (stored 8 address (value s r) bytes) ≡ value s r
+at-store s address r bytes = load-stored8 address (value s r) bytes ∙ omega
+
+-- What a row keeps of the program's registers, where ENTER put it.
+pub record Saved (s : Registers) (sp : ℕ) (bytes : Bytes) : Type 0 where
+  pub x3 : load 8 (sp + 32) bytes ≡ value s 3
+  pub x4 : load 8 (sp + 40) bytes ≡ value s 4
+  pub x5 : load 8 (sp + 48) bytes ≡ value s 5
+  pub x12 : load 8 (sp + 56) bytes ≡ value s 12
+  pub x13 : load 8 (sp + 64) bytes ≡ value s 13
+  pub x14 : load 8 (sp + 72) bytes ≡ value s 14
+  pub x15 : load 8 (sp + 80) bytes ≡ value s 15
+
+saves : (s : Registers) (sp : ℕ) (bytes : Bytes) → Saved s sp (saved_by_row s sp bytes)
+saves s sp bytes =
+    let m3 = stored 8 (sp + 32) (value s 3) (stored 8 sp (value s 16) bytes) in
+    let m4 = stored 8 (sp + 40) (value s 4) m3 in
+    let m5 = stored 8 (sp + 48) (value s 5) m4 in
+    let m12 = stored 8 (sp + 56) (value s 12) m5 in
+    let m13 = stored 8 (sp + 64) (value s 13) m12 in
+    let m14 = stored 8 (sp + 72) (value s 14) m13 in
+    let from14 = λ (at : ℕ) (low : at + 8 ≤ 80). below-store sp at 80 (value s 15) m14 low in
+    let from13 = λ (at : ℕ) (low : at + 8 ≤ 72). from14 at (omega low) ∙ below-store sp at 72 (value s 14) m13 low in
+    let from12 = λ (at : ℕ) (low : at + 8 ≤ 64). from13 at (omega low) ∙ below-store sp at 64 (value s 13) m12 low in
+    let from5 = λ (at : ℕ) (low : at + 8 ≤ 56). from12 at (omega low) ∙ below-store sp at 56 (value s 12) m5 low in
+    let from4 = λ (at : ℕ) (low : at + 8 ≤ 48). from5 at (omega low) ∙ below-store sp at 48 (value s 5) m4 low in
+    let from3 = λ (at : ℕ) (low : at + 8 ≤ 40). from4 at (omega low) ∙ below-store sp at 40 (value s 4) m3 low in
+    record {
+      x3 = from3 32 omega ∙ at-store s (sp + 32) 3 (stored 8 sp (value s 16) bytes);
+      x4 = from4 40 omega ∙ at-store s (sp + 40) 4 m3;
+      x5 = from5 48 omega ∙ at-store s (sp + 48) 5 m4;
+      x12 = from12 56 omega ∙ at-store s (sp + 56) 12 m5;
+      x13 = from13 64 omega ∙ at-store s (sp + 64) 13 m12;
+      x14 = from14 72 omega ∙ at-store s (sp + 72) 14 m13;
+      x15 = at-store s (sp + 80) 15 m14;
+    }
+
+-- The same bytes from SP + 32 on hold the same registers.
+saved-same : (s : Registers) (sp : ℕ) (f g : Bytes) → ((c : ℕ) → sp + 32 ≤ c → c < sp + 88 → f c ≡ g c)
+    → Saved s sp g → Saved s sp f
+saved-same s sp f g same held =
+    let move = λ (off : ℕ) (low : 32 ≤ off) (high : off ≤ 80).
+      load8-same (sp + off) f g (λ c above below. same c (omega (above, low)) (omega (below, high))) in
+    record {
+      x3 = move 32 omega omega ∙ held.x3;
+      x4 = move 40 omega omega ∙ held.x4;
+      x5 = move 48 omega omega ∙ held.x5;
+      x12 = move 56 omega omega ∙ held.x12;
+      x13 = move 64 omega omega ∙ held.x13;
+      x14 = move 72 omega omega ∙ held.x14;
+      x15 = move 80 omega omega ∙ held.x15;
+    }
+
+-- The variadic arguments lie below them.
+passed-outside : (form : ℕ) (called : Registers) (bytes : Bytes) (c : ℕ) → called.sp + 16 ≤ c
+    → passed_on_stack form called bytes c ≡ bytes c
+passed-outside form called bytes c above = go (eqb form 3) (eqb form 4)
+  where
+    two : (first second : ℕ) → stored 8 (called.sp + 8) second (stored 8 called.sp first bytes) c ≡ bytes c
+    two first second =
+        stored-outside 8 (called.sp + 8) second (stored 8 called.sp first bytes) c (inr (omega above))
+        ∙ stored-outside 8 called.sp first bytes c (inr (omega above))
+    go : (three four : Bool)
+        → cond three (stored 8 (called.sp + 8) (value called 3) (stored 8 called.sp (value called 2) bytes)) (
+            cond four (stored 8 (called.sp + 8) (value called 4) (stored 8 called.sp (value called 3) bytes)) bytes) c
+          ≡ bytes c
+    go true _ = two (value called 2) (value called 3)
+    go false true = two (value called 3) (value called 4)
+    go false false = refl
+
+pub called-saved : (form : ℕ) (s : Registers) (bytes : Bytes) → Saved s (row_sp s) (called_bytes form s bytes)
+called-saved form s bytes =
+    let sp = row_sp s in
+    saved-same s sp (called_bytes form s bytes) (saved_by_row s sp bytes)
+      (λ c above _. passed-outside form (called_registers s) (saved_by_row s sp bytes) c (omega above))
+      (saves s sp bytes)
+
+-- LEAVE brings them back.
+pub left-keeps : {b : Registers} {bytes : Bytes} {f : Registers} (symbol : String) (form : ℕ) (s : Registers)
+    → Left b bytes f → Saved s (b.sp % 2 ^ 64) bytes
+    → (n : ℕ) → n < 16 → keeps (row symbol form) n ≡ true → value f n ≡ value s n
+left-keeps symbol form s it held zero _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc zero) _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc zero)) _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc (suc zero))) _ _ = omega (it.x3, held.x3)
+left-keeps symbol form s it held (suc (suc (suc (suc zero)))) _ _ = omega (it.x4, held.x4)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc zero))))) _ _ = omega (it.x5, held.x5)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc zero)))))) _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc zero))))))) _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ kept = absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ kept =
+    absurd (false≢true kept)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ _ =
+    omega (it.x12, held.x12)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ _ =
+    omega (it.x13, held.x13)
+left-keeps symbol form s it held (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ _ =
+    omega (it.x14, held.x14)
+left-keeps symbol form s it held
+    (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ _ =
+    omega (it.x15, held.x15)
+left-keeps symbol form s it held
+    (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))))))))) far _ =
+    absurd (omega far)
+
+-- ## From the answer to the end of the piece
+
+-- What the thread needs for that. The row in the model of macOS has to answer as the form's words read it. `error` is
+-- where `__error` is.
+pub record MayResume (image : Image) (readable : ℕ → Bool) (table form error : ℕ) (r : Row) (it : Reading) (p : Process)
+    : Type 0 where
+  pub lends : CanLend (lending p) it
+  pub room : HasRoom (lending p)
+  pub kind : answer_of_result r.result ≡ kind_of_form form
+  pub error_is : HoldsSlot image table 0 error
+  pub error_bound : p.bound error ≡ some (Callee.own Own.error_address)
+  pub errno_apart : (k : ℕ) → k < 4 → in_frame (row_sp p.registers % 2 ^ 64) p.frame_room (p.errno_at + k) ≡ false
+  pub restores : (c : ℕ) → row_sp p.registers ≤ c → c < row_sp p.registers + 96 → readable c ≡ true
+  -- No buffer of the call's lies where ENTER saved the registers.
+  pub apart : (c : ℕ) → row_sp p.registers ≤ c → c < row_sp p.registers + 96 → Misses c it.fills
+
+-- Where the thread goes on with the program: `a` is the process as the function left it.
+pub record Resumed (symbol : String) (form : ℕ) (p : Process) (reply : Exchange) (a f : Process) : Type 0 where
+  pub resumes : Resumes (row symbol form) p.registers reply.result f.registers
+  pub sp : f.registers.sp ≡ p.registers.sp % 2 ^ 64
+  pub memory : (c : ℕ) → is_described a c ≡ true → in_frame (row_sp p.registers % 2 ^ 64) p.frame_room c ≡ false
+      → f.bytes c ≡ a.bytes c
+  pub same : f ≡ running_with a f.registers f.bytes
+
+in-frame-above : (sp room c : ℕ) → sp ≤ c → in_frame sp room c ≡ false
+in-frame-above sp room c above = ap (λ b. b && not (ltb c (sp - room))) ((ltb-eq-false_iff _ _).1 above)
+
+-- **A row's answer.** From every answer that the model of macOS allows, the thread gets to the end of the piece, with the
+-- answer in `rax` and the program's registers as they were.
+pub row-resumes : {image : Image} {readable writable : ℕ → Bool} (table slot form function error : ℕ) (symbol : String)
+    (r : Row) (it : Reading) (p q : Process) (reply : Exchange) (registers : Registers) (bytes : Bytes)
+    → MayAsk image readable writable table slot form function p
+    → MayResume image readable table form error r it p
+    → Agrees image (plain readable writable) q → Called form function p q
+    → Answers r it reply (is_described q) q.errno_at q.frame_room q.registers q.bytes registers bytes
+    → ProcRuns (Beside (answered q r it reply registers bytes)) (λ f. Agrees image (plain readable writable) f
+        × Resumed symbol form p reply (answered q r it reply registers bytes) f) (answered q r it reply registers bytes)
+row-resumes {image} {readable} {writable} table slot form function error symbol r it p q reply registers bytes may resume
+    agrees_q called answers =
+    let R = plain readable writable in
+    let s = p.registers in
+    let S = row_sp s in
+    let start = s.pc in
+    let low = may.low in
+    let aligned = may.enters.aligned in
+    let few = changes-length form in
+    let answer = answer_of_form form in
+    let size = answer-size-small form in
+    let S_is : S ≡ s.sp % 2 ^ 64 - 96 = row-sp s may.enters.deep in
+    let S_low : S % 2 ^ 64 ≡ S = omega in
+    let a = answered q r it reply registers bytes in
+    let room_q = called-room called resume.room in
+    let agrees_a = answered-agrees {p = q} r it reply registers bytes agrees_q room_q
+          (called-lends {p = p} {q = q} {it = it} called resume.lends) answers in
+    let sp_a : registers.sp % 2 ^ 64 ≡ S = answers.keeps.stack ∙ ap (λ v. v % 2 ^ 64) called.stack ∙ S_low in
+    let sp_q : q.registers.sp % 2 ^ 64 ≡ S = ap (λ v. v % 2 ^ 64) called.stack ∙ S_low in
+    let hears : HearsErrno image table error a = record {
+          slot = resume.error_is;
+          bound = ap (λ x. x.bound error) called.same ∙ resume.error_bound;
+          room = (subst⁻¹ (λ sp. Writable q.pages (range (sp - q.frame_room) q.frame_room)) answers.keeps.stack room_q.0,
+                  omega (answers.keeps.stack, room_q.1));
+          apart = λ k early.
+              ap (λ sp. in_frame sp q.frame_room (q.errno_at + k)) (sp_a ∙ sym S_low)
+              ∙ ap (λ x. in_frame (S % 2 ^ 64) x.frame_room (x.errno_at + k)) called.same
+              ∙ resume.errno_apart k early;
+        } in
+    -- `errno` as the model has it is `errno` in memory.
+    let errno_is : load 4 q.errno_at bytes ≡ answers.errno % 2 ^ 32 =
+          load-same 4 q.errno_at bytes (stored 4 q.errno_at answers.errno answers.filled) (λ c above below.
+              let k = c - q.errno_at in
+              let there : q.errno_at + k ≡ c = omega above in
+              answers.memory c (errno-described q c above below)
+                (ap (λ sp. in_frame sp q.frame_room c) (sym answers.keeps.stack)
+                  ∙ subst (λ n. in_frame (registers.sp % 2 ^ 64) q.frame_room n ≡ false) there (hears.apart k (omega (above, below)))))
+          ∙ load-stored4 q.errno_at answers.errno answers.filled in
+    -- Neither the function nor its reply reached what ENTER saved.
+    let kept_there : (c : ℕ) → S ≤ c → c < S + 96 → bytes c ≡ called_bytes form s p.bytes c = λ c above below.
+          let may_write = may.enters.room c (omega (above, S_is)) (omega (below, S_is, may.enters.deep)) in
+          let small : c < 2 ^ 47 = omega (below, S_is, may.enters.deep, may.enters.high) in
+          let wrapped : c % 2 ^ 64 ≡ c = omega small in
+          let writable_c : can_write q.pages c ≡ true =
+                subst (λ n. can_write q.pages n ≡ true) wrapped (agrees_q.writes c may_write).0 in
+          answers.memory c (writable-described q c writable_c) (in-frame-above (q.registers.sp % 2 ^ 64) q.frame_room c (omega (sp_q, above)))
+          ∙ with-errno-outside q.errno_at answers.errno answers.filled c (agrees_q.errno_apart c may_write)
+          ∙ filled-misses it.fills reply.received q.bytes answers.filled c answers.fills (resume.apart c above below) (omega small)
+          ∙ ap (λ f. f c) called.bytes in
+    let at = start + 80 + change_size form in
+    let pc_a : registers.pc ≡ at = answers.keeps.returns_to ∙ omega (called.returns, low, few) in
+    then-runs
+      (answer-runs {Along = Beside a} table error at answer a agrees_a (λ _ _. refl) may.reads hears may.words.answers pc_a (omega aligned) (omega (low, few)))
+      (λ b arrived.
+        let (agrees_b, given) = arrived in
+        let sp_b : b.registers.sp % 2 ^ 64 ≡ S = given.kept.stack ∙ sp_a in
+        let stack_b : b.registers.sp % 16 ≡ 0 = omega (sp_b, S_is, may.enters.stack, may.enters.deep) in
+        let held : Saved s (b.registers.sp % 2 ^ 64) b.bytes =
+              subst⁻¹ (λ sp. Saved s sp b.bytes) sp_b
+                (saved-same s S b.bytes (called_bytes form s p.bytes) (λ c above below.
+                    let inside_c : c < S + 96 = omega below in
+                    let from_S : S ≤ c = omega above in
+                    let may_write = may.enters.room c (omega (from_S, S_is)) (omega (inside_c, S_is, may.enters.deep)) in
+                    let wrapped : c % 2 ^ 64 ≡ c = omega (inside_c, S_is, may.enters.deep, may.enters.high) in
+                    let writable_c : can_write a.pages c ≡ true =
+                          subst (λ n. can_write a.pages n ≡ true) wrapped (agrees_a.writes c may_write).0 in
+                    given.kept.memory c (writable-described a c writable_c)
+                      (in-frame-above (registers.sp % 2 ^ 64) a.frame_room c (omega (sp_a, from_S)))
+                    ∙ kept_there c from_S inside_c)
+                  (called-saved form s p.bytes)) in
+        let leaving = leave-runs {image = image} {readable = readable} {writable = writable} b.registers b.bytes
+              (words_at (sym given.is_at) may.words.leaves) (omega (given.is_at, aligned, size.1))
+              (omega (given.is_at, low, few, size.0)) stack_b (omega (sp_b, S_is, may.enters.high, may.enters.deep))
+              (λ c above below. resume.restores c (omega (sp_b, above)) (omega (sp_b, below))) in
+        weaken-runs (λ f finished.
+            let (agrees_f, (gone, bytes_f), same_f) = finished in
+            (agrees_f, record {
+              resumes = record {
+                answers = (
+                  gone.is_at ∙ omega (given.is_at, row-size symbol form),
+                  ap (λ x. from_bits i64 (x % 2 ^ 64)) gone.result
+                  ∙ given.result
+                  ∙ ap (result_of (kind_of_form form) (registers.x 0)) errno_is
+                  ∙ result-low (kind_of_form form) (registers.x 0) answers.errno
+                  ∙ ap (λ kind. result_of kind (registers.x 0) answers.errno) (sym resume.kind)
+                  ∙ sym answers.result);
+                keeps_others = left-keeps symbol form s gone held;
+                keeps_stack = omega (gone.stack, sp_b, S_is, may.enters.deep, may.enters.high);
+              };
+              sp = omega (gone.stack, sp_b, S_is, may.enters.deep);
+              memory = λ c described outside.
+                  ap (λ f. f c) bytes_f
+                  ∙ given.kept.memory c described
+                      (ap (λ sp. in_frame sp q.frame_room c) (sp_a ∙ sym S_low)
+                        ∙ ap (λ x. in_frame (S % 2 ^ 64) x.frame_room c) called.same ∙ outside);
+              same = same_f ∙ ap (λ x. running_with x f.registers f.bytes) given.kept.same;
+            }))
+          (bridge-keeps (view b) leaving b refl agrees_b (steady-same {Along = Beside a} {a = a} {b = b} given.kept.same (λ _ _. refl))))

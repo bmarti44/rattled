@@ -1,0 +1,128 @@
+-- By the Rattled project.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Which call a row's function finds is a matter of memory, SP and the registers that C's convention has for arguments. So
+-- the code around the call may change the others.
+
+from Arm64.Execute use Bytes, load, wrap
+from Arm64.State use Registers, reg
+from MacosProcess.Calls use Reading, argument, nothing_read, on_stack, read_all, read_one, reading_of, typed
+from MacosProcess.Process use call_for, call_in, keeps_rules
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.macos_hosted.specs.Services use value
+from RattleCallTable.Linux.External.Signature use Extent
+from RattleLinux.Translation use Kind
+from RattleMacos.Calls use Row, rows
+from RattleMacos.SystemCalls use same_name
+from native.Bool use eqb, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, and-eq-true_iff, cond, not, true, ◌&&◌
+from std.List use List, [], all, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ## Every row has at most eight arguments
+
+abbrev pub extent_fits : Extent → Bool
+extent_fits (Extent.items index _) = ltb index 8
+extent_fits _ = true
+
+abbrev pub kind_fits : Kind → Bool
+kind_fits (Kind.input extent _) = extent_fits extent
+kind_fits (Kind.output extent _) = extent_fits extent
+kind_fits (Kind.updated extent _) = extent_fits extent
+kind_fits _ = true
+
+abbrev pub row_fits : Row → Bool
+row_fits r = leb (length r.kinds) 8 && all r.kinds kind_fits
+
+rows-fit : all rows row_fits ≡ true
+unfolding all
+rows-fit = refl
+
+-- ## The arguments
+
+mod _ (s t : Registers) (stack : s.sp ≡ t.sp) (same : (n : ℕ) → n < 8 → value s n ≡ value t n) where
+  argument-same : (fixed : Option ℕ) (bytes : Bytes) (n : ℕ) → n < 8 → argument fixed s bytes n ≡ argument fixed t bytes n
+  argument-same none bytes n early = ap (cond (eqb n 31) 0) (same n early)
+  argument-same (some count) bytes n early =
+      ap (λ v. cond (ltb n count) (cond (eqb n 31) 0 v) (load 8 (wrap (s.sp + 8 * (n - count))) bytes)) (same n early)
+      ∙ ap (λ sp. cond (ltb n count) (reg t n) (load 8 (wrap (sp + 8 * (n - count))) bytes)) stack
+
+  typed-same : (kinds : List Kind) (fixed : Option ℕ) (bytes : Bytes) (n : ℕ) → n < 8
+      → typed kinds (argument fixed s bytes) n ≡ typed kinds (argument fixed t bytes) n
+  typed-same kinds fixed bytes n early = ap (λ v. typed kinds (λ _. v) n) (argument-same fixed bytes n early)
+
+-- ## What is read of them
+
+mod _ (f g : ℕ → ℕ) (same : (n : ℕ) → n < 8 → f n ≡ g n) where
+  counted : (index : ℕ) → ltb index 8 ≡ true → f index ≡ g index
+  counted index early = same index ((ltb-eq-true_iff _ _).0 early)
+
+  read_one-same : (kind : Kind) → kind_fits kind ≡ true → (word : ℕ) (bytes : Bytes) (it : Reading)
+      → read_one kind word f bytes it ≡ read_one kind word g bytes it
+  read_one-same Kind.narrow _ _ _ _ = refl
+  read_one-same Kind.wide _ _ _ _ = refl
+  read_one-same Kind.path _ _ _ _ = refl
+  read_one-same Kind.unknown _ _ _ _ = refl
+  read_one-same (Kind.input (Extent.fixed _) _) _ _ _ _ = refl
+  read_one-same (Kind.input (Extent.nodes _) _) _ _ _ _ = refl
+  read_one-same (Kind.input (Extent.items index item) by) fits word bytes it =
+      ap (λ v. read_one (Kind.input (Extent.items index item) by) word (λ _. v) bytes it) (counted index fits)
+  read_one-same (Kind.output (Extent.fixed _) _) _ _ _ _ = refl
+  read_one-same (Kind.output (Extent.nodes _) _) _ _ _ _ = refl
+  read_one-same (Kind.output (Extent.items index item) by) fits word bytes it =
+      ap (λ v. read_one (Kind.output (Extent.items index item) by) word (λ _. v) bytes it) (counted index fits)
+  read_one-same (Kind.updated (Extent.fixed _) _) _ _ _ _ = refl
+  read_one-same (Kind.updated (Extent.nodes _) _) _ _ _ _ = refl
+  read_one-same (Kind.updated (Extent.items index item) form) fits word bytes it =
+      ap (λ v. read_one (Kind.updated (Extent.items index item) form) word (λ _. v) bytes it) (counted index fits)
+
+  read_all-same : (kinds : List Kind) (index : ℕ) → all kinds kind_fits ≡ true → index + length kinds ≤ 8
+      → (bytes : Bytes) (it : Reading) → read_all index kinds f bytes it ≡ read_all index kinds g bytes it
+  unfolding read_all all
+  read_all-same [] _ _ _ _ _ = refl
+  read_all-same (kind ∷ kinds) index fit few bytes it =
+      let parts = (and-eq-true_iff _ _).0 fit in
+      let next : (found : Option Reading)
+            → elim found [ some it ↦ read_all (suc index) kinds f bytes it | none ↦ none ]
+              ≡ elim found [ some it ↦ read_all (suc index) kinds g bytes it | none ↦ none ] = elim [
+          | some it ↦ read_all-same kinds (suc index) parts.1 (omega few) bytes it
+          | none ↦ refl
+        ] in
+      ap (λ found. elim found [ some it ↦ read_all (suc index) kinds f bytes it | none ↦ none ])
+        (ap (λ word. read_one kind word f bytes it) (same index (omega few)) ∙ read_one-same kind parts.0 (g index) bytes it)
+      ∙ next (read_one kind (g index) g bytes it)
+
+-- ## The call
+
+mod _ (s t : Registers) (stack : s.sp ≡ t.sp) (same : (n : ℕ) → n < 8 → value s n ≡ value t n) (bytes : Bytes) where
+  reading-same : (r : Row) → row_fits r ≡ true → reading_of r s bytes ≡ reading_of r t bytes
+  reading-same r fits =
+      let parts = (and-eq-true_iff _ _).0 fits in
+      read_all-same (typed r.kinds (argument r.fixed s bytes)) (typed r.kinds (argument r.fixed t bytes))
+        (typed-same s t stack same r.kinds r.fixed bytes) r.kinds 0 parts.1 (omega ((leb-eq-true_iff _ _).0 parts.0)) bytes
+        (record nothing_read { reads = on_stack r s })
+      ∙ ap (λ sp. read_all 0 r.kinds (typed r.kinds (argument r.fixed t bytes)) bytes
+          (record nothing_read { reads = on_stack r (record s { sp = sp }) })) stack
+
+  abbrev chosen : Row → (symbol : String) → Option Reading → (others : Option (Row × Reading)) → Option (Row × Reading)
+  chosen r symbol reading others =
+      cond (not (same_name r.symbol symbol)) others (
+        elim reading [
+          | some it ↦ cond (keeps_rules r it) (some (r, it)) others
+          | none ↦ others
+        ])
+
+  call_in-same : (some_rows : List Row) → all some_rows row_fits ≡ true → (symbol : String)
+      → call_in some_rows symbol s bytes ≡ call_in some_rows symbol t bytes
+  unfolding call_in all
+  call_in-same [] _ _ = refl
+  call_in-same (r ∷ rest) fit symbol =
+      let parts = (and-eq-true_iff _ _).0 fit in
+      ap (λ reading. chosen r symbol reading (call_in rest symbol s bytes)) (reading-same r parts.0)
+      ∙ ap (chosen r symbol (reading_of r t bytes)) (call_in-same rest parts.1 symbol)
+
+  pub call-same : (symbol : String) → call_for symbol s bytes ≡ call_for symbol t bytes
+  call-same symbol = call_in-same rows rows-fit symbol

@@ -16,4 +16,12 @@ pub mod Calling
 pub mod Far
 pub mod Fragments
 pub mod Request
+pub mod Words
+pub mod Routine
+pub mod Table
 pub mod Results
+pub mod Gives
+pub mod Found
+pub mod Rows
+pub mod Exit
+pub mod Placed
